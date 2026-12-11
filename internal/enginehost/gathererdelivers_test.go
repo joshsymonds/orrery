@@ -173,11 +173,24 @@ func gathererDeliversBrief() store.EvidenceRun {
 
 // gathererDeliversBarText is the reason the judge gives while gathererDeliversBrief has no capture.
 const gathererDeliversBarText = "These briefs you hold have no capture: none you started, attached or joined for them is " +
-	"running or waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or leave " +
-	"it with evidence_leave (the MCP tool, or `orrery tool evidence_leave` with its JSON on stdin) and a reason, " +
-	"then return again:\n" +
+	"queued, running or waiting to be settled, and you did not leave them. Start, attach or join a capture for each, " +
+	"or leave it with evidence_leave (the MCP tool, or `orrery tool evidence_leave` with its JSON on stdin) and a " +
+	"reason, then return again:\n" +
 	`  brief-unserved: item R1, phase red, commit abc1234, capture argv ["go","test","./..."]; ` +
 	"conclusion: the parser rejects a bad flag"
+
+// block returns the text a gatherer is told of run alone among judged, as briefLines gives it for a brief no capture at
+// its commit is shown: the brief's lines, with the earlier judged runs of its item. The brief block that
+// TestBypassFormsGoneInGathererText reads is this text.
+func (g *Gatherers) block(
+	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
+) (string, error) {
+	lines, err := g.briefLines(ctx, row, []store.EvidenceRun{run}, judged, map[string]bool{})
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(lines, "\n"), nil
+}
 
 // gathererDeliversJudged returns a step loop fixture of a gatherer step, labeled with the gatherer's task, whose judge
 // bar is GathererJudgeBar over bar and whose Haiku judge is haiku.

@@ -84,6 +84,43 @@ func TestMemoryCapReadsNothingOutsideAHolderScope(t *testing.T) {
 	}
 }
 
+// writeParentCgroup writes a fake /proc/<ppid>/cgroup that names group, and returns its path.
+func writeParentCgroup(t *testing.T, group string) string {
+	t.Helper()
+	parent := filepath.Join(t.TempDir(), "parent-cgroup")
+	if err := os.WriteFile(parent, []byte("0::"+group+"\n"), 0o600); err != nil {
+		t.Fatalf("write fake parent cgroup: %v", err)
+	}
+	return parent
+}
+
+// TestMemoryCapReadsNothingInAScopeItsParentRunsIn proves that a holder inside a scope its parent process runs in reads
+// that scope's counts for none of its own: a holder a fake scope launched inherits its caller's scope, and the counts
+// of that scope are the caller's.
+func TestMemoryCapReadsNothingInAScopeItsParentRunsIn(t *testing.T) {
+	t.Parallel()
+	mem, _ := fakeMemoryCap(t, fakeScopeGroup, "2", "8589934592")
+	mem.parent = writeParentCgroup(t, fakeScopeGroup)
+	if kills, ok := mem.kills(); ok {
+		t.Fatalf("kills = %d, true; want none read in the scope its parent runs in", kills)
+	}
+	if got := mem.limit(); got != "unknown" {
+		t.Fatalf("limit = %q, want unknown in the scope its parent runs in", got)
+	}
+}
+
+// TestMemoryCapReadsTheScopeItsParentRunsOutside proves that a holder whose parent runs outside its scope reads the
+// scope's counts, as a holder in a scope of its own does.
+func TestMemoryCapReadsTheScopeItsParentRunsOutside(t *testing.T) {
+	t.Parallel()
+	mem, _ := fakeMemoryCap(t, fakeScopeGroup, "2", "8589934592")
+	mem.parent = writeParentCgroup(t, "/user.slice/app.slice/orreryd.service")
+	kills, ok := mem.kills()
+	if !ok || kills != 2 {
+		t.Fatalf("kills = %d, %v; want 2, true", kills, ok)
+	}
+}
+
 func TestMemoryCapReadsNothingWithoutItsFiles(t *testing.T) {
 	t.Parallel()
 	missing := memoryCap{self: filepath.Join(t.TempDir(), "cgroup"), root: t.TempDir()}

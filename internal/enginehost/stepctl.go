@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -137,6 +138,10 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 	if err != nil {
 		return nil, fmt.Errorf("read turn end of step %s: %w", row.ID, err)
 	}
+	worked, err := s.store.StepWorked(ctx, row.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read whether step %s did work: %w", row.ID, err)
+	}
 	// resume takes a stored return up as an ordinary step's: it judges a done return and ends any other status
 	// returned, so an agent gate's verdict on it, its fails results and its status, would never be read. Such a step is
 	// not re-adopted.
@@ -173,10 +178,11 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		modelLimit: row.ModelLimit,
 		stateDir:   s.gateStateDir,
 		scope:      s.gateScope,
-		restore:    &stepRestore{Row: row, Turn: turn, Found: found},
+		restore:    &stepRestore{Row: row, Turn: turn, Found: found, Worked: worked},
 		agentGate:  agent,
 		checks:     s.checks,
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
+		judgeNotes: s.judgeNotesOf(row.ID, row.Task),
 		escalation: s.escalationOf(row.ID, row.Epic, row.Task),
 		publish:    s.publish,
 		wake:       s.stored,
@@ -189,9 +195,15 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		hostName:   row.Host,
 		hostLoad:   s.hostLoad,
 		live:       s.live,
+		lost:       s.lost,
 		hosts:      s.hosts,
 		roots:      s.roots,
 		holderWait: s.holderWaitOf(),
+
+		role:           row.Role,
+		promptBytes:    row.PromptBytes,
+		promptSections: row.PromptSections,
+		metrics:        s.metrics,
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)
@@ -311,7 +323,9 @@ func (s *Steps) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if run != nil && (row.LoopLimited || adopter.StepLive(row.ID)) {
-			s.runLoop(ctx, row.ID, run)
+			// The loop outlives Reconcile, so it runs outside the start context (see startctx.Leave), and its host work
+			// waits for the host as it does outside the start.
+			s.runLoop(startctx.Leave(ctx), row.ID, run)
 			continue
 		}
 		ended = append(ended, row)
@@ -382,7 +396,7 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	go func() {
 		defer done()
 		defer s.cleanups.Done()
-		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
+		cleanCtx, cancel := cancelOnClose(startctx.Leave(context.WithoutCancel(ctx)), s.closing)
 		defer cancel()
 		s.removeRestartedStep(cleanCtx, row)
 	}()

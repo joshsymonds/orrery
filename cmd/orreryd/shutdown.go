@@ -58,7 +58,7 @@ func watchShutdown(ctx context.Context, logger *slog.Logger, dir string, after t
 			if ended {
 				return
 			}
-			path, err := writeStacks(dir)
+			path, err := writeStacks(dir, shutdownStacksPrefix)
 			if err != nil {
 				logger.ErrorContext(ctx, shutdownStacksMsg, "error", err)
 				return
@@ -77,13 +77,13 @@ func watchShutdown(ctx context.Context, logger *slog.Logger, dir string, after t
 	}
 }
 
-// writeStacks writes the stack of every goroutine to a new file in dir, which it creates when missing, and returns the
-// file's path.
-func writeStacks(dir string) (string, error) {
+// writeStacks writes the stack of every goroutine to a new file in dir, which it creates when missing. The file's name
+// starts with prefix, and writeStacks returns the file's path.
+func writeStacks(dir, prefix string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("stacks directory: %w", err)
 	}
-	path := filepath.Join(dir, shutdownStacksPrefix+strconv.FormatInt(time.Now().UnixNano(), 10)+".txt")
+	path := filepath.Join(dir, prefix+strconv.FormatInt(time.Now().UnixNano(), 10)+".txt")
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("create stacks file: %w", err)

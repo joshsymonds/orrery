@@ -66,14 +66,14 @@ func openHeldOf(t *testing.T) (*Store, string) {
 	return s, "start, close"
 }
 
-// openBranchParkOf returns a store whose claimEpic holds a branch park, a question park, on an epic with no plan run and
-// no planner park to read it, and the choice its question offers.
-func openBranchParkOf(t *testing.T) (*Store, string) {
+// openQuestionParkOf returns a store whose claimEpic holds a question park on an epic with no plan run and no planner
+// park to read it, and the choice its question offers.
+func openQuestionParkOf(t *testing.T) (*Store, string) {
 	t.Helper()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	if err := s.ParkEpic(
-		context.Background(), claimEpic, ParkClassBranch, "the epic's branch moved", completedAt(),
+		context.Background(), claimEpic, ParkClassHandedOver, "the owner must answer this park", completedAt(),
 	); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestOtherWhereReadOffered(t *testing.T) {
 		if err := s.StartNodes(ctx, claimEpic, plan, nil, claimedAt()); err != nil {
 			t.Fatalf("StartNodes: %v", err)
 		}
-		if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+		if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 			t.Fatalf("ParkEpic: %v", err)
 		}
 		otherQuestionOf(t, s, ParkLabel, true)
@@ -140,9 +140,9 @@ func TestOtherWhereReadOffered(t *testing.T) {
 			t.Fatalf("ParkEpic node: %v", err)
 		}
 		if err := s.ParkEpic(
-			ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt().Add(time.Minute),
+			ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt().Add(time.Minute),
 		); err != nil {
-			t.Fatalf("ParkEpic branch: %v", err)
+			t.Fatalf("ParkEpic question park: %v", err)
 		}
 		otherQuestionOf(t, s, ParkLabel, true)
 
@@ -153,9 +153,9 @@ func TestOtherWhereReadOffered(t *testing.T) {
 		}
 	})
 
-	t.Run("branch_park_without_plan_run", func(t *testing.T) {
+	t.Run("question_park_without_plan_run", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openBranchParkOf(t)
+		s, _ := openQuestionParkOf(t)
 		otherQuestionOf(t, s, ParkLabel, false)
 	})
 
@@ -166,7 +166,7 @@ func TestOtherWhereReadOffered(t *testing.T) {
 			open func(t *testing.T) (*Store, string)
 		}{
 			{"held question", openHeldOf},
-			{"branch park without plan run", openBranchParkOf},
+			{"question park without plan run", openQuestionParkOf},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {

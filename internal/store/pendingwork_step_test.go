@@ -9,8 +9,8 @@ import (
 )
 
 // pendingStepsVersion is the version the migration of the pending rows of steps walks up from: the store as
-// 00213_evidence_capture_host.sql left it, which has no pending_work table.
-const pendingStepsVersion = 213
+// 00222_gate_starting.sql left it, which has no pending_work table.
+const pendingStepsVersion = 222
 
 // The invented steps the migration test seeds at pendingStepsVersion, each with its caller, end and mark.
 const (
@@ -168,7 +168,7 @@ func TestPendingWorkRecordStepMigrationRecordsStepsInFlight(t *testing.T) {
 	s, provider := storeAtVersion(t, pendingStepsVersion)
 	seedPendingStepsOlder(t, s)
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00214 from version %d: %v", pendingStepsVersion, err)
+		t.Fatalf("Up of 00223 from version %d: %v", pendingStepsVersion, err)
 	}
 
 	want := []PendingWork{

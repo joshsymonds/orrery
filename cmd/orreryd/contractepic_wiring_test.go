@@ -14,6 +14,7 @@ const contractWiringID = "orrery-1a2b3c4/contract-wiring"
 // session callerEventCreator, which receives nothing and is marked. No pass runs between the start round and the
 // accept, and options has no tick seam.
 func TestContractEpicOwnerAcceptWiringNoTicker(t *testing.T) {
+	t.Parallel()
 	st, getenv := openCallerWiringStore(t)
 	addStepSession(t, st, callerEventCreator)
 	proposeWiringContract(t, st)

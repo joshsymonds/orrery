@@ -26,7 +26,7 @@ const (
 	attentionWiringHost   = "synthetic-host"
 	attentionWiringBody   = "parked: synthetic reason"
 	attentionWiringStamp  = int64(1_700_000_000)
-	attentionWiringPrefix = "parked: "
+	attentionWiringPrefix = "A retry of the epic ends this park: "
 )
 
 // recordRoute is the Router the wiring test gives the host for its notices. It records each notice it is given.
@@ -73,7 +73,7 @@ func parkedNoticeRouted(t *testing.T, routed *recordRoute) bool {
 			t.Fatalf("push of epic notice: %v", err)
 		}
 		lines := strings.Split(note.Summary, "\n")
-		if desk.Title == attentionWiringTitle && strings.HasPrefix(lines[len(lines)-1], attentionWiringPrefix) {
+		if desk.Title == attentionWiringEpic && strings.HasPrefix(lines[len(lines)-1], attentionWiringPrefix) {
 			return true
 		}
 	}
@@ -122,9 +122,11 @@ func createAttentionEpic(t *testing.T, st *store.Store, steerer string) {
 }
 
 // TestSessionsHostRoutesParkedEpicNotice checks that a --sessions orreryd runs the attention loop through the
-// host's router. The synthetic epic parks for want of a role file, and the loop routes exactly one epic-keyed notice
-// that says so. The host then stops, and the loop ends with its notice given.
+// host's router. The synthetic epic parks for want of a role file, and with no steerer to hear it, the loop routes
+// exactly one epic-keyed notice that says so, which ends on the line a retry of the epic ends the park. The host then
+// stops, and the loop ends with its notice given.
 func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	env := map[string]string{
 		"XDG_STATE_HOME":  t.TempDir(),
@@ -169,8 +171,8 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 	ticks <- time.Time{}
 	ticks <- time.Time{}
 	if !parkedNoticeRouted(t, routed) {
-		t.Fatalf("no notice keyed by epic %s titled %q with a summary ending in a %q line was routed",
-			attentionWiringEpic, attentionWiringTitle, attentionWiringPrefix)
+		t.Fatalf("no notice keyed by epic %s titled with its id and a summary ending in a %q line was routed",
+			attentionWiringEpic, attentionWiringPrefix)
 	}
 	if err := host.stop(); err != nil {
 		t.Fatalf("stop sessions: %v", err)
@@ -189,6 +191,7 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 // sending, so the router raises its alert in the inbox again when it attaches, and the alert's push carries the stored
 // body.
 func TestRouterRestoresEpicNotice(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	source, err := json.Marshal(map[string]string{

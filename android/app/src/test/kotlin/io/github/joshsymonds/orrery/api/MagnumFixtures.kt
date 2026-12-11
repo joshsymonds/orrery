@@ -143,6 +143,10 @@ internal object MagnumFixtures {
         "blueprint_record_accounts_round9.binpb" to unary(BlueprintRecord::parseFrom),
         "blueprint_record_hosts_push.binpb" to unary(BlueprintRecord::parseFrom),
         "blueprint_record_host_capacity.binpb" to unary(BlueprintRecord::parseFrom),
+        "blueprint_record_cf_planet.binpb" to unary(BlueprintRecord::parseFrom),
+        "blueprint_record_cf_flight.binpb" to unary(BlueprintRecord::parseFrom),
+        "blueprint_record_cf_moons.binpb" to unary(BlueprintRecord::parseFrom),
+        "blueprint_record_sc_link.binpb" to unary(BlueprintRecord::parseFrom),
         "designs_begin.binpb" to unary(DesignsBeginResponse::parseFrom),
         "usage_field_totals.binpb" to unary(UsageFieldTotalsResponse::parseFrom),
     )

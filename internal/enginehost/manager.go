@@ -63,6 +63,15 @@ var ErrBadAnswer = errors.New("answer does not fit the open request")
 // it names a prompt another sender sent. Withdraw sends nothing.
 var ErrUnknownPrompt = errors.New("no owner prompt of the session has that prompt id")
 
+// The roles the bytes of a prompt are observed under when the engine, not a builder, sends it: a conversation's
+// prompt, a step's continuation, and a one-shot call (see telemetry.Daemon.PromptSent). A step's start takes its
+// builder's role.
+const (
+	promptRoleConversation = "conversation"
+	promptRoleContinue     = "continue"
+	promptRoleOneshot      = "oneshot"
+)
+
 // errSessionEnded reports a delivery to a session whose process ended after the Say found it live. Say resumes the session
 // and delivers once more.
 var errSessionEnded = errors.New("session ended before the message was delivered")
@@ -118,9 +127,11 @@ type NoticeSink interface {
 
 // Store reads the engine rows Reconcile settles, the ids of the sessions holding unfinished text that Reconcile clears, the
 // ids of the quiet sessions that Reconcile holds (see readQuiet), the rows Say resumes, checks and Seen marks, the prompts
-// a re-adopted holder has not written and how many prompts were written that no later turn end answers, the step rows
-// Continue respawns from, the failure markers Say checks, the prompt Withdraw names, by its prompt id, for its write id and
-// text, and the prompts OwnerInterrupt reads for the texts of the write ids Claude cancelled. *store.Store satisfies it.
+// a re-adopted holder has not written and how many prompts were written that no later turn end answers, the owner messages
+// a launch of a session carries (OwedPrompts, which Withdraw also reads), the step rows Continue respawns from, the prompt
+// Withdraw names, by its prompt id, for its write id and text, the prompts OwnerInterrupt reads for the texts of the write ids
+// Claude cancelled, and the tool calls, requests and long calls a turn has stored since its newest turn end, which a
+// re-adopted session's open calls are restored from (see restoreCallsLocked). *store.Store satisfies it.
 type Store interface {
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
@@ -128,9 +139,10 @@ type Store interface {
 	EngineSession(ctx context.Context, id string) (store.EngineRow, error)
 	HolderPrompts(ctx context.Context, id string) ([]store.HolderPrompt, error)
 	HolderPromptsUnanswered(ctx context.Context, id string) (int, error)
+	OwedPrompts(ctx context.Context, id string) ([]store.OwedPrompt, error)
+	StoredBlocking(ctx context.Context, id string) (store.TurnBlocking, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
-	EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error)
 	PromptWrite(ctx context.Context, id, promptID string) (store.PromptWrite, bool, error)
 	PromptsOfWrites(ctx context.Context, id string, writeIDs []string) ([]store.WritePrompt, error)
 	DeleteSessionCronJobs(ctx context.Context, session string) (int, error)
@@ -263,11 +275,18 @@ type liveSession struct {
 	bashCalls    map[string]struct{}
 	commandTasks map[string]struct{}
 	listed       []session.BackgroundTask
+	// calls tracks the main-conversation tool calls the session has open and its turn's blocking (see noteCallsLocked).
+	// requestCalls maps each request the host has open that pauses a call to that call's tool use id, so the call
+	// resumes once its requests close. Both are guarded by the manager's lock.
+	calls        callTracker
+	requestCalls map[string]string
 	held         bool
 	returned     bool
 	idleSince    time.Time
 	idleTimer    func() bool
 	idleStopped  bool
+	// longs holds the stuck clocks of a Director's open calls, which notice each long call once (see callLongs).
+	longs callLongs
 	// order is held by the pump while it records a line, by Answer from its send until it has queued the working state, so
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
 	// pump's turn ends and those decisions never interleave.
@@ -389,8 +408,7 @@ type Manager struct {
 	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
 	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
 	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
-	// later call with that key returns the error. A Say whose send failed also stores a failure marker for its prompt,
-	// which a later Say with that key returns after a restart too.
+	// later call with that key returns the error.
 	attemptMu sync.Mutex
 	attempts  map[attemptKey]*attempt
 
@@ -671,7 +689,8 @@ func (m *Manager) execute(
 // start starts the session id as req describes. It checks req, the host req names and that the manager is open, then records
 // the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req
 // is checked to be an absolute path only, since no host's directory is stat'ed on this machine (see checkStart). A host that
-// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers.
+// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers. The first
+// prompt is stored queued in the write that records it (see record).
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
 	place, hostErr := m.resolveHost(req.Host)
 	if err := checkStart(req); err != nil {
@@ -703,11 +722,13 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	}
 	live.sess.ExpectPrompt(writeID)
 	prompt := store.EnginePrompt{ID: id, Text: req.Prompt, WriteID: writeID, Client: req.Client}
-	if err = m.writer.Commit(ctx, id, prompt); err != nil {
+	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
+	if err = m.writer.Commit(ctx, id, prompt, queued); err != nil {
 		live.sess.DropPrompt(writeID)
 		return id, m.abandon(ctx, live, err)
 	}
 	m.setTurning(live, true)
+	m.metrics.PromptSent(ctx, promptRoleConversation, "", int64(len(req.Prompt)))
 	if err = live.sess.Prompt(writeID, req.Prompt); err != nil {
 		m.setTurning(live, false)
 		return id, m.abandon(ctx, live, err)
@@ -752,11 +773,14 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // stopLive stops live, the running session, and records it stopped once its pump has stored its last ops. It returns the error of the
 // stop, of the clear or of the record, wrapped with the session's id, or nil.
 func (m *Manager) stopLive(ctx context.Context, live *liveSession) error {
+	m.mu.Lock()
+	disarmAllCallLongsLocked(live)
+	m.mu.Unlock()
 	stopErr := live.sess.Stop()
 	if stopErr == nil {
 		m.clearStopped(ctx, live)
 	}
-	recordErr := m.recordStopped(ctx, live)
+	recordErr := m.recordStopped(ctx, live, store.EngineOwedDiscard{ID: live.id})
 	if stopErr == nil && recordErr == nil {
 		return nil
 	}
@@ -819,17 +843,24 @@ type SayRequest struct {
 // and returns its result, and sends nothing. Once begun, the attempt finishes even if ctx ends, and a Say whose ctx ends
 // returns ctx's error. With no attempt running, a req.PromptID that an engine_prompt event of the session already carries
 // makes Say return nil and do nothing else. An attempt that fails after it stores the prompt keeps its error, and a later
-// Say with that prompt id returns the error and does nothing else. A send that fails is recorded as the session's failed
-// state; the same write stores that prompt's failure marker, so a Say with that prompt id returns the stored reason and
-// does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
-// engine row has the id, and the errors of resumeSession when a live session cannot be started.
+// Say with that prompt id returns the error and does nothing else. Once the prompt is recorded, Say succeeds: a send of it
+// that then fails is recorded as the session's failed state with its notice, and the message stays queued, so the next
+// launch of the session writes it, and Say returns nil (see saySend). A step's failed send still returns its error. A
+// record that fails stores nothing and returns its error. It returns ErrEmptyPrompt for empty text, an error wrapping
+// ErrNoSession when no engine row has the id, and the errors of resumeSession when a live session cannot be started.
 //
 // The owner's Say ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is
 // then refused, so the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
+	return m.sayAs(ctx, req, store.PromptSenderOwner)
+}
+
+// sayAs is Say with sender as the sender the prompt is recorded with. A resume sends its prompt through it as the
+// engine, so the prompt is not the owner's (see Resume, resumeInterrupted).
+func (m *Manager) sayAs(ctx context.Context, req SayRequest, sender string) error {
 	defer m.calls.enter()()
 	m.endLossWait(req.ID)
-	if err := m.sayPrompt(ctx, req); err != nil {
+	if err := m.sayPrompt(ctx, req, sender); err != nil {
 		return err
 	}
 	m.wakeCron(req.ID)
@@ -837,8 +868,9 @@ func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	return nil
 }
 
-// sayPrompt sends req as Say does, without the call of the cron hook that Say makes once it returns nil.
-func (m *Manager) sayPrompt(ctx context.Context, req SayRequest) error {
+// sayPrompt sends req as Say does, recorded with sender as its sender, without the call of the cron hook that Say makes
+// once it returns nil.
+func (m *Manager) sayPrompt(ctx context.Context, req SayRequest, sender string) error {
 	if req.Text == "" {
 		return ErrEmptyPrompt
 	}
@@ -853,13 +885,6 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest) error {
 		ctx,
 		attemptKey{session: req.ID, prompt: req.PromptID},
 		func(ctx context.Context) (string, error) {
-			reason, failed, err := m.store.EnginePromptFailure(ctx, req.ID, req.PromptID)
-			if err != nil {
-				return "", fmt.Errorf("check failure of prompt %s of session %s: %w", req.PromptID, req.ID, err)
-			}
-			if failed {
-				return "", fmt.Errorf("prompt %s of session %s failed to send: %s", req.PromptID, req.ID, reason)
-			}
 			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
 			if err != nil {
 				return "", err
@@ -867,7 +892,7 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest) error {
 			if recorded {
 				return "", nil
 			}
-			return "", m.say(ctx, req)
+			return "", m.say(ctx, req, sender)
 		},
 		func(ctx context.Context) bool {
 			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
@@ -891,11 +916,11 @@ func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool
 // resumeOrQueue). A live one whose host reads unreachable is delivered to all the same: the delivery's host work waits in the host's
 // inbox until the host answers. A session that ends between the lookup and the delivery is resumed once more, then the
 // delivery fails.
-func (m *Manager) say(ctx context.Context, req SayRequest) error {
+func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error {
 	live, err := m.live(req.ID)
 	if errors.Is(err, ErrNoSession) {
 		message := store.EnginePrompt{
-			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: store.PromptSenderOwner, Client: req.Client,
+			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
 		}
 		var queued bool
 		live, queued, err = m.resumeOrQueue(ctx, req.ID, &message, nil)
@@ -909,10 +934,10 @@ func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	if err != nil {
 		return fmt.Errorf("say to session %s: %w", req.ID, err)
 	}
-	err = m.deliver(ctx, live, req)
+	err = m.deliver(ctx, live, req, sender)
 	if errors.Is(err, errSessionEnded) {
 		if live, _, err = m.resumeOrQueue(ctx, req.ID, nil, nil); err == nil {
-			err = m.deliver(ctx, live, req)
+			err = m.deliver(ctx, live, req, sender)
 		}
 	}
 	if err != nil {
@@ -921,30 +946,31 @@ func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	return nil
 }
 
-// deliver writes the message of req to live (see decide) and sends it.
-func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest) error {
-	sendNow, err := m.decide(ctx, live, req)
+// deliver writes the message of req to live, recorded with sender (see decide), and sends it.
+func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest, sender string) error {
+	sendNow, err := m.decide(ctx, live, req, sender)
 	if err != nil {
 		return err
 	}
 	return sendNow()
 }
 
-// decide makes the delivery decision for req on live under live's order lock, so it is made against the session's turn as
-// the pump leaves it. A request the session has open is declined first (see declineLocked). The owner's message clears the
-// quiet that his Interrupt set, so caller events are delivered again (see claimFree). Every message is then written at once
-// as the session's next prompt, whatever the session is doing: a turn running, whoever started it, a background task
-// listed, or the session idle. Nothing is held and no turn is interrupted. decide returns the send to make once the lock is
-// released, since a send waits on the holder and the pump needs the lock to record the turn end the send follows. It
-// returns errSessionEnded when live is no longer the session the manager runs.
-func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest) (func() error, error) {
+// decide makes the delivery decision for req on live under live's order lock, so it is made against the session's turn
+// as the pump leaves it. A request the session has open is declined first (see declineLocked). The message clears the
+// quiet that his Interrupt set, whether the owner's Say or a resume sends it, so caller events are delivered again (see
+// claimFree). Every message is then written at once as the session's next prompt, recorded with sender, whatever the
+// session is doing: a turn running, whoever started it, a background task listed, or the session idle. Nothing is held
+// and no turn is interrupted. decide returns the send to make once the lock is released, since a send waits on the
+// holder and the pump needs the lock to record the turn end the send follows. It returns errSessionEnded when live is
+// no longer the session the manager runs.
+func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest, sender string) (func() error, error) {
 	live.order.Lock()
 	defer live.order.Unlock()
 	if !m.isLive(live) {
 		return nil, errSessionEnded
 	}
 	message := store.EnginePrompt{
-		ID: live.id, Text: req.Text, PromptID: req.PromptID, Sender: store.PromptSenderOwner, Client: req.Client,
+		ID: live.id, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
 	}
 	if err := m.declineLocked(ctx, live); err != nil {
 		return nil, err
@@ -960,7 +986,7 @@ func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest)
 	}
 	m.mu.Unlock()
 	wasTurning := m.markSending(live)
-	return func() error { return m.sendSay(ctx, live, message, wasTurning) }, nil
+	return func() error { return m.saySend(ctx, live, message, wasTurning) }, nil
 }
 
 // isLive reports whether live is the session the manager runs under its id, whose pump has not ended.
@@ -1014,10 +1040,11 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 	return nil
 }
 
-// Resume sends resumePrompt to the session id as its next prompt, through Say, so that its interrupted or lost turn
-// continues on its Claude session. It returns an error wrapping ErrNoSession when no engine row has id, and an error
-// wrapping ErrNotResumable, saying which condition failed, when the row is neither interrupted nor lost, or has no
-// Claude session. A refused Resume sends nothing.
+// Resume sends resumePrompt to the session id as its next prompt, through Say's path, so that its interrupted or lost
+// turn continues on its Claude session. The prompt is recorded with the engine as its sender, not the owner's. It
+// returns an error wrapping ErrNoSession when no engine row has id, and an error wrapping ErrNotResumable, saying which
+// condition failed, when the row is neither interrupted nor lost, or has no Claude session. A refused Resume sends
+// nothing.
 func (m *Manager) Resume(ctx context.Context, id string) error {
 	defer m.calls.enter()()
 	row, err := m.engineRow(ctx, id)
@@ -1033,7 +1060,7 @@ func (m *Manager) Resume(ctx context.Context, id string) error {
 	if row.ClaudeSession == "" {
 		return fmt.Errorf("resume session %s: %w: it has no Claude session", id, ErrNotResumable)
 	}
-	return m.Say(ctx, SayRequest{ID: id, Text: resumePrompt})
+	return m.sayAs(ctx, SayRequest{ID: id, Text: resumePrompt}, store.PromptSenderEngine)
 }
 
 // DeliverRequest is what Deliver needs: the session ID, the text of the event's prompt, and the PromptID that the
@@ -1205,7 +1232,8 @@ func (m *Manager) resumeOrQueue(
 }
 
 // queueWaiting stores message, a prompt for the session of ado, which waits for its holder's answer, so that the holder is sent it once it
-// answers, in the order of its queueing (see sealPrompts). It applies admit to the session's row first, as a resume would. It reports whether
+// answers, in the order of its queueing (see sealPrompts). It stores the prompt queued in the write that records it, as record does for a
+// session that is not a step. It applies admit to the session's row first, as a resume would. It reports whether
 // it stored the prompt: it stores nothing once ado has sealed its prompts or Stop has begun on it, and the caller then waits for ado to end.
 // A session that is a step takes no prompt this way, and is refused as resumeSession refuses it.
 func (m *Manager) queueWaiting(
@@ -1228,10 +1256,7 @@ func (m *Manager) queueWaiting(
 		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
 	}
 	message.WriteID = writeID
-	ops := []store.EngineOp{message}
-	if message.Sender == store.PromptSenderOwner {
-		ops = append(ops, store.EnginePromptState{ID: ado.id, WriteID: writeID, State: store.PromptQueued})
-	}
+	ops := []store.EngineOp{message, store.EnginePromptState{ID: ado.id, WriteID: writeID, State: store.PromptQueued}}
 	ado.handoff.Lock()
 	if ado.sealed || ado.stopped || ado.settling {
 		ado.handoff.Unlock()
@@ -1379,34 +1404,59 @@ func (m *Manager) send(
 		m.setTurning(live, false)
 		return err
 	}
+	m.metrics.PromptSent(ctx, promptRoleContinue, "", int64(len(prompt.Text)))
 	if err = m.transmit(live, prompt.Text, writeID); err != nil {
-		return m.failSend(ctx, live, prompt, err)
+		return m.failSend(ctx, live, err)
 	}
 	return nil
+}
+
+// saySend is the send of an owner's Say to the live session that is not a step (see decide). A transmit that fails after the
+// record stored the message does not fail the Say: the message is owed to the session and the next launch writes it, and
+// failSend has recorded the session failed with its notice. The error is logged, as the owner is told of the failure
+// through the notice. A record that fails returns its error.
+func (m *Manager) saySend(ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool) error {
+	recorded, err := m.sendRecorded(ctx, live, message, wasTurning)
+	if recorded && err != nil {
+		m.logger.WarnContext(ctx, "transmit of recorded say failed", "session", live.id, "err", err)
+		return nil
+	}
+	return err
 }
 
 // sendSay writes message, an owner's message to the live session that is not a step, as its next prompt at once, then
 // sends its text (see record and transmit). wasTurning is whether a turn ran before the message, which a failed record
 // leaves as it was: a turn that runs still runs, and an idle session stays idle. The send ends when sendSay returns (see
-// endSend).
+// endSend). It returns the error of a record that fails, and of a transmit that fails (see failSend), as a caller event
+// reads them.
 func (m *Manager) sendSay(ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool) error {
+	_, err := m.sendRecorded(ctx, live, message, wasTurning)
+	return err
+}
+
+// sendRecorded is sendSay, and also reports whether record stored message, so a caller can tell a transmit that failed after
+// the record from a record that failed. The send ends when sendRecorded returns (see endSend).
+func (m *Manager) sendRecorded(
+	ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool,
+) (bool, error) {
 	defer m.endSend(live)
 	writeID, err := m.record(ctx, live, message)
 	if err != nil {
 		m.setTurning(live, wasTurning)
-		return err
+		return false, err
 	}
+	m.metrics.PromptSent(ctx, promptRoleConversation, "", int64(len(message.Text)))
 	if err = m.transmit(live, message.Text, writeID); err != nil {
-		return m.failSend(ctx, live, message, err)
+		return true, m.failSend(ctx, live, err)
 	}
-	return nil
+	return true, nil
 }
 
 // record stores prompt as the next prompt of live, with the working state and the ops with it, in one write, and returns the
-// write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). An
-// owner's prompt to a session that is not a step is stored queued too (see store.EnginePromptState), since claude has not
-// yet taken it in. A write that fails stores nothing, and the caller settles the turn. A step sends no notice, and an engine
-// session's owner is told the session changed.
+// write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). A
+// prompt to a session that is not a step is stored queued in that write, whatever its sender, since claude has not yet taken
+// it in (see store.EnginePromptState). A write that fails stores nothing, and the caller settles the turn. A step sends no
+// notice, and an engine session's owner is told the session changed.
 func (m *Manager) record(
 	ctx context.Context,
 	live *liveSession,
@@ -1422,7 +1472,7 @@ func (m *Manager) record(
 	prompt.WriteID = writeID
 	live.sess.ExpectPrompt(writeID)
 	ops := []store.EngineOp{prompt, store.EngineSet{ID: id, Changes: store.EngineChanges{State: &working}}}
-	if !live.step && prompt.Sender == store.PromptSenderOwner {
+	if !live.step {
 		ops = append(ops, store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued})
 	}
 	ops = append(ops, with...)
@@ -1448,20 +1498,18 @@ func (m *Manager) transmit(live *liveSession, text, writeID string) error {
 	return nil
 }
 
-// failSend records the session failed with err, the error of a transmit of prompt, and returns the error to report. With a
-// prompt.PromptID the same write stores that prompt's failure marker, so a Say with that prompt id returns the reason. A step
-// sends no notice, so its failed send is recorded without one.
-func (m *Manager) failSend(ctx context.Context, live *liveSession, prompt store.EnginePrompt, err error) error {
+// failSend records the session failed with err, the error of a transmit, and returns the error to report. The same write
+// discards each prompt the process had not started (see store.EngineUnstartedDiscard), so an owner message stays owed and a
+// caller event is owed to its caller again. A step sends no notice, so its failed send is recorded without one. The failure
+// stores no marker for its prompt, so a Say with that prompt id is not refused by it.
+func (m *Manager) failSend(ctx context.Context, live *liveSession, err error) error {
 	m.setTurning(live, false)
-	var marks []store.EngineOp
-	if prompt.PromptID != "" {
-		marks = append(marks, store.EnginePromptFailed{ID: live.id, PromptID: prompt.PromptID, Reason: err.Error()})
-	}
+	discard := store.EngineUnstartedDiscard{ID: live.id}
 	var recordErr error
 	if live.step {
-		recordErr = m.writeFailed(ctx, live.id, err, marks...)
+		recordErr = m.writeFailed(ctx, live.id, err, discard)
 	} else {
-		recordErr = m.recordFailed(ctx, live.id, live.dir, err, marks...)
+		recordErr = m.recordFailed(ctx, live.id, live.dir, err, discard)
 	}
 	return fmt.Errorf("send prompt to session %s: %w", live.id, errors.Join(err, recordErr))
 }
@@ -1834,14 +1882,22 @@ func (m *Manager) interruptLive(ctx context.Context, live *liveSession, send fun
 	return nil
 }
 
-// Withdraw takes back the owner prompt of session id that carries prompt id promptID from Claude's queue, and returns
-// its text. An empty promptID returns no texts and sends nothing. A promptID that no owner prompt of the session
-// carries returns an error wrapping ErrUnknownPrompt and sends nothing. It returns an error wrapping ErrNoSession when
-// no engine row has id, and no texts when the session is not live. A live session's Claude cancels the prompt only
-// while it is still queued, so the reply says whether it did: a cancelled prompt's text is returned, and a prompt
-// Claude already took in returns no texts and no error. Withdraw stores nothing. The cancelled state Claude reports for
-// the prompt is what makes the prompt answered, live and in a re-adopted session. It holds no lock while it waits for
-// the reply, which reaches it through the session's reader, since the pump takes the session's order lock.
+// Withdraw takes back the owner prompt of session id that carries prompt id promptID, and returns its text. An empty
+// promptID returns no texts and sends nothing. A promptID that no owner prompt of the session carries returns an error
+// wrapping ErrUnknownPrompt and sends nothing. It returns an error wrapping ErrNoSession when no engine row has id.
+//
+// A live session's Claude cancels the prompt only while it is still queued, so the reply says whether it did: a
+// cancelled prompt's text is returned, and a prompt Claude already took in returns no texts and no error. On this path
+// Withdraw stores nothing. The cancelled state Claude reports for the prompt is what makes the prompt answered, live and
+// in a re-adopted session. It holds no lock while it waits for the reply, which reaches it through the session's reader,
+// since the pump takes the session's order lock.
+//
+// A session that is not live has no Claude to cancel the prompt. When the prompt is owed (its write id is among the
+// owner messages the session is owed, see Store.OwedPrompts), Withdraw records it canceled, so the next launch does not
+// carry it, and returns its text. Otherwise it returns no texts and no error. The check and the record run under the
+// lock of the session's host (see lockOf), which a launch also holds, so a launch that carries the prompt either carries
+// it first, and Withdraw then takes the live path, or never sees it owed. A session whose re-adoption waits for its
+// holder's answer has its holder as its process, which may still write the prompt, so it returns no texts too.
 func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, error) {
 	defer m.calls.enter()()
 	if _, err := m.engineRow(ctx, id); err != nil {
@@ -1859,8 +1915,11 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 	}
 	live, err := m.live(id)
 	if errors.Is(err, ErrNoSession) {
-		// A session that is not live has no queue to take the prompt back from.
-		return nil, nil
+		var texts []string
+		texts, live, err = m.withdrawOwed(ctx, id, prompt)
+		if err == nil && live == nil {
+			return texts, nil
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("withdraw prompt %s from session %s: %w", promptID, id, err)
@@ -1873,6 +1932,39 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 		return nil, nil
 	}
 	return []string{prompt.Text}, nil
+}
+
+// withdrawOwed is Withdraw's path for an owner prompt of session id that is not live. It holds the lock of id's host, as
+// resumeSession does, while it checks that no process runs the session and records the cancel. A launch holds that lock
+// too, so the launch either carries the prompt before this check, and the session is then live, or never sees it owed.
+// When the session is live by the time the lock is held, it returns that session, and the caller cancels the prompt on
+// the live path, after the lock is released. A session whose re-adoption waits for its holder's answer has its holder as
+// its process, so it returns no texts. Otherwise, when prompt is owed (see Store.OwedPrompts), it records the prompt
+// canceled and returns its text. A prompt that is not owed returns no texts. The caller holds no lock.
+func (m *Manager) withdrawOwed(
+	ctx context.Context, id string, prompt store.PromptWrite,
+) ([]string, *liveSession, error) {
+	lock := m.lockOf(ctx, id)
+	lock.Lock()
+	defer lock.Unlock()
+	if live, err := m.live(id); err == nil {
+		return nil, live, nil
+	}
+	if m.attachWaitOf(id) != nil {
+		return nil, nil, nil
+	}
+	owed, err := m.store.OwedPrompts(ctx, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read owed prompts of session %s: %w", id, err)
+	}
+	if !slices.ContainsFunc(owed, func(message store.OwedPrompt) bool { return message.WriteID == prompt.WriteID }) {
+		return nil, nil, nil
+	}
+	canceled := store.EnginePromptState{ID: id, WriteID: prompt.WriteID, State: store.PromptCancelled}
+	if err = m.writer.Commit(ctx, id, canceled); err != nil {
+		return nil, nil, fmt.Errorf("record prompt %s of session %s canceled: %w", prompt.WriteID, id, err)
+	}
+	return []string{prompt.Text}, nil, nil
 }
 
 // live returns the live session id, or an error wrapping ErrNoSession when no session with that id is live.
@@ -2004,6 +2096,11 @@ func (m *Manager) hostOf(row store.EngineRow) (placedHost, error) {
 // sessions on is refused before anything starts, and so is left as it is. A host that reads unreachable does not refuse
 // the resume: its spawn's host work waits in the host's inbox until the host answers. A failed directory check or spawn
 // records the row failed.
+//
+// The owner messages the session is owed are read before the launch is recorded, and the launch carries them (see
+// store.EngineLaunch). Once the process is registered live, each is written to it in order (see sendUnwritten), so they
+// come before the prompt the caller sends once resume returns. A carry write that fails ends the process and records the
+// row failed, as a failed spawn does; the messages stay owed.
 func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession, error) {
 	if err := m.checkOpen(); err != nil {
 		return nil, err
@@ -2015,11 +2112,30 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
-	live, err := m.spawnLive(ctx, row.ID, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, host: place.host})
+	owed, err := m.store.OwedPrompts(ctx, row.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
+	}
+	carried := carriedPrompts(owed)
+	live, err := m.spawnLive(ctx, row.ID, row.Dir,
+		spawnSpec{claudeSession: row.ClaudeSession, host: place.host, carried: carried})
 	if err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
+	if err = m.sendUnwritten(ctx, live, carried); err != nil {
+		return nil, errors.Join(err, m.abandon(ctx, live, err))
+	}
 	return live, nil
+}
+
+// carriedPrompts returns owed, the owner messages a session is owed, as the prompts a launch carries: their write ids and
+// texts, in their order.
+func carriedPrompts(owed []store.OwedPrompt) []store.HolderPrompt {
+	prompts := make([]store.HolderPrompt, 0, len(owed))
+	for _, message := range owed {
+		prompts = append(prompts, store.HolderPrompt{WriteID: message.WriteID, Text: message.Text})
+	}
+	return prompts
 }
 
 // engineRow returns the engine row with id. It returns an error wrapping ErrNoSession when no engine row has that id.
@@ -2158,15 +2274,19 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	live.agents = row.Awaited
 	m.updateIdleLocked(live)
 	m.mu.Unlock()
-	reply := m.replay(live, rec, re.lines)
-	if err := m.markWorking(ctx, live, row); err != nil {
+	reply, err := m.replayCalls(ctx, live, rec, row.ID, re.lines)
+	if err != nil {
+		return "", err
+	}
+	err = m.markWorking(ctx, live, row)
+	if err != nil {
 		return "", err
 	}
 	prompts, err := m.sealPrompts(ctx, re)
 	if err != nil {
 		return "", err
 	}
-	err = m.sendUnwritten(live, prompts)
+	err = m.sendUnwritten(ctx, live, prompts)
 	if err != nil {
 		return "", err
 	}
@@ -2197,6 +2317,128 @@ func (m *Manager) sealPrompts(ctx context.Context, re *readoption) ([]store.Hold
 		return nil, fmt.Errorf("read prompts of session %s: %w", id, err)
 	}
 	return unwrittenPrompts(prompts, re.written), nil
+}
+
+// replayCalls runs the replay of a re-adopted session id through live and rec (see replay), then restores the calls the replay
+// leaves open from the stored blocking state of the session's turn (see restoreCallsLocked). It returns the reply the replay
+// leaves, and an error when the stored state cannot be read, in which case no line is replayed.
+func (m *Manager) replayCalls(
+	ctx context.Context, live *liveSession, rec *recorder, id string, lines []session.Line,
+) (string, error) {
+	stored, err := m.store.StoredBlocking(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("read blocking of session %s: %w", id, err)
+	}
+	reply := m.replay(live, rec, lines)
+	m.mu.Lock()
+	m.restoreCallsLocked(live, stored, m.now())
+	m.mu.Unlock()
+	return reply, nil
+}
+
+// restoreCallsLocked sets the open calls of live, a re-adopted session, to the calls its replay leaves open, placed by the
+// stored blocking state of its turn (see callSeeds and restoredTracker). A call the replay closed is not kept: no stored event
+// gives the time it ended, so the turn's blocking counts the calls still open. The stuck clocks of the calls are settled
+// too (see restoreCallLongsLocked). The caller holds the lock.
+func (m *Manager) restoreCallsLocked(live *liveSession, stored store.TurnBlocking, now time.Time) {
+	seeds := callSeeds(live.calls.open(), storedStarts(stored), storedPauses(stored, live.requestCalls), now)
+	live.calls = restoredTracker(seeds, now)
+	m.restoreCallLongsLocked(live, stored.Long, now)
+}
+
+// callSeed is one moment a re-adopted call is placed at: its start, or the pause of its request, at the reading at.
+type callSeed struct {
+	at    time.Time
+	call  openCall
+	pause bool
+}
+
+// storedStarts returns, by tool use id, the time of each call's stored tool_call block, the earliest when a call has several.
+func storedStarts(stored store.TurnBlocking) map[string]time.Time {
+	starts := make(map[string]time.Time, len(stored.Calls))
+	for _, call := range stored.Calls {
+		if _, seen := starts[call.ToolUseID]; !seen {
+			starts[call.ToolUseID] = call.At
+		}
+	}
+	return starts
+}
+
+// storedPauses returns, by tool use id, the earliest stored time of the requests in requestCalls, which map each open request
+// to the call it waits on.
+func storedPauses(stored store.TurnBlocking, requestCalls map[string]string) map[string]time.Time {
+	pauses := map[string]time.Time{}
+	for _, request := range stored.Requests {
+		toolUseID, open := requestCalls[request.RequestID]
+		if !open {
+			continue
+		}
+		if at, seen := pauses[toolUseID]; !seen || request.At.Before(at) {
+			pauses[toolUseID] = request.At
+		}
+	}
+	return pauses
+}
+
+// callSeeds returns the start of each of calls, and the pause of each paused one, placed at its stored time or at now when it
+// has none, a start no later than now, and a pause no earlier than its start. The seeds are in time order, a start before a
+// pause at the same reading.
+func callSeeds(calls []openCall, starts, pauses map[string]time.Time, now time.Time) []callSeed {
+	var seeds []callSeed
+	for _, call := range calls {
+		start, ok := starts[call.id]
+		if !ok || start.After(now) {
+			start = now
+		}
+		seeds = append(seeds, callSeed{at: start, call: call})
+		if !call.paused {
+			continue
+		}
+		at, ok := pauses[call.id]
+		if !ok || at.After(now) {
+			at = now
+		}
+		if at.Before(start) {
+			at = start
+		}
+		seeds = append(seeds, callSeed{at: at, call: call, pause: true})
+	}
+	slices.SortStableFunc(seeds, compareSeeds)
+	return seeds
+}
+
+// compareSeeds orders two seeds by their readings, a start before a pause at the same reading.
+func compareSeeds(first, second callSeed) int {
+	if c := first.at.Compare(second.at); c != 0 {
+		return c
+	}
+	switch {
+	case first.pause == second.pause:
+		return 0
+	case second.pause:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// restoredTracker returns the tracker of the seeds, which it passes through in order, each start and pause at its reading, and
+// then advances to now. Its blocked time is credited from the earliest seed, so no time before it is.
+func restoredTracker(seeds []callSeed, now time.Time) callTracker {
+	tracker := newCallTracker(now)
+	if len(seeds) > 0 {
+		tracker = newCallTracker(seeds[0].at)
+	}
+	for _, seed := range seeds {
+		if seed.pause {
+			tracker.pause(seed.at, seed.call.id)
+			continue
+		}
+		tracker.startAt(seed.at, seed.at, seed.call.id, seed.call.name, "")
+		tracker.input(seed.at, seed.call.id, "", seed.call.input)
+	}
+	tracker.advance(now)
+	return tracker
 }
 
 // replay runs the replayed lines through noteEvent and rec, with rec's ops discarded, and returns the reply the lines
@@ -2241,12 +2483,20 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	return nil
 }
 
-// sendUnwritten sends each of prompts to live's session, in order: the prompts its holder has not written (see sealPrompts). A prompt
-// the holder applied is never sent again, since the holder forgets a write once it is settled, so it would apply it twice. Each send
-// marks the turn running.
-func (m *Manager) sendUnwritten(live *liveSession, prompts []store.HolderPrompt) error {
+// sendUnwritten sends each of prompts to live's session, in order. It is the one send path of the prompts a process is written
+// that were stored before it: the prompts a re-adopted holder has not written (see sealPrompts), and the owner messages a launch
+// carries (see resume). A prompt the holder applied is never sent again, since the holder forgets a write once it is settled, so
+// it would apply it twice. Each send is expected by the session, so it counts unanswered until a turn end answers it, and marks
+// the turn running. Each is observed as a step's continuation or a conversation's prompt, by live's kind.
+func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts []store.HolderPrompt) error {
+	role := promptRoleConversation
+	if live.step {
+		role = promptRoleContinue
+	}
 	for _, prompt := range prompts {
+		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
+		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
 		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}
@@ -2290,6 +2540,7 @@ func (m *Manager) Close() {
 	running := make([]*liveSession, 0, len(m.sessions))
 	for _, live := range m.sessions {
 		live.closing = true
+		disarmAllCallLongsLocked(live)
 		running = append(running, live)
 	}
 	// A re-adoption waiting for its holder's answer is cancelled, so it ends with nothing recorded and its holder running (see
@@ -2583,6 +2834,9 @@ func (m *Manager) closeRequest(live *liveSession, requestID string) {
 	defer m.mu.Unlock()
 	_, open := live.requests[requestID]
 	delete(live.requests, requestID)
+	now := m.now()
+	m.resumeRequestCallLocked(live, requestID, now)
+	m.syncCallLongsLocked(live, now)
 	m.updateIdleLocked(live)
 	m.wakeIfNoneOpen(live, open)
 }
@@ -2723,7 +2977,8 @@ func newWriteID() (string, error) {
 
 // spawnSpec describes the process a spawn starts: the claude session it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
-// step session. host is the host the process starts on.
+// step session. host is the host the process starts on. carried is the owner messages the process is owed, which the launch
+// records by write id (see resume); a spawn that carries none has none.
 type spawnSpec struct {
 	claudeSession string
 	model         string
@@ -2733,14 +2988,19 @@ type spawnSpec struct {
 	step          bool
 	observer      StepObserver
 	host          holderhost.Host
+	carried       []store.HolderPrompt
 }
 
 // spawn starts the session process for id in dir as sp describes, ctx bounding its launch. The prompt is not sent here.
-// The launch of id is committed before the holder starts, so a commit that fails fails the spawn too. The host sp names
-// starts the process (see holderhost.Local.Launch), which resolves claude and builds the process's settings, so settings
-// that cannot be read fail the spawn before claude runs.
+// The launch of id, which records the write ids sp carries, is committed before the holder starts, so a commit that fails
+// fails the spawn too. The host sp names starts the process (see holderhost.Local.Launch), which resolves claude and builds
+// the process's settings, so settings that cannot be read fail the spawn before claude runs.
 func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*session.Session, error) {
-	if err := m.writer.Commit(ctx, id, store.EngineLaunch{ID: id}); err != nil {
+	carried := make([]string, 0, len(sp.carried))
+	for _, prompt := range sp.carried {
+		carried = append(carried, prompt.WriteID)
+	}
+	if err := m.writer.Commit(ctx, id, store.EngineLaunch{ID: id, Carried: carried}); err != nil {
 		return nil, fmt.Errorf("launch session %s: %w", id, err)
 	}
 	sess, err := sp.host.Launch(ctx, holderhost.Spec{
@@ -2781,6 +3041,7 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 		delete(m.sessions, live.id)
 	}
 	m.disarmIdleLocked(live)
+	disarmAllCallLongsLocked(live)
 	if live.holderEnd != nil {
 		// The drain of the session is a stop of it, which the engine's work waits on until the drain has settled its row.
 		m.beginStopLocked(live)
@@ -2819,11 +3080,11 @@ func eventOps(rec *recorder, event session.Event, note noted, lost *lostExit) []
 	case !ok:
 		return rec.ops(event)
 	case note.followed:
-		return rec.followedTurnEnd(ended, note.ownerInterrupted)
+		return rec.followedTurnEnd(ended, note.ownerInterrupted, note.turn)
 	case note.held:
-		return rec.heldTurnEnd(ended)
+		return rec.heldTurnEnd(ended, note.turn)
 	default:
-		return rec.turnEnd(ended, protocol.StateDone, note.ownerInterrupted)
+		return rec.turnEnd(ended, protocol.StateDone, note.ownerInterrupted, note.turn)
 	}
 }
 
@@ -3091,6 +3352,9 @@ func (m *Manager) setInterrupting(live *liveSession, interrupting bool) {
 // recordLine).
 type noted struct {
 	record, interrupted, ownerInterrupted, handed, followed, held, opened, idle bool
+	// turn is the blocking of a turn's end: the turn's calls as noteCallsLocked ended them, nil when the turn had no
+	// main-conversation call.
+	turn *callTurn
 }
 
 // opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished content, a tool
@@ -3129,11 +3393,13 @@ func opensTurn(event session.Event) bool {
 // claude started by itself, as a background task's end starts: the turn is marked running, and noteEvent reports it
 // opened. A draining session whose turn ends is retired in the same lock hold (see retireLocked). The exit of a session
 // that Close or a retirement is stopping is not recorded here: recordClosed records a closed session's state from its
-// turn instead, and under a holder scope records nothing, and a retired session records nothing.
+// turn instead, and under a holder scope records nothing, and a retired session records nothing. It feeds the calls of live
+// first (see noteCallsLocked), and a turn's end carries the blocking of the turn it ends (see noted.turn).
 func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool) noted {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.updateIdleLocked(live)
+	turn := m.noteCallsLocked(live, event)
 	opened := false
 	if pumping && opensTurn(event) && !live.turning {
 		live.turning = true
@@ -3157,7 +3423,9 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 		m.wakeIfNoneOpen(live, open)
 	case session.TurnEnded:
 		clear(live.bashCalls)
-		return m.noteTurnEndedLocked(live, ev, pumping)
+		note := m.noteTurnEndedLocked(live, ev, pumping)
+		note.turn = turn
+		return note
 	case session.Exited:
 		live.turning = false
 		live.held = false
@@ -3175,6 +3443,63 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 		live.exited = true
 	}
 	return noted{record: true, opened: opened}
+}
+
+// noteCallsLocked feeds the main-conversation tool calls of live the event gives, at the manager's clock reading: a call
+// starts, takes its input and ends, and a request the host has open pauses its call until the request closes (see
+// resumeRequestCallLocked). A turn's end ends the calls the turn still has open, interrupted, and returns the turn's
+// blocking, or nil when the turn had no main-conversation call. An exit ends them with nothing recorded. Each feed then
+// brings the stuck clocks of live in line with its open calls (see syncCallLongsLocked). The caller holds the lock.
+func (m *Manager) noteCallsLocked(live *liveSession, event session.Event) *callTurn {
+	at := m.now()
+	defer m.syncCallLongsLocked(live, at)
+	switch ev := event.(type) {
+	case session.ToolCallStarted:
+		live.calls.start(at, ev.ToolUseID, ev.Name, ev.ParentToolUseID)
+	case session.Block:
+		if ev.Kind == session.BlockToolCall {
+			live.calls.input(at, ev.ToolUseID, ev.ParentToolUseID, string(ev.Input))
+		}
+		if ev.Kind == session.BlockToolResult {
+			live.calls.finish(at, ev.ToolUseID, ev.ParentToolUseID, ev.IsError)
+		}
+	case session.Request:
+		// A step's requests are denied as they arrive (see answerStepRequest), so a step's call never waits on one, even a
+		// request its replay shows open.
+		if ev.ToolUseID != "" && !ev.Refused && !ev.Answered && !live.step {
+			if live.requestCalls == nil {
+				live.requestCalls = map[string]string{}
+			}
+			live.requestCalls[ev.RequestID] = ev.ToolUseID
+			live.calls.pause(at, ev.ToolUseID)
+		}
+	case session.RequestCancelled:
+		m.resumeRequestCallLocked(live, ev.RequestID, at)
+	case session.TurnEnded:
+		turn, had := live.calls.endTurn(at)
+		clear(live.requestCalls)
+		if had {
+			return &turn
+		}
+	case session.Exited:
+		live.calls.endTurn(at)
+		clear(live.requestCalls)
+	}
+	return nil
+}
+
+// resumeRequestCallLocked closes the request requestID of live at the reading at. Its call resumes once no other request the
+// host has open waits on it (see noteCallsLocked). A request that is not open is left alone. The caller holds the lock.
+func (m *Manager) resumeRequestCallLocked(live *liveSession, requestID string, at time.Time) {
+	toolUseID, open := live.requestCalls[requestID]
+	if !open {
+		return
+	}
+	delete(live.requestCalls, requestID)
+	if slices.Contains(slices.Collect(maps.Values(live.requestCalls)), toolUseID) {
+		return
+	}
+	live.calls.resume(at, toolUseID)
 }
 
 // noteTurnEndedLocked tracks the end of a turn of live, as noteEvent gives it. A turn's end that a prompt the session counts
@@ -3267,8 +3592,9 @@ func (m *Manager) untrackStopped(ctx context.Context, live *liveSession) {
 // beginStopLocked registers live, which Release or stopIdle has just taken out of the live set, as stopping until endStop
 // is called once its stop has returned. Until then Close waits for live.stopped, and awaitStopping waits for the holder's
 // directory, so no stop of this manager is left touching a holder directory that a new holder takes. The caller holds the
-// lock.
+// lock. Its stuck clocks are disarmed, since no call of a session being stopped is noticed.
 func (m *Manager) beginStopLocked(live *liveSession) {
+	disarmAllCallLongsLocked(live)
 	live.stopped = make(chan struct{})
 	m.stopping[live.id] = live
 }
@@ -3415,9 +3741,10 @@ func (m *Manager) waitPump(ctx context.Context, live *liveSession) error {
 
 // recordStopped waits for the pump of live to finish, then records live stopped, with its unfinished text removed, each
 // background task still running recorded stopped, and each prompt claude had not started recorded discarded, unless its
-// exit already recorded them. A stopped session's turn has ended, and a stopped process delivers no exit of its own.
-// The stop tells the owner the session changed. It returns the error of the wait or of the write.
-func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
+// exit already recorded them. Each extra op is recorded in the same write, after those discards. A stopped session's turn
+// has ended, and a stopped process delivers no exit of its own. The stop tells the owner the session changed. It returns
+// the error of the wait or of the write.
+func (m *Manager) recordStopped(ctx context.Context, live *liveSession, extra ...store.EngineOp) error {
 	if err := m.waitPump(ctx, live); err != nil {
 		return err
 	}
@@ -3425,8 +3752,10 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 		return nil
 	}
 	stopped := stateStopped
-	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id},
-		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}}, store.EngineUntrack{ID: live.id})
+	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id})
+	ops = append(ops, extra...)
+	ops = append(ops, store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}},
+		store.EngineUntrack{ID: live.id})
 	err := m.writer.Commit(ctx, live.id, ops...)
 	if err != nil {
 		return fmt.Errorf("record session %s stopped: %w", live.id, err)
@@ -3440,7 +3769,8 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 // recordClosed waits for the pump of live to finish, then records live as Close leaves it: interrupted with the reason
 // when its turn was running or a task that runs a model held it working, since the stop ends that task, and otherwise
 // in the state its turn gave it. Either way its unfinished text is removed, each background task still running is
-// recorded stopped, and each prompt claude had not started is recorded discarded. An interruption notifies the owner. A
+// recorded stopped, and each prompt claude had not started is recorded discarded, except an owner message of a session
+// that is not a step, which stays owed (see store.EngineUnstartedDiscard). An interruption notifies the owner. A
 // session whose exit already recorded its state is left alone. Where Close only detaches the session (see detaches),
 // nothing is recorded for it. It returns the error of the wait or of the write.
 func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
@@ -3453,7 +3783,11 @@ func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
 	m.mu.Lock()
 	turning := live.turning || live.held
 	m.mu.Unlock()
-	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id})
+	ops := append(
+		live.rec.stoppedTasks(),
+		store.EngineTextClear{ID: live.id},
+		store.EngineUnstartedDiscard{ID: live.id},
+	)
 	if turning {
 		interrupted := stateInterrupted
 		reason := interruptedReason
@@ -3484,23 +3818,23 @@ func (m *Manager) abandon(ctx context.Context, live *liveSession, cause error) e
 	return m.recordFailed(ctx, live.id, live.dir, errors.Join(cause, stopErr))
 }
 
-// recordFailed writes the failed state of session id in dir with the reason err, then notifies the owner of it. It
-// returns only an error that the write hit, and then notifies nothing.
-func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error, marks ...store.EngineOp) error {
-	if writeErr := m.writeFailed(ctx, id, err, marks...); writeErr != nil {
+// recordFailed writes the failed state of session id in dir with the reason err, and ops in the same write, then notifies
+// the owner of it. It returns only an error that the write hit, and then notifies nothing.
+func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error, ops ...store.EngineOp) error {
+	if writeErr := m.writeFailed(ctx, id, err, ops...); writeErr != nil {
 		return writeErr
 	}
 	m.notify(ctx, id, dir, stateFailed, err.Error())
 	return nil
 }
 
-// writeFailed writes the failed state of session id with the reason err, after marks in the same write. It sends no
-// notice. It returns only an error that the write hit.
-func (m *Manager) writeFailed(ctx context.Context, id string, err error, marks ...store.EngineOp) error {
+// writeFailed writes the failed state of session id with the reason err, after ops in the same write. It sends no notice. It
+// returns only an error that the write hit.
+func (m *Manager) writeFailed(ctx context.Context, id string, err error, ops ...store.EngineOp) error {
 	failed := stateFailed
 	reason := err.Error()
 	set := store.EngineSet{ID: id, Changes: store.EngineChanges{State: &failed, Reason: &reason}}
-	if writeErr := m.writer.Commit(ctx, id, append(marks, set)...); writeErr != nil {
+	if writeErr := m.writer.Commit(ctx, id, append(ops, set)...); writeErr != nil {
 		return fmt.Errorf("record session %s failed: %w", id, writeErr)
 	}
 	return nil

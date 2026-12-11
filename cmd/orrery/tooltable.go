@@ -38,7 +38,7 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	table, err := stepmcp.NewTable(steps, epics, contracts, evidence,
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
-		stepmcp.WithFailures(failures))
+		stepmcp.WithFailures(failures), stepmcp.WithClock(opts.clock))
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}

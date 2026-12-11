@@ -65,6 +65,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.StepCallResult
 import io.github.joshsymonds.orrery.api.StepCheckRow
 import io.github.joshsymonds.orrery.api.WaitingItem
+import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlinx.coroutines.Dispatchers
@@ -436,7 +437,50 @@ private fun EntryView(
         is ConvoEntry.Notice -> NoticeLine(entry, marks = marks)
         is ConvoEntry.Task -> TaskLine(entry.type, entry.subagentType, entry.description, entry.status, marks = marks)
         is ConvoEntry.Interrupted -> InterruptedRule(entry.time)
+        is ConvoEntry.Blocked -> BlockedLine(entry)
         is ConvoEntry.Day -> DayRule(entry.seconds)
+    }
+}
+
+/**
+ * A turn that blocked the conversation as one line: the word blocked and the turn's blocked time, then the longest call's
+ * tool, its label in full (machine text for a Bash call), and the call's time. It is drawn as a line of the transcript,
+ * with no press.
+ */
+@Composable
+private fun BlockedLine(entry: ConvoEntry.Blocked) {
+    val labelStyle = if (entry.tool == "Bash") OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = OrreryTokens.Space.four)
+            .testTag("blocked-line")
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "blocked",
+            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+            color = OrreryTokens.Ink.two,
+            maxLines = 1,
+        )
+        Text(clock(entry.blockedSeconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
+        Text(
+            entry.tool,
+            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+            color = OrreryTokens.Ink.two,
+            maxLines = 1,
+        )
+        Text(
+            entry.label,
+            modifier = Modifier.weight(1f),
+            style = labelStyle,
+            color = OrreryTokens.Ink.one,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(clock(entry.seconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
     }
 }
 
@@ -896,8 +940,9 @@ fun transcriptMatches(entries: List<ConvoEntry>, query: String, cache: MarkdownC
  * The parts of [entry] that find searches, in the order they draw: the drawn text of a prompt, an event, a cron prompt, a
  * send-back's note and rest, a step's summary, an epic event's sentence, a reply, a live reply and a compaction's summary,
  * each as Markdown draws it; an engine or brief fold's text; a notice's label and text; a task's name and description;
- * and each call's input as its line shows it (a design's or a contract's call by its compact words) and its result. The
- * parts of an entry join with a line break, so a match never runs across two of them.
+ * a blocked turn's word, tool and label; and each call's input as its line shows it (a design's or a contract's call by
+ * its compact words) and its result. The parts of an entry join with a line break, so a match never runs across two of
+ * them.
  */
 internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = when (entry) {
     is ConvoEntry.Prompt -> markdownLeaves(cache.blocks(entry.text))
@@ -914,6 +959,7 @@ internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = 
     is ConvoEntry.Brief -> listOf(entry.text)
     is ConvoEntry.Notice -> listOf(noticeLabel(entry.sort).inLabelCase(), entry.text)
     is ConvoEntry.Task -> listOf(taskNameOf(entry.type, entry.subagentType), entry.description)
+    is ConvoEntry.Blocked -> listOf("blocked", entry.tool, entry.label)
     is ConvoEntry.Tool -> listOfNotNull(shownInputOf(entry.call), entry.call.result)
     is ConvoEntry.Group -> entry.calls.flatMap { call -> listOfNotNull(shownInputOf(call), call.result) }
     else -> emptyList()

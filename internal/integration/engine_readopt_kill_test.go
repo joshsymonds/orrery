@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -38,9 +39,10 @@ func TestEngineHolderScopeSigkillReplaysFloodOnce(t *testing.T) {
 	f.waitForHistory(t, id, turnDone)
 
 	// The fake numbers its replies by prompt, and FLOOD is the second prompt of the session.
-	say, release := startUnstoredTurn(t, f, id, holderDir, "FLOOD", "fake flood 2.", "fake flood 2.50")
+	driver := newClockDriver(t)
+	say, release := startUnstoredTurn(t, f, driver, id, holderDir, "FLOOD", "fake flood 2.", "fake flood 2.50")
 	killOrreryd(t, daemon)
-	say.exitOutcome(t)
+	exitOnClock(t, driver, say)
 	release()
 
 	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
@@ -73,9 +75,10 @@ func TestEngineHolderScopeSigkillReplaysPairOnce(t *testing.T) {
 	f.waitForBlock(t, id, "fake reply 1")
 	f.waitForHistory(t, id, turnDone)
 
-	say, release := startUnstoredTurn(t, f, id, holderDir, "PAIR", "fake pair 2.", "fake pair 2.2")
+	driver := newClockDriver(t)
+	say, release := startUnstoredTurn(t, f, driver, id, holderDir, "PAIR", "fake pair 2.", "fake pair 2.2")
 	killOrreryd(t, daemon)
-	say.exitOutcome(t)
+	exitOnClock(t, driver, say)
 	release()
 
 	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
@@ -215,7 +218,7 @@ func promptsStoredWith(t *testing.T, history store.EngineHistory, prefix string)
 // the lock. The release is not registered at cleanup: the lock's release needs the test's context, which ends before cleanups
 // run.
 func startUnstoredTurn(
-	t *testing.T, f *engineFixture, id, holderDir, prompt, prefix, marker string,
+	t *testing.T, f *engineFixture, driver *clock.Driver, id, holderDir, prompt, prefix, marker string,
 ) (*orreryProcess, func()) {
 	t.Helper()
 	inbox, err := store.Open(t.Context(), f.dbPath, storetest.NoSync())
@@ -225,7 +228,8 @@ func startUnstoredTurn(
 	t.Cleanup(func() { inbox.Close() })
 	before := newestWriteID(t, inbox)
 	resume := pauseHolder(t, holderPID(t, holderDir))
-	say := startBinary(t, "orrery", f.env, "session", "say", id, prompt)
+	// The say reads driver's clock, so the retry window it waits out after the kill passes once the test advances the clock.
+	say := startBinary(t, "orrery", clockEnv(f.env, driver), "session", "say", id, prompt)
 	f.waitForEvent(t, id, store.EventEnginePrompt, fmt.Sprintf(`"text":"%s"`, prompt))
 	waitUntil(t, func() bool { return writeTakenAfter(t, inbox, before) })
 	release := holdWriteLock(t, f.dbPath)

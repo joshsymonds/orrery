@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -129,6 +131,9 @@ type CapturesConfig struct {
 	// none.
 	Live  *LiveRuns
 	Roots map[string]hostrepo.RootLister
+	// Lost judges each capture's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost). A nil Lost
+	// judges none.
+	Lost *MachineLoss
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -196,6 +201,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
 			live:         cfg.Live,
+			lost:         cfg.Lost,
 			logger:       logger,
 			now:          now,
 			hosts:        hosts,
@@ -297,9 +303,12 @@ func (c *Captures) Resume(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("resume captures: %w", err))...)
 	}
+	// The drives a restart starts wait for their hosts as they do outside the start, so they run on ctx left of
+	// the start mark (see startctx.Leave).
+	drives := startctx.Leave(ctx)
 	for _, capture := range ended {
 		if _, err = c.begin(
-			ctx,
+			drives,
 			capture.ID,
 			func(driveCtx context.Context) { c.deliverEnd(driveCtx, capture) },
 		); err != nil {
@@ -455,23 +464,71 @@ func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.Epic
 	return row, name, resolved, nil
 }
 
-// runnerPrefix returns the argv a capture on runner runs before its own argv. The local runner has none. Any other runner is
-// the one the project of row names at its base, read through host, and found is false when that project names no runner of
-// the name.
+// runnerPrefix returns the argv a capture on runner runs before its own argv, when the capture runs here. The local runner has
+// none, and so does a runner that names machines: orreryd runs that runner's argv ahead of the capture's own on the machine its
+// grant places the capture on (see captureRoutes), and runs the capture here when the grant places it on this host. Any other
+// runner is the one the project of row names at its base, read through host, and found is false when that project names no
+// runner of the name.
 func runnerPrefix(ctx context.Context, host hostexec.Host, row store.EpicRow, runner string) ([]string, bool, error) {
 	if runner == localRunnerName {
 		return nil, true, nil
 	}
+	named, found, err := namedRunner(ctx, host, row, runner)
+	if err != nil || !found {
+		return nil, found, err
+	}
+	if len(named.Machines) > 0 {
+		return nil, true, nil
+	}
+	return named.Argv, true, nil
+}
+
+// namedRunner returns the runner the project of row names at its base, read through host, that is called runner, and found is
+// false when that project names no runner of the name.
+func namedRunner(
+	ctx context.Context,
+	host hostexec.Host,
+	row store.EpicRow,
+	runner string,
+) (ProjectRunner, bool, error) {
 	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
 	if err != nil {
-		return nil, false, fmt.Errorf("runners of epic %s: %w", row.ID, err)
+		return ProjectRunner{}, false, fmt.Errorf("runners of epic %s: %w", row.ID, err)
 	}
 	for _, named := range runners {
 		if named.Name == runner {
-			return named.Argv, true, nil
+			return named, true, nil
 		}
 	}
-	return nil, false, nil
+	return ProjectRunner{}, false, nil
+}
+
+// captureRoutes returns the routes the grant requests of capture carry: the route of its runner when that runner names machines,
+// so orreryd places the capture on one of them (see placedGateRun). The local runner, and a runner that names no machines, carry
+// none and run where they run today. A runner the project no longer names is an error.
+func (c *Captures) captureRoutes(
+	ctx context.Context,
+	host hostexec.Host,
+	capture store.Capture,
+) ([]grants.Route, error) {
+	if capture.Runner == "" || capture.Runner == localRunnerName {
+		return nil, nil
+	}
+	row, err := c.store.Epic(ctx, capture.Epic)
+	if err != nil {
+		return nil, fmt.Errorf("routes of capture %s: epic %s: %w", capture.ID, capture.Epic, err)
+	}
+	named, found, err := namedRunner(ctx, host, row, capture.Runner)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("routes of capture %s: runner %s: %w", capture.ID, capture.Runner, err)
+	case !found:
+		return nil, fmt.Errorf("routes of capture %s: runner %s is no longer named by the project at %s",
+			capture.ID, capture.Runner, row.Base)
+	case len(named.Machines) == 0:
+		return nil, nil
+	}
+	return []grants.Route{runnerRoute(named)}, nil
 }
 
 // captureItem returns the item capture runs: the runner's argv prefix followed by the capture's argv, with its limit and the
@@ -493,7 +550,7 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	}
 	key := captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
-	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
+	started, err := c.begin(startctx.Leave(ctx), capture.ID, func(driveCtx context.Context) {
 		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
 		switch {
 		case prefixErr != nil:
@@ -607,7 +664,11 @@ func (c *Captures) readoptGranted(
 	if err != nil {
 		return store.EvidenceCapture{}, err
 	}
-	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task)
+	routes, err := c.captureRoutes(ctx, host, capture)
+	if err != nil {
+		return store.EvidenceCapture{}, err
+	}
+	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).forRoutes(routes)
 	_, err = host.Lstat(ctx, own)
 	switch {
 	case err == nil:
@@ -656,6 +717,12 @@ func (c *Captures) runTurn(
 		c.settle(ctx, capture, store.EvidenceCapture{}, taskErr, false)
 		return
 	}
+	routes, routesErr := c.captureRoutes(ctx, host, capture)
+	if routesErr != nil {
+		release()
+		c.settle(ctx, capture, store.EvidenceCapture{}, routesErr, false)
+		return
+	}
 	launched := false
 	started := func(startCtx context.Context, grant, holder string) error {
 		if err := c.retry(startCtx, "capture grant", capture.ID, func(storeCtx context.Context) error {
@@ -666,7 +733,7 @@ func (c *Captures) runTurn(
 		launched = true
 		return nil
 	}
-	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).run(
+	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).forRoutes(routes).run(
 		ctx, key.repository, capture.Commit, capture.ID, item, started,
 	)
 	if !errors.Is(err, errGateDetach) {

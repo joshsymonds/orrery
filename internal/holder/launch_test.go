@@ -104,7 +104,7 @@ var scopeUnitPattern = regexp.MustCompile("^" + regexp.QuoteMeta(scopeUnitPrefix
 // argv. They set no memory cap, which the host's drop-in for orrery-hold-*.scope units sets.
 func scopeArgs(unit string) []string {
 	return []string{
-		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue",
+		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",
 		"--unit", unit,
 	}
 }

@@ -281,7 +281,7 @@ func TestEpicMarkCentreAsksForEachCause(t *testing.T) {
 			phase: "accepted",
 			setup: func(stored *enginev1.StoredEpic) {
 				stored.Parked = "synthetic park"
-				stored.ParkClass = "branch"
+				stored.ParkClass = "handed_over"
 			},
 			want: "asks",
 		},
@@ -369,7 +369,7 @@ func TestEpicMarkCentreFollowsTheSteererRule(t *testing.T) {
 	park := func(escalated int64) func(stored *enginev1.StoredEpic) {
 		return func(stored *enginev1.StoredEpic) {
 			stored.Parked = "synthetic park"
-			stored.ParkClass = string(store.ParkClassBranch)
+			stored.ParkClass = string(store.ParkClassHandedOver)
 			stored.Questions = []*enginev1.EpicQuestion{{
 				Id: "Q1", Turn: 1, Text: "synthetic park", Label: store.ParkLabel, State: "open", Escalated: escalated,
 			}}

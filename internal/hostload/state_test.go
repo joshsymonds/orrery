@@ -153,10 +153,10 @@ func TestAdmitWhenItFitsRefusesMalformed(t *testing.T) {
 			want: "memory.current",
 		},
 		{
-			name: "scope without memory.current",
+			name: "scope memory.current is a directory",
 			edit: func(fsys fstest.MapFS) {
 				delete(fsys, testSlice+"/run-u11.scope/memory.current")
-				fsys[testSlice+"/run-u11.scope/cgroup.procs"] = &fstest.MapFile{Data: []byte("")}
+				fsys[testSlice+"/run-u11.scope/memory.current/cgroup.procs"] = &fstest.MapFile{Data: []byte("")}
 			},
 			cpus: 4,
 			want: "run-u11.scope/memory.current",

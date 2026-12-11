@@ -217,9 +217,9 @@ func (s *Store) pruneBatches(ctx context.Context, batch int64, del func(*sqlcgen
 }
 
 // pruneStaleEngine removes each engine session with no event at or after cutoff and no live id, with its engine_text
-// and engine_prompt_failed rows. The candidates are read once, on the read pool, and afterCandidates runs after that
-// read. The candidates are then deleted batch by batch, each batch in its own write (deleteStaleEngine). A prune that
-// finds no candidate makes no write for them.
+// rows. The candidates are read once, on the read pool, and afterCandidates runs after that read. The candidates are
+// then deleted batch by batch, each batch in its own write (deleteStaleEngine). A prune that finds no candidate makes
+// no write for them.
 func (s *Store) pruneStaleEngine(ctx context.Context, cutoff int64, batch int, afterCandidates func()) error {
 	live, err := s.liveArg()
 	if err != nil {
@@ -248,10 +248,10 @@ func (s *Store) deleteStaleEngineBatches(ctx context.Context, cutoff int64, cand
 	return nil
 }
 
-// deleteStaleEngine deletes the engine sessions ids in one write: the engine_text and engine_prompt_failed rows of each,
-// then its sessions row. Each statement re-checks in its own SQL that the session still has no event at or after cutoff
-// and is not live. The live ids are read for this batch, before its write, so a session that became live after the
-// candidate read is kept, and one that gained an event is kept by the statements' own check.
+// deleteStaleEngine deletes the engine sessions ids in one write: the engine_text rows of each, then its sessions row.
+// Each statement re-checks in its own SQL that the session still has no event at or after cutoff and is not live. The
+// live ids are read for this batch, before its write, so a session that became live after the candidate read is kept,
+// and one that gained an event is kept by the statements' own check.
 func (s *Store) deleteStaleEngine(ctx context.Context, cutoff int64, ids []string) error {
 	idsJSON, err := json.Marshal(ids)
 	if err != nil {
@@ -262,16 +262,11 @@ func (s *Store) deleteStaleEngine(ctx context.Context, cutoff int64, ids []strin
 		return err
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		// Engine text and failure markers go first: their deletes select engine sessions that the session delete removes.
+		// Engine text goes first: its delete selects engine sessions that the session delete removes.
 		if err = queries.DeleteStaleEngineText(ctx, sqlcgen.DeleteStaleEngineTextParams{
 			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
 		}); err != nil {
 			return fmt.Errorf("delete stale engine text: %w", err)
-		}
-		if err = queries.DeleteStaleEnginePromptFailures(ctx, sqlcgen.DeleteStaleEnginePromptFailuresParams{
-			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
-		}); err != nil {
-			return fmt.Errorf("delete stale engine prompt failures: %w", err)
 		}
 		if err = queries.DeleteStaleEngineSessions(ctx, sqlcgen.DeleteStaleEngineSessionsParams{
 			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
@@ -397,9 +392,10 @@ func appendEvent(ctx context.Context, queries *sqlcgen.Queries, sessionID, kind,
 //
 // A write that commits after one of its statements ran with a context from withEpicEvent calls the hook OnCallerEvent
 // set, once, after the connection is free again, so the hook may read the store. A write that moved the revision of
-// any epic (see runWrite) then calls the hook OnEpicsChanged set, once, with those epics. A write that commits and
-// names a session (see OnSessionEvents) then calls the hook OnSessionEvents set, once, after that. A write that commits
-// calls each housekeeping hook its statements were marked for (see withHousekeepMark), once per id, the same way.
+// any epic (see runWrite) then calls each listener ListenEpicsChanged added, once, in the order added, with those
+// epics. A write that commits and names a session (see OnSessionEvents) then calls the hook OnSessionEvents set, once,
+// after that. A write that commits calls each housekeeping hook its statements were marked for (see
+// withHousekeepMark), once per id, the same way.
 func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) error) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }

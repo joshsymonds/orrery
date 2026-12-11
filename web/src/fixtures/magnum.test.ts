@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { type DescMessage, equals, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 
+import { BlueprintRecordSchema } from "../gen/orrery/v1/blueprint_pb";
 import {
   Blueprints,
   BlueprintsCommentResponseSchema,
@@ -63,7 +64,7 @@ import designsBeginJson from "../../../testdata/magnum/json/designs_begin.json";
 import projectsListJson from "../../../testdata/magnum/json/projects_list.json";
 import usageFieldTotalsJson from "../../../testdata/magnum/json/usage_field_totals.json";
 import { turn } from "../testwait";
-import { decodeFixture } from "./magnum";
+import { blueprintRecordOf, decodeFixture } from "./magnum";
 import { shippedSlices } from "./slices";
 import { createFixtureTransport } from "./transport";
 
@@ -226,10 +227,26 @@ test("MagnumFixtures: the Blueprints calls answer round 9's record, its head pic
   assert.deepEqual([...fixture.unserved], [], "no Blueprints call is recorded as unserved");
 });
 
+test("MagnumFixtures: Blueprints.Get answers each of the seven designs", async () => {
+  const fixture = createFixtureTransport();
+  const blueprints = createClient(Blueprints, fixture.transport);
+  const designs = ["accounts-round9", "hosts-push", "host-capacity", "cf-planet", "cf-flight", "cf-moons", "sc-link"];
+  for (const design of designs) {
+    const answer = await blueprints.get({ design });
+    assert.ok(answer.record !== undefined, `Blueprints.Get of ${design} answers a record`);
+    assert.equal(answer.record.design, design, `the record Get answers for ${design} is ${design}'s`);
+    assert.ok(
+      equals(BlueprintRecordSchema, answer.record, blueprintRecordOf(design)),
+      `the record Get answers for ${design} is the one its fixture gives`,
+    );
+  }
+  assert.deepEqual([...fixture.unserved], [], "no Get of a design the fixtures hold is recorded as unserved");
+});
+
 test("MagnumFixtures: a Blueprints call for a design, or a picture, the fixtures do not hold is not found", async () => {
   const fixture = createFixtureTransport();
   const blueprints = createClient(Blueprints, fixture.transport);
-  assert.equal((await refusal(blueprints.get({ design: "host-capacity" }))).code, Code.NotFound, "Get of host capacity is not found");
+  assert.equal((await refusal(blueprints.get({ design: "tide" }))).code, Code.NotFound, "Get of tide is not found");
   assert.equal(
     (await refusal(blueprints.offer({ design: "accounts-round9", choice: OfferChoice.ACCEPT, offer: 1 }))).code,
     Code.NotFound,

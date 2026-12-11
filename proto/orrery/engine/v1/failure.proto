@@ -5,7 +5,8 @@ package orrery.engine.v1;
 // Failures serves the failure ledger: each gate failure an epic did not cause, recorded once per repository by what
 // failed. orreryd serves it on the same private socket as Epics.
 service Failures {
-  // ListFailures returns the ledger items of a repository, or of every repository when repository is empty.
+  // ListFailures returns the ledger items of a repository, or of every repository when repository is empty, only the
+  // open ones when open is set, and only those holding search when it is not empty.
   rpc ListFailures(ListFailuresRequest) returns (ListFailuresResponse);
 
   // GetFailure returns one ledger item by its id, with its occurrences.
@@ -125,6 +126,13 @@ message FailureItem {
 message ListFailuresRequest {
   // The repository whose items are listed; empty lists the items of every repository.
   string repository = 1;
+
+  // Lists only the items in state open when set.
+  bool open = 2;
+
+  // Lists only the items whose package, test, file, sign, kind or description holds this text, compared without case;
+  // empty lists them all.
+  string search = 3;
 }
 
 // ListFailuresResponse carries the ledger items listed by ListFailures.

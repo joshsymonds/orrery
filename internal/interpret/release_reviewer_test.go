@@ -472,7 +472,7 @@ func TestReleaseReviewerStartPromptNamesDestination(t *testing.T) {
 			"base111..cand333, from base111, where the candidate meets origin's main, to the candidate. It holds " +
 			"none of origin's own changes since the epic began. This worktree is checked out at cand333. " +
 			"Inspect it with `git diff base111 cand333`.",
-	}, "\n")
+	}, "\n") + "\n\n## Decisions\nNone.\n"
 	if got.Prompt != want {
 		t.Errorf("Prompt\n got:\n%s\nwant:\n%s", got.Prompt, want)
 	}

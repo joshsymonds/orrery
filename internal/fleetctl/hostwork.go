@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -51,7 +52,13 @@ func hostKind(kind string) bool {
 // session's writes the host has applied, and when ctx ends first it is not cancelled: the item stays unsettled for a Take to send
 // again, and the host answers a write it has applied as a duplicate, so the child reads the write once. CallHost then fails with
 // ctx's error.
+//
+// Under the start context (see internal/startctx) CallHost waits on no host: it answers at once with a *StartAwaitError that names
+// host and the Work's kind, and it stores nothing. It calls Config.StartAwait once for the refusal.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if startctx.Starting(ctx) {
+		return nil, k.refuseStart(host, workKindName(work))
+	}
 	kind, body, err := encodeWork(work)
 	if err != nil {
 		return nil, fmt.Errorf("call host %s: %w", host, err)
@@ -86,30 +93,62 @@ func (k *Keeper) StoreFollowWork(ctx context.Context, host, follow string, work 
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, err = k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now()); err != nil {
+	id, err := k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now())
+	if err != nil {
 		return fmt.Errorf("queue %s of follow %s for %s: %w", kindName(kind), follow, host, err)
 	}
+	k.callQueued(host, id)
 	k.signalTakeLocked(host)
 	return nil
 }
 
 // AwaitStops waits until each stop of the session named session that host's inbox holds unsettled has its Result, so that a clear of
 // the session's holder runs after the stops have run. A stop that no caller waits for gets a waiter here, which the Result that
-// settles it finishes. It returns once no stop of the session is unsettled. When ctx ends first, it returns ctx's error and cancels
-// nothing: the stops stay stored and unsettled.
+// settles it finishes. It returns once no stop of the session is unsettled. It also returns, with an error, once host holds no open
+// Take while a stop is still awaited: a Result comes only over a Take, so none can come, and the stop stays stored for the next
+// Take to send. When ctx ends first, it returns ctx's error and cancels nothing: the stops stay stored and unsettled.
+//
+// Under the start context (see internal/startctx) AwaitStops answers at once with a *StartAwaitError that names host and the kind
+// stop, and it registers no waiter. It calls Config.StartAwait once for the refusal.
 func (k *Keeper) AwaitStops(ctx context.Context, host, session string) error {
+	if startctx.Starting(ctx) {
+		return k.refuseStart(host, kindName(fleetv1.WorkKind_WORK_KIND_STOP))
+	}
 	waiters, err := k.stopWaiters(ctx, host, session)
 	if err != nil {
 		return err
 	}
 	for _, waiting := range waiters {
-		select {
-		case <-waiting.done:
-		case <-ctx.Done():
-			return fmt.Errorf("await the stops of session %s on %s: %w", session, host, ctx.Err())
+		if awaitErr := k.awaitStop(ctx, host, session, waiting); awaitErr != nil {
+			return awaitErr
 		}
 	}
 	return nil
+}
+
+// awaitStop waits until waiting has its Result, and returns an error instead once host holds no open Take, or ctx ends. Ready's
+// channel closes at each change of host's Take, so the wait ends at the Take's end, not at a bound of its own.
+func (k *Keeper) awaitStop(ctx context.Context, host, session string, waiting *waiter) error {
+	for {
+		select {
+		case <-waiting.done:
+			return nil
+		default:
+		}
+		ready, changed := k.Ready(host)
+		if !ready {
+			return fmt.Errorf(
+				"await the stops of session %s on %s: the host holds no take, so no Result comes", session, host,
+			)
+		}
+		select {
+		case <-waiting.done:
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("await the stops of session %s on %s: %w", session, host, ctx.Err())
+		case <-changed:
+		}
+	}
 }
 
 // stopWaiters returns the waiter of each stop of session that host's inbox holds unsettled. A stop that has no waiter gets a new one,
@@ -193,6 +232,7 @@ func (k *Keeper) queueFollowWork(
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	waiting := newWaiter(host)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
@@ -216,6 +256,7 @@ func (k *Keeper) queueHost(
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	waiting := newWaiter(host)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
@@ -304,10 +345,12 @@ func (k *Keeper) queueCancelLocked(ctx context.Context, host string, id int64) {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: marshal a cancel", "host", host, "id", id, "error", err)
 		return
 	}
-	if _, err = k.cfg.Store.QueueWork(ctx, host, kindCancel, store.WorkOwner{}, body, k.cfg.Now()); err != nil {
+	cancelID, err := k.cfg.Store.QueueWork(ctx, host, kindCancel, store.WorkOwner{}, body, k.cfg.Now())
+	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: queue a cancel", "host", host, "id", id, "error", err)
 		return
 	}
+	k.callQueued(host, cancelID)
 	k.signalTakeLocked(host)
 }
 

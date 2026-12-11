@@ -200,3 +200,134 @@ tests:
       - eval_time: 5m
         alertname: OrreryHostInboxBehind
         exp_alerts: []
+
+  # A refused step prompt whose first refusal is the series' first appearance at 1 at 5 minutes: it fires for the 15
+  # minutes after that, and is silent once the window has passed.
+  - interval: 1m
+    input_series:
+      - series: 'orrery_prompt_refused_total{job="orreryd", instance="busy-host:9464", role="step", section="brief", reason="prompt_too_long"}'
+        values: '_x5 1x60'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OrreryPromptRefused
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "busy-host:9464"
+              role: "step"
+              section: "brief"
+              reason: "prompt_too_long"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt was refused: role step, section brief, terminal reason prompt_too_long."
+      - eval_time: 20m
+        alertname: OrreryPromptRefused
+        exp_alerts: []
+
+  # A continue prompt refused at 10 minutes and again at 30 minutes: the later increase fires it at 35 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'orrery_prompt_refused_total{job="orreryd", instance="quiet-host:9464", role="continue", section="reading", reason="prompt_too_long"}'
+        values: '_x10 1x20 2x30'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: OrreryPromptRefused
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "quiet-host:9464"
+              role: "continue"
+              section: "reading"
+              reason: "prompt_too_long"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt was refused: role continue, section reading, terminal reason prompt_too_long."
+
+  # No refusal series at all: nothing fires.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrreryPromptRefused
+        exp_alerts: []
+
+  # A step prompt over 256 KiB first seen at 5 minutes holds one prompt over the line: its series' first appearance
+  # fires it for the hour, and it is silent after that hour. An epic prompt goes over the line at 30 minutes, and is
+  # silent before that. Both are over the line in the hour at 40 minutes, so the heavy summary lists both.
+  - interval: 1m
+    input_series:
+      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="busy-host:9464", role="step", section="brief"}'
+        values: '_x5 1x120'
+      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="busy-host:9464", role="step", section="brief", le="262144"}'
+        values: '_x5 0x120'
+      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="busy-host:9464", role="epic", section="reading"}'
+        values: '0x30 1x90'
+      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="busy-host:9464", role="epic", section="reading", le="262144"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: OrreryPromptHeavy
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "busy-host:9464"
+              role: "step"
+              section: "brief"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: step/brief."
+      - eval_time: 40m
+        alertname: OrreryPromptHeavy
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "busy-host:9464"
+              role: "step"
+              section: "brief"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: epic/reading, step/brief."
+          - exp_labels:
+              job: "orreryd"
+              instance: "busy-host:9464"
+              role: "epic"
+              section: "reading"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt over 256 KiB: role epic, section reading. Over 256 KiB in the last hour: epic/reading, step/brief."
+      - eval_time: 70m
+        alertname: OrreryPromptHeavy
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "busy-host:9464"
+              role: "epic"
+              section: "reading"
+              severity: "warning"
+            exp_annotations:
+              summary: "orrery prompt over 256 KiB: role epic, section reading. Over 256 KiB in the last hour: epic/reading."
+
+  # Prompts under the line are silent: a first prompt of 1 in both the count and the 256 KiB bucket, and a series that
+  # counts prompts that are all under the line.
+  - interval: 1m
+    input_series:
+      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="quiet-host:9464", role="continue", section="watch"}'
+        values: '_x5 1x60'
+      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="quiet-host:9464", role="continue", section="watch", le="262144"}'
+        values: '_x5 1x60'
+      - series: 'orrery_prompt_bytes_count{job="orreryd", instance="quiet-host:9464", role="step", section="task"}'
+        values: '0+1x60'
+      - series: 'orrery_prompt_bytes_bucket{job="orreryd", instance="quiet-host:9464", role="step", section="task", le="262144"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: OrreryPromptHeavy
+        exp_alerts: []
+
+  # No prompt series at all: nothing fires.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrreryPromptHeavy
+        exp_alerts: []

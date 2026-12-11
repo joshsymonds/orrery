@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -47,7 +48,9 @@ type Rows interface {
 // id above the store's id floor. Then each stored row is restored in ascending id: a row whose key saw a Notify before
 // Attach, or that a later row for its key replaces, ends `changed`; a row that cannot be restored ends `not restored`;
 // and the others resume from their phase. A failed floor read is logged and leaves the Router without a store. A failed
-// read of the rows is logged and restores nothing.
+// read of the rows is logged and restores nothing. The restored notices outlive the start, so they run on
+// startctx.Leave of ctx: a host call they make, such as a remote pane's judge reading its host's files, waits for its
+// host as it does outside the start.
 func (r *Router) Attach(ctx context.Context, rows Rows) {
 	floorCtx, done := r.armed(context.WithoutCancel(ctx))
 	floor, err := rows.NoticeIDFloor(floorCtx)
@@ -72,7 +75,7 @@ func (r *Router) Attach(ctx context.Context, rows Rows) {
 	for _, ent := range r.sortedPendingLocked() {
 		r.rowLocked(ent)
 	}
-	r.restoreLocked(base, rows, floor, beforeAttach)
+	r.restoreLocked(startctx.Leave(base), rows, floor, beforeAttach)
 }
 
 // restoreLocked restores the stored rows, in ascending id. A row above floor is one this Attach wrote for a notice

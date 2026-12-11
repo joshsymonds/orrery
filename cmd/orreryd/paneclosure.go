@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
 // verdictStore writes a closure verdict. *store.Store satisfies it.
@@ -29,9 +30,11 @@ type closureSite struct {
 }
 
 // newClosureJudge returns the judge of closed conversations, which asks claude for each verdict under the per-context
-// models.
-func newClosureJudge(claude string, models map[string]string) *closurejudge.Judge {
-	return closurejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Claude: claude, Environ: os.Environ()}), models)
+// models, and observes each verdict's prompt on metrics.
+func newClosureJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *closurejudge.Judge {
+	return closurejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+	}), models)
 }
 
 // attachVerdicts hands the relay the store its closure verdicts are written to, once the store opens. A nil store

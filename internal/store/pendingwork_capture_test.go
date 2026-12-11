@@ -1,10 +1,16 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
+	"io/fs"
+	"log/slog"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/pressly/goose/v3"
 )
 
 // The capture pending-work tests use invented captures: a step that asks for each, and fixed times in unix
@@ -17,6 +23,66 @@ const (
 // pendingCaptureAt returns the fixed time at offset seconds after the test's epoch.
 func pendingCaptureAt(offset int64) time.Time {
 	return time.Unix(1700005000+offset, 0)
+}
+
+// storeAtVersion returns a store over a copy of the migrated store file stepped down to version, and the goose provider
+// of the embedded migrations on the store's database, for a test of the migration after version. Open would run every
+// migration after version, so the store is made here with no migration run, and the test moves it with the provider.
+// Its database is closed at the end of the test.
+func storeAtVersion(t *testing.T, version int64) (*Store, *goose.Provider) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	migrations, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		t.Fatalf("sub migrations fs: %v", err)
+	}
+	stepped := sql.OpenDB(newConnector(path + "?_synchronous=OFF"))
+	stepped.SetMaxOpenConns(1)
+	steppedProvider, err := goose.NewProvider(goose.DialectSQLite3, stepped, migrations)
+	if err != nil {
+		t.Fatalf("goose provider: %v", err)
+	}
+	if _, err := steppedProvider.DownTo(t.Context(), version); err != nil {
+		t.Fatalf("Down to %d: %v", version, err)
+	}
+	if err := stepped.Close(); err != nil {
+		t.Fatalf("close the stepping connection: %v", err)
+	}
+
+	connector := &trackedConnector{inner: newConnector(path + "?_synchronous=OFF")}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close store at version %d: %v", version, err)
+		}
+	})
+	// The read pool opens the file as Open's does, so a read of the store at version sees each committed write.
+	readConnector := &trackedConnector{
+		inner:    newConnector(readOnlyDSNBusy(path, BusyTimeout.Milliseconds())),
+		readPool: true,
+	}
+	readDB := sql.OpenDB(readConnector)
+	readDB.SetMaxOpenConns(readConns)
+	readDB.SetMaxIdleConns(readConns)
+	t.Cleanup(func() {
+		if err := readDB.Close(); err != nil {
+			t.Errorf("close read pool at version %d: %v", version, err)
+		}
+	})
+	slow := &slowCalls{now: time.Now, logger: slog.New(slog.DiscardHandler)}
+	s := &Store{
+		db:            &pool{DB: db, slow: slow},
+		connector:     connector,
+		read:          &pool{DB: readDB, slow: slow},
+		readConnector: readConnector,
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatalf("goose provider: %v", err)
+	}
+	return s, provider
 }
 
 // TestPendingWorkRecordCaptureAddWritesRow checks that AddCapture begins the capture's pending work in its write: a
@@ -96,14 +162,14 @@ func TestPendingWorkRecordCaptureFailedAddLeavesNeither(t *testing.T) {
 	}
 }
 
-// TestPendingWorkRecordCaptureMigrationRecordsUndelivered migrates a store at version 213 holding four invented
-// captures: one running, one ended and settled, one ended and unsettled, and one delivered. Up through 00214 records
+// TestPendingWorkRecordCaptureMigrationRecordsUndelivered migrates a store at version 222 holding four invented
+// captures: one running, one ended and settled, one ended and unsettled, and one delivered. Up through 00223 records
 // the three undelivered ones as pending work of their step, begun at their creation, and ends only the settled one, at
 // its end. The delivered capture has no pending work.
 func TestPendingWorkRecordCaptureMigrationRecordsUndelivered(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, provider := storeAtVersion(t, 213)
+	s, provider := storeAtVersion(t, 222)
 	type seedCapture struct {
 		id        string
 		created   int64
@@ -136,7 +202,7 @@ func TestPendingWorkRecordCaptureMigrationRecordsUndelivered(t *testing.T) {
 	}
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00214: %v", err)
+		t.Fatalf("Up of 00223: %v", err)
 	}
 
 	open, err := s.OpenWork(ctx, pendingCaptureStep)

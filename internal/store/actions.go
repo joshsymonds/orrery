@@ -247,7 +247,7 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return nil, refusal
 	}
 	retries := action.Kind == ActionRetryNode || (action.Kind == ActionRetryEpic && head.Phase != PhaseStopped)
-	if retries && head.Parked != "" && ParkClass(head.ParkClass).OpensQuestion() {
+	if retries && head.Parked != "" && ParkClass(head.ParkClass).HeldFromPlanner() {
 		return nil, RefusalError(fmt.Sprintf(
 			"epic %s holds a %s park, which its park question answers; the planner does not retry it: the answer "+
 				"retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry "+
@@ -308,7 +308,7 @@ func answeredPark(
 func endAnsweredPark(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic, answersTaskPark bool,
 ) error {
-	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).OpensQuestion() {
+	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).HeldFromPlanner() {
 		return nil
 	}
 	if action.Kind == ActionWait || action.Kind == ActionHandOver {
@@ -482,7 +482,8 @@ func runControl(
 ) ([]string, error) {
 	switch action.Kind {
 	case ActionRetryNode:
-		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node)
+		retry := retryOf{by: "the planner's retry_node", at: at}
+		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node, retry)
 	case ActionRetryEpic:
 		return nil, retryEpicIn(ctx, queries, action.Epic, at)
 	case ActionRetryTask:

@@ -53,6 +53,8 @@ type Config struct {
 	peerUID func(*net.UnixConn) (int, error)
 	// memory reads the memory accounting of the scope the holder runs in. The zero value takes systemMemoryCap().
 	memory memoryCap
+	// gpu runs nvidia-smi for a gate's GPU samples. Nil takes execGPUCommand.
+	gpu gpuCommand
 }
 
 // withDefaults returns cfg with each zero field set to its default.
@@ -74,6 +76,9 @@ func (cfg Config) withDefaults() Config {
 	}
 	if cfg.memory == (memoryCap{}) {
 		cfg.memory = systemMemoryCap()
+	}
+	if cfg.gpu == nil {
+		cfg.gpu = execGPUCommand
 	}
 	return cfg
 }
@@ -258,6 +263,9 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		defer close(publishing)
 		h.publishLive()
 	}()
+	// The GPU sampler runs while the child does: it ends once the child has, or once ctx ends and stops the child.
+	sampling, stopSampling := context.WithCancel(ctx)
+	gpu := h.startGPU(sampling)
 
 	select {
 	case <-h.child.Done():
@@ -265,12 +273,13 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		h.requestStop()
 	}
 	<-h.child.Done()
+	stopSampling()
 	<-watching
 	// The last live write ends before the exit record is written, so no live write follows the record.
 	<-publishing
 
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
-	exit = h.withGateCost(exit)
+	exit = h.withGateCost(exit, gpu)
 	var writeErr error
 	if h.ownsDir() {
 		writeErr = WriteExit(h.exitPath, exit)
@@ -311,8 +320,9 @@ func (h *holder) withMemoryKills(exit Exit) Exit {
 }
 
 // withGateCost returns exit with what the holder's scope cost the gate: Cost when the scope's files can be read, and
-// otherwise CostUnread, saying why. A holder with no gate limit records no cost.
-func (h *holder) withGateCost(exit Exit) Exit {
+// otherwise CostUnread, saying why. Cost carries the GPU use that gpu, the channel startGPU returned, delivers once its
+// sampler has ended; a nil gpu samples nothing. A holder with no gate limit records no cost.
+func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 	if !h.child.gate {
 		return exit
 	}
@@ -321,8 +331,32 @@ func (h *holder) withGateCost(exit Exit) Exit {
 		exit.CostUnread = unread
 		return exit
 	}
+	if gpu != nil {
+		cost.GPU = <-gpu
+	}
 	exit.Cost = &cost
 	return exit
+}
+
+// startGPU starts the GPU sampler of a gate child whose holder runs in a scope. The sampler takes a sample each
+// gpuSampleEvery on the holder's clock, until ctx ends, and sends the GPU use it measured on the channel it returns,
+// once it has ended. It returns nil for a child that is no gate, and for a holder that runs in no scope, since nothing
+// is sampled then.
+func (h *holder) startGPU(ctx context.Context) <-chan *GPUUse {
+	if !h.child.gate {
+		return nil
+	}
+	scope, ok := h.cfg.memory.dir()
+	if !ok {
+		return nil
+	}
+	clock := h.cfg.Clock
+	sampler := gpuSampler{run: h.cfg.gpu, scope: scope, interval: gpuSampleEvery, logger: h.cfg.Logger}
+	measured := make(chan *GPUUse, 1)
+	go func() {
+		measured <- sampler.watch(ctx, func() <-chan time.Time { return clock.After(gpuSampleEvery) })
+	}()
+	return measured
 }
 
 // withLine returns stderr with line added as its last line, after a newline when stderr does not end in one.

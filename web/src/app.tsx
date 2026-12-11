@@ -4778,13 +4778,14 @@ function noticeEntry(items: Item[], key: NoticeKey | undefined): Item | undefine
   });
 }
 
-// workConversation is what a row's work is drawn from: its session, whether it is a pane, and the background tasks its
-// stream holds.
+// workConversation is what a row's work is drawn from: its session, whether it is a pane, the background tasks its stream
+// holds, and the call that blocks it, when its stream holds one.
 function workConversation(row: Row, conversation: Conversation | null): WorkConversation {
   return {
     session: row.archiveKind === "none" ? "" : row.archiveId,
     pane: row.kind === "pane",
     background: conversation?.state?.background ?? [],
+    blocking: conversation?.state?.blocking,
   };
 }
 

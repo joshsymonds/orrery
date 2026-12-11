@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.BackgroundTask
+import io.github.joshsymonds.orrery.api.BlockingCall
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.ConversationItem
@@ -569,6 +570,7 @@ internal class ContractGets {
  * sheet read are held in [gets], which its head reads. [pane] is the conversation's pane as the list holds it, which names
  * the conversation on a design's door and says whether it has [ended]; null when unlisted. [background] is
  * what the conversation's stream says runs for it, and [items] its transcript, which a running thing's sheet reads.
+ * [blocking] is the main-conversation call the stream says is open and blocks it, or null when none is.
  */
 internal class SheetRecord(
     val client: OrreryClient,
@@ -583,6 +585,7 @@ internal class SheetRecord(
     val pane: Pane? = null,
     val background: List<BackgroundTask> = emptyList(),
     val items: List<ConversationItem> = emptyList(),
+    val blocking: BlockingCall? = null,
 ) {
     /** Whether the conversation has ended: its pane says so, or it stopped or failed. */
     val ended: Boolean get() = pane != null && (pane.ended || !conversationLive(pane))

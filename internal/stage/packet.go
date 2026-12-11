@@ -3,15 +3,21 @@ package stage
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/contracttext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// draftState is the state a sibling draft's brief line names, in place of a contract's state.
+const draftState = "draft"
+
+// siblingsCommand is the line that tells the pass it may print any sibling whole at its newest version.
+const siblingsCommand = "Print any of them whole at its newest version with `orrery contract get <id> --newest`.\n"
 
 // packetRead is a contract a steelman pass reads through its packet: the contract's id, and the version the packet
 // holds of it, which is its newest version's number, or 0 for a draft.
@@ -27,64 +33,132 @@ type packetRepository struct {
 	contracts []string
 }
 
-// packet is what a steelman pass reads of a design: the text of its contracts and drafts, the repositories they are
-// based in, in the order they first appear, and the reads the text makes.
+// packet is what a steelman pass reads of a design: the text of the contract or draft it tests, its siblings and the
+// order that names it, the repositories the design's contracts and drafts are based in, in the order they first appear
+// with the tested contract's repository first, and the reads the text makes.
 type packet struct {
 	text         string
 	repositories []packetRepository
 	reads        []packetRead
 }
 
-// designPacket returns the packet a steelman pass checks the design record with: each contract of the design in
-// position order at its newest version, then each draft of the design in created order, each rendered by
-// contracttext.Render with only the decisions still open, then the design's order when any contract starts after
-// another (see orderText). It also returns every repository those contracts and drafts
-// are based in, in the order they first appear, so a design that spans repositories is read in each; the pass runs in
-// the first that has a checkout (packetCheckouts). And it returns the reads the packet makes: one for each contract and draft it holds, at the version it
-// holds. A design holding neither has no packet, and is refused as a failed precondition.
-func (s *Service) designPacket(ctx context.Context, record store.DesignRecord) (packet, error) {
-	var blocks []string
-	var out packet
-	for _, member := range record.Contracts {
-		block, version, err := s.contractBlock(ctx, member.ID)
-		if err != nil {
-			return packet{}, internalError(err)
-		}
-		blocks = append(blocks, block)
-		out.reads = append(out.reads, packetRead{contract: member.ID, version: version})
-		out.repositories = withRepository(out.repositories, member.Repository, member.ID)
-	}
-	drafts, err := s.cfg.Store.DesignDrafts(ctx, record.ID)
+// packetOf returns the packet a steelman pass on contract checks the design record with: contract whole at its newest
+// version, or the draft whole, each with only the decisions still open (testedText); then a brief line for each other
+// contract in position order and each other draft in created order (siblingsText); then the design's order, for only
+// the edges that name contract (orderText). It also returns every repository the design's contracts and drafts are based
+// in, the repository of contract first, so the pass runs in it when it has a checkout (packetCheckouts). And it returns
+// the one read the packet makes, of contract at the version the packet holds.
+func (s *Service) packetOf(ctx context.Context, record store.DesignRecord, contract string) (packet, error) {
+	tested, version, err := s.testedText(ctx, record, contract)
 	if err != nil {
-		return packet{}, internalError(fmt.Errorf("list drafts of design %s: %w", record.ID, err))
+		return packet{}, err
 	}
-	for _, draft := range drafts {
-		contract, decodeErr := packetContract(draft.Body)
-		if decodeErr != nil {
-			return packet{}, internalError(fmt.Errorf("draft %s: %w", draft.ID, decodeErr))
-		}
-		blocks = append(blocks, contracttext.Render(contract, openDecisions(draft.Decisions)))
-		out.reads = append(out.reads, packetRead{contract: draft.ID, version: 0})
-		out.repositories = withRepository(out.repositories, draft.Repository, draft.ID)
+	siblings, err := s.siblingsText(ctx, record, contract)
+	if err != nil {
+		return packet{}, err
 	}
-	if len(blocks) == 0 {
-		return packet{}, refuse(connect.CodeFailedPrecondition,
-			fmt.Sprintf("steelman: design %s holds no contract or draft to steelman", record.ID))
+	blocks := []string{tested}
+	if siblings != "" {
+		blocks = append(blocks, siblings)
 	}
-	if order := orderText(record.Contracts); order != "" {
+	if order := orderText(record.Contracts, contract); order != "" {
 		blocks = append(blocks, order)
 	}
-	out.text = strings.Join(blocks, "\n")
-	return out, nil
+	return packet{
+		text:         strings.Join(blocks, "\n"),
+		repositories: repositoriesOf(record, contract),
+		reads:        []packetRead{{contract: contract, version: version}},
+	}, nil
 }
 
-// orderText renders the order of a design's contracts: a heading, then one line for each edge, naming the contract,
-// the contract it starts after, and the edge's reason when it has one. It is empty when no contract starts after
-// another.
-func orderText(contracts []store.DesignContract) string {
+// testedText returns the rendering of contract, the contract or draft a pass tests, whole, with only the decisions still
+// open, and the version the packet holds of it: the newest version's number, or 0 for a draft.
+func (s *Service) testedText(ctx context.Context, record store.DesignRecord, contract string) (string, int64, error) {
+	if designHolds(record, contract) {
+		body, newest, err := s.newestContract(ctx, contract)
+		if err != nil {
+			return "", 0, internalError(err)
+		}
+		return contracttext.Render(body, openDecisions(newest.Decisions)), newest.Version, nil
+	}
+	for _, draft := range record.Drafts {
+		if draft.ID != contract {
+			continue
+		}
+		body, err := packetContract(draft.Body)
+		if err != nil {
+			return "", 0, internalError(fmt.Errorf("draft %s: %w", draft.ID, err))
+		}
+		return contracttext.Render(body, openDecisions(draft.Decisions)), 0, nil
+	}
+	return "", 0, internalError(fmt.Errorf("steelman: %s is not a contract or draft of design %s", contract, record.ID))
+}
+
+// siblingsText returns the section that gives each other contract and draft of the design as one brief line: its id,
+// its title, its state (draftState for a draft) and the first sentence of its intent. The contracts come in position
+// order and the drafts in created order. The section ends with siblingsCommand, which names the command that prints any
+// of them whole. It is empty when the design holds no other contract or draft.
+func (s *Service) siblingsText(ctx context.Context, record store.DesignRecord, contract string) (string, error) {
+	var lines []string
+	for _, member := range record.Contracts {
+		if member.ID == contract {
+			continue
+		}
+		body, _, err := s.newestContract(ctx, member.ID)
+		if err != nil {
+			return "", internalError(err)
+		}
+		lines = append(lines, briefLine(member.ID, member.Title, member.State, body.GetIntent()))
+	}
+	for _, draft := range record.Drafts {
+		if draft.ID == contract {
+			continue
+		}
+		body, err := packetContract(draft.Body)
+		if err != nil {
+			return "", internalError(fmt.Errorf("draft %s: %w", draft.ID, err))
+		}
+		lines = append(lines, briefLine(draft.ID, draft.Title, draftState, body.GetIntent()))
+	}
+	if len(lines) == 0 {
+		return "", nil
+	}
+	return "## The design's other contracts and drafts\n" + strings.Join(lines, "") + "\n" + siblingsCommand, nil
+}
+
+// briefLine returns the line that gives a sibling of the tested contract: its id, its title and state in parentheses,
+// and the first sentence of its intent after them when the intent has one.
+func briefLine(id, title, state, intent string) string {
+	line := fmt.Sprintf("- %s (%s, %s)", id, title, state)
+	if sentence := firstSentence(intent); sentence != "" {
+		line += ": " + sentence
+	}
+	return line + "\n"
+}
+
+// firstSentence returns the first sentence of text: its words up to the first full stop, question mark or exclamation
+// mark that ends a word, with every run of whitespace, newlines included, made a single space. Text with no such mark is
+// returned whole.
+func firstSentence(text string) string {
+	flat := strings.Join(strings.Fields(text), " ")
+	for i, r := range flat {
+		if (r == '.' || r == '?' || r == '!') && (i+1 == len(flat) || flat[i+1] == ' ') {
+			return flat[:i+1]
+		}
+	}
+	return flat
+}
+
+// orderText renders the edges of the design's order that name contract: each edge whose contract starts after contract
+// or that contract starts after. A line names the contract, the contract it starts after, and the edge's reason when it
+// has one. The text is a heading and those lines, and is empty when no edge names contract.
+func orderText(contracts []store.DesignContract, contract string) string {
 	var lines []string
 	for _, member := range contracts {
 		for _, edge := range member.StartsAfter {
+			if member.ID != contract && edge.After != contract {
+				continue
+			}
 			line := fmt.Sprintf("- %s starts after %s", member.ID, edge.After)
 			if edge.Reason != "" {
 				line += ": " + edge.Reason
@@ -96,6 +170,27 @@ func orderText(contracts []store.DesignContract) string {
 		return ""
 	}
 	return "## The design's order\n\n" + strings.Join(lines, "\n") + "\n"
+}
+
+// repositoriesOf returns the repositories the design's contracts and drafts are based in, each with the contracts and
+// drafts based in it. They come in the order they first appear in packet order, which lists the contracts in position
+// order and then the drafts in created order, except that the repository of contract comes first, so the pass runs in
+// it when it has a checkout.
+func repositoriesOf(record store.DesignRecord, contract string) []packetRepository {
+	var repositories []packetRepository
+	for _, member := range record.Contracts {
+		repositories = withRepository(repositories, member.Repository, member.ID)
+	}
+	for _, draft := range record.Drafts {
+		repositories = withRepository(repositories, draft.Repository, draft.ID)
+	}
+	for i, repository := range repositories {
+		if slices.Contains(repository.contracts, contract) {
+			rest := slices.Delete(repositories, i, i+1)
+			return slices.Insert(rest, 0, repository)
+		}
+	}
+	return repositories
 }
 
 // withRepository returns repositories with contract added to the entry of path, and a new entry for path appended when
@@ -124,22 +219,21 @@ func repositoriesText(repositories []packetRepository, places []string) string {
 	return builder.String()
 }
 
-// contractBlock returns the rendering of the contract id at its newest version, with its open decisions, and the number
-// of that version.
-func (s *Service) contractBlock(ctx context.Context, id string) (string, int64, error) {
+// newestContract returns the contract id at its newest version, decoded, and that version.
+func (s *Service) newestContract(ctx context.Context, id string) (*v1.EpicContract, store.ContractVersion, error) {
 	record, err := s.cfg.Store.Contract(ctx, id)
 	if err != nil {
-		return "", 0, fmt.Errorf("read contract %s: %w", id, err)
+		return nil, store.ContractVersion{}, fmt.Errorf("read contract %s: %w", id, err)
 	}
 	newest, ok := newestVersion(record.Versions)
 	if !ok {
-		return "", 0, fmt.Errorf("contract %s has no version", id)
+		return nil, store.ContractVersion{}, fmt.Errorf("contract %s has no version", id)
 	}
-	contract, err := packetContract(newest.Body)
+	body, err := packetContract(newest.Body)
 	if err != nil {
-		return "", 0, fmt.Errorf("contract %s version %d: %w", id, newest.Version, err)
+		return nil, store.ContractVersion{}, fmt.Errorf("contract %s version %d: %w", id, newest.Version, err)
 	}
-	return contracttext.Render(contract, openDecisions(newest.Decisions)), newest.Version, nil
+	return body, newest, nil
 }
 
 // newestVersion returns the version of versions with the highest number, and false when there is none.

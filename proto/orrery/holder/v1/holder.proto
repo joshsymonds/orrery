@@ -178,6 +178,19 @@ message GateCost {
 
   // The most memory the scope reached, in bytes.
   int64 peak_bytes = 2;
+
+  // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
+  GPUUse gpu = 3;
+}
+
+// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
+message GPUUse {
+  // The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
+  // summed.
+  int64 gpu_usec = 1;
+
+  // The most video memory the scope's processes held at once, in bytes.
+  int64 peak_vram_bytes = 2;
 }
 
 // Pids records a holder and its child: each process id with its start time from /proc, as the holder's record keeps them.

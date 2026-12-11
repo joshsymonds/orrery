@@ -62,6 +62,7 @@ type DueStore interface {
 	CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error)
 	ReachWaitDeadline(ctx context.Context, epic string, seq int64, at time.Time) error
 	MarkProbeBlind(ctx context.Context, id, account string) error
+	RearmProbeDueResume(ctx context.Context, id string, at time.Time) (bool, error)
 }
 
 // DueSteps resumes a limited step. AutoResume resumes the step with id for the usage limit that resets at resets, and
@@ -214,7 +215,7 @@ func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 		var retry bool
 		switch row.Kind {
 		case dueKindStep:
-			retry = d.resumeStep(ctx, row)
+			retry = d.resumeStep(ctx, row, now, &next)
 		case dueKindEpic:
 			retry = d.resumeEpic(ctx, row)
 		default:
@@ -363,7 +364,7 @@ func (d *DuePass) probeMoment(
 	readings []ledger.Reading,
 	now time.Time,
 ) (time.Time, bool, string) {
-	backoff := row.Since.Add(callRetryWait(int(max(row.Chain, 1))))
+	backoff := probeBackoff(row.Since, row.Chain)
 	if d.cfg.Accounts == nil || readings == nil {
 		return backoff, true, ""
 	}
@@ -382,6 +383,12 @@ func (d *DuePass) probeMoment(
 		return time.Unix(reset, 0).Add(dueGrace), false, account
 	}
 	return backoff, true, account
+}
+
+// probeBackoff returns the moment a probe row stored at since with chain is resumed without a reading: since plus
+// callRetryWait of its chain, the backoff of a call that failed that many times in a row.
+func probeBackoff(since time.Time, chain int64) time.Time {
+	return since.Add(callRetryWait(int(max(chain, 1))))
 }
 
 // accountReadings reads what readings say of account since the limit stored at since: usable when at least one of its
@@ -412,10 +419,12 @@ func accountReadings(
 	return fresh && !rejected, reset, passed && !rejected
 }
 
-// resumeStep resumes the limited step of row for the reset row names. A refusal by the step's gate leaves the row due for
-// a retry, which it reports, and so does any other error, which is logged. A step that is not limited at that reset, has ended, or has no row is closed with no
-// resume. A successful resume is closed by its own write.
-func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume) (retry bool) {
+// resumeStep resumes the limited step of row: a probe row's step for the limit stored at row's since, and any other
+// row's for the reset row names. A refusal by the step's gate leaves the row due for a retry, which it reports, and so
+// does any other error, which is logged. A probe row whose step the resume finds not running or not limited is kept
+// for its next backoff (rearmProbeRow). Any other step that is not limited at that reset, has ended, or has no row is
+// closed with no resume. A successful resume is closed by its own write.
+func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume, now time.Time, next *dueMoment) (retry bool) {
 	var err error
 	if row.Probe {
 		err = d.cfg.Steps.ProbeResume(ctx, row.Target, row.Since)
@@ -426,12 +435,32 @@ func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume) (retry bo
 	case err == nil:
 	case errors.Is(err, ErrStepGating):
 		return true
+	case row.Probe && (errors.Is(err, ErrStepNotLimited) || errors.Is(err, ErrStepNotRunning)):
+		return d.rearmProbeRow(ctx, row, now, next)
 	case errors.Is(err, ErrStepNotLimited), errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
 		return d.closeRow(ctx, row)
 	default:
 		d.cfg.Logger.ErrorContext(ctx, "resume due step", "step", row.Target, "error", err)
 		return true
 	}
+	return false
+}
+
+// rearmProbeRow keeps the probe row open when the store holds its step still limited with no known reset, which a
+// resume that found the step not running or not limited leaves to the backoff (store.Store.RearmProbeDueResume). The
+// row's since becomes now and its chain one higher, so the moment the pass next needs is the backoff of that chain from
+// now, which next takes. A row the store does not rearm, because its step has ended or is not limited with no reset, is
+// closed. A failed write is logged and leaves the row due, which it reports as a retry.
+func (d *DuePass) rearmProbeRow(ctx context.Context, row store.DueResume, now time.Time, next *dueMoment) (retry bool) {
+	rearmed, err := d.cfg.Store.RearmProbeDueResume(ctx, row.ID, now)
+	switch {
+	case err != nil:
+		d.cfg.Logger.ErrorContext(ctx, "rearm probe due resume", "id", row.ID, "error", err)
+		return true
+	case !rearmed:
+		return d.closeRow(ctx, row)
+	}
+	next.add(probeBackoff(time.Unix(now.Unix(), 0), max(row.Chain, 1)+1))
 	return false
 }
 

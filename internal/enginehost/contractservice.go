@@ -468,6 +468,9 @@ func contractNotFound(id string) error {
 
 // GetContract returns the contract with its versions, states, working copy, the steps that read each version, the
 // row writes its stage recorded, its refusals, what is left before it is accepted and the rows the owner was shown.
+// With newest, the reply also carries text: the contract at its newest version with its open decisions, rendered as
+// the steelman packet renders it. An id no contract holds, with newest, is read as a draft: the reply then carries the
+// draft's text and no contract.
 func (s *contractService) GetContract(
 	ctx context.Context,
 	req *connect.Request[v1.GetContractRequest],
@@ -477,6 +480,9 @@ func (s *contractService) GetContract(
 	}
 	stored, err := s.read(ctx, req.Msg.GetId())
 	if err != nil {
+		if req.Msg.GetNewest() && connect.CodeOf(err) == connect.CodeNotFound {
+			return s.draftText(ctx, req.Msg.GetId())
+		}
 		return nil, err
 	}
 	err = s.attachWorking(ctx, req.Msg.GetId(), stored)
@@ -499,7 +505,59 @@ func (s *contractService) GetContract(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1.GetContractResponse{Contract: stored}), nil
+	reply := &v1.GetContractResponse{Contract: stored}
+	if req.Msg.GetNewest() {
+		reply.Text, err = newestContractText(stored)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return connect.NewResponse(reply), nil
+}
+
+// newestContractText returns the rendering of the newest version of stored with its open decisions, as the steelman
+// packet renders it. A contract with no version has nothing to render, and that is an internal error.
+func newestContractText(stored *v1.StoredContract) (string, error) {
+	var newest *v1.ContractVersion
+	for _, version := range stored.GetVersions() {
+		if newest == nil || version.GetVersion() > newest.GetVersion() {
+			newest = version
+		}
+	}
+	if newest == nil {
+		return "", epicStoreError(fmt.Errorf("contract %s has no version", stored.GetId()))
+	}
+	return contracttext.Render(newest.GetContract(), openDecisionMessages(newest.GetDecisions())), nil
+}
+
+// draftText returns the GetContract reply for id when no contract holds it: the draft's rendering with its open
+// decisions and no contract. A draft no one holds is not found, as a contract is.
+func (s *contractService) draftText(ctx context.Context, id string) (*connect.Response[v1.GetContractResponse], error) {
+	draft, err := s.contracts.Store.ContractDraft(ctx, id)
+	if errors.Is(err, store.ErrNoDraft) {
+		return nil, contractNotFound(id)
+	}
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	message, err := contractDraftMessage(draft)
+	if err != nil {
+		return nil, err
+	}
+	text := contracttext.Render(message.GetContract(), openDecisionMessages(message.GetDecisions()))
+	return connect.NewResponse(&v1.GetContractResponse{Text: text}), nil
+}
+
+// openDecisionMessages returns the decisions among decisions that have no answer, the ones a packet asks the owner to
+// answer, in their order.
+func openDecisionMessages(decisions []*v1.ContractDecision) []*v1.ContractDecision {
+	var open []*v1.ContractDecision
+	for _, decision := range decisions {
+		if decision.GetAnswer() == "" {
+			open = append(open, decision)
+		}
+	}
+	return open
 }
 
 // attachLeft sets what is left before the contract id is accepted on stored, in the order the store gives. A failed

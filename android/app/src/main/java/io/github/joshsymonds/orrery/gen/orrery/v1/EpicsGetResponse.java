@@ -25,6 +25,7 @@ public  final class EpicsGetResponse extends
     buildTasks_ = emptyProtobufList();
     questions_ = emptyProtobufList();
     parked_ = "";
+    parkClass_ = "";
     summary_ = "";
     ledger_ = emptyProtobufList();
     releases_ = emptyProtobufList();
@@ -963,6 +964,78 @@ public  final class EpicsGetResponse extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     parked_ = value.toStringUtf8();
+
+  }
+
+  public static final int PARK_CLASS_FIELD_NUMBER = 25;
+  private java.lang.String parkClass_;
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @return The parkClass.
+   */
+  @java.lang.Override
+  public java.lang.String getParkClass() {
+    return parkClass_;
+  }
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @return The bytes for parkClass.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getParkClassBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(parkClass_);
+  }
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @param value The parkClass to set.
+   */
+  private void setParkClass(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    parkClass_ = value;
+  }
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   */
+  private void clearParkClass() {
+
+    parkClass_ = getDefaultInstance().getParkClass();
+  }
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @param value The bytes for parkClass to set.
+   */
+  private void setParkClassBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    parkClass_ = value.toStringUtf8();
 
   }
 
@@ -3266,6 +3339,80 @@ public  final class EpicsGetResponse extends
 
     /**
      * <pre>
+     * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+     * parked.
+     * </pre>
+     *
+     * <code>string park_class = 25 [json_name = "parkClass"];</code>
+     * @return The parkClass.
+     */
+    @java.lang.Override
+    public java.lang.String getParkClass() {
+      return instance.getParkClass();
+    }
+    /**
+     * <pre>
+     * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+     * parked.
+     * </pre>
+     *
+     * <code>string park_class = 25 [json_name = "parkClass"];</code>
+     * @return The bytes for parkClass.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getParkClassBytes() {
+      return instance.getParkClassBytes();
+    }
+    /**
+     * <pre>
+     * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+     * parked.
+     * </pre>
+     *
+     * <code>string park_class = 25 [json_name = "parkClass"];</code>
+     * @param value The parkClass to set.
+     * @return This builder for chaining.
+     */
+    public Builder setParkClass(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setParkClass(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+     * parked.
+     * </pre>
+     *
+     * <code>string park_class = 25 [json_name = "parkClass"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearParkClass() {
+      copyOnWrite();
+      instance.clearParkClass();
+      return this;
+    }
+    /**
+     * <pre>
+     * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+     * parked.
+     * </pre>
+     *
+     * <code>string park_class = 25 [json_name = "parkClass"];</code>
+     * @param value The bytes for parkClass to set.
+     * @return This builder for chaining.
+     */
+    public Builder setParkClassBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setParkClassBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
      * The epic's summary paragraph, written once from its contract; empty until it is written.
      * </pre>
      *
@@ -4588,12 +4735,14 @@ public  final class EpicsGetResponse extends
             "steererParked_",
             "centre_",
             "newest_",
+            "parkClass_",
           };
           java.lang.String info =
-              "\u0000\u0016\u0000\u0001\u0001\u0018\u0016\u0000\n\u0000\u0001\u1009\u0000\u0003" +
+              "\u0000\u0017\u0000\u0001\u0001\u0019\u0017\u0000\n\u0000\u0001\u1009\u0000\u0003" +
               "\u001b\u0005\u001b\u0006\u001b\u0007\u001b\b\u001b\t\u1009\u0001\n\u0007\u000b\u0208" +
               "\f\u0208\r\u001b\u000e\u001b\u000f\u001b\u0010\u001b\u0011\u0208\u0012\u001b\u0013" +
-              "\u1009\u0002\u0014\u0007\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0208";
+              "\u1009\u0002\u0014\u0007\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0208\u0019\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

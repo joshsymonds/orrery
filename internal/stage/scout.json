@@ -3,11 +3,14 @@
   "description": "The scout's one return. Set status to blocked when a required action was not performed.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "answer", "evidence", "not_inspected"],
+  "required": ["status", "checkout", "answer", "evidence", "not_inspected"],
   "properties": {
     "status": {
       "type": "string",
       "enum": ["done", "blocked"]
+    },
+    "checkout": {
+      "type": "string"
     },
     "answer": {
       "type": "string"

@@ -20,25 +20,33 @@ import (
 const expectProject = "orrery"
 
 // expectFunc is the type of a broker's Expect.
-type expectFunc = func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
+type expectFunc = func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 
-// expectCall is one call a broker makes to its Expect: the project, kind and argv it asks about.
+// expectCall is one call a broker makes to its Expect: the project, epic, task, kind and argv it asks about.
 type expectCall struct {
 	project string
+	epic    string
+	task    string
 	kind    Kind
 	argv    []string
 }
 
-// expectFromStore returns an Expect that reads the expectation from s the way orreryd's startBroker does, and appends
+// expectFromStore returns an Expect that reads the expectation from s the way orreryd's gateExpect does, and appends
 // each call it receives to calls.
 func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
-	return func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error) {
-		*calls = append(*calls, expectCall{project: project, kind: kind, argv: argv})
-		cost, runUsec, measured, err := s.ExpectedGateCost(ctx, project, string(kind), argv)
-		if err != nil || !measured {
+	return func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error) {
+		*calls = append(*calls, expectCall{project: project, epic: epic, task: task, kind: kind, argv: argv})
+		size, err := s.CommandSize(ctx, project, epic, task, argv)
+		if err != nil {
 			return Expectation{}, err
 		}
-		return Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true}, nil
+		if !size.Measured {
+			return Expectation{Machine: size.Machine}, nil
+		}
+		return Expectation{
+			PeakBytes: size.PeakBytes, CPUUsec: size.CPUUsec, RunUsec: size.RunUsec, WorkUsec: size.WorkUsec,
+			Measured: true, Machine: size.Machine,
+		}, nil
 	}
 }
 
@@ -46,9 +54,11 @@ func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
 // killed or not, and ended offset seconds after fixedNow.
 func expectRun(t *testing.T, s *store.Store, kind Kind, argv []string, cost store.GateCost, killed bool, offset int64) {
 	t.Helper()
+	idle := 50.0
 	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{
 		Kind: string(kind), Repository: expectProject, Argv: argv, Cost: &cost, Killed: &killed,
-		Ended: fixedNow().Add(time.Duration(offset) * time.Second),
+		Ended:         fixedNow().Add(time.Duration(offset) * time.Second),
+		HostLoadStart: &idle, HostLoadEnd: &idle,
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %v: %v", kind, argv, err)
 	}
@@ -107,7 +117,7 @@ func expectGranted(t *testing.T, b *Broker, req Request) *Grant {
 }
 
 // TestExpectedCostMeasuredRequestCarriesArgvProjectAndKind checks that a request is expected through its own project,
-// kind and argv, and that its grant holds the measured cost of that command.
+// epic, task, kind and argv, and that its grant holds the measured cost of that command.
 func TestExpectedCostMeasuredRequestCarriesArgvProjectAndKind(t *testing.T) {
 	s := openStore(t)
 	argv := []string{"go", "test", "./..."}
@@ -116,10 +126,12 @@ func TestExpectedCostMeasuredRequestCarriesArgvProjectAndKind(t *testing.T) {
 	b := newExpectingBroker(t, s, expectFromStore(s, &calls), io.Discard)
 	p := awakePool(t, "p", 1, "m1")
 
-	grant := expectGranted(t, b, expectRequest(p, KindCapture, argv))
-	want := expectCall{project: expectProject, kind: KindCapture, argv: argv}
-	if len(calls) != 1 || calls[0].project != want.project || calls[0].kind != want.kind ||
-		!slices.Equal(calls[0].argv, want.argv) {
+	req := expectRequest(p, KindCapture, argv)
+	req.Epic, req.Task = "orrery-1/fit", "T3"
+	grant := expectGranted(t, b, req)
+	want := expectCall{project: expectProject, epic: "orrery-1/fit", task: "T3", kind: KindCapture, argv: argv}
+	if len(calls) != 1 || calls[0].project != want.project || calls[0].epic != want.epic ||
+		calls[0].task != want.task || calls[0].kind != want.kind || !slices.Equal(calls[0].argv, want.argv) {
 		t.Fatalf("Expect calls = %+v, want one call for %+v", calls, want)
 	}
 	if got := (Expectation{CPUUsec: 3_000_000, PeakBytes: 300, Measured: true}); grant.Expected != got {
@@ -183,9 +195,9 @@ func TestExpectedCostMeasuredKilledRunsLeftOut(t *testing.T) {
 	}
 }
 
-// TestExpectedCostMeasuredArgvNeverRunUsesKind checks that a capture whose argv never ran is expected at the latest run
-// of captures, and not at the latest run of another kind.
-func TestExpectedCostMeasuredArgvNeverRunUsesKind(t *testing.T) {
+// TestExpectedCostMeasuredArgvNeverRunUnmeasured checks that a capture whose argv never ran queues unmeasured, though
+// captures and node checks of other argvs ran, so no run of another command sets its expectation.
+func TestExpectedCostMeasuredArgvNeverRunUnmeasured(t *testing.T) {
 	s := openStore(t)
 	capture := store.GateCost{CPUUsec: 7_000_000, PeakBytes: 70}
 	nodeCheck := store.GateCost{CPUUsec: 3_000_000, PeakBytes: 30}
@@ -196,8 +208,8 @@ func TestExpectedCostMeasuredArgvNeverRunUsesKind(t *testing.T) {
 	p := awakePool(t, "p", 1, "m1")
 
 	grant := expectGranted(t, b, expectRequest(p, KindCapture, []string{"make", "vet"}))
-	if want := (Expectation{CPUUsec: 7_000_000, PeakBytes: 70, Measured: true}); grant.Expected != want {
-		t.Fatalf("grant expected %+v, want %+v", grant.Expected, want)
+	if grant.Expected != (Expectation{}) {
+		t.Fatalf("grant expected %+v, want unmeasured: no run of make vet", grant.Expected)
 	}
 }
 
@@ -221,7 +233,7 @@ func TestExpectedCostMeasuredNoKindUnmeasured(t *testing.T) {
 // still queues and is granted, unmeasured, and that the error is logged.
 func TestExpectedCostMeasuredFailedExpectQueuesUnmeasuredAndLogs(t *testing.T) {
 	s := openStore(t)
-	unreadable := func(context.Context, string, Kind, []string) (Expectation, error) {
+	unreadable := func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 		return Expectation{PeakBytes: 1, CPUUsec: 1, Measured: true}, errors.New("ledger unreadable")
 	}
 	var logs lockedLog

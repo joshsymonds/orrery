@@ -62,7 +62,7 @@ func TestSteelmanNoBudgetPasses(t *testing.T) {
 		t.Parallel()
 		fx := newStageSteelmanFixture(t)
 		proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
+		seedContractADiscovery(t, fx, ledgerDiscoveryReturn(t))
 
 		first, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "the first delta"})
 		if err != nil {
@@ -132,7 +132,7 @@ func TestSteelmanNoBudgetPasses(t *testing.T) {
 		t.Parallel()
 		fx := newStageSteelmanFixture(t)
 		proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
+		seedContractADiscovery(t, fx, ledgerDiscoveryReturn(t))
 		for _, msg := range []*v1.DisposeRequest{
 			{Item: "S1", Disposition: store.DispositionAdopted, Maker: ownerServe()},
 			{Item: "S2", Disposition: store.DispositionRejected, Reason: "out of scope", Maker: ownerServe()},

@@ -386,3 +386,93 @@ func TestProbeChainCountsBlindResumesAndProgressEndsIt(t *testing.T) {
 		t.Errorf("limit after a turn end past a blind resume = %+v, %v; want a fresh chain of one", rows, err)
 	}
 }
+
+// TestRearmProbeDueResumeKeepsALimitedStepsRowOpen: a probe row whose step is still limited with no known reset is kept
+// open, with its since at the time given and its chain one higher, its attempt unchanged, and the call reports true.
+func TestRearmProbeDueResumeKeepsALimitedStepsRowOpen(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDueStore(t)
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+	rows, err := s.DueResumes(ctx)
+	if err != nil || len(rows) != 1 || !rows[0].Probe || rows[0].Chain != 1 {
+		t.Fatalf("due rows = %+v, %v; want one probe row of chain 1", rows, err)
+	}
+	at := engineNowAt().Add(time.Minute)
+	rearmed, err := s.RearmProbeDueResume(ctx, rows[0].ID, at)
+	if err != nil || !rearmed {
+		t.Fatalf("RearmProbeDueResume = %v, %v; want true, nil", rearmed, err)
+	}
+	got, err := s.DueResumes(ctx)
+	if err != nil || len(got) != 1 || got[0].ID != rows[0].ID || got[0].Since.Unix() != at.Unix() ||
+		got[0].Chain != 2 || got[0].Attempt != rows[0].Attempt {
+		t.Fatalf("due rows after the rearm = %+v, %v; want the same row, since %d, chain 2", got, err, at.Unix())
+	}
+}
+
+// TestRearmProbeDueResumeChangesNothingElse: a row is left as it is, and the call reports false, when its step has
+// ended, is no longer limited, or belongs to a reset rather than a probe, and an id with no row reports false with no
+// error.
+func TestRearmProbeDueResumeChangesNothingElse(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"ended", "not limited", "reset"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			checkRearmLeavesRow(t, kind)
+		})
+	}
+
+	s := openDueStore(t)
+	rearmed, err := s.RearmProbeDueResume(context.Background(), "no-such-due-row", engineNowAt())
+	if err != nil || rearmed {
+		t.Fatalf("RearmProbeDueResume of no row = %v, %v; want false, nil", rearmed, err)
+	}
+}
+
+// checkRearmLeavesRow leaves the row of kind open in a store, calls RearmProbeDueResume on it, and checks that the call
+// reports false and changes nothing in the row. The kinds are "ended", a step that has ended while its row stays open,
+// "not limited", a step that is no longer limited, and "reset", a row of a known reset rather than a probe.
+func checkRearmLeavesRow(t *testing.T, kind string) {
+	t.Helper()
+	ctx := context.Background()
+	s := openDueStore(t)
+	id := rearmCaseRow(t, s, kind)
+	before, err := s.fixtureQueries().GetDueResume(ctx, id)
+	if err != nil {
+		t.Fatalf("GetDueResume %s: %v", id, err)
+	}
+	rearmed, err := s.RearmProbeDueResume(ctx, id, engineNowAt().Add(time.Minute))
+	if err != nil || rearmed {
+		t.Fatalf("RearmProbeDueResume = %v, %v; want false, nil", rearmed, err)
+	}
+	after, err := s.fixtureQueries().GetDueResume(ctx, id)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Errorf("due row after the call = %+v, %v; want it as it was, %+v", after, err, before)
+	}
+}
+
+// rearmCaseRow leaves the row of the kind checkRearmLeavesRow names open in s, and returns its id.
+func rearmCaseRow(t *testing.T, s *Store, kind string) string {
+	t.Helper()
+	switch kind {
+	case "ended":
+		applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+		// StepEnd closes the row, so the end is written alone, as a step that ends while its row stays open.
+		if _, err := s.db.ExecContext(
+			context.Background(), `UPDATE steps SET end_value = 'done' WHERE id = 's1'`,
+		); err != nil {
+			t.Fatalf("end step s1: %v", err)
+		}
+	case "not limited":
+		applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+		applyDue(t, s, StepLoop{ID: "s1", Stage: StepStageTurn})
+	case "reset":
+		applyDue(t, s, StepLoop{
+			ID: "s1", Limited: true, Stage: StepStageLimited, LimitKind: "usage",
+			LimitResets: time.Unix(dueResetA, 0),
+		})
+	default:
+		t.Fatalf("unknown rearm case %q", kind)
+	}
+	return dueIDs(t, s)[0]
+}

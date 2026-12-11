@@ -56,12 +56,10 @@ func expectUnauthenticated(t *testing.T, client *http.Client, addr, secret strin
 // secret reaches the handler without the header, a call with no secret or another one is refused unauthenticated before
 // the handler runs, and Listen opens no socket with an empty secret.
 func TestRelaySecret(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
 	// Each subtest calls from an address of its own, since a client that disables keep-alives cannot bind the local port
 	// of a connection that is still in TIME_WAIT.
-	rightAddr := freeLoopbackAddr(t)
-	noneAddr := freeLoopbackAddr(t)
-	otherAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 4)
+	relayAddr, rightAddr, noneAddr, otherAddr := addrs[0], addrs[1], addrs[2], addrs[3]
 	agentNode := peerAnswer(testLogin, &tailcfg.Node{
 		Name:         "b.tail1234.ts.net.",
 		ComputedName: "b",

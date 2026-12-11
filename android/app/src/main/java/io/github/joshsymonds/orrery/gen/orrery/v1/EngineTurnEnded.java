@@ -24,6 +24,7 @@ public  final class EngineTurnEnded extends
     result_ = "";
     origin_ = "";
   }
+  private int bitField0_;
   public static final int SUBTYPE_FIELD_NUMBER = 1;
   private java.lang.String subtype_;
   /**
@@ -366,6 +367,149 @@ public  final class EngineTurnEnded extends
   private void clearOwnerInterrupted() {
 
     ownerInterrupted_ = false;
+  }
+
+  public static final int BLOCKED_SECONDS_FIELD_NUMBER = 7;
+  private long blockedSeconds_;
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+   * @return The blockedSeconds.
+   */
+  @java.lang.Override
+  public long getBlockedSeconds() {
+    return blockedSeconds_;
+  }
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+   * @param value The blockedSeconds to set.
+   */
+  private void setBlockedSeconds(long value) {
+    
+    blockedSeconds_ = value;
+  }
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+   */
+  private void clearBlockedSeconds() {
+
+    blockedSeconds_ = 0L;
+  }
+
+  public static final int LONGEST_FIELD_NUMBER = 8;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall longest_;
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   */
+  @java.lang.Override
+  public boolean hasLongest() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getLongest() {
+    return longest_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.getDefaultInstance() : longest_;
+  }
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   */
+  private void setLongest(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+    java.util.Objects.requireNonNull(value);
+    longest_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeLongest(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+    java.util.Objects.requireNonNull(value);
+    if (longest_ != null &&
+        longest_ != io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.getDefaultInstance()) {
+      longest_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.newBuilder(longest_).mergeFrom(value).buildPartial();
+    } else {
+      longest_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   */
+  private void clearLongest() {
+    longest_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int LONG_FIELD_NUMBER = 9;
+  private boolean long_;
+  /**
+   * <pre>
+   * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+   * </pre>
+   *
+   * <code>bool long = 9 [json_name = "long"];</code>
+   * @return The long.
+   */
+  @java.lang.Override
+  public boolean getLong() {
+    return long_;
+  }
+  /**
+   * <pre>
+   * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+   * </pre>
+   *
+   * <code>bool long = 9 [json_name = "long"];</code>
+   * @param value The long to set.
+   */
+  private void setLong(boolean value) {
+    
+    long_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+   * </pre>
+   *
+   * <code>bool long = 9 [json_name = "long"];</code>
+   */
+  private void clearLong() {
+
+    long_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineTurnEnded parseFrom(
@@ -825,6 +969,157 @@ public  final class EngineTurnEnded extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+     * @return The blockedSeconds.
+     */
+    @java.lang.Override
+    public long getBlockedSeconds() {
+      return instance.getBlockedSeconds();
+    }
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+     * @param value The blockedSeconds to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBlockedSeconds(long value) {
+      copyOnWrite();
+      instance.setBlockedSeconds(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBlockedSeconds() {
+      copyOnWrite();
+      instance.clearBlockedSeconds();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    @java.lang.Override
+    public boolean hasLongest() {
+      return instance.hasLongest();
+    }
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getLongest() {
+      return instance.getLongest();
+    }
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    public Builder setLongest(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+      copyOnWrite();
+      instance.setLongest(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    public Builder setLongest(
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.Builder builderForValue) {
+      copyOnWrite();
+      instance.setLongest(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    public Builder mergeLongest(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+      copyOnWrite();
+      instance.mergeLongest(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The turn's longest main-conversation call, unset when the turn had none.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+     */
+    public Builder clearLongest() {  copyOnWrite();
+      instance.clearLongest();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+     * </pre>
+     *
+     * <code>bool long = 9 [json_name = "long"];</code>
+     * @return The long.
+     */
+    @java.lang.Override
+    public boolean getLong() {
+      return instance.getLong();
+    }
+    /**
+     * <pre>
+     * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+     * </pre>
+     *
+     * <code>bool long = 9 [json_name = "long"];</code>
+     * @param value The long to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLong(boolean value) {
+      copyOnWrite();
+      instance.setLong(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+     * </pre>
+     *
+     * <code>bool long = 9 [json_name = "long"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLong() {
+      copyOnWrite();
+      instance.clearLong();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineTurnEnded)
   }
   @java.lang.Override
@@ -841,16 +1136,20 @@ public  final class EngineTurnEnded extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "subtype_",
             "isError_",
             "terminalReason_",
             "result_",
             "origin_",
             "ownerInterrupted_",
+            "blockedSeconds_",
+            "longest_",
+            "long_",
           };
           java.lang.String info =
-              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0208\u0002\u0007" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0007";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0007\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0007\u0007\u0002\b\u1009\u0000\t\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

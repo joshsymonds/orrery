@@ -985,7 +985,9 @@ type GateCost struct {
 	// The scope's CPU time in microseconds.
 	CpuUsec int64 `protobuf:"varint,1,opt,name=cpu_usec,json=cpuUsec,proto3" json:"cpu_usec,omitempty"`
 	// The most memory the scope reached, in bytes.
-	PeakBytes     int64 `protobuf:"varint,2,opt,name=peak_bytes,json=peakBytes,proto3" json:"peak_bytes,omitempty"`
+	PeakBytes int64 `protobuf:"varint,2,opt,name=peak_bytes,json=peakBytes,proto3" json:"peak_bytes,omitempty"`
+	// What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
+	Gpu           *GPUUse `protobuf:"bytes,3,opt,name=gpu,proto3" json:"gpu,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1034,6 +1036,69 @@ func (x *GateCost) GetPeakBytes() int64 {
 	return 0
 }
 
+func (x *GateCost) GetGpu() *GPUUse {
+	if x != nil {
+		return x.Gpu
+	}
+	return nil
+}
+
+// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
+type GPUUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
+	// summed.
+	GpuUsec int64 `protobuf:"varint,1,opt,name=gpu_usec,json=gpuUsec,proto3" json:"gpu_usec,omitempty"`
+	// The most video memory the scope's processes held at once, in bytes.
+	PeakVramBytes int64 `protobuf:"varint,2,opt,name=peak_vram_bytes,json=peakVramBytes,proto3" json:"peak_vram_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GPUUse) Reset() {
+	*x = GPUUse{}
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GPUUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GPUUse) ProtoMessage() {}
+
+func (x *GPUUse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GPUUse.ProtoReflect.Descriptor instead.
+func (*GPUUse) Descriptor() ([]byte, []int) {
+	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GPUUse) GetGpuUsec() int64 {
+	if x != nil {
+		return x.GpuUsec
+	}
+	return 0
+}
+
+func (x *GPUUse) GetPeakVramBytes() int64 {
+	if x != nil {
+		return x.PeakVramBytes
+	}
+	return 0
+}
+
 // Pids records a holder and its child: each process id with its start time from /proc, as the holder's record keeps them.
 type Pids struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1051,7 +1116,7 @@ type Pids struct {
 
 func (x *Pids) Reset() {
 	*x = Pids{}
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1063,7 +1128,7 @@ func (x *Pids) String() string {
 func (*Pids) ProtoMessage() {}
 
 func (x *Pids) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_holder_v1_holder_proto_msgTypes[14]
+	mi := &file_orrery_holder_v1_holder_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1076,7 +1141,7 @@ func (x *Pids) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pids.ProtoReflect.Descriptor instead.
 func (*Pids) Descriptor() ([]byte, []int) {
-	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{14}
+	return file_orrery_holder_v1_holder_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Pids) GetHolder() int64 {
@@ -1173,11 +1238,15 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\x04cost\x18\t \x01(\v2\x1a.orrery.holder.v1.GateCostR\x04cost\x12\x1f\n" +
 	"\vcost_unread\x18\n" +
 	" \x01(\tR\n" +
-	"costUnread\"D\n" +
+	"costUnread\"p\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +
-	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\"x\n" +
+	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\x12*\n" +
+	"\x03gpu\x18\x03 \x01(\v2\x18.orrery.holder.v1.GPUUseR\x03gpu\"K\n" +
+	"\x06GPUUse\x12\x19\n" +
+	"\bgpu_usec\x18\x01 \x01(\x03R\agpuUsec\x12&\n" +
+	"\x0fpeak_vram_bytes\x18\x02 \x01(\x03R\rpeakVramBytes\"x\n" +
 	"\x04Pids\x12\x16\n" +
 	"\x06holder\x18\x01 \x01(\x03R\x06holder\x12!\n" +
 	"\fholder_start\x18\x02 \x01(\tR\vholderStart\x12\x14\n" +
@@ -1198,7 +1267,7 @@ func file_orrery_holder_v1_holder_proto_rawDescGZIP() []byte {
 	return file_orrery_holder_v1_holder_proto_rawDescData
 }
 
-var file_orrery_holder_v1_holder_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_orrery_holder_v1_holder_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_orrery_holder_v1_holder_proto_goTypes = []any{
 	(*Frame)(nil),     // 0: orrery.holder.v1.Frame
 	(*Hello)(nil),     // 1: orrery.holder.v1.Hello
@@ -1214,7 +1283,8 @@ var file_orrery_holder_v1_holder_proto_goTypes = []any{
 	(*Error)(nil),     // 11: orrery.holder.v1.Error
 	(*Exit)(nil),      // 12: orrery.holder.v1.Exit
 	(*GateCost)(nil),  // 13: orrery.holder.v1.GateCost
-	(*Pids)(nil),      // 14: orrery.holder.v1.Pids
+	(*GPUUse)(nil),    // 14: orrery.holder.v1.GPUUse
+	(*Pids)(nil),      // 15: orrery.holder.v1.Pids
 }
 var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	1,  // 0: orrery.holder.v1.Frame.hello:type_name -> orrery.holder.v1.Hello
@@ -1230,11 +1300,12 @@ var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	11, // 10: orrery.holder.v1.Frame.error:type_name -> orrery.holder.v1.Error
 	12, // 11: orrery.holder.v1.ExitFrame.exit:type_name -> orrery.holder.v1.Exit
 	13, // 12: orrery.holder.v1.Exit.cost:type_name -> orrery.holder.v1.GateCost
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	14, // 13: orrery.holder.v1.GateCost.gpu:type_name -> orrery.holder.v1.GPUUse
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_orrery_holder_v1_holder_proto_init() }
@@ -1261,7 +1332,7 @@ func file_orrery_holder_v1_holder_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_holder_v1_holder_proto_rawDesc), len(file_orrery_holder_v1_holder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

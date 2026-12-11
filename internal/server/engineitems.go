@@ -24,7 +24,8 @@ const (
 // belong to; the conversation's own items have an empty parent. It returns false when the event makes no item: a thinking
 // block, a text block that is not the assistant's or is a sub-agent's, a turn end that the owner's interrupt did not end,
 // an engine_task that does not end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a
-// block, a turn end, a task or a design record.
+// block, a turn end, a task or a design record. A long turn end's blocked item is not this item: blockedItem makes it,
+// and shownItems puts it beside this one.
 func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
 	switch event.Kind {
 	case store.EventEnginePrompt:
@@ -88,6 +89,55 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 	default:
 		return nil, false, nil
 	}
+}
+
+// shownItems returns the main-thread items an event shows, in order: the blocked item of a long turn end (see
+// blockedItem), then item when show is set. A turn that is both long and interrupted shows its blocked item first and
+// its interrupted item after, since the owner's interrupt is what ended the turn.
+func shownItems(
+	event store.EngineEvent,
+	item *orreryv1.ConversationItem,
+	show bool,
+) ([]*orreryv1.ConversationItem, error) {
+	blocked, blockedOK, err := blockedItem(event)
+	if err != nil {
+		return nil, err
+	}
+	var items []*orreryv1.ConversationItem
+	if blockedOK {
+		items = append(items, blocked)
+	}
+	if show {
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// blockedItem maps an engine_turn_ended whose long is set to the blocked item it shows: the tool, label and tool use id
+// of the turn's longest call, the call's seconds, and the turn's blocked seconds, stamped with the event's time. It
+// returns false for every other event, and for a turn end that is not long. A long turn end that the owner interrupted
+// also keeps its interrupted item, which sessionItem maps.
+func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
+	if event.Kind != store.EventEngineTurnEnded {
+		return nil, false, nil
+	}
+	body := &orreryv1.EngineTurnEnded{}
+	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+		return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
+	}
+	if !body.GetLong() {
+		return nil, false, nil
+	}
+	longest := body.GetLongest()
+	return &orreryv1.ConversationItem{
+		Kind:           "blocked",
+		Time:           event.At,
+		Tool:           longest.GetTool(),
+		Input:          longest.GetLabel(),
+		Id:             longest.GetToolUseId(),
+		Seconds:        longest.GetSeconds(),
+		BlockedSeconds: body.GetBlockedSeconds(),
+	}, true, nil
 }
 
 // withClientMessages sets the Message of each prompt item of items whose prompt id is the id of a client message of
