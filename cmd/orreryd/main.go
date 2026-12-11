@@ -1177,6 +1177,10 @@ type sessionHost struct {
 	// startWarden). wardenWake hands the broker's wakes to it.
 	warden     *enginehost.Warden
 	wardenWake wardenWakeRelay
+	// fleetWarden is the warden of the fleet, which launches and retires the machines of the classes, nil without a store
+	// (see startFleetWarden). fleetWake hands the broker's fleet wakes to it.
+	fleetWarden *enginehost.FleetWarden
+	fleetWake   fleetWakeRelay
 	// exceptionalTasks hands the exceptional runs the warden rules on that name a task to the build runner (see
 	// exceptionalTasksRelay), which startFlow sets once it builds the runner.
 	exceptionalTasks exceptionalTasksRelay
@@ -1865,6 +1869,8 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
 		Broker: h.broker, Logger: logger,
 	}
+	// The fleet wakes go to h.fleetWake, which holds them until startFleetWarden sets the warden they reach.
+	h.broker.OnFleetWake(func(wake grants.FleetWake) { h.fleetWake.Wake(ctx, wake) })
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
 		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
@@ -2174,6 +2180,8 @@ func (h *sessionHost) startWarden(
 	controller, stateDir string,
 	logger *slog.Logger,
 ) {
+	// The queue warden and the fleet warden run their steps in one home, which one of them makes for both.
+	home := wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden"))
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
 		Broker:     h.broker,
 		Captures:   h.captures,
@@ -2188,12 +2196,13 @@ func (h *sessionHost) startWarden(
 		Live:       h.live,
 		Hosts:      h.controllerHosts,
 		Controller: controller,
-		Home:       wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden")),
+		Home:       home,
 	})
 	if err := h.warden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
+	h.startFleetWarden(ctx, st, steps, router, controller, stateDir, home, getenv, time.After, logger)
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
@@ -3258,6 +3267,7 @@ func (h *sessionHost) shutdown() {
 			<-h.callerEventsDone
 		})
 		h.phase("warden", h.warden.Close)
+		h.phase("fleet warden", h.fleetWarden.Close)
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
