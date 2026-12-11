@@ -324,7 +324,8 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 	case enginehost.ExceptionalSendBack:
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
 	case enginehost.ExceptionalStop:
-		return fmt.Errorf("choice %q has no carry-out for a run of a task, which command runs alone are offered", ret.Choice)
+		return fmt.Errorf(
+			"choice %q has no carry-out for a run of a task, which command runs alone are offered", ret.Choice)
 	default:
 		return fmt.Errorf("choice %q has no carry-out", ret.Choice)
 	}
