@@ -40,6 +40,8 @@ func gateSizeRun(t *testing.T, st *store.Store, run store.ProcessRun, offset int
 	killed := false
 	run.Kind, run.Repository, run.Host, run.Killed = store.ProcessRunStepGate, gateSizeProject, "vermissian", &killed
 	run.Ended = time.Unix(1_800_000_000+offset, 0)
+	idle := 50.0
+	run.HostLoadStart, run.HostLoadEnd = &idle, &idle
 	if _, err := st.RecordProcessRun(t.Context(), run); err != nil {
 		t.Fatalf("RecordProcessRun %v: %v", run.Argv, err)
 	}

@@ -20,6 +20,7 @@ func ledgerRecord(
 	cost := GateCost{CPUUsec: cpu, PeakBytes: peak}
 	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
 		Kind: kind, Repository: project, Argv: argv, Cost: &cost, Killed: &killed, Ended: ledgerTime(offset),
+		HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
@@ -120,12 +121,12 @@ func TestSizeOfTwoTasksOneArgv(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Epic: "e1", Task: "t1", Argv: argv, Host: "vermissian",
 		RunUsec: 3_000_000, Cost: &GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, Killed: ptrTo(false),
-		Ended: ledgerTime(100),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Epic: "e1", Task: "t2", Argv: argv, Host: "vermissian",
 		RunUsec: 8_000_000, Cost: &GateCost{CPUUsec: 9_000_000, PeakBytes: 900}, Killed: ptrTo(false),
-		Ended: ledgerTime(200),
+		Ended: ledgerTime(200), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	})
 	requireCommandSize(t, s, "orrery", "e1", "t1", argv, CommandSize{
 		CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 3_000_000, Measured: true, Machine: "vermissian",
@@ -146,7 +147,7 @@ func TestSizeOfFallsBackToProject(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t2", Argv: argv, Host: "vermissian",
 		RunUsec: 2_000_000, Cost: &GateCost{CPUUsec: 1_000_000, PeakBytes: 100}, Killed: ptrTo(false),
-		Ended: ledgerTime(50),
+		Ended: ledgerTime(50), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t3", Argv: argv, Host: "vermissian",
@@ -156,7 +157,7 @@ func TestSizeOfFallsBackToProject(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		WorkUsec: 3_000_000, RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
-		Killed: ptrTo(false), Ended: ledgerTime(100),
+		Killed: ptrTo(false), Ended: ledgerTime(100), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
 	})
 	project := CommandSize{
 		CPUUsec:   4_000_000,
@@ -166,9 +167,12 @@ func TestSizeOfFallsBackToProject(t *testing.T) {
 		Measured:  true,
 		Machine:   "orrery-gate",
 	}
+	// t3's newest run of any outcome is its killed run on vermissian, so the size it gets from the project names that.
+	t3 := project
+	t3.Machine = "vermissian"
 	requireCommandSize(t, s, "orrery", "", "", argv, project)
 	requireCommandSize(t, s, "orrery", "e1", "t1", argv, project)
-	requireCommandSize(t, s, "orrery", "e1", "t3", argv, project)
+	requireCommandSize(t, s, "orrery", "e1", "t3", argv, t3)
 	requireCommandSize(t, s, "orrery", "e1", "t2", argv, CommandSize{
 		CPUUsec: 1_000_000, PeakBytes: 100, RunUsec: 2_000_000, Measured: true, Machine: "vermissian",
 	})
@@ -197,7 +201,7 @@ func TestSizeOfBoxRunWithWorkUsec(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		WorkUsec: 3_000_000, RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
-		Killed: ptrTo(false), Ended: ledgerTime(100),
+		Killed: ptrTo(false), Ended: ledgerTime(100), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec:   4_000_000,
@@ -217,7 +221,7 @@ func TestSizeOfLocalRun(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian",
 		RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
-		Ended: ledgerTime(100),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec: 4_000_000, PeakBytes: 400, RunUsec: 6_000_000, Measured: true, Machine: "vermissian",
