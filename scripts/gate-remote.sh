@@ -99,8 +99,10 @@
 #   ORRERY_GATE_REMOTE=0   never use the box
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
 #   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start= (a box
-#                          run also cpus= and mem_bytes=, its CPU count and memory), then load_end= when the command
-#                          ends; a box's machine is orrery-gate/<nproc>, a run here's is
+#                          run also cpus= and mem_bytes=, its CPU count and memory, and with nvidia-smi on the box
+#                          gpus=, vram_bytes=, gpu_busy= and vram_used=, its GPUs, their memory in bytes, their mean
+#                          utilization in percent and the memory they use in bytes; none without nvidia-smi), then
+#                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
 #                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on. A box run
 #                          also gets run_usec= (the command's wall-clock time, in microseconds), cpu_usec= and
 #                          peak_bytes= (its scope's CPU usage and memory peak, read inside the scope), cpus= (the box's
@@ -253,12 +255,22 @@ here_load() {
     echo "$one $(nproc)"
 }
 
-# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty> <memory in bytes or empty>: writes the run info
-# before the command starts. A box run's CPU count and memory go in with it. A file that cannot be written is said so,
-# and the run goes on without one.
+# gpu_info_lines <gpu line>: the run info lines for a box's GPUs, from the line host_prepare prints, "gpu <gpus> <vram
+# bytes> <mean busy percent> <vram used bytes>". It fails when the line does not read.
+gpu_info_lines() {
+    local tag gpus vram busy used
+    read -r tag gpus vram busy used <<<"$1" || return 1
+    [ "$tag" = gpu ] || return 1
+    [[ $gpus =~ ^[0-9]+$ && $vram =~ ^[0-9]+$ && $busy =~ ^[0-9]+(\.[0-9]+)?$ && $used =~ ^[0-9]+$ ]] || return 1
+    printf 'gpus=%s\nvram_bytes=%s\ngpu_busy=%s\nvram_used=%s\n' "$gpus" "$vram" "$busy" "$used"
+}
+
+# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty> <memory in bytes or empty> <gpu line or empty>:
+# writes the run info before the command starts. A box run's CPU count and memory go in with it, and its GPUs when the
+# box has nvidia-smi (none otherwise). A file that cannot be written is said so, and the run goes on without one.
 run_info_begin() {
     [ -n "${ORRERY_RUN_INFO:-}" ] || return 0
-    local start size=""
+    local start size="" gpus_text=""
     start="$(load_percent "$3" "$4")" || {
         echo "gate-remote: no load to write to $ORRERY_RUN_INFO; the run goes on" >&2
         return 0
@@ -269,6 +281,13 @@ run_info_begin() {
             size+="mem_bytes=$6"$'\n'
         else
             echo "gate-remote: cannot read the memory of $5 for the run info; the run info gets it when the run ends" >&2
+        fi
+        if [ -n "${7:-}" ]; then
+            if gpus_text="$(gpu_info_lines "$7")"; then
+                size+="$gpus_text"$'\n'
+            else
+                echo "gate-remote: cannot read the GPUs of $5 for the run info; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used" >&2
+            fi
         fi
     fi
     if printf 'machine=%s\ninstance=%s\nload_start=%s\n%s' "$1" "$2" "$start" "$size" >"$ORRERY_RUN_INFO" 2>/dev/null; then
@@ -394,6 +413,21 @@ mkdir -p "$sub"
 cd "$sub"
 [ -d .git ] || git init -q
 printf '%s\n' "$HOME/gate/objects.git/objects" >.git/objects/info/alternates
+if command -v nvidia-smi >/dev/null 2>&1; then
+    gpu="$(nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null \
+        | awk -F', *' '
+            $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { bad = 1 }
+            { n++; total += $1; used += $2; busy += $3 }
+            END {
+                if (bad || n == 0) exit 1
+                printf "gpu %d %.0f %.2f %.0f\n", n, total * 1048576, busy / n, used * 1048576
+            }')" || gpu=""
+    if [ -n "$gpu" ]; then
+        echo "$gpu"
+    else
+        echo "gate-remote: cannot read the GPUs of $(uname -n) with nvidia-smi; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used" >&2
+    fi
+fi
 read -r one five fifteen _ </proc/loadavg
 mem="$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo)"
 if [[ $mem =~ ^[0-9]+$ ]]; then mem=$((mem * 1024)); else mem=""; fi
@@ -765,8 +799,9 @@ run_remote() {
         fi
         echo "gate-remote: $dest stopped answering while it was prepared" >&2
     done
-    local one five fifteen cpus mem
+    local one five fifteen cpus mem gpu_line
     read -r _ one five fifteen _ cpus _ mem <<<"$(tail -n 1 <<<"$prepared")"
+    gpu_line="$(grep -m 1 '^gpu ' <<<"$prepared" || true)"
 
     run_id="$(date +%s)-$$-$RANDOM"
     collect="$meta/collect"
@@ -784,7 +819,7 @@ run_remote() {
         "$(box_run)" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
-    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest" "$mem"
+    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest" "$mem" "$gpu_line"
     started="$(date +%s)"
     # A signal while the run is collected ends its connections and stops the run on the box, as the connection's end
     # stopped it when the run lived and died with its connection.

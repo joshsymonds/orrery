@@ -622,6 +622,63 @@ echo go >"$info_release"
 ends "$info_pid"
 expect_status 0 "a set destination run with ORRERY_RUN_INFO returns the command's status"
 
+# A box with nvidia-smi writes its GPUs to the run info before its command starts: their count, their total memory in
+# bytes, their mean utilization in percent and the memory they use in bytes. The invented nvidia-smi answers its one
+# query from $root/gpus.csv, and it is put on the box's PATH only for the cases that use it. The test host has no
+# nvidia-smi on its PATH, so a box without one is the box the other cases run on.
+cat >"$root/nvidia-smi-invented" <<'EOF'
+#!/bin/sh
+case "$*" in
+    "--query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits") cat "$FAKE_ROOT/gpus.csv" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$root/nvidia-smi-invented"
+printf '81920, 1024, 40\n40960, 2048, 60\n' >"$root/gpus.csv"
+install -m 755 "$root/nvidia-smi-invented" "$root/boxbin/nvidia-smi"
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box with nvidia-smi never started its command with its run info written"
+expect "a box with nvidia-smi's run info names its GPU count before the command starts" \
+    grep -qxF "gpus=2" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' total memory before the command starts" \
+    grep -qxF "vram_bytes=$(( (81920 + 40960) * 1048576 ))" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' mean utilization before the command starts" \
+    grep -qxF "gpu_busy=50.00" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names the GPUs' memory in use before the command starts" \
+    grep -qxF "vram_used=$(( (1024 + 2048) * 1048576 ))" "$root/run-info-start"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box with nvidia-smi returns the command's status"
+rm -f "$root/boxbin/nvidia-smi"
+
+# A box without nvidia-smi writes none of the GPU keys, and says nothing of them.
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box without nvidia-smi never started its command with its run info written"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box without nvidia-smi writes none of its GPU keys"
+expect_no_line "$root/err" 'GPUs' "a box without nvidia-smi says nothing of its GPUs"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box without nvidia-smi returns the command's status"
+
+# A box whose nvidia-smi cannot read its GPUs says so and writes none of the GPU keys; its command runs all the same.
+printf '[Not Supported], 1024, 40\n' >"$root/gpus.csv"
+install -m 755 "$root/nvidia-smi-invented" "$root/boxbin/nvidia-smi"
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box whose nvidia-smi cannot read its GPUs never started its command with its run info written"
+expect_line "$root/err" '^gate-remote: cannot read the GPUs of .* with nvidia-smi; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used$' \
+    "a box whose nvidia-smi cannot read its GPUs says so"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box whose nvidia-smi cannot read its GPUs writes none of its GPU keys"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box whose nvidia-smi cannot read its GPUs returns the command's status"
+rm -f "$root/boxbin/nvidia-smi"
+
 # A run info file that cannot be written is said so, and the command's status is still its own.
 ORRERY_RUN_INFO="$root/no-such-dir/run-info" gate "$root/out" "$root/err" bash -c 'exit 4'
 expect_status 4 "a run whose run info cannot be written returns the command's status"
