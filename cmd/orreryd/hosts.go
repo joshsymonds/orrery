@@ -225,6 +225,37 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 	return file, nil
 }
 
+// loadClassesOf returns the classes that the classes file beside the hosts file getenv locates names, checked against
+// file, the hosts file, and the reason that file did not load, empty when it loaded or when it is missing. A file that
+// does not load names no class, and orreryd serves on without one. When no path can be located there is no classes
+// file, so it names no class and gives no reason.
+func loadClassesOf(getenv func(string) string, file hosts.File) ([]hosts.Class, string) {
+	if _, pathErr := hosts.ClassesPath(getenv); pathErr != nil {
+		return nil, ""
+	}
+	classes, err := hosts.LoadClasses(getenv, file)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return classes, ""
+}
+
+// setClasses gives the grants broker the classes that loadClassesOf reads against the hosts file that getenv locates,
+// and the reason they did not load, so the broker's status shows both. A hosts file that does not load gives the broker
+// no class and that reason. It sets nothing when the host has no broker, which is when there is no store.
+func (h *sessionHost) setClasses(getenv func(string) string) {
+	if h.broker == nil {
+		return
+	}
+	file, err := loadHostsFile(getenv)
+	if err != nil {
+		h.broker.SetClasses(nil, err.Error())
+		return
+	}
+	classes, reason := loadClassesOf(getenv, file)
+	h.broker.SetClasses(classes, reason)
+}
+
 // remoteHosts returns one fleethost.Host for each name of own and of each host of the hosts file that getenv locates,
 // by the name. own is the controller's one name, whose node runs on the controller's machine and is reached through
 // sessions.sock like any host's node. Each Host works through keeper, the Keeper that attachHostKeeper set, which is the

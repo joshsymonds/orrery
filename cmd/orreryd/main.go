@@ -1414,6 +1414,7 @@ func startSessions(
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
 		host.startBroker(ctx, hostName, st, logger)
+		host.setClasses(getenv)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
@@ -1812,7 +1813,8 @@ func (h *sessionHost) reconcile(
 	}
 }
 
-// startBroker builds the grants broker for hostName over st and restores the grants a previous run stored. A restore
+// startBroker builds the grants broker for hostName over st, gives it the fleet hosts st holds (see
+// grants.Broker.SetStoredInstances), and restores the grants a previous run stored. A restore
 // that succeeds makes the broker the host's pools. A restore that fails is logged and leaves the pools nil, so no Pools
 // are served; the broker is still closed at shutdown, since its restore may have started member commands. The broker
 // closes as soon as ctx ends: the signal that ends ctx also starts Serve's shutdown, whose Close after shutdownWait
@@ -1847,6 +1849,12 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	})
 	broker := h.broker
 	st.OnProcessRunRecorded(func(run store.ProcessRun) { broker.CommandRecorded(run.Repository, run.Argv) })
+	stored, err := st.FleetHosts(ctx)
+	if err != nil {
+		logger.ErrorContext(ctx, "read fleet hosts, serving without their instances", "error", err)
+	} else {
+		h.broker.SetStoredInstances(stored)
+	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {

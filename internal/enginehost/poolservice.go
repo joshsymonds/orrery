@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -263,7 +264,29 @@ func statusResponse(st grants.Status) (*v1.PoolsStatusResponse, error) {
 		}
 		resp.Hosts = append(resp.Hosts, hs)
 	}
+	for _, class := range st.Classes {
+		pc, err := poolClassOf(class)
+		if err != nil {
+			return nil, err
+		}
+		resp.Classes = append(resp.Classes, pc)
+	}
+	resp.ClassesError = st.ClassesErr
 	return resp, nil
+}
+
+// poolClassOf returns a class of the classes file as the pools status shows it: its name, address and reach, its hosts
+// or its launcher with the argvs and limit that launch it, and its most.
+func poolClassOf(class hosts.Class) (*v1.PoolClass, error) {
+	most, err := int32Of("most", class.Most)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PoolClass{
+		Name: class.Name, Address: class.Address, Reach: class.Reach, Hosts: class.Hosts, Launcher: class.Launcher,
+		Launch: class.Launch, Retire: class.Retire, List: class.List,
+		LimitSeconds: int64(class.Limit / time.Second), Most: most,
+	}, nil
 }
 
 // hostSampleOf returns the last sample of a host: when it was taken, whether its state was read and, when not, why, and

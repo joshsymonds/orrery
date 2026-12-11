@@ -6,13 +6,19 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/hosts"
 )
 
-// Status is a snapshot of the broker: the pools in use, every owner hold, and the last sample of each host.
+// Status is a snapshot of the broker: the pools in use, every owner hold, the last sample of each host, and the classes
+// the classes file names, in file order. ClassesErr is why the classes file did not load, empty when it loaded or is
+// missing.
 type Status struct {
-	Pools []PoolStatus
-	Holds []HoldStatus
-	Hosts []HostSample
+	Pools      []PoolStatus
+	Holds      []HoldStatus
+	Hosts      []HostSample
+	Classes    []hosts.Class
+	ClassesErr string
 }
 
 // HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
@@ -101,6 +107,8 @@ func (b *Broker) Status() Status {
 	for _, host := range slices.Sorted(maps.Keys(b.samples)) {
 		status.Hosts = append(status.Hosts, hostSampleStatus(host, b.samples[host]))
 	}
+	status.Classes = slices.Clone(b.fleet.classes)
+	status.ClassesErr = b.fleet.classesErr
 	return status
 }
 

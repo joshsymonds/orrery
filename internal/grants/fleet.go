@@ -155,6 +155,22 @@ func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr s
 	b.fleet.instances[class] = classInstances{instances: listed, listErr: listErr}
 }
 
+// SetStoredInstances records the fleet hosts the store holds as the instances of their classes, so the board shows them
+// from the start, before any list reads. Each class's instances replace those recorded for it before, as SetInstances
+// does, and no list error is recorded, since no list has read them yet.
+func (b *Broker) SetStoredInstances(stored []store.FleetHost) {
+	byClass := make(map[string][]FleetInstance)
+	for _, host := range stored {
+		byClass[host.Class] = append(byClass[host.Class], FleetInstance{
+			Name: host.Name, Class: host.Class, State: string(host.State), CPUs: host.CPUs,
+			MemBytes: host.MemBytes, GPUs: host.GPUs, VRAMBytes: host.VRAMBytes,
+		})
+	}
+	for _, class := range slices.Sorted(maps.Keys(byClass)) {
+		b.SetInstances(class, byClass[class], "")
+	}
+}
+
 // FleetBoard returns the fleet's board at the time of the call. Its machines are each heard host and each listed
 // instance, once by name, sorted by name. A machine's sizes are those its read state reports when the state was read,
 // else those its instance was listed with, else those fleet_machines keeps for it. Its busy readings are those its state

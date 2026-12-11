@@ -154,6 +154,45 @@ message PoolsStatusResponse {
 
   // The last sample of each host's state.
   repeated HostSample hosts = 3;
+
+  // The classes the classes file names, in file order. Empty when the file names none or does not load.
+  repeated PoolClass classes = 4;
+
+  // Why the classes file did not load, empty when it loaded or is missing.
+  string classes_error = 5;
+}
+
+// PoolClass is one class of machines the classes file names: the machines a runner may be sent to.
+message PoolClass {
+  // The class's name.
+  string name = 1;
+
+  // What a runner is given to reach a machine of the class, with {name} for the machine's name.
+  string address = 2;
+
+  // The hosts whose runs may go to the class's machines.
+  repeated string reach = 3;
+
+  // The hosts of a fixed class, empty for a launched class.
+  repeated string hosts = 4;
+
+  // The host that launches and retires the class's machines, empty for a fixed class.
+  string launcher = 5;
+
+  // The argv that launches one machine of a launched class. Empty for a fixed class.
+  repeated string launch = 6;
+
+  // The argv that retires one machine of a launched class, given the machine's name last. Empty for a fixed class.
+  repeated string retire = 7;
+
+  // The argv that prints one machine name a line, for a launched class. Empty for a fixed class.
+  repeated string list = 8;
+
+  // How many seconds a launch of a launched class may run. Zero for a fixed class.
+  int64 limit_seconds = 9;
+
+  // How many machines of a launched class may be live at once. Zero for a fixed class.
+  int32 most = 10;
 }
 
 // HostSample is one host's state as the broker last sampled it.
