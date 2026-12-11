@@ -122,13 +122,26 @@ type Frame struct {
 	Message string
 }
 
-// GateCost is what a gate cost its holder's scope while it ran: the CPU time the scope used and the most memory it
-// reached.
+// GateCost is what a gate cost its holder's scope while it ran: the CPU time the scope used, the most memory it
+// reached, and what its processes used of the GPUs.
 type GateCost struct {
 	// CPUUsec is the scope's CPU time in microseconds, from the usage_usec of its cpu.stat.
 	CPUUsec int64
 	// PeakBytes is the most memory the scope reached in bytes, from its memory.peak.
 	PeakBytes int64
+	// GPU is what the scope's processes used of the GPUs while the gate ran, as the holder sampled it. It is nil when no
+	// GPU was sampled: no nvidia-smi ran, or no sample of one succeeded.
+	GPU *GPUUse
+}
+
+// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
+type GPUUse struct {
+	// GPUUsec is the GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's
+	// interval, summed over the samples.
+	GPUUsec int64
+	// PeakVRAMBytes is the most video memory the scope's processes held at once, in bytes: the largest sum, over the
+	// samples, of the video memory of the processes in each.
+	PeakVRAMBytes int64
 }
 
 // Exit records how the child ended. The holder writes it to the exit file and sends it in the exit frame.
@@ -362,9 +375,29 @@ func exitMessage(exit *Exit) *holderv1.Exit {
 		CostUnread:  exit.CostUnread,
 	}
 	if exit.Cost != nil {
-		msg.Cost = &holderv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+		msg.Cost = &holderv1.GateCost{
+			CpuUsec:   exit.Cost.CPUUsec,
+			PeakBytes: exit.Cost.PeakBytes,
+			Gpu:       gpuUseMessage(exit.Cost.GPU),
+		}
 	}
 	return msg
+}
+
+// gpuUseMessage returns the holder/v1 GPUUse that use is, or nil for no GPU use.
+func gpuUseMessage(use *GPUUse) *holderv1.GPUUse {
+	if use == nil {
+		return nil
+	}
+	return &holderv1.GPUUse{GpuUsec: use.GPUUsec, PeakVramBytes: use.PeakVRAMBytes}
+}
+
+// gpuUseFromMessage returns the GPUUse that msg holds, or nil for no message.
+func gpuUseFromMessage(msg *holderv1.GPUUse) *GPUUse {
+	if msg == nil {
+		return nil
+	}
+	return &GPUUse{GPUUsec: msg.GetGpuUsec(), PeakVRAMBytes: msg.GetPeakVramBytes()}
 }
 
 // exitFromMessage returns the Exit that msg holds, or nil for no message.
@@ -384,7 +417,11 @@ func exitFromMessage(msg *holderv1.Exit) *Exit {
 		CostUnread:  msg.GetCostUnread(),
 	}
 	if cost := msg.GetCost(); cost != nil {
-		exit.Cost = &GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
+		exit.Cost = &GateCost{
+			CPUUsec:   cost.GetCpuUsec(),
+			PeakBytes: cost.GetPeakBytes(),
+			GPU:       gpuUseFromMessage(cost.GetGpu()),
+		}
 	}
 	return exit
 }
