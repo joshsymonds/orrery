@@ -1786,6 +1786,9 @@ type ProcessRun struct {
 	Runner           string
 	Gpu              sql.NullFloat64
 	PeakVramBytes    sql.NullInt64
+	LongestStallUsec sql.NullInt64
+	HeldUsec         sql.NullInt64
+	Grant            string
 }
 
 type ProcessRunTest struct {
@@ -1889,6 +1892,19 @@ type RouteSeat struct {
 	StrictStructuredOutput int64
 	MaxInputTokens         int64
 	StripBetas             string
+}
+
+type RunRuling struct {
+	ID       int64
+	Grant    string
+	Epic     string
+	Task     string
+	At       int64
+	Who      string
+	Woke     string
+	Choice   string
+	Reason   string
+	NextLook sql.NullInt64
 }
 
 type Session struct {

@@ -1463,7 +1463,7 @@ CREATE TABLE process_runs (
     machine_load_start REAL,
     machine_load_end REAL,
     output TEXT NOT NULL DEFAULT ''
-, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER, runner TEXT NOT NULL DEFAULT '', gpu REAL, peak_vram_bytes INTEGER);
+, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER, runner TEXT NOT NULL DEFAULT '', gpu REAL, peak_vram_bytes INTEGER, longest_stall_usec INTEGER, held_usec INTEGER, grant TEXT NOT NULL DEFAULT '');
 CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
 CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
 CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
@@ -1774,6 +1774,19 @@ CREATE TABLE fleet_hosts (
     vram_bytes INTEGER,
     listed INTEGER
 );
+CREATE TABLE run_rulings (
+    id INTEGER PRIMARY KEY,
+    grant TEXT NOT NULL,
+    epic TEXT NOT NULL DEFAULT '',
+    task TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    woke TEXT NOT NULL DEFAULT '',
+    choice TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    next_look INTEGER
+);
+CREATE INDEX run_rulings_grant_at ON run_rulings (grant, at);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1898,6 +1911,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (207,22
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (208,221,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (209,222,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (210,224,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
