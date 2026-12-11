@@ -442,7 +442,7 @@ func (n *NodeChecks) notStarted(
 // pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
 // host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
 // and the task it runs for (see checkTask). It carries the starting requirement of the gate the check runs (see
-// checkStarting). checkRequest names the repository too.
+// checkStarting), and the routes of that check (see checkRoutes). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
@@ -470,7 +470,29 @@ func (n *NodeChecks) request(
 	}
 	req.Epic, req.Ref, req.Task = check.Epic, check.ID, task
 	req.Starting = starting
+	req.Routes, err = n.checkRoutes(ctx, host, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
 	return req, nil
+}
+
+// checkRoutes returns the routes the grant request of check carries. A check that runs a named gate has the routes of its
+// epic's base (see baseRoutes), so orreryd may place it on one of the machines of those runners. A check that names no gate,
+// a command node or a reproduction, has none, and runs where it runs today.
+func (n *NodeChecks) checkRoutes(
+	ctx context.Context,
+	host hostexec.Host,
+	check store.NodeCheck,
+) ([]grants.Route, error) {
+	if check.Gate == "" {
+		return nil, nil
+	}
+	epic, err := n.store.Epic(ctx, check.Epic)
+	if err != nil {
+		return nil, fmt.Errorf("routes of node check %s: epic %s: %w", check.ID, check.Epic, err)
+	}
+	return baseRoutes(ctx, host, epic, check.Argv)
 }
 
 // checkStarting returns the starting requirement of the gate check runs, zero for a check that runs no gate. The gate is

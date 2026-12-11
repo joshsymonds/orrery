@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ type gateRun struct {
 // ruling ended the gate, as "killed by a ruling: <the ruling's reason>", and is empty for any other end. queued and granted
 // are when the grant the gate ran under was queued and when it was granted, as the grant gives them, zero when not known. A
 // re-adopted gate has no queued time, and its granted time is the start its grant was stored with (see readoptStarted).
+// placed is the place the gate's grant held, which the gate ran on (see placedGateRun), and zero when the grant had none.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -111,6 +113,7 @@ type gateResult struct {
 	granted       time.Time
 	hostLoadStart *float64
 	report        testreport.Declaration
+	placed        grants.Candidate
 }
 
 // gateMoved is the place a gate's Move readies on another host: Name is that host's name, Host its hostexec.Host, Dir the
@@ -209,6 +212,12 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
 	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry)
+	if result.placed.Machine != "" {
+		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
+		entry.Runner = result.placed.Runner
+		entry.Machine = result.placed.Machine
+		entry.MachineInstance = result.placed.Instance
+	}
 	id, err := l.ledger.RecordProcessRun(ctx, entry)
 	if err != nil {
 		l.log().WarnContext(ctx, "gate run not recorded", "project", req.Project, "kind", entry.Kind, "err", err)
@@ -541,6 +550,7 @@ func gateKilledResult(stop gateStop) gateResult {
 		granted:       stop.plan.granted,
 		hostLoadStart: stop.plan.hostLoadStart,
 		report:        stop.plan.report,
+		placed:        stop.grant.Placed,
 	}
 }
 
@@ -692,6 +702,15 @@ func gateAttempt(
 	if err = gateGrantGone(ctx, call); err != nil {
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
+	// The gate runs on the place its grant holds, which is set on each grant, so a rerun is placed afresh with its grant.
+	run, err = placedGateRun(run, req.Routes, held.Placed)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
+	}
+	plan.program, err = gateProgram(run)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
+	}
 	if run.Started != nil {
 		if err = run.Started(ctx, held.ID, plan.dir); err != nil {
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
@@ -701,6 +720,68 @@ func gateAttempt(
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
 	return gateHeld(ctx, call, held, plan, run)
+}
+
+// placedGateRun returns run as it runs on the place its grant held, placed. A place with a runner runs run's argv behind
+// the argv of that runner's route, which the request carries as routes, and its environment sets the route's machine
+// variable to the place's address when the route names one. A place with no runner is the requesting host, and a grant with
+// no place is not placed: run runs as it is. A place whose runner no route names is an error, since the grant and the
+// request disagree. The run's Argv is the gate's own argv in run, so the process run keeps it unprefixed.
+func placedGateRun(run gateRun, routes []grants.Route, placed grants.Candidate) (gateRun, error) {
+	if placed.Runner == "" {
+		return run, nil
+	}
+	i := slices.IndexFunc(routes, func(route grants.Route) bool { return route.Runner == placed.Runner })
+	if i < 0 {
+		return gateRun{}, fmt.Errorf(
+			"enginehost: gate placed on runner %s, which no route of its request names",
+			placed.Runner,
+		)
+	}
+	route := routes[i]
+	run.Argv = slices.Concat(route.Argv, run.Argv)
+	if route.MachineEnv != "" {
+		run.Environ = withEnv(run.Environ, route.MachineEnv, placed.Address)
+	}
+	return run, nil
+}
+
+// withEnv returns environ with name set to value: every entry for name is dropped, and name=value comes last, so the value
+// is the one a process reads.
+func withEnv(environ []string, name, value string) []string {
+	kept := make([]string, 0, len(environ)+1)
+	for _, entry := range environ {
+		if key, _, _ := strings.Cut(entry, "="); key != name {
+			kept = append(kept, entry)
+		}
+	}
+	return append(kept, name+"="+value)
+}
+
+// runnerRoute returns the route a runner that names machines gives a request: the argv it runs, the variable it reads its
+// machine from, and the classes it reaches.
+func runnerRoute(runner ProjectRunner) grants.Route {
+	return grants.Route{Runner: runner.Name, Argv: runner.Argv, MachineEnv: runner.MachineEnv, Classes: runner.Machines}
+}
+
+// baseRoutes returns the routes a gate of the epic row runs under, from the runners its project names at the epic's base,
+// read on host: one for each runner that names machines, in the order the project lists them. An epic with no base has no
+// project file at base, and a release step's argv runs where it runs today, so both have none.
+func baseRoutes(ctx context.Context, host hostexec.Host, row store.EpicRow, argv []string) ([]grants.Route, error) {
+	if row.Base == "" || releaseStepArgv(argv) {
+		return nil, nil
+	}
+	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
+	if err != nil {
+		return nil, fmt.Errorf("runners of epic %s: %w", row.ID, err)
+	}
+	var routes []grants.Route
+	for _, runner := range runners {
+		if len(runner.Machines) > 0 {
+			routes = append(routes, runnerRoute(runner))
+		}
+	}
+	return routes, nil
 }
 
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
@@ -1028,6 +1109,7 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		granted:       plan.granted,
 		hostLoadStart: plan.hostLoadStart,
 		report:        plan.report,
+		placed:        held.Placed,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}

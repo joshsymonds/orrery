@@ -65,6 +65,9 @@ type evidenceCapture struct {
 	// task is the label T<n> of the task the capture runs for, which its grant requests name as their task, and empty for
 	// a capture that runs for none. It is set with forTask.
 	task string
+	// routes are the places the capture's grant requests may run on, the routes of its runner when that runner names
+	// machines (see captureRoutes). It is set with forRoutes, and nil for a capture no runner places.
+	routes []grants.Route
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
@@ -109,6 +112,13 @@ func (c evidenceCapture) forEpic(epic string) evidenceCapture {
 // task. An empty task is a capture that runs for none.
 func (c evidenceCapture) forTask(task string) evidenceCapture {
 	c.task = task
+	return c
+}
+
+// forRoutes returns the capture whose grant requests carry routes, the places its runner lets it run on. Nil routes
+// leave the capture unplaced.
+func (c evidenceCapture) forRoutes(routes []grants.Route) evidenceCapture {
+	c.routes = routes
 	return c
 }
 
@@ -273,6 +283,7 @@ func (c evidenceCapture) captureGrantRequest(
 		return grants.Request{}, err
 	}
 	req.Epic, req.Ref, req.Task = c.epic, id, c.task
+	req.Routes = c.routes
 	return req, nil
 }
 
