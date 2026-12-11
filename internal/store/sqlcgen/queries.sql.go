@@ -11,6 +11,66 @@ import (
 	"strings"
 )
 
+const addCommandRun = `-- name: AddCommandRun :one
+INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
+    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type AddCommandRunParams struct {
+	Caller       string
+	Host         string
+	Dir          string
+	Repository   string
+	Argv         string
+	Run          string
+	LimitSeconds int64
+	State        string
+	GrantID      string
+	Holder       string
+	Machine      string
+	Launched     sql.NullInt64
+	Created      sql.NullInt64
+	EndState     string
+	Exit         int64
+	Reason       string
+	Stdout       []byte
+	Stderr       []byte
+	StdoutFrom   int64
+	StderrFrom   int64
+	Ended        sql.NullInt64
+}
+
+func (q *Queries) AddCommandRun(ctx context.Context, arg AddCommandRunParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, addCommandRun,
+		arg.Caller,
+		arg.Host,
+		arg.Dir,
+		arg.Repository,
+		arg.Argv,
+		arg.Run,
+		arg.LimitSeconds,
+		arg.State,
+		arg.GrantID,
+		arg.Holder,
+		arg.Machine,
+		arg.Launched,
+		arg.Created,
+		arg.EndState,
+		arg.Exit,
+		arg.Reason,
+		arg.Stdout,
+		arg.Stderr,
+		arg.StdoutFrom,
+		arg.StderrFrom,
+		arg.Ended,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const adoptEpicHosts = `-- name: AdoptEpicHosts :exec
 UPDATE epics SET host = ? WHERE host = ''
 `
@@ -470,6 +530,40 @@ type CloseDueResumesOfParams struct {
 func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfParams) error {
 	_, err := q.db.ExecContext(ctx, closeDueResumesOf, arg.Kind, arg.Target)
 	return err
+}
+
+const commandRunByID = `-- name: CommandRunByID :one
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE id = ?
+`
+
+func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
+	row := q.db.QueryRowContext(ctx, commandRunByID, id)
+	var i CommandRun
+	err := row.Scan(
+		&i.ID,
+		&i.Caller,
+		&i.Host,
+		&i.Dir,
+		&i.Repository,
+		&i.Argv,
+		&i.Run,
+		&i.LimitSeconds,
+		&i.State,
+		&i.GrantID,
+		&i.Holder,
+		&i.Machine,
+		&i.Launched,
+		&i.Created,
+		&i.EndState,
+		&i.Exit,
+		&i.Reason,
+		&i.Stdout,
+		&i.Stderr,
+		&i.StdoutFrom,
+		&i.StderrFrom,
+		&i.Ended,
+	)
+	return i, err
 }
 
 const completeEpicTurn = `-- name: CompleteEpicTurn :execrows
@@ -19128,7 +19222,7 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 const measuredCommandSize = `-- name: MeasuredCommandSize :many
 SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
 WHERE repository = ?1 AND argv = ?2 AND killed = 0
-    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND kind IN ('capture', 'node check', 'step gate', 'command') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
     AND (CAST(?3 AS TEXT) = '' OR (epic = CAST(?4 AS TEXT) AND task = CAST(?3 AS TEXT)))
     AND (machine = '' OR work_usec IS NOT NULL
         OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
@@ -19531,6 +19625,56 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
+const openCommandRuns = `-- name: OpenCommandRuns :many
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE state <> 'ended' ORDER BY created, id
+`
+
+func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
+	rows, err := q.db.QueryContext(ctx, openCommandRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CommandRun
+	for rows.Next() {
+		var i CommandRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Caller,
+			&i.Host,
+			&i.Dir,
+			&i.Repository,
+			&i.Argv,
+			&i.Run,
+			&i.LimitSeconds,
+			&i.State,
+			&i.GrantID,
+			&i.Holder,
+			&i.Machine,
+			&i.Launched,
+			&i.Created,
+			&i.EndState,
+			&i.Exit,
+			&i.Reason,
+			&i.Stdout,
+			&i.Stderr,
+			&i.StdoutFrom,
+			&i.StderrFrom,
+			&i.Ended,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const parkEpicLoopRun = `-- name: ParkEpicLoopRun :execrows
 UPDATE epic_node_runs SET state = 'parked'
 WHERE epic = ? AND path = ? AND kind = 'loop' AND state = 'running' AND loop_round = ?
@@ -19753,6 +19897,71 @@ type RecolourAccountGroupParams struct {
 func (q *Queries) RecolourAccountGroup(ctx context.Context, arg RecolourAccountGroupParams) error {
 	_, err := q.db.ExecContext(ctx, recolourAccountGroup, arg.Colour, arg.ID)
 	return err
+}
+
+const recordCommandEnd = `-- name: RecordCommandEnd :execrows
+UPDATE command_runs SET state = 'ended', end_state = ?1, exit = ?2,
+    reason = ?3, stdout = ?4, stderr = ?5,
+    stdout_from = ?6, stderr_from = ?7, ended = ?8
+WHERE id = ?9
+`
+
+type RecordCommandEndParams struct {
+	EndState   string
+	Exit       int64
+	Reason     string
+	Stdout     []byte
+	Stderr     []byte
+	StdoutFrom int64
+	StderrFrom int64
+	Ended      sql.NullInt64
+	ID         int64
+}
+
+func (q *Queries) RecordCommandEnd(ctx context.Context, arg RecordCommandEndParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordCommandEnd,
+		arg.EndState,
+		arg.Exit,
+		arg.Reason,
+		arg.Stdout,
+		arg.Stderr,
+		arg.StdoutFrom,
+		arg.StderrFrom,
+		arg.Ended,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordCommandLaunch = `-- name: RecordCommandLaunch :execrows
+UPDATE command_runs SET state = 'running', machine = ?1, grant_id = ?2,
+    holder = ?3, launched = ?4
+WHERE id = ?5
+`
+
+type RecordCommandLaunchParams struct {
+	Machine  string
+	GrantID  string
+	Holder   string
+	Launched sql.NullInt64
+	ID       int64
+}
+
+func (q *Queries) RecordCommandLaunch(ctx context.Context, arg RecordCommandLaunchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordCommandLaunch,
+		arg.Machine,
+		arg.GrantID,
+		arg.Holder,
+		arg.Launched,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const recordDiscardedPrompt = `-- name: RecordDiscardedPrompt :exec
