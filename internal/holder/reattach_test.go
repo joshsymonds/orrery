@@ -615,8 +615,8 @@ type wedgedEnd struct {
 func stopWedged(t *testing.T, bound time.Duration) bool {
 	t.Helper()
 	p, server, held, listener := rawProcessHeld(t)
-	if p.stopTimeout != holderStopTimeout {
-		t.Fatalf("Process stop bound = %v, want holderStopTimeout %v", p.stopTimeout, holderStopTimeout)
+	if p.stopTimeout != StopTimeout {
+		t.Fatalf("Process stop bound = %v, want StopTimeout %v", p.stopTimeout, StopTimeout)
 	}
 	p.stopTimeout = bound
 	// Ending the held process also ends the stream, with the exit frame the holder sends when its child has ended.

@@ -32,8 +32,10 @@ func gateTestHost() hostexec.Host {
 }
 
 // gateHeldScript writes running to $MARKER, waits until $RELEASE exists, prints done and exits 0, so a test acts on the
-// running gate and then lets it end.
-const gateHeldScript = `echo running > "$MARKER"; until [ -e "$RELEASE" ]; do sleep 0.01; done; echo done; exit 0`
+// running gate and then lets it end. A QUIT ends it at once, as a stop sends QUIT first; a shell ignores QUIT while it
+// waits, so the trap exits.
+const gateHeldScript = `trap 'exit 0' QUIT; echo running > "$MARKER"; ` +
+	`until [ -e "$RELEASE" ]; do sleep 0.01; done; echo done; exit 0`
 
 // gateWaitFile polls until path exists with content and returns the trimmed content. It has no deadline of its own:
 // the gate runs at the machine's pace, and the test binary's timeout ends a wait that never ends. ended closes once
