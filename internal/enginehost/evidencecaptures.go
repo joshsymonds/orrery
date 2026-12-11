@@ -814,7 +814,8 @@ func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, capture.Ended)
 	})
 	if err != nil {
-		c.logger.ErrorContext(ctx, "capture end unrecorded at close, left for a restart", "capture", capture.ID, "err", err)
+		c.logger.ErrorContext(ctx, "capture end unrecorded at close, left for a restart",
+			"capture", capture.ID, "err", err)
 	}
 }
 

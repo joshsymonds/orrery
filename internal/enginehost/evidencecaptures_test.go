@@ -284,13 +284,13 @@ func captureTestDelivered(t *testing.T, c *Captures, e *captureTestEnds, n int) 
 	return got
 }
 
-// captureTestMarked reports whether the end of the capture id is marked delivered to step, which the pass does once it has
-// sent the end.
-func captureTestMarked(t *testing.T, st captureTestStore, step, id string) bool {
+// captureTestMarked reports whether the end of the capture id is marked delivered to captureTestStep, which the pass does once
+// it has sent the end.
+func captureTestMarked(t *testing.T, st captureTestStore, id string) bool {
 	t.Helper()
-	marked, err := st.CallerEventMarked(t.Context(), captureEventPrefix+id, step)
+	marked, err := st.CallerEventMarked(t.Context(), captureEventPrefix+id, captureTestStep)
 	if err != nil {
-		t.Fatalf("CallerEventMarked %s of %s: %v", captureEventPrefix+id, step, err)
+		t.Fatalf("CallerEventMarked %s of %s: %v", captureEventPrefix+id, captureTestStep, err)
 	}
 	return marked
 }
@@ -515,7 +515,7 @@ func TestCaptureToolEndIsDeliveredWithItsTailsAndKeptFiles(t *testing.T) {
 			len(stored.Artifacts),
 		)
 	}
-	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+	if !captureTestMarked(t, st, capture.ID) {
 		t.Fatal("the end of the capture is not marked delivered to its step after the pass sent it")
 	}
 	kept := stored.Artifacts[0]
@@ -717,13 +717,13 @@ func TestCaptureToolBusyStepIsTriedAgainAfterFiveSeconds(t *testing.T) {
 	if n := len(rig.ends.requests()); n != 1 {
 		t.Fatalf("%d requests after the busy pass, want the busy attempt alone", n)
 	}
-	if captureTestMarked(t, st, captureTestStep, capture.ID) {
+	if captureTestMarked(t, st, capture.ID) {
 		t.Fatal("capture end marked delivered while its step was busy")
 	}
 	if got := captureTestDelivered(t, c, rig.ends, 2); len(got) != 2 || got[0].PromptID != got[1].PromptID {
 		t.Fatalf("delivered = %+v, want the same block sent twice", got)
 	}
-	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+	if !captureTestMarked(t, st, capture.ID) {
 		t.Fatal("capture end not marked delivered after the next pass sent it")
 	}
 }

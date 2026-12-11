@@ -80,7 +80,8 @@ func TestPendingWorkHoldsCaptureEndRecordedOnceAfterBriefsSettle(t *testing.T) {
 	}
 	work, listed := captureTestOpenEnd(t, st, captureTestStep, capture.ID)
 	if !listed || work.Ended.IsZero() {
-		t.Fatalf("pending work of %s after its end = listed %t, ended %v, want its end recorded", capture.ID, listed, work.Ended)
+		t.Fatalf("pending work of %s after its end = listed %t, ended %v, want its end recorded",
+			capture.ID, listed, work.Ended)
 	}
 
 	if err = c.Resume(t.Context()); err != nil {
@@ -128,7 +129,7 @@ func TestPendingWorkHoldsCaptureEndPassSendsCaptureEndOnce(t *testing.T) {
 		t.Fatalf("request = %+v, want the capture_end block %q sent to step %s under capture:%s",
 			got[0], want, captureTestStep, capture.ID)
 	}
-	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+	if !captureTestMarked(t, st, capture.ID) {
 		t.Fatal("capture end not marked delivered after the pass sent it")
 	}
 
@@ -198,9 +199,13 @@ func TestPendingWorkHoldsCaptureEndOfEndedStepMarkedUnsent(t *testing.T) {
 		t.Fatalf("the ended step was tried %+v, want the capture end tried once", caller.refused)
 	}
 	if caller.headless != 0 || caller.panes != 0 {
-		t.Fatalf("an ended step's capture end sent %d headless prompts and %d pane wakes, want none", caller.headless, caller.panes)
+		t.Fatalf(
+			"an ended step's capture end sent %d headless prompts and %d pane wakes, want none",
+			caller.headless,
+			caller.panes,
+		)
 	}
-	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+	if !captureTestMarked(t, st, capture.ID) {
 		t.Fatal("capture end of an ended step not marked, want it marked with nothing sent")
 	}
 
@@ -242,8 +247,13 @@ func TestPendingWorkHoldsCaptureEndResumeRecordsUnrecordedOnce(t *testing.T) {
 		t.Fatalf("Resume: %v", err)
 	}
 	captureTestIdle(t, c)
-	if settled, recorded := settler.settledIDs(); !slices.Equal(settled, []string{id}) || !slices.Equal(recorded, []bool{false}) {
-		t.Fatalf("settled %v with recorded %v, want the capture settled once before its end was recorded", settled, recorded)
+	if settled, recorded := settler.settledIDs(); !slices.Equal(settled, []string{id}) ||
+		!slices.Equal(recorded, []bool{false}) {
+		t.Fatalf(
+			"settled %v with recorded %v, want the capture settled once before its end was recorded",
+			settled,
+			recorded,
+		)
 	}
 	got := captureTestDelivered(t, c, rig.ends, 1)
 	if len(got) != 1 || got[0].ID != captureTestStep || got[0].PromptID != "capture:"+id {
