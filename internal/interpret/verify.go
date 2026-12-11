@@ -119,6 +119,7 @@ func (r *Runner) verifyStart(
 	return enginehost.StepStart{
 		ID: act.IDs[0], Agent: agent, Prompt: prompt, Schema: VerifySchema, Workspace: epic.Repository,
 		Revision: facts.head, ReadOnly: true, Epic: epic.ID, Task: act.Path,
+		Role:    "review-verifier",
 		Purpose: fmt.Sprintf("Choose the verification of %s.", facts.what),
 	}, nil
 }

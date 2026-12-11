@@ -23,19 +23,29 @@ type GateTriage struct {
 	Created  time.Time
 }
 
+// triageChange is the verdict of a triage that found its check's failure a change, as kinds.TriageChange names it.
+const triageChange = "change"
+
 // RecordGateTriage stores triage of epic in one write, created at the second at. The triage's Created is not stored: at
 // is. A triage already stored for its check writes nothing, so a repeat leaves the first record as it is.
 func (s *Store) RecordGateTriage(ctx context.Context, epic string, triage GateTriage, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.InsertGateTriage(ctx, sqlcgen.InsertGateTriageParams{
-			Epic: epic, CheckID: triage.Check, Path: triage.Path, Step: triage.Step, Verdict: triage.Verdict,
-			Evidence: triage.Evidence, Citation: triage.Citation, Reason: triage.Reason, Created: at.Unix(),
-		}); err != nil {
-			return fmt.Errorf("record triage of check %s of node run %s of epic %s: %w",
-				triage.Check, triage.Path, epic, err)
-		}
-		return nil
+		return insertGateTriage(ctx, queries, epic, triage, at)
 	})
+}
+
+// insertGateTriage stores triage of epic in the caller's write, created at the second at, as RecordGateTriage does.
+func insertGateTriage(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, triage GateTriage, at time.Time,
+) error {
+	if err := queries.InsertGateTriage(ctx, sqlcgen.InsertGateTriageParams{
+		Epic: epic, CheckID: triage.Check, Path: triage.Path, Step: triage.Step, Verdict: triage.Verdict,
+		Evidence: triage.Evidence, Citation: triage.Citation, Reason: triage.Reason, Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("record triage of check %s of node run %s of epic %s: %w",
+			triage.Check, triage.Path, epic, err)
+	}
+	return nil
 }
 
 // GateTriages returns the gate triages of epic in the order they were recorded, then by check id.

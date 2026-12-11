@@ -54,3 +54,24 @@ func TestWatchMeasuredDurationsStoreLatestPerCommand(t *testing.T) {
 		t.Errorf("MeasuredDurations many has %d commands, want all 40", len(got))
 	}
 }
+
+// TestWatchMeasuredDurationsStoreOneCommandAcrossWorktrees checks that runs of one command in different worktrees, which
+// name their own worktree in their argv, are one command of MeasuredDurations: its CommandKey. The command's line is
+// its latest run's argv and run time.
+func TestWatchMeasuredDurationsStoreOneCommandAcrossWorktrees(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	killed := false
+	for i, workspace := range []string{"/w/check-1", "/w/check-2"} {
+		if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
+			Kind: "node check", Repository: "orrery", Argv: []string{"just", "check", "--dir", workspace},
+			Workspace: workspace, Cost: &GateCost{}, RunUsec: int64(i+1) * 1_000_000, Killed: &killed,
+			Ended: ledgerTime(int64(100 + i)),
+		}); err != nil {
+			t.Fatalf("RecordProcessRun in %s: %v", workspace, err)
+		}
+	}
+	requireMeasuredDurations(t, s, "orrery", []MeasuredDuration{
+		{Kind: "node check", Argv: []string{"just", "check", "--dir", "/w/check-2"}, RunUsec: 2_000_000},
+	})
+}

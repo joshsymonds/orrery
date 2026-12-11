@@ -1,6 +1,6 @@
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
-import type { BackgroundTask } from "./gen/orrery/v1/orrery_pb";
+import type { BackgroundTask, BlockingCall } from "./gen/orrery/v1/orrery_pb";
 import { contractSlug } from "./contracts";
 import { designName } from "./convorow";
 import { stepOfRecords, stepWords } from "./designrows";
@@ -13,6 +13,8 @@ export interface WorkConversation {
   session: string;
   pane: boolean;
   background: BackgroundTask[];
+  // blocking is the main-conversation call the session noticed as long and that is still open, unset when none is.
+  blocking?: BlockingCall;
 }
 
 // WorkFace is the face a work link draws before its name (round 8, D9): a design's dots, one per contract in its tone (its
@@ -112,13 +114,15 @@ export function workLinksOf(
 }
 
 // ActivityLine is one line of a conversation's activity (round 8, D1; section 4): a step of one of its designs' stages (a
-// research scout, a reproduction, a pass of the steelman), a sub-agent, or a shell left running, with who runs it, what it
-// is for, what it is doing, and when it started. key is the BackgroundTask id, which is the step's id for a step; started is
-// unix seconds. mono says what it is for is machine text, as a shell's command is. design is the id of the design a step
-// runs for, and toolUseId the tool use that started an agent or a shell; each is "" when the line has none.
+// research scout, a reproduction, a pass of the steelman), a sub-agent, a shell left running, or the main conversation's
+// call that blocks it, with who runs it (a call's who is its tool), what it is for, what it is doing, and when it started.
+// key is the BackgroundTask id, which is the step's id for a step, and "call:" and the tool use id for a call; started is
+// unix seconds. mono says what it is for is machine text, as a shell's command is, and a call's is when its tool is Bash.
+// design is the id of the design a step runs for, and toolUseId the tool use that started an agent or a shell, or a
+// call; each is "" when the line has none.
 export interface ActivityLine {
   key: string;
-  type: "step" | "agent" | "shell";
+  type: "step" | "agent" | "shell" | "call";
   who: string;
   what: string;
   doing: string;
@@ -132,9 +136,10 @@ export interface ActivityLine {
 const stepType = "step";
 
 // activityOf is the activity lines of a conversation: one per background task that is running, the steps of its designs'
-// stages first, then the agents, then the shells, each kind in the order its tasks started. A step goes by its kind's word,
-// read from its design's record among records when that holds the step, and else from the words serve gives it. A pane's
-// tasks are its lines as a headless conversation's are; a null conversation has none.
+// stages first, then the agents, then the shells, each kind in the order its tasks started, and last the call that blocks
+// the conversation, while it does. A step goes by its kind's word, read from its design's record among records when that
+// holds the step, and else from the words serve gives it. A pane's tasks are its lines as a headless conversation's are;
+// a null conversation has none.
 export function activityOf(
   conversation: WorkConversation | null,
   records: ReadonlyMap<string, { get: DesignsGetResponse | null }> = new Map(),
@@ -142,9 +147,26 @@ export function activityOf(
   if (conversation === null) {
     return [];
   }
-  const of = (type: ActivityLine["type"]) =>
+  const of = (type: Exclude<ActivityLine["type"], "call">) =>
     startedOrder(running(conversation.background, type)).map((task) => activityLineOf(task, type, records));
-  return [...of("step"), ...of("agent"), ...of("shell")];
+  const blocking = conversation.blocking === undefined ? [] : [callLineOf(conversation.blocking)];
+  return [...of("step"), ...of("agent"), ...of("shell"), ...blocking];
+}
+
+// callLineOf is the activity line of the call that blocks a conversation: who is its tool, what is its label, which is
+// machine text when the tool is Bash, and its clock runs from when the call opened.
+function callLineOf(call: BlockingCall): ActivityLine {
+  return {
+    key: `call:${call.toolUseId}`,
+    type: "call",
+    who: call.tool,
+    what: call.label,
+    doing: "",
+    started: Number(call.start),
+    mono: call.tool === "Bash",
+    design: "",
+    toolUseId: call.toolUseId,
+  };
 }
 
 // activityLineOf is the activity line of one running task. A step is who its kind's word names, scout or steelman, with

@@ -270,7 +270,7 @@ func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.
 		replies.Wait()
 	})
 	t.Cleanup(stop)
-	awaitTakeOpen(t, keeper, name, nil)
+	awaitTakeOpen(t, keeper, name, nil, nil)
 	return stop
 }
 

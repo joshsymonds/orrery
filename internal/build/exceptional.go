@@ -221,6 +221,7 @@ func (r *Runner) startRuling(
 		Epic:        epic.ID,
 		Task:        run.Run.Task,
 		Purpose:     fmt.Sprintf("Rule on the exceptional run %s.", run.Run.Grant),
+		Role:        "exceptional-ruling",
 	})
 	if err != nil {
 		return "", fmt.Errorf("start the ruling on run %s: %w", run.Run.Grant, err)
@@ -253,8 +254,8 @@ func (r *Runner) awaitStep(ctx context.Context, id string) (store.StepRow, error
 // a ruling the run offers (exceptionalRefusals).
 func exceptionalCheck(
 	run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
-) func(json.RawMessage) []string {
-	return func(value json.RawMessage) []string {
+) func(context.Context, json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		ret, err := decodeExceptionalReturn(value)
 		if err != nil {
 			return []string{err.Error()}

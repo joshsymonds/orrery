@@ -38,7 +38,7 @@ func runPlanCases(t *testing.T, cases []planCase) {
 	t.Helper()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Plan(tc.pools, tc.waiting, nil, nil)
+			got := Plan(tc.pools, tc.waiting, nil, nil, nil, nil)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("Plan() =\n  %+v\nwant\n  %+v", got, tc.want)
 			}

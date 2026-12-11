@@ -897,7 +897,7 @@ type crashResolver struct{}
 
 func (crashResolver) Gate(context.Context, store.EpicRow, string) error { return nil }
 
-func (crashResolver) Judge(store.EpicRow, string) error { return nil }
+func (crashResolver) Judge(context.Context, store.EpicRow, string) error { return nil }
 
 // crashAgent is the planner's agent, read once per pass.
 func crashAgent() (string, error) {

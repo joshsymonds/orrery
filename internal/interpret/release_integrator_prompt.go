@@ -88,7 +88,7 @@ func (r *Runner) integratorPrompt(
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(integratorRole, "\n"))
 	planner.WriteSection(&out, "Contract", contract)
-	planner.WriteSection(&out, "Decisions", planner.DecisionLines(epic, math.MaxInt64))
+	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	planner.WriteSection(&out, "Merge", mergeLines(merge, result.Branch, base))
 	planner.WriteSection(&out, "Conflicted paths", sides.conflicted)
 	planner.WriteSection(&out, migrationsSection, result.Collisions)

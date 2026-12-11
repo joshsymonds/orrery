@@ -269,6 +269,45 @@ func TestEngineTextAfterItsDoneIsNotCoalescedIntoIt(t *testing.T) {
 	}
 }
 
+// TestEngineConsumedAfterUntrackIsNotCoalescedPastIt checks that a consumed offset queued after an untrack of its session
+// stays after it, so the untrack is not undone by an offset stored before it. The consumed offset queued before the untrack is
+// still merged with an earlier one.
+func TestEngineConsumedAfterUntrackIsNotCoalescedPastIt(t *testing.T) {
+	t.Parallel()
+	s, _ := openStore(t)
+	addSessions(t, s, "a")
+	applier := &recordingApplier{store: s, notify: make(chan struct{}, 1)}
+	w := NewWriter(WriterConfig{Applier: applier})
+	ctx := t.Context()
+
+	for _, op := range []store.EngineOp{
+		store.EngineLaunch{ID: "a"},
+		store.EngineConsumed{ID: "a", Consumed: 4},
+		store.EngineConsumed{ID: "a", Consumed: 6},
+		store.EngineUntrack{ID: "a"},
+		store.EngineConsumed{ID: "a", Consumed: 9},
+	} {
+		if err := w.Put(ctx, "a", op); err != nil {
+			t.Fatalf("Put %+v: %v", op, err)
+		}
+	}
+	w.flush(ctx)
+
+	calls := applier.callsOf()
+	if len(calls) != 1 {
+		t.Fatalf("ApplyEngine calls: got %d, want 1", len(calls))
+	}
+	want := []store.EngineOp{
+		store.EngineLaunch{ID: "a"},
+		store.EngineConsumed{ID: "a", Consumed: 6},
+		store.EngineUntrack{ID: "a"},
+		store.EngineConsumed{ID: "a", Consumed: 9},
+	}
+	if !reflect.DeepEqual(calls[0], want) {
+		t.Fatalf("ops in the call: got %+v, want %+v", calls[0], want)
+	}
+}
+
 func TestPutBlocksAtLimitWhileStoreIsLockedAndStoresEveryOpOnce(t *testing.T) {
 	t.Parallel()
 	// A busy timeout of 0 fails each locked flush at once, so the test waits out no timeout.

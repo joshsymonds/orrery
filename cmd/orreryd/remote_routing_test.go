@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +43,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
@@ -77,26 +77,6 @@ const (
 	routingWarden      = "orrery-warden"
 	routingGatherer    = "orrery-evidence"
 )
-
-// routingGuardReserve is how long before the test binary's own timeout the fixture's waits give up, so a wait that never
-// ends fails the test with what it waited on, the flow's state or the shutdown phase, before the timeout's panic ends the
-// binary. A fixed bound of its own could end a passing run: a release takes seconds on an idle machine, and took more
-// than two minutes at a load of nine times the cores.
-const routingGuardReserve = 30 * time.Second
-
-// routingGuard returns the channel that receives once the test binary's timeout is routingGuardReserve away, and the
-// stop of its timer. A run that reaches it would be ended by the binary's timeout all the same, so the guard never
-// elapses in a passing run, however loaded the machine. A binary run with no timeout has no guard, and its channel never
-// receives.
-func routingGuard(t *testing.T) (<-chan time.Time, func()) {
-	t.Helper()
-	deadline, ok := t.Deadline()
-	if !ok {
-		return nil, func() {}
-	}
-	timer := time.NewTimer(max(time.Until(deadline)-routingGuardReserve, 0))
-	return timer.C, func() { timer.Stop() }
-}
 
 // routingRelayListen is the --relay-listen of the routing fixture's controller: a free loopback port, which the relay's own
 // bind picks, so no other listener can take the port between a choice and the bind, as one did while packages ran in
@@ -525,10 +505,13 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 }
 
 // awaitTakeOpen waits until the open Take of host takes the keeper's calls: until a probe call to host is answered. A call to a
-// host with no open Take waits in the host's inbox until a Take sends it, so the probe runs on its own goroutine while the wait
-// polls it. The agent's Take opens on its own goroutine, and fire, when it is not nil, fires the waits the agent armed meanwhile,
-// such as the reconnect after a relay restart. The probe is answered once it is sent, so it leaves no item behind.
-func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func()) {
+// host with no open Take waits in the host's inbox until a Take sends it, so the probe runs on its own goroutine, and the wait
+// selects on its answer. The agent's Take opens on its own goroutine. When the caller has a fake clock, fire fires the waits the
+// agent armed meanwhile, such as the reconnect after a relay restart: once on entry, for a wait whose signal an earlier wait
+// already took, and again each time armed, the clock's armed-wait signal, arrives, since a fire can arm the next wait. A caller
+// with no clock passes nil for both. The probe is answered once it is sent, so it leaves no item behind. The wait fails with
+// host named once waittest.Guard fires.
+func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, armed <-chan struct{}, fire func()) {
 	t.Helper()
 	probe := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -538,6 +521,13 @@ func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func
 		_, err := keeper.CallHost(ctx, host, probe)
 		answered <- err
 	}()
+	guard, stopGuard := waittest.Guard(t)
+	defer stopGuard()
+	if fire == nil {
+		armed = nil // no clock to fire, so no signal to wait on
+	} else {
+		fire()
+	}
 	for {
 		select {
 		case err := <-answered:
@@ -545,15 +535,11 @@ func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func
 				t.Fatalf("probe host %s: %v", host, err)
 			}
 			return
-		default:
-		}
-		if t.Context().Err() != nil {
-			t.Fatalf("host %s never took the controller's calls: %v", host, t.Context().Err())
-		}
-		if fire != nil {
+		case <-armed:
 			fire()
+		case <-guard:
+			t.Fatalf("host %s never took the controller's calls", host)
 		}
-		runtime.Gosched()
 	}
 }
 
@@ -860,13 +846,13 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 }
 
 // stopHost stops orreryd's sessions as a signal does, after its context has ended, and fails the test when the shutdown
-// has not returned by the fixture's guard (see routingGuard): a phase that waits on host work the hosts can no longer
+// has not returned by the fixture's guard (see waittest.Guard): a phase that waits on host work the hosts can no longer
 // reach holds it.
 func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 	t.Helper()
 	stopped := make(chan error, 1)
 	go func() { stopped <- host.stop() }()
-	guard, stopGuard := routingGuard(t)
+	guard, stopGuard := waittest.Guard(t)
 	defer stopGuard()
 	select {
 	case err := <-stopped:
@@ -877,7 +863,7 @@ func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 		t.Errorf(
 			"orreryd's shutdown had not returned with the test binary's timeout %s away: a shutdown phase waits on "+
 				"host work",
-			routingGuardReserve,
+			waittest.GuardReserve,
 		)
 	}
 }
@@ -1116,11 +1102,11 @@ func (f *routingFixture) answerPlanner(ctx context.Context) error {
 }
 
 // awaitRelease waits until the epic on host b is released. A flow loop that ends first, and a release that has not come
-// by the fixture's guard (see routingGuard), fail the test with the epic's state, so a flow that stops names what it
+// by the fixture's guard (see waittest.Guard), fail the test with the epic's state, so a flow that stops names what it
 // stopped on.
 func (f *routingFixture) awaitRelease(t *testing.T) {
 	t.Helper()
-	guard, stopGuard := routingGuard(t)
+	guard, stopGuard := waittest.Guard(t)
 	defer stopGuard()
 	select {
 	case <-f.ended:
@@ -1130,7 +1116,7 @@ func (f *routingFixture) awaitRelease(t *testing.T) {
 		t.Fatalf(
 			"epic %s was not released with the test binary's timeout %s away\n%s",
 			routingEpic,
-			routingGuardReserve,
+			waittest.GuardReserve,
 			f.flowState(t),
 		)
 	}

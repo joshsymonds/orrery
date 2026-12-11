@@ -41,7 +41,9 @@ public  final class ConversationItem extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -55,7 +57,9 @@ public  final class ConversationItem extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -70,7 +74,9 @@ public  final class ConversationItem extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -86,7 +92,9 @@ public  final class ConversationItem extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -99,7 +107,9 @@ public  final class ConversationItem extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1373,6 +1383,85 @@ public  final class ConversationItem extends
 
   }
 
+  public static final int SECONDS_FIELD_NUMBER = 23;
+  private long seconds_;
+  /**
+   * <pre>
+   * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+   * @return The seconds.
+   */
+  @java.lang.Override
+  public long getSeconds() {
+    return seconds_;
+  }
+  /**
+   * <pre>
+   * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+   * @param value The seconds to set.
+   */
+  private void setSeconds(long value) {
+    
+    seconds_ = value;
+  }
+  /**
+   * <pre>
+   * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+   */
+  private void clearSeconds() {
+
+    seconds_ = 0L;
+  }
+
+  public static final int BLOCKED_SECONDS_FIELD_NUMBER = 24;
+  private long blockedSeconds_;
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+   * is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+   * @return The blockedSeconds.
+   */
+  @java.lang.Override
+  public long getBlockedSeconds() {
+    return blockedSeconds_;
+  }
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+   * is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+   * @param value The blockedSeconds to set.
+   */
+  private void setBlockedSeconds(long value) {
+    
+    blockedSeconds_ = value;
+  }
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+   * is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+   */
+  private void clearBlockedSeconds() {
+
+    blockedSeconds_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1478,7 +1567,9 @@ public  final class ConversationItem extends
      * <pre>
      * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
      * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; or pin, a reference to a pin on a blueprint.
+     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+     * blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1492,7 +1583,9 @@ public  final class ConversationItem extends
      * <pre>
      * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
      * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; or pin, a reference to a pin on a blueprint.
+     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+     * blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1507,7 +1600,9 @@ public  final class ConversationItem extends
      * <pre>
      * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
      * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; or pin, a reference to a pin on a blueprint.
+     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+     * blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1524,7 +1619,9 @@ public  final class ConversationItem extends
      * <pre>
      * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
      * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; or pin, a reference to a pin on a blueprint.
+     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+     * blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -1539,7 +1636,9 @@ public  final class ConversationItem extends
      * <pre>
      * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
      * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-     * check of its own drawing; or pin, a reference to a pin on a blueprint.
+     * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+     * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+     * blocked_seconds the turn's blocked seconds.
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -2861,6 +2960,89 @@ public  final class ConversationItem extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+     * @return The seconds.
+     */
+    @java.lang.Override
+    public long getSeconds() {
+      return instance.getSeconds();
+    }
+    /**
+     * <pre>
+     * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+     * @param value The seconds to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeconds(long value) {
+      copyOnWrite();
+      instance.setSeconds(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSeconds() {
+      copyOnWrite();
+      instance.clearSeconds();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+     * is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+     * @return The blockedSeconds.
+     */
+    @java.lang.Override
+    public long getBlockedSeconds() {
+      return instance.getBlockedSeconds();
+    }
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+     * is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+     * @param value The blockedSeconds to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBlockedSeconds(long value) {
+      copyOnWrite();
+      instance.setBlockedSeconds(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+     * is not a blocked item.
+     * </pre>
+     *
+     * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBlockedSeconds() {
+      copyOnWrite();
+      instance.clearBlockedSeconds();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ConversationItem)
   }
   @java.lang.Override
@@ -2900,12 +3082,15 @@ public  final class ConversationItem extends
             "design_",
             "parent_",
             "message_",
+            "seconds_",
+            "blockedSeconds_",
           };
           java.lang.String info =
-              "\u0000\u0016\u0000\u0001\u0001\u0016\u0016\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0000\u0018\u0000\u0001\u0001\u0018\u0018\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0208\t\u0208\n\u0002" +
               "\u000b\u0208\f\u000b\r\u0208\u000e\u0208\u000f\u1009\u0000\u0010\u0208\u0011\u0002" +
-              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208\u0016\u0208";
+              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208\u0016\u0208\u0017\u0002\u0018" +
+              "\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

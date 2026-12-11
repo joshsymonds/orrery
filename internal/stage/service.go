@@ -66,49 +66,55 @@ func (s *Service) stepHostOf(record store.DesignRecord) string {
 	return record.Host
 }
 
-// workspaceOn returns the path of the checkout that a step on host runs in, for the repository at base. On the
-// controller the repository is its own workspace. On another host, the origin of the repository is read on the
-// controller, then the host's checkout of that origin is fetched, or cloned under the host's first root, and must hold
-// base when base is set. A failure is refused as a failed precondition that names host and carries git's error.
+// workspaceOn returns the path of the checkout that a step on host runs in, for the repository at base, as checkoutOn
+// finds it. A failure is refused as a failed precondition that names host and carries git's error.
 func (s *Service) workspaceOn(ctx context.Context, host, repository, base string) (string, error) {
-	if host == s.cfg.Controller {
-		return repository, nil
-	}
-	controller, err := s.hostNamed(s.cfg.Controller)
-	if err != nil {
-		return "", hostRefusal(host, err)
-	}
-	origin, err := hostrepo.OriginURL(ctx, controller, repository)
-	if err != nil {
-		return "", hostRefusal(host, err)
-	}
-	target, err := s.hostNamed(host)
-	if err != nil {
-		return "", hostRefusal(host, err)
-	}
-	roots, ok := s.cfg.Roots[host]
-	if !ok {
-		return "", hostRefusal(host, errors.New("no roots to hold a checkout"))
-	}
-	checkout, err := hostrepo.Ensure(ctx, target, roots, hostrepo.Request{
-		Host: host, Origin: origin, Preferred: repository, Base: base,
-	})
+	checkout, err := s.checkoutOn(ctx, host, repository, base)
 	if err != nil {
 		return "", errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
 	}
 	return checkout, nil
 }
 
-// headOf returns the HEAD commit of the controller's repository at repository. A failure is returned unnamed, for the
-// caller to name the host it was for.
-func (s *Service) headOf(ctx context.Context, repository string) (string, error) {
+// checkoutOn returns the path of the checkout that a step on host runs in, for the repository at base. On the
+// controller the repository is its own checkout. On another host, the origin of the repository is read on the
+// controller, then the host's checkout of that origin is fetched, or cloned under the host's first root, and must hold
+// base when base is set. A failure is returned with host named in it and git's error carried.
+func (s *Service) checkoutOn(ctx context.Context, host, repository, base string) (string, error) {
+	if host == s.cfg.Controller {
+		return repository, nil
+	}
 	controller, err := s.hostNamed(s.cfg.Controller)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("host %s: %w", host, err)
 	}
-	out, err := controller.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"rev-parse", "HEAD"}})
+	origin, err := hostrepo.OriginURL(ctx, controller, repository)
 	if err != nil {
-		return "", fmt.Errorf("head of %s: %w", repository, err)
+		return "", fmt.Errorf("host %s: %w", host, err)
+	}
+	target, err := s.hostNamed(host)
+	if err != nil {
+		return "", fmt.Errorf("host %s: %w", host, err)
+	}
+	roots, ok := s.cfg.Roots[host]
+	if !ok {
+		return "", fmt.Errorf("host %s: no roots to hold a checkout", host)
+	}
+	checkout, err := hostrepo.Ensure(ctx, target, roots, hostrepo.Request{
+		Host: host, Origin: origin, Preferred: repository, Base: base,
+	})
+	if err != nil {
+		return "", fmt.Errorf("checkout of %s: %w", repository, err)
+	}
+	return checkout, nil
+}
+
+// gitLine runs git with args in dir on host, and returns its output with the surrounding space trimmed. A failure names
+// dir and carries git's error.
+func gitLine(ctx context.Context, host hostexec.Host, dir string, args ...string) (string, error) {
+	out, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: args})
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", dir, err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -116,17 +122,11 @@ func (s *Service) headOf(ctx context.Context, repository string) (string, error)
 // hostNamed returns the Host named name on the Stage's Hosts. A Stage with no Hosts resolves no name.
 func (s *Service) hostNamed(name string) (hostexec.Host, error) {
 	if s.cfg.Hosts == nil {
-		return nil, fmt.Errorf("no hosts to resolve %s", name)
+		return nil, fmt.Errorf("no hosts to resolve host %q", name)
 	}
 	host, err := s.cfg.Hosts.Host(name)
 	if err != nil {
 		return nil, fmt.Errorf("find host %q: %w", name, err)
 	}
 	return host, nil
-}
-
-// hostRefusal returns the refusal of a start that a host the design's steps run on cannot take: a failed precondition
-// that names the host and carries err.
-func hostRefusal(host string, err error) error {
-	return errors.Join(connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("host %s: %w", host, err)))
 }

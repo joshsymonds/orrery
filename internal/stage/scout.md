@@ -38,6 +38,7 @@ Be exact. The report becomes a Premise (P row) of a contract, and the reproducti
 
 Return one JSON object matching the scout schema, with each bullet below as its snake_case field and `evidence` as one string per claim. Set `status` to `blocked` when a required action was not performed, otherwise `done`.
 
+- **Checkout:** the commit you read, where it came from and how far it is behind origin's default branch, as the prompt's Checkout section says them, so the conversation can weigh how current your answer is.
 - **Answer:** the answer in one line, or `NOT FOUND`.
 - **Evidence:** one line per claim, citing `file:line` or `command` → `output`.
 - **Not inspected:** omitted, unavailable, or deliberately bounded areas.
@@ -46,4 +47,4 @@ Return one JSON object matching the scout schema, with each bullet below as its 
 
 Give no recommendation beyond what the question requested.
 
-The prompt after this contract holds the question.
+The prompt after this contract says what you read, under Checkout, and then holds the question, under Question.

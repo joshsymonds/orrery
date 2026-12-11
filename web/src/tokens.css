@@ -151,6 +151,23 @@
   --o-group-maroon: var(--o-palette-maroon);
   --o-group-rosewater: var(--o-palette-rosewater);
 
+  /* blueprint: the drafting sheet. Its inks, then its six pigments in start order. */
+  --o-blueprint-ground: #0b0d10;
+  --o-blueprint-rule: rgba(255, 255, 255, 0.035);
+  --o-blueprint-today: #8e8778;
+  --o-blueprint-goal: #f6f1e3;
+  --o-blueprint-ghost: #8b8f99;
+  --o-blueprint-red: #ff5a5a;
+  --o-blueprint-pin: #e2c98a;
+  --o-blueprint-dark: #0b0d10;
+  --o-blueprint-edge: #3a3d47;
+  --o-blueprint-pigment-1: #6b9fe6;
+  --o-blueprint-pigment-2: #4bb98b;
+  --o-blueprint-pigment-3: #a990e6;
+  --o-blueprint-pigment-4: #e282ad;
+  --o-blueprint-pigment-5: #bcc85c;
+  --o-blueprint-pigment-6: #4bbfcd;
+
   /* type: one font shorthand per level, and the label's tracking */
   --o-font-mono: "Orrery Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
   --o-font-inter: "Inter", system-ui, sans-serif;

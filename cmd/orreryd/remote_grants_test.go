@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,6 +190,8 @@ type remoteGrantRig struct {
 	// remote is b's fleethost.Host, which the grants broker follows b's processes through.
 	remote *fleethost.Host
 	clock  *fakeClock
+	// asks counts the asks the brokers of the test have made of b's processes (see otherMachine).
+	asks *atomic.Int64
 }
 
 // newRemoteGrantRig starts the agent of b, which takes its work through a relay of the controller until the test's cleanup,
@@ -236,8 +239,10 @@ func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	}}
 	agent.start(t)
 	t.Cleanup(func() { agent.stop(t) })
-	awaitTakeOpen(t, keeper, remoteGrantAgent, nil)
-	return remoteGrantRig{sh: sh, root: root, stateB: stateB, host: remote.Exec(), remote: remote, clock: clock}
+	awaitTakeOpen(t, keeper, remoteGrantAgent, nil, nil)
+	return remoteGrantRig{
+		sh: sh, root: root, stateB: stateB, host: remote.Exec(), remote: remote, clock: clock, asks: &atomic.Int64{},
+	}
 }
 
 // remoteGrantBootSkew is how many clock ticks later than the controller's the start times of b's processes read, as they
@@ -248,13 +253,25 @@ const remoteGrantBootSkew = 1000
 // shares the controller's /proc, so otherMachine stands for b's own /proc: each of its start times reads
 // remoteGrantBootSkew ticks later than the controller's own /proc reads it. A start time the controller read from its own
 // /proc then names no process of b, as on another machine, and a start of 0, which names none, asks only whether the pid
-// lives.
+// lives. asks counts each ask as it is made, whether or not b answers it.
 type otherMachine struct {
 	grants.HostProcesses
+	asks *atomic.Int64
+}
+
+// HolderAlive asks the agent of b whether the holder directory dir lives.
+func (m otherMachine) HolderAlive(ctx context.Context, dir string) (bool, error) {
+	m.asks.Add(1)
+	alive, err := m.HostProcesses.HolderAlive(ctx, dir)
+	if err != nil {
+		return false, fmt.Errorf("holder %s on b: %w", dir, err)
+	}
+	return alive, nil
 }
 
 // ProcessAlive asks the agent of b whether the process with pid lives under start, a start time of b's /proc.
 func (m otherMachine) ProcessAlive(ctx context.Context, pid int, start int64) (bool, error) {
+	m.asks.Add(1)
 	if start != 0 {
 		start -= remoteGrantBootSkew
 	}
@@ -291,7 +308,9 @@ func remoteGrantBroker(t *testing.T, rig remoteGrantRig, st *store.Store, follow
 	t.Helper()
 	var named map[string]grants.HostProcesses
 	if follow {
-		named = map[string]grants.HostProcesses{remoteGrantAgent: otherMachine{rig.remote}}
+		named = map[string]grants.HostProcesses{
+			remoteGrantAgent: otherMachine{HostProcesses: rig.remote, asks: rig.asks},
+		}
 	}
 	b := grants.NewBroker(grants.Config{
 		Host:        remoteGrantHostName,
@@ -304,6 +323,23 @@ func remoteGrantBroker(t *testing.T, rig remoteGrantRig, st *store.Store, follow
 		AfterFunc:   rig.clock.afterFunc,
 	})
 	t.Cleanup(b.Close)
+	return b
+}
+
+// restartedBroker returns the broker of a controller that has restarted over st, which follows b: it has restored the
+// grants st holds, and its restore asked b nothing. At a real start b cannot answer yet, since it answers through the
+// relay the controller serves only after the restore, so a restore that asked would wait on an answer that cannot come.
+// A watch of the broker asks only once the test fires its timer, so an ask counted here is the restore's own.
+func restartedBroker(t *testing.T, rig remoteGrantRig, st *store.Store) *grants.Broker {
+	t.Helper()
+	b := remoteGrantBroker(t, rig, st, true)
+	before := rig.asks.Load()
+	if err := b.Restore(t.Context()); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if asked := rig.asks.Load() - before; asked != 0 {
+		t.Fatalf("restore asked b %d times, want none: a grant of b is kept until its watch asks", asked)
+	}
 	return b
 }
 
@@ -823,7 +859,8 @@ func relayAcquire(ctx context.Context, addr string, pool pools.Pool, pid int, gr
 // started through the Steps engine for an epic stored on b, is stored with host b, and is kept across a restart of the
 // controller while b reports its holder alive, and freed once b reports the holder gone or the gate's exit is read. A
 // grant asked through the relay as host b is stored with host b, and is kept across a restart while b reports its client
-// alive, and freed once the client ends.
+// alive, and freed once the client ends. The restart's restore keeps each grant of b without asking b, and the grant's
+// watch asks b afterwards.
 func TestRemoteGrants(t *testing.T) {
 	t.Parallel()
 	t.Run("pool in b's own pools.toml naming b is admitted", func(t *testing.T) {
@@ -896,12 +933,9 @@ func TestRemoteGrants(t *testing.T) {
 
 			// The controller restarts: its broker closes, and the gate, which runs under its scope, keeps its holder on b.
 			f.first.Close()
-			second := remoteGrantBroker(t, f.rig, f.store, true)
-			if err := second.Restore(t.Context()); err != nil {
-				t.Fatalf("restore: %v", err)
-			}
+			second := restartedBroker(t, f.rig, f.store)
 			if heldBy(second) == "" {
-				t.Fatal("restored gate grant freed while b reports its holder live")
+				t.Fatal("gate grant of b freed by the restore, which asks b nothing")
 			}
 			fireUntilArmed(t, f.rig.clock)
 			if heldBy(second) == "" {
@@ -966,12 +1000,9 @@ func TestRemoteGrants(t *testing.T) {
 			t.Fatal("relayed Acquire ended without an error when its broker closed")
 		}
 		stopRelay()
-		second := remoteGrantBroker(t, rig, st, true)
-		if err := second.Restore(t.Context()); err != nil {
-			t.Fatalf("restore: %v", err)
-		}
+		second := restartedBroker(t, rig, st)
 		if heldBy(second) == "" {
-			t.Fatal("restored grant freed while b reports its client alive")
+			t.Fatal("grant of b freed by the restore, which asks b nothing")
 		}
 		fireUntilArmed(t, rig.clock)
 		if heldBy(second) == "" {

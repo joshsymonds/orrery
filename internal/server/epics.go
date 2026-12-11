@@ -90,10 +90,10 @@ func (e epicsServer) List(
 // plan order, its ledger findings with their closures, its review verdicts in ledger order, its release runs in the
 // order the stored epic lists them, its release steps in the order of its release proof, its report, its open questions
 // with their labels, choices and recommendations and whether its steerer holds each, its contract with its acceptance
-// time, its summary, whether it is paused, why it is parked and whether the planner or its steerer holds the park, its
-// repository, its sessions newest call first. Each Requirement carries its state, and the epic its centre (see
-// epicCentre). Its newest is the sentence of its newest history entry, built as History builds it. An id the database
-// does not list answers not_found, and the id is never joined into a path.
+// time, its summary, whether it is paused, why it is parked, the class of that park and whether the planner or its
+// steerer holds the park, its repository, its sessions newest call first. Each Requirement carries its state, and the
+// epic its centre (see epicCentre). Its newest is the sentence of its newest history entry, built as History builds
+// it. An id the database does not list answers not_found, and the id is never joined into a path.
 func (e epicsServer) Get(
 	ctx context.Context,
 	req *connect.Request[orreryv1.EpicsGetRequest],
@@ -140,8 +140,8 @@ func applyStoredEpicRoles(resp *orreryv1.EpicsGetResponse, stored *enginev1.Stor
 }
 
 // setStoredEpicParts sets the parts of resp that stored alone answers: its build tasks, ledger findings, review
-// verdicts, release runs and steps, report, questions, contract and summary, whether it is paused, why it is parked,
-// whether the planner or its steerer holds the park, and the epic that superseded it.
+// verdicts, release runs and steps, report, questions, contract and summary, whether it is paused, why it is parked
+// and the class of that park, whether the planner or its steerer holds the park, and the epic that superseded it.
 func setStoredEpicParts(resp *orreryv1.EpicsGetResponse, stored *enginev1.StoredEpic) {
 	resp.BuildTasks = epicBuildTaskMessages(stored.GetTasks())
 	resp.Ledger = epicLedgerFindingMessages(stored.GetLedger().GetFindings())
@@ -154,7 +154,8 @@ func setStoredEpicParts(resp *orreryv1.EpicsGetResponse, stored *enginev1.Stored
 	resp.Summary = stored.GetSummary()
 	resp.Paused = stored.GetPaused()
 	resp.Parked = stored.GetParked()
-	resp.PlannerParked = stored.GetParked() != "" && !store.ParkClass(stored.GetParkClass()).OpensQuestion()
+	resp.ParkClass = stored.GetParkClass()
+	resp.PlannerParked = stored.GetParked() != "" && !store.ParkClass(stored.GetParkClass()).HeldFromPlanner()
 	resp.SteererParked = steererParked(stored)
 	resp.SupersededBy = stored.GetSupersededBy()
 }
@@ -306,6 +307,7 @@ type storedHead interface {
 	GetPaused() bool
 	GetPauseSource() string
 	GetParked() string
+	GetParkClass() string
 	GetHost() string
 	GetReleaseTag() string
 	GetCreated() int64
@@ -322,9 +324,9 @@ func storedPhaseLive(phase string) bool {
 // which for a closed epic is the closed phase of its kind, its created time, phase time, changed time, seen time and
 // revision are the database's, and it is live unless the phase is released or done, which end an epic, or
 // a closed phase, which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is
-// heard, paused, pause source, park and release tag are the head's, its path is the repository path given and its open
-// questions are the count given, since the two heads answer them differently. Its running steps and its count of ended
-// steps are counts'.
+// heard, paused, pause source, park, park class and release tag are the head's, its path is the repository path given
+// and its open questions are the count given, since the two heads answer them differently. Its running steps and its
+// count of ended steps are counts'.
 func storedEpicMessage(
 	id string,
 	head storedHead,
@@ -353,6 +355,7 @@ func storedEpicMessage(
 		Paused:        head.GetPaused(),
 		PauseSource:   head.GetPauseSource(),
 		Parked:        head.GetParked(),
+		ParkClass:     head.GetParkClass(),
 		OpenQuestions: openQuestions,
 		SteererHeard:  head.GetSteererHeard(),
 		Host:          head.GetHost(),

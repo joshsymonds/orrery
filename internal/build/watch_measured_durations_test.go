@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +134,44 @@ func TestWatchMeasuredDurationsInTheOrchestratorPrompt(t *testing.T) {
 	}, "\n") + "\n\n## Requested files\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("prompt lacks the Watch section %q:\n%s", want, got)
+	}
+}
+
+// TestWatchMeasuredDurationsFitTheirBudget checks that the measured-duration lines cut each command to
+// durationCommandLimit bytes on one line, give the newest commands that fit in durationsBudget, and end with one line
+// that says how many older commands are not shown.
+func TestWatchMeasuredDurationsFitTheirBudget(t *testing.T) {
+	t.Parallel()
+	script := "set -e\n" + strings.Repeat("x", 2*durationCommandLimit)
+	durations := make([]store.MeasuredDuration, 0, 400)
+	for range 400 {
+		durations = append(durations, store.MeasuredDuration{
+			Kind: "capture", Argv: []string{"sh", "-c", script}, RunUsec: 1_000_000,
+		})
+	}
+	lines := durationLines(durations)
+	if len(lines) < 2 {
+		t.Fatalf("durationLines of 400 long commands = %d lines, want the ones that fit and a closing line", len(lines))
+	}
+	shown := lines[:len(lines)-1]
+	want := "capture " + cutBytes("sh -c set -e "+strings.Repeat("x", 2*durationCommandLimit), durationCommandLimit) +
+		" ran 1s"
+	size := 0
+	for i, line := range shown {
+		if line != want {
+			t.Fatalf("line %d = %q, want the command cut to %d bytes on one line, %q",
+				i, line, durationCommandLimit, want)
+		}
+		size += len(line)
+	}
+	if size > durationsBudget || size+len(want) <= durationsBudget {
+		t.Errorf("shown lines total %d bytes, want the most that fit in %d", size, durationsBudget)
+	}
+	wantLast := strconv.Itoa(len(durations)-len(shown)) + " older measured commands are not shown."
+	if last := lines[len(lines)-1]; last != wantLast {
+		t.Errorf("closing line = %q, want %q", last, wantLast)
+	}
+	if got := durationLines(durations[:3]); len(got) != 3 {
+		t.Errorf("durationLines of 3 commands = %q, want all 3 and no closing line", got)
 	}
 }

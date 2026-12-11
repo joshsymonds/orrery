@@ -226,7 +226,7 @@ func TestPlannerInfoAcceptsAThirdTryOfASpentLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadoptCheck: %v", err)
 	}
-	if got := check(json.RawMessage(validPlan)); got != nil {
+	if got := check(t.Context(), json.RawMessage(validPlan)); got != nil {
 		t.Errorf("check of a third try of a spent line = %q, want none", got)
 	}
 }

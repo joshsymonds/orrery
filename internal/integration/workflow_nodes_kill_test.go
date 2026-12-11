@@ -191,8 +191,8 @@ func (r *buildRig) startPassDaemon(t *testing.T, name string) (*orreryProcess, s
 }
 
 // startDrivenPassDaemon is startPassDaemon for an orreryd that restarts over a store a SIGKILL left with grants. It
-// starts orreryd on the driven clock of driver (see restartOrrerydOnClock), so the ask of the grant's host ends when the
-// test advances that clock, then waits for its first pass as startPassDaemon does.
+// starts orreryd on the driven clock of driver (see restartOrrerydOnClock), so the waits the grants arm follow the wall
+// clock after the start, then waits for its first pass as startPassDaemon does.
 func (r *buildRig) startDrivenPassDaemon(t *testing.T, name string, driver *clock.Driver) (*orreryProcess, string) {
 	t.Helper()
 	ack := filepath.Join(r.f.root, name+".passes")

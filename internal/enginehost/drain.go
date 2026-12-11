@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -19,7 +20,8 @@ import (
 // ending on its own. Any other exit, or none, records nothing for the session's end, since the child was stopped,
 // idled, or ended with no record of why. Any other host's holder is not read: its follow pushed every line the holder
 // spooled before it settled, so the pump has recorded them, and the row is settled from that (see settleEnded). A host
-// that no longer lists the holder has none to settle from, so the row is recorded lost, as goneClass says. A host whose
+// that no longer lists the holder has none to settle from, so the row is recorded lost, as goneClass says, and the loss is
+// told (see tellLost). A host whose
 // listing fails has given no word either way, so the row is not settled, and the error says so: no row of a holder its
 // host does not have ends done. A row whose host names no host this controller runs sessions on is not drained, and the
 // error says so.
@@ -38,7 +40,12 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 			return fmt.Errorf("settle session %s: %w", row.ID, listErr)
 		}
 		if absent {
-			return m.recordLost(recordCtx, row, goneClass(row))
+			class := goneClass(row)
+			if lostErr := m.writeLost(recordCtx, row, class); lostErr != nil {
+				return lostErr
+			}
+			m.tellLost(ctx, row, class)
+			return nil
 		}
 		return m.settleEnded(recordCtx, place.host, row.ID)
 	}
@@ -62,7 +69,10 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	reply := m.replay(live, rec, lines)
+	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	if err != nil {
+		return errors.Join(fmt.Errorf("replay drained session %s: %w", row.ID, err), sess.Detach())
+	}
 	for line := range sess.Lines() {
 		reply = m.recordLine(recordCtx, live, rec, line, reply)
 	}

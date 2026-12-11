@@ -13,7 +13,7 @@ func TestAssistantLineWithErrorYieldsAssistantErrorBeforeBlocks(t *testing.T) {
 	)
 	requireEvents(t, got, []Event{
 		AssistantError{Error: "rate_limit"},
-		Block{Kind: BlockText, Role: "assistant", MessageID: "msg_limit", Text: "limit words"},
+		Block{Kind: BlockText, Role: "assistant", MessageID: "msg_limit", Text: "limit words", APIError: "rate_limit"},
 	})
 }
 

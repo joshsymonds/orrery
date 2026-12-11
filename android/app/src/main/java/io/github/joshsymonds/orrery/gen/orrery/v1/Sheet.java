@@ -24,6 +24,8 @@ public  final class Sheet extends
     name_ = "";
     revisions_ = emptyProtobufList();
     regions_ = emptyProtobufList();
+    lanes_ = emptyProtobufList();
+    how_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -707,6 +709,517 @@ public  final class Sheet extends
   private void removeRegions(int index) {
     ensureRegionsIsMutable();
     regions_.remove(index);
+  }
+
+  public static final int WIDTH_FIELD_NUMBER = 10;
+  private double width_;
+  /**
+   * <pre>
+   * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+   * </pre>
+   *
+   * <code>double width = 10 [json_name = "width"];</code>
+   * @return The width.
+   */
+  @java.lang.Override
+  public double getWidth() {
+    return width_;
+  }
+  /**
+   * <pre>
+   * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+   * </pre>
+   *
+   * <code>double width = 10 [json_name = "width"];</code>
+   * @param value The width to set.
+   */
+  private void setWidth(double value) {
+    
+    width_ = value;
+  }
+  /**
+   * <pre>
+   * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+   * </pre>
+   *
+   * <code>double width = 10 [json_name = "width"];</code>
+   */
+  private void clearWidth() {
+
+    width_ = 0D;
+  }
+
+  public static final int HEIGHT_FIELD_NUMBER = 11;
+  private double height_;
+  /**
+   * <pre>
+   * The height of the sheet's drawing, in its units.
+   * </pre>
+   *
+   * <code>double height = 11 [json_name = "height"];</code>
+   * @return The height.
+   */
+  @java.lang.Override
+  public double getHeight() {
+    return height_;
+  }
+  /**
+   * <pre>
+   * The height of the sheet's drawing, in its units.
+   * </pre>
+   *
+   * <code>double height = 11 [json_name = "height"];</code>
+   * @param value The height to set.
+   */
+  private void setHeight(double value) {
+    
+    height_ = value;
+  }
+  /**
+   * <pre>
+   * The height of the sheet's drawing, in its units.
+   * </pre>
+   *
+   * <code>double height = 11 [json_name = "height"];</code>
+   */
+  private void clearHeight() {
+
+    height_ = 0D;
+  }
+
+  public static final int LANES_FIELD_NUMBER = 12;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> lanes_;
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @return A list containing the lanes.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getLanesList() {
+    return lanes_;
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @return The count of lanes.
+   */
+  @java.lang.Override
+  public int getLanesCount() {
+    return lanes_.size();
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param index The index of the element to return.
+   * @return The lanes at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getLanes(int index) {
+    return lanes_.get(index);
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the lanes at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getLanesBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        lanes_.get(index));
+  }
+  private void ensureLanesIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        lanes_;  if (!tmp.isModifiable()) {
+      lanes_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param index The index to set the value at.
+   * @param value The lanes to set.
+   */
+  private void setLanes(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureLanesIsMutable();
+    lanes_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param value The lanes to add.
+   */
+  private void addLanes(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureLanesIsMutable();
+    lanes_.add(value);
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param values The lanes to add.
+   */
+  private void addAllLanes(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureLanesIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, lanes_);
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   */
+  private void clearLanes() {
+    lanes_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param value The bytes of the lanes to add.
+   */
+  private void addLanesBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureLanesIsMutable();
+    lanes_.add(value.toStringUtf8());
+  }
+
+  public static final int COLUMNS_FIELD_NUMBER = 13;
+  private int columns_;
+  /**
+   * <pre>
+   * The number of steps a fault sheet shows.
+   * </pre>
+   *
+   * <code>int32 columns = 13 [json_name = "columns"];</code>
+   * @return The columns.
+   */
+  @java.lang.Override
+  public int getColumns() {
+    return columns_;
+  }
+  /**
+   * <pre>
+   * The number of steps a fault sheet shows.
+   * </pre>
+   *
+   * <code>int32 columns = 13 [json_name = "columns"];</code>
+   * @param value The columns to set.
+   */
+  private void setColumns(int value) {
+    
+    columns_ = value;
+  }
+  /**
+   * <pre>
+   * The number of steps a fault sheet shows.
+   * </pre>
+   *
+   * <code>int32 columns = 13 [json_name = "columns"];</code>
+   */
+  private void clearColumns() {
+
+    columns_ = 0;
+  }
+
+  public static final int HOW_FIELD_NUMBER = 14;
+  private java.lang.String how_;
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @return The how.
+   */
+  @java.lang.Override
+  public java.lang.String getHow() {
+    return how_;
+  }
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @return The bytes for how.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHowBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(how_);
+  }
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @param value The how to set.
+   */
+  private void setHow(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    how_ = value;
+  }
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   */
+  private void clearHow() {
+
+    how_ = getDefaultInstance().getHow();
+  }
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @param value The bytes for how to set.
+   */
+  private void setHowBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    how_ = value.toStringUtf8();
+
+  }
+
+  public static final int MEASURE_FIELD_NUMBER = 15;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure measure_;
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   */
+  @java.lang.Override
+  public boolean hasMeasure() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure getMeasure() {
+    return measure_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure.getDefaultInstance() : measure_;
+  }
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   */
+  private void setMeasure(io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure value) {
+    java.util.Objects.requireNonNull(value);
+    measure_ = value;
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeMeasure(io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure value) {
+    java.util.Objects.requireNonNull(value);
+    if (measure_ != null &&
+        measure_ != io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure.getDefaultInstance()) {
+      measure_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure.newBuilder(measure_).mergeFrom(value).buildPartial();
+    } else {
+      measure_ = value;
+    }
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   */
+  private void clearMeasure() {
+    measure_ = null;
+    bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
+  public static final int SCENARIO_FIELD_NUMBER = 16;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario scenario_;
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   */
+  @java.lang.Override
+  public boolean hasScenario() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario getScenario() {
+    return scenario_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario.getDefaultInstance() : scenario_;
+  }
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   */
+  private void setScenario(io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario value) {
+    java.util.Objects.requireNonNull(value);
+    scenario_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeScenario(io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario value) {
+    java.util.Objects.requireNonNull(value);
+    if (scenario_ != null &&
+        scenario_ != io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario.getDefaultInstance()) {
+      scenario_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario.newBuilder(scenario_).mergeFrom(value).buildPartial();
+    } else {
+      scenario_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   */
+  private void clearScenario() {
+    scenario_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int GOAL_FIELD_NUMBER = 17;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal goal_;
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   */
+  @java.lang.Override
+  public boolean hasGoal() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal getGoal() {
+    return goal_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal.getDefaultInstance() : goal_;
+  }
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   */
+  private void setGoal(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal value) {
+    java.util.Objects.requireNonNull(value);
+    goal_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeGoal(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal value) {
+    java.util.Objects.requireNonNull(value);
+    if (goal_ != null &&
+        goal_ != io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal.getDefaultInstance()) {
+      goal_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal.newBuilder(goal_).mergeFrom(value).buildPartial();
+    } else {
+      goal_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   */
+  private void clearGoal() {
+    goal_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Sheet parseFrom(
@@ -1535,6 +2048,536 @@ public  final class Sheet extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+     * </pre>
+     *
+     * <code>double width = 10 [json_name = "width"];</code>
+     * @return The width.
+     */
+    @java.lang.Override
+    public double getWidth() {
+      return instance.getWidth();
+    }
+    /**
+     * <pre>
+     * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+     * </pre>
+     *
+     * <code>double width = 10 [json_name = "width"];</code>
+     * @param value The width to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWidth(double value) {
+      copyOnWrite();
+      instance.setWidth(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+     * </pre>
+     *
+     * <code>double width = 10 [json_name = "width"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWidth() {
+      copyOnWrite();
+      instance.clearWidth();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The height of the sheet's drawing, in its units.
+     * </pre>
+     *
+     * <code>double height = 11 [json_name = "height"];</code>
+     * @return The height.
+     */
+    @java.lang.Override
+    public double getHeight() {
+      return instance.getHeight();
+    }
+    /**
+     * <pre>
+     * The height of the sheet's drawing, in its units.
+     * </pre>
+     *
+     * <code>double height = 11 [json_name = "height"];</code>
+     * @param value The height to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHeight(double value) {
+      copyOnWrite();
+      instance.setHeight(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The height of the sheet's drawing, in its units.
+     * </pre>
+     *
+     * <code>double height = 11 [json_name = "height"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHeight() {
+      copyOnWrite();
+      instance.clearHeight();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @return A list containing the lanes.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getLanesList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getLanesList());
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @return The count of lanes.
+     */
+    @java.lang.Override
+    public int getLanesCount() {
+      return instance.getLanesCount();
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param index The index of the element to return.
+     * @return The lanes at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getLanes(int index) {
+      return instance.getLanes(index);
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the lanes at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getLanesBytes(int index) {
+      return instance.getLanesBytes(index);
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param index The index to set the value at.
+     * @param value The lanes to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLanes(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setLanes(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param value The lanes to add.
+     * @return This builder for chaining.
+     */
+    public Builder addLanes(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addLanes(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param values The lanes to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllLanes(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllLanes(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLanes() {
+      copyOnWrite();
+      instance.clearLanes();
+      return this;
+    }
+    /**
+     * <pre>
+     * The lanes of a who-calls-whom or fault sheet, in order.
+     * </pre>
+     *
+     * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+     * @param value The bytes of the lanes to add.
+     * @return This builder for chaining.
+     */
+    public Builder addLanesBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addLanesBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The number of steps a fault sheet shows.
+     * </pre>
+     *
+     * <code>int32 columns = 13 [json_name = "columns"];</code>
+     * @return The columns.
+     */
+    @java.lang.Override
+    public int getColumns() {
+      return instance.getColumns();
+    }
+    /**
+     * <pre>
+     * The number of steps a fault sheet shows.
+     * </pre>
+     *
+     * <code>int32 columns = 13 [json_name = "columns"];</code>
+     * @param value The columns to set.
+     * @return This builder for chaining.
+     */
+    public Builder setColumns(int value) {
+      copyOnWrite();
+      instance.setColumns(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The number of steps a fault sheet shows.
+     * </pre>
+     *
+     * <code>int32 columns = 13 [json_name = "columns"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearColumns() {
+      copyOnWrite();
+      instance.clearColumns();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * What a measure measures: its scene, its machine and its runs, in a line.
+     * </pre>
+     *
+     * <code>string how = 14 [json_name = "how"];</code>
+     * @return The how.
+     */
+    @java.lang.Override
+    public java.lang.String getHow() {
+      return instance.getHow();
+    }
+    /**
+     * <pre>
+     * What a measure measures: its scene, its machine and its runs, in a line.
+     * </pre>
+     *
+     * <code>string how = 14 [json_name = "how"];</code>
+     * @return The bytes for how.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHowBytes() {
+      return instance.getHowBytes();
+    }
+    /**
+     * <pre>
+     * What a measure measures: its scene, its machine and its runs, in a line.
+     * </pre>
+     *
+     * <code>string how = 14 [json_name = "how"];</code>
+     * @param value The how to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHow(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHow(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What a measure measures: its scene, its machine and its runs, in a line.
+     * </pre>
+     *
+     * <code>string how = 14 [json_name = "how"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHow() {
+      copyOnWrite();
+      instance.clearHow();
+      return this;
+    }
+    /**
+     * <pre>
+     * What a measure measures: its scene, its machine and its runs, in a line.
+     * </pre>
+     *
+     * <code>string how = 14 [json_name = "how"];</code>
+     * @param value The bytes for how to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHowBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHowBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    @java.lang.Override
+    public boolean hasMeasure() {
+      return instance.hasMeasure();
+    }
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure getMeasure() {
+      return instance.getMeasure();
+    }
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    public Builder setMeasure(io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure value) {
+      copyOnWrite();
+      instance.setMeasure(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    public Builder setMeasure(
+        io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure.Builder builderForValue) {
+      copyOnWrite();
+      instance.setMeasure(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    public Builder mergeMeasure(io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure value) {
+      copyOnWrite();
+      instance.mergeMeasure(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The measure a measure sheet is drawn from.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+     */
+    public Builder clearMeasure() {  copyOnWrite();
+      instance.clearMeasure();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    @java.lang.Override
+    public boolean hasScenario() {
+      return instance.hasScenario();
+    }
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario getScenario() {
+      return instance.getScenario();
+    }
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    public Builder setScenario(io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario value) {
+      copyOnWrite();
+      instance.setScenario(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    public Builder setScenario(
+        io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario.Builder builderForValue) {
+      copyOnWrite();
+      instance.setScenario(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    public Builder mergeScenario(io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario value) {
+      copyOnWrite();
+      instance.mergeScenario(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The scenario a scenario sheet runs.
+     * </pre>
+     *
+     * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+     */
+    public Builder clearScenario() {  copyOnWrite();
+      instance.clearScenario();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    @java.lang.Override
+    public boolean hasGoal() {
+      return instance.hasGoal();
+    }
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal getGoal() {
+      return instance.getGoal();
+    }
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    public Builder setGoal(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal value) {
+      copyOnWrite();
+      instance.setGoal(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    public Builder setGoal(
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal.Builder builderForValue) {
+      copyOnWrite();
+      instance.setGoal(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    public Builder mergeGoal(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal value) {
+      copyOnWrite();
+      instance.mergeGoal(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+     */
+    public Builder clearGoal() {  copyOnWrite();
+      instance.clearGoal();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Sheet)
   }
   @java.lang.Override
@@ -1563,10 +2606,20 @@ public  final class Sheet extends
             io.github.joshsymonds.orrery.gen.orrery.v1.Revision.class,
             "regions_",
             io.github.joshsymonds.orrery.gen.orrery.v1.Region.class,
+            "width_",
+            "height_",
+            "lanes_",
+            "columns_",
+            "how_",
+            "measure_",
+            "scenario_",
+            "goal_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\f" +
-              "\u0004\u0208\u0005\u0007\u0006\u0007\u0007\u1009\u0000\b\u001b\t\u001b";
+              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0003\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\f\u0004\u0208\u0005\u0007\u0006\u0007\u0007\u1009\u0000\b\u001b\t\u001b\n" +
+              "\u0000\u000b\u0000\f\u021a\r\u0004\u000e\u0208\u000f\u1009\u0001\u0010\u1009\u0002" +
+              "\u0011\u1009\u0003";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

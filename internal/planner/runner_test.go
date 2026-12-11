@@ -46,7 +46,7 @@ func (testResolver) Gate(_ context.Context, _ store.EpicRow, name string) error 
 }
 
 // Judge returns nil for the judge a judge, and an unresolved-agent error for any other name.
-func (testResolver) Judge(_ store.EpicRow, name string) error {
+func (testResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
 	if name == "a judge" {
 		return nil
 	}
@@ -143,7 +143,7 @@ func newFakeSteps() *fakeSteps {
 // watchStore makes each epic write that moves an epic's revision in s notify changeNotice, so a waiter on it checks
 // again once the store has changed.
 func (f *fakeSteps) watchStore(s *store.Store) {
-	s.OnEpicsChanged(func([]string) { f.changeNotice.notify() })
+	s.ListenEpicsChanged(func([]string) { f.changeNotice.notify() })
 }
 
 func (f *fakeSteps) Start(_ context.Context, start enginehost.StepStart) (string, error) {
@@ -488,13 +488,13 @@ func TestRunnerReturnCheckRefusesUnknownRequirementAndPassesValidPlan(t *testing
 	check := steps.started()[0].ReturnCheck
 
 	want := []string{`tasks[0] "Build it" requirements[0]: not a Requirement of the epic`}
-	if got := check(json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {
+	if got := check(t.Context(), json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {
 		t.Errorf("ReturnCheck of a plan naming R9 = %q, want %q", got, want)
 	}
-	if got := check(json.RawMessage(validPlan)); got != nil {
+	if got := check(t.Context(), json.RawMessage(validPlan)); got != nil {
 		t.Errorf("ReturnCheck of a valid plan = %q, want none", got)
 	}
-	if got := check(json.RawMessage(`{`)); len(got) != 1 {
+	if got := check(t.Context(), json.RawMessage(`{`)); len(got) != 1 {
 		t.Errorf("ReturnCheck of invalid JSON = %q, want one line", got)
 	}
 }
@@ -511,11 +511,11 @@ func TestRunnerReturnCheckRefusesUnknownGateAndJudge(t *testing.T) {
 	check := steps.started()[0].ReturnCheck
 
 	wantGate := []string{`tasks[0] "Build it" gate: resolve gate: unknown gate: "missing"`}
-	if got := check(json.RawMessage(unknownGatePlan)); !reflect.DeepEqual(got, wantGate) {
+	if got := check(t.Context(), json.RawMessage(unknownGatePlan)); !reflect.DeepEqual(got, wantGate) {
 		t.Errorf("ReturnCheck of a plan naming gate missing = %q, want %q", got, wantGate)
 	}
 	wantJudge := []string{`tasks[0] "Build it" evidence.judge: resolve judge: agent name does not resolve: "nobody"`}
-	if got := check(json.RawMessage(unknownJudgePlan)); !reflect.DeepEqual(got, wantJudge) {
+	if got := check(t.Context(), json.RawMessage(unknownJudgePlan)); !reflect.DeepEqual(got, wantJudge) {
 		t.Errorf("ReturnCheck of a plan naming judge nobody = %q, want %q", got, wantJudge)
 	}
 }

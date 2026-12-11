@@ -129,11 +129,12 @@ func (w *Warden) exceptionalRun(
 	return ex
 }
 
-// history reads the newest exceptionalHistoryRuns runs of run's command in its repository. When the store cannot read
-// them, it returns no runs and says why.
+// history reads the newest exceptionalHistoryRuns runs of run's command in its project, the repository process runs are
+// recorded under (a task's run has its worktree as its Repository, which no process run names). When the store cannot
+// read them, it returns no runs and says why.
 func (w *Warden) history(ctx context.Context, run grants.BoardRun) ([]store.ProcessRun, string) {
 	key := store.CommandKey(run.Command, run.Workspace)
-	runs, err := w.cfg.Store.CommandRuns(ctx, run.Repository, key, exceptionalHistoryRuns)
+	runs, err := w.cfg.Store.CommandRuns(ctx, run.Project, key, exceptionalHistoryRuns)
 	if err != nil {
 		return nil, err.Error()
 	}

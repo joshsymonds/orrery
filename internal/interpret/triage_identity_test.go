@@ -39,13 +39,14 @@ type unreadItems struct {
 	Store
 }
 
-// OpenFailureItems fails, as a read of a ledger that cannot be read does.
-func (unreadItems) OpenFailureItems(context.Context, string) ([]store.FailureItem, error) {
-	return nil, errors.New("the ledger is shut")
+// KnownFailures fails, as a read of a ledger that cannot be read does.
+func (unreadItems) KnownFailures(context.Context, string) (store.LedgerSlice, error) {
+	return store.LedgerSlice{}, errors.New("the ledger is shut")
 }
 
 // TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems: a triage's prompt lists each open item of the epic's
-// repository with its id, its identity and its description, and leaves out an item that is closed.
+// repository the epic reported with its id, its identity, its occurrence count and its description, and leaves out an
+// item that is closed.
 func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 	t.Parallel()
 	w, candidate := triageWorld(t)
@@ -63,16 +64,16 @@ func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LedgerRepository: %v", err)
 	}
-	all, err := w.s.OpenFailureItems(ctx, repository)
+	all, err := w.s.FailureItems(ctx, store.FailureFilter{Repository: repository, Open: true})
 	if err != nil || len(all) != 3 {
-		t.Fatalf("OpenFailureItems = %+v, %v; want the three recorded items", all, err)
+		t.Fatalf("open FailureItems = %+v, %v; want the three recorded items", all, err)
 	}
 	fixed := itemIDOf(t, all, "a build that was fixed")
 	closed := store.FailureStateChange{State: store.FailureClosed, Words: "fixed"}
 	if err = w.s.SetFailure(ctx, fixed, closed, runClock()); err != nil {
 		t.Fatalf("SetFailure: %v", err)
 	}
-	open, err := w.s.OpenFailureItems(ctx, repository)
+	open, err := w.s.FailureItems(ctx, store.FailureFilter{Repository: repository, Open: true})
 	if err != nil || len(open) != 2 {
 		t.Fatalf("open items = %+v, %v; want the two not closed", open, err)
 	}
@@ -85,9 +86,9 @@ func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 	prompt := w.triageAt(candidate).Prompt
 	section := ledgerSection(t, prompt)
 	for _, want := range []string{
-		fmt.Sprintf("- item %d: package github.com/x/y, test TestSlow, file (none), sign (none), kind assertion. "+
-			"Said: TestSlow ran past its budget\n", itemIDOf(t, open, "TestSlow ran past its budget")),
-		fmt.Sprintf("- item %d: package (none), test (none), file (none), sign lint exit 2, kind lint. "+
+		fmt.Sprintf("- item %d: package github.com/x/y, test TestSlow, file (none), sign (none), kind assertion, "+
+			"1 occurrence. Said: TestSlow ran past its budget\n", itemIDOf(t, open, "TestSlow ran past its budget")),
+		fmt.Sprintf("- item %d: package (none), test (none), file (none), sign lint exit 2, kind lint, 1 occurrence. "+
 			"Said: vet: unreachable code\n", itemIDOf(t, open, "vet: unreachable code")),
 	} {
 		if !strings.Contains(section, want) {
@@ -122,8 +123,8 @@ func TestFailureLedgerTriageNamesWhatFailed_UnreadItemsAreStated(t *testing.T) {
 
 // TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity: the triage's return schema offers an optional
 // item and an optional identity, whose package, test, file, kind and description are required strings and whose kind
-// is one of store.FailureKinds or empty for no identity. The return's status, verdict, evidence, citation and reason
-// stay required as they were.
+// is one of store.FailureKinds, with no empty kind. The return's status, verdict, evidence, citation and reason stay
+// required as they were.
 func TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity(t *testing.T) {
 	t.Parallel()
 	type property struct {
@@ -160,7 +161,7 @@ func TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity(t *testi
 		}
 	}
 	kind := identity.Properties["kind"]
-	if want := append(store.FailureKinds(), ""); !slices.Equal(kind.Enum, want) {
+	if want := store.FailureKinds(); !slices.Equal(kind.Enum, want) {
 		t.Errorf("identity kind enum = %q, want %q", kind.Enum, want)
 	}
 	if kind.Description == "" {

@@ -9,6 +9,11 @@
         "name": "A conversation’s header, on the web",
         "sideEffect": false,
         "captured": true,
+        "width": 900,
+        "height": 262,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -18,7 +23,139 @@
             "finalPictureHash": "841666505e1cd9971b867de003b700d421544be9eacccf215d9cfd627ee70967",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "title",
+                "place": {
+                  "x": 20,
+                  "y": 16,
+                  "width": 566,
+                  "height": 44
+                },
+                "words": "MarsAndroid bugs and the host fleet"
+              },
+              {
+                "key": "title.context",
+                "place": {
+                  "x": 592,
+                  "y": 16,
+                  "width": 178,
+                  "height": 44
+                },
+                "words": "context61%"
+              },
+              {
+                "key": "title.buttons",
+                "place": {
+                  "x": 776,
+                  "y": 16,
+                  "width": 104,
+                  "height": 44
+                },
+                "words": "FindMore"
+              },
+              {
+                "key": "machine.host",
+                "place": {
+                  "x": 20,
+                  "y": 68,
+                  "width": 196,
+                  "height": 42
+                },
+                "words": "machineultraviolet"
+              },
+              {
+                "key": "machine.load",
+                "place": {
+                  "x": 222,
+                  "y": 68,
+                  "width": 160,
+                  "height": 42
+                },
+                "words": "load8%"
+              },
+              {
+                "key": "machine.memory",
+                "place": {
+                  "x": 388,
+                  "y": 68,
+                  "width": 170,
+                  "height": 42
+                },
+                "words": "memory27%"
+              },
+              {
+                "key": "account.who",
+                "place": {
+                  "x": 20,
+                  "y": 118,
+                  "width": 196,
+                  "height": 42
+                },
+                "words": "accountpersonal-1"
+              },
+              {
+                "key": "account.windows",
+                "place": {
+                  "x": 222,
+                  "y": 118,
+                  "width": 336,
+                  "height": 42
+                },
+                "words": "5h62%7d41%"
+              },
+              {
+                "key": "account.why",
+                "place": {
+                  "x": 564,
+                  "y": 118,
+                  "width": 92,
+                  "height": 42
+                },
+                "words": "default"
+              },
+              {
+                "key": "account.context",
+                "place": {
+                  "x": 662,
+                  "y": 118,
+                  "width": 122,
+                  "height": 42
+                },
+                "words": "context61%"
+              },
+              {
+                "key": "account.usage",
+                "place": {
+                  "x": 790,
+                  "y": 118,
+                  "width": 90,
+                  "height": 42
+                },
+                "words": "4.2M tokens"
+              },
+              {
+                "key": "account.price",
+                "place": {
+                  "x": 662,
+                  "y": 166,
+                  "width": 218,
+                  "height": 30
+                },
+                "words": "$ list price"
+              },
+              {
+                "key": "said",
+                "place": {
+                  "x": 20,
+                  "y": 168,
+                  "width": 600,
+                  "height": 28
+                },
+                "words": ""
+              }
+            ]
           },
           {
             "number": 2,
@@ -28,257 +165,481 @@
             "finalPictureHash": "588ba06343d974117dde7640be21f3f8bb12009551d57c3e10b6cc54bed43ea2",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "title",
+                "place": {
+                  "x": 20,
+                  "y": 16,
+                  "width": 566,
+                  "height": 44
+                },
+                "words": "MarsAndroid bugs and the host fleet"
+              },
+              {
+                "key": "title.context",
+                "place": {
+                  "x": 592,
+                  "y": 16,
+                  "width": 178,
+                  "height": 44
+                },
+                "words": "context61%"
+              },
+              {
+                "key": "title.buttons",
+                "place": {
+                  "x": 776,
+                  "y": 16,
+                  "width": 104,
+                  "height": 44
+                },
+                "words": "FindMore"
+              },
+              {
+                "key": "machine.host",
+                "place": {
+                  "x": 20,
+                  "y": 68,
+                  "width": 196,
+                  "height": 42
+                },
+                "words": "machineultraviolet"
+              },
+              {
+                "key": "machine.cpu",
+                "place": {
+                  "x": 222,
+                  "y": 68,
+                  "width": 160,
+                  "height": 42
+                },
+                "words": "cpu8%"
+              },
+              {
+                "key": "machine.memory",
+                "place": {
+                  "x": 388,
+                  "y": 68,
+                  "width": 170,
+                  "height": 42
+                },
+                "words": "memory27%"
+              },
+              {
+                "key": "machine.disk",
+                "place": {
+                  "x": 564,
+                  "y": 68,
+                  "width": 152,
+                  "height": 42
+                },
+                "words": "disk34%"
+              },
+              {
+                "key": "machine.net",
+                "place": {
+                  "x": 722,
+                  "y": 68,
+                  "width": 158,
+                  "height": 42
+                },
+                "words": "net0.4 MB/s"
+              },
+              {
+                "key": "account.who",
+                "place": {
+                  "x": 20,
+                  "y": 118,
+                  "width": 196,
+                  "height": 42
+                },
+                "words": "accountpersonal-1"
+              },
+              {
+                "key": "account.windows",
+                "place": {
+                  "x": 222,
+                  "y": 118,
+                  "width": 336,
+                  "height": 42
+                },
+                "words": "5h62%7d41%"
+              },
+              {
+                "key": "account.why",
+                "place": {
+                  "x": 564,
+                  "y": 118,
+                  "width": 92,
+                  "height": 42
+                },
+                "words": "default"
+              },
+              {
+                "key": "account.context",
+                "place": {
+                  "x": 662,
+                  "y": 118,
+                  "width": 122,
+                  "height": 42
+                },
+                "words": "context61%"
+              },
+              {
+                "key": "account.usage",
+                "place": {
+                  "x": 790,
+                  "y": 118,
+                  "width": 90,
+                  "height": 42
+                },
+                "words": "4.2M tokens"
+              },
+              {
+                "key": "account.price",
+                "place": {
+                  "x": 662,
+                  "y": 166,
+                  "width": 218,
+                  "height": 30
+                },
+                "words": "$ list price"
+              },
+              {
+                "key": "said",
+                "place": {
+                  "x": 20,
+                  "y": 168,
+                  "width": 600,
+                  "height": 28
+                },
+                "words": ""
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "title",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 20,
               "y": 16,
               "width": 566,
               "height": 44
-            }
-          },
-          {
-            "key": "title.context",
-            "disposition": "REGION_DISPOSITION_GOES",
-            "epics": [
-              "accounts-round9-web-head"
-            ],
+            },
+            "words": "MarsAndroid bugs and the host fleet",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "title.context",
             "place": {
               "x": 592,
               "y": 16,
               "width": 178,
               "height": 44
-            }
-          },
-          {
-            "key": "title.buttons",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
+            },
+            "words": "context61%",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": "moves into the account band"
+          },
+          {
+            "key": "title.buttons",
             "place": {
               "x": 776,
               "y": 16,
               "width": 104,
               "height": 44
-            }
-          },
-          {
-            "key": "machine.host",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "accounts-round9-web-head"
-            ],
+            },
+            "words": "FindMore",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.host",
             "place": {
               "x": 20,
               "y": 68,
               "width": 196,
               "height": 42
-            }
-          },
-          {
-            "key": "machine.load",
-            "disposition": "REGION_DISPOSITION_GOES",
+            },
+            "words": "machineultraviolet",
+            "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
+            ],
+            "at": [
+              1
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.load",
             "place": {
               "x": 222,
               "y": 68,
               "width": 160,
               "height": 42
-            }
-          },
-          {
-            "key": "machine.memory",
-            "disposition": "REGION_DISPOSITION_COMES",
+            },
+            "words": "load8%",
+            "disposition": "REGION_DISPOSITION_GOES",
             "epics": [
               "accounts-round9-web-head"
+            ],
+            "at": [
+              1
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.memory",
             "place": {
               "x": 388,
               "y": 68,
               "width": 170,
               "height": 42
-            }
-          },
-          {
-            "key": "account.who",
+            },
+            "words": "memory27%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.who",
             "place": {
               "x": 20,
               "y": 118,
               "width": 196,
               "height": 42
-            }
-          },
-          {
-            "key": "account.windows",
+            },
+            "words": "accountpersonal-1",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.windows",
             "place": {
               "x": 222,
               "y": 118,
               "width": 336,
               "height": 42
-            }
-          },
-          {
-            "key": "account.why",
+            },
+            "words": "5h62%7d41%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.why",
             "place": {
               "x": 564,
               "y": 118,
               "width": 92,
               "height": 42
-            }
-          },
-          {
-            "key": "account.context",
+            },
+            "words": "default",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.context",
             "place": {
               "x": 662,
               "y": 118,
               "width": 122,
               "height": 42
-            }
-          },
-          {
-            "key": "account.usage",
+            },
+            "words": "context61%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.usage",
             "place": {
               "x": 790,
               "y": 118,
               "width": 90,
               "height": 42
-            }
+            },
+            "words": "4.2M tokens",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "at": [
+              3
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           },
           {
             "key": "account.price",
-            "disposition": "REGION_DISPOSITION_WONT_BUILD",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "list price, anywhere",
-            "check": "checked: the words are in no captured state",
             "place": {
               "x": 662,
               "y": 166,
               "width": 218,
               "height": 30
-            }
+            },
+            "words": "$ list price",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "at": [],
+            "unchecked": false,
+            "wontBuildWhy": "list price, anywhere",
+            "check": "checked: the words are in no captured state",
+            "goesTo": ""
           },
           {
             "key": "said",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 20,
               "y": 168,
               "width": 600,
               "height": 28
-            }
-          },
-          {
-            "key": "machine.cpu",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "accounts-round9-web-head"
-            ],
+            },
+            "words": "",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.cpu",
             "place": {
               "x": 222,
               "y": 68,
               "width": 160,
               "height": 42
-            }
-          },
-          {
-            "key": "machine.disk",
+            },
+            "words": "cpu8%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.disk",
             "place": {
               "x": 564,
               "y": 68,
               "width": 152,
               "height": 42
-            }
-          },
-          {
-            "key": "machine.net",
+            },
+            "words": "disk34%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-head"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "machine.net",
             "place": {
               "x": 722,
               "y": 68,
               "width": 158,
               "height": 42
-            }
+            },
+            "words": "net0.4 MB/s",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "at": [
+              3
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -294,6 +655,11 @@
         "name": "A conversation’s header, on the phone",
         "sideEffect": false,
         "captured": false,
+        "width": 900,
+        "height": 296,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -303,99 +669,185 @@
             "finalPictureHash": "4cd1b698af4fa686e3b3d8881c9006378ddb171cb7979695472547cf7b6868aa",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "title",
+                "place": {
+                  "x": 310,
+                  "y": 22,
+                  "width": 280,
+                  "height": 40
+                },
+                "words": "MarsAndroid bugs and the…"
+              },
+              {
+                "key": "machine",
+                "place": {
+                  "x": 310,
+                  "y": 68,
+                  "width": 280,
+                  "height": 40
+                },
+                "words": "machine"
+              },
+              {
+                "key": "account.who",
+                "place": {
+                  "x": 310,
+                  "y": 114,
+                  "width": 280,
+                  "height": 32
+                },
+                "words": "personal-1default"
+              },
+              {
+                "key": "account.windows",
+                "place": {
+                  "x": 310,
+                  "y": 150,
+                  "width": 280,
+                  "height": 32
+                },
+                "words": "5h62%7d41%"
+              },
+              {
+                "key": "account.context",
+                "place": {
+                  "x": 310,
+                  "y": 186,
+                  "width": 280,
+                  "height": 32
+                },
+                "words": "context61%4.2M tokens"
+              },
+              {
+                "key": "said",
+                "place": {
+                  "x": 310,
+                  "y": 226,
+                  "width": 280,
+                  "height": 50
+                },
+                "words": ""
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "title",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 310,
               "y": 22,
               "width": 280,
               "height": 40
-            }
+            },
+            "words": "MarsAndroid bugs and the…",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           },
           {
             "key": "machine",
-            "disposition": "REGION_DISPOSITION_WONT_BUILD",
-            "epics": [],
-            "unchecked": true,
-            "wontBuildWhy": "the machine’s meters. The phone keeps them hidden, as today.",
-            "check": "unchecked: nothing captures a phone screen yet",
             "place": {
               "x": 310,
               "y": 68,
               "width": 280,
               "height": 40
-            }
+            },
+            "words": "machine",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "at": [],
+            "unchecked": true,
+            "wontBuildWhy": "the machine’s meters. The phone keeps them hidden, as today.",
+            "check": "unchecked: nothing captures a phone screen yet",
+            "goesTo": ""
           },
           {
             "key": "account.who",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "accounts-round9-android"
-            ],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 310,
               "y": 114,
               "width": 280,
               "height": 32
-            }
-          },
-          {
-            "key": "account.windows",
+            },
+            "words": "personal-1default",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-android"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.windows",
             "place": {
               "x": 310,
               "y": 150,
               "width": 280,
               "height": 32
-            }
-          },
-          {
-            "key": "account.context",
+            },
+            "words": "5h62%7d41%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-android"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "account.context",
             "place": {
               "x": 310,
               "y": 186,
               "width": 280,
               "height": 32
-            }
-          },
-          {
-            "key": "said",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
+            },
+            "words": "context61%4.2M tokens",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "said",
             "place": {
               "x": 310,
               "y": 226,
               "width": 280,
               "height": 50
-            }
+            },
+            "words": "",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           }
         ]
       },
@@ -406,6 +858,11 @@
         "name": "Inbox bands and the accounts page",
         "sideEffect": false,
         "captured": true,
+        "width": 900,
+        "height": 236,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -415,182 +872,346 @@
             "finalPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "inbox.title",
+                "place": {
+                  "x": 20,
+                  "y": 14,
+                  "width": 270,
+                  "height": 28
+                },
+                "words": "Inbox"
+              },
+              {
+                "key": "inbox.band.personal",
+                "place": {
+                  "x": 20,
+                  "y": 46,
+                  "width": 270,
+                  "height": 34
+                },
+                "words": "personal5h62%"
+              },
+              {
+                "key": "inbox.band.work",
+                "place": {
+                  "x": 20,
+                  "y": 84,
+                  "width": 270,
+                  "height": 34
+                },
+                "words": "work$12.40 today"
+              },
+              {
+                "key": "inbox.rows",
+                "place": {
+                  "x": 20,
+                  "y": 124,
+                  "width": 270,
+                  "height": 96
+                },
+                "words": ""
+              },
+              {
+                "key": "page.title",
+                "place": {
+                  "x": 320,
+                  "y": 14,
+                  "width": 560,
+                  "height": 28
+                },
+                "words": "Accounts"
+              },
+              {
+                "key": "page.group.personal",
+                "place": {
+                  "x": 320,
+                  "y": 46,
+                  "width": 560,
+                  "height": 26
+                },
+                "words": "personalthe default group"
+              },
+              {
+                "key": "page.account.1",
+                "place": {
+                  "x": 320,
+                  "y": 76,
+                  "width": 396,
+                  "height": 32
+                },
+                "words": "personal-15h62%default"
+              },
+              {
+                "key": "page.account.1.pin",
+                "place": {
+                  "x": 722,
+                  "y": 76,
+                  "width": 158,
+                  "height": 32
+                },
+                "words": "~/Personal/orrery"
+              },
+              {
+                "key": "page.account.2",
+                "place": {
+                  "x": 320,
+                  "y": 112,
+                  "width": 560,
+                  "height": 32
+                },
+                "words": "personal-25h18%"
+              },
+              {
+                "key": "page.group.work",
+                "place": {
+                  "x": 320,
+                  "y": 152,
+                  "width": 560,
+                  "height": 26
+                },
+                "words": "workbilled"
+              },
+              {
+                "key": "page.account.3",
+                "place": {
+                  "x": 320,
+                  "y": 182,
+                  "width": 560,
+                  "height": 32
+                },
+                "words": "team-seat$84.10 billed in 7 days"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "inbox.title",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 20,
               "y": 14,
               "width": 270,
               "height": 28
-            }
-          },
-          {
-            "key": "inbox.band.personal",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "accounts-round9-web-inbox"
-            ],
+            },
+            "words": "Inbox",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "inbox.band.personal",
             "place": {
               "x": 20,
               "y": 46,
               "width": 270,
               "height": 34
-            }
-          },
-          {
-            "key": "inbox.band.work",
+            },
+            "words": "personal5h62%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-inbox"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "inbox.band.work",
             "place": {
               "x": 20,
               "y": 84,
               "width": 270,
               "height": 34
-            }
-          },
-          {
-            "key": "inbox.rows",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
+            },
+            "words": "work$12.40 today",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "inbox.rows",
             "place": {
               "x": 20,
               "y": 124,
               "width": 270,
               "height": 96
-            }
-          },
-          {
-            "key": "page.title",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "accounts-round9-web-inbox"
-            ],
+            },
+            "words": "",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.title",
             "place": {
               "x": 320,
               "y": 14,
               "width": 560,
               "height": 28
-            }
-          },
-          {
-            "key": "page.group.personal",
+            },
+            "words": "Accounts",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-inbox"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.group.personal",
             "place": {
               "x": 320,
               "y": 46,
               "width": 560,
               "height": 26
-            }
-          },
-          {
-            "key": "page.account.1",
+            },
+            "words": "personalthe default group",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-inbox"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.account.1",
             "place": {
               "x": 320,
               "y": 76,
               "width": 396,
               "height": 32
-            }
-          },
-          {
-            "key": "page.account.1.pin",
+            },
+            "words": "personal-15h62%default",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
-              "accounts-round9-web-inbox",
-              "accounts-round9-web-head"
+              "accounts-round9-web-inbox"
+            ],
+            "at": [
+              2
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.account.1.pin",
             "place": {
               "x": 722,
               "y": 76,
               "width": 158,
               "height": 32
-            }
-          },
-          {
-            "key": "page.account.2",
+            },
+            "words": "~/Personal/orrery",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
-              "accounts-round9-web-inbox"
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "at": [
+              2,
+              3
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.account.2",
             "place": {
               "x": 320,
               "y": 112,
               "width": 560,
               "height": 32
-            }
-          },
-          {
-            "key": "page.group.work",
+            },
+            "words": "personal-25h18%",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-inbox"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.group.work",
             "place": {
               "x": 320,
               "y": 152,
               "width": 560,
               "height": 26
-            }
-          },
-          {
-            "key": "page.account.3",
+            },
+            "words": "workbilled",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-round9-web-inbox"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "page.account.3",
             "place": {
               "x": 320,
               "y": 182,
               "width": 560,
               "height": 32
-            }
+            },
+            "words": "team-seat$84.10 billed in 7 days",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "at": [
+              2
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -606,6 +1227,11 @@
         "name": "What Orrery stores about accounts",
         "sideEffect": false,
         "captured": true,
+        "width": 620,
+        "height": 300,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -615,111 +1241,185 @@
             "finalPictureHash": "8a18dcdcf55503d9d2cea7c8f58bfb585cc3c422cef1259a9f2d2b1455f6abb2",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "accounts",
+                "text": "table accounts"
+              },
+              {
+                "key": "accounts.id",
+                "text": "id, name, kind"
+              },
+              {
+                "key": "accounts.seat",
+                "text": "seat subscription | billed"
+              },
+              {
+                "key": "accounts.group",
+                "text": "group_id → account_groups.id"
+              },
+              {
+                "key": "groups",
+                "text": "table account_groups"
+              },
+              {
+                "key": "groups.cols",
+                "text": "id, name, default_account"
+              },
+              {
+                "key": "pins",
+                "text": "table directory_pins"
+              },
+              {
+                "key": "pins.cols",
+                "text": "prefix, account_id, pinned_at"
+              },
+              {
+                "key": "sessions",
+                "text": "table sessions"
+              },
+              {
+                "key": "sessions.cols",
+                "text": "id, directory, host, started_at"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "accounts",
+            "text": "table accounts",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table accounts"
+            "goesTo": ""
           },
           {
             "key": "accounts.id",
+            "text": "id, name, kind",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "id, name, kind"
+            "goesTo": ""
           },
           {
             "key": "accounts.seat",
+            "text": "seat subscription | billed",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "seat subscription | billed"
+            "goesTo": ""
           },
           {
             "key": "accounts.group",
+            "text": "group_id → account_groups.id",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "group_id → account_groups.id"
+            "goesTo": ""
           },
           {
             "key": "groups",
+            "text": "table account_groups",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table account_groups"
+            "goesTo": ""
           },
           {
             "key": "groups.cols",
+            "text": "id, name, default_account",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "id, name, default_account"
+            "goesTo": ""
           },
           {
             "key": "pins",
+            "text": "table directory_pins",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table directory_pins"
+            "goesTo": ""
           },
           {
             "key": "pins.cols",
+            "text": "prefix, account_id, pinned_at",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "prefix, account_id, pinned_at"
+            "goesTo": ""
           },
           {
             "key": "sessions",
+            "text": "table sessions",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table sessions"
+            "goesTo": ""
           },
           {
             "key": "sessions.cols",
+            "text": "id, directory, host, started_at",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "id, directory, host, started_at"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -735,6 +1435,11 @@
         "name": "What serve logs for a request",
         "sideEffect": true,
         "captured": true,
+        "width": 700,
+        "height": 220,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -744,38 +1449,60 @@
             "finalPictureHash": "cd6a7055d6e879799cf5b6e9773f2507c19e5dd6c195a8577043983c3d5538f1",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "line",
+                "text": "request dir=~/Personal/orrery model=fable-5.2"
+              },
+              {
+                "key": "line.account",
+                "text": "account=personal-1 why=default"
+              },
+              {
+                "key": "line.ms",
+                "text": "ms=412"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "line",
+            "text": "request dir=~/Personal/orrery model=fable-5.2",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "request dir=~/Personal/orrery model=fable-5.2"
+            "goesTo": ""
           },
           {
             "key": "line.account",
+            "text": "account=personal-1 why=default",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "accounts-pins"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "account=personal-1 why=default"
+            "goesTo": ""
           },
           {
             "key": "line.ms",
+            "text": "ms=412",
             "disposition": "REGION_DISPOSITION_VARIES",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "ms=412"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -791,6 +1518,11 @@
         "name": "The inbox with nothing in it",
         "sideEffect": true,
         "captured": true,
+        "width": 900,
+        "height": 230,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -800,53 +1532,96 @@
             "finalPictureHash": "a1f50d0c03eb96215c6da28dca902d4f0bd234b96a82948966a63171e49d2415",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "empty.title",
+                "place": {
+                  "x": 20,
+                  "y": 14,
+                  "width": 270,
+                  "height": 28
+                },
+                "words": "Inbox"
+              },
+              {
+                "key": "empty.words",
+                "place": {
+                  "x": 20,
+                  "y": 60,
+                  "width": 270,
+                  "height": 30
+                },
+                "words": "No conversations yet"
+              },
+              {
+                "key": "empty.start",
+                "place": {
+                  "x": 20,
+                  "y": 96,
+                  "width": 110,
+                  "height": 34
+                },
+                "words": "Start one"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "empty.title",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 20,
               "y": 14,
               "width": 270,
               "height": 28
-            }
-          },
-          {
-            "key": "empty.words",
+            },
+            "words": "Inbox",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "empty.words",
             "place": {
               "x": 20,
               "y": 60,
               "width": 270,
               "height": 30
-            }
-          },
-          {
-            "key": "empty.start",
-            "disposition": "REGION_DISPOSITION_GOES",
-            "epics": [
-              "accounts-round9-web-head"
-            ],
+            },
+            "words": "No conversations yet",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "empty.start",
             "place": {
               "x": 20,
               "y": 96,
               "width": 110,
               "height": 34
-            }
+            },
+            "words": "Start one",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "at": [
+              1
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": "goes"
           }
         ],
         "captureRef": {
@@ -864,7 +1639,11 @@
         "words": "Its own machine’s cpu, memory, disk and net",
         "requirement": "R1",
         "epic": "accounts-round9-web-head",
-        "movedAtRevision": 2
+        "movedAtRevision": 2,
+        "large": true,
+        "seen": "on its own host and on another",
+        "firstRevision": 2,
+        "offered": false
       },
       {
         "number": 2,
@@ -873,7 +1652,11 @@
         "words": "The account it spends from, and why",
         "requirement": "R2",
         "epic": "accounts-round9-web-head",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 3,
@@ -882,7 +1665,11 @@
         "words": "The context meter moves down into the account band",
         "requirement": "R2",
         "epic": "accounts-round9-web-head",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 4,
@@ -891,7 +1678,11 @@
         "words": "A host that can’t be read shows its name and no meters, never 0%",
         "requirement": "R1",
         "epic": "accounts-round9-web-head",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 5,
@@ -900,7 +1691,11 @@
         "words": "The account band, in three lines",
         "requirement": "R4",
         "epic": "accounts-round9-android",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 6,
@@ -909,7 +1704,11 @@
         "words": "One band for each account group",
         "requirement": "R1",
         "epic": "accounts-round9-web-inbox",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 7,
@@ -918,7 +1717,11 @@
         "words": "A pin shows on the account it points to",
         "requirement": "R5",
         "epic": "accounts-round9-web-inbox",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 8,
@@ -927,7 +1730,11 @@
         "words": "A directory pins to one account",
         "requirement": "R3",
         "epic": "accounts-pins",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 9,
@@ -936,7 +1743,11 @@
         "words": "A billed seat is counted in dollars",
         "requirement": "R6",
         "epic": "accounts-pins",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       }
     ],
     "captures": [
@@ -1793,6 +2604,36 @@
         "epic": "accounts-round9-web-head",
         "raisedToOwner": true,
         "plannerReason": ""
+      }
+    ],
+    "parts": [
+      {
+        "epic": "accounts-pins",
+        "number": 1,
+        "title": "Account groups, billed seats and pins",
+        "shortTitle": "Groups and pins",
+        "interface": false
+      },
+      {
+        "epic": "accounts-round9-web-inbox",
+        "number": 2,
+        "title": "The inbox band and accounts page",
+        "shortTitle": "Inbox band",
+        "interface": false
+      },
+      {
+        "epic": "accounts-round9-android",
+        "number": 3,
+        "title": "Account groups and bands on Android",
+        "shortTitle": "Android",
+        "interface": false
+      },
+      {
+        "epic": "accounts-round9-web-head",
+        "number": 4,
+        "title": "The head shows machine and account",
+        "shortTitle": "The head",
+        "interface": false
       }
     ]
   }

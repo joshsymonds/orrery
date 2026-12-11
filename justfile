@@ -8,9 +8,11 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint.
-lint:
-    golangci-lint run
+# Run golangci-lint through scripts/lint.sh, which runs it without -trimpath, over the packages named, or over the whole
+# module when none is named. ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE, when set, replace the build cache and the lint
+# cache, because the devenv shell that runs a recipe reloads GOCACHE and GOLANGCI_LINT_CACHE from its snapshot.
+lint *pkgs:
+    GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
 
 # Lint and vet a fixture module in copies that share the Go build cache and the lint cache, with the repository's
 # GOFLAGS, so no copy reads another checkout's cgo output. scripts/lint-cache-test.sh holds the cases.
@@ -22,10 +24,12 @@ lint-cache-test:
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
-# Run a test run's sandbox under this machine's own systemd-run, on demand and never in check: it needs the user's
-# systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags replaces.
+# Run a test run's sandbox, and a holder's scope, under this machine's own systemd-run, on demand and never in check: it
+# needs the user's systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags
+# replaces.
 sandbox-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxHidesTheMachine$' -v ./internal/enginehost/
+    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
 # Replay the orrery alert rules against their promtool unit tests.
 alert-check:
@@ -278,7 +282,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test gate-tail-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test box-cache-test test-deadline-test test-budget-test gate-tail-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -326,6 +330,11 @@ remote-flake-check:
 gate-remote-test:
     scripts/gate-remote-test.sh
 
+# Test scripts/lint.sh: a cgo package linted from a second checkout that shares the build cache, after the first is
+# deleted, must not read the first checkout's files.
+lint-test:
+    scripts/lint-test.sh
+
 # Test scripts/box-cache.sh, the gate box's content-keyed caches, against a fixture checkout and stub tools.
 box-cache-test:
     scripts/box-cache-test.sh
@@ -342,6 +351,12 @@ test-budget-test:
 # Test scripts/verify/gate-tail.sh against a stub orrery and systemctl and a fixture repository.
 gate-tail-test:
     scripts/verify/gate-tail-test.sh
+
+# Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
+# checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
+# is not part of check.
+lint-moved-checkout-test:
+    scripts/lint-moved-checkout-test.sh
 
 # Two runs of cover's `go test -race -coverpkg=./... ./...`, the gate's full test run, each package keeping the lower of
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.

@@ -465,20 +465,24 @@ func artifactFile(ctx context.Context, host hostexec.Host, worktree, root, path 
 	return info, true
 }
 
-// captureEnsureWorktree adds the worktree at path on host, at revision of repo, when a restart removed it. A directory
-// removed outside git leaves git's record of the worktree, which is dropped first so the path can be added again.
+// captureEnsureWorktree readies the capture worktree at path on host, at revision of repo. A sound worktree, one git lists
+// whose directory exists, is kept as it is, with the build output its ignored files hold, since captures reuse it. A
+// half-made directory, a registration whose directory is gone, or nothing at path is cleared (ClearWorktreeLeftover) and
+// added at revision. A path orrery did not make is refused with a *ForeignWorktreeError that names it, and nothing there is
+// touched (InspectWorktreePath).
 func captureEnsureWorktree(ctx context.Context, host hostexec.Host, repo, revision, path string) error {
-	_, err := host.Lstat(ctx, path)
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, fs.ErrNotExist):
-		if rmErr := removeStepWorktree(ctx, host, repo, path); rmErr != nil {
-			return rmErr
-		}
-		return addStepWorktree(ctx, host, repo, path, revision)
+	leftover, err := InspectWorktreePath(ctx, host, repo, path)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("stat worktree %s: %w", path, err)
+	if leftover == WorktreeLeftoverSound {
+		return nil
+	}
+	err = ClearWorktreeLeftover(ctx, host, repo, path)
+	if err != nil {
+		return err
+	}
+	return addStepWorktree(ctx, host, repo, path, revision)
 }
 
 // captureNotStarted is the reason a capture captured nothing because its worktree, grant or gate did not start.

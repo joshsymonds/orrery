@@ -28,48 +28,36 @@ func sessionHostsOf(t *testing.T, s *Store) map[string]string {
 	return hosts
 }
 
-// TestHostMigrationNamesEveryUnhostedSession stores a pane row and an engine row at migration 00094, before the session
-// host column, then opens the store, which migrates it to 00095. Each row reads the empty host until NameUnhostedSessions
-// names it. A row another host named keeps its host, and a second call names no row, as none has the empty host.
-func TestHostMigrationNamesEveryUnhostedSession(t *testing.T) {
+// TestNameUnhostedSessionsNamesOnlyUnhostedRows checks that NameUnhostedSessions writes its name into the host of each
+// sessions row whose host is empty and leaves a row another host named alone. A second call names no row, as none has
+// the empty host any more.
+func TestNameUnhostedSessionsNamesOnlyUnhostedRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-
-	fixture := openStoreAtVersion(t, path, 94)
-	seeds := []string{
-		`INSERT INTO sessions (id, server, pane) VALUES ('pane-1', '', '%1')`,
-		`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
-			VALUES ('engine-1', '', '', 'engine', '/work/one', 'waiting', '2026-11-22T09:00:00Z')`,
-	}
-	for _, stmt := range seeds {
-		if _, err := fixture.ExecContext(ctx, stmt); err != nil {
-			fixture.Close()
-			t.Fatalf("seed fixture: %v", err)
-		}
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
+	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
-		t.Fatalf("Open at version 94: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := s.Close(); err != nil {
 			t.Errorf("close store: %v", err)
 		}
 	})
-	unnamed := map[string]string{"pane-1": "", "engine-1": ""}
-	if got := sessionHostsOf(t, s); !reflect.DeepEqual(got, unnamed) {
-		t.Fatalf("hosts after migration to 00095 = %v, want every row unnamed %v", got, unnamed)
+	seeds := []string{
+		`INSERT INTO sessions (id, server, pane) VALUES ('pane-1', '', '%1')`,
+		`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
+			VALUES ('engine-1', '', '', 'engine', '/work/one', 'waiting', '2026-11-22T09:00:00Z')`,
+		`INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host)
+			VALUES ('remote-1', '', '', 'engine', '/work/two', 'waiting', '2026-11-22T09:01:00Z', 'desk')`,
+	}
+	for _, stmt := range seeds {
+		if _, err := s.fixtureExec(ctx, stmt); err != nil {
+			t.Fatalf("seed session row: %v", err)
+		}
 	}
 
-	if _, err := s.fixtureExec(ctx, `INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host)
-		VALUES ('remote-1', '', '', 'engine', '/work/two', 'waiting', '2026-11-22T09:01:00Z', 'desk')`); err != nil {
-		t.Fatalf("insert remote row: %v", err)
-	}
 	named, err := s.NameUnhostedSessions(ctx, "desktop")
 	if err != nil {
 		t.Fatalf("NameUnhostedSessions: %v", err)

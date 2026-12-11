@@ -1101,7 +1101,7 @@ type PoolWaiter struct {
 	Count int32 `protobuf:"varint,4,opt,name=count,proto3" json:"count,omitempty"`
 	// The unix seconds the request began waiting.
 	Since int64 `protobuf:"varint,5,opt,name=since,proto3" json:"since,omitempty"`
-	// Why the request waits: memory, memory stall, cap, settling, members, or host unread.
+	// Why the request waits: memory, cores, cap, settling, members, or host unread.
 	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The peak memory in bytes the request's command is expected to use.
 	ExpectedPeakBytes int64 `protobuf:"varint,7,opt,name=expected_peak_bytes,json=expectedPeakBytes,proto3" json:"expected_peak_bytes,omitempty"`

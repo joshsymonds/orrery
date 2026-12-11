@@ -3,7 +3,8 @@
 // status runs while a request waits on its pool, RunCommand runs the member commands without a shell, and Status
 // reports the pools in use and the holds. Plan decides which waiting requests are granted members of pools, and which
 // members to wake for the requests that are not yet covered. Plan is a pure function: it reads the pools, the hosts,
-// the settling runs and the waiting requests and returns a Decision, with no I/O, goroutines, or clock.
+// the settling runs, the granted runs, the machine sizes and the waiting requests and returns a Decision, with no I/O,
+// goroutines, or clock.
 package grants
 
 import (
@@ -95,12 +96,29 @@ const KindStepGate Kind = "step gate"
 
 // Expectation is what a request's command is expected to cost: its peak memory in bytes, its CPU time in microseconds and
 // its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured. RunUsec is the
-// measured wall-clock run time, and it is zero when the run time was not measured.
+// measured wall-clock run time, and it is zero when the run time was not measured. WorkUsec is the command's own run
+// time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
+// on, with no /cpus suffix; empty means each host the request's needs name.
 type Expectation struct {
 	PeakBytes int64
 	CPUUsec   int64
 	RunUsec   int64
+	WorkUsec  int64
 	Measured  bool
+	Machine   string
+}
+
+// Cores is the number of cores the command was expected to keep busy: its CPU time over WorkUsec when WorkUsec is set,
+// else over RunUsec when that is set, else zero.
+func (e Expectation) Cores() float64 {
+	switch {
+	case e.WorkUsec > 0:
+		return float64(e.CPUUsec) / float64(e.WorkUsec)
+	case e.RunUsec > 0:
+		return float64(e.CPUUsec) / float64(e.RunUsec)
+	default:
+		return 0
+	}
 }
 
 // HostState is a host's state as its node agent samples it. PressureRead is false when the host has no
@@ -137,17 +155,33 @@ type Settling struct {
 	Seen     bool
 }
 
+// Running is a granted run with a Kind, as judged at its grant. Machine is the machine the run counts on, from its
+// grant on: the machine its expectation names, else the host its request names.
+type Running struct {
+	Grant    string
+	Machine  string
+	Expected Expectation
+}
+
+// MachineSize is a machine's size as fleet_machines keeps it: its CPUs and its memory in bytes. Machine names it with
+// no /cpus suffix.
+type MachineSize struct {
+	Machine  string
+	CPUs     int
+	MemBytes int64
+}
+
 // WaitReason is why a waiting request is not granted yet.
 type WaitReason string
 
 // Reasons a request waits.
 const (
-	WaitMemory      WaitReason = "memory"
-	WaitMemoryStall WaitReason = "memory stall"
-	WaitCap         WaitReason = "cap"
-	WaitSettling    WaitReason = "settling"
-	WaitMembers     WaitReason = "members"
-	WaitHostUnread  WaitReason = "host unread"
+	WaitMemory     WaitReason = "memory"
+	WaitCores      WaitReason = "cores"
+	WaitCap        WaitReason = "cap"
+	WaitSettling   WaitReason = "settling"
+	WaitMembers    WaitReason = "members"
+	WaitHostUnread WaitReason = "host unread"
 )
 
 // Wait says why the request named Request waits.
@@ -178,21 +212,29 @@ type poolKey struct {
 }
 
 // Plan decides which waiting requests are granted members and which members to prepare, given the pools, the hosts,
-// the settling runs and the waiting requests in arrival order. A request is taken in turn. If its project, counting the
-// members it holds and the members reserved for it earlier in the call, would pass a pool's cap with the request's
-// needs, the request reserves nothing. Otherwise each need reserves free members not reserved by an earlier request, in
-// the order admitted, then waking or admitting, then awake, then asleep, declared order within each. A request whose
-// every need is covered by admitted members is granted all its members at once, in need order, unless it is a request
-// with a Kind that does not fit on its host (see admit), in which case it reserves nothing. Any other request prepares
-// its reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from
-// pools has no members and a cap of zero. Each request with a Kind that waits gets one Wait with its reason, in arrival
-// order; a request with no Kind is planned as it always was, with no Wait.
-func Plan(pools []PoolView, waiting []Waiting, hosts []HostView, settling []Settling) Decision {
+// the settling runs, the granted runs with a Kind, the machine sizes and the waiting requests in arrival order. A
+// request is taken in turn. If its project, counting the members it holds and the members reserved for it earlier in
+// the call, would pass a pool's cap with the request's needs, the request reserves nothing. Otherwise each need reserves
+// free members not reserved by an earlier request, in the order admitted, then waking or admitting, then awake, then
+// asleep, declared order within each. A request whose every need is covered by admitted members is granted all its
+// members at once, in need order, unless it is a request with a Kind that does not fit on the machines it is judged on
+// (see admit), in which case it reserves nothing. Any other request prepares its reserved awake and asleep members.
+// Unknown and unavailable members are never reserved, and a pool absent from pools has no members and a cap of zero.
+// Each request with a Kind that waits gets one Wait with its reason, in arrival order; a request with no Kind is planned
+// as it always was, with no Wait.
+func Plan(
+	pools []PoolView,
+	waiting []Waiting,
+	hosts []HostView,
+	settling []Settling,
+	running []Running,
+	machines []MachineSize,
+) Decision {
 	byKey := make(map[poolKey]PoolView, len(pools))
 	for _, p := range pools {
 		byKey[poolKey{host: p.Host, name: p.Name}] = p
 	}
-	ledgers := newAdmission(hosts, settling)
+	ledgers := newAdmission(hosts, machines, settling, running)
 	reserved := make(map[Member]bool)
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
@@ -271,100 +313,147 @@ func planNeeds(byKey map[poolKey]PoolView, request Waiting, reserved map[Member]
 	return taken
 }
 
-// admission is the admission state of every host a Plan call names, by host name.
+// admission is the admission state of every machine a Plan call judges a request on, by machine name.
 type admission map[string]*hostLedger
 
-// hostLedger is one host's admission state: its view, the memory its settling runs still need, the peaks granted on it
-// during the call, and the reason it holds the requests behind the first one that did not fit.
+// hostLedger is one machine's admission state: its node agent's view and its size when it has them, the memory its
+// settling runs still need, the sized runs in running on it and the sized requests granted on it during the call, and
+// whether an unsized run is in running on it or an unsized request was granted on it during the call.
 type hostLedger struct {
-	view               HostView
-	settlingRest       int64
-	settlingUnmeasured bool
-	granted            int64
-	grantedUnmeasured  bool
-	held               WaitReason
+	view              HostView
+	hasView           bool
+	size              MachineSize
+	hasSize           bool
+	settlingRest      int64
+	runningPeak       int64
+	runningCores      float64
+	runningUnmeasured bool
+	granted           int64
+	grantedCores      float64
+	grantedUnmeasured bool
 }
 
-// newAdmission returns the admission state of the hosts and the settling runs. A host with no view has none read.
-func newAdmission(hosts []HostView, settling []Settling) admission {
+// newAdmission returns the admission state of the hosts, the machine sizes, the settling runs and the granted runs. A
+// machine with no view has none read, and a machine with no view and no size has nothing to judge a sized request by.
+func newAdmission(hosts []HostView, machines []MachineSize, settling []Settling, running []Running) admission {
 	ledgers := make(admission)
 	for _, h := range hosts {
-		ledgers.of(h.Host).view = h
+		l := ledgers.of(h.Host)
+		l.view, l.hasView = h, true
+	}
+	for _, m := range machines {
+		l := ledgers.of(m.Machine)
+		l.size, l.hasSize = m, true
 	}
 	for _, s := range settling {
-		l := ledgers.of(s.Host)
-		l.settlingRest += restOf(s)
-		if !s.Expected.Measured {
-			l.settlingUnmeasured = true
+		ledgers.of(s.Host).settlingRest += restOf(s)
+	}
+	for _, run := range running {
+		ledger := ledgers.of(run.Machine)
+		if !run.Expected.Measured {
+			ledger.runningUnmeasured = true
+			continue
 		}
+		ledger.runningPeak += run.Expected.PeakBytes
+		ledger.runningCores += run.Expected.Cores()
 	}
 	return ledgers
 }
 
-// of returns the ledger of host, making an empty one when the host has none yet.
-func (a admission) of(host string) *hostLedger {
-	l, ok := a[host]
+// of returns the ledger of machine, making an empty one when the machine has none yet.
+func (a admission) of(machine string) *hostLedger {
+	l, ok := a[machine]
 	if !ok {
 		l = &hostLedger{}
-		a[host] = l
+		a[machine] = l
 	}
 	return l
 }
 
-// admit judges a request with a Kind that its pools cover, on each host its needs name. It returns why the request does
-// not fit, or the empty reason when it does, and when it does it records the request's peak on each of those hosts. A
-// request that does not fit holds every later request on its host, which then waits for the same reason.
+// admit judges a request with a Kind that its pools cover, on the machines it is judged on (see judgedOn). It returns
+// why the request does not fit, or the empty reason when it does, and when it does it records the request's peak and
+// cores on each of those machines. A request that does not fit holds no other request: a later request that fits is
+// granted past it.
 func (a admission) admit(request Waiting) WaitReason {
-	hosts := hostsOf(request.Needs)
-	for _, host := range hosts {
-		if reason := a.of(host).fits(request.Expected, request.AdmitUnread); reason != "" {
-			a.of(host).held = reason
+	machines := judgedOn(request)
+	for _, machine := range machines {
+		if reason := a.of(machine).fits(request.Expected, request.AdmitUnread); reason != "" {
 			return reason
 		}
 	}
-	for _, host := range hosts {
-		a.of(host).grant(request.Expected)
+	for _, machine := range machines {
+		a.of(machine).grant(request.Expected)
 	}
 	return ""
 }
 
-// fits reports why a request with the expectation exp does not fit on the host, or the empty reason when it does. A
-// host whose state was not read holds every request, except one a ruling admits there unread (admitUnread), which fits:
-// with no readings there is nothing to judge it by, and the ruling has judged it. A host whose memory pressure was read
-// and is above zero holds every request. A measured request fits when the host's available memory holds its peak after the settling runs and
-// the peaks granted this call. An unmeasured request fits when no unmeasured run is settling on the host and no other
-// unmeasured request was granted on it this call.
+// judgedOn returns the machines a request with a Kind is judged on: the machine its expectation names, else each host
+// its needs name, in need order.
+func judgedOn(request Waiting) []string {
+	if request.Expected.Machine != "" {
+		return []string{request.Expected.Machine}
+	}
+	return hostsOf(request.Needs)
+}
+
+// fits reports why a request with the expectation exp does not fit on the machine, or the empty reason when it does.
+// An unsized request needs no reading and no size of the machine: it fits when no unsized run in running is on the
+// machine and no unsized request was granted on it this call, and otherwise it waits for settling. A sized request on a
+// machine whose node agent's view was not read waits for the host, except one a ruling admits there unread
+// (admitUnread), which fits: with no readings there is nothing to judge it by, and the ruling has judged it. A sized
+// request on a machine with a view fits when the view's available memory, less the settling runs' rest and the peaks
+// granted this call, holds its peak, and then when its CPUs, less the cores of the sized runs in running and the cores
+// granted this call, hold its cores. A sized request on a machine with no view but a size fits when the size's memory,
+// less the peaks of the sized runs in running and the peaks granted this call, holds its peak, and then when its CPUs,
+// less the same runs' cores and the cores granted this call, hold its cores. A sized request on a machine with neither
+// waits for the host. The memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
 func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
-	if !l.view.Read {
-		if admitUnread {
-			return ""
-		}
-		return WaitHostUnread
-	}
-	if l.held != "" {
-		return l.held
-	}
-	if l.view.State.PressureRead && l.view.State.PressureSomeAvg10 > 0 {
-		return WaitMemoryStall
-	}
 	if !exp.Measured {
-		if l.settlingUnmeasured || l.grantedUnmeasured {
+		if l.runningUnmeasured || l.grantedUnmeasured {
 			return WaitSettling
 		}
 		return ""
 	}
-	if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
-		return WaitMemory
+	switch {
+	case l.hasView:
+		if !l.view.Read {
+			if admitUnread {
+				return ""
+			}
+			return WaitHostUnread
+		}
+		if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
+			return WaitMemory
+		}
+		return l.coresFit(float64(l.view.State.CPUs), exp)
+	case l.hasSize:
+		if l.size.MemBytes-l.runningPeak-l.granted < exp.PeakBytes {
+			return WaitMemory
+		}
+		return l.coresFit(float64(l.size.CPUs), exp)
+	default:
+		return WaitHostUnread
+	}
+}
+
+// coresFit reports WaitCores when cpus, less the cores of the sized runs in running and the cores granted this call, do
+// not hold the cores of exp, and the empty reason when they do.
+func (l *hostLedger) coresFit(cpus float64, exp Expectation) WaitReason {
+	if cpus-l.runningCores-l.grantedCores < exp.Cores() {
+		return WaitCores
 	}
 	return ""
 }
 
-// grant records a request with the expectation exp as granted on the host.
+// grant records a request with the expectation exp as granted on the machine. An unsized request holds the machine for
+// the rest of the call, and a sized one holds its peak and its cores.
 func (l *hostLedger) grant(exp Expectation) {
-	l.granted += exp.PeakBytes
 	if !exp.Measured {
 		l.grantedUnmeasured = true
+		return
 	}
+	l.granted += exp.PeakBytes
+	l.grantedCores += exp.Cores()
 }
 
 // restOf is the memory a settling run still needs: its expected peak less its current memory, never below zero. A

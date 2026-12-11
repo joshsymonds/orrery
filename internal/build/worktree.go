@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -49,21 +50,20 @@ func BranchCheckedOut(ctx context.Context, host hostexec.Host, repo, epic string
 }
 
 // AddWorktree adds a detached worktree of repo on host at path, checked out at base. A path that is already a worktree
-// of repo is left as it is and returns nil. A registration whose directory is gone is not a worktree, so git refuses it
-// and names the stale registration.
+// of repo whose directory exists is left as it is and returns nil. Otherwise what is at path is cleared first when an
+// earlier add left it there, a half-made directory or a registration whose directory is gone (clearWorktreeLeftover),
+// and the worktree is then added. A foreign path is refused with an error naming it, and left as it is.
 func AddWorktree(ctx context.Context, host hostexec.Host, repo, path, base string) error {
-	abs, err := resolvePath(ctx, host, path)
+	sound, err := clearWorktreeLeftover(ctx, host, repo, path)
 	if err != nil {
 		return err
 	}
-	listing, err := runGit(ctx, host, repo, "worktree", "list", "--porcelain")
-	if err != nil {
-		return fmt.Errorf("list worktrees: %w", err)
+	if sound {
+		return nil
 	}
-	if slices.Contains(strings.Split(listing, "\n"), "worktree "+abs) {
-		if _, err = host.Stat(ctx, abs); err == nil {
-			return nil
-		}
+	abs, err := resolvePath(ctx, host, path)
+	if err != nil {
+		return err
 	}
 	if _, err = runGit(ctx, host, repo, "worktree", "add", "--detach", abs, base); err != nil {
 		return fmt.Errorf("add worktree: %w", err)
@@ -83,26 +83,28 @@ func taskBranchPrefix(epic string, seq int64) string {
 }
 
 // AddTaskWorktree adds a worktree of repo on host at path on a task branch of task seq of epic, and returns nil. A
-// path that is already a worktree of repo is left as it is, so a later attempt, rerun or rung keeps the branch its
-// first attempt made. Otherwise the branch is attempt k, one above the highest attempt of the task's existing task
-// branches (1 when it has none). It is created create-only at base, so an existing branch is never moved, and the
-// worktree is then checked out on it. Git's worktree add reads a full ref as a commit and detaches, so the worktree is
-// added detached at the branch and its HEAD is made symbolic to the branch's full ref. A start cut short between the
-// branch and the worktree leaves an unused branch, and one cut between the add and the symbolic ref leaves a detached
-// worktree at the base.
+// path that is already a worktree of repo whose directory exists is left as it is, so a later attempt, rerun or rung
+// keeps the branch its first attempt made and the uncommitted work on it. Otherwise what is at path is cleared first
+// when an earlier add left it there, a half-made directory or a registration whose directory is gone
+// (clearWorktreeLeftover), before any branch is made. A foreign path is refused with an error naming it, and left as
+// it is. The branch is attempt k, one above the highest attempt of the task's existing task branches (1 when it has
+// none). It is created create-only at base, so an existing branch is never moved, and the worktree is then checked out
+// on it. Git's worktree add reads a full ref as a commit and detaches, so the worktree is added detached at the branch
+// and its HEAD is made symbolic to the branch's full ref. A start cut short between the branch and the worktree leaves
+// an unused branch, and one cut between the add and the symbolic ref leaves a detached worktree at the base.
 func AddTaskWorktree(
 	ctx context.Context, host hostexec.Host, repo, epic string, seq int64, path, base string,
 ) error {
+	sound, err := clearWorktreeLeftover(ctx, host, repo, path)
+	if err != nil {
+		return err
+	}
+	if sound {
+		return nil
+	}
 	abs, err := resolvePath(ctx, host, path)
 	if err != nil {
 		return err
-	}
-	exists, err := isWorktreeAt(ctx, host, repo, abs)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
 	}
 	ref, err := nextTaskBranch(ctx, host, repo, epic, seq)
 	if err != nil {
@@ -120,19 +122,28 @@ func AddTaskWorktree(
 	return nil
 }
 
-// isWorktreeAt reports whether abs, a resolved path, is a worktree of repo on host whose directory exists. A
-// registration whose directory is gone is not a worktree, so the add that follows refuses it and names the stale
-// registration.
-func isWorktreeAt(ctx context.Context, host hostexec.Host, repo, abs string) (bool, error) {
-	listing, err := runGit(ctx, host, repo, "worktree", "list", "--porcelain")
+// clearWorktreeLeftover readies path, the place a worktree of repo on host is added, for an add. It inspects what is at
+// path, and returns true with nothing changed when path is already a worktree of repo whose directory exists. Otherwise
+// it clears what an earlier add left there, a half-made directory or a registration whose directory is gone, and
+// returns false, so the add that follows creates the worktree. A foreign path is refused with the error enginehost
+// returns, which names it, and is left as it is. The inspection is of the path as given, not resolved, so a symbolic
+// link at path is seen as a link and refused rather than followed.
+func clearWorktreeLeftover(ctx context.Context, host hostexec.Host, repo, path string) (bool, error) {
+	full, err := filepath.Abs(path)
 	if err != nil {
-		return false, fmt.Errorf("list worktrees: %w", err)
+		return false, fmt.Errorf("absolute path of %s: %w", path, err)
 	}
-	if !slices.Contains(strings.Split(listing, "\n"), "worktree "+abs) {
-		return false, nil
+	leftover, err := enginehost.InspectWorktreePath(ctx, host, repo, full)
+	if err != nil {
+		return false, fmt.Errorf("inspect %s: %w", full, err)
 	}
-	_, statErr := host.Stat(ctx, abs)
-	return statErr == nil, nil
+	if leftover == enginehost.WorktreeLeftoverSound {
+		return true, nil
+	}
+	if clearErr := enginehost.ClearWorktreeLeftover(ctx, host, repo, full); clearErr != nil {
+		return false, fmt.Errorf("clear %s: %w", full, clearErr)
+	}
+	return false, nil
 }
 
 // nextTaskBranch returns the full name of the task branch the next attempt of task seq of epic is committed to: one

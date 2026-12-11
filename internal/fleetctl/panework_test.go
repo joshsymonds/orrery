@@ -37,12 +37,14 @@ type undelivery struct {
 }
 
 // paneRig is a Keeper over a new store in a temporary directory, on the fake clock inboxNow. Each timer the Keeper starts
-// is sent on timers, and each call of Config.Undelivered on undelivered, so the test drives both.
+// is sent on timers, and each call of Config.Undelivered on undelivered, so the test drives both. Each item the Keeper
+// queues is a signal on queued, which the test waits on for the store to show the item.
 type paneRig struct {
 	store       *store.Store
 	keeper      *fleetctl.Keeper
 	timers      chan paneTimer
 	undelivered chan undelivery
+	queued      chan struct{}
 }
 
 // newPaneRig returns a paneRig with a Keeper over a new store, which the test closes when it ends.
@@ -58,15 +60,20 @@ func newPaneRig(t *testing.T) *paneRig {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	rig := &paneRig{store: st, timers: make(chan paneTimer, 16), undelivered: make(chan undelivery, 16)}
+	rig := &paneRig{
+		store:       st,
+		timers:      make(chan paneTimer, 16),
+		undelivered: make(chan undelivery, 16),
+		queued:      make(chan struct{}, 1),
+	}
 	rig.keeper = rig.newKeeper()
 	return rig
 }
 
-// newKeeper returns a Keeper over the rig's store, with the rig's clock, timers and Undelivered. The test calls it again to
-// start a new controller over the same store.
+// newKeeper returns a Keeper over the rig's store, with the rig's clock, timers, Undelivered and queued signal. The test calls
+// it again to start a new controller over the same store.
 func (r *paneRig) newKeeper() *fleetctl.Keeper {
-	return fleetctl.New(fleetctl.Config{
+	keeper := fleetctl.New(fleetctl.Config{
 		Store:  r.store,
 		Now:    inboxNow,
 		Logger: slog.New(slog.DiscardHandler),
@@ -79,6 +86,20 @@ func (r *paneRig) newKeeper() *fleetctl.Keeper {
 			return timer.fire
 		},
 	})
+	keeper.OnQueued(signalQueued(r.queued))
+	return keeper
+}
+
+// signalQueued returns the hook that sends a signal on queued for each item a Keeper queues. The send does not block: a signal
+// not yet received stays on queued, and a receiver reads the inbox after each signal it receives, so an item whose signal was
+// dropped is in the read that follows the signal still on queued.
+func signalQueued(queued chan<- struct{}) func(host string, id int64) {
+	return func(string, int64) {
+		select {
+		case queued <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // screenWork returns the Work of a screen of a pane, without an id.
@@ -561,6 +582,43 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	}
 	if _, err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 4)); !errors.Is(err, fleetctl.ErrNoWatch) {
 		t.Fatalf("delta after the watch ended = %v, want ErrNoWatch", err)
+	}
+	endTake(t, cancelTake, takeErr)
+}
+
+// TestPaneWatchPushKeeperFailedResultEndsWithIt checks that a watch the host settles with a failed Result passes the
+// deltas reported before it, then answers with a WatchFailedError that carries that Result, so the caller learns why the
+// host's stream ended and does not read the end as a clean one.
+func TestPaneWatchPushKeeperFailedResultEndsWithIt(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	ctx := t.Context()
+	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+	pushed := make(chan *orreryv1.WatchConversationResponse, 8)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+		pushed <- delta
+		return nil
+	})
+
+	watchID := (<-works).GetId()
+	reportFrom(t, rig.keeper, deltaReport(watchID, 1))
+	failed := &fleetv1.Result{
+		Id: watchID, ResultCode: fleetv1.ResultCode_RESULT_CODE_INTERNAL, Detail: "internal server error",
+	}
+	reportFrom(t, rig.keeper, reportOf(failed))
+
+	err := <-watchErr
+	var watchFailed *fleetctl.WatchFailedError
+	if !errors.As(err, &watchFailed) || !proto.Equal(watchFailed.Result, failed) || watchFailed.Host != paneHost {
+		t.Fatalf("Watch after a failed Result = %v, want a WatchFailedError of %s carrying %v", err, paneHost, failed)
+	}
+	select {
+	case delta := <-pushed:
+		if delta.GetSeq() != 1 {
+			t.Fatalf("pushed delta %d, want the delta reported before the Result", delta.GetSeq())
+		}
+	default:
+		t.Fatal("the delta reported before the failed Result was not passed")
 	}
 	endTake(t, cancelTake, takeErr)
 }

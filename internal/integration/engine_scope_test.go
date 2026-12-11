@@ -51,7 +51,7 @@ func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	argv := recordedArgv(t, argsFile)
 	unit := scopeUnitOf(t, argv, id)
 	wantPrefix := []string{
-		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue",
+		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",
 		"--unit", unit,
 		orreryBin, "holder", "--session", id, "--state-dir", stateDir, "--",
 	}

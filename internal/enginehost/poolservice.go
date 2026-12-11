@@ -138,7 +138,8 @@ func poolsUnavailable() error {
 }
 
 // grantRequest returns the broker request that msg names, for a caller on host: host is the orrery name of the host the
-// call comes from, empty for this controller's own callers.
+// call comes from, empty for this controller's own callers. The caller's client runs on that host, so the request names
+// it as both the host its grant follows and the place its client runs.
 func grantRequest(msg *v1.AcquireRequest, host string) (grants.Request, error) {
 	defs := make([]pools.Pool, 0, len(msg.GetPools()))
 	for _, def := range msg.GetPools() {
@@ -153,13 +154,14 @@ func grantRequest(msg *v1.AcquireRequest, host string) (grants.Request, error) {
 		needs = append(needs, grants.Need{Pool: need.GetPool(), Count: int(need.GetCount())})
 	}
 	return grants.Request{
-		Project:   msg.GetProject(),
-		Pools:     defs,
-		Needs:     needs,
-		ClientPID: int(msg.GetClientPid()),
-		GrantID:   msg.GetGrantId(),
-		Command:   msg.GetCommand(),
-		Host:      host,
+		Project:    msg.GetProject(),
+		Pools:      defs,
+		Needs:      needs,
+		ClientPID:  int(msg.GetClientPid()),
+		GrantID:    msg.GetGrantId(),
+		Command:    msg.GetCommand(),
+		Host:       host,
+		ClientHost: host,
 	}, nil
 }
 

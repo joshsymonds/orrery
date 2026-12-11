@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -90,7 +91,7 @@ func taskReturn(verdict, commit, explanation string, changes ...map[string]strin
 }
 
 // taskCheckOf returns the return check of the task integrator round that finishes merge.
-func taskCheckOf(t *testing.T, merge integratorMerge) func(json.RawMessage) []string {
+func taskCheckOf(t *testing.T, merge integratorMerge) func(context.Context, json.RawMessage) []string {
 	t.Helper()
 	check, err := taskIntegratorCheck(t.Context(), hostexec.NewLocal(), merge)
 	if err != nil {
@@ -100,13 +101,15 @@ func taskCheckOf(t *testing.T, merge integratorMerge) func(json.RawMessage) []st
 }
 
 // failuresOfReturn runs check on ret, encoded as the step stores it, and returns its failure lines.
-func failuresOfReturn(t *testing.T, check func(json.RawMessage) []string, ret map[string]any) []string {
+func failuresOfReturn(
+	t *testing.T, check func(context.Context, json.RawMessage) []string, ret map[string]any,
+) []string {
 	t.Helper()
 	encoded, err := json.Marshal(ret)
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
-	return check(encoded)
+	return check(t.Context(), encoded)
 }
 
 // TestConflictIntegratorWorktreeHoldsConflicts: the task merge's worktree is detached at the candidate with the task's

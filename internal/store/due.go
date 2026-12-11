@@ -90,6 +90,24 @@ func (s *Store) MarkProbeBlind(ctx context.Context, id, account string) error {
 	})
 }
 
+// RearmProbeDueResume keeps the probe row id open, in one write, when the step of the row is still limited with no
+// known reset: it has no end, its loop stage is limited, and its limit's reset is zero. Then it sets the row's since to
+// at and its chain one higher, so the backoff the due pass reads next counts from at, and returns true. A row whose
+// step has ended, whose step is not limited with no reset, or that is not a probe row of a step changes nothing and
+// returns false.
+func (s *Store) RearmProbeDueResume(ctx context.Context, id string, at time.Time) (bool, error) {
+	var rearmed bool
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		affected, err := queries.RearmProbeDueResume(ctx, sqlcgen.RearmProbeDueResumeParams{Since: at.Unix(), ID: id})
+		if err != nil {
+			return fmt.Errorf("rearm probe due resume %s: %w", id, err)
+		}
+		rearmed = affected > 0
+		return nil
+	})
+	return rearmed, err
+}
+
 // clearProbeBlind records, in the caller's write, that the step or epic of kind and target made progress after a blind
 // resume of its probe rows: a turn ended past the limit. A limit after it starts a chain of its own, neither stuck nor
 // told.

@@ -68,6 +68,12 @@ type StepNeed struct {
 	Count int    `json:"count"`
 }
 
+// PromptSection is one section of a step's prompt and the bytes it takes up.
+type PromptSection struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+}
+
 // StepAdd inserts a step row, started now. The row is never pruned. Epic and Task are optional labels; a step with
 // an empty Epic is never listed by LabelledSteps. Gate and GateLimit are the resolved argv and limit of the gate the
 // step runs; GateName, GateSource and GateNeeds say which named gate that was, where it was declared and what it held.
@@ -75,7 +81,9 @@ type StepNeed struct {
 // the session or pane that started the step. It resolves to its sessions row in the same write as the step's row, and
 // the row stores that row's id, or "" when no row resolves. Purpose is what the step is for, stored as given; empty
 // until SetStepPurpose stores one. Unjudged is whether the step's done return ends done with no judge call. TriageGate is
-// whether each failed gate of the step's done returns is asked of the triage before its round is sent back.
+// whether each failed gate of the step's done returns is asked of the triage before its round is sent back. Role is the
+// role the step's prompt was built for, PromptBytes the bytes of the prompt Claude was sent, and PromptSections the
+// sections of that prompt that were largest, as given.
 type StepAdd struct {
 	ID           string
 	Agent        string
@@ -104,7 +112,10 @@ type StepAdd struct {
 	Purpose      string
 	Caller       EpicCaller
 	// Host is the host the step's work lives on. A step with an epic takes its epic's host instead.
-	Host string
+	Host           string
+	Role           string
+	PromptBytes    int64
+	PromptSections []PromptSection
 }
 
 // StepWatch appends Verdict to a step's verdicts, stamped with the write time, and sets its doing line to Doing when
@@ -153,12 +164,14 @@ type StepEnd struct {
 // the work: StepFaultStart for a step whose session did not start once its row was stored, StepFaultContinue for one
 // whose next prompt could not be sent, StepFaultGrant for one whose gate's pool grant ended before or while the gate
 // ran, and StepFaultTree for a writing step whose failed round could not be compared with the rounds before it, because
-// the tree its checkout's HEAD holds could not be read. A failed end with any other cause names none.
+// the tree its checkout's HEAD holds could not be read, and StepFaultPrompt for a step whose prompt Claude refused as too
+// long. A failed end with any other cause names none.
 const (
 	StepFaultStart    = "start"
 	StepFaultContinue = "continue"
 	StepFaultGrant    = "grant"
 	StepFaultTree     = "tree"
+	StepFaultPrompt   = "prompt"
 )
 
 // StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
@@ -206,12 +219,16 @@ type StepGate struct {
 // whether the turn ended in error, Output the session's turn output, and Returned whether the turn ended at or before
 // the step's latest return. Awaited is set while the session's awaited flag is: a background task that runs a model was
 // listed when the session was last recorded, so the turn end is a return only when its output is the step's done value.
+// TerminalReason is the terminal reason the turn end stored and Result the result text it stored, each "" when the turn
+// end stored none.
 type StepTurnEnd struct {
-	Seq      int64
-	IsError  bool
-	Output   string
-	Returned bool
-	Awaited  bool
+	Seq            int64
+	IsError        bool
+	Output         string
+	Returned       bool
+	Awaited        bool
+	TerminalReason string
+	Result         string
 }
 
 // StepBlock is a finished block a step's session stored, with when it was stored. Block holds the block as it was
@@ -226,7 +243,8 @@ type StepBlock struct {
 // zero when the stage was stored with no start. Caller is the id of the sessions row that started the step, "" when
 // none resolved. Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started
 // unjudged, TriageGate whether it was started with its failed gates asked of the triage, and Fault the StepFault value
-// its failed end names, "" for none.
+// its failed end names, "" for none. Role, PromptBytes and PromptSections are as StepAdd stored them: a step stored before
+// they were kept reads "", 0 and none.
 type StepRow struct {
 	ID              string
 	Agent           string
@@ -284,6 +302,9 @@ type StepRow struct {
 	Caller          string
 	Lines           StepLines
 	Host            string
+	Role            string
+	PromptBytes     int64
+	PromptSections  []PromptSection
 }
 
 func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
@@ -298,6 +319,10 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	gateNeeds, err := json.Marshal(op.GateNeeds)
 	if err != nil {
 		return fmt.Errorf("encode gate needs of step %s: %w", op.ID, err)
+	}
+	promptSections, err := encodePromptSections(op.PromptSections)
+	if err != nil {
+		return fmt.Errorf("encode prompt sections of step %s: %w", op.ID, err)
 	}
 	caller, err := resolveEpicCaller(ctx, queries, op.Caller)
 	if err != nil {
@@ -324,6 +349,7 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 		ModelLimit: int64(op.ModelLimit), Started: now.Unix(), Epic: op.Epic, Task: op.Task,
 		LoopStage: StepStageTurn, LoopStageFrom: now.Unix(), Agents: op.Agents, Caller: caller, Host: host,
 		Purpose: op.Purpose, Unjudged: boolInt(op.Unjudged), TriageGate: boolInt(op.TriageGate),
+		Role: op.Role, PromptBytes: op.PromptBytes, PromptSections: promptSections,
 	}); err != nil {
 		return fmt.Errorf("insert step %s: %w", op.ID, err)
 	}
@@ -588,7 +614,7 @@ func (s *Store) StepTurn(ctx context.Context, id string) (StepTurnEnd, bool, err
 	}
 	return StepTurnEnd{
 		Seq: row.Seq, IsError: row.IsError != 0, Output: row.TurnOutput, Returned: row.Seq <= row.LoopSeq,
-		Awaited: row.Awaited,
+		Awaited: row.Awaited, TerminalReason: row.TerminalReason, Result: row.TurnResult,
 	}, true, nil
 }
 
@@ -719,19 +745,13 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 	if err != nil {
 		return StepRow{}, fmt.Errorf("decode judged keys of step %s: %w", row.ID, err)
 	}
+	promptSections, err := decodePromptSections(row.PromptSections)
+	if err != nil {
+		return StepRow{}, fmt.Errorf("decode prompt sections of step %s: %w", row.ID, err)
+	}
 	var ended time.Time
 	if row.EndValue != "" {
 		ended = time.Unix(row.Ended, 0)
-	}
-	var limitResets, gateFrom, stageFrom time.Time
-	if row.LoopLimitResets != 0 {
-		limitResets = time.Unix(row.LoopLimitResets, 0)
-	}
-	if row.LoopGateFrom != 0 {
-		gateFrom = time.Unix(row.LoopGateFrom, 0)
-	}
-	if row.LoopStageFrom != 0 {
-		stageFrom = time.Unix(row.LoopStageFrom, 0)
 	}
 	return StepRow{
 		ID:              row.ID,
@@ -781,16 +801,26 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		GateRound:       int(row.GateRound),
 		LoopLimited:     row.LoopLimited,
 		LoopLimitKind:   row.LoopLimitKind,
-		LoopLimitResets: limitResets,
-		LoopGateFrom:    gateFrom,
+		LoopLimitResets: unixTime(row.LoopLimitResets),
+		LoopGateFrom:    unixTime(row.LoopGateFrom),
 		LoopStage:       row.LoopStage,
-		LoopStageFrom:   stageFrom, LoopEscalated: row.LoopEscalated,
+		LoopStageFrom:   unixTime(row.LoopStageFrom), LoopEscalated: row.LoopEscalated,
 		Caller: row.Caller,
 		Host:   row.Host, TriageGate: row.TriageGate != 0,
 		Lines: StepLines{
 			Counted: row.LinesCounted != 0, Files: row.LinesFiles, Added: row.LinesAdded, Removed: row.LinesRemoved,
 		},
+		Role: row.Role, PromptBytes: row.PromptBytes, PromptSections: promptSections,
 	}, nil
+}
+
+// unixTime returns the time sec seconds after the Unix epoch, and the zero time when sec is 0, which a column stores for
+// no time.
+func unixTime(sec int64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
 }
 
 func decodeStrings(raw string) ([]string, error) {
@@ -846,6 +876,30 @@ func decodeJudged(raw string) ([]string, error) {
 	var out []string
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("decode judged keys: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// encodePromptSections returns sections as steps.prompt_sections holds them: a JSON list, [] for none.
+func encodePromptSections(sections []PromptSection) (string, error) {
+	if len(sections) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(sections)
+	if err != nil {
+		return "", fmt.Errorf("encode prompt sections: %w", err)
+	}
+	return string(raw), nil
+}
+
+// decodePromptSections returns the sections steps.prompt_sections holds, nil for none.
+func decodePromptSections(raw string) ([]PromptSection, error) {
+	var out []PromptSection
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("decode prompt sections: %w", err)
 	}
 	if len(out) == 0 {
 		return nil, nil

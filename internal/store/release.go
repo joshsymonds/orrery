@@ -440,29 +440,50 @@ func ReleaseReviewWorkID(runID string, attempt, generation int64, reviewer strin
 // ReleaseStepWorkID returns the id the release step at position is recorded under, for the release node run run whose
 // release runs are runs. Step 1 is recorded under the run's id at generation 0, and under the id ReleaseGatedID gives
 // the run at the generation of its candidate once that candidate was prepared again. Every other step is recorded under
-// the run's id.
+// the run's id. It is the first run of the step's work, ReleaseStepRunID at 0.
 func ReleaseStepWorkID(run NodeRun, runs []ReleaseRun, position int64) string {
+	return ReleaseStepRunID(run, runs, position, 0)
+}
+
+// ReleaseStepRunID returns the id the k-th run of the work of the release step at position is recorded under, for the
+// release node run run whose release runs are runs, as ReleaseStepWorkID places each step. The first run's work is
+// `release position`, and each rerun adds a rerun to it, as kinds' runWork builds it: `release N rerun` for the first
+// rerun, `release N rerun rerun` for the second.
+func ReleaseStepRunID(run NodeRun, runs []ReleaseRun, position int64, k int) string {
 	id := run.ID
 	if position == 1 {
 		id = ReleaseGatedID(run.ID, ReleaseGeneration(runs, run.Attempt))
 	}
-	return NodeWorkID(id, run.Attempt, fmt.Sprintf("release %d", position))
+	work := fmt.Sprintf("release %d", position)
+	for range k {
+		work += " rerun"
+	}
+	return NodeWorkID(id, run.Attempt, work)
 }
 
 // runningStep reports whether a running release node run of flow's epic has the work for `release position` at its
 // attempt, and that work has not ended: the agent step of a step with no kind, which has no end yet, or the check of a
-// step that names a kind, which is still running.
+// step that names a kind, which is still running. Each run of that work has its own id (ReleaseStepRunID), so the walk
+// goes through the ids from the first run on, and stops at the first id that has no step or check: a rerun of the step
+// is running while its check runs, as the step itself is.
 func runningStep(flow EpicFlow, position int64) bool {
 	for _, run := range flow.Runs {
 		if run.Kind != releaseKind || run.State != NodeRunning {
 			continue
 		}
-		id := ReleaseStepWorkID(run, flow.Releases, position)
-		if slices.ContainsFunc(flow.Steps, func(step StepRow) bool { return step.ID == id && step.End == "" }) ||
-			slices.ContainsFunc(flow.Checks, func(check NodeCheck) bool {
-				return check.ID == id && check.State == NodeRunning
-			}) {
-			return true
+		for k := 0; ; k++ {
+			id := ReleaseStepRunID(run, flow.Releases, position, k)
+			known := slices.ContainsFunc(flow.Steps, func(step StepRow) bool { return step.ID == id }) ||
+				slices.ContainsFunc(flow.Checks, func(check NodeCheck) bool { return check.ID == id })
+			if !known {
+				break
+			}
+			if slices.ContainsFunc(flow.Steps, func(step StepRow) bool { return step.ID == id && step.End == "" }) ||
+				slices.ContainsFunc(flow.Checks, func(check NodeCheck) bool {
+					return check.ID == id && check.State == NodeRunning
+				}) {
+				return true
+			}
 		}
 	}
 	return false

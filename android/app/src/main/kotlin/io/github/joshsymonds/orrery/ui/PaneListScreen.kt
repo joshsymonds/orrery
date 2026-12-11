@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -166,8 +167,8 @@ internal class TreeData(
  * marks it seen, renames it or archives it, and a landed change reads the tree again; a landed archive also shows the [ArchiveToast]
  * at the foot, whose Undo reads the tree again. An answer that moved rows marks them in the tree and shows no toast.
  * New opens the Starter as a bottom sheet, and a start it answers opens that session through [onStartedSession]. The Hosts button opens the hosts view through [onOpenHosts],
- * and the Pools button the pools view through [onOpenPools]. The bell counts the unread notices, read on start and every
- * minute while started, and opens the notices through [onOpenNotices]. Under the head, the usage band shows the accounts
+ * and the Pools button the pools view through [onOpenPools]. The bell counts the unread alerts in the alert book of the
+ * live streams, which the streams read as they open Inbox.Take, and opens the notices through [onOpenNotices]. Under the head, the usage band shows the accounts
  * the usage reads hold, when they hold one; a tap on it opens the accounts sheet, whose Accounts and routes calls
  * [onOpenAccounts]. A Use on that sheet opens the confirm sheet, whose Make default sets the default account.
  *
@@ -201,7 +202,6 @@ internal fun PaneListScreen(
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     state: PaneListState = rememberPaneListState(),
 ) {
-    val notices = rememberNoticeRows(client)
     val usage = rememberUsageReads(client)
     var usageOpen by remember { mutableStateOf(false) }
     var useTarget by remember { mutableStateOf<LlmAccount?>(null) }
@@ -222,6 +222,8 @@ internal fun PaneListScreen(
     val reads = remember(client) { Mutex() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val live = LocalLiveStreams.current
+    // The bell's count: the unread rows of the alert book the live streams keep, none when no streams are provided.
+    val unread = live?.book?.rows?.collectAsState()?.value?.count { !it.read } ?: 0
 
     // Takes [read] as the answer the inbox draws: an answer that moved rows marks the moved rows, and shows no toast.
     val land: (TreeData) -> Unit = { read ->
@@ -299,7 +301,7 @@ internal fun PaneListScreen(
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             InboxHead(
-                unread = notices.unread,
+                unread = unread,
                 onSearch = { state.search = state.search ?: "" },
                 onNotices = onOpenNotices,
                 onHosts = onOpenHosts,
