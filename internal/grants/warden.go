@@ -12,12 +12,14 @@ type WakeReason string
 // check that WardenCheck asked for, once its delay has passed. WakeExceptional is a granted run that has passed its
 // failure point or its disaster point, as ExceptionalPoints gives them. WakeHostUnread is a request that waits because
 // its host's state cannot be read, once two samples of the host taken while it waited have failed in a row.
+// WakeGuidance is a request waiting for a repository whose owner guidance changed (see WakeOwnerGuidance).
 const (
 	WakeNothingRuns    WakeReason = "nothing runs"
 	WakeBehindForecast WakeReason = "behind forecast"
 	WakeCheck          WakeReason = "check"
 	WakeExceptional    WakeReason = "exceptional run"
 	WakeHostUnread     WakeReason = "host unread"
+	WakeGuidance       WakeReason = "owner guidance"
 )
 
 // WardenWake is one wake of the warden for Host, at At. Reasons holds the reasons that fired, and Why holds one line per
@@ -48,44 +50,48 @@ type Board struct {
 // on, empty until it reports one. Normal is the normal run time of its command, NormalRuns how many runs that normal
 // time is read from, and Point and Disaster are the exceptional points of the run as offsets from Since, zero when
 // the run has no point. Mark is the mark the watch has put on the run, empty when none. Admit is the ruling that admitted
-// the run's request although its host's state could not be read, the zero UnreadAdmit when none did.
+// the run's request although its host's state could not be read, the zero UnreadAdmit when none did. RepositoryHost is
+// the host the Repository path is on: the request's Host, or this broker's own host when the request names none.
 type BoardRun struct {
-	Grant       string
-	Epic        string
-	Ref         string
-	Project     string
-	Task        string
-	Repository  string
-	Workspace   string
-	Kind        Kind
-	Command     []string
-	Expected    Expectation
-	Current     uint64
-	CurrentSeen bool
-	Since       time.Time
-	Limit       time.Duration
-	Machine     string
-	Normal      time.Duration
-	NormalRuns  int
-	Point       time.Duration
-	Disaster    time.Duration
-	Mark        RunMark
-	Admit       UnreadAdmit
+	Grant          string
+	Epic           string
+	Ref            string
+	Project        string
+	Task           string
+	Repository     string
+	RepositoryHost string
+	Workspace      string
+	Kind           Kind
+	Command        []string
+	Expected       Expectation
+	Current        uint64
+	CurrentSeen    bool
+	Since          time.Time
+	Limit          time.Duration
+	Machine        string
+	Normal         time.Duration
+	NormalRuns     int
+	Point          time.Duration
+	Disaster       time.Duration
+	Mark           RunMark
+	Admit          UnreadAdmit
 }
 
 // BoardWait is a request waiting for the host of a Board. Request is the id the broker queued it under, and Epic, Ref,
-// Project, Kind, Command and Expected say what it runs for, as they do on a BoardRun. Since is when it queued, and Reason
-// is why it does not run yet. Admit is the ruling that admits it although its host's state cannot be read, the zero
-// UnreadAdmit when none does.
+// Project, Kind, Command and Expected say what it runs for, as they do on a BoardRun. Repository and RepositoryHost name
+// the repository it belongs to, as they do on a BoardRun. Since is when it queued, and Reason is why it does not run yet.
+// Admit is the ruling that admits it although its host's state cannot be read, the zero UnreadAdmit when none does.
 type BoardWait struct {
-	Request  string
-	Epic     string
-	Ref      string
-	Project  string
-	Kind     Kind
-	Command  []string
-	Expected Expectation
-	Since    time.Time
-	Reason   WaitReason
-	Admit    UnreadAdmit
+	Request        string
+	Epic           string
+	Ref            string
+	Project        string
+	Repository     string
+	RepositoryHost string
+	Kind           Kind
+	Command        []string
+	Expected       Expectation
+	Since          time.Time
+	Reason         WaitReason
+	Admit          UnreadAdmit
 }

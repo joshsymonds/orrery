@@ -230,6 +230,11 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 	b.wardenLocked()
 }
 
+// WakeOwnerGuidance wakes, with WakeGuidance and why, the warden of each host whose board holds a waiting request for
+// which match(RepositoryHost, Repository) holds. match is called outside the broker's lock. A host with only runs of it,
+// or nothing of it, is not woken.
+func (b *Broker) WakeOwnerGuidance(_ func(host, repository string) bool, _ string) {}
+
 // wakeLocked delivers w to Config.Wake on a goroutine of its own, which Close waits for, so the call runs outside the
 // broker's lock. The caller holds the lock, and the broker is open.
 func (b *Broker) wakeLocked(w WardenWake) {

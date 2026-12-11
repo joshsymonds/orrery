@@ -106,7 +106,7 @@ func TestBrokerBoard(t *testing.T) {
 	wantRun := BoardRun{
 		Grant: granted.ID, Epic: "epic a", Ref: "unit a", Project: admitProject, Kind: KindCapture,
 		Command: []string{"orrery", "capture", "a"}, Expected: queueShownExpected(), Current: 150, CurrentSeen: true,
-		Since: at(0),
+		Since: at(0), RepositoryHost: testHost,
 	}
 	if !reflect.DeepEqual(board.Running, []BoardRun{wantRun}) {
 		t.Fatalf("running on %s = %+v, want only %+v", testHost, board.Running, wantRun)
@@ -114,6 +114,7 @@ func TestBrokerBoard(t *testing.T) {
 	wantWait := BoardWait{
 		Request: ids[0], Epic: "epic b", Ref: "unit b", Project: admitProject, Kind: KindCapture,
 		Command: []string{"orrery", "capture", "b"}, Expected: queueShownExpected(), Since: at(5), Reason: WaitMemory,
+		RepositoryHost: testHost,
 	}
 	if !reflect.DeepEqual(board.Waiting, []BoardWait{wantWait}) {
 		t.Fatalf("waiting on %s = %+v, want only %+v", testHost, board.Waiting, wantWait)
