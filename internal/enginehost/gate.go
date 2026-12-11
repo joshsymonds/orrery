@@ -84,7 +84,8 @@ type gateRun struct {
 // output, the members of the grant the attempt that produced it held, and the gate's holder directory. The holder
 // directory keeps the gate's exit record until its caller clears it. A cap's kills are also the last line of Stderr, as
 // the holder records them. A gate whose holder an older orrery ran has no key lines. Cost is nil unless the gate ended on
-// its own and its exit record measured it, so a gate that did not end on its own reads as not measured. started is when
+// its own and its exit record measured it, so a gate that did not end on its own reads as not measured. gpu is the GPU
+// use the holder sampled, nil when it sampled none, and it is set with Cost. started is when
 // the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time. Run is
 // the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
 // failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
@@ -97,6 +98,7 @@ type gateResult struct {
 	TimedOut      bool
 	MemoryKills   int
 	Cost          *store.GateCost
+	gpu           *gateGPU
 	Stdout        string
 	Stderr        string
 	KeyLines      []string
@@ -169,9 +171,10 @@ func gateRunUsec(started, ended time.Time) int64 {
 // otherwise req's kind; req's project, its epic when run.Run names none, its host and its argv; the gate's directory as
 // its workspace; the start under its grant and the end, which the ledger's clock gives, with the run time between them;
 // the exit; the queued and granted times of the grant; whether the gate was killed at its limit or its scope's memory cap
-// killed any of its processes; the cost, nil when the record measured none; and the engine host's load at the start and
-// at the end. The machine is the one the run reported in its run-info file, and the engine host when it reported none,
-// and the run-info file may also replace the cost and set the work the run did (see reportedMachine). A failed write is
+// killed any of its processes; the cost, nil when the record measured none; the GPU fields, which come from the GPU use
+// the record measured (see gpuOfRun); and the engine host's load at the start and at the end. The machine is the one
+// the run reported in its run-info file, and the engine host when it reported none, and the run-info file may also
+// replace the cost and the GPU use and set the work the run did (see reportedMachine). A failed write is
 // logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none was.
 func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
 	if l.ledger == nil {
@@ -201,6 +204,7 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	killed := result.TimedOut || result.MemoryKills > 0
 	entry.Killed = &killed
 	entry.Cost = result.Cost
+	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
@@ -221,9 +225,11 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // holder directory is cleared, and it leaves entry as it is too.
 //
 // The file's cost and work are the run's own, and they replace the holder scope's cost: a file that gives both cpu_usec
-// and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). A file that names a machine
-// other than engineHost, the host the run was requested on, and gives no cost records no cost, since the holder scope's
-// cost was measured on the engine host, not on that machine. The machine's name is the part before its first slash.
+// and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). Its GPU use replaces the
+// holder's in the same way, when it gives both gpu_usec and peak_vram_bytes, and records none otherwise. A file that
+// names a machine other than engineHost, the host the run was requested on, and gives no cost records no cost or GPU
+// use, since the holder scope's were measured on the engine host, not on that machine. The machine's name is the part
+// before its first slash, and the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
@@ -254,14 +260,49 @@ func (l gateLedger) reportedMachine(
 		entry.MachineLoadEnd = info.LoadEnd
 		entry.MachineCPUs = int(info.CPUs)
 		entry.MachineMemBytes = info.MemBytes
+		entry.MachineGPUs = int(info.GPUs)
+		entry.MachineVRAMBytes = info.VRAMBytes
 	}
 	switch {
 	case info.HasCost:
 		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
 		entry.WorkUsec = info.RunUsec
+		entry.GPU, entry.PeakVRAMBytes = gpuOfRun(infoGPU(info), entry.RunUsec)
 	case info.Machine != "" && machineHost(info.Machine) != engineHost:
 		entry.Cost = nil
+		entry.GPU, entry.PeakVRAMBytes = nil, nil
 	}
+}
+
+// gateGPU is the GPU use a gate's run measured: the GPU time its scope's processes used, in microseconds, and the most
+// video memory they held at once, in bytes.
+type gateGPU struct {
+	usec     int64
+	peakVRAM int64
+}
+
+// infoGPU returns the GPU use the run info reports, or nil when it reports none.
+func infoGPU(info runinfo.Info) *gateGPU {
+	if !info.HasGPU {
+		return nil
+	}
+	return &gateGPU{usec: info.GPUUsec, peakVRAM: info.PeakVRAMBytes}
+}
+
+// gpuOfRun returns the GPU fields of a process run whose wall time is runUsec and whose GPU use is use: GPU, the GPUs
+// the run kept busy, which is its GPU time over its wall time, and PeakVRAMBytes, its video memory peak. Both are nil
+// when the GPU was not measured, and GPU is nil too when the wall time is not known, as a run's wall time is not when
+// its start is not.
+func gpuOfRun(use *gateGPU, runUsec int64) (*float64, *int64) {
+	if use == nil {
+		return nil, nil
+	}
+	peak := use.peakVRAM
+	if runUsec <= 0 {
+		return nil, &peak
+	}
+	busy := float64(use.usec) / float64(runUsec)
+	return &busy, &peak
 }
 
 // machineHost returns the host part of a machine's name: the name before its first slash, as a box's machine is
@@ -988,6 +1029,9 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+		if use := exit.Cost.GPU; use != nil {
+			result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
+		}
 	}
 	return result
 }
