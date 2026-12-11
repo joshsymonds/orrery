@@ -288,6 +288,7 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 		ReturnCheck: fleetReturnCheck(board),
 		Unjudged:    true,
 		Role:        fleetWardenStepRole,
+		Guidance:    fleetGuidance(board),
 	})
 	if err != nil {
 		if step == "" {

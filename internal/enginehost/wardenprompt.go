@@ -33,7 +33,8 @@ const wardenRole = `You are the warden of host %s. You keep this host's heavy wo
 and step gates queue for memory and CPU, and when they stop moving you judge what to do. Judge the board below. Act when
 a choice fixes what you see; look again with nextCheckSeconds when the board will change on its own, such as memory
 still settling. You are read-only: you change nothing except through the choice you return, and the engine carries it
-out. Each wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+out. Each wake is a new step with no memory of earlier ones, so judge from this prompt alone. A step woken for owner
+guidance says once, through tell, what in the guidance its choices cannot carry out.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.

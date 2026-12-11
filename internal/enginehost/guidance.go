@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 )
@@ -128,10 +129,79 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	return start
 }
 
-// sourcesGuidance returns the guidance text of the repositories a start lists in StepStart.Guidance. It is a stub until
-// those are read.
-func (s *Steps) sourcesGuidance(_ context.Context, _ []GuidanceSource) string {
-	return ""
+// sourcesGuidance returns the guidance text of the repositories a start lists in StepStart.Guidance. Each source's
+// host is resolved as hostNamed resolves it, and its repository is read (see readGuidance). A read that fails, or a
+// host that resolves to none, is logged and the source is left out. Each read is noted and recorded, and one entry is
+// kept per common git directory on a host, the first source naming it, so the worktrees of one repository give their
+// guidance once. An entry with a body is a line naming the repository and its host, then the body. It returns "" when
+// no source has a body.
+func (s *Steps) sourcesGuidance(ctx context.Context, sources []GuidanceSource) string {
+	type repositoryOn struct{ host, gitDir string }
+	seen := make(map[repositoryOn]bool, len(sources))
+	var entries []string
+	for _, source := range sources {
+		host, err := s.hostNamed(source.Host)
+		if err != nil {
+			s.logger.WarnContext(ctx, "read owner guidance", "host", source.Host, "repository", source.Repository,
+				"err", err)
+			continue
+		}
+		read, err := readGuidance(ctx, host, source.Repository)
+		if err != nil {
+			s.logger.WarnContext(ctx, "read owner guidance", "host", source.Host, "repository", source.Repository,
+				"err", err)
+			continue
+		}
+		s.noteGuidance(ctx, source.Host, read.GitDir, read.Text)
+		s.recordLongGuidance(ctx, source.Host, read.GitDir, read.Text)
+		key := repositoryOn{host: source.Host, gitDir: read.GitDir}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		body, ok := guidanceBody(read.Text)
+		if !ok {
+			continue
+		}
+		entry := fmt.Sprintf("From %s on %s:\n%s", source.Repository, source.Host, body)
+		if !strings.HasSuffix(body, "\n") {
+			entry += "\n"
+		}
+		entries = append(entries, entry)
+	}
+	return strings.Join(entries, "\n")
+}
+
+// boardGuidance returns the guidance sources of a host's board: the running and the waiting requests that name a
+// repository, in board order, running first, as the warden's prompt lists them. Each names its repository on
+// RepositoryHost.
+func boardGuidance(board grants.Board) *GuidanceSources {
+	sources := &GuidanceSources{Repositories: []GuidanceSource{}}
+	for _, run := range board.Running {
+		sources.add(run.RepositoryHost, run.Repository)
+	}
+	for _, wait := range board.Waiting {
+		sources.add(wait.RepositoryHost, wait.Repository)
+	}
+	return sources
+}
+
+// fleetGuidance returns the guidance sources of the fleet's board: the first waiting requests that name a repository,
+// in queue order. Each names its repository on RepositoryHost.
+func fleetGuidance(board grants.FleetBoard) *GuidanceSources {
+	sources := &GuidanceSources{Repositories: []GuidanceSource{}}
+	for _, wait := range board.First {
+		sources.add(wait.RepositoryHost, wait.Repository)
+	}
+	return sources
+}
+
+// add appends the source of repository on host, and does nothing for a request that names no repository.
+func (g *GuidanceSources) add(host, repository string) {
+	if repository == "" {
+		return
+	}
+	g.Repositories = append(g.Repositories, GuidanceSource{Host: host, Repository: repository})
 }
 
 // noteGuidance notes the guidance text read from the repository whose common git directory is gitDir on host. It is a
