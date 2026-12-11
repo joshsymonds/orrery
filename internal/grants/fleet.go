@@ -439,18 +439,6 @@ func classCandidate(class hosts.Class, machine, instance string) Candidate {
 	}
 }
 
-// OnFleetWake sets the function called with each fleet wake of the Warden. It is a stub, not built yet: it changes
-// nothing.
-func (b *Broker) OnFleetWake(_ func(FleetWake)) {}
-
-// LaunchEnded records that a launch of class ended, ok or not, with lastLines the last lines its output gave. It is a
-// stub, not built yet: it changes nothing.
-func (b *Broker) LaunchEnded(_ string, _ bool, _ string) {}
-
-// MachineLost records that machine was lost with the runs named by runs on it. It is a stub, not built yet: it changes
-// nothing.
-func (b *Broker) MachineLost(_ string, _ []string) {}
-
 // OnList sets the function called with the name of a class whose machines are to be listed. It is a stub, not built
 // yet: it changes nothing.
 func (b *Broker) OnList(_ func(class string)) {}

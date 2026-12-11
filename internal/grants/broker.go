@@ -261,6 +261,9 @@ type Broker struct {
 	warden wardenState
 	// fleet holds the classes and the instances the fleet board shows (see fleet.go).
 	fleet fleetState
+	// fleetWake holds the function the fleet wakes are delivered to, and the state each fleet fact fires by (see
+	// fleetwake.go).
+	fleetWake fleetWakeState
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
@@ -363,10 +366,15 @@ type waiter struct {
 	placed Candidate
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait (see recordReasonsLocked).
-	reason  WaitReason
-	decided chan struct{}
-	grant   *Grant
-	err     error
+	reason WaitReason
+	// waitedFor is the last reason the request waited for, kept once it is granted (see recordReasonsLocked).
+	waitedFor WaitReason
+	// afterLoss is the loss a request requeued after its run was lost carries, and nil for any other request (see
+	// requeueLocked).
+	afterLoss *requeueLoss
+	decided   chan struct{}
+	grant     *Grant
+	err       error
 	// queuedAt is when the request queued, and grantedAt is when its grant was stored, which a restored grant keeps from
 	// the store. A requeued request keeps queuedAt, since it keeps its place.
 	queuedAt  time.Time
@@ -452,6 +460,7 @@ func NewBroker(cfg Config) *Broker {
 		sampling:   make(map[string]bool),
 		wake:       cfg.Wake,
 		warden:     newWardenState(),
+		fleetWake:  newFleetWakeState(),
 	}
 	if broker.now == nil {
 		broker.now = time.Now
@@ -1612,12 +1621,12 @@ func (b *Broker) useLocked(def pools.Pool) {
 }
 
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
-// statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
-// the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples, the settling runs, the granted runs and the machine sizes. It arms a retry when a grant is left ending,
-// then wakes the warden for the facts that hold (see wardenLocked), judges the granted runs at their exceptional points
-// (see judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is
-// closed.
+// statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, wakes
+// the fleet's warden for the facts that hold (see fleetWakeLocked), sets the status deadlines the waiting requests need,
+// and forgets the pools nothing uses. Plan judges the requests on the host samples, the settling runs, the granted runs
+// and the machine sizes. It arms a retry when a grant is left ending, then wakes the warden for the facts that hold (see
+// wardenLocked), judges the granted runs at their exceptional points (see judgeExceptionalLocked), and then samples the
+// hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
@@ -1635,6 +1644,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	for _, reserved := range decision.Prepare {
 		b.prepareLocked(ctx, reserved)
 	}
+	b.fleetWakeLocked()
 	b.deadlinesLocked(ctx)
 	b.forgetLocked()
 	b.armEndingRetryLocked()
@@ -2066,6 +2076,9 @@ func (b *Broker) recordReasonsLocked(waits []Wait) {
 	}
 	for _, entry := range b.waiting {
 		entry.reason = reasons[entry.id]
+		if entry.reason != "" {
+			entry.waitedFor = entry.reason
+		}
 	}
 }
 
@@ -2205,13 +2218,17 @@ func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	var endErr error
 	switch {
 	case queued.grant != nil:
+		grant := queued.grant.ID
 		endErr = b.releaseLocked(ctx, queued.grant)
+		b.runEndedLocked(queued, grant)
 		if queued.stopping {
 			close(queued.requeued)
 			if queued.reruns() {
 				b.requeueLocked(ctx, queued)
 			}
 		}
+		// A requeue took the loss of a run it requeues, so this forgets only the loss of a run that ends for good.
+		delete(b.fleetWake.lost, grant)
 	case queued.req.GrantID != "":
 		queued.unattached = true
 		b.watchLocked(ctx, queued)
@@ -2265,6 +2282,7 @@ func (b *Broker) endPendingLocked(ctx context.Context) {
 // requeueLocked puts the request of the stopped grant queued back in the queue at its arrival place, unattached and
 // keyed by the grant's id, for its client's reclaim. The request is watched until its client reclaims it.
 func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
+	queued.afterLoss = b.takeLossLocked(queued.grant.ID, queued.waitedFor)
 	queued.req.GrantID = queued.grant.ID
 	queued.grant = nil
 	queued.stopping = false
