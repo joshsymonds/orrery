@@ -60,8 +60,8 @@ func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string,
 		case projectRunnersKey:
 			// The runners belong to ParseProjectRunners, so the steps and the then parse the same without them.
 		case "commands":
-			if err = releaseCommands(table[key]); err != nil {
-				return nil, "", true, err
+			if commandsErr := releaseCommands(table[key]); commandsErr != nil {
+				return nil, "", true, commandsErr
 			}
 		case "steps":
 			tables, err = releaseStepTables(table[key])
