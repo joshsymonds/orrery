@@ -586,22 +586,24 @@ func ideaTimeSeconds(at time.Time) int64 {
 	return at.Unix()
 }
 
-// designDraftMessages converts each draft of a design to its DesignDraft, in the order given. Its care is the care of
-// its body, which is decoded as the EpicContract it holds; a body that does not decode serves care "" and its body as
-// stored.
-func designDraftMessages(drafts []store.ContractDraft) []*orreryv1.DesignDraft {
+// designDraftMessages converts each draft of a design to its DesignDraft, in the order given, with the contracts and
+// drafts it starts after. Its care is the care of its body, which is decoded as the EpicContract it holds; a body that
+// does not decode serves care "" and its body as stored.
+func designDraftMessages(drafts []store.DesignDraft) []*orreryv1.DesignDraft {
 	messages := make([]*orreryv1.DesignDraft, 0, len(drafts))
 	for _, draft := range drafts {
 		messages = append(messages, &orreryv1.DesignDraft{
-			Id:         draft.ID,
-			Title:      draft.Title,
-			Repository: draft.Repository,
-			Care:       draftCare(draft.Body),
-			Body:       draft.Body,
-			Words:      draft.Words,
-			Writer:     draft.Writer,
-			Created:    draft.Created.Unix(),
-			Updated:    draft.Updated.Unix(),
+			Id:          draft.ID,
+			Title:       draft.Title,
+			Repository:  draft.Repository,
+			Care:        draftCare(draft.Body),
+			Body:        draft.Body,
+			Words:       draft.Words,
+			Writer:      draft.Writer,
+			Created:     draft.Created.Unix(),
+			Updated:     draft.Updated.Unix(),
+			After:       draft.After,
+			StartsAfter: designStartsAfterMessages(draft.StartsAfter),
 		})
 	}
 	return messages
@@ -669,7 +671,8 @@ func designContractMessage(contract store.DesignContract) *orreryv1.DesignContra
 	}
 }
 
-// designStartsAfterMessages converts each edge a contract starts after to its DesignStartAfter, in the order given.
+// designStartsAfterMessages converts each edge a contract or draft starts after to its DesignStartAfter, in the order
+// given.
 func designStartsAfterMessages(edges []store.DesignEdgeReason) []*orreryv1.DesignStartAfter {
 	messages := make([]*orreryv1.DesignStartAfter, 0, len(edges))
 	for _, edge := range edges {

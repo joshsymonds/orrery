@@ -539,7 +539,7 @@ private fun DesignContracts(
         ordered.forEach { contract ->
             DesignContractRowBlock(contract, ordered, card, now, onOpenContract)
         }
-        design.drafts.forEach { draft -> DraftRowBlock(draft, onOpenContract) }
+        design.drafts.forEach { draft -> DraftRowBlock(draft, ordered, onOpenContract) }
         Text(
             "The Director set this division and this order. To change either, say so in the conversation.",
             modifier = Modifier.testTag(DESIGN_ORDER_NOTE_TAG),
@@ -638,11 +638,13 @@ private fun DesignContractRowBlock(
 }
 
 // DraftRowBlock is one draft's row (round 8's drafting row): its document mark in the fourth ink, its short id in bold and
-// its title, and its foot, when it was first written and that it is not proposed yet; its level of care, or not yet rated;
-// then "being drafted" as a live pill with a chevron. It has no start-order position and no after-edges. It opens its
-// contract as a contract's row does.
+// its title, and its foot, when it was first written and that it is not proposed yet; its level of care, or not yet rated,
+// with what it starts after as a contract's row draws it, and nothing for a draft ordered after nothing, whose order is
+// not said yet; then "being drafted" as a live pill with a chevron. It has no start-order position. It opens its contract
+// as a contract's row does.
 @Composable
-private fun DraftRowBlock(draft: DesignDraftRow, onOpenContract: (String) -> Unit) {
+private fun DraftRowBlock(draft: DesignDraftRow, ordered: List<DesignContractRow>, onOpenContract: (String) -> Unit) {
+    val chips = afterChipsOf(draft, ordered)
     RailRow(
         rail = Rail.NONE,
         modifier = Modifier.testTag(DESIGN_DRAFT_TAG_PREFIX + draft.id).semantics(mergeDescendants = true) {},
@@ -664,10 +666,17 @@ private fun DraftRowBlock(draft: DesignDraftRow, onOpenContract: (String) -> Uni
                 )
             }
         }
-        if (draft.care.isEmpty()) {
-            Text("not yet rated", color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
-        } else {
-            Chip(draft.care, careToneOf(draft.care))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (draft.care.isEmpty()) {
+                Text("not yet rated", color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
+            } else {
+                Chip(draft.care, careToneOf(draft.care))
+            }
+            if (chips.isNotEmpty()) AfterChips(chips)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
             Chip("being drafted", ChipTone.Live)

@@ -62,7 +62,7 @@ func (s *Service) packetOf(ctx context.Context, record store.DesignRecord, contr
 	if siblings != "" {
 		blocks = append(blocks, siblings)
 	}
-	if order := orderText(record.Contracts, contract); order != "" {
+	if order := orderText(record, contract); order != "" {
 		blocks = append(blocks, order)
 	}
 	return packet{
@@ -174,26 +174,39 @@ func firstSentence(text string) string {
 }
 
 // orderText renders the edges of the design's order that name contract: each edge whose contract starts after contract
-// or that contract starts after. A line names the contract, the contract it starts after, and the edge's reason when it
-// has one. The text is a heading and those lines, and is empty when no edge names contract.
-func orderText(contracts []store.DesignContract, contract string) string {
-	var lines []string
-	for _, member := range contracts {
-		for _, edge := range member.StartsAfter {
-			if member.ID != contract && edge.After != contract {
-				continue
-			}
-			line := fmt.Sprintf("- %s starts after %s", member.ID, edge.After)
-			if edge.Reason != "" {
-				line += ": " + edge.Reason
-			}
-			lines = append(lines, line)
-		}
+// or that contract starts after. An edge joins contracts and drafts alike, so the edges of the design's contracts come
+// first, in position order, and then those of its drafts, in created order. A line names the contract, the contract it
+// starts after, and the edge's reason when it has one. The text is a heading and those lines, and is empty when no edge
+// names contract.
+func orderText(record store.DesignRecord, contract string) string {
+	lines := make([]string, 0, len(record.Contracts)+len(record.Drafts))
+	for _, member := range record.Contracts {
+		lines = append(lines, orderLines(member.ID, member.StartsAfter, contract)...)
+	}
+	for _, draft := range record.Drafts {
+		lines = append(lines, orderLines(draft.ID, draft.StartsAfter, contract)...)
 	}
 	if len(lines) == 0 {
 		return ""
 	}
 	return "## The design's order\n\n" + strings.Join(lines, "\n") + "\n"
+}
+
+// orderLines returns the order lines of member, a contract or draft of the design, for the packet of contract: one for
+// each edge of member that names contract, which is every edge of member when member is contract.
+func orderLines(member string, edges []store.DesignEdgeReason, contract string) []string {
+	var lines []string
+	for _, edge := range edges {
+		if member != contract && edge.After != contract {
+			continue
+		}
+		line := fmt.Sprintf("- %s starts after %s", member, edge.After)
+		if edge.Reason != "" {
+			line += ": " + edge.Reason
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // repositoriesOf returns the repositories the design's contracts and drafts are based in, each with the contracts and

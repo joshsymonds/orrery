@@ -78,7 +78,8 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 // startsHeld reports whether a held epic starts on this pass: its newest held question was answered start, or every
 // predecessor's epic is in a shipped phase (store.ShippedPhase). The predecessors are read live from the design's
 // starts-after edges, so an epic whose edges were removed (store.Store.RemoveDesignEdge) waits only on those left, and
-// one with none left starts, since no contract holds it.
+// one with none left starts, since no contract holds it. A predecessor that is still a draft has no epic, so the epic
+// waits on it as on any predecessor that has not shipped.
 func startsHeld(epic store.HeldEpic) bool {
 	if epic.Question.Choice == store.ChoiceStart {
 		return true
@@ -93,8 +94,9 @@ func startsHeld(epic store.HeldEpic) bool {
 
 // tellHeld tells the steering conversation of a held epic that does not start what its predecessors are now, when what
 // its stopped-short predecessors are has changed since its newest held question. While some predecessor has stopped
-// short of shipping (store.PredecessorStoppedShort), the epic is asked a held question whose text names every
-// predecessor, its contract state, its epic phase or that it has none, and when each was entered (heldQuestionText).
+// short of shipping (store.PredecessorStoppedShort), as one still a draft has, the epic is asked a held question whose
+// text names every predecessor, its contract state, its epic phase or that it has none, and when each was entered
+// (heldQuestionText).
 // Whether to ask is decided on the stopped-short predecessors alone (stoppedShortNow): the epic is asked when it has
 // no held question, when that question was overtaken, or when the stopped-short sentence the question carries
 // (stoppedShortOf) is not exactly the one it would carry now. So a pass that reads the same state again asks nothing,
@@ -174,12 +176,17 @@ func stoppedShortNow(predecessors []store.HeldPredecessor) string {
 }
 
 // predecessorsNow returns what each predecessor is now, joined with "; ": its contract, its contract state and when it
-// was entered, and its epic's phase and when it was entered, or that it has no epic.
+// was entered, and its epic's phase and when it was entered, or that it has no epic. A predecessor that is still a
+// draft (store.ContractDraftState) has no contract yet, and reads as a draft with when it was first written.
 func predecessorsNow(predecessors []store.HeldPredecessor) string {
 	parts := make([]string, 0, len(predecessors))
 	for _, predecessor := range predecessors {
 		part := fmt.Sprintf("%s has its contract %s since %s", predecessor.Contract, predecessor.ContractState,
 			heldTime(predecessor.StateAt))
+		if predecessor.ContractState == store.ContractDraftState {
+			part = fmt.Sprintf("%s is still a draft, first written %s, with no contract proposed",
+				predecessor.Contract, heldTime(predecessor.StateAt))
+		}
 		if predecessor.EpicPhase == "" {
 			part += " and no epic"
 		} else {

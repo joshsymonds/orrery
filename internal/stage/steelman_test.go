@@ -207,6 +207,53 @@ func TestStageSteelmanPacketGivesTheDesignsOrder(t *testing.T) {
 	}
 }
 
+// TestStageSteelmanPacketGivesTheOrderOfDrafts checks that the discovery pass on a draft is given the edges that name
+// it, recorded before it is proposed: the edge it starts after, to a proposed contract, and the edge of another draft
+// that starts after it, the contract's edges first and then the drafts'. An edge between two others is left out.
+func TestStageSteelmanPacketGivesTheOrderOfDrafts(t *testing.T) {
+	t.Parallel()
+	fx := newStageSteelmanFixture(t)
+	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
+	for i, id := range []string{"draft-zeta", "draft-alpha", "draft-omega"} {
+		draft := steelmanFixtureContract(id, "Draft "+id)
+		if err := fx.store.DraftContract(t.Context(), store.ContractDraft{
+			ID: id, Design: stageDesign, Repository: "/repo", Title: draft.GetTitle(), Body: steelmanBody(t, draft),
+			Words: "words", Writer: "conversation-one", Created: stageResearchNow().Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatalf("DraftContract %s: %v", id, err)
+		}
+	}
+	for _, edge := range []struct{ contract, after, reason string }{
+		{"draft-zeta", steelmanIDA, "zeta sends the messages A defines"},
+		{"draft-alpha", "draft-zeta", "alpha reads what zeta stores"},
+		{"draft-omega", "draft-alpha", "omega reads what alpha stores"},
+	} {
+		if err := fx.store.AddDesignEdge(
+			t.Context(), stageDesign, edge.contract, edge.after, edge.reason, stageResearchNow(),
+		); err != nil {
+			t.Fatalf("AddDesignEdge %s after %s: %v", edge.contract, edge.after, err)
+		}
+	}
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: "draft-zeta"}); err != nil {
+		t.Fatalf("Steelman: %v", err)
+	}
+	if len(fx.starter.starts) != 1 {
+		t.Fatalf("starts = %d, want one discovery start", len(fx.starter.starts))
+	}
+	prompt := fx.starter.starts[0].Prompt
+	order := "## The design's order\n\n" +
+		"- draft-zeta starts after " + steelmanIDA + ": zeta sends the messages A defines\n" +
+		"- draft-alpha starts after draft-zeta: alpha reads what zeta stores\n"
+	if !strings.HasSuffix(prompt, order) {
+		t.Errorf("the discovery prompt does not end with the design's order %q; its end is %q", order,
+			prompt[max(0, len(prompt)-len(order)-40):])
+	}
+	if strings.Contains(prompt, "draft-omega starts after") {
+		t.Errorf("the discovery prompt on draft-zeta gives the edge draft-omega starts after draft-alpha, which does " +
+			"not name it")
+	}
+}
+
 func TestStageSteelmanContractOfOneIsItsOwnPacket(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)

@@ -102,7 +102,7 @@ public interface DesignContractOrBuilder extends
 
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -112,7 +112,7 @@ public interface DesignContractOrBuilder extends
       getAfterList();
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -121,7 +121,7 @@ public interface DesignContractOrBuilder extends
   int getAfterCount();
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -131,7 +131,7 @@ public interface DesignContractOrBuilder extends
   java.lang.String getAfter(int index);
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -183,8 +183,8 @@ public interface DesignContractOrBuilder extends
 
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -193,8 +193,8 @@ public interface DesignContractOrBuilder extends
       getStartsAfterList();
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -202,8 +202,8 @@ public interface DesignContractOrBuilder extends
   io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter getStartsAfter(int index);
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>

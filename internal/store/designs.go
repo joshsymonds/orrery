@@ -28,10 +28,12 @@ var ErrNoDesign = errors.New("no design")
 // ErrDesignExists reports that a design already has the id CreateDesign was given.
 var ErrDesignExists = errors.New("design id already held")
 
-// ErrDesignMember reports that a contract a design call names is not a contract of that design.
+// ErrDesignMember reports that a contract a design call names is not a member of that design: neither a contract of it
+// nor a draft that joins it.
 var ErrDesignMember = errors.New("contract not in design")
 
-// ErrDesignAcross reports that a starts-after edge names a contract of another design. No edge crosses designs.
+// ErrDesignAcross reports that a starts-after edge names a contract or draft of another design. No edge crosses
+// designs.
 var ErrDesignAcross = errors.New("starts-after edge across designs")
 
 // ErrDesignCycle reports that a starts-after edge would close a cycle of starts-after edges.
@@ -69,8 +71,8 @@ type DesignEdgeReason struct {
 }
 
 // DesignContract is one contract of a design as the design's record shows it. Position is its place in the design's
-// order, and After names the contracts it starts after, with StartsAfter giving the same edges each with its reason, in
-// the same order. Epic and EpicPhase name the epic the contract has, and are "" when it has none.
+// order, and After names the contracts and drafts it starts after, with StartsAfter giving the same edges each with its
+// reason, in the same order. Epic and EpicPhase name the epic the contract has, and are "" when it has none.
 type DesignContract struct {
 	ID, Title, Repository, State string
 	Position                     int64
@@ -79,20 +81,30 @@ type DesignContract struct {
 	Epic, EpicPhase              string
 }
 
+// DesignDraft is one draft of a design as the design's record shows it: the draft, with After naming the contracts and
+// drafts it starts after and StartsAfter giving the same edges each with its reason, in the same order.
+type DesignDraft struct {
+	ContractDraft
+	After       []string
+	StartsAfter []DesignEdgeReason
+}
+
 // DesignRecord is a design with its contracts in position order. OfOne reports whether the design has exactly one
 // contract, and State is the design's state as DesignState derives it from the record. Drafts are the design's
-// drafts, ordered by created and then id, apart from its contracts.
+// drafts, ordered by created and then id, apart from its contracts. A starts-after edge joins any two of the design's
+// contracts and drafts, so the After of a contract and of a draft may each name either.
 type DesignRecord struct {
 	Design
 	OfOne     bool
 	State     string
 	Contracts []DesignContract
-	Drafts    []ContractDraft
+	Drafts    []DesignDraft
 }
 
 // HeldPredecessor is a contract that a held epic starts after: its id, its newest state and when that state was
 // written, and the phase of the epic it has and when the epic entered that phase. EpicPhase is "" and PhaseAt the zero
-// time when the contract has no epic.
+// time when the contract has no epic. A predecessor that is still a draft has ContractState ContractDraftState, and
+// StateAt when the draft was first written.
 type HeldPredecessor struct {
 	Contract, ContractState, EpicPhase string
 	StateAt, PhaseAt                   time.Time
@@ -263,9 +275,11 @@ func (r *Reader) Designs(ctx context.Context) ([]DesignRecord, error) {
 }
 
 // ProposeContractInDesign proposes the contract id as ProposeContract does, and adds it to the design at the end of
-// the design's order, at the position after the design's highest. It returns an error that matches ErrNoDesign when no
-// design has the design id, a *WorkingConversationError when the proposal's writer is not the design's working
-// conversation, and the error ProposeContract returns when it returns one. It stores nothing on an error.
+// the design's order, at the position after the design's highest. The contract takes the id of its draft, so it keeps
+// the starts-after edges the draft had in the design, on either side; edges the draft had in another design are deleted
+// in the same write. It returns an error that matches ErrNoDesign when no design has the design id, a
+// *WorkingConversationError when the proposal's writer is not the design's working conversation, and the error
+// ProposeContract returns when it returns one. It stores nothing on an error.
 func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string, proposal ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
@@ -274,7 +288,7 @@ func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string
 		if err := requireDesignWriter(ctx, queries, designID, id, proposal.Writer); err != nil {
 			return err
 		}
-		if err := proposeContract(ctx, queries, id, proposal); err != nil {
+		if err := proposeContract(ctx, queries, designID, id, proposal); err != nil {
 			return err
 		}
 		highest, err := queries.MaxDesignPosition(ctx, designID)
@@ -290,25 +304,26 @@ func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string
 	})
 }
 
-// AddDesignEdge records at the given time that a contract starts after another, both contracts of one design, with
-// reason as why. It returns an error that matches ErrNoDesign when no design has the design id, ErrDesignMember when
-// the contract is not in the design or the after contract is in no design, ErrDesignAcross when the after contract is
-// in another design, and ErrDesignCycle when the edge would close a cycle of starts-after edges, a self edge included.
-// An edge already stored has its reason replaced when reason is not empty, and writes nothing when it is empty; either
-// way it returns nil. It stores nothing on an error.
+// AddDesignEdge records at the given time that a contract starts after another, both of one design, with reason as
+// why. Either side is a contract of the design or a draft that joins it (memberDesignOf), so a design's order can be
+// recorded before its contracts are proposed. It returns an error that matches ErrNoDesign when no design has the
+// design id, ErrDesignMember when the contract is not in the design or the after contract is in no design,
+// ErrDesignAcross when the after contract is in another design, and ErrDesignCycle when the edge would close a cycle of
+// starts-after edges, a self edge included. An edge already stored has its reason replaced when reason is not empty,
+// and writes nothing when it is empty; either way it returns nil. It stores nothing on an error.
 func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
 			return err
 		}
-		own, err := contractDesignOf(ctx, queries, contract)
+		own, err := memberDesignOf(ctx, queries, contract)
 		if err != nil {
 			return err
 		}
 		if own != designID {
 			return fmt.Errorf("contract %s is not in design %s: %w", contract, designID, ErrDesignMember)
 		}
-		owner, err := contractDesignOf(ctx, queries, after)
+		owner, err := memberDesignOf(ctx, queries, after)
 		if err != nil {
 			return err
 		}
@@ -453,6 +468,37 @@ func contractDesignOf(ctx context.Context, queries *sqlcgen.Queries, contract st
 	return design, nil
 }
 
+// memberDesignOf returns the id of the design that id is a member of: the design the contract id is in
+// (contractDesignOf), or else the design the draft id joins. It is "" when id is in no design: a contract proposed with
+// none, a draft that joins none, or an id neither holds. Read with queries.
+func memberDesignOf(ctx context.Context, queries *sqlcgen.Queries, id string) (string, error) {
+	design, err := contractDesignOf(ctx, queries, id)
+	if err != nil || design != "" {
+		return design, err
+	}
+	draft, err := queries.GetContractDraft(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read design of draft %s: %w", id, err)
+	}
+	return draft.Design, nil
+}
+
+// deleteEdgesOutsideDesign deletes, with queries, every starts-after edge that names member on either side in a design
+// other than designID. An edge joins two members of one design, so each write that settles the design of a draft, or of
+// the contract proposed from it, calls it: an edge member had in a design it has left is deleted in that write, and
+// none is left dangling. A designID of "" deletes every edge of member.
+func deleteEdgesOutsideDesign(ctx context.Context, queries *sqlcgen.Queries, designID, member string) error {
+	if err := queries.DeleteEdgesOutsideDesign(ctx, sqlcgen.DeleteEdgesOutsideDesignParams{
+		Member: member, Design: designID,
+	}); err != nil {
+		return fmt.Errorf("delete edges of %s outside design %q: %w", member, designID, err)
+	}
+	return nil
+}
+
 // hasDesignEdge reports whether edges holds the edge that contract starts after after.
 func hasDesignEdge(edges []sqlcgen.DesignEdge, contract, after string) bool {
 	for _, edge := range edges {
@@ -464,7 +510,8 @@ func hasDesignEdge(edges []sqlcgen.DesignEdge, contract, after string) bool {
 }
 
 // startsAfterShipped reports whether every contract the contract starts after has an epic in a phase that ships. A
-// predecessor with no epic reads as phase "", which no shipped phase is, so it does not ship. Read with queries.
+// predecessor with no epic, one still a draft included, reads as phase "", which no shipped phase is, so it does not
+// ship. Read with queries.
 func startsAfterShipped(ctx context.Context, queries *sqlcgen.Queries, contract string) (bool, error) {
 	phases, err := queries.ListContractPredecessors(ctx, contract)
 	if err != nil {
@@ -508,10 +555,10 @@ func LivePhase(phase string) bool {
 
 // PredecessorStoppedShort reports whether predecessor, a contract a held epic starts after, has stopped short of
 // shipping: its epic is not in a shipped phase (ShippedPhase), and nothing under way takes it there without a call.
-// That is when its contract is set aside, when it has no epic, or when its epic is neither live (LivePhase) nor held:
-// ended_with_gaps, stopped, closed_superseded or closed_abandoned. A predecessor whose epic is live, or
-// held itself after contracts of its own, is under way. It says when the steering conversation of the held epic hears
-// about its predecessors; it judges nothing about whether the predecessor will ship.
+// That is when its contract is set aside, when it has no epic, as one still a draft has none, or when its epic is
+// neither live (LivePhase) nor held: ended_with_gaps, stopped, closed_superseded or closed_abandoned. A predecessor
+// whose epic is live, or held itself after contracts of its own, is under way. It says when the steering conversation
+// of the held epic hears about its predecessors; it judges nothing about whether the predecessor will ship.
 func PredecessorStoppedShort(predecessor HeldPredecessor) bool {
 	if ShippedPhase(predecessor.EpicPhase) {
 		return false
@@ -629,8 +676,9 @@ func readDesigns(ctx context.Context, queries *sqlcgen.Queries) ([]DesignRecord,
 	return records, nil
 }
 
-// readDesignRows returns the design row with its contracts in position order, each with the contracts it starts after,
-// its drafts in the order they were drafted, and its State as DesignState derives it, read with queries.
+// readDesignRows returns the design row with its contracts in position order and its drafts in the order they were
+// drafted, each with the contracts and drafts it starts after, and its State as DesignState derives it, read with
+// queries.
 func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Design) (DesignRecord, error) {
 	members, err := queries.ListDesignContracts(ctx, row.ID)
 	if err != nil {
@@ -679,7 +727,9 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 		if convErr != nil {
 			return DesignRecord{}, fmt.Errorf("read draft %s of design %s: %w", draftRow.ID, row.ID, convErr)
 		}
-		record.Drafts = append(record.Drafts, draft)
+		record.Drafts = append(record.Drafts, DesignDraft{
+			ContractDraft: draft, After: afters[draft.ID], StartsAfter: startsAfter[draft.ID],
+		})
 	}
 	record.State = DesignState(record)
 	return record, nil
