@@ -508,9 +508,11 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 		return fmt.Errorf("enginehost: gate not run: move to host %s: %w", host, err)
 	}
 	// The host-dependent fields come from gateGrant on the named host. The identity the caller set after gateGrant (its
-	// epic, ref, task, repository and limit) is kept, and the workspace is the readied place on the host.
+	// epic, ref, task, repository, limit and starting requirement) is kept, and the workspace is the readied place on the
+	// host.
 	req.Epic, req.Ref = c.req.Epic, c.req.Ref
 	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
+	req.Starting = c.req.Starting
 	req.Workspace = moved.Dir
 	c.req = req
 	c.run.Host = moved.Host

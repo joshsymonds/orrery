@@ -1122,6 +1122,7 @@ func (s *Steps) resolveStepGate(
 		return stepGate{}, err
 	}
 	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
+	grant.Starting = grants.Requirement(resolved.Starting)
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -1164,6 +1165,7 @@ func (s *Steps) dataCommandGate(
 		return stepGate{}, err
 	}
 	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
+	grant.Starting = grants.Requirement(gate.Starting)
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,
