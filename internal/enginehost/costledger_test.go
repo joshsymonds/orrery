@@ -115,6 +115,7 @@ func costLedgerRequest(kind grants.Kind, argv []string) grants.Request {
 func costLedgerEntry(req grants.Request, cost *store.GateCost, killed bool) store.ProcessRun {
 	return store.ProcessRun{
 		Repository: req.Project, Kind: string(req.Kind), Argv: req.Command, Cost: cost, Killed: &killed,
+		Grant: "grant-1",
 	}
 }
 

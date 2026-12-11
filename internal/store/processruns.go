@@ -368,12 +368,14 @@ func (s *Store) NormalRunTime(
 }
 
 // CommandRuns returns at most limit process runs of repository whose command key is commandKey, of any kind, newest
-// first. A limit of zero or less returns no runs.
+// first. A limit of zero or less returns no runs. Each run's LastRuling is the last ruling made on its grant while it ran
+// (see lastRunRulingOf), nil when there is none.
 func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]ProcessRun, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := sqlcgen.New(s.read).ListCommandRuns(ctx, sqlcgen.ListCommandRunsParams{
+	queries := sqlcgen.New(s.read)
+	rows, err := queries.ListCommandRuns(ctx, sqlcgen.ListCommandRunsParams{
 		Repository: repository, CommandKey: commandKey, Count: int64(limit),
 	})
 	if err != nil {
@@ -384,6 +386,13 @@ func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, 
 		run, readErr := processRunOf(row)
 		if readErr != nil {
 			return nil, readErr
+		}
+		ruling, ruled, rulingErr := lastRunRulingOf(ctx, queries, run)
+		if rulingErr != nil {
+			return nil, rulingErr
+		}
+		if ruled {
+			run.LastRuling = &ruling
 		}
 		runs = append(runs, run)
 	}
