@@ -12,12 +12,6 @@ import (
 // 00222_gate_starting.sql left it, which has no pending_work table.
 const pendingStepsVersion = 222
 
-// The invented steps the migration test seeds at pendingStepsVersion, each with its caller, end and mark.
-const (
-	pendingStepsStart = 1700000750
-	pendingStepsEnd   = 1700000900
-)
-
 // pendingStepRows returns every pending_work row of s, in order of work.
 func pendingStepRows(t *testing.T, s *Store) []PendingWork {
 	t.Helper()
@@ -155,75 +149,5 @@ func TestPendingWorkRecordStepEndRecordsEndedOnce(t *testing.T) {
 	open := pendingWorkOpen(t, s, "eng-ended")
 	if len(open) != 1 || !open[0].Ended.Equal(first) {
 		t.Errorf("OpenWork(eng-ended) = %+v, want the one ended row with its first end %v", open, first)
-	}
-}
-
-// TestPendingWorkRecordStepMigrationRecordsStepsInFlight seeds five invented steps at pendingStepsVersion and migrates
-// the store up. A running step with a caller and an ended step with a caller that has no mark get a row, the running
-// one with no end. An ended step whose caller has its mark, a step with no caller, and a step whose caller has no
-// sessions row get none.
-func TestPendingWorkRecordStepMigrationRecordsStepsInFlight(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, provider := storeAtVersion(t, pendingStepsVersion)
-	seedPendingStepsOlder(t, s)
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00223 from version %d: %v", pendingStepsVersion, err)
-	}
-
-	want := []PendingWork{
-		{
-			Session: "eng-ended", Kind: stepWorkKind, Work: "step-ended", Event: "step:step-ended",
-			Started: time.Unix(pendingStepsStart, 0), Ended: time.Unix(pendingStepsEnd, 0),
-		},
-		{
-			Session: "eng-running", Kind: stepWorkKind, Work: "step-running", Event: "step:step-running",
-			Started: time.Unix(pendingStepsStart, 0),
-		},
-	}
-	if got := pendingStepRows(t, s); !reflect.DeepEqual(got, want) {
-		t.Fatalf("pending_work after Up = %+v, want %+v", got, want)
-	}
-}
-
-// seedPendingStepsOlder stores the invented sessions, caller events and steps of the migration test at
-// pendingStepsVersion, by raw statements, since the pending_work table does not exist there yet.
-func seedPendingStepsOlder(t *testing.T, s *Store) {
-	t.Helper()
-	ctx := context.Background()
-	for _, id := range []string{"eng-running", "eng-ended", "eng-marked"} {
-		if _, err := s.db.DB.ExecContext(ctx,
-			`INSERT INTO sessions (id, server, pane) VALUES (?, '', '')`, id); err != nil {
-			t.Fatalf("insert session %s: %v", id, err)
-		}
-	}
-	if _, err := s.db.DB.ExecContext(ctx,
-		`INSERT INTO caller_events (event, session, at) VALUES ('step:step-marked', 'eng-marked', ?)`,
-		pendingStepsEnd); err != nil {
-		t.Fatalf("insert caller event of step-marked: %v", err)
-	}
-	steps := []struct {
-		id, caller, endValue string
-	}{
-		{"step-running", "eng-running", ""},
-		{"step-ended", "eng-ended", "done"},
-		{"step-marked", "eng-marked", "done"},
-		{"step-callerless", "", "done"},
-		{"step-orphan", "eng-gone", "done"},
-	}
-	for _, step := range steps {
-		var ended int64
-		if step.endValue != "" {
-			ended = pendingStepsEnd
-		}
-		if _, err := s.db.DB.ExecContext(ctx, `INSERT INTO steps
-			(id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, gate,
-			 gate_limit, started, checks, result, status, end_value, reason, ended, caller)
-			VALUES (?, 'implementer', 'do it', '{}', '/ws', 'rev', '/wt', 'DONE', 0, '[]', '[]',
-			 0, ?, '[]', '', '', ?, '', ?, ?)`,
-			step.id, pendingStepsStart, step.endValue, ended, step.caller,
-		); err != nil {
-			t.Fatalf("insert step %s: %v", step.id, err)
-		}
 	}
 }

@@ -23,8 +23,8 @@ var deliveredRead = regexp.MustCompile(`\bdelivered\b`)
 
 // seedPendingRecord stores the invented sessions, steps and captures of the record migration tests at
 // pendingStepsVersion, by raw statements, since the pending_work table does not exist there yet. Two steps wait on
-// recordCaller, a running one and an ended one; a step whose caller has its mark already, and a step with no caller, get
-// no row. The captures are a running one, one ended and unsettled, one ended and settled, one ended and settled whose
+// recordCaller, a running one and an ended one; a step whose caller has its mark already, a step with no caller, and
+// rec-step-orphan, an ended step whose caller has no sessions row, get no row. The captures are a running one, one ended and unsettled, one ended and settled, one ended and settled whose
 // end is marked after the migration, and one delivered before it.
 func seedPendingRecord(t *testing.T, s *Store) {
 	t.Helper()
@@ -47,6 +47,7 @@ func seedPendingRecord(t *testing.T, s *Store) {
 		{"rec-step-ended", recordCaller, "done"},
 		{"rec-step-marked", recordMarkedCaller, "done"},
 		{"rec-step-callerless", "", "done"},
+		{"rec-step-orphan", "rec-gone", "done"},
 	}
 	for _, step := range steps {
 		var ended int64

@@ -1,10 +1,7 @@
 package stepmcp
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"reflect"
 	"slices"
@@ -202,92 +199,5 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 // server reads no more than 1 MiB of it, and the heap grows by far less than the 8 MiB line would take if it were held
 // whole. It reads process-wide heap statistics, so it does not run in parallel.
 func TestStepMCPServerOversizedFrameEndsSessionWithBoundedMemory(t *testing.T) {
-	const (
-		lineBytes      = 8 << 20
-		maxLineBytes   = 1 << 20
-		chunkBytes     = 64 << 10
-		maxGrowthBytes = 4 * maxLineBytes
-	)
-	server := stepServerTable(t).StepServer()
-	var line bytes.Buffer
-	line.WriteString(`{"jsonrpc":"2.0","id":1,"method":"ping","params":{"padding":"`)
-	line.Write(bytes.Repeat([]byte("p"), lineBytes))
-	line.WriteString("\"}}\n")
-
-	serverInput, clientInput := io.Pipe()
-	outputRead, serverOutput := io.Pipe()
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(func() {
-		cancel()
-		_ = serverInput.Close()
-		_ = clientInput.Close()
-		_ = outputRead.Close()
-		_ = serverOutput.Close()
-	})
-	firstAnswer := make(chan struct{})
-	answered := make(chan []byte, 1)
-	go func() {
-		var answers bytes.Buffer
-		chunk := make([]byte, 4096)
-		for {
-			n, err := outputRead.Read(chunk)
-			if n > 0 {
-				if answers.Len() == 0 {
-					close(firstAnswer)
-				}
-				answers.Write(chunk[:n])
-			}
-			if err != nil {
-				answered <- answers.Bytes()
-				return
-			}
-		}
-	}()
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(ctx, serverInput, serverOutput) }()
-
-	baseline := liveHeap()
-	var peak uint64
-	var consumed int
-	writeDone := make(chan struct{})
-	go func() {
-		defer close(writeDone)
-		data := line.Bytes()
-		for offset := 0; offset < len(data); offset += chunkBytes {
-			end := min(offset+chunkBytes, len(data))
-			n, err := clientInput.Write(data[offset:end])
-			consumed += n
-			if err != nil {
-				return
-			}
-			peak = max(peak, liveHeap())
-		}
-	}()
-
-	var serveErr error
-	select {
-	case serveErr = <-done:
-	case <-firstAnswer:
-		// The server answered the line, so end the input to let Serve return.
-		_ = clientInput.Close()
-		serveErr = <-done
-	}
-	_ = serverInput.Close()
-	_ = serverOutput.Close()
-	answers := <-answered
-	<-writeDone
-
-	if serveErr == nil {
-		t.Error("Serve returned nil; want an error, because a line over 1 MiB ends the session")
-	}
-	if len(answers) != 0 {
-		t.Errorf("server answered %d bytes after the oversized line: %.200s", len(answers), answers)
-	}
-	if consumed > maxLineBytes {
-		t.Errorf("server read %d bytes of a %d-byte line, want at most %d", consumed, lineBytes, maxLineBytes)
-	}
-	if growth := int64(peak) - int64(baseline); growth > maxGrowthBytes {
-		t.Errorf("heap grew by %d bytes while reading a %d-byte line, want at most %d",
-			growth, lineBytes, maxGrowthBytes)
-	}
+	assertOversizedLineEndsSession(t, stepServerTable(t).StepServer())
 }
