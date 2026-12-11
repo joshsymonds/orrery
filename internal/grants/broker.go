@@ -258,6 +258,8 @@ type Broker struct {
 	wake func(WardenWake)
 	// warden holds the facts the warden is woken for, and the timers armed for them (see wardenwake.go).
 	warden wardenState
+	// fleet holds the classes and the instances the fleet board shows (see fleet.go).
+	fleet fleetState
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
