@@ -207,23 +207,21 @@ type resolvedGate struct {
 // epic's host.
 func (r *Runner) resolveDoneGates(ctx context.Context, epic store.EpicRow) []resolvedGate {
 	host, hostErr := r.hostOf(epic)
-	return resolveGatesOn(ctx, host, hostErr, epic, r.getenv)
+	return resolveGatesOn(ctx, host, hostErr, epic)
 }
 
 // resolveGatesOn returns each Done gate of epic, in order, resolved as its check resolves it (build.ResolveGate): from
-// the epic's gates, else the project file of its repository, read on host, which hostErr says did not resolve when it is
-// set. getenv reads the environment the project file is found by. A gate that does not resolve, every one when the host
-// does not, and an agent gate, which a check does not run, carry why.
-func resolveGatesOn(
-	ctx context.Context, host hostexec.Host, hostErr error, epic store.EpicRow, getenv func(string) string,
-) []resolvedGate {
+// the epic's gates, else the project file its base commit holds, read on host, which hostErr says did not resolve when
+// it is set. A gate that does not resolve, every one when the host does not, and an agent gate, which a check does not
+// run, carry why.
+func resolveGatesOn(ctx context.Context, host hostexec.Host, hostErr error, epic store.EpicRow) []resolvedGate {
 	out := make([]resolvedGate, 0, len(epic.DoneGates))
 	for _, name := range epic.DoneGates {
 		if hostErr != nil {
 			out = append(out, resolvedGate{name: name, unresolved: hostErr.Error()})
 			continue
 		}
-		gate, err := build.ResolveGate(ctx, host, epic, name, getenv)
+		gate, err := build.ResolveGate(ctx, host, epic, name)
 		switch {
 		case err != nil:
 			out = append(out, resolvedGate{name: name, unresolved: err.Error()})

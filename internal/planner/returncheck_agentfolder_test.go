@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/agents"
@@ -63,9 +62,10 @@ func callsNamed(calls []hostexectest.Call, op string) int {
 
 // TestReturnCheckHostCallsOneAgentFolderPerJudge checks that the check of a plan whose tasks all name one judge asks the
 // host for that judge in one AgentFolder call, so its host calls do not grow with the plan: the 16-task plan makes the
-// host calls of the 1-task plan. The gate lookups still read the epic's project file through the host.
+// host calls of the 1-task plan. The gate lookups read the project file at the epic's base through the host's git.
 func TestReturnCheckHostCallsOneAgentFolderPerJudge(t *testing.T) {
 	t.Parallel()
+	const projectFile = ".orrery/project.toml"
 	epic, environ := hostEpic(t)
 	oneRefusals, one := folderCallsOfCheck(t, epic, environ, returnOfTasks(1, "lint", "sonnet-high-ro"))
 	manyRefusals, many := folderCallsOfCheck(t, epic, environ, returnOfTasks(16, "lint", "sonnet-high-ro"))
@@ -82,16 +82,16 @@ func TestReturnCheckHostCallsOneAgentFolderPerJudge(t *testing.T) {
 		t.Errorf("the check of 16 tasks that name one gate and one judge made %d host calls, want the %d of 1 task",
 			len(many), len(one))
 	}
-	projectDir := filepath.Join(epic.Repository, ".orrery")
 	for _, calls := range [][]hostexectest.Call{one, many} {
 		gateReads := 0
 		for _, call := range calls {
-			if strings.HasPrefix(call.Path, projectDir+string(filepath.Separator)) {
+			if call.Op == "Git" && call.Path == epic.Repository && slices.Contains(call.Args, projectFile) {
 				gateReads++
 			}
 		}
 		if gateReads == 0 {
-			t.Errorf("the check made no host call under %s, so the gate lookup made none", projectDir)
+			t.Errorf("the check made no host git call reading %s at the base of %s, so the gate lookup made none",
+				projectFile, epic.Repository)
 		}
 	}
 }

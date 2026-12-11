@@ -4,9 +4,12 @@
 # filled from, has been deleted. Two sequences run on mktemp directories. Each exports the HEAD tree (git archive) into
 # checkout A, lints in A, deletes A, exports checkout B the same way and lints in B, with one private Go build cache shared
 # by A and B and a fresh golangci-lint cache for every run. The control lints with golangci-lint as devenv sets it, which
-# keeps -trimpath, and must pass in B: internal/store keys its cgo output by its directory (#cgo CFLAGS: -I${SRCDIR}), so
-# B is never handed the output that names A's deleted internal/store file. The fix lints with scripts/lint.sh in fresh
+# keeps -trimpath, and must fail in B on the deleted A's internal/store file. The fix lints with scripts/lint.sh in fresh
 # checkouts, which must pass in B.
+#
+# Each exported checkout has the `#cgo CFLAGS: -I${SRCDIR}` line removed from its internal/store/sqlitestats.go. That line
+# puts the package directory into the cgo compile key, so the shared cache keeps internal/store's cgo output per checkout
+# and the control could not reproduce the stale path. The repository's own file keeps the line.
 #
 # Usage: scripts/lint-moved-checkout-test.sh   (run inside scripts/in-devenv; exits 0 when the control and the fix hold)
 
@@ -18,7 +21,7 @@ root="$(mktemp -d)"
 trap 'rm -rf -- "$root"' EXIT
 root="$(cd "$root" && pwd -P)"
 
-# The control shares the devenv's -trimpath cache, the case the cgo key guards, so refuse to run without it rather than pass for the wrong reason.
+# The control reproduces only with the devenv's -trimpath, so refuse to run without it rather than pass for the wrong reason.
 case " ${GOFLAGS:-} " in
 *" -trimpath "*) ;;
 *)
@@ -42,6 +45,11 @@ export_head() {
     git -C "$repo" archive --format=tar HEAD | tar -x -C "$1"
 }
 
+# drop_cgo_cflags DIR deletes the `#cgo CFLAGS: -I${SRCDIR}` line from the exported checkout DIR's internal/store/sqlitestats.go.
+drop_cgo_cflags() {
+    sed -i '/^#cgo CFLAGS: -I\${SRCDIR}$/d' "$1/internal/store/sqlitestats.go"
+}
+
 # run_in DIR GOCACHE OUT COMMAND... runs COMMAND in the checkout DIR with the Go build cache GOCACHE and a fresh
 # golangci-lint cache, writes its output to OUT and returns its status.
 run_in() {
@@ -63,12 +71,14 @@ moved_checkout() {
     b="$root/$name-b"
 
     export_head "$a"
+    drop_cgo_cflags "$a"
     first_out="$root/$name-a.out"
     first_rc=0
     run_in "$a" "$gocache" "$first_out" "$@" || first_rc=$?
     rm -rf -- "$a"
 
     export_head "$b"
+    drop_cgo_cflags "$b"
     second_out="$root/$name-b.out"
     second_rc=0
     run_in "$b" "$gocache" "$second_out" "$@" || second_rc=$?
@@ -77,10 +87,16 @@ moved_checkout() {
 moved_checkout control golangci-lint run ./internal/store/
 if [ "$first_rc" -ne 0 ]; then
     fail "golangci-lint run in the first checkout exits $first_rc before it is deleted" "$(cat "$first_out")"
-elif [ "$second_rc" -ne 0 ]; then
-    fail "golangci-lint run in the second checkout exits $second_rc after the first is deleted" "$(cat "$second_out")"
+elif [ "$second_rc" -eq 0 ]; then
+    fail "the control passes: golangci-lint run in the second checkout exits 0 after the first is deleted"
 else
-    echo "lint-moved-checkout: control passes under -trimpath after the first checkout is deleted"
+    named=$(grep -F -- "$root/control-a/" "$second_out" || :)
+    if grep -qF 'no such file or directory' <<<"$named"; then
+        echo "lint-moved-checkout: control reproduces the stale cgo path"
+        echo "lint-moved-checkout: control output: $named"
+    else
+        fail "the control fails, but not on the deleted first checkout's file" "$(cat "$second_out")"
+    fi
 fi
 
 moved_checkout fix scripts/lint.sh ./internal/store/
