@@ -10,8 +10,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/pools"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // TestResourceRefusedGateEndsWithTheRefusal checks that a gate no machine could fit ends with the refusal rather than
@@ -22,15 +20,8 @@ import (
 func TestResourceRefusedGateEndsWithTheRefusal(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
-	if err != nil {
-		t.Fatalf("open the store: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := st.Close(); closeErr != nil {
-			t.Errorf("close the store: %v", closeErr)
-		}
-	})
+	st, _ := openStore(t)
+	var err error
 	const host = "gate-host"
 	state := grants.HostState{PressureRead: true, MemTotal: 8 << 30, MemAvailable: 8 << 30, CPUs: 4}
 	broker := grants.NewBroker(grants.Config{
