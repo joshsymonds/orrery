@@ -122,15 +122,17 @@ func (e Expectation) Cores() float64 {
 }
 
 // HostState is a host's state as its node agent samples it. PressureRead is false when the host has no
-// /proc/pressure/memory. MemTotal and MemAvailable are in bytes. GateSliceCPUUsec and GateSliceMemory are the gate
-// slice's cpu.stat usage_usec and memory.current, and Scopes holds each scope unit under the slice by name, with its
-// memory.current.
+// /proc/pressure/memory. MemTotal and MemAvailable are in bytes. BusyCPUs is the number of the host's CPUs in use
+// between its node agent's last two /proc/stat samples, and zero when none was read. GateSliceCPUUsec and
+// GateSliceMemory are the gate slice's cpu.stat usage_usec and memory.current, and Scopes holds each scope unit under
+// the slice by name, with its memory.current.
 type HostState struct {
 	PressureSomeAvg10 float64           `json:"pressureSomeAvg10"`
 	PressureRead      bool              `json:"pressureRead"`
 	MemTotal          uint64            `json:"memTotal"`
 	MemAvailable      uint64            `json:"memAvailable"`
 	CPUs              int               `json:"cpus"`
+	BusyCPUs          float64           `json:"busyCpus"`
 	GateSliceCPUUsec  uint64            `json:"gateSliceCpuUsec"`
 	GateSliceMemory   uint64            `json:"gateSliceMemory"`
 	Scopes            map[string]uint64 `json:"scopes"`
@@ -402,11 +404,13 @@ func judgedOn(request Waiting) []string {
 // machine whose node agent's view was not read waits for the host, except one a ruling admits there unread
 // (admitUnread), which fits: with no readings there is nothing to judge it by, and the ruling has judged it. A sized
 // request on a machine with a view fits when the view's available memory, less the settling runs' rest and the peaks
-// granted this call, holds its peak, and then when its CPUs, less the cores of the sized runs in running and the cores
-// granted this call, hold its cores. A sized request on a machine with no view but a size fits when the size's memory,
-// less the peaks of the sized runs in running and the peaks granted this call, holds its peak, and then when its CPUs,
-// less the same runs' cores and the cores granted this call, hold its cores. A sized request on a machine with neither
-// waits for the host. The memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
+// granted this call, holds its peak, and then when its free cores hold its cores. The free cores of a machine with a
+// view are its CPUs less the larger of its busy CPUs and the cores already counted on it (the sized runs in running and
+// the cores granted this call), so a host busy outside the grants leaves no room for them. A sized request on a
+// machine with no view but a size fits when the size's memory, less the peaks of the sized runs in running and the
+// peaks granted this call, holds its peak, and then when its CPUs, less the same runs' cores and the cores granted
+// this call, hold its cores. A sized request on a machine with neither waits for the host. The memory pressure of a
+// host holds no request: it is shown on the board for the warden to weigh.
 func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
 	if !exp.Measured {
 		if l.runningUnmeasured || l.grantedUnmeasured {
@@ -425,21 +429,31 @@ func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
 		if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
 			return WaitMemory
 		}
-		return l.coresFit(float64(l.view.State.CPUs), exp)
+		return l.coresFit(l.viewFreeCores(), exp)
 	case l.hasSize:
 		if l.size.MemBytes-l.runningPeak-l.granted < exp.PeakBytes {
 			return WaitMemory
 		}
-		return l.coresFit(float64(l.size.CPUs), exp)
+		return l.coresFit(float64(l.size.CPUs)-l.runningCores-l.grantedCores, exp)
 	default:
 		return WaitHostUnread
 	}
 }
 
-// coresFit reports WaitCores when cpus, less the cores of the sized runs in running and the cores granted this call, do
-// not hold the cores of exp, and the empty reason when they do.
-func (l *hostLedger) coresFit(cpus float64, exp Expectation) WaitReason {
-	if cpus-l.runningCores-l.grantedCores < exp.Cores() {
+// viewFreeCores is the cores free on a machine with a read view: its CPUs less the larger of its busy CPUs and the
+// cores already counted on it, the sized runs in running and the cores granted this call. It takes the larger, not
+// their sum, because a counted run is usually among the busy CPUs already; the busy CPUs also show load the grants do
+// not count.
+func (l *hostLedger) viewFreeCores() float64 {
+	counted := l.runningCores + l.grantedCores
+	return float64(l.view.State.CPUs) - math.Max(l.view.State.BusyCPUs, counted)
+}
+
+// coresFit reports WaitCores when free, the cores free on the machine, do not hold the cores of exp, and the empty
+// reason when they do. The caller works out free: see fits for a machine with a view and for a machine with only a
+// size.
+func (l *hostLedger) coresFit(free float64, exp Expectation) WaitReason {
+	if free < exp.Cores() {
 		return WaitCores
 	}
 	return ""
