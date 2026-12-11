@@ -3,6 +3,11 @@
 How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md); the engine's behaviour is specified in
 [docs/contract.md](docs/contract.md). This file holds the principle every change to Orrery is judged against.
 
+The owner's three directives, in his words (2026-12-11): "1. Intelligence over deterministic decision making, with my
+priorities explicitly provided. 2. Creating epics in parallel with interfaces and structures first, and then everything
+fanning out afterwards. 3. Keeping prompts and context sizes small, with querying tools if the model wants to dig in
+further." The first is the next section, and the second and third are the section after it.
+
 ## Intelligence, not encoded rules
 
 Orrery's bedrock is intelligence: models, and smart gates, that see what the owner wants and work to deliver it. The
@@ -13,6 +18,9 @@ are hazy and the rules are written for the cases someone thought of.
 - **Judgements belong to the model.** Whether a failure is recoverable, whether to retry, whether a change fixes it, what
   to do next and whether to ask the owner are decisions for the planner or the step, not for an allowlist of causes, a
   state check or a heuristic in code.
+- **The model is given the owner's priorities.** Wherever a model judges, in a role text or a ruling's prompt, it is
+  given what the owner wants in his dated words, not only how the mechanism works. Code wakes and informs; the model
+  decides.
 - **No arbitrary limits.** No fixed number of tries, retries or replans while there is a way to land the change. If a
   backstop against a runaway loop is ever needed, it watches for no progress and hands the decision to the planner; it
   is not a count.
@@ -34,6 +42,20 @@ Example (2026-11-26): a release stopped when the nix build of its tag failed a t
 fix, but the engine refused to send the release back to planning because `replanOfStop` allowed a replan only for an
 integrator or reviewer stop. The fix was to remove that cause list, so the engine carries out whatever recovery the
 planner chooses, and not to add a replan budget, once-per-tip guards or a build check inside the pin step.
+
+## Interfaces first, small prompts
+
+- **Interfaces first, then fan out.** A design ships its shared interfaces and structures first, and everything else
+  builds after them in parallel. A contract waits on another only for behaviour it needs: never for convenience, to
+  avoid a merge conflict or to see real data first.
+- **Small prompts, with tools to dig further.** A prompt carries a small default slice of what the model might need.
+  Every list beyond that slice is reachable through a step tool, not a CLI the model must shell out to.
+
+Example (2026-12-11): the run-pulse contracts' role texts explained how a stall and a stop work, and never said what the
+owner wants ("it shouldn't have let it continue"; "it was in an erroring state and should have fixed it"). Three of the
+design's order edges were chosen waits, recorded for convenience or to avoid merge conflicts, which put four contracts
+one after another behind the interfaces contract. Its prompts grew to 20 hang items and 20 processes, where a small
+slice and a step tool for the rest would do.
 
 ## What to bring the owner, and how
 
