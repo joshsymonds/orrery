@@ -225,7 +225,8 @@ func guidanceRepository(commonDir string) string {
 // bytes against guidanceBound, or that it is not text.
 func guidanceFailureDescription(text string) string {
 	if !guidanceIsText(text) {
-		return fmt.Sprintf("%s is not text (not valid UTF-8, or holds a NUL byte); it is %d bytes and the bound is %d bytes",
+		return fmt.Sprintf(
+			"%s is not text (not valid UTF-8, or holds a NUL byte); it is %d bytes and the bound is %d bytes",
 			guidancePath, len(text), guidanceBound)
 	}
 	return fmt.Sprintf("%s is %d bytes, over the %d-byte bound", guidancePath, len(text), guidanceBound)

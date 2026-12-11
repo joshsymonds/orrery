@@ -12,13 +12,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// guidanceCutNow is the clock the cut tests' Steps read. It is fixed, so no test reads a real clock.
-var guidanceCutNow = time.Date(2026, time.December, 11, 9, 0, 0, 0, time.UTC)
-
-// newGuidanceCutFixture returns a guidance fixture whose Steps records long guidance in the store it runs over, at
-// guidanceCutNow. It is closed at cleanup.
+// newGuidanceCutFixture returns a guidance fixture whose Steps records long guidance in the store it runs over. Its
+// clock is fixed at 2026-12-11 09:00 UTC, so no test reads a real clock. It is closed at cleanup.
 func newGuidanceCutFixture(t *testing.T) *guidanceFixture {
 	t.Helper()
+	now := time.Date(2026, time.December, 11, 9, 0, 0, 0, time.UTC)
 	s, _ := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
@@ -35,7 +33,7 @@ func newGuidanceCutFixture(t *testing.T) *guidanceFixture {
 		Logger:       slog.New(slog.NewTextHandler(logs, nil)),
 		Haiku:        NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, judgeDir, judge), Environ: haikuEnviron()}),
 		GateStateDir: gateShortStateDir(t),
-		Now:          func() time.Time { return guidanceCutNow },
+		Now:          func() time.Time { return now },
 		Upkeep:       s,
 	})
 	t.Cleanup(steps.Close)
