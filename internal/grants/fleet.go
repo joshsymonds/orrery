@@ -195,21 +195,23 @@ func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
 	cores, runs := b.grantedOnLocked()
 	machines := make([]FleetBoardMachine, 0, len(names))
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		m := FleetBoardMachine{Name: name, Cores: cores[name], Runs: runs[name]}
+		machine := FleetBoardMachine{Name: name, Cores: cores[name], Runs: runs[name]}
 		if inst, ok := listed[name]; ok {
-			m.Class, m.CPUs, m.MemBytes, m.GPUs, m.VRAMBytes = inst.Class, inst.CPUs, inst.MemBytes, inst.GPUs, inst.VRAMBytes
-		} else if size, ok := b.machineSizeLocked(name); ok {
-			m.CPUs, m.MemBytes, m.GPUs, m.VRAMBytes = size.CPUs, size.MemBytes, size.GPUs, size.VRAMBytes
+			machine.Class, machine.CPUs, machine.MemBytes = inst.Class, inst.CPUs, inst.MemBytes
+			machine.GPUs, machine.VRAMBytes = inst.GPUs, inst.VRAMBytes
+		} else if size, known := b.machineSizeLocked(name); known {
+			machine.CPUs, machine.MemBytes = size.CPUs, size.MemBytes
+			machine.GPUs, machine.VRAMBytes = size.GPUs, size.VRAMBytes
 		}
 		if sample, ok := b.samples[name]; ok && sample.read {
 			state := sample.state
-			m.BusyRead = true
-			m.CPUs, m.BusyCPUs = state.CPUs, state.BusyCPUs
-			m.MemBytes = bytesOf(state.MemTotal)
-			m.GPUs, m.GPUBusy = state.GPUs, state.GPUBusy
-			m.VRAMBytes, m.VRAMUsed = bytesOf(state.VRAMBytes), bytesOf(state.VRAMUsed)
+			machine.BusyRead = true
+			machine.CPUs, machine.BusyCPUs = state.CPUs, state.BusyCPUs
+			machine.MemBytes = bytesOf(state.MemTotal)
+			machine.GPUs, machine.GPUBusy = state.GPUs, state.GPUBusy
+			machine.VRAMBytes, machine.VRAMUsed = bytesOf(state.VRAMBytes), bytesOf(state.VRAMUsed)
 		}
-		machines = append(machines, m)
+		machines = append(machines, machine)
 	}
 	return machines
 }
@@ -223,16 +225,16 @@ func (b *Broker) fleetClassesLocked() []FleetBoardClass {
 			continue
 		}
 		list := b.fleet.instances[class.Name]
-		c := FleetBoardClass{Name: class.Name, Most: class.Most, ListErr: list.listErr}
+		launched := FleetBoardClass{Name: class.Name, Most: class.Most, ListErr: list.listErr}
 		for _, inst := range list.instances {
 			switch inst.State {
 			case string(store.FleetHostLive):
-				c.Live++
+				launched.Live++
 			case string(store.FleetHostLaunching):
-				c.Launching++
+				launched.Launching++
 			}
 		}
-		classes = append(classes, c)
+		classes = append(classes, launched)
 	}
 	return classes
 }

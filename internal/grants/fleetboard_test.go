@@ -71,8 +71,14 @@ func TestFleetWardenBoardShowsEveryHostAndInstanceWithItsResources(t *testing.T)
 		{Name: "desk", Most: 1},
 	}, "")
 	b.SetInstances("gate", []FleetInstance{
-		{Name: "gate-1", State: string(store.FleetHostLive), CPUs: 64, MemBytes: 256 * gib, GPUs: 4, VRAMBytes: 96 * gib},
-		{Name: "gate-2", State: string(store.FleetHostLaunching), CPUs: 64, MemBytes: 256 * gib, GPUs: 4, VRAMBytes: 96 * gib},
+		{
+			Name: "gate-1", State: string(store.FleetHostLive), CPUs: 64, MemBytes: 256 * gib,
+			GPUs: 4, VRAMBytes: 96 * gib,
+		},
+		{
+			Name: "gate-2", State: string(store.FleetHostLaunching), CPUs: 64, MemBytes: 256 * gib,
+			GPUs: 4, VRAMBytes: 96 * gib,
+		},
 	}, "")
 	fleet := awakePool(t, "fleet", 2, "m1", "m2")
 	gate := onHost(awakePool(t, "gate", 2, "g1", "g2"), "gate-1")
@@ -96,7 +102,7 @@ func TestFleetWardenBoardShowsEveryHostAndInstanceWithItsResources(t *testing.T)
 			{Name: "gate-2", Class: "gate", CPUs: 64, MemBytes: 256 * gib, GPUs: 4, VRAMBytes: 96 * gib},
 		},
 		Classes: []FleetBoardClass{{Name: "gate", Live: 1, Launching: 1, Most: 3}},
-		Waiting: map[Kind]int{},
+		Waiting: make(map[Kind]int),
 	}
 	if got := b.FleetBoard(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("fleet board = %+v, want %+v", got, want)

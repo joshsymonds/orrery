@@ -30,22 +30,34 @@ func fleetPromptBoard() grants.FleetBoard {
 			},
 		},
 		Classes: []grants.FleetBoardClass{{Name: "gate", Live: 1, Launching: 1, Most: 2}},
-		Waiting: map[grants.Kind]int{grants.KindCapture: 2},
+		Waiting: waitingOf(grants.KindCapture, 2),
 		First: []grants.BoardWait{
 			{
-				Request: "r9", Epic: "epic nine", Ref: "unit nine", Project: "orrery", Kind: grants.KindCapture,
-				Command:  []string{"orrery", "capture", "nine"},
-				Expected: grants.Expectation{Measured: true, PeakBytes: 8 << 30, CPUUsec: 6_000_000, WorkUsec: 1_000_000},
-				Since:    at.Add(-90 * time.Second), Reason: grants.WaitCores,
+				Request: "r9", Epic: "epic nine", Ref: "unit nine", Project: "orrery",
+				Kind:    grants.KindCapture,
+				Command: []string{"orrery", "capture", "nine"},
+				Expected: grants.Expectation{
+					Measured: true, PeakBytes: 8 << 30, CPUUsec: 6_000_000, WorkUsec: 1_000_000,
+				},
+				Since: at.Add(-90 * time.Second), Reason: grants.WaitCores,
 			},
 			{
 				Request: "r10", Epic: "epic ten", Ref: "unit ten", Project: "orrery", Kind: grants.KindCapture,
-				Command:  []string{"orrery", "capture", "ten"},
-				Expected: grants.Expectation{Measured: true, PeakBytes: 2 << 30, CPUUsec: 1_000_000, WorkUsec: 1_000_000},
-				Since:    at.Add(-10 * time.Second), Reason: grants.WaitMemory,
+				Command: []string{"orrery", "capture", "ten"},
+				Expected: grants.Expectation{
+					Measured: true, PeakBytes: 2 << 30, CPUUsec: 1_000_000, WorkUsec: 1_000_000,
+				},
+				Since: at.Add(-10 * time.Second), Reason: grants.WaitMemory,
 			},
 		},
 	}
+}
+
+// waitingOf returns the waiting counts of a board that has n requests of kind waiting, as the board counts them.
+func waitingOf(kind grants.Kind, n int) map[grants.Kind]int {
+	counted := make(map[grants.Kind]int)
+	counted[kind] = n
+	return counted
 }
 
 // TestFleetWardenPromptRendersBoardWakeAndOutcome checks that the prompt of a step that has no earlier return holds the
@@ -89,7 +101,7 @@ func TestFleetWardenPromptRendersBoardWakeAndOutcome(t *testing.T) {
 // five of them and says how many more wait.
 func TestFleetWardenPromptCountsWaitingBeyondTheFirstFive(t *testing.T) {
 	board := fleetPromptBoard()
-	board.Waiting = map[grants.Kind]int{grants.KindCapture: 7}
+	board.Waiting = waitingOf(grants.KindCapture, 7)
 	first := board.First[0]
 	board.First = nil
 	for range 5 {
@@ -136,13 +148,17 @@ func TestFleetWardenPromptNamesWhatTheEngineRefusedOrCarriedOut(t *testing.T) {
 			last: FleetOutcome{Return: FleetWardenReturn{
 				Choice: FleetWait, Reason: "gate-2 is still launching", NextLook: 60,
 			}},
-			want: []string{"Your last step decided wait (reason: gate-2 is still launching).", "The engine carried it out."},
+			want: []string{
+				"Your last step decided wait (reason: gate-2 is still launching).",
+				"The engine carried it out.",
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prompt := FleetWardenPrompt(FleetWardenPromptInput{
-				Board: fleetPromptBoard(), Wake: grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeIdle}},
-				Last: tc.last,
+				Board: fleetPromptBoard(),
+				Wake:  grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeIdle}},
+				Last:  tc.last,
 			})
 			for _, want := range tc.want {
 				if !strings.Contains(prompt, want) {

@@ -125,20 +125,20 @@ func fleetBoardText(board grants.FleetBoard) string {
 // fleetMachineText returns one machine of the board: whether it is a heard host or an instance of a class, its CPUs and
 // busy CPUs, its cores granted, its memory, its GPUs and their busy count, its video memory and the part in use, and its
 // runs. Readings the state did not give say so.
-func fleetMachineText(m grants.FleetBoardMachine) string {
+func fleetMachineText(machine grants.FleetBoardMachine) string {
 	kind := "heard host"
-	if m.Class != "" {
-		kind = "instance of class " + m.Class
+	if machine.Class != "" {
+		kind = "instance of class " + machine.Class
 	}
 	cpuBusy, gpuBusy, vramUsed := "busy not read", "busy not read", "used not read"
-	if m.BusyRead {
-		cpuBusy = fmt.Sprintf("%.1f busy", m.BusyCPUs)
-		gpuBusy = fmt.Sprintf("%.1f busy", m.GPUBusy)
-		vramUsed = wardenBytesText(float64(m.VRAMUsed)) + " used"
+	if machine.BusyRead {
+		cpuBusy = fmt.Sprintf("%.1f busy", machine.BusyCPUs)
+		gpuBusy = fmt.Sprintf("%.1f busy", machine.GPUBusy)
+		vramUsed = wardenBytesText(float64(machine.VRAMUsed)) + " used"
 	}
 	return fmt.Sprintf("- %s, %s: %d CPUs (%s), %.1f cores granted, memory %s, %d GPUs (%s), VRAM %s (%s), runs %d.\n",
-		m.Name, kind, m.CPUs, cpuBusy, m.Cores, wardenBytesText(float64(m.MemBytes)), m.GPUs, gpuBusy,
-		wardenBytesText(float64(m.VRAMBytes)), vramUsed, m.Runs)
+		machine.Name, kind, machine.CPUs, cpuBusy, machine.Cores, wardenBytesText(float64(machine.MemBytes)),
+		machine.GPUs, gpuBusy, wardenBytesText(float64(machine.VRAMBytes)), vramUsed, machine.Runs)
 }
 
 // fleetWaitingText returns the waiting requests of the board: how many wait by purpose, and the first of them in queue
@@ -243,11 +243,11 @@ func fleetRefusedLaunchText(board grants.FleetBoard, class string) string {
 	if i < 0 {
 		return fmt.Sprintf("Class %s is not a launched class on this board.\n", class)
 	}
-	c := board.Classes[i]
+	launched := board.Classes[i]
 	var instances []string
-	for _, m := range board.Machines {
-		if m.Class == class {
-			instances = append(instances, m.Name)
+	for _, machine := range board.Machines {
+		if machine.Class == class {
+			instances = append(instances, machine.Name)
 		}
 	}
 	names := "no instances"
@@ -255,32 +255,32 @@ func fleetRefusedLaunchText(board grants.FleetBoard, class string) string {
 		names = fmt.Sprintf("%d instances (%s)", len(instances), strings.Join(instances, ", "))
 	}
 	return fmt.Sprintf("Class %s has %s: %d live, %d launching; its most is %d.\n",
-		class, names, c.Live, c.Launching, c.Most)
+		class, names, launched.Live, launched.Launching, launched.Most)
 }
 
-// CheckFleetWardenReturn returns why the return r may not be carried out on board, and nil when it may. A launch names a
-// launched class on the board, a retire names an instance of a launched class on it, and a choice that is none of the
-// four is refused. Every choice needs a reason and a nextLook above zero. Whether the choice is wise is the warden's
-// to judge, and the check judges no more than that.
-func CheckFleetWardenReturn(board grants.FleetBoard, r FleetWardenReturn) error {
-	switch r.Choice {
+// CheckFleetWardenReturn returns why the return ret may not be carried out on board, and nil when it may. A launch names
+// a launched class on the board, a retire names an instance of a launched class on it, and a choice that is none of the
+// four is refused. Every choice needs a reason and a nextLook above zero. Whether the choice is wise is the warden's to
+// judge, and the check judges no more than that.
+func CheckFleetWardenReturn(board grants.FleetBoard, ret FleetWardenReturn) error {
+	switch ret.Choice {
 	case FleetLaunch:
-		if !fleetHasClass(board, r.Class) {
-			return fmt.Errorf("launch of %q: %w", r.Class, ErrFleetUnknownClass)
+		if !fleetHasClass(board, ret.Class) {
+			return fmt.Errorf("launch of %q: %w", ret.Class, ErrFleetUnknownClass)
 		}
 	case FleetRetire:
-		if !fleetHasInstance(board, r.Instance) {
-			return fmt.Errorf("retire of %q: %w", r.Instance, ErrFleetUnknownInstance)
+		if !fleetHasInstance(board, ret.Instance) {
+			return fmt.Errorf("retire of %q: %w", ret.Instance, ErrFleetUnknownInstance)
 		}
 	case FleetWait, FleetTell:
 	default:
-		return fmt.Errorf("choice %q: %w", r.Choice, ErrFleetUnknownChoice)
+		return fmt.Errorf("choice %q: %w", ret.Choice, ErrFleetUnknownChoice)
 	}
-	if strings.TrimSpace(r.Reason) == "" {
+	if strings.TrimSpace(ret.Reason) == "" {
 		return ErrFleetEmptyReason
 	}
-	if r.NextLook <= 0 {
-		return fmt.Errorf("next look %d: %w", r.NextLook, ErrFleetNextLook)
+	if ret.NextLook <= 0 {
+		return fmt.Errorf("next look %d: %w", ret.NextLook, ErrFleetNextLook)
 	}
 	return nil
 }
