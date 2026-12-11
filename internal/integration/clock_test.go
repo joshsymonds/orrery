@@ -48,8 +48,13 @@ func seedControllerGrant(t *testing.T, f *engineFixture) {
 		t.Fatalf("open store: %v", err)
 	}
 	if err = st.AddGrant(ctx, store.GrantRow{
-		ID: "clock-grant", Project: "clock", Host: testHost, ClientPID: os.Getpid(), Holder: filepath.Join(f.root, "holder"),
-		Pools: "[]", Granted: granted,
+		ID:        "clock-grant",
+		Project:   "clock",
+		Host:      testHost,
+		ClientPID: os.Getpid(),
+		Holder:    filepath.Join(f.root, "holder"),
+		Pools:     "[]",
+		Granted:   granted,
 	}); err != nil {
 		t.Fatalf("store the grant: %v", err)
 	}
