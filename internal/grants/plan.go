@@ -65,7 +65,8 @@ type Need struct {
 // the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
 // cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
 // UnreadAdmit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
-// the request has no routes.
+// the request has no routes. A request with Candidates is judged on each candidate's machine, not on the machine its
+// expectation names (see admit).
 type Waiting struct {
 	ID          string
 	Project     string
@@ -78,7 +79,7 @@ type Waiting struct {
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
-// request has no routes.
+// request has no routes or no Kind (such a request is planned as it always was).
 type Assignment struct {
 	Request string
 	Members []Member
@@ -251,7 +252,7 @@ type poolKey struct {
 // the call, would pass a pool's cap with the request's needs, the request reserves nothing. Otherwise each need reserves
 // free members not reserved by an earlier request, in the order admitted, then waking or admitting, then awake, then
 // asleep, declared order within each. A request whose every need is covered by admitted members is granted all its
-// members at once, in need order, unless it is a request with a Kind that does not fit on the machines it is judged on
+// members at once, in need order, unless it is a request with a Kind that does not fit on the machines it may run on
 // (see admit), in which case it reserves nothing. Any other request prepares its reserved awake and asleep members.
 // Unknown and unavailable members are never reserved, and a pool absent from pools has no members and a cap of zero.
 // Each request with a Kind that waits gets one Wait with its reason, in arrival order; a request with no Kind is planned
@@ -280,8 +281,11 @@ func Plan(
 		// The needs are picked on a copy, so a request that does not fit on its host reserves nothing.
 		trial := maps.Clone(reserved)
 		taken := planNeeds(byKey, request, trial)
+		var placed Candidate
 		if taken.granted && request.Kind != "" {
-			if reason := ledgers.admit(request); reason != "" {
+			var reason WaitReason
+			placed, reason = ledgers.admit(request)
+			if reason != "" {
 				decision.waitFor(request, reason)
 				continue
 			}
@@ -294,7 +298,11 @@ func Plan(
 			reservedFor[key] += n
 		}
 		if taken.granted {
-			decision.Grants = append(decision.Grants, Assignment{Request: request.ID, Members: taken.members})
+			decision.Grants = append(decision.Grants, Assignment{
+				Request: request.ID,
+				Members: taken.members,
+				Placed:  placed,
+			})
 			continue
 		}
 		decision.Prepare = append(decision.Prepare, taken.prepare...)
@@ -359,12 +367,38 @@ type hostLedger struct {
 	size              MachineSize
 	hasSize           bool
 	settlingRest      int64
-	runningPeak       int64
-	runningCores      float64
+	running           load
 	runningUnmeasured bool
-	granted           int64
-	grantedCores      float64
+	granted           load
 	grantedUnmeasured bool
+}
+
+// load is what the sized runs on a machine hold: the peak memory of them in bytes, their cores, their GPUs, their video
+// memory in bytes, and how many there are.
+type load struct {
+	peak  int64
+	cores float64
+	gpu   float64
+	vram  int64
+	runs  int
+}
+
+// add adds a sized run with the expectation exp to the load.
+func (x *load) add(exp Expectation) {
+	x.peak += exp.PeakBytes
+	x.cores += exp.Cores()
+	x.gpu += exp.GPU
+	x.vram += exp.VRAMBytes
+	x.runs++
+}
+
+// room is what a machine has free for a sized request: its memory in bytes, its cores, its GPUs and its video memory in
+// bytes.
+type room struct {
+	mem   int64
+	cores float64
+	gpu   float64
+	vram  int64
 }
 
 // newAdmission returns the admission state of the hosts, the machine sizes, the settling runs and the granted runs. A
@@ -388,8 +422,7 @@ func newAdmission(hosts []HostView, machines []MachineSize, settling []Settling,
 			ledger.runningUnmeasured = true
 			continue
 		}
-		ledger.runningPeak += run.Expected.PeakBytes
-		ledger.runningCores += run.Expected.Cores()
+		ledger.running.add(run.Expected)
 	}
 	return ledgers
 }
@@ -404,25 +437,56 @@ func (a admission) of(machine string) *hostLedger {
 	return l
 }
 
-// admit judges a request with a Kind that its pools cover, on the machines it is judged on (see judgedOn). It returns
-// why the request does not fit, or the empty reason when it does, and when it does it records the request's peak and
-// cores on each of those machines. A request that does not fit holds no other request: a later request that fits is
-// granted past it.
-func (a admission) admit(request Waiting) WaitReason {
+// admit judges a request with a Kind on the machines it may run on. A request with candidates is placed (see place).
+// Any other request is judged on the machines it is judged on (see judgedOn): it returns why the request does not fit,
+// or the empty reason when it does, and when it does it records the request's expectation on each of those machines.
+// The candidate it returns is the one the request is placed on, and it is zero for a request without candidates. A
+// request that does not fit holds no other request: a later request that fits is granted past it.
+func (a admission) admit(request Waiting) (Candidate, WaitReason) {
+	if len(request.Candidates) > 0 {
+		return a.place(request)
+	}
 	machines := judgedOn(request)
 	for _, machine := range machines {
-		if reason := a.of(machine).fits(request.Expected, request.AdmitUnread); reason != "" {
-			return reason
+		if reason := a.of(machine).fits(request.Expected, request.AdmitUnread, false); reason != "" {
+			return Candidate{}, reason
 		}
 	}
 	for _, machine := range machines {
 		a.of(machine).grant(request.Expected)
 	}
-	return ""
+	return Candidate{}, ""
 }
 
-// judgedOn returns the machines a request with a Kind is judged on: the machine its expectation names, else each host
-// its needs name, in need order.
+// place judges a request with candidates on each candidate's machine, and grants it on the one with the most free cores
+// among those where it fits, ties to the earliest candidate, recording its expectation there. It returns that candidate
+// and the empty reason. When no candidate fits, it grants nothing and returns the reason of the candidate with the most
+// free cores, ties to the earliest.
+func (a admission) place(request Waiting) (Candidate, WaitReason) {
+	chosen := -1
+	var chosenCores, mostCores float64
+	var mostReason WaitReason
+	for i, candidate := range request.Candidates {
+		l := a.of(candidate.Machine)
+		r, _ := l.free()
+		reason := l.fits(request.Expected, request.AdmitUnread, candidate.Instance != "")
+		if i == 0 || r.cores > mostCores {
+			mostCores, mostReason = r.cores, reason
+		}
+		if reason == "" && (chosen < 0 || r.cores > chosenCores) {
+			chosen, chosenCores = i, r.cores
+		}
+	}
+	if chosen < 0 {
+		return Candidate{}, mostReason
+	}
+	placed := request.Candidates[chosen]
+	a.of(placed.Machine).grant(request.Expected)
+	return placed, ""
+}
+
+// judgedOn returns the machines a request with a Kind is judged on when it has no candidates: the machine its
+// expectation names, else each host its needs name, in need order.
 func judgedOn(request Waiting) []string {
 	if request.Expected.Machine != "" {
 		return []string{request.Expected.Machine}
@@ -431,75 +495,101 @@ func judgedOn(request Waiting) []string {
 }
 
 // fits reports why a request with the expectation exp does not fit on the machine, or the empty reason when it does.
-// An unsized request needs no reading and no size of the machine: it fits when no unsized run in running is on the
-// machine and no unsized request was granted on it this call, and otherwise it waits for settling. A sized request on a
-// machine whose node agent's view was not read waits for the host, except one a ruling admits there unread
-// (admitUnread), which fits: with no readings there is nothing to judge it by, and the ruling has judged it. A sized
-// request on a machine with a view fits when the view's available memory, less the settling runs' rest and the peaks
-// granted this call, holds its peak, and then when its free cores hold its cores. The free cores of a machine with a
-// view are its CPUs less the larger of its busy CPUs and the cores already counted on it (the sized runs in running and
-// the cores granted this call), so a host busy outside the grants leaves no room for them. A sized request on a
-// machine with no view but a size fits when the size's memory, less the peaks of the sized runs in running and the
-// peaks granted this call, holds its peak, and then when its CPUs, less the same runs' cores and the cores granted
-// this call, hold its cores. A sized request on a machine with neither waits for the host. The memory pressure of a
-// host holds no request: it is shown on the board for the warden to weigh.
-func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
+// instance is set when the machine is an instance candidate. An instance candidate with neither a reading nor a size
+// takes a request only while nothing runs on the machine, so that its first run sizes it, and it waits for settling
+// otherwise. An unsized request needs no reading and no size: it fits when no unsized run in running is on the machine
+// and no unsized request was granted on it this call, and otherwise it waits for settling. A sized request on a machine
+// whose node agent's view was not read waits for the host, except one a ruling admits there unread (admitUnread), which
+// fits: with no readings there is nothing to judge it by, and the ruling has judged it. A sized request on any other
+// machine fits when its room holds it (see room.lacks), and it waits for the host when the machine has neither a
+// reading nor a size. The memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
+func (l *hostLedger) fits(exp Expectation, admitUnread, instance bool) WaitReason {
+	r, known := l.free()
+	if instance && !known {
+		if l.busy() {
+			return WaitSettling
+		}
+		return ""
+	}
 	if !exp.Measured {
 		if l.runningUnmeasured || l.grantedUnmeasured {
 			return WaitSettling
 		}
 		return ""
 	}
-	switch {
-	case l.hasView:
-		if !l.view.Read {
-			if admitUnread {
-				return ""
-			}
-			return WaitHostUnread
+	if l.hasView && !l.view.Read {
+		if admitUnread {
+			return ""
 		}
-		if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
-			return WaitMemory
-		}
-		return l.coresFit(l.viewFreeCores(), exp)
-	case l.hasSize:
-		if l.size.MemBytes-l.runningPeak-l.granted < exp.PeakBytes {
-			return WaitMemory
-		}
-		return l.coresFit(float64(l.size.CPUs)-l.runningCores-l.grantedCores, exp)
-	default:
 		return WaitHostUnread
 	}
-}
-
-// viewFreeCores is the cores free on a machine with a read view: its CPUs less the larger of its busy CPUs and the
-// cores already counted on it, the sized runs in running and the cores granted this call. It takes the larger, not
-// their sum, because a counted run is usually among the busy CPUs already; the busy CPUs also show load the grants do
-// not count.
-func (l *hostLedger) viewFreeCores() float64 {
-	counted := l.runningCores + l.grantedCores
-	return float64(l.view.State.CPUs) - math.Max(l.view.State.BusyCPUs, counted)
-}
-
-// coresFit reports WaitCores when free, the cores free on the machine, do not hold the cores of exp, and the empty
-// reason when they do. The caller works out free: see fits for a machine with a view and for a machine with only a
-// size.
-func (l *hostLedger) coresFit(free float64, exp Expectation) WaitReason {
-	if free < exp.Cores() {
-		return WaitCores
+	if !known {
+		return WaitHostUnread
 	}
-	return ""
+	return r.lacks(exp)
+}
+
+// free is the room the machine has for a sized request: from its reading when it has one read, else from its size, and
+// false when it has neither. A reading gives the free cores as its CPUs less the larger of its busy CPUs and the cores
+// counted on the machine, the free GPUs as its GPUs less the larger of its GPUBusy and the GPUs counted, and the free
+// video memory as its VRAMBytes less the larger of its VRAMUsed and the video memory counted. The counted amounts are
+// those of the sized runs in running and of the requests granted this call. It takes the larger, not their sum, because
+// a counted run is usually among the busy CPUs and GPUs already; the busy figures also show load the grants do not
+// count. A size has no busy figures, so its room is its totals less what is counted.
+func (l *hostLedger) free() (room, bool) {
+	switch {
+	case l.hasView && l.view.Read:
+		s := l.view.State
+		return room{
+			mem:   bytesOf(s.MemAvailable) - l.settlingRest - l.granted.peak,
+			cores: float64(s.CPUs) - math.Max(s.BusyCPUs, l.running.cores+l.granted.cores),
+			gpu:   float64(s.GPUs) - math.Max(s.GPUBusy, l.running.gpu+l.granted.gpu),
+			vram:  bytesOf(s.VRAMBytes) - max(bytesOf(s.VRAMUsed), l.running.vram+l.granted.vram),
+		}, true
+	case l.hasSize:
+		m := l.size
+		return room{
+			mem:   m.MemBytes - l.running.peak - l.granted.peak,
+			cores: float64(m.CPUs) - l.running.cores - l.granted.cores,
+			gpu:   float64(m.GPUs) - l.running.gpu - l.granted.gpu,
+			vram:  m.VRAMBytes - l.running.vram - l.granted.vram,
+		}, true
+	default:
+		return room{}, false
+	}
+}
+
+// lacks reports why the room does not hold a sized request with the expectation exp: it checks memory, then cores, then
+// GPUs, then video memory, and gives the empty reason when the room holds all four. GPUs and video memory are checked
+// only when the request names some, so a machine that provides none refuses exactly the requests that name some.
+func (r room) lacks(exp Expectation) WaitReason {
+	switch {
+	case r.mem < exp.PeakBytes:
+		return WaitMemory
+	case r.cores < exp.Cores():
+		return WaitCores
+	case exp.GPU > 0 && r.gpu < exp.GPU:
+		return WaitGPU
+	case exp.VRAMBytes > 0 && r.vram < exp.VRAMBytes:
+		return WaitVRAM
+	default:
+		return ""
+	}
+}
+
+// busy reports whether a run is in running on the machine or was granted on it during the call, sized or not.
+func (l *hostLedger) busy() bool {
+	return l.runningUnmeasured || l.grantedUnmeasured || l.running.runs > 0 || l.granted.runs > 0
 }
 
 // grant records a request with the expectation exp as granted on the machine. An unsized request holds the machine for
-// the rest of the call, and a sized one holds its peak and its cores.
+// the rest of the call, and a sized one holds its peak, cores, GPUs and video memory.
 func (l *hostLedger) grant(exp Expectation) {
 	if !exp.Measured {
 		l.grantedUnmeasured = true
 		return
 	}
-	l.granted += exp.PeakBytes
-	l.grantedCores += exp.Cores()
+	l.granted.add(exp)
 }
 
 // restOf is the memory a settling run still needs: its expected peak less its current memory, never below zero. A
