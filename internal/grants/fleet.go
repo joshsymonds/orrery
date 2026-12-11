@@ -370,12 +370,18 @@ func (b *Broker) liveOfLocked(class string) []FleetInstance {
 }
 
 // judgedMachinesLocked returns the machine sizes Plan judges by: the sizes fleet_machines keeps, then the size of each
-// live instance, sized from its CPUs, memory, GPUs and video memory, so that the instance's ledger is its own.
+// live instance that reports its CPUs and memory, sized from its CPUs, memory, GPUs and video memory, so that the
+// instance's ledger is its own. A live instance with no CPUs or no memory reported, as a new instance lists until a run
+// reports its size, has no size: Plan judges a request on it with neither a reading nor a size, so the first run that
+// goes to it sizes it (see hostLedger.fits).
 func (b *Broker) judgedMachinesLocked() []MachineSize {
 	machines := slices.Clone(b.machines)
 	live := b.liveLocked()
 	for _, name := range slices.Sorted(maps.Keys(live)) {
 		inst := live[name]
+		if inst.CPUs == 0 || inst.MemBytes == 0 {
+			continue
+		}
 		machines = append(machines, MachineSize{
 			Machine: inst.Name, CPUs: inst.CPUs, MemBytes: inst.MemBytes, GPUs: inst.GPUs, VRAMBytes: inst.VRAMBytes,
 		})

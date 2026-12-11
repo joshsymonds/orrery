@@ -251,6 +251,59 @@ func TestBrokerPlaceFailedListLeavesInstancesOut(t *testing.T) {
 	wantRuns(t, b, "once the list reads gate-1", "a")
 }
 
+// unsizedGateBroker returns a broker whose requesting host, testHost, has 2 CPUs, all busy, and whose class placeGate
+// has one live instance, gate-1, listed with no CPUs and no memory, as a new instance lists until a run reports its
+// size. Its commands take their expectations from sizes.
+func unsizedGateBroker(t *testing.T, sizes *fitSizes) (*Broker, <-chan struct{}) {
+	t.Helper()
+	states := newAdmitHosts()
+	states.set(testHost, placeState(2, 2))
+	b, ends := fitBroker(t, openStore(t), states, sizes.expect, nil, nil)
+	b.SetClasses([]hosts.Class{placeGateClass()}, "")
+	b.SetInstances(placeGate, []FleetInstance{{Name: "gate-1", State: string(store.FleetHostLive)}}, "")
+	return b, ends
+}
+
+// TestBrokerPlaceUnsizedLiveInstanceTakesOneRun checks that a live instance with no reported size takes one run, which
+// sizes it. testHost has no free cores, so a 1-core request routed to placeGate is granted on gate-1, the instance with
+// no CPUs and no memory. A second 1-core request then waits while the first runs on gate-1, and it is not refused. A
+// request wider than testHost's 2 CPUs is granted on gate-1 too, not refused because gate-1 has no known total that
+// lacks it.
+func TestBrokerPlaceUnsizedLiveInstanceTakesOneRun(t *testing.T) {
+	route := Route{Runner: "ssh", Classes: []string{placeGate}}
+	gate1 := Candidate{
+		Machine: "gate-1", Runner: "ssh", Address: "orrery@gate-1.tailnet", Class: placeGate, Instance: "gate-1",
+	}
+
+	t.Run("one run sizes it and a second waits", func(t *testing.T) {
+		sizes := newFitSizes()
+		sizes.set("first", placeCores(1))
+		sizes.set("second", placeCores(1))
+		b, ends := unsizedGateBroker(t, sizes)
+		def := awakePool(t, "fleet", 4, "m1", "m2", "m3")
+		first, _ := grantOf(t, b, placeRun(def, testHost, "first", "first", route))
+		if first.Placed != gate1 {
+			t.Fatalf("first run placed = %+v, want %+v", first.Placed, gate1)
+		}
+		second := start(t.Context(), b, placeRun(def, testHost, "second", "second", route))
+		second.next(t)
+		awaitQuiet(b, ends)
+		wantRuns(t, b, "while the first run sizes gate-1", "first")
+		soleWaiter(t, b)
+	})
+
+	t.Run("a request the requesting host cannot hold is not refused", func(t *testing.T) {
+		sizes := newFitSizes()
+		sizes.set("wide", placeCores(4))
+		b, _ := unsizedGateBroker(t, sizes)
+		def := awakePool(t, "fleet", 4, "m1", "m2", "m3")
+		wide, _ := grantOf(t, b, placeRun(def, testHost, "wide", "wide", route))
+		if wide.Placed != gate1 {
+			t.Fatalf("wide run placed = %+v, want %+v", wide.Placed, gate1)
+		}
+	})
+}
+
 // TestBrokerPlaceGrantCarriesRunnerAndAddress checks that a grant placed on a fixed host carries the route's runner, the
 // class's address with the host's name in place of {name}, and the class. testHost has 2 CPUs free and placeFixed 8,
 // so the request, which needs 2 cores, is placed on placeFixed.
