@@ -133,7 +133,9 @@ const holdScopePrefix = "orrery-hold-"
 // Ref is its unit: a capture id, a step id or a node check id. Epic and Ref are empty for a request orreryd did not
 // launch. Task is the label T<n> of the task the request's epic gives the run, empty when none. Repository is the
 // absolute path of the repository the run belongs to on its host, and Workspace is the directory the run runs in.
-// Limit is the time limit the run was given, zero for none.
+// Limit is the time limit the run was given, zero for none. Routes lists the places the request may run, in the order
+// the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
+// free on a machine to start there.
 type Request struct {
 	Project    string
 	Pools      []pools.Pool
@@ -151,17 +153,21 @@ type Request struct {
 	Repository string
 	Workspace  string
 	Limit      time.Duration
+	Routes     []Route
+	Starting   Requirement
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
 // cost when the request was granted, and it is unmeasured when there was no expectation. QueuedAt is the request's arrival
-// in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited.
+// in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited. Placed is the
+// candidate the grant runs on, zero when the request has no routes.
 type Grant struct {
 	ID        string
 	Members   []Member
 	Expected  Expectation
 	QueuedAt  time.Time
 	GrantedAt time.Time
+	Placed    Candidate
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
