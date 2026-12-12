@@ -27,8 +27,9 @@ type WardenChoice string
 // The choices a warden step makes. WardenReorder moves the host's waiting requests into a new order. WardenCancel
 // cancels a capture. WardenAsk sends a question to the gatherers of an epic. WardenWait does nothing and checks again
 // later. WardenTell tells the owner of the host what the warden has seen. WardenLetRun, WardenRerun and WardenMove rule
-// on a marked run with no task: the run goes on, reruns on its host, or reruns on the host Host names. WardenAdmit
-// admits a request that waits because the host's state cannot be read, on the host, without readings.
+// on an exceptional run the wake names, with no task: the run goes on, reruns on its host, or reruns on the host Host
+// names. WardenAdmit admits a request that waits because the host's state cannot be read, on the host,
+// without readings.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
@@ -343,8 +344,8 @@ func (w *Warden) nextWork(host string) (wardenWork, bool) {
 	return wardenWork{}, false
 }
 
-// mergeWardenWakes merges wakes, at least one, into the wake a step starts for: each reason once, every Why line, and
-// the time now.
+// mergeWardenWakes merges wakes, at least one, into the wake a step starts for: each reason once, every Why line, every
+// WokenRun in order, and the time now.
 func mergeWardenWakes(wakes []grants.WardenWake, now time.Time) grants.WardenWake {
 	merged := grants.WardenWake{Host: wakes[0].Host, At: now}
 	seen := make(map[grants.WakeReason]bool)
@@ -356,6 +357,7 @@ func mergeWardenWakes(wakes []grants.WardenWake, now time.Time) grants.WardenWak
 			}
 		}
 		merged.Why = append(merged.Why, wake.Why...)
+		merged.Runs = append(merged.Runs, wake.Runs...)
 	}
 	return merged
 }
@@ -366,7 +368,7 @@ func mergeWardenWakes(wakes []grants.WardenWake, now time.Time) grants.WardenWak
 // as the outcome.
 func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWake, last string) {
 	if wakeHas(wake, grants.WakeExceptional) {
-		w.handExceptional(ctx, host, w.read(ctx, host))
+		w.handExceptional(ctx, host, w.read(ctx, host), wake)
 	}
 	step, err := w.start(ctx, host, wake, last)
 	if err != nil {
@@ -386,8 +388,8 @@ func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWak
 // start starts the warden's step for wake on host and returns the step's id, or "" when the wake starts no step. The step
 // runs on the controller, read-only at the HEAD of the warden's home there, whatever host it judges: the board it judges
 // is read from the broker, which runs on the controller, and its choices are carried out there, so nothing it needs is
-// on the host it judges, and a host that takes no work still has its warden. The prompt holds the marked runs the warden
-// rules on host.
+// on the host it judges, and a host that takes no work still has its warden. The prompt holds the exceptional runs the
+// wake names that the warden rules on host.
 func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake, last string) (string, error) {
 	in := w.read(ctx, host)
 	if !w.startsStep(ctx, host, in.Board, wake) {
@@ -406,7 +408,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	}
 	in.Wake = wake
 	in.Last = last
-	in.Exceptional = w.ruledExceptional(ctx, host, in)
+	in.Exceptional = w.ruledExceptional(ctx, host, in, wake)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
 		Agent:       agent,
 		Prompt:      WardenPrompt(in),
@@ -415,7 +417,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		ReadOnly:    true,
 		Task:        wardenTaskPrefix + host,
 		Host:        w.cfg.Controller,
-		ReturnCheck: wardenReturnCheck(in.Board, w.cfg.Hosts),
+		ReturnCheck: wardenReturnCheck(in.Board, wake, w.cfg.Hosts),
 		Unjudged:    true,
 		Role:        wardenStepRole,
 	})
@@ -428,13 +430,14 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	return step, nil
 }
 
-// startsStep reports whether the wake on host, whose board is board, starts a step. An exceptional wake with a run the
-// warden rules starts one. An exceptional wake with nothing for the warden to rule, and no other reason, starts none:
-// the run it was woken for is its task's to rule. Any other wake starts one while a request waits on host, and none
-// when nothing waits there, since then the warden has nothing to judge.
+// startsStep reports whether the wake on host, whose board is board, starts a step. An exceptional wake that names a
+// run the warden rules starts one, a due look included. An exceptional wake with nothing for the warden to rule, and no
+// other reason, starts none: the run it was woken for is its task's to rule, or it is ruled by no one. Any other wake
+// starts one while a request waits on host, and none when nothing waits there, since then the warden has nothing to
+// judge.
 func (w *Warden) startsStep(ctx context.Context, host string, board grants.Board, wake grants.WardenWake) bool {
 	if wakeHas(wake, grants.WakeExceptional) {
-		if len(ruledRuns(board)) > 0 {
+		if len(ruledRuns(board, wake)) > 0 {
 			return true
 		}
 		if !slices.ContainsFunc(wake.Reasons, func(reason grants.WakeReason) bool {
@@ -651,14 +654,20 @@ func (w *Warden) logFailure(ctx context.Context, err error, doing string, attrs 
 	w.cfg.Logger.ErrorContext(ctx, "warden failed", append(attrs, "doing", doing, "err", err)...)
 }
 
-// wardenReturnCheck returns the return check of a warden step that read board, which resolves the hosts a move may
-// name with hosts. A return whose ids name nothing on board, or that lacks the fields its choice needs, fails the check
-// with a line for each fault, and the step is sent back to return again.
-func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Context, json.RawMessage) []string {
+// wardenReturnCheck returns the return check of a warden step that read board for wake, which resolves the hosts a move
+// may name with hosts. A return whose ids name nothing on board, or that lacks the fields its choice needs, fails the
+// check with a line for each fault, and the step is sent back to return again. The runs a return may rule on are the
+// runs wake names that are on board (see namedRuns).
+func wardenReturnCheck(
+	board grants.Board, wake grants.WardenWake, hosts hostexec.Hosts,
+) func(context.Context, json.RawMessage) []string {
 	waiting := map[string]grants.WaitReason{}
 	captures := map[string]bool{}
 	epics := map[string]bool{}
 	runs := map[string]grants.BoardRun{}
+	for _, run := range namedRuns(board, wake) {
+		runs[run.Grant] = run
+	}
 	for _, wait := range board.Waiting {
 		waiting[wait.Request] = wait.Reason
 		epics[wait.Epic] = true
@@ -670,9 +679,6 @@ func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Co
 		epics[run.Epic] = true
 		if run.Kind == grants.KindCapture {
 			captures[run.Ref] = true
-		}
-		if exceptionalMarked(run) {
-			runs[run.Grant] = run
 		}
 	}
 	return func(_ context.Context, value json.RawMessage) []string {
@@ -696,7 +702,7 @@ func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Co
 // wardenChoiceFailures returns the faults of the choice of ret that board does not allow or that lacks a field its
 // choice needs: requests not waiting on host, by the reason each waits for in waiting, a capture that is not queued or
 // running on host, an epic with no request on host, the faults of an admit (wardenAdmitFailures), and the faults of a
-// choice on a marked run (wardenRunFailures).
+// choice on an exceptional run (wardenRunFailures).
 func wardenChoiceFailures(
 	ret WardenReturn, host string, waiting map[string]grants.WaitReason, captures, epics map[string]bool,
 	runs map[string]grants.BoardRun, hosts hostexec.Hosts,
@@ -724,19 +730,20 @@ func wardenChoiceFailures(
 		"choice %q is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move, admit", ret.Choice)}
 }
 
-// wardenRunFailures returns the faults of a let_run, rerun or move of ret on host. The run must be a marked run on host
-// that names no task. A let_run must name a delay above zero. A move must name a host other than host that hosts
-// resolves, and must not be of a release step, which runs on the controller.
+// wardenRunFailures returns the faults of a let_run, rerun or move of ret on host. The run must be one the wake names
+// that is on host, and it must name no task. A let_run must name a delay above zero. A move must name a host other than
+// host that hosts resolves, and must not be of a release step, which runs on the controller.
 func wardenRunFailures(
 	ret WardenReturn, host string, runs map[string]grants.BoardRun, hosts hostexec.Hosts,
 ) []string {
 	var failures []string
-	run, marked := runs[ret.Run]
+	run, named := runs[ret.Run]
 	switch {
 	case ret.Run == "":
 		failures = append(failures, fmt.Sprintf("%s names no run", ret.Choice))
-	case !marked:
-		failures = append(failures, fmt.Sprintf("run %s is not a marked run on host %s", ret.Run, host))
+	case !named:
+		failures = append(failures, fmt.Sprintf(
+			"run %s is not a marked run on host %s that the wake names", ret.Run, host))
 	case run.Task != "":
 		failures = append(failures, fmt.Sprintf(
 			"run %s names task %s, so it is ruled by its task's orchestrator", ret.Run, run.Task))
@@ -746,7 +753,7 @@ func wardenRunFailures(
 		failures = append(failures, "let_run gives no nextCheckSeconds above zero, so it names no look")
 	}
 	if ret.Choice == WardenMove {
-		if marked && releaseStepArgv(run.Command) {
+		if named && releaseStepArgv(run.Command) {
 			failures = append(failures, fmt.Sprintf(
 				"move is refused for run %s, a release step, which runs on the controller", ret.Run))
 		}

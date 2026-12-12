@@ -14,6 +14,14 @@ import (
 // exceptionalWaitReturn is the done return of a warden step that waits, which the tests queue for the steps they expect.
 const exceptionalWaitReturn = `{"status":"done","choice":"wait","reason":"the run is still going"}`
 
+// exceptionalWakeOf returns a wake of host box for why, which names runs as the broker names the runs an exceptional
+// wake is for.
+func exceptionalWakeOf(why string, runs ...grants.WokenRun) grants.WardenWake {
+	wake := wardenTestWake(grants.WakeExceptional, why)
+	wake.Runs = runs
+	return wake
+}
+
 // TestExceptionalRunWakesHandsTaskRunToOrchestrator checks an exceptional wake for a run marked failure that names a task:
 // its task's orchestrator is handed the run with the history of its command, its newest output and key lines, the load of
 // the host and what the run is for, and no warden step starts, though requests with epics wait.
@@ -56,7 +64,8 @@ func TestExceptionalRunWakesHandsTaskRunToOrchestrator(t *testing.T) {
 
 	w.Wake(
 		t.Context(),
-		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-task passed its failure point"),
+		exceptionalWakeOf("exceptional run on box: g-task passed its failure point",
+			grants.WokenRun{Grant: "g-task", For: grants.WakeForFailure}),
 	)
 	w.drives.Wait()
 
@@ -119,7 +128,8 @@ func TestExceptionalRunWakesWardenRulesRunWithoutTask(t *testing.T) {
 
 	w.Wake(
 		t.Context(),
-		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-warden passed its failure point"),
+		exceptionalWakeOf("exceptional run on box: g-warden passed its failure point",
+			grants.WokenRun{Grant: "g-warden", For: grants.WakeForFailure}),
 	)
 	w.drives.Wait()
 
@@ -161,7 +171,8 @@ func TestExceptionalRunWakesStepOnControllerWithNoEpic(t *testing.T) {
 
 	w.Wake(
 		t.Context(),
-		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-release passed its disaster point"),
+		exceptionalWakeOf("exceptional run on box: g-release passed its disaster point",
+			grants.WokenRun{Grant: "g-release", For: grants.WakeForDisaster}),
 	)
 	w.drives.Wait()
 
@@ -209,7 +220,10 @@ func TestExceptionalRunWakesNoRunRuledByBoth(t *testing.T) {
 	}
 	f.steps.queue(wardenDoneRow(exceptionalWaitReturn))
 
-	w.Wake(t.Context(), wardenTestWake(grants.WakeExceptional, "exceptional run on box: two runs passed a point"))
+	w.Wake(t.Context(), exceptionalWakeOf("exceptional run on box: two runs passed a point",
+		grants.WokenRun{Grant: "g-task", For: grants.WakeForDisaster},
+		grants.WokenRun{Grant: "g-warden", For: grants.WakeForFailure},
+	))
 	w.drives.Wait()
 
 	handed := f.tasks.handed()
@@ -254,7 +268,8 @@ func TestExceptionalRunHistoryReadsTheProject(t *testing.T) {
 	}}
 	w.Wake(
 		t.Context(),
-		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-task passed its failure point"),
+		exceptionalWakeOf("exceptional run on box: g-task passed its failure point",
+			grants.WokenRun{Grant: "g-task", For: grants.WakeForFailure}),
 	)
 	w.drives.Wait()
 
