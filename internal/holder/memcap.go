@@ -121,8 +121,10 @@ func (m memoryCap) limit() string {
 }
 
 // cost reads what the holder's scope has cost: the usage_usec of its cpu.stat, the CPU time it used, and its memory.peak,
-// the most memory it reached. Both are read from the scope's directory. It returns why the cost cannot be read, and a zero
-// GateCost: the holder runs in no holder scope, or one of the files is missing or malformed. Otherwise the reason is empty.
+// the most memory it reached. Both are read from the scope's directory. It also reads the full total of its cpu.pressure,
+// the time the scope counts as full, into HeldUsec; a cpu.pressure file that is missing or malformed leaves HeldUsec nil
+// and does not stop the rest. It returns why the cost cannot be read, and a zero GateCost: the holder runs in no holder
+// scope, or cpu.stat or memory.peak is missing or malformed. Otherwise the reason is empty.
 func (m memoryCap) cost() (GateCost, string) {
 	dir, ok := m.dir()
 	if !ok {
@@ -136,7 +138,33 @@ func (m memoryCap) cost() (GateCost, string) {
 	if !ok {
 		return GateCost{}, "memory.peak missing or malformed"
 	}
-	return GateCost{CPUUsec: cpu, PeakBytes: peak}, ""
+	cost := GateCost{CPUUsec: cpu, PeakBytes: peak}
+	if held, read := readHeldUsec(filepath.Join(dir, "cpu.pressure")); read {
+		cost.HeldUsec = &held
+	}
+	return cost, ""
+}
+
+// readHeldUsec returns the total of the full line of the cpu.pressure file at path, in microseconds, and false when the
+// file cannot be read or has no full line holding a total count. The some line is not read.
+func readHeldUsec(path string) (int64, bool) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(data)) {
+		rest, found := strings.CutPrefix(line, "full ")
+		if !found {
+			continue
+		}
+		for field := range strings.FieldsSeq(rest) {
+			if value, ok := strings.CutPrefix(field, "total="); ok {
+				return parseCount(value)
+			}
+		}
+		return 0, false
+	}
+	return 0, false
 }
 
 // readCPUUsec returns the usage_usec line of the cpu.stat file at path, and false when the file cannot be read or has no
