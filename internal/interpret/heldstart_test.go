@@ -223,7 +223,7 @@ func TestDesignHeldEpicStartsFromOriginHead(t *testing.T) {
 	for _, decision := range row.Decisions {
 		if decision.ID == "held-start" && decision.Maker.By == store.MakerOrreryd &&
 			strings.Contains(decision.Text, heldStartCommit) &&
-			strings.Contains(decision.Text, "once its last predecessor shipped") {
+			strings.Contains(decision.Text, "once every contract it starts after had shipped") {
 			started = true
 		}
 	}

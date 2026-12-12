@@ -12,7 +12,7 @@ public interface DesignStartAfterOrBuilder extends
 
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -21,7 +21,7 @@ public interface DesignStartAfterOrBuilder extends
   java.lang.String getAfter();
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>

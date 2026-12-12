@@ -181,3 +181,59 @@ func TestDesignDraftsServedCareOfUnreadableBody(t *testing.T) {
 	}
 	checkDesignServed(t, client, want)
 }
+
+// TestDesignDraftsServedWithWhatTheyStartAfter checks that List and Get serve a draft with the contracts and drafts it
+// starts after, each with its reason, and serve a proposed contract that starts after a draft with that draft's id.
+func TestDesignDraftsServedWithWhatTheyStartAfter(t *testing.T) {
+	t.Parallel()
+	st, path := openContractStore(t)
+	seedDesignOfTwo(t, st)
+	alpha := store.ContractDraft{
+		ID: draftAlphaID, Design: designTwoID, Repository: "/synthetic/repo", Title: "Synthetic alpha",
+		Body: draftTestBody(t, draftAlphaID, "Synthetic alpha", "serious"), Words: "Synthetic alpha words.",
+		Writer: designSession, Created: time.Unix(designTime+30, 0), Updated: time.Unix(designTime+30, 0),
+	}
+	beta := store.ContractDraft{
+		ID: draftBetaID, Design: designTwoID, Repository: "/synthetic/repo", Title: "Synthetic beta",
+		Body: draftTestBody(t, draftBetaID, "Synthetic beta", "severe"), Words: "Synthetic beta words.",
+		Writer: designSession, Created: time.Unix(designTime+60, 0), Updated: time.Unix(designTime+60, 0),
+	}
+	seedDraft(t, st, alpha)
+	seedDraft(t, st, beta)
+	edges := []struct{ contract, after, reason string }{
+		{draftAlphaID, designFirstID, "Synthetic reason one."},
+		{draftBetaID, draftAlphaID, ""},
+		{designSecondID, draftBetaID, "Synthetic reason two."},
+	}
+	for i, edge := range edges {
+		if err := st.AddDesignEdge(
+			t.Context(), designTwoID, edge.contract, edge.after, edge.reason, time.Unix(designTime+90+int64(i), 0),
+		); err != nil {
+			t.Fatalf("AddDesignEdge %s after %s: %v", edge.contract, edge.after, err)
+		}
+	}
+	client := designsClient(t, contractsHandler(t, store.NewReader(path), nil))
+
+	want := wantDesignOfTwo()
+	want.Contracts[1].After = []string{designFirstID, draftBetaID}
+	want.Contracts[1].StartsAfter = []*orreryv1.DesignStartAfter{
+		{After: designFirstID}, {After: draftBetaID, Reason: "Synthetic reason two."},
+	}
+	want.Drafts = []*orreryv1.DesignDraft{
+		{
+			Id: draftAlphaID, Title: "Synthetic alpha", Repository: "/synthetic/repo", Care: "serious",
+			Body: alpha.Body, Words: "Synthetic alpha words.", Writer: designSession,
+			Created: designTime + 30, Updated: designTime + 30,
+			After:       []string{designFirstID},
+			StartsAfter: []*orreryv1.DesignStartAfter{{After: designFirstID, Reason: "Synthetic reason one."}},
+		},
+		{
+			Id: draftBetaID, Title: "Synthetic beta", Repository: "/synthetic/repo", Care: "severe",
+			Body: beta.Body, Words: "Synthetic beta words.", Writer: designSession,
+			Created: designTime + 60, Updated: designTime + 60,
+			After:       []string{draftAlphaID},
+			StartsAfter: []*orreryv1.DesignStartAfter{{After: draftAlphaID}},
+		},
+	}
+	checkDesignServed(t, client, want)
+}

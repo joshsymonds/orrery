@@ -53,7 +53,8 @@ type DesignsClient interface {
 	GetDesign(context.Context, *connect.Request[v1.GetDesignRequest]) (*connect.Response[v1.GetDesignResponse], error)
 	// ListDesigns returns every stored design, with its contracts.
 	ListDesigns(context.Context, *connect.Request[v1.ListDesignsRequest]) (*connect.Response[v1.ListDesignsResponse], error)
-	// OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
+	// OrderDesign adds starts-after edges from one contract or draft of a design to others of it, or removes them, and
+	// returns the stored design.
 	OrderDesign(context.Context, *connect.Request[v1.OrderDesignRequest]) (*connect.Response[v1.OrderDesignResponse], error)
 	// SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
 	SetDesignIdea(context.Context, *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error)
@@ -145,7 +146,8 @@ type DesignsHandler interface {
 	GetDesign(context.Context, *connect.Request[v1.GetDesignRequest]) (*connect.Response[v1.GetDesignResponse], error)
 	// ListDesigns returns every stored design, with its contracts.
 	ListDesigns(context.Context, *connect.Request[v1.ListDesignsRequest]) (*connect.Response[v1.ListDesignsResponse], error)
-	// OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
+	// OrderDesign adds starts-after edges from one contract or draft of a design to others of it, or removes them, and
+	// returns the stored design.
 	OrderDesign(context.Context, *connect.Request[v1.OrderDesignRequest]) (*connect.Response[v1.OrderDesignResponse], error)
 	// SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
 	SetDesignIdea(context.Context, *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error)

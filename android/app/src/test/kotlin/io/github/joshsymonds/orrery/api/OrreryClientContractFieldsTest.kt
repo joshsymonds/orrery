@@ -8,6 +8,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDelegation
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
@@ -90,6 +91,31 @@ class OrreryClientContractFieldsTest {
 
             assertEquals(listOf(DesignStartAfterRow(FIRST, "it reads the feed's changes")), contracts[0].startsAfter)
             assertEquals(emptyList<DesignStartAfterRow>(), contracts[1].startsAfter)
+        }
+    }
+
+    @Test
+    fun aDraftOfADesignCarriesWhatItStartsAfterWithEachReason() {
+        FakeOrreryServer().use { server ->
+            val design = Design.newBuilder()
+                .setId(DESIGN)
+                .addContracts(DesignContract.newBuilder().setId(FIRST))
+                .addDrafts(
+                    DesignDraft.newBuilder()
+                        .setId(CONTRACT)
+                        .addAfter(FIRST)
+                        .addStartsAfter(DesignStartAfter.newBuilder().setAfter(FIRST).setReason("it reads the feed's changes")),
+                )
+                .addDrafts(DesignDraft.newBuilder().setId("example-owner/example-quiet"))
+                .build()
+            server.respond(DESIGNS_GET, DesignsGetResponse.newBuilder().setDesign(design).build())
+
+            val drafts = OrreryClient(server.baseUrl).design(DESIGN)!!.design.drafts
+
+            assertEquals(listOf(FIRST), drafts[0].after)
+            assertEquals(listOf(DesignStartAfterRow(FIRST, "it reads the feed's changes")), drafts[0].startsAfter)
+            assertEquals(emptyList<String>(), drafts[1].after)
+            assertEquals(emptyList<DesignStartAfterRow>(), drafts[1].startsAfter)
         }
     }
 

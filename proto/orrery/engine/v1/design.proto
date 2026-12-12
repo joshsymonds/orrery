@@ -14,7 +14,8 @@ service Designs {
   // ListDesigns returns every stored design, with its contracts.
   rpc ListDesigns(ListDesignsRequest) returns (ListDesignsResponse);
 
-  // OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
+  // OrderDesign adds starts-after edges from one contract or draft of a design to others of it, or removes them, and
+  // returns the stored design.
   rpc OrderDesign(OrderDesignRequest) returns (OrderDesignResponse);
 
   // SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
@@ -66,20 +67,25 @@ message ListDesignsResponse {
   repeated StoredDesign designs = 1;
 }
 
-// OrderDesignRequest sets the contracts one contract of a design starts after.
+// OrderDesignRequest adds or removes starts-after edges from one contract of a design. Each contract it names is a
+// contract of the design or a draft that joins it.
 message OrderDesignRequest {
   // The design the contract belongs to.
   string design = 1;
 
-  // The contract whose starts-after edges are set.
+  // The contract or draft whose starts-after edges are added or removed.
   string contract = 2;
 
-  // The contracts the contract starts after, all of the same design. They replace its earlier ones, and empty names
-  // none.
+  // The contracts and drafts of the same design the edges join contract to. Each is added as an edge beside the
+  // contract's earlier ones, or removed when remove is set. Empty adds or removes none.
   repeated string after = 3;
 
-  // Why the contract starts after the contracts in after. Empty gives none.
+  // Why the contract starts after the contracts in after. Empty gives none. It is ignored when remove is set.
   string reason = 4;
+
+  // Remove deletes the stored edge from contract to each contract in after, in place of adding it. An edge that is not
+  // stored is refused as not found, with a message that names both contracts.
+  bool remove = 5;
 }
 
 // OrderDesignResponse carries the design OrderDesign returns.
@@ -106,7 +112,7 @@ message SetDesignIdeaResponse {
   StoredDesign design = 1;
 }
 
-// StoredDesign is a design as stored: its contracts and the order they start in.
+// StoredDesign is a design as stored: its contracts and drafts and the order they start in.
 message StoredDesign {
   // The design's id.
   string id = 1;
@@ -131,6 +137,10 @@ message StoredDesign {
 
   // The orrery name of the host the design's steps run on.
   string host = 8;
+
+  // The design's drafts, the contracts written and not yet proposed, ordered by created then id. They are apart from
+  // contracts.
+  repeated StoredDesignDraft drafts = 9;
 }
 
 // StoredDesignEdge is one contract a contract starts after, with the reason it starts after it.
@@ -160,7 +170,7 @@ message StoredDesignContract {
   // The contract's place in its design's start order, counted from 1.
   int64 position = 5;
 
-  // The ids of the contracts this one starts after, all of the same design. Empty names none.
+  // The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
   repeated string after = 6;
 
   // The id of the epic made from the contract, or empty when none has been made.
@@ -172,4 +182,24 @@ message StoredDesignContract {
   // The edges this contract starts after, in the order after lists them, each with its reason. Empty when ordered with
   // none.
   repeated StoredDesignEdge starts_after = 9;
+}
+
+// StoredDesignDraft is a draft as its design holds it: a contract written and not yet proposed, and the contracts and
+// drafts it starts after. A draft proposed under its id keeps these edges as a contract.
+message StoredDesignDraft {
+  // The draft's id.
+  string id = 1;
+
+  // The draft's title.
+  string title = 2;
+
+  // The repository the draft changes.
+  string repository = 3;
+
+  // The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+  repeated string after = 4;
+
+  // The edges this draft starts after, in the order after lists them, each with its reason. Empty when ordered with
+  // none.
+  repeated StoredDesignEdge starts_after = 5;
 }

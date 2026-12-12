@@ -186,6 +186,10 @@ export function recordLook(item: ConversationItem, record: DesignsGetResponse | 
       const text = afters.length === 0 ? `Ordered ${slug}.` : `Ordered ${slug} after ${afters.join(" and ")}.`;
       return look("engine", "design", "Design", text, "", contract);
     }
+    case "unordered": {
+      const afters = ids.slice(1).map((after) => contractSlug(after));
+      return look("engine", "design", "Design", `${slug} no longer starts after ${afters.join(" and ")}.`, "", contract);
+    }
     case "research returned":
       return look("quiet", "design", "Design", "The scout came back.", words);
     case "reproduce returned":

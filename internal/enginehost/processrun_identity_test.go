@@ -103,7 +103,8 @@ func TestProcessRunRecordedKinds(t *testing.T) {
 			t.Fatalf("end = %q, want done for a green gate", row.End)
 		}
 		requireRecordedRun(t, f.store, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: stepLoopID,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: stepLoopID,
 			Gate: "gate-1", Round: 1, Host: "engine-a", Argv: []string{gate}, Revision: commit,
 			Output:  "step " + stepLoopID + " check " + stepLoopGateName + " round 1",
 			Started: identityClock(), Ended: identityClock(), Exit: processRunInt(0), Killed: processRunBool(false),
@@ -147,7 +148,8 @@ func TestProcessRunRecordedKinds(t *testing.T) {
 		}
 		// The grant was never stored, so its start cannot be read, and the run's start is unmeasured.
 		requireRecordedRun(t, f.store, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: stepLoopID,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: stepLoopID,
 			Gate: "gate-1", Round: 1, Host: "engine-a", Argv: run.Argv, Revision: commit,
 			Output: "step " + stepLoopID + " check " + stepLoopGateName + " round 1",
 			Ended:  identityClock(), Exit: processRunInt(0), Killed: processRunBool(false),
@@ -182,7 +184,8 @@ func TestProcessRunRecordedKinds(t *testing.T) {
 		// The argv is the sandboxed command the gate ran, which the sandbox tests check, so the test names it as the
 		// run recorded it.
 		requireRecordedRun(t, f.st, store.ProcessRun{
-			Kind: store.ProcessRunNodeCheck, Repository: f.repo, Epic: nodeCheckEpic, Step: nodeCheckStepID,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunNodeCheck, Repository: f.repo, Epic: nodeCheckEpic, Step: nodeCheckStepID,
 			Argv: got[0].Argv, Revision: f.head, Output: "node check " + nodeCheckID,
 			Started: identityClock(), Ended: identityClock(), Exit: processRunInt(0), Killed: processRunBool(false),
 			Machine: "", HostLoadStart: processRunFloat(25), HostLoadEnd: processRunFloat(75),
@@ -203,7 +206,8 @@ func TestProcessRunRecordedKinds(t *testing.T) {
 		nodeCheckEnded(t, f.ended)
 
 		requireRecordedRun(t, f.st, store.ProcessRun{
-			Kind: store.ProcessRunReleaseStep, Repository: f.repo, Epic: nodeCheckEpic, Argv: argv,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunReleaseStep, Repository: f.repo, Epic: nodeCheckEpic, Argv: argv,
 			Revision: f.head, Output: "node check " + nodeCheckID,
 			Started: identityClock(), Ended: identityClock(), Exit: processRunInt(0), Killed: processRunBool(false),
 			HostLoadStart: processRunFloat(25), HostLoadEnd: processRunFloat(75),
@@ -227,7 +231,8 @@ func TestProcessRunRecordedKinds(t *testing.T) {
 			t.Fatalf("capture = %+v, want exit 3 and captured", got)
 		}
 		requireRecordedRun(t, st, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: repo, Epic: "capture-epic", Host: "engine-a",
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: repo, Epic: "capture-epic", Host: "engine-a",
 			Argv: item.Capture, Revision: head, Output: "evidence capture keep",
 			Started: identityClock(), Ended: identityClock(), Exit: processRunInt(3), Killed: processRunBool(false),
 			Machine: "engine-a", HostLoadStart: processRunFloat(25), HostLoadEnd: processRunFloat(75),

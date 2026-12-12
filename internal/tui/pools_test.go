@@ -103,6 +103,13 @@ func poolsModel(t *testing.T, pools enginev1connect.PoolsClient) model {
 	return m
 }
 
+// reloadedPools reads the pools into m, as a tick of the pools view does, and returns m with the read applied.
+func reloadedPools(t *testing.T, m model) model {
+	t.Helper()
+	next, cmd := m.loadPools()
+	return modelOf(t, settle(t, next, cmd))
+}
+
 // poolsCursorLine returns the frame line under the pools cursor, without its escapes. It fails unless exactly one line
 // carries the cursor mark.
 func poolsCursorLine(t *testing.T, content string) string {
@@ -201,7 +208,7 @@ func TestPoolsReloadKeepsCursorOnItsMember(t *testing.T) {
 	status := poolsStatus()
 	status.Pools[0].Members = status.Pools[0].Members[1:]
 	fake.status = status
-	m = modelOf(t, settle(t, m, m.loadPools()))
+	m = reloadedPools(t, m)
 	assertPoolsCursor(t, m, "gpu-2")
 }
 
@@ -210,7 +217,7 @@ func TestPoolsStatusErrorShowsOnStatusLineAndKeepsRows(t *testing.T) {
 	m := press(t, poolsModel(t, fake), "p")
 
 	fake.err = errors.New("orreryd gone")
-	m = modelOf(t, settle(t, m, m.loadPools()))
+	m = reloadedPools(t, m)
 	if got := lastLine(m.View().Content); got != "error: pools status: orreryd gone" {
 		t.Fatalf("last line = %q, want the status error", got)
 	}
@@ -219,7 +226,7 @@ func TestPoolsStatusErrorShowsOnStatusLineAndKeepsRows(t *testing.T) {
 	}
 
 	fake.err = nil
-	m = modelOf(t, settle(t, m, m.loadPools()))
+	m = reloadedPools(t, m)
 	if got := lastLine(m.View().Content); strings.HasPrefix(got, "error:") {
 		t.Fatalf("status error still shown after a good read: %q", got)
 	}
@@ -258,18 +265,21 @@ func TestQAndEscCloseTheTreeFromPoolsView(t *testing.T) {
 	}
 }
 
-// runTick runs the commands a tick returns. The tick's own timer waits a second before its message arrives.
-func runTick(t *testing.T, m model) {
+// runTick sends m a tick and runs the reads the tick starts, and returns the model after the tick. The reads' messages
+// are not delivered, so the model's reads are unanswered. The tick's last command is its own timer, which waits a
+// second on the wall clock before its message arrives, so it is not run.
+func runTick(t *testing.T, m model) model {
 	t.Helper()
-	_, cmd := m.Update(tickMsg{})
+	next, cmd := m.Update(tickMsg{})
 	msg := cmd()
 	batch, ok := msg.(tea.BatchMsg)
 	if !ok {
 		t.Fatalf("tick returned %T, want tea.BatchMsg", msg)
 	}
-	for _, c := range batch {
+	for _, c := range batch[:len(batch)-1] {
 		c()
 	}
+	return modelOf(t, next)
 }
 
 func TestTickReadsStatusOnlyWhilePoolsViewIsShown(t *testing.T) {
@@ -286,6 +296,26 @@ func TestTickReadsStatusOnlyWhilePoolsViewIsShown(t *testing.T) {
 	runTick(t, m)
 	if fake.calls != calls {
 		t.Fatalf("tick in the panes read Status %d times, want 0", fake.calls-calls)
+	}
+}
+
+// TestTickStartsNoPoolsReadWhileOneIsUnanswered checks that a tick of the pools view starts no read while an earlier
+// read has not answered, as a read that waits on a host for an unreachable controller has not, and that the tick after
+// the answer reads again.
+func TestTickStartsNoPoolsReadWhileOneIsUnanswered(t *testing.T) {
+	fake := &fakePools{status: poolsStatus()}
+	m := press(t, poolsModel(t, fake), "p")
+	calls := fake.calls
+	m = runTick(t, m)
+	m = runTick(t, m)
+	if fake.calls != calls+1 {
+		t.Fatalf("two ticks read Status %d times while the first read was unanswered, want 1", fake.calls-calls)
+	}
+
+	answered, _ := m.Update(poolsMsg{status: poolsStatus()})
+	runTick(t, modelOf(t, answered))
+	if fake.calls != calls+2 {
+		t.Fatalf("the tick after the answer left Status read %d times, want 2", fake.calls-calls)
 	}
 }
 

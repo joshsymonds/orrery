@@ -139,6 +139,7 @@ type model struct {
 	cursorID     string
 	cursor       int
 	poolsShown   bool
+	poolsReading bool
 	poolStatus   *v1.PoolsStatusResponse
 	poolsErr     error
 	poolCursorID string
@@ -208,7 +209,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case tickMsg:
-		return m, tea.Batch(m.loadPanes(), m.reloadPools(), tick())
+		next, pools := m.reloadPools()
+		return next, tea.Batch(next.loadPanes(), pools, tick())
 	case panesMsg:
 		return m.applyPanes(msg)
 	case poolsMsg:

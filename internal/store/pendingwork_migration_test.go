@@ -106,7 +106,7 @@ func captureHasDelivered(t *testing.T, s *Store) bool {
 }
 
 // TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered migrates a store at pendingStepsVersion holding
-// invented steps and captures up through 00223. The record holds exactly the work in flight: each step with a caller
+// invented steps and captures up through 00225. The record holds exactly the work in flight: each step with a caller
 // whose end has no mark, and each capture not yet delivered, with the end of the ended ones that are settled. The
 // delivered column is gone.
 func TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered(t *testing.T) {
@@ -116,7 +116,7 @@ func TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered(t *tes
 	seedPendingRecord(t, s)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00223 from version %d: %v", pendingStepsVersion, err)
+		t.Fatalf("Up of 00225 from version %d: %v", pendingStepsVersion, err)
 	}
 
 	want := []PendingWork{
@@ -148,7 +148,7 @@ func TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered(t *tes
 func TestPendingWorkRecordMigrationDownRestoresDeliveredFromMarks(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	// The seed is one version older than the others: the store walks up through 00222 and then 00223.
+	// The seed is one version older than the others: the store walks up through 00224 and then 00225.
 	s, provider := storeAtVersion(t, pendingStepsVersion-1)
 	seedPendingRecord(t, s)
 	for range 2 {
@@ -163,7 +163,7 @@ func TestPendingWorkRecordMigrationDownRestoresDeliveredFromMarks(t *testing.T) 
 	}
 
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00223: %v", err)
+		t.Fatalf("Down of 00225: %v", err)
 	}
 
 	rows, err := s.db.DB.QueryContext(ctx, `SELECT id, delivered FROM evidence_captures`)

@@ -101,6 +101,15 @@ type ProcessRun struct {
 	MachineLoadEnd   *float64
 	// Output is where the run's output is kept.
 	Output string
+	// Grant is the id of the grant the run ran under, empty when none.
+	Grant string
+	// LongestStallUsec is the longest stall the run measured, and HeldUsec the time it held its grant, both in
+	// microseconds; each is nil when not measured.
+	LongestStallUsec *int64
+	HeldUsec         *int64
+	// LastRuling is the last ruling made on the run's grant while the run ran, nil when none. Only CommandRuns fills it;
+	// RecordProcessRun and ProcessRun leave it nil.
+	LastRuling *RunRuling
 }
 
 // ProcessRunTest is one test a process run ran, as its report named it. Outcome is TestPassed, TestFailed or
@@ -145,7 +154,7 @@ func CommandKey(command []string, workspace string) string {
 // as given. In the same write it records the size of the run's machine in the fleet's machines when the run reported
 // both its CPUs and its memory (see recordFleetMachine), and the size of its fleet host when the run names one and
 // reported the same (see recordFleetHostSize). Once the write commits, the hook OnProcessRunRecorded sets is called with
-// the run as recorded.
+// the run as recorded. The run's grant, longest stall and held time are kept as given.
 func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, error) {
 	argv, err := encodeList(run.Argv)
 	if err != nil {
@@ -172,6 +181,7 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 			Output:   run.Output,
 			QueuedAt: unixMilli(run.QueuedAt), GrantedAt: unixMilli(run.GrantedAt), WorkUsec: workColumn(run.WorkUsec),
 			Runner: run.Runner, Gpu: floatColumn(run.GPU), PeakVramBytes: vramColumn(run.PeakVRAMBytes),
+			Grant: run.Grant, LongestStallUsec: usecColumn(run.LongestStallUsec), HeldUsec: usecColumn(run.HeldUsec),
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
@@ -358,12 +368,14 @@ func (s *Store) NormalRunTime(
 }
 
 // CommandRuns returns at most limit process runs of repository whose command key is commandKey, of any kind, newest
-// first. A limit of zero or less returns no runs.
+// first. A limit of zero or less returns no runs. Each run's LastRuling is the last ruling made on its grant while it ran
+// (see lastRunRulingOf), nil when there is none.
 func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]ProcessRun, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := sqlcgen.New(s.read).ListCommandRuns(ctx, sqlcgen.ListCommandRunsParams{
+	queries := sqlcgen.New(s.read)
+	rows, err := queries.ListCommandRuns(ctx, sqlcgen.ListCommandRunsParams{
 		Repository: repository, CommandKey: commandKey, Count: int64(limit),
 	})
 	if err != nil {
@@ -374,6 +386,13 @@ func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, 
 		run, readErr := processRunOf(row)
 		if readErr != nil {
 			return nil, readErr
+		}
+		ruling, ruled, rulingErr := lastRunRulingOf(ctx, queries, run)
+		if rulingErr != nil {
+			return nil, rulingErr
+		}
+		if ruled {
+			run.LastRuling = &ruling
 		}
 		runs = append(runs, run)
 	}
@@ -399,7 +418,8 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 		Machine: row.Machine, MachineInstance: row.MachineInstance,
 		MachineLoadStart: floatOfColumn(row.MachineLoadStart), MachineLoadEnd: floatOfColumn(row.MachineLoadEnd),
 		Runner: row.Runner, GPU: floatOfColumn(row.Gpu), PeakVRAMBytes: vramOfColumn(row.PeakVramBytes),
-		Output: row.Output,
+		Output: row.Output, Grant: row.Grant, LongestStallUsec: usecOfColumn(row.LongestStallUsec),
+		HeldUsec: usecOfColumn(row.HeldUsec),
 	}, nil
 }
 
@@ -479,6 +499,23 @@ func vramColumn(v *int64) sql.NullInt64 {
 
 // vramOfColumn returns the int64 a column holds, or nil when it is NULL.
 func vramOfColumn(column sql.NullInt64) *int64 {
+	if !column.Valid {
+		return nil
+	}
+	v := column.Int64
+	return &v
+}
+
+// usecColumn returns the column holding v, a time in microseconds, or NULL when v is nil.
+func usecColumn(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+// usecOfColumn returns the time in microseconds a column holds, or nil when it is NULL.
+func usecOfColumn(column sql.NullInt64) *int64 {
 	if !column.Valid {
 		return nil
 	}

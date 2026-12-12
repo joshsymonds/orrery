@@ -88,7 +88,8 @@ type nodeSeams struct {
 	stateDir string
 	// claude is the claude binary the holders run. Empty takes nodeClaude.
 	claude string
-	// clock times the host's heartbeats. Nil takes holder.SystemClock{}.
+	// clock times the host's heartbeats, and the forwarder's waits between two dials of a relay that cannot be reached.
+	// Nil takes holder.SystemClock{}.
 	clock holder.Clock
 	// build is the full commit the agent reports as the build it runs. Empty takes nodeBuild.
 	build string
@@ -105,6 +106,8 @@ type nodeSeams struct {
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
+	// gpus reads the GPUs of the host, which the readings of each health message carry. Nil takes hostload.LocalGPUs.
+	gpus func(ctx context.Context) (hostload.GPUs, error)
 }
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -201,7 +204,8 @@ func (cfg nodeConfig) controllerForm() bool {
 }
 
 // serveNode runs the node as cfg describes. The remote form reads the fleet secret first, so a secret file that is
-// refused starts nothing; the controller form reads no secret and runs no forwarder. It binds the local sockets when
+// refused starts nothing; the controller form reads no secret and runs no forwarder. Its forwarder waits on the wall
+// clock between two dials of a relay that cannot be reached, unless a test sets a clock. It binds the local sockets when
 // cfg serves them, builds the agent over them, and runs until SIGINT or SIGTERM. Its reports and Take run with the
 // agent as their HostWork, and its panes run alongside them, and a failure of any of them ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
@@ -217,6 +221,9 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 			Dial:    (&net.Dialer{}).DialContext,
 			Secret:  secret,
 			Logger:  logger,
+		}
+		if cfg.seams.clock != nil {
+			fwd.After = cfg.seams.clock.After
 		}
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
@@ -307,6 +314,10 @@ func nodeReports(
 	if cfg.seams.rootFS != nil {
 		rootFS = cfg.seams.rootFS
 	}
+	gpuRead := hostload.LocalGPUs
+	if cfg.seams.gpus != nil {
+		gpuRead = cfg.seams.gpus
+	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
 	readings := func(ctx context.Context) (fleetagent.Readings, error) {
@@ -322,7 +333,7 @@ func nodeReports(
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's busy CPUs: %w", err)
 		}
-		gpus, err := hostload.LocalGPUs(ctx)
+		gpus, err := gpuRead(ctx)
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's GPUs: %w", err)
 		}
