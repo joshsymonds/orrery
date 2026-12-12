@@ -51,9 +51,10 @@ const pulseWindow = time.Minute
 
 // pulseSampler reads a gate's processes for its pulse. The processes are the pids in the scope's cgroup.procs, except
 // the holder's own pid and every process whose parent is the holder other than the gate child: what the holder started to
-// measure, such as the GPU sampler's nvidia-smi, is left out.
+// measure, such as the GPU sampler's nvidia-smi, is left out. It keeps the running byte total of those processes across
+// its samples, so it is used by pointer.
 type pulseSampler struct {
-	// procfs is the root the processes' stat files and the uptime are read from.
+	// procfs is the root the processes' stat and io files and the uptime are read from.
 	procfs string
 	// scope is the scope's cgroup directory, which names the pids and holds memory.current.
 	scope string
@@ -61,12 +62,17 @@ type pulseSampler struct {
 	self int
 	// child is the gate child's pid.
 	child int
+	// io is the running byte total of the processes, which keeps what each sample saw.
+	io ioTally
 }
 
-// pulseReading is one sample of a gate's scope: the processes it kept, and the scope's memory in bytes.
+// pulseReading is one sample of a gate's scope: the processes it kept, the scope's memory in bytes, and the running
+// byte total of those processes with the number of them whose io file could not be read.
 type pulseReading struct {
-	procs  []sampledProc
-	memory int64
+	procs        []sampledProc
+	memory       int64
+	ioBytes      int64
+	ioUnreadable int
 }
 
 // sampledProc is one process a sample kept: its pid and name, its age and its CPU time, in microseconds.
@@ -78,7 +84,7 @@ type sampledProc struct {
 }
 
 // sample takes one sample of the scope and observes it in the child's pulse tracker, at at.
-func (s pulseSampler) sample(c *Child, at time.Time) error {
+func (s *pulseSampler) sample(c *Child, at time.Time) error {
 	reading, err := s.read()
 	if err != nil {
 		return err
@@ -87,9 +93,10 @@ func (s pulseSampler) sample(c *Child, at time.Time) error {
 	return nil
 }
 
-// read reads the scope's pids, the uptime, the stat file of each process the sample keeps, and the scope's memory. A
-// process whose stat file is gone has ended since the pids were read, so it is left out.
-func (s pulseSampler) read() (pulseReading, error) {
+// read reads the scope's pids, the uptime, the stat and io files of each process the sample keeps, and the scope's
+// memory. A process whose stat file is gone has ended since the pids were read, so it is left out. The running byte
+// total is taken only once every file has been read, so a sample that fails leaves it as it was.
+func (s *pulseSampler) read() (pulseReading, error) {
 	pids, err := scopePids(s.scope)
 	if err != nil {
 		return pulseReading{}, err
@@ -103,6 +110,7 @@ func (s pulseSampler) read() (pulseReading, error) {
 		return pulseReading{}, fmt.Errorf("holder: memory.current missing or malformed in %s", s.scope)
 	}
 	procs := make([]sampledProc, 0, len(pids))
+	ios := make([]ioProc, 0, len(pids))
 	for _, pid := range slices.Sorted(maps.Keys(pids)) {
 		if pid == s.self {
 			continue
@@ -123,8 +131,10 @@ func (s pulseSampler) read() (pulseReading, error) {
 			ageUsec: max(0, uptime-stat.startTicks*usecPerTick),
 			cpuUsec: stat.cpuTicks * usecPerTick,
 		})
+		ios = append(ios, readIOProc(s.procfs, pid, stat.ppid))
 	}
-	return pulseReading{procs: procs, memory: memory}, nil
+	total, unreadable := s.io.observe(ios)
+	return pulseReading{procs: procs, memory: memory, ioBytes: total, ioUnreadable: unreadable}, nil
 }
 
 // pidStat is what one process's /proc/<pid>/stat gives a sample: its name, its parent, and its CPU and start times in
@@ -200,8 +210,8 @@ func readUptimeUsec(procfs string) (int64, error) {
 }
 
 // pulseObservation is one sample of a gate's scope as the tracker takes it: when it was taken, the processes it kept,
-// the child's output so far and the scope's memory. A sample that has a running byte total of the processes sets hasIO
-// and ioBytes.
+// the child's output so far and the scope's memory. A sample that has a running byte total of the processes sets hasIO,
+// ioBytes and ioUnreadable.
 type pulseObservation struct {
 	at     time.Time
 	procs  []sampledProc
@@ -210,6 +220,8 @@ type pulseObservation struct {
 	hasIO  bool
 	// ioBytes is the running byte total of the processes, when hasIO is set.
 	ioBytes int64
+	// ioUnreadable is the number of the processes whose io file could not be read, when hasIO is set.
+	ioUnreadable int
 }
 
 // pulseBase is the state at a run's last progress: when it was, and the processes, their CPU time, the output and the
@@ -315,6 +327,7 @@ func (t *pulseTracker) snapshot() Pulse {
 	if newest.hasIO && minuteBase.hasIO {
 		pulse.IOMinuteBytes = newest.ioBytes - minuteBase.ioBytes
 	}
+	pulse.IOUnreadable = newest.ioUnreadable
 	return pulse
 }
 
@@ -326,6 +339,7 @@ func (c *Child) observePulse(at time.Time, reading pulseReading) {
 	_, stderrBytes := c.proc.StderrCounted()
 	c.pulse.observe(pulseObservation{
 		at: at, procs: reading.procs, output: stdoutBytes + stderrBytes, memory: reading.memory,
+		hasIO: true, ioBytes: reading.ioBytes, ioUnreadable: reading.ioUnreadable,
 	})
 }
 
