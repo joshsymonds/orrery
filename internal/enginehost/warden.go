@@ -684,30 +684,43 @@ func (w *Warden) carryOutRun(ret WardenReturn) string {
 	}
 }
 
-// stopRun carries out ret, a stop of the command run ret names on host, as stopped with the reason ret gives. The
-// command run is named by its ref, which is read from host's board. It returns what happened, as carryOut does.
+// stopRun carries out ret, a stop of the run ret names on host, with the reason ret gives. A node check is ended as
+// stopped by a ruling: the broker ends its grant with no rerun. A command run is ended as stopped by its command run,
+// which is named by its ref, read from host's board. It returns what happened, as carryOut does.
 func (w *Warden) stopRun(ctx context.Context, host string, ret WardenReturn) string {
+	run, ok := wardenRunOf(w.cfg.Broker.Board(host), ret.Run)
+	if ok && run.Kind == grants.KindNodeCheck {
+		return w.stopNodeCheck(ret)
+	}
 	if w.cfg.Commands == nil {
 		return "stop refused: no command runs to stop " + ret.Run + " with"
 	}
-	ref, ok := wardenRunRef(w.cfg.Broker.Board(host), ret.Run)
 	if !ok {
 		return fmt.Sprintf("stop refused: run %s is not running on host %s", ret.Run, host)
 	}
-	if err := w.cfg.Commands.Stop(ctx, ref, ret.Reason); err != nil {
+	if err := w.cfg.Commands.Stop(ctx, run.Ref, ret.Reason); err != nil {
 		return "stop refused: " + err.Error()
 	}
-	return fmt.Sprintf("stop: run %s ended as stopped, command run %s", ret.Run, ref)
+	return fmt.Sprintf("stop: run %s ended as stopped, command run %s", ret.Run, run.Ref)
 }
 
-// wardenRunRef returns the ref of the running run of board that holds grant, and whether one does.
-func wardenRunRef(board grants.Board, grant string) (string, bool) {
+// stopNodeCheck carries out ret, a stop of the node check ret names, by ending its grant as stopped by a ruling with
+// ret's reason and no rerun. It returns what happened, as carryOut does.
+func (w *Warden) stopNodeCheck(ret WardenReturn) string {
+	if err := w.cfg.Broker.StopRun(grants.RunStop{Grant: ret.Run, End: true, Reason: ret.Reason}); err != nil {
+		return "stop refused: " + err.Error()
+	}
+	return fmt.Sprintf("stop: %s ended as stopped by a ruling", ret.Run)
+}
+
+// wardenRunOf returns the running run of board that holds grant, and whether one does.
+func wardenRunOf(board grants.Board, grant string) (grants.BoardRun, bool) {
 	for _, run := range board.Running {
 		if run.Grant == grant {
-			return run.Ref, true
+			return run, true
 		}
 	}
-	return "", false
+	return grants.BoardRun{}, false
 }
 
 // reorder moves the requests of ids that still wait on host to the front of its queue, in the order given, and says
@@ -904,12 +917,17 @@ func wardenRunFailures(
 	return failures
 }
 
-// wardenKindFailures returns the faults of choosing ret on run, a run the wake names, for the kind of run it is. A stop is for a
-// command run alone, and a command run is ruled by let_run or stop alone, as exceptionalChoices offers it.
+// wardenKindFailures returns the faults of choosing ret on run, a run the wake names, for the kind of run it is. A stop
+// is for a command run or a node check, and a release step may only let_run or rerun, as exceptionalChoices offers it.
+// A command run is ruled by let_run or stop alone.
 func wardenKindFailures(ret WardenReturn, run grants.BoardRun) []string {
 	switch {
-	case ret.Choice == WardenStop && run.Kind != grants.KindCommand:
-		return []string{fmt.Sprintf("stop is for a command run, and run %s is a %s run", ret.Run, run.Kind)}
+	case ret.Choice == WardenStop && run.Kind != grants.KindCommand && releaseStepArgv(run.Command):
+		return []string{fmt.Sprintf(
+			"stop is refused for run %s, a release step, which may let_run or rerun", ret.Run)}
+	case ret.Choice == WardenStop && run.Kind != grants.KindCommand && run.Kind != grants.KindNodeCheck:
+		return []string{fmt.Sprintf(
+			"stop is for a command run or a node check, and run %s is a %s run", ret.Run, run.Kind)}
 	case run.Kind == grants.KindCommand && ret.Choice != WardenLetRun && ret.Choice != WardenStop:
 		return []string{fmt.Sprintf(
 			"%s is not offered for command run %s, which may let_run or stop", ret.Choice, ret.Run)}
