@@ -22,6 +22,9 @@ const maxSignal = 64
 // maxGateSeconds is the largest --gate-limit, in whole seconds, whose duration fits in a time.Duration.
 const maxGateSeconds = math.MaxInt64 / int64(time.Second)
 
+// maxStallPointMicros is the largest --stall-point, in whole microseconds, whose duration fits in a time.Duration.
+const maxStallPointMicros = math.MaxInt64 / int64(time.Microsecond)
+
 // runHolder runs `orrery holder --session NAME [--state-dir DIR] [--gate-limit SECONDS [--gate-tail BYTES]] -- PATH
 // [ARGS...]`. It runs PATH with ARGS as the session's held child, in the holder's working directory and environment,
 // and serves the session's holder socket until the child ends. SIGINT or SIGTERM stops the child first. The session
@@ -30,7 +33,8 @@ const maxGateSeconds = math.MaxInt64 / int64(time.Second)
 // holder exits with the child's status, as childStatus gives it. A positive --gate-limit runs the child as a gate with
 // that limit in seconds; a gate the limit stopped exits 0, as any child the holder stopped does. --gate-tail BYTES
 // keeps that many of the gate's newest output bytes in its exit record, where the default is 8 KiB, and needs
-// --gate-limit.
+// --gate-limit. --stall-point MICROSECONDS and --stall-point-runs N give the gate's command's stall point and the
+// number of passing runs it is read from, which the holder publishes in the gate's pulse, and need --gate-limit too.
 func runHolder(ctx context.Context, args []string, stderr io.Writer, getenv func(string) string) error {
 	parsed, err := parseHolder(args)
 	if err != nil {
@@ -58,6 +62,8 @@ func runHolder(ctx context.Context, args []string, stderr io.Writer, getenv func
 			GateLimit:       parsed.gateLimit,
 			GateTail:        parsed.gateTail,
 			GateLimitSignal: parsed.gateLimitSignal,
+			StallPoint:      parsed.stallPoint,
+			StallPointRuns:  parsed.stallPointRuns,
 		},
 	}, stderr, holder.Run)
 }
@@ -94,6 +100,8 @@ type holderArgs struct {
 	gateLimit       time.Duration
 	gateTail        int
 	gateLimitSignal string
+	stallPoint      time.Duration
+	stallPointRuns  int
 	// child is PATH followed by its ARGS.
 	child []string
 }
@@ -140,13 +148,14 @@ func parseHolder(args []string) (holderArgs, error) {
 			gateLimitSignal = value
 			return nil
 		})
+	stall := stallPointFlags(flags)
 	if err := flags.Parse(flagArgs); err != nil {
 		return holderArgs{}, usagef("holder: %w", err)
 	}
 	if flags.NArg() > 0 {
 		return holderArgs{}, usagef("holder: unexpected argument %q before --", flags.Arg(0))
 	}
-	if err := gateFlagNeedsLimit(gateLimit, gateTail, gateLimitSignal); err != nil {
+	if err := gateFlagNeedsLimit(gateLimit, gateTail, gateLimitSignal, stall.point, stall.runs); err != nil {
 		return holderArgs{}, usagef("holder: %v", err)
 	}
 	if *session == "" {
@@ -158,13 +167,51 @@ func parseHolder(args []string) (holderArgs, error) {
 		gateLimit:       gateLimit,
 		gateTail:        gateTail,
 		gateLimitSignal: gateLimitSignal,
+		stallPoint:      stall.point,
+		stallPointRuns:  stall.runs,
 		child:           argv,
 	}, nil
 }
 
+// stallPointArgs is what --stall-point and --stall-point-runs give: the gate's stall point, and the number of passing
+// runs it is read from. Each is zero when its flag is not given.
+type stallPointArgs struct {
+	point time.Duration
+	runs  int
+}
+
+// stallPointFlags registers --stall-point and --stall-point-runs on flags, which publish the gate's stall point in its
+// pulse. The values it returns are set as flags parse.
+func stallPointFlags(flags *flag.FlagSet) *stallPointArgs {
+	var stall stallPointArgs
+	flags.Func("stall-point", "publish the gate's stall point of MICROSECONDS in its pulse", func(value string) error {
+		micros, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || micros <= 0 || micros > maxStallPointMicros {
+			return errors.New("want a positive whole number of microseconds")
+		}
+		stall.point = time.Duration(micros) * time.Microsecond
+		return nil
+	})
+	flags.Func("stall-point-runs", "the number of passing runs the stall point is read from", func(value string) error {
+		runs, err := strconv.Atoi(value)
+		if err != nil || runs <= 0 {
+			return errors.New("want a positive whole number of runs")
+		}
+		stall.runs = runs
+		return nil
+	})
+	return &stall
+}
+
 // gateFlagNeedsLimit returns the error for a gate flag given without --gate-limit, or nil when every gate flag given
 // has its limit.
-func gateFlagNeedsLimit(gateLimit time.Duration, gateTail int, gateLimitSignal string) error {
+func gateFlagNeedsLimit(
+	gateLimit time.Duration,
+	gateTail int,
+	gateLimitSignal string,
+	stallPoint time.Duration,
+	stallPointRuns int,
+) error {
 	if gateLimit > 0 {
 		return nil
 	}
@@ -173,6 +220,12 @@ func gateFlagNeedsLimit(gateLimit time.Duration, gateTail int, gateLimitSignal s
 	}
 	if gateLimitSignal != "" {
 		return errors.New("--gate-limit-signal needs --gate-limit")
+	}
+	if stallPoint > 0 {
+		return errors.New("--stall-point needs --gate-limit")
+	}
+	if stallPointRuns > 0 {
+		return errors.New("--stall-point-runs needs --gate-limit")
 	}
 	return nil
 }

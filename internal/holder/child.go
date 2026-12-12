@@ -63,6 +63,10 @@ type Child struct {
 	grace time.Duration
 	gate  bool
 	done  chan struct{}
+	// stallPoint and stallPointRuns are the stall point the child was started with and its run count, as its live pulse
+	// publishes them.
+	stallPoint     time.Duration
+	stallPointRuns int
 
 	stopOnce sync.Once
 
@@ -101,12 +105,14 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 		}
 	}
 	child := &Child{
-		proc:  started,
-		spool: spool,
-		clock: cfg.Clock,
-		grace: cfg.Grace,
-		gate:  gate,
-		done:  make(chan struct{}),
+		proc:           started,
+		spool:          spool,
+		clock:          cfg.Clock,
+		grace:          cfg.Grace,
+		gate:           gate,
+		done:           make(chan struct{}),
+		stallPoint:     cfg.StallPoint,
+		stallPointRuns: cfg.StallPointRuns,
 	}
 	if gate {
 		// The limit is armed here, before the child is observed to run, so it counts from the child's start.
@@ -181,14 +187,22 @@ func (c *Child) Exit(reason string) Exit {
 }
 
 // live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
-// of its stdout and of its stderr, and the key lines of both so far.
+// of its stdout and of its stderr, and the key lines of both so far. A child started with a stall point carries a pulse
+// that holds the point and its run count, and no other sample yet.
 func (c *Child) live(at time.Time) LiveOutput {
-	return LiveOutput{
+	live := LiveOutput{
 		Stdout:   newestBytes(c.proc.StdoutTail(), liveTailBytes),
 		Stderr:   newestBytes(c.proc.Stderr(), liveTailBytes),
 		KeyLines: c.proc.KeyLines(),
 		At:       at,
 	}
+	if c.stallPoint > 0 {
+		live.Pulse = &Pulse{
+			StallPointUsec: c.stallPoint.Microseconds(),
+			StallPointRuns: c.stallPointRuns,
+		}
+	}
+	return live
 }
 
 // limitAfter stops the child once limit fires, unless the child is reaped first. A child that is stopped this way
