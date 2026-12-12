@@ -179,14 +179,47 @@ EOF
 cat >"$root/boxbin/systemd-run" <<'EOF'
 #!/usr/bin/env bash
 unit=""
+expand=yes
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --unit=*) unit="${1#--unit=}"; shift ;;
+        --expand-environment=no) expand=no; shift ;;
         -p) shift 2 ;;
         --) shift; break ;;
         *) shift ;;
     esac
 done
+# Unless it is given --expand-environment=no, as systemd's is, this expands the arguments after --: each ${NAME} whose NAME
+# is a valid variable name becomes that variable's value (nothing when it is unset), every other ${...} becomes nothing,
+# and $$ becomes $. expand_env sets expanded to the expansion of its argument.
+expand_env() {
+    local s="$1" name
+    expanded=""
+    while [ -n "$s" ]; do
+        if [[ $s == '$$'* ]]; then
+            expanded+='$'
+            s="${s:2}"
+        elif [[ $s == '${'*'}'* ]]; then
+            name="${s:2}"
+            name="${name%%\}*}"
+            s="${s:$((${#name} + 3))}"
+            if [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+                expanded+="${!name-}"
+            fi
+        else
+            expanded+="${s:0:1}"
+            s="${s:1}"
+        fi
+    done
+}
+if [ "$expand" = yes ]; then
+    words=()
+    for a in "$@"; do
+        expand_env "$a"
+        words+=("$expanded")
+    done
+    set -- "${words[@]}"
+fi
 # The command leads a group of its own, which the scope's stop ends. It is a job of this shell under job control, so it keeps
 # the default signal dispositions. A QUIT to the group this systemd-run is in is passed on to the command's group, as a
 # machine where the command shares the run's group passes it on, so the command gets the QUIT of a run's stop.
@@ -460,6 +493,12 @@ expect_no_line "$root/err" 'trimming the Go build cache' "a box with room trims 
 # A remote command that exits 255 itself is the command's result, not a lost box.
 gate "$root/out" "$root/err" bash -c 'exit 255'
 expect_status 255 "a command's own 255 comes back as 255"
+
+# A brace expansion in the command is bash's to expand on the box: systemd-run, given --expand-environment=no, leaves the
+# wrap and the command's arguments as they are, so the command prints what its own shell makes of ${x%c}.
+gate "$root/out" "$root/err" bash -c 'x=abc; echo "[${x%c}]"'
+expect_status 0 "a command with a brace expansion returns its status"
+expect_line "$root/out" '^\[ab\]$' "the wrap and the command reach the box's shell as systemd-run was given them"
 
 # A box that mounts no fleet cache runs the command as it is; one with a cache root runs it under
 # scripts/box-cache.sh run with that root, and the command's output and status come back through it.
