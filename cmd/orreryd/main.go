@@ -232,8 +232,8 @@ type options struct {
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
-	// wardenSteps is a test seam: startSessions passes the warden the Steps this returns for the daemon's own, so a
-	// test is told of each step the warden starts. Production leaves it nil, which passes the daemon's Steps as is.
+	// wardenSteps is a test seam: the warden is given the Steps this returns for the daemon's own, so a test is told of
+	// each step the warden starts. Production leaves it nil, which gives the warden the daemon's Steps as they are.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
 	// rehomeNow is a test seam: the clock the park-question rehome at start stamps its closes and parks with. Production
 	// leaves it nil, which is time.Now.
@@ -1184,6 +1184,9 @@ type sessionHost struct {
 	// (see startFleetWarden). fleetWake hands the broker's fleet wakes to it.
 	fleetWarden *enginehost.FleetWarden
 	fleetWake   fleetWakeRelay
+	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
+	// nil.
+	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
 	// exceptionalTasks hands the exceptional runs the warden rules on that name a task to the build runner (see
 	// exceptionalTasksRelay), which startFlow sets once it builds the runner.
 	exceptionalTasks exceptionalTasksRelay
@@ -1315,6 +1318,7 @@ func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
 	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
 	host.grantAfter = opts.grantAfter
 	host.intervals, host.environ = opts.intervals, opts.environ
+	host.wardenSteps = opts.wardenSteps
 	return host
 }
 
@@ -1455,9 +1459,7 @@ func startSessions(
 		host.startEvidence(
 			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, getenv, logger,
 		)
-		host.startWarden(
-			ctx, st, wardenStepsOf(opts, host.steps), router, hostLoadOf(remotes), getenv, hostName, stateDir, logger,
-		)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -2185,6 +2187,9 @@ func (h *sessionHost) startWarden(
 	controller, stateDir string,
 	logger *slog.Logger,
 ) {
+	if h.wardenSteps != nil {
+		steps = h.wardenSteps(steps)
+	}
 	// The queue warden and the fleet warden run their steps in one home, which one of them makes for both.
 	home := wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden"))
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
@@ -2208,15 +2213,6 @@ func (h *sessionHost) startWarden(
 	}
 	h.wardenWake.set(ctx, h.warden)
 	h.startFleetWarden(ctx, st, steps, router, controller, stateDir, home, getenv, time.After, logger)
-}
-
-// wardenStepsOf returns the Steps the warden is started with: steps, or what opts.wardenSteps returns for them when a
-// test sets that seam. Production leaves the seam nil, so the warden gets steps as they are.
-func wardenStepsOf(opts options, steps enginehost.EvidenceSteps) enginehost.EvidenceSteps {
-	if opts.wardenSteps != nil {
-		return opts.wardenSteps(steps)
-	}
-	return steps
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
