@@ -154,6 +154,29 @@ func TestEpicFlowKeepsOnlyRunsCurrentWithTheirRequirementItem(t *testing.T) {
 	}
 }
 
+func TestCurrentRunsMatchesEveryProofOfTheNamedTask(t *testing.T) {
+	t.Parallel()
+	primary := evidence.Item{Conclusion: "primary"}
+	second := evidence.Item{Conclusion: "second"}
+	third := evidence.Item{Conclusion: "third"}
+	epic := EpicRow{Tasks: []EpicTask{
+		{Seq: 1, Evidence: primary, AdditionalEvidence: []evidence.Item{second, third}},
+		{Seq: 2, Evidence: primary},
+	}}
+	runs := []EvidenceRun{
+		{ID: "third-red", Item: "T1", Spec: third},
+		{ID: "stale", Item: "T1", Spec: evidence.Item{Conclusion: "old second"}},
+		{ID: "primary", Item: "T1", Spec: primary},
+		{ID: "wrong-task", Item: "T2", Spec: second},
+		{ID: "second", Item: "T1", Spec: second},
+		{ID: "third-green", Item: "T1", Spec: third},
+	}
+	want := []string{"third-red", "primary", "second", "third-green"}
+	if got := evidenceRunIDs(currentRuns(runs, epic)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("current runs = %v, want %v", got, want)
+	}
+}
+
 // TestTaskRunReadsAsRedAndGreenOnlyWhileCurrentWithTheTaskEvidence checks that a task's red and green runs read back
 // through Epic while their kept spec equals the task's evidence, and read nil once an UPDATE changes that evidence by
 // SQL. Build keeps the run ids the build named.

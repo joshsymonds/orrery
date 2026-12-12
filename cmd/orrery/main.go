@@ -97,6 +97,8 @@ subcommands:
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
                                                 by model, session kind and step role, with their list cost
+  usage --local [--epic ID] [--task T1] [--requirement ID] [--profile NAME] [--store PATH] [--ledger PATH] [--json]
+                                                print lifetime outcomes and costs from the local store and ledger
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--model MODEL] DIR PROMPT      start a headless session in DIR and print its id
   session say ID TEXT                           send TEXT to a session
@@ -169,6 +171,9 @@ subcommands:
                                                 every stored route; print the seat and context counts it stores
   blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
                                                 fault with its line, FILE:LINE: REASON, and exit 1
+  roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
+                                                model, effort, prompt, writer guide, tools, and the arguments its
+                                                step and Director run with
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
@@ -416,8 +421,8 @@ func removedFormUsage(name string) error {
 	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
 }
 
-// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. The
-// removed forms are refused here too. Any other name goes on to dispatchTmux.
+// dispatchLocal runs blueprint, roles and usage without a tmux server or daemon. It refuses removed forms and
+// passes any other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -430,6 +435,8 @@ func dispatchLocal(
 	switch name {
 	case "blueprint":
 		return blueprintCommand(args, stderr)
+	case "roles":
+		return rolesCommand(args, stdout, getenv)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	case cronVerb, "failures":

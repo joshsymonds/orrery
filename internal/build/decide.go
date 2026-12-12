@@ -67,6 +67,7 @@ func Decide(view View) Action {
 		return Action{Kind: ActNone}
 	}
 	if checkingDue(view) {
+		build.ClearGreenProofs()
 		build.Stage = StageRed
 		build.Step = ""
 		build.NoVerdicts = ""
@@ -204,41 +205,45 @@ func decideRed(view View) Action {
 }
 
 // redOutcome returns the action for a red run that ended, for outcome: what the run gave, as a note's text, or empty
-// when red holds at the base and there is nothing to note. The build goes on to implement with the run kept as its red
-// run, and the note recorded with the move. A checking version applies whatever red gave (settleVersion). Its note
-// lands first, on a move that keeps the build at red, so the settle follows on the next pass once the note is kept.
+// when red holds at the base and there is nothing to note. The build keeps the run and moves to the next proof or to
+// implement after the last. A checking version applies whatever red gave (settleVersion). Its final note lands first,
+// on a move that keeps the build at red, so the settle follows on the next pass once the note is kept.
 func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
 	note := ""
 	if outcome != "" {
-		note = fmt.Sprintf("%s red: %s", taskLabel(view.Task.Seq), outcome)
-	}
-	if version, ok := view.Task.Checking(); ok {
-		if note != "" && !slices.Contains(view.Task.Notes, note) {
-			return noted(view, view.Task.Build, note)
-		}
-		return settleVersion(view, version, run.ID)
+		note = fmt.Sprintf("%s red: %s", proofLabel(view.Task), outcome)
 	}
 	build := view.Task.Build
-	build.Stage = StageImplement
-	build.Attempt = max(build.Attempt, 1)
-	build.Rerun = 0
+	build.KeepProof(run.ID)
 	build.NoVerdicts = ""
-	build.RedRun = run.ID
+	version, checking := view.Task.Checking()
+	if !checking {
+		build.Rerun = 0
+	}
+	if build.ProofPos < int64(len(view.Task.AdditionalEvidence)) {
+		build.ProofPos++
+	} else {
+		build.ProofPos = 0
+		build.Stage = StageImplement
+		if checking {
+			return settleVersion(view, build, version, note)
+		}
+		build.Attempt = max(build.Attempt, 1)
+	}
 	if note == "" {
 		return Action{Kind: ActMove, Next: build}
 	}
 	return noted(view, build, note)
 }
 
-// settleVersion returns the action that applies the checking version and moves the build to implement, with its attempt,
-// its rerun and its refs kept, no no verdicts and no step, and redRun as its red run.
-func settleVersion(view View, version store.TaskVersion, redRun string) Action {
-	build := view.Task.Build
-	build.Stage = StageImplement
-	build.NoVerdicts = ""
+// settleVersion applies the checking version only after the last red. Keep its rerun so an orchestrator's re-brief
+// cannot resume the old implementer step. The version records the primary red; the build keeps the whole set.
+func settleVersion(view View, build store.TaskBuild, version store.TaskVersion, note string) Action {
+	if note != "" && !slices.Contains(view.Task.Notes, note) {
+		return noted(view, view.Task.Build, note)
+	}
 	build.Step = ""
-	build.RedRun = redRun
-	settle := store.TaskVersionSettle{Version: version.Version, State: store.VersionApplied, RedRun: redRun}
+	settle := store.TaskVersionSettle{Version: version.Version, State: store.VersionApplied, RedRun: build.RedRun}
 	return Action{Kind: ActSettleVersion, Next: build, Settle: &settle}
 }
 
@@ -341,6 +346,7 @@ func decideImplementStart(view View) Action {
 // passed the task's command gate, so it moves from its gate to review at the first gate.
 func finishedBuild(view View, ret implementerReturn) store.TaskBuild {
 	build := view.Task.Build
+	build.ClearGreenProofs()
 	build.Stage = StageGreen
 	if view.Task.Evidence.Kind == evidence.KindClosure {
 		build.Stage = StageReview

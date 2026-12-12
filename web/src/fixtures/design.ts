@@ -9,7 +9,6 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   type Contract,
   ContractLeftSchema,
-  ContractLengthSchema,
   ContractSchema,
   ContractsGetResponseSchema,
   type ContractsGetResponse,
@@ -693,23 +692,22 @@ export function recordOf(
 
 // ---------- the contracts ----------
 
-// contractGet is Contracts.Get's answer for a contract: what it leaves the owner, by kind and ref, and its length.
-export function contractGet(id: string, left: [string, string][] = [], lines = 22): ContractsGetResponse {
+// contractGet is Contracts.Get's answer for a contract: what it leaves the owner, by kind and ref.
+export function contractGet(id: string, left: [string, string][] = []): ContractsGetResponse {
   return create(ContractsGetResponseSchema, {
     contract: { id, state: "proposed", version: 1n },
     left: left.map(([kind, ref]) => create(ContractLeftSchema, { kind, ref, text: kind })),
-    length: create(ContractLengthSchema, { lines: BigInt(lines), warn: 41n, strong: 61n }),
   });
 }
 
 // proposedGets are the four proposed contracts' answers: change-feed has nothing left; office-alerts carries Q3, an added
-// row and an unread step that cannot be undone, and runs long; pilot-push has its unread step; alert-history an added row.
+// row and an unread step that cannot be undone; pilot-push has its unread step; alert-history an added row.
 export function proposedGets(): Map<string, ContractsGetResponse> {
   return new Map([
     [feed, contractGet(feed)],
-    [office, contractGet(office, [["question", "Q3"], ["addition", "A1"], ["not_shown", "S2"]], 52)],
-    [pilots, contractGet(pilots, [["not_shown", "S2"]], 19)],
-    [history, contractGet(history, [["addition", "A1"]], 12)],
+    [office, contractGet(office, [["question", "Q3"], ["addition", "A1"], ["not_shown", "S2"]])],
+    [pilots, contractGet(pilots, [["not_shown", "S2"]])],
+    [history, contractGet(history, [["addition", "A1"]])],
   ]);
 }
 

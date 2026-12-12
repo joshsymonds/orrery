@@ -106,7 +106,7 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 	if !found {
 		return fmt.Errorf("check %s of epic %s is not stored", act.IDs[1], epic.ID)
 	}
-	agent, err := roles.AgentOr(r.getenv, roleTriage, roleJudge)
+	role, err := roles.GetOr(r.getenv, roleTriage, roleJudge)
 	if err != nil {
 		return r.refuseTriage(ctx, epic, act, "the triage did not start: "+err.Error(), at)
 	}
@@ -115,7 +115,7 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 		return err
 	}
 	start := enginehost.StepStart{
-		ID: act.IDs[0], Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
+		ID: act.IDs[0], Agent: role.Name, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: check.Revision, ReadOnly: true, Epic: epic.ID, Task: act.Path,
 		Role:    "triage",
 		Purpose: fmt.Sprintf("Triage the failed %s of %s.", facts.what(), build.Slug(epic.ID)),

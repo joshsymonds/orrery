@@ -81,9 +81,11 @@ const stepDefaultModelLimit = 60 * time.Minute
 // DoneValue empty.
 //
 // Agents, when set, is the JSON object of inline agent definitions the step's claude is started with as its --agents
-// argument, and Agent may name one of them. Agent resolves when Agents defines it. The step stores Agents with its row,
-// and a respawn of the step passes it again. Agents that is not a JSON object whose every member is a JSON object is
-// refused with an error matching ErrBadAgents, and nothing is stored.
+// argument, and Agent may name one of them: the step then runs that inline definition. Otherwise Agent names a role the
+// role file defines, read on the controller at each spawn, and the step runs it as the role's name with the role's
+// rendering as --agents (see session.StepAgents) and its effort as --effort, with no --model. Agents is stored, and
+// a respawn of the step passes it again, or the role again when Agent is not one of them. Agents that is not a JSON
+// object whose every member is a JSON object is refused with an error matching ErrBadAgents, and nothing is stored.
 //
 // AgentGate, when set, is an agent gate given as data in place of a named gate, and the step runs it as a named agent
 // gate does, without reading any gates or project file. Such a start is refused unless it is read-only and leaves

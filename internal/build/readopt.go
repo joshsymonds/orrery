@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/reviewers"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -28,16 +29,21 @@ func ReadoptCheck(
 		NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	},
 	hosts hostexec.Hosts,
+	writers func() (roles.File, error),
 ) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	if hosts == nil {
 		hosts = hostexec.LocalHosts()
 	}
 	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
-		switch row.Schema {
-		case VerifierSchema:
+		switch {
+		case row.Schema == VerifierSchema:
 			return VerifierCheck, nil
-		case OrchestratorSchema:
-			return readoptOrchestratorCheck(ctx, epics, hosts, row)
+		case row.Schema == OrchestratorSchema || row.Role == roleOrchestrator:
+			profiles, err := writers()
+			if err != nil {
+				return nil, fmt.Errorf("read writer profiles: %w", err)
+			}
+			return readoptOrchestratorCheck(ctx, epics, hosts, row, profiles)
 		}
 		return nil, nil
 	}
@@ -52,7 +58,7 @@ func readoptOrchestratorCheck(
 		NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	},
 	hosts hostexec.Hosts,
-	row store.StepRow,
+	row store.StepRow, profiles roles.File,
 ) (func(context.Context, json.RawMessage) []string, error) {
 	epic, err := epics.Epic(ctx, row.Epic)
 	if err != nil {
@@ -74,7 +80,7 @@ func readoptOrchestratorCheck(
 	if err != nil {
 		return nil, err
 	}
-	return OrchestratorCheck(epic.Tasks[i], peers), nil
+	return OrchestratorCheck(epic.Tasks[i], peers, profiles), nil
 }
 
 // ReadoptGate returns the agent gate a re-adopted read-only task step row runs. A row of a task's reproduction judge
@@ -100,7 +106,7 @@ func ReadoptGate(
 			if i < 0 {
 				return nil, fmt.Errorf("epic %s has no task %s", row.Epic, row.Task)
 			}
-			gate := enginehost.ReproJudgeGate(epic.Tasks[i].Evidence.Judge)
+			gate := enginehost.ReproJudgeGate(epic.Tasks[i].RunItem(StageGreen).Judge)
 			return &gate, nil
 		}
 		for _, rev := range reviewers.ForStage(epic.Reviewers, reviewers.StageTask) {

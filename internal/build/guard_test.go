@@ -82,8 +82,7 @@ func newGuardFixture(t *testing.T, testChanges ...string) *passFixture {
 	}
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
-	writeReadoptFile(t, setup.rolesPath, "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n"+
-		"orchestrator = \""+orchAgent+"\"\nplanner = \""+plannerAgent+"\"\n")
+	writeTestRoles(t, setup.getenv("XDG_CONFIG_HOME"), orchAgent, plannerAgent)
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: base, stateDir: setup.stateDir,
 		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,

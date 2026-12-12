@@ -163,8 +163,8 @@ func CheckDecisions(tb testing.TB, prompt string, want Summary) {
 		tb.Errorf("prompt lacks the count of cut lines %q", line)
 	}
 	for _, command := range []string{
-		"`orrery epic get " + want.ID + " --part decision --decision <id>`",
-		"`orrery epic get " + want.ID + " --part turn --turn <n>`",
+		`epic_get with {"id":"` + want.ID + `","part":"decision","decision":"<id>"}`,
+		`epic_get with {"id":"` + want.ID + `","part":"turn","turn":"<n>"}`,
 	} {
 		if n := strings.Count(prompt, command); n != 1 {
 			tb.Errorf("prompt names %s %d times, want once", command, n)

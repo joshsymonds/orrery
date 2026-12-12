@@ -56,12 +56,9 @@ type AgentConfig struct {
 	// ConfigDir is the orrery config directory, ~/.config/orrery or $XDG_CONFIG_HOME/orrery. The git, file, gate and
 	// leftover ops may name paths under it, as they may under Roots and StateDir. Empty allows none.
 	ConfigDir string
-	// ClaudeDir is Claude's directory, ~/.claude, where the Claude agent definitions live. The git, file, gate and
+	// ClaudeDir is Claude's directory, ~/.claude, where its settings live. The git, file, gate and
 	// leftover ops may name paths under it. Empty allows none.
 	ClaudeDir string
-	// ManagedDir is Claude Code's managed settings directory, agents.ManagedDir. The file ops that only read may name
-	// paths under it, so a controller can resolve a step's agents here. Empty allows none.
-	ManagedDir string
 	// Local is this machine's hostexec.Local, which the git, file, gate and leftover ops act on. Nil takes
 	// hostexec.NewLocal().
 	Local *hostexec.Local
@@ -143,10 +140,11 @@ func (a *Agent) sessions(ctx context.Context, result *fleetv1.Result) error {
 }
 
 // launch starts the session that launch names under a holder on this machine, and then detaches the launch's own
-// process. The launch's step flag and its claude agent, agents and schema options pass to
-// the holder unchanged, so a step or a session that names those options runs on this machine too. A launch that names
-// no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so does a holder launch that reports
-// the session's lock held, since the launch does not start a second holder over a live one.
+// process. The launch's step flag, its claude agent, agents and schema options, and its effort, append-system-prompt,
+// tools and disallowed-tools flags pass to the holder unchanged, so a step or a session that names those options runs on
+// this machine too. A launch that names no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so
+// does a holder launch that reports the session's lock held, since the launch does not start a second holder over a live
+// one.
 func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	spec := launch.GetLaunch()
 	if spec == nil {
@@ -165,14 +163,18 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		return holderLive(session)
 	}
 	sess, err := a.cfg.Holders.Launch(ctx, holderhost.Spec{
-		Session: session,
-		Dir:     spec.GetDir(),
-		Resume:  spec.GetResume(),
-		Model:   spec.GetModel(),
-		Agent:   spec.GetAgent(),
-		Agents:  spec.GetAgents(),
-		Schema:  spec.GetSchema(),
-		Step:    spec.GetStep(),
+		Session:            session,
+		Dir:                spec.GetDir(),
+		Resume:             spec.GetResume(),
+		Model:              spec.GetModel(),
+		Agent:              spec.GetAgent(),
+		Agents:             spec.GetAgents(),
+		Schema:             spec.GetSchema(),
+		Effort:             spec.GetEffort(),
+		AppendSystemPrompt: spec.GetAppendSystemPrompt(),
+		Tools:              toolNames(spec.GetTools()),
+		DisallowedTools:    spec.GetDisallowedTools(),
+		Step:               spec.GetStep(),
 	})
 	if err != nil {
 		if errors.Is(err, holder.ErrLocked) {
@@ -184,6 +186,15 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", session, "err", err)
 	}
 	return nil
+}
+
+// toolNames returns the names of list as a slice, which is non-nil whenever list is set, even when it names none, so that
+// an empty allow list reaches the holder as a set list. It is nil when list is unset.
+func toolNames(list *fleetv1.ToolList) []string {
+	if list == nil {
+		return nil
+	}
+	return append([]string{}, list.GetNames()...)
 }
 
 // holderLive returns the error that a launch of session fails with when a live holder already holds it. Its result_code

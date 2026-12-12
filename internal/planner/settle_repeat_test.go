@@ -15,8 +15,7 @@ import (
 // task, where the decision and question keys of validPlan would reject the whole write before the task.
 const settledPlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge"}}],"outline":"one task","questions":[],` +
+	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task","questions":[],` +
 	`"outcome":"work"}`
 
 // settledRows is what a settled turn leaves in the store: the runner epic as stored, and the triggers of each of its

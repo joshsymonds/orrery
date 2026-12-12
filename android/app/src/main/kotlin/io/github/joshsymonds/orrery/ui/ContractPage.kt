@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +38,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -63,9 +61,6 @@ internal const val CONTRACT_PAGE_TAG = "contract-page"
  * sections of O.contractBody in contract.js).
  */
 internal const val CONTRACT_SECTION_TAG_PREFIX = "contract-section:"
-
-/** The tag of the contract's length meter's value, on the decision line (O.lengthMeter in design.js). */
-internal const val CONTRACT_LENGTH_TAG = "contract-length"
 
 /** The tag of the decision line: the title, the level of care, the decisions needed, the record and its links (O.dline). */
 internal const val CONTRACT_DLINE_TAG = "contract-dline"
@@ -195,9 +190,6 @@ internal const val CONTRACT_PENDING_TAG_PREFIX = "contract-pending:"
 
 /** The tag prefix of one keyed line of the checks section, followed by its key (O.contractBody's checks-list). */
 internal const val CONTRACT_CHECK_TAG_PREFIX = "contract-check:"
-
-/** Semantics key: the level of the length meter, on its value's node (O.lengthMeter in design.js). */
-internal val LengthLevelKey = SemanticsPropertyKey<LengthLevel>("LengthLevel")
 
 /**
  * How the page answers the contract's open decisions (DecisionAnswering in web/src/contract.tsx): whether a call is
@@ -430,7 +422,7 @@ private fun OlderBanner(drawn: Long, newest: Long, onReadNewest: () -> Unit) {
 
 /**
  * The decision line (O.dline in contract.js): the title; the level of care with the failures that set it, the decisions
- * needed and the length meter; the record words, the base and the by-mark; then the conversation that wrote it, the
+ * needed; the record words, the base and the by-mark; then the conversation that wrote it, the
  * versions toggle, what it starts after and its epic. The versions table opens under it.
  */
 @Composable
@@ -468,7 +460,6 @@ private fun DecisionLine(view: ContractView, parts: PageParts) {
                 style = OrreryTokens.Type.small,
                 color = OrreryTokens.Ink.two,
             )
-            line.length?.let { LengthMeter(it) }
         }
         if (line.record.isNotEmpty() || line.by != null) {
             Facts {
@@ -527,32 +518,6 @@ private fun Facts(content: @Composable () -> Unit) {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) { content() }
 }
-
-/** The length meter (O.lengthMeter in design.js): "length", its bar in its level's colour, its value, and its title. */
-@Composable
-private fun LengthMeter(length: LengthStat) {
-    val hue = when (length.level) {
-        LengthLevel.OK -> OrreryTokens.Series.five
-        LengthLevel.WARN -> OrreryTokens.Level.warn
-        LengthLevel.CRIT -> OrreryTokens.Level.crit
-    }
-    val ink = if (length.level == LengthLevel.OK) OrreryTokens.Ink.two else hue
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-        Text("length".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
-        MeterBar(length.percent / PERCENT, hue, Modifier.width(OrreryTokens.Size.meterBarWidth))
-        Text(
-            length.value,
-            modifier = Modifier.testTag(CONTRACT_LENGTH_TAG).semantics {
-                set(LengthLevelKey, length.level)
-                contentDescription = length.title
-            },
-            style = OrreryTokens.Type.small,
-            color = ink,
-        )
-    }
-}
-
-private const val PERCENT = 100f
 
 /** "written by the Director in ‹conversation›", the conversation a link while [onOpen] is given. */
 @Composable

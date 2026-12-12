@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -146,6 +147,7 @@ func TestOrchestratorSchemaAcceptsEachDecisionAndUsesTheEngineSubset(t *testing.
 		t.Fatalf("resolve: %v", err)
 	}
 	for _, ret := range []string{
+		orchReturn(t, map[string]any{"decision": "rerun", "writer": recoveryProfile}),
 		orchReturn(t, map[string]any{
 			"decision": "rerun", "after_tasks": []int64{2},
 			"version": versionWith(map[string]any{"changed": []string{"gate"}, "gate": "check"}),
@@ -174,7 +176,7 @@ func TestOrchestratorSchemaAcceptsEachDecisionAndUsesTheEngineSubset(t *testing.
 func TestOrchestratorCheckShape(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
-	check := OrchestratorCheck(task, []Peer{{Task: task}})
+	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	cases := []struct {
 		name string
 		ret  string
@@ -200,14 +202,14 @@ func TestOrchestratorCheckShape(t *testing.T) {
 			[]string{"version.files: not empty when changed does not name it"},
 		},
 		{
-			"a rerun naming the orchestrator as writer passes",
-			orchReturn(t, map[string]any{"decision": "rerun", "writer": writerOrchestrator}),
+			"a rerun choosing an eligible profile passes",
+			orchReturn(t, map[string]any{"decision": "rerun", "writer": recoveryProfile}),
 			nil,
 		},
 		{
-			"a rerun naming another writer is refused",
+			"a rerun naming a decision role is refused",
 			orchReturn(t, map[string]any{"decision": "rerun", "writer": "planner"}),
-			[]string{"writer: rerun names implementer or orchestrator"},
+			[]string{`writer: role "planner" is not a writer profile`},
 		},
 		{
 			"a fail with a version and after_tasks is refused",
@@ -285,7 +287,7 @@ func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 		{Task: task}, openPeer(4, "owned.go"), acceptedPeer(5, "changed.go"), failed, integrated, waiter, chained,
 		stale,
 	}
-	check := OrchestratorCheck(task, peers)
+	check := OrchestratorCheck(task, peers, recoveryRoles())
 	cases := []struct {
 		name string
 		ret  map[string]any
@@ -967,7 +969,7 @@ func TestOrchestratorCheckGrantsAHeldFileWithOrWithoutItsHolders(t *testing.T) {
 	behind := openPeer(1, "shared.go")
 	behind.Task.Build.Held, behind.Task.Build.After = HeldWaiting, "2"
 	peers := []Peer{{Task: task}, behind, openPeer(2, "shared.go")}
-	check := OrchestratorCheck(task, peers)
+	check := OrchestratorCheck(task, peers, recoveryRoles())
 	grant := func(after ...int64) []string {
 		return check(t.Context(), json.RawMessage(orchReturn(t, map[string]any{
 			"decision": "grant", "version": filesVersion("shared.go"), "after_tasks": after,
@@ -985,7 +987,7 @@ func TestOrchestratorCheckAcceptsAnAskAfterAnyNumberOfDecisions(t *testing.T) {
 	ask := json.RawMessage(orchReturn(t, map[string]any{"decision": "ask", "question": askQuestion()}))
 	for _, decisions := range []int64{0, 2, 3, 9} {
 		task := store.EpicTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{Decisions: decisions}}
-		if got := OrchestratorCheck(task, []Peer{{Task: task}})(t.Context(), ask); len(got) != 0 {
+		if got := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())(t.Context(), ask); len(got) != 0 {
 			t.Errorf("ask after %d decisions: check = %q, want none", decisions, got)
 		}
 	}
@@ -1041,5 +1043,31 @@ func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.
 		if strings.Contains(OrchestratorRole, old) {
 			t.Errorf("orchestrator role still says %q", old)
 		}
+	}
+}
+
+func recoveryRoles() roles.File {
+	return roles.File{
+		Roles: map[string]roles.Role{
+			recoveryProfile: {Name: recoveryProfile, WriterGuide: "whole features"},
+			"planner":       {Name: "planner"},
+		},
+	}
+}
+
+func TestRecoveryKeyUsesEffectiveProfile(t *testing.T) {
+	t.Parallel()
+	view := orchView(0, nil)
+	ret := orchestratorReturn{Decision: decisionRerun, Writer: writerImplementer}
+	first := decisionKey(view, ret)
+	ret.Writer = recoveryProfile
+	changed := decisionKey(view, ret)
+	if first == changed {
+		t.Fatal("writer handoff counted as repeated work")
+	}
+	view.Task.Writer = recoveryProfile
+	ret.Writer = writerImplementer
+	if decisionKey(view, ret) != changed {
+		t.Fatal("keeping current writer counted as a different decision")
 	}
 }

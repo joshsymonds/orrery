@@ -19,7 +19,7 @@ const seamHolderPath = "github.com/joshsymonds/orrery/internal/holder"
 
 // seamPackages returns the engine packages the scan covers, each a directory under internal/.
 func seamPackages() []string {
-	return []string{"enginehost", "build", "compose", "interpret", "guard", "pools", "gates", "reviewers", "agents"}
+	return []string{"enginehost", "build", "compose", "interpret", "guard", "pools", "gates", "reviewers", "roles"}
 }
 
 // seamExemptFiles returns the files the scan skips, by their path under internal/. Each is controller-side or

@@ -5,35 +5,34 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Resolver answers whether a planned task's names resolve for its epic: Gate, whether a gate resolves to a command
-// gate, and Judge, whether an agent name resolves to an agent claude would run.
+// gate; Judge, whether a judge names a defined role; and Writers, the current catalog of eligible profiles.
 type Resolver interface {
 	Gate(ctx context.Context, epic store.EpicRow, name string) error
 	Judge(ctx context.Context, epic store.EpicRow, name string) error
+	Writers() (roles.File, error)
 }
 
-// EnvResolver is the Resolver orreryd uses. It reads its environment through getenv, checks agent folders under
-// managed, and reads each epic's project file on the host the epic names in hosts.
+// EnvResolver is the Resolver orreryd uses. It reads its environment through getenv, reads the role file that
+// environment names, and reads each epic's project file on the host the epic names in hosts.
 type EnvResolver struct {
-	getenv  func(string) string
-	managed string
-	hosts   hostexec.Hosts
+	getenv func(string) string
+	hosts  hostexec.Hosts
 }
 
-// NewResolver returns an EnvResolver that reads its environment from environ. managed is the managed settings root,
-// or "" when there is none. hosts resolves each epic's host name to the Host its project file is read on; nil means
-// hostexec.LocalHosts.
-func NewResolver(environ []string, managed string, hosts hostexec.Hosts) EnvResolver {
+// NewResolver returns an EnvResolver that reads its environment from environ. hosts resolves each epic's host name to
+// the Host its project file is read on; nil means hostexec.LocalHosts.
+func NewResolver(environ []string, hosts hostexec.Hosts) EnvResolver {
 	if hosts == nil {
 		hosts = hostexec.LocalHosts()
 	}
-	return EnvResolver{getenv: environLookup(environ), managed: managed, hosts: hosts}
+	return EnvResolver{getenv: environLookup(environ), hosts: hosts}
 }
 
 // Gate returns nil when name resolves to a command gate for epic, from the epic's gates or else the project file the
@@ -58,21 +57,25 @@ func (r EnvResolver) Gate(ctx context.Context, epic store.EpicRow, name string) 
 	return nil
 }
 
-// Judge returns nil when claude would resolve the agent name for epic's repository under the environment, reading its
-// agent files on the epic's host. An unresolved name wraps agents.ErrUnresolved.
-func (r EnvResolver) Judge(ctx context.Context, epic store.EpicRow, name string) error {
-	host, err := r.hosts.Host(epic.Host)
+// Writers reads the local role file afresh for each prompt and return.
+func (r EnvResolver) Writers() (roles.File, error) {
+	profiles, err := roles.Read(r.getenv)
 	if err != nil {
+		return roles.File{}, fmt.Errorf("planner writer profiles: %w", err)
+	}
+	return profiles, nil
+}
+
+// Judge resolves name in the local role file. The epic's host must resolve, as Gate requires, but receives no calls.
+// A missing role wraps roles.ErrNoRole and lists the defined roles.
+func (r EnvResolver) Judge(ctx context.Context, epic store.EpicRow, name string) error {
+	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("resolve judge: %w", err)
 	}
-	where := agents.Where{
-		Dir:       epic.Repository,
-		Home:      r.getenv("HOME"),
-		ConfigDir: r.getenv("CLAUDE_CONFIG_DIR"),
-		Managed:   r.managed,
-		Files:     host,
+	if _, err := r.hosts.Host(epic.Host); err != nil {
+		return fmt.Errorf("resolve judge: %w", err)
 	}
-	if err = agents.Resolve(ctx, name, where); err != nil {
+	if _, err := roles.Get(r.getenv, name); err != nil {
 		return fmt.Errorf("resolve judge: %w", err)
 	}
 	return nil

@@ -1,5 +1,5 @@
 // The stories of DesignCard, the contracts of a design on its page: four contracts proposed, each with what it leaves the
-// owner, one long; one set aside with the contract after it unable to go on; and every contract accepted, its epics in
+// owner; one set aside with the contract after it unable to go on; and every contract accepted, its epics in
 // their states. Every name and word is invented (fixtures/design.ts).
 
 import type { Stories } from "./catalog/story";

@@ -1,20 +1,34 @@
 package reviewers
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // agentPrefix starts the name of the inline agent a model reviewer runs under.
 const agentPrefix = "orrery-reviewer-"
 
-// structuredOutputTool is the tool claude returns a --json-schema result through. A review step always carries its
-// gate's verdict schema, so an inline agent whose tools are listed needs it, or its step ends with no return value.
-const structuredOutputTool = "StructuredOutput"
+// Role is the model reviewer's inline role. A named reviewer has no inline role: its step resolves the name
+// in the registry and carries any reviewer prompt in the step brief.
+func (r Reviewer) Role() roles.Role {
+	if r.Model == "" {
+		return roles.Role{}
+	}
+	return roles.Role{
+		Name:        r.AgentName(),
+		Description: "orrery reviewer " + r.Name,
+		Harness:     roles.HarnessClaude,
+		Model:       r.Model,
+		Effort:      r.Effort,
+		Prompt:      r.Prompt,
+		Allow:       slices.Clone(r.Tools),
+	}
+}
 
 // AgentName is the agent claude runs for the reviewer: the agent it names, or else the inline agent named from it.
 func (r Reviewer) AgentName() string {
@@ -24,34 +38,18 @@ func (r Reviewer) AgentName() string {
 	return agentPrefix + r.Name
 }
 
-// Agents is the inline agent definition a model reviewer runs under, as the JSON the claude --agents flag takes: one
-// object keyed by AgentName. tools and effort appear only when set; a set tools list stays even when empty, and it
-// holds StructuredOutput, added when the list does not name it. It is "" for a reviewer with no model, since an agent
-// reviewer runs an agent claude already has.
+// Agents renders the inline role for --agents. Review gates always return a verdict through a schema,
+// so StepAgents adds StructuredOutput to any explicit tool list, even an empty one.
 func (r Reviewer) Agents() (string, error) {
-	if r.Model == "" {
+	role := r.Role()
+	if role.Name == "" {
 		return "", nil
 	}
-	def := map[string]any{
-		"description": fmt.Sprintf("orrery reviewer %s", r.Name),
-		"prompt":      r.Prompt,
-		"model":       r.Model,
-	}
-	if r.Tools != nil {
-		tools := slices.Clone(r.Tools)
-		if !slices.Contains(tools, structuredOutputTool) {
-			tools = append(tools, structuredOutputTool)
-		}
-		def["tools"] = tools
-	}
-	if r.Effort != "" {
-		def["effort"] = r.Effort
-	}
-	out, err := json.Marshal(map[string]map[string]any{r.AgentName(): def})
+	_, agents, err := session.StepAgents(role, true)
 	if err != nil {
-		return "", fmt.Errorf("encode agent %s: %w", r.AgentName(), err)
+		return "", fmt.Errorf("render reviewer %s: %w", r.Name, err)
 	}
-	return string(out), nil
+	return agents, nil
 }
 
 // Gate is the agent gate that checks the reviewer: its name, the agent it runs, its limit, and its assertions, the

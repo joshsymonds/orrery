@@ -2,7 +2,7 @@
 
 This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes the ledger. The limits epic's probes write limit readings through the gateway. The accounts-pins epic's resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android epics consume the account and directory reads of section 6.
 
-The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql) and `00003_accounts_pins.sql`. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql) and [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
@@ -31,7 +31,8 @@ One request is one row in `requests`. [`Start`](../internal/ledger/write.go) ins
 | `account` | Start | The account the request ran on, or the caller's account uuid when it ran on none. See section 4. |
 | `seat` | Start | The seat the request went through. Section 6 groups spend by it. |
 | `context` | Start | The context the request arrived under. |
-| `requested_model` | Start | The model the caller asked for. |
+| `requested_model` | Start | The model the caller asked for, including selectors such as `chatgpt/astra`. |
+| `reasoning_effort` | Start | The caller's explicit Messages `output_config.effort`, before translation. `''` when unknown. |
 | `resolved_model` | Finish | The model that answered. `''` while in flight. |
 | `claude_session` | Start | The Claude Code session id of the caller. Section 5 joins on it. |
 | `agent_id` | Start | The id of the agent that made the request. Empty when there is none. |
@@ -53,18 +54,27 @@ One request is one row in `requests`. [`Start`](../internal/ledger/write.go) ins
 
 Migration `00003_accounts_pins.sql` adds the four columns `directory`, `pinned_by`, `resolved_account` and `reason` to `requests`, each `TEXT NOT NULL DEFAULT ''`. A row written before it has `''` in all four, which reads as unrecorded.
 
-**List cost by kind.** The four `list_*_nano_usd` columns split `list_cost_nano_usd` by token kind. Cache writes at the 5-minute price and at the 1-hour price are priced apart and both count in `list_cache_write_nano_usd`. For a request with a list cost, the four sum to `list_cost_nano_usd`. A request with no list cost has NULL in all five columns. [`ratecard`](../internal/ratecard/ratecard.go) computes the four from the Claude rate card, and `Finish` stores them as given.
+Migration `00004_reasoning_effort.sql` adds `reasoning_effort TEXT NOT NULL DEFAULT ''`. The gateway records only a recognized effort label (`low`, `medium`, `high`, `xhigh`, `max`), normalized to lowercase. Earlier requests, missing or invalid fields and token budgets alone read `''`. This records the caller's request. The translator may choose a default or adjust the effort; the ledger makes no claim about what the upstream executed.
+
+**List cost by kind.** The four `list_*_nano_usd` columns split `list_cost_nano_usd` by token kind. Cache writes at different lifetimes are priced apart and count together in `list_cache_write_nano_usd`. For a request with a list cost, the four sum to `list_cost_nano_usd`. A request with no list cost has NULL in all five columns. [`ratecard`](../internal/ratecard/ratecard.go) computes the four from the [embedded prices](../internal/ratecard/prices.json), and `Finish` stores them as given.
 
 **The list price.** The gateway sets the list cost with `gateway.setListCosts`, by these rules in order:
 
-1. An answer that returned no usage used no tokens, so each of the five list costs is 0, as its billed cost is (section 2.2, rule 1).
-2. Otherwise the request is priced at the rate card's price of its `resolved_model` ([`ratecard.Price`](../internal/ratecard/ratecard.go)). A model the card does not name has no list cost, and all five columns are NULL.
+1. A successful Astra response with missing, all-zero, malformed or incomplete usage leaves all five list costs NULL. CLIProxyAPI starts a stream with zero placeholders. The gateway waits for actual counts in the final Messages delta, and counts an interrupted or truncated stream as unpriced.
+2. Otherwise an answer without usage, such as a refusal, has 0 in all five list costs (section 2.2, rule 1).
+3. Otherwise the request is priced at the rate card's price of its `resolved_model` ([`ratecard.Price`](../internal/ratecard/ratecard.go)). A model or cache-write lifetime with no applicable price leaves all five columns NULL.
 
 A card entry gives one price for each token kind, and may give a long-prompt tier as well: a token count and a second price for each kind. A request whose prompt is over the tier's count pays the tier's price for every kind, its output too. A request's prompt is its input tokens, cache reads and cache writes together ([`ratecard.Usage.Prompt`](../internal/ratecard/ratecard.go)). Claude Haiku 5.5 has such a tier, at 100,000 tokens, as its published pricing gives. Each card entry names the page and the date its prices were read from.
+
+**Codex through CLIProxyAPI.** Its Messages answers already separate uncached input from cache hits and writes. The gateway adds those three counts once for the prompt length. Output includes reasoning tokens; a thinking-token breakdown adds nothing. The [GPT-6.3 Astra standard list rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for `gpt-6.3-astra` are $8 input, $0.40 cache read and $40 output per million tokens. Above 272,000 total input tokens the entire request costs $16, $0.80 and $60 per million respectively. The translator sends no retention override and reports aggregate writes, priced at the [default 30-minute rate](https://developers.openai.com/api/docs/guides/prompt-caching) of $10 or $20 per million. These are equivalent API list costs. A subscription seat with no reported charge still bills zero.
 
 `Start` also carries `CallerAccount`, which is not a column. It feeds the account when the request ran on none (section 4).
 
 **Limit claims.** `request_claims` holds one row for each claim that the answer reported, keyed by `(request_id, claim)`. Its columns are `claim`, the claim's name; `utilization`, which is NULL when the claim gives none; `reset_at`, which is NULL when the claim names no reset; and `status`. A request whose answer reported no claims has no rows here.
+
+**Codex windows.** `X-Codex-Primary-*` and `X-Codex-Secondary-*` yield separate names, for example `codex-primary-300m` and `codex-secondary-10080m`. The suffix is the reported `Window-Minutes`; either slot can be weekly. Without a valid duration the name is just `codex-primary` or `codex-secondary`. `Used-Percent` from 0 to 100 becomes a fraction from 0 to 1. `Reset-At` is a Unix timestamp; failing that, `Reset-After-Seconds` counts from when the gateway received the headers. A missing or invalid field stays NULL. A window with neither utilization nor reset creates no claim. No status is inferred, even at 100%. Anthropic unified claims keep their own names and statuses. Join by `request_id` for the actual seat and model that carried the reading.
+
+CLIProxyAPI 8.0.36 defaults `requests.passthrough-headers` to false. Its downstream responses need header forwarding enabled for these readings to reach the gateway. Missing readings give no evidence of unused quota. The gateway never derives subscription utilization from token counts or list prices.
 
 **One transaction.** `Finish` writes the request's completion fields, its `request_claims` rows, and the changes to `limit_claim_models` and `limit_readings` that section 3 gives, in one transaction. A request and what it implies for the readings are never seen apart.
 
@@ -75,7 +85,7 @@ Migration [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_cost
 - `list_input_nano_usd`: the input tokens.
 - `list_output_nano_usd`: the output tokens.
 - `list_cache_read_nano_usd`: the tokens read from the prompt cache.
-- `list_cache_write_nano_usd`: the tokens written to the prompt cache. A write at the 5-minute price and a write at the 1-hour price both count here.
+- `list_cache_write_nano_usd`: the tokens written to the prompt cache. Claude's 5-minute and 1-hour writes and Astra's 30-minute writes all count here.
 
 The migration specifies that the four sum to `list_cost_nano_usd`, and that each is NULL where the request has no list cost. `Finish` stores the four as it is given them (section 2). A NULL kind is a cost the ledger does not know.
 

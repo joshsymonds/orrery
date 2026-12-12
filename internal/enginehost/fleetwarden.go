@@ -263,8 +263,8 @@ func (f *FleetWarden) runWake(ctx context.Context, wake grants.FleetWake, last F
 }
 
 // start starts the fleet warden's step for wake and returns the step's id. The step runs on the controller, read-only in
-// the warden's home there, under the agent of the fleet_warden role, or the host warden's when the role file names
-// none (fleetWardenAgentRole). Its prompt holds the fleet's board as it is read now, the
+// the warden's home there, under the fleet_warden role, falling back to the host warden and
+// then the planner (fleetWardenAgentRole). Its prompt holds the fleet's board as it is read now, the
 // notice of the warden that stands with the owner and the faults it reported that the failure ledger still holds, and
 // its return is checked against that board.
 func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last FleetOutcome) (string, error) {
@@ -276,15 +276,15 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 	if err != nil {
 		return "", fmt.Errorf("home of the fleet warden on %s: %w", f.cfg.Controller, err)
 	}
-	agent, err := roles.AgentOr(f.cfg.Getenv, fleetWardenAgentRole, wardenAgentRole, wardenAgentFallback)
+	role, err := roles.GetOr(f.cfg.Getenv, fleetWardenAgentRole, wardenAgentRole, wardenAgentFallback)
 	if err != nil {
-		return "", fmt.Errorf("agent of the fleet warden: %w", err)
+		return "", fmt.Errorf("role of the fleet warden: %w", err)
 	}
 	in := FleetWardenPromptInput{Board: board, Wake: wake, Last: last, Home: home, Name: f.name()}
 	in.Told, in.Standing = f.cfg.Owner.Told(ctx, in.Name)
 	in.Reports = wardenReports(ctx, f.cfg.Store, home, in.Name)
 	step, err := f.cfg.Steps.Start(ctx, StepStart{
-		Agent:       agent,
+		Agent:       role.Name,
 		Prompt:      FleetWardenPrompt(in),
 		Schema:      fleetWardenSchema,
 		Workspace:   home,

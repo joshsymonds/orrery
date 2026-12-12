@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { DesignCard, type DesignCardProps } from "./designcard";
 import { blockOf } from "./epics";
 import { acceptedAll, contractGet, designOf, feed, history, listedContracts, office, pilots, proposedAll, proposedGets } from "./fixtures/design";
+import { ContractLengthSchema } from "./gen/orrery/v1/contracts_pb";
 import { EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import type { EpicNode } from "./tree";
@@ -105,23 +106,18 @@ test("DesignCard: the table's heads are contract, care and starts, and each row 
     assertNone(rowOf(container, feed).querySelector(".l3"), "a contract with nothing left draws a blocker");
   }));
 
-test("DesignCard: care is a chip, severe red and serious yellow, with the length meter when the contract runs long", async () => {
+test("DesignCard: care is a chip, severe red and serious yellow, with no length meter", async () => {
   await withCard({ design: designOf(proposedAll), contracts: listed, gets: proposedGets(), onOpenContract: () => undefined }, (container) => {
     assert.ok(rowOf(container, office).querySelector(".chip.care.bad") !== null, "severe care is not red");
     assert.ok(rowOf(container, feed).querySelector(".chip.care.live") !== null, "serious care is not yellow");
     const limited = rowOf(container, history).querySelector(".chip.care");
     assert.ok(limited !== null && !limited.classList.contains("bad") && !limited.classList.contains("live"), "limited care is toned");
-    const meter = rowOf(container, office).querySelector(".lenmeter");
-    assert.equal(textOf(meter?.querySelector(".value")), "52 lines · long");
-    assert.ok(meter?.querySelector(".meter.level-warn") !== null, "a long contract's meter does not warn");
-    assert.equal(
-      meter?.getAttribute("title"),
-      "52 lines of rows and prose above the checks. Long from 41, very long from 61; never refused.",
-    );
-    assertNone(rowOf(container, feed).querySelector(".lenmeter"), "a contract of ordinary length draws the meter");
+    assertNone(container.querySelector(".lenmeter"), "a contract draws a length meter");
   });
-  await withCard({ design: designOf(proposedAll), gets: new Map([[office, contractGet(office, [], 70)]]), onOpenContract: () => undefined }, (container) => {
-    assert.equal(textOf(rowOf(container, office).querySelector(".lenmeter .value")), "70 lines · very long");
+  const get = contractGet(office);
+  get.length = create(ContractLengthSchema, { lines: 200n, warn: 41n, strong: 61n });
+  await withCard({ design: designOf(proposedAll), gets: new Map([[office, get]]), onOpenContract: () => undefined }, (container) => {
+    assertNone(rowOf(container, office).querySelector(".lenmeter"), "a legacy length draws a meter");
     assert.equal(textOf(rowOf(container, feed).querySelector(".cares")), "not yet rated", "a contract with no listed care is rated");
   });
 });

@@ -328,6 +328,6 @@ func contractProposeWorkingHandler(contracts enginev1connect.ContractsClient) To
 			return toolFailure(err), nil
 		}
 		msg := proposed.Msg
-		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract()), msg.GetWarnings()), nil
+		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract())), nil
 	}
 }

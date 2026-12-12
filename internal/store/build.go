@@ -34,6 +34,8 @@ type TaskBuild struct {
 	Attempt, Rerun                         int64
 	NoVerdicts                             string
 	Held, Step, RedRun, GreenRun, Revision string
+	ProofPos                               int64
+	ProofRuns                              string
 	Failure, Review, Refs                  string
 	GatePos, FindingPos                    int64
 	Guard                                  string
@@ -133,11 +135,28 @@ func (a TellAudience) OwnerTold(heard bool) bool {
 // buildOf returns the build state a stored task row holds.
 func buildOf(stored sqlcgen.EpicTask) TaskBuild {
 	return TaskBuild{
-		Stage: stored.Stage, Base: stored.Base, Attempt: stored.Attempt, Rerun: stored.Rerun,
-		NoVerdicts: stored.NoVerdicts, Held: stored.Held, Step: stored.Step, RedRun: stored.RedRun,
-		GreenRun: stored.GreenRun, Revision: stored.Revision, Failure: stored.Failure, Review: stored.Review,
-		Refs: stored.Refs, GatePos: stored.GatePos, FindingPos: stored.FindingPos, Guard: stored.Guard,
-		Decisions: stored.Decisions, After: stored.AfterTasks, Question: stored.Question, Decided: stored.Decided,
+		Stage:      stored.Stage,
+		Base:       stored.Base,
+		Attempt:    stored.Attempt,
+		Rerun:      stored.Rerun,
+		NoVerdicts: stored.NoVerdicts,
+		Held:       stored.Held,
+		Step:       stored.Step,
+		RedRun:     stored.RedRun,
+		GreenRun:   stored.GreenRun,
+		ProofPos:   stored.ProofPos,
+		ProofRuns:  stored.ProofRuns,
+		Revision:   stored.Revision,
+		Failure:    stored.Failure,
+		Review:     stored.Review,
+		Refs:       stored.Refs,
+		GatePos:    stored.GatePos,
+		FindingPos: stored.FindingPos,
+		Guard:      stored.Guard,
+		Decisions:  stored.Decisions,
+		After:      stored.AfterTasks,
+		Question:   stored.Question,
+		Decided:    stored.Decided,
 	}
 }
 
@@ -174,19 +193,52 @@ func taskReviewsOf(reviews []sqlcgen.EpicTaskReview, findings []sqlcgen.EpicTask
 // the stored build is from.
 func setEpicTaskBuildParams(epic string, seq int64, from, to TaskBuild) sqlcgen.SetEpicTaskBuildParams {
 	return sqlcgen.SetEpicTaskBuildParams{
-		ToStage: to.Stage, ToBase: to.Base, ToAttempt: to.Attempt, ToRerun: to.Rerun,
-		ToNoVerdicts: to.NoVerdicts, ToHeld: to.Held, ToStep: to.Step, ToRedRun: to.RedRun,
-		ToGreenRun: to.GreenRun, ToRevision: to.Revision, ToFailure: to.Failure, ToReview: to.Review,
-		ToRefs: to.Refs, ToGatePos: to.GatePos, ToFindingPos: to.FindingPos, ToGuard: to.Guard,
-		ToDecisions: to.Decisions, ToAfterTasks: to.After, ToQuestion: to.Question,
-		ToDecided: to.Decided,
-		Epic:      epic, Seq: seq,
-		FromStage: from.Stage, FromBase: from.Base, FromAttempt: from.Attempt, FromRerun: from.Rerun,
-		FromNoVerdicts: from.NoVerdicts, FromHeld: from.Held, FromStep: from.Step, FromRedRun: from.RedRun,
-		FromGreenRun: from.GreenRun, FromRevision: from.Revision, FromFailure: from.Failure,
-		FromReview: from.Review, FromRefs: from.Refs, FromGatePos: from.GatePos, FromFindingPos: from.FindingPos,
-		FromGuard: from.Guard, FromDecisions: from.Decisions, FromAfterTasks: from.After, FromQuestion: from.Question,
-		FromDecided: from.Decided,
+		ToStage:        to.Stage,
+		ToBase:         to.Base,
+		ToAttempt:      to.Attempt,
+		ToRerun:        to.Rerun,
+		ToNoVerdicts:   to.NoVerdicts,
+		ToHeld:         to.Held,
+		ToStep:         to.Step,
+		ToRedRun:       to.RedRun,
+		ToGreenRun:     to.GreenRun,
+		ToProofPos:     to.ProofPos,
+		ToProofRuns:    to.ProofRuns,
+		ToRevision:     to.Revision,
+		ToFailure:      to.Failure,
+		ToReview:       to.Review,
+		ToRefs:         to.Refs,
+		ToGatePos:      to.GatePos,
+		ToFindingPos:   to.FindingPos,
+		ToGuard:        to.Guard,
+		ToDecisions:    to.Decisions,
+		ToAfterTasks:   to.After,
+		ToQuestion:     to.Question,
+		ToDecided:      to.Decided,
+		Epic:           epic,
+		Seq:            seq,
+		FromStage:      from.Stage,
+		FromBase:       from.Base,
+		FromAttempt:    from.Attempt,
+		FromRerun:      from.Rerun,
+		FromNoVerdicts: from.NoVerdicts,
+		FromHeld:       from.Held,
+		FromStep:       from.Step,
+		FromRedRun:     from.RedRun,
+		FromGreenRun:   from.GreenRun,
+		FromProofPos:   from.ProofPos,
+		FromProofRuns:  from.ProofRuns,
+		FromRevision:   from.Revision,
+		FromFailure:    from.Failure,
+		FromReview:     from.Review,
+		FromRefs:       from.Refs,
+		FromGatePos:    from.GatePos,
+		FromFindingPos: from.FindingPos,
+		FromGuard:      from.Guard,
+		FromDecisions:  from.Decisions,
+		FromAfterTasks: from.After,
+		FromQuestion:   from.Question,
+		FromDecided:    from.Decided,
 	}
 }
 

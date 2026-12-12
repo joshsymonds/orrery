@@ -2205,12 +2205,10 @@ button.block:hover { --ground: var(--o-surface-raised); }
 }
 
 /* The contract's decision line (round 8, contract.js dline): its facts wrap in lines under the title. The level of care's
-   chip, "set by" and the rows that set it; the decisions open; the length as a meter in a row of its own words, which
-   never stacks as a host's meter cell does. Then the record words, the commit and who accepted or set it aside, with
-   their words; then the conversation that wrote it with the chat mark, the versions toggle with its chevron, what it
+   chip, "set by" and the rows that set it; the decisions open. Then the record words, the commit and who
+   accepted or set it aside, with their words; then the conversation that wrote it with the chat mark, the versions toggle with its chevron, what it
    starts after and its epic. */
 .dline .care { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4); }
-.dline .meter { container-type: normal; flex: none; flex-wrap: nowrap; }
 .dline .facts > .why { flex: 1 1 100%; }
 .dline .by-line { display: inline-flex; align-items: baseline; gap: var(--o-space-8); }
 .dline .by-line > .icon { flex: none; align-self: center; color: var(--o-role-you); }
@@ -2848,10 +2846,6 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .design-page .cmark2.engine { color: var(--o-role-engine); }
 .design-page .cmark2.draft, .design-page .cmark2.aside { color: var(--o-ink-4); }
 .design-page .tr .cares { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-8); }
-/* The length meter in the care cell is its name and value, with no bar: in an auto column it is not a size container,
-   which would give it no width of its own and set each letter on a line. */
-.design-page .lenmeter .meter { container-type: normal; }
-.design-page .lenmeter .bar:empty { display: none; }
 .design-page .afters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4); min-width: 0; font: var(--o-type-small); }
 .design-page .chip.after > .icon { color: var(--o-ink-4); }
 .design-page .wide .chip.after { flex: 0 1 auto; min-width: 0; white-space: normal; }

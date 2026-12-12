@@ -113,15 +113,22 @@ func countsLine(name string, keys []string) string {
 	return fmt.Sprintf("%s: %d (%s)", name, len(keys), strings.Join(counts, ", "))
 }
 
-// partLines returns the summary's line of each part of epic, in the order contract, workflow, tasks, turns, decisions,
-// questions, history and report. A single-message part has one item when it is set, and a list part has one item per
-// entry; history has the triggers and the tells.
+// partLines returns the summary's line for each part. A single-message part has one item when it is set, and a
+// list part has one item per entry; requirements indexes the contract, and history has the triggers and tells.
 func partLines(epic *v1.StoredEpic) ([]string, error) {
 	contract, err := contractText(epic.GetContract())
 	if err != nil {
 		return nil, err
 	}
 	report, err := reportText(epic.GetReport())
+	if err != nil {
+		return nil, err
+	}
+	requirements, err := compactBytes(epic.GetContract().GetRequirements())
+	if err != nil {
+		return nil, err
+	}
+	amendments, err := compactBytes(epic.GetAmendments())
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +158,8 @@ func partLines(epic *v1.StoredEpic) ([]string, error) {
 	}
 	return []string{
 		partLine("contract", setItems(epic.GetContract() != nil), len(contract)),
+		partLine(partRequirements, len(epic.GetContract().GetRequirements()), requirements),
+		partLine(partAmendments, len(epic.GetAmendments()), amendments),
 		partLine("workflow", setItems(epic.GetWorkflow() != nil), len(workflowText(epic.GetWorkflow()))),
 		partLine("tasks", len(epic.GetTasks()), tasks),
 		partLine("turns", len(epic.GetTurns()), turns),

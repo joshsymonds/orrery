@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/reviewers"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -80,7 +81,7 @@ func (f *startEvidence) StderrLog(_ context.Context, run string) ([]byte, string
 }
 
 // startSetup is the epic, its base commit, the state directory and the environment the start tests run under. The role
-// file at rolesPath names claude-impl as the implementer and claude-verify as the verifier.
+// file at rolesPath defines the implementer and verifier roles of newStartSetup.
 type startSetup struct {
 	epic      store.EpicRow
 	base      string
@@ -95,8 +96,7 @@ func newStartSetup(t *testing.T, epicGates ...store.EpicGate) startSetup {
 	epic, homeEnv := readoptEpic(t, epicGates...)
 	buildRun(t, epic.Repository, "commit", "-q", "--allow-empty", "-m", "base")
 	config := t.TempDir()
-	rolesPath := filepath.Join(config, "orrery", "roles.toml")
-	writeReadoptFile(t, rolesPath, "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n")
+	rolesPath := writeTestRoles(t, config)
 	getenv := func(name string) string {
 		if name == "XDG_CONFIG_HOME" {
 			return config
@@ -110,6 +110,28 @@ func newStartSetup(t *testing.T, epicGates ...store.EpicGate) startSetup {
 		rolesPath: rolesPath,
 		getenv:    getenv,
 	}
+}
+
+// writeTestRoles writes the role file of config, with the implementer and verifier of newStartSetup and each role named
+// after them, and returns its path. Except for recoveryProfile each is a default claude role, so a step
+// started under it starts under the role's name.
+func writeTestRoles(tb testing.TB, config string, names ...string) string {
+	tb.Helper()
+	rs := make([]roles.Role, 0, len(names)+2)
+	rs = append(rs,
+		roles.Role{Name: "implementer", Harness: roles.HarnessClaude},
+		roles.Role{Name: "verifier", Harness: roles.HarnessClaude},
+	)
+	for _, name := range names {
+		role := roles.Role{Name: name, Harness: roles.HarnessClaude}
+		if name == recoveryProfile {
+			role.WriterGuide = "whole features"
+			role.Model = "chatgpt/astra"
+			role.Effort = "medium"
+		}
+		rs = append(rs, role)
+	}
+	return rolestest.Write(tb, config, rs...)
 }
 
 // startTask is task 3 of an epic at attempt one, built at base, with a red run whose log is stored and one failure
@@ -180,8 +202,8 @@ func TestStartImplementerCarriesDerivedIDRoleAgentFilesAndGate(t *testing.T) {
 	if start.ID != id {
 		t.Errorf("start ID = %s, want the derived id %s", start.ID, id)
 	}
-	if start.Agent != "claude-impl" {
-		t.Errorf("start Agent = %q, want the roles file's implementer agent claude-impl", start.Agent)
+	if start.Agent != "implementer" {
+		t.Errorf("start Agent = %q, want the role file's implementer role implementer", start.Agent)
 	}
 	if start.ReadOnly {
 		t.Error("start ReadOnly = true, want a writing step")
@@ -616,8 +638,8 @@ func TestStartVerifierCarriesAgentSchemaCheckAndFinding(t *testing.T) {
 	if start.ID != id {
 		t.Errorf("start ID = %s, want the derived id %s", start.ID, id)
 	}
-	if start.Agent != "claude-verify" {
-		t.Errorf("verifier start Agent = %q, want the roles file's verifier agent claude-verify", start.Agent)
+	if start.Agent != "verifier" {
+		t.Errorf("verifier start Agent = %q, want the role file's verifier role verifier", start.Agent)
 	}
 	if !start.ReadOnly {
 		t.Error("verifier start ReadOnly = false, want a read-only step")
@@ -804,4 +826,45 @@ func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImplementationUsesSelectedWriterAndRefusesNonWriter(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	rolestest.Write(
+		t,
+		setup.getenv("XDG_CONFIG_HOME"),
+		roles.Role{
+			Name:        "feature",
+			Harness:     "claude",
+			Model:       "chatgpt/astra",
+			Effort:      "medium",
+			WriterGuide: "shared work",
+		},
+		roles.Role{Name: "director", Harness: "claude"},
+	)
+	task := startTask(setup.base)
+	task.Writer, task.WriterReason = "feature", "shared context"
+	steps := &startSteps{}
+	r := startRunner(setup, steps, &startEvidence{})
+	run := func() error {
+		_, err := r.startStep(
+			t.Context(),
+			setup.epic,
+			View{Task: task},
+			Action{Kind: ActStartStep, Unit: StageImplement, ID: "writer-test"},
+		)
+		return err
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := onlyStart(t, steps); got.Agent != "feature" || got.Role != "implementer" {
+		t.Fatalf("wrong profile or role: %+v", got)
+	}
+	task.Writer = "director"
+	if err := run(); err == nil || !strings.Contains(err.Error(), "writer") {
+		t.Fatalf("non-writer: %v", err)
+	}
+	onlyStart(t, steps)
 }

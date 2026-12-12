@@ -47,7 +47,7 @@ func TestProjectGatesAtBasePlanCheckResolvesFromBase(t *testing.T) {
 			epic.Base = commitScratch(t, epic.Repository, projectLint)
 			tc.change(t, epic.Repository)
 
-			if err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "lint"); err != nil {
+			if err := NewResolver(environ, nil).Gate(context.Background(), epic, "lint"); err != nil {
 				t.Fatalf("Gate(lint) = %v, want nil: the base's project file defines lint", err)
 			}
 		})
@@ -61,7 +61,7 @@ func TestProjectGatesAtBasePlanCheckRefusesWorkingTreeOnlyGate(t *testing.T) {
 	epic, environ := scratchEpic(t)
 	writeScratchFile(t, filepath.Join(epic.Repository, ".orrery", "project.toml"), projectLint)
 
-	err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "lint")
+	err := NewResolver(environ, nil).Gate(context.Background(), epic, "lint")
 	if !errors.Is(err, gates.ErrUnknown) {
 		t.Fatalf("Gate(lint) = %v, want an error wrapping gates.ErrUnknown: only the working tree defines lint", err)
 	}
@@ -75,7 +75,7 @@ func TestProjectGatesAtBasePlanCheckContractGateWins(t *testing.T) {
 	epic, environ := scratchEpic(t, review)
 	epic.Base = commitScratch(t, epic.Repository, "[gates]\n[gates.review]\nargv = [\"/opt/tools/run\"]\nlimit = 60\n")
 
-	err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "review")
+	err := NewResolver(environ, nil).Gate(context.Background(), epic, "review")
 	const want = `gate "review" is an agent gate, not a command gate`
 	if err == nil || err.Error() != want {
 		t.Fatalf("Gate(review) = %v, want %q: the epic's gate wins over the base's", err, want)

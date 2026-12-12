@@ -37,7 +37,7 @@ const (
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
 // far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
-// (originLines).
+// (originLines). Writers is the selection guidance for eligible writer profiles.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -48,10 +48,11 @@ type Held struct {
 	Known          store.LedgerSlice
 	KnownErr       error
 	Origin         []string
+	Writers        []string
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
-// read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
+// step tool for the epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
 // known failures, the evidence amendments, the Origin section when the turn read origin's default branch, the triggers,
 // the wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for when there are any, the
@@ -59,8 +60,8 @@ type Held struct {
 // holds a park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
 // its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
 // spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held), and history is the
-// history of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when a gate,
-// a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// history of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when
+// a gate cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -74,7 +75,7 @@ func Prompt(
 	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
 	WriteSection(&out, "Reading the epic", readingLines(epic.ID))
 	last, found := lastTurn(epic.Turns, turn)
-	contract, err := ContractLines(epic)
+	contract, err := CompactContractLines(epic)
 	if err != nil {
 		return "", fmt.Errorf("contract section: %w", err)
 	}
@@ -83,20 +84,12 @@ func Prompt(
 	WriteSection(&out, "New notes", newNoteLines(epic.Decisions, last, found))
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
-	tasks, err := summaryTaskLines(epic.Tasks, triggers, held.ImplementTimes)
-	if err != nil {
-		return "", fmt.Errorf("tasks section: %w", err)
-	}
-	WriteSection(&out, "Tasks", tasks)
+	WriteSection(&out, "Tasks", summaryTaskLines(epic.Tasks, triggers, held.ImplementTimes))
 	WriteSection(&out, "Plan shape", planShapeLines(epic.Tasks))
 	WriteSection(&out, "Unclaimed requirements", unclaimedLines(unclaimedIDs(epic.Requirements), epic.Tasks))
 	WriteSection(&out, "Read after release", afterReleaseLines(epic.Requirements))
 	WriteSection(&out, "Known failures", knownFailureLines(held))
-	amendments, err := amendmentLines(epic.Amendments)
-	if err != nil {
-		return "", fmt.Errorf("evidence amendments section: %w", err)
-	}
-	WriteSection(&out, "Evidence amendments", amendments)
+	WriteSection(&out, "Evidence amendments", amendmentLines(epic))
 	if len(held.Origin) > 0 {
 		WriteSection(&out, "Origin", held.Origin)
 	}
@@ -122,21 +115,21 @@ func Prompt(
 	}
 	WriteSection(&out, "Spent lines", spentText)
 	WriteSection(&out, "Failed turns", failureLines(epic.Turns, turn))
+	if len(held.Writers) > 0 {
+		WriteSection(&out, "Writer profiles", held.Writers)
+	}
 	return out.String(), nil
 }
 
-// readingLines returns the Reading the epic section of the epic with id: that the prompt is a summary of the epic, the
-// read command with the epic's id and what it reads, the parts it names, the item each item part reads, the paging
-// flags, and the commands that read the whole output of the step a rung's failure came from, which a cut failure keeps
-// only the first line and the end of.
+// readingLines names the step tools for the epic and a failure's full check output.
 func readingLines(id string) []string {
 	return []string{
-		"This prompt is a summary of the epic. The planner may run `orrery epic get " + id + " --part <part>` to read",
-		"any part of it in full; the read changes nothing.",
-		"Parts: tasks, turns, decisions, questions and history are lists; contract, workflow and report are text.",
-		"Read one item with `--part task --task T<n>`, `--part question --question Q<n>`, " +
-			"`--part decision --decision <id>` or `--part turn --turn <n>`.",
-		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
+		`This prompt is a summary of the epic. Use epic_get with {"id":"` + id + `","part":"<part>"}.`,
+		"The planner may run `orrery tool epic_get` with the same JSON on stdin; the read changes nothing.",
+		"Lists: tasks, turns, decisions, questions, requirements, amendments and history. Text: contract, workflow and report.",
+		`For one item use its singular part and matching key: "task":"T<n>", "question":"Q<n>", ` +
+			`"decision":"<id>", "turn":"<n>", "requirement":"<id>" or "amendment":"A<n>".`,
+		"Page with offset and limit (items for lists, runes for text and single items). Follow each continuation offset.",
 		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
 			"`[<n> bytes cut]` line. A rung names the step its " +
 			"failure came from, whose checks keep the whole output: step_status with {\"id\":\"<step>\"} lists them, " +
@@ -169,19 +162,42 @@ func lastTurn(turns []store.EpicTurn, turn int64) (store.EpicTurn, bool) {
 	return last, found
 }
 
-// ContractLines returns the contract in its order: each text section as `Label: text`, each list as its label and its
-// items, or as `Label: None.` when it has none. The gates follow the Requirements: the epic's gates, then the names of
-// its done gates and its review gates. It returns an error when a gate or a Requirement's evidence item cannot be
-// encoded.
+// ContractLines renders the contract with the exact evidence spec of every Requirement.
 func ContractLines(epic store.EpicRow) ([]string, error) {
-	lines := []string{"Title: " + epic.Title, "Approved: " + epic.Approved, "Intent: " + epic.Intent}
-	lines = append(lines, ListLines("Failures", failureItems(epic.Failures))...)
-	lines = append(lines, "Care: "+epic.Care)
-	lines = append(lines, ListLines("Additions", additionItems(epic.Additions))...)
 	requirements, err := RequirementItems(epic.Requirements)
 	if err != nil {
 		return nil, err
 	}
+	return contractLines(epic, requirements)
+}
+
+// CompactContractLines indexes every Requirement in contract order. The index is for discovery; epic_get reads
+// the exact claim, current ownership and evidence, including captures too long to put in a prompt.
+func CompactContractLines(epic store.EpicRow) ([]string, error) {
+	const previewRunes = 160
+	items := make([]string, 0, len(epic.Requirements)+1)
+	for _, requirement := range epic.Requirements {
+		kind := cmp.Or(string(requirement.Item.Kind), requirement.Kind, "no kind")
+		if requirement.Item.AfterRelease {
+			kind += "; after release"
+		}
+		preview := oneLine(cutRunes(requirement.Text, previewRunes))
+		items = append(items, fmt.Sprintf("- %s: %s [%s]", requirement.ID, preview, kind))
+	}
+	if len(items) != 0 {
+		items = append(items, `For the exact claim, owner, contributors and full evidence item use `+
+			`epic_get with {"id":"`+epic.ID+`","part":"requirement","requirement":"<id>"}. `+
+			`Page by offset and limit in runes; follow continuation offsets.`)
+	}
+	return contractLines(epic, items)
+}
+
+// contractLines gives both renderings the same contract sections surrounding their Requirement lines.
+func contractLines(epic store.EpicRow, requirements []string) ([]string, error) {
+	lines := []string{"Title: " + epic.Title, "Approved: " + epic.Approved, "Intent: " + epic.Intent}
+	lines = append(lines, ListLines("Failures", failureItems(epic.Failures))...)
+	lines = append(lines, "Care: "+epic.Care)
+	lines = append(lines, ListLines("Additions", additionItems(epic.Additions))...)
 	lines = append(lines, ListLines("Requirements", requirements)...)
 	gates, err := gateItems(epic.Gates)
 	if err != nil {
@@ -234,8 +250,7 @@ func additionItems(additions []store.EpicAddition) []string {
 }
 
 // RequirementItems returns each requirement as its id and text, then its evidence and kind, then its evidence item as
-// compact JSON, in the form a task's evidence item takes: its kind, capture, tests, limit, artifacts, supplied,
-// conclusion and judge.
+// compact JSON, including any pinned sources and after-release mark.
 func RequirementItems(requirements []store.EpicRequirement) ([]string, error) {
 	items := make([]string, 0, 4*len(requirements))
 	for _, r := range requirements {
@@ -355,8 +370,7 @@ func releaseStepItems(steps []store.EpicReleaseStep) []string {
 	return items
 }
 
-// DecisionLines returns every epic decision whole, as decisionLine renders it, with no turn's decisions. The steering
-// conversation's first prompt reads them so.
+// DecisionLines returns every epic decision whole, as decisionLine renders it, with no turn's decisions.
 func DecisionLines(epic store.EpicRow) []string {
 	choices := questionChoices(epic.Questions)
 	lines := make([]string, 0, len(epic.Decisions))
@@ -408,9 +422,9 @@ func DecisionsSummary(epic store.EpicRow, turn int64, task string) []string {
 		return nil
 	}
 	return append(lines, fmt.Sprintf(
-		"Lines cut to their first sentence: %d. Read a decision whole with "+
-			"`orrery epic get %s --part decision --decision <id>`, and a turn's decisions with "+
-			"`orrery epic get %s --part turn --turn <n>`.",
+		"Lines cut to their first sentence: %d. For a full decision use "+
+			`epic_get with {"id":%q,"part":"decision","decision":"<id>"}; for a turn's decisions use `+
+			`epic_get with {"id":%q,"part":"turn","turn":"<n>"}.`,
 		cut, epic.ID, epic.ID,
 	))
 }
@@ -602,19 +616,11 @@ func taskHead(task store.EpicTask) string {
 	return head
 }
 
-// taskLines returns each task's head line, taskHead, then the lines taskspec.Lines gives for its spec version,
-// each indented two spaces, when the task's current version is past version 1, then one rungLine for each rung of its
-// ladder in rung order, then its deliverable, files, requirements, contributes, test_changes, gate, and its evidence
-// item as compact JSON, then the guard's last refusal of its build when there is one, then the gate-needed changes its
-// implementers declared when there are any. A done task is followed by its implementer cost line (implementerCostLine),
-// and a failed or gapped task by failedLines. implement is the implementer time of each task (Held.ImplementTimes).
-func taskLines(tasks []store.EpicTask, implement map[int64]time.Duration) ([]string, error) {
+// taskLines gives trigger-named tasks their current spec, writer, claims and failure context. The task tool reads
+// every evidence item, so a trigger need not copy even a long capture into the prompt.
+func taskLines(tasks []store.EpicTask, implement map[int64]time.Duration) []string {
 	lines := make([]string, 0, 8*len(tasks))
 	for _, task := range tasks {
-		evidence, err := json.Marshal(task.Evidence)
-		if err != nil {
-			return nil, fmt.Errorf("encode evidence of T%d: %w", task.Seq, err)
-		}
 		lines = append(lines, taskHead(task))
 		if task.Status == taskDone {
 			lines = append(lines, implementerCostLine(task, implement))
@@ -632,8 +638,12 @@ func taskLines(tasks []store.EpicTask, implement map[int64]time.Duration) ([]str
 			"  contributes: "+strings.Join(task.Contributes, ", "),
 			"  test_changes: "+strings.Join(task.TestChanges, ", "),
 			"  gate: "+task.Gate,
-			"  evidence: "+string(evidence),
+			fmt.Sprintf("  evidence: 1 primary, %d additional; epic_get part task, task T%d",
+				len(task.AdditionalEvidence), task.Seq),
 		)
+		if task.Writer != "" {
+			lines = append(lines, "  writer: "+task.Writer, "  writer_reason: "+task.WriterReason)
+		}
 		if task.Build.Guard != "" {
 			lines = append(lines, "  guard refused: "+task.Build.Guard)
 		}
@@ -644,29 +654,21 @@ func taskLines(tasks []store.EpicTask, implement map[int64]time.Duration) ([]str
 			lines = append(lines, failedLines(task)...)
 		}
 	}
-	return lines, nil
+	return lines
 }
 
-// summaryTaskLines returns the Tasks section of a turn that claimed triggers, each task as a summary of its state. A
-// task a trigger names renders in full, as taskLines renders it: a trigger names task n when its id, split on ':' and
-// '-', has the token Tn. A done task no trigger names is its head line from taskHead, then its implementer cost line
-// (implementerCostLine). Any other task no trigger names renders its head line, its rungs, its files, requirements and
-// contributes, and when it failed or gapped, its failure's first line and the files its implementer named as needed,
-// as failedLines gives them. It renders no deliverable, evidence, version lines, test changes, guard refusal or
-// gate-needed changes unless a trigger names it. It returns an error when a task a trigger names cannot be encoded.
-// implement is the implementer time of each task (Held.ImplementTimes).
+// summaryTaskLines gives tasks named by a trigger's T<n> token the context of taskLines. Other tasks get a
+// head and either their cost (done tasks) or their files, claims, contributions, tries and first failure line.
 func summaryTaskLines(
-	tasks []store.EpicTask, triggers []store.EpicTrigger, implement map[int64]time.Duration,
-) ([]string, error) {
+	tasks []store.EpicTask,
+	triggers []store.EpicTrigger,
+	implement map[int64]time.Duration,
+) []string {
 	tokens := triggerTokens(triggers)
 	lines := make([]string, 0, 8*len(tasks))
 	for _, task := range tasks {
 		if tokens[fmt.Sprintf("T%d", task.Seq)] {
-			full, err := taskLines([]store.EpicTask{task}, implement)
-			if err != nil {
-				return nil, err
-			}
-			lines = append(lines, full...)
+			lines = append(lines, taskLines([]store.EpicTask{task}, implement)...)
 			continue
 		}
 		lines = append(lines, taskHead(task))
@@ -690,7 +692,7 @@ func summaryTaskLines(
 			)
 		}
 	}
-	return lines, nil
+	return lines
 }
 
 // heldWaiting is the Held of a build an orchestrator's decision holds until an integrate batch has taken each task it
@@ -870,24 +872,21 @@ func failedLines(task store.EpicTask) []string {
 	}
 }
 
-// amendmentLines returns each evidence amendment as `- A<seq> <Requirement> by <amender> [<state>]: <reason>`, then the
-// item it asks for as compact JSON, then `  refused: <refusal>` when it was refused.
-func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
-	lines := make([]string, 0, 2*len(amendments))
-	for _, amended := range amendments {
-		item, err := json.Marshal(amended.Item)
-		if err != nil {
-			return nil, fmt.Errorf("encode item of amendment A%d: %w", amended.Seq, err)
-		}
-		lines = append(lines,
-			fmt.Sprintf("- A%d %s by %s [%s]: %s", amended.Seq, amended.Requirement, amended.Amender, amended.State,
-				amended.Reason),
-			"  new item: "+string(item))
+// amendmentLines names every proposed evidence change, its state and any refusal, with the tool for both items.
+func amendmentLines(epic store.EpicRow) []string {
+	if len(epic.Amendments) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(epic.Amendments)+1)
+	for _, amended := range epic.Amendments {
+		lines = append(lines, fmt.Sprintf("- A%d %s by %s [%s]: %s", amended.Seq, amended.Requirement,
+			amended.Amender, amended.State, amended.Reason))
 		if amended.State == store.AmendmentRefused {
 			lines = append(lines, "  refused: "+amended.Refusal)
 		}
 	}
-	return lines, nil
+	return append(lines, `For the prior and proposed items use epic_get with {"id":"`+epic.ID+
+		`","part":"amendment","amendment":"A<n>"}.`)
 }
 
 // chainLines returns the Park chain section of a turn whose park of class holds park as its reason: the park as

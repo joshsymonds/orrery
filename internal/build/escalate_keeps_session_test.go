@@ -61,7 +61,7 @@ func keepsSessionFixture(t *testing.T) (*passFixture, string) {
 	t.Helper()
 	f := newPassFixture(t)
 	f.withSteps(sessionSteps{passSteps: f.steps})
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	guardStartImplementer(f)
 	step := passStep(StageImplement, 1, 0)
 	f.steps.rows[step] = store.StepRow{

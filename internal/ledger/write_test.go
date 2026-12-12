@@ -144,6 +144,34 @@ func countRows(t *testing.T, db *sql.DB, query string) int64 {
 	return n
 }
 
+func TestLedgerRequestedEffort(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	writeVersionTwoLedger(ctx, t, path)
+	l, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	start := inventedStart()
+	start.ReasoningEffort = "xhigh"
+	id, err := l.Start(ctx, start)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	for row, want := range map[int64]string{7: "", id: "xhigh"} {
+		var got string
+		err := l.db.QueryRowContext(ctx, `SELECT reasoning_effort FROM requests WHERE id = ?`, row).Scan(&got)
+		if err != nil || got != want {
+			t.Errorf("request %d reasoning_effort = %q, %v; want %q", row, got, err, want)
+		}
+	}
+}
+
 func TestLedgerWrite(t *testing.T) {
 	t.Run("stores a request at Start and finalizes it at Finish", func(t *testing.T) {
 		l, db := openWriteLedger(t)

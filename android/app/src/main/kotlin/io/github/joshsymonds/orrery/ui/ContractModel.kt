@@ -3,7 +3,6 @@ package io.github.joshsymonds.orrery.ui
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
 import io.github.joshsymonds.orrery.api.ContractLeftRow
 import io.github.joshsymonds.orrery.api.ContractFailureRatedRow
-import io.github.joshsymonds.orrery.api.ContractLengthRow
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRefusalRow
 import io.github.joshsymonds.orrery.api.ContractRowWriteRow
@@ -18,7 +17,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 // The rules and words a contract shares across its page, its band, its accept bar and the dock: what is left to settle,
-// when Accept is offered, the record line and who made each change, the length meter, where each contract of a design
+// when Accept is offered, the record line and who made each change, where each contract of a design
 // stands, what a contract starts after, the rating tones and the About message. The web's contracts.ts says the same
 // words, so both clients show one contract the same way.
 
@@ -331,42 +330,6 @@ fun changeMark(
     delegations: List<DesignDelegationRow>,
     zone: ZoneId = ZoneId.systemDefault(),
 ): MadeBy? = lastChange(record.states, state)?.let { byMarkOf(it, verb, delegations, zone) }
-
-/** How long a contract is, as its meter words it: ok below the warning, warn from it, and crit from the strong count. */
-internal enum class LengthLevel { OK, WARN, CRIT }
-
-/**
- * A contract's length as the decision line's meter draws it: its [value] ("31 lines · long"), its [level], the [percent]
- * its bar is filled to, and the [title] that says what is counted and that length never refuses.
- */
-internal data class LengthStat(val value: String, val level: LengthLevel, val percent: Int, val title: String)
-
-/**
- * A contract's length as the meter draws it, from the length its Get carries: its lines, with "long" from the warning and
- * "very long" from the strong one; the bar full past the strong warning by as much again as the warning is below it, so a
- * contract at the strong warning fills most of the bar and one past it fills the rest.
- */
-internal fun lengthStatOf(length: ContractLengthRow): LengthStat {
-    val level = when {
-        length.lines >= length.strong -> LengthLevel.CRIT
-        length.lines >= length.warn -> LengthLevel.WARN
-        else -> LengthLevel.OK
-    }
-    val words = when (level) {
-        LengthLevel.CRIT -> " · very long"
-        LengthLevel.WARN -> " · long"
-        LengthLevel.OK -> ""
-    }
-    val full = length.strong + (length.strong - length.warn)
-    val percent = if (full > 0) minOf(100L, Math.round(100.0 * length.lines / full)).toInt() else 0
-    return LengthStat(
-        value = "${length.lines} lines$words",
-        level = level,
-        percent = percent,
-        title = "${length.lines} lines of rows and prose above the checks. " +
-            "Long from ${length.warn}, very long from ${length.strong}; never refused.",
-    )
-}
 
 /** The message sent with a row's About: the row's name and text, then the draft. */
 fun aboutMessage(id: String, text: String, draft: String): String = "About $id: $text\n\n$draft"

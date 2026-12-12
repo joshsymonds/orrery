@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -1670,7 +1671,14 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 	m.mu.Lock()
 	observer := m.stepObservers[row.ID]
 	m.mu.Unlock()
-	return spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: observer}, nil
+	sp, err := m.stepSpawn(
+		StepSession{ID: row.ID, Agent: step.Agent, Agents: step.Agents, Schema: step.Schema, Observer: observer},
+	)
+	if errors.Is(err, roles.ErrNoRole) {
+		// A live holder already has its definition. A missing role only prevents the next launch.
+		return spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: observer}, nil
+	}
+	return sp, err
 }
 
 // expectsStep reports whether ExpectStep registered an observer for the step id.

@@ -45,11 +45,17 @@ planner chooses, and not to add a replan budget, once-per-tip guards or a build 
 
 ## Interfaces first, small prompts
 
-- **Interfaces first, then fan out.** A design ships its shared interfaces and structures first, and everything else
-  builds after them in parallel. A contract waits on another only for behaviour it needs: never for convenience, to
-  avoid a merge conflict or to see real data first.
-- **Small prompts, with tools to dig further.** A prompt carries a small default slice of what the model might need.
-  Every list beyond that slice is reachable through a step tool, not a CLI the model must shell out to.
+- **One coherent outcome per contract, at any size.** Keep everything needed to deliver and measure that outcome
+  together. Give each Requirement a claim and evidence that can settle it. Separate contracts where outcomes can ship
+  and be verified independently. Parallel work within one outcome belongs in its task graph.
+- **Interfaces first, then fan out.** Build shared interfaces and structures first. A task or contract waits on
+  another only for behaviour it needs: never for convenience, to avoid a merge conflict or to see real data first.
+- **The planner sizes each slice and chooses its writer.** Keep related code, tests and documentation together when
+  they share a proof or need the same understanding. A task can cover any number of Requirements. Give it a primary
+  proof and as many additional proofs as it needs. For each task, including split descendants, choose an eligible
+  writer profile and say why its capability and cost fit the work. No file counts, model ladder or automatic promotion.
+- **Small prompts, with tools to dig further.** Give the model a compact index and a step tool for the detail.
+  Read the exact claim and evidence through `epic_get` before relying on a preview. No shell command should be needed.
 
 Example (2026-12-11): the run-pulse contracts' role texts explained how a stall and a stop work, and never said what the
 owner wants ("it shouldn't have let it continue"; "it was in an erroring state and should have fixed it"). Three of the
@@ -67,10 +73,10 @@ long message, a clause in another question or a line in a contract does not reac
 - **Bring only what no model or judge can settle.** Taste, scope, the irreversible, giving up on a change. Before
   asking, check this file, the accepted designs and his earlier answers to questions of the same kind; a question one
   of them already answers is not his.
-- **A contract is short and picture-first, so nothing important is easy to miss.** What will be built is visible at a
-  glance: the picture of the result, a few plain criteria, and any real decision. When he accepts, everything in it is
-  built; if he accepted something he did not mean, the contract was presented badly. Never bury the substance in a
-  clause, an exclusion, an "adopted as-is" line, or item four of five in a long message.
+- **Keep the acceptance summary short and picture-first.** Show the result, the plain criteria that matter to him and
+  every real decision at a glance. The full contract keeps all measurable detail, with no size limit. Acceptance covers
+  all of it. If he accepted something he did not mean, the summary failed him. Never bury the substance in a clause,
+  an exclusion, an "adopted as-is" line, or item four of five in a long message.
 - **Show the difference first.** His dated words or the accepted drawing beside the new one; then each choice as the
   action it starts ("Build as drawn", "Accept as built", never "keep" or "approve"), with what it costs and whether it
   can be undone; the recommendation and its reason last.
@@ -84,4 +90,4 @@ long message, a clause in another question or a line in a contract does not reac
 Example (2026-11-22): drawings for hosts removed the host meters from the conversation head, reversing his recorded
 decision. It was mentioned three times before he accepted, the last as a clause inside decision 22, "One contract or
 two", which he answered "22. Sure." He found the loss in the product two days later ("Why did machine load go away?").
-A short contract whose picture showed the head as it would be built, without its meters, would have shown him.
+A short acceptance summary picturing the head as it would be built, without its meters, would have shown him.

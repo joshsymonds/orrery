@@ -48,21 +48,22 @@ var ErrVersionNotChecking = errors.New("version not checking")
 // and Refusal are as the row stores them. Created is when the version was stored, and Settled when it left checking,
 // zero while it is checking.
 type TaskVersion struct {
-	Version     int64
-	Source      string
-	Decision    string
-	Step        string
-	Reason      string
-	State       string
-	Deliverable *string
-	Files       *[]string
-	TestChanges *[]string
-	Gate        *string
-	Evidence    *evidence.Item
-	RedRun      string
-	Refusal     string
-	Created     time.Time
-	Settled     time.Time
+	Writer, WriterReason string
+	Version              int64
+	Source               string
+	Decision             string
+	Step                 string
+	Reason               string
+	State                string
+	Deliverable          *string
+	Files                *[]string
+	TestChanges          *[]string
+	Gate                 *string
+	Evidence             *evidence.Item
+	RedRun               string
+	Refusal              string
+	Created              time.Time
+	Settled              time.Time
 }
 
 // Checking returns the task's version in state checking, and false when it has none. A version that changes the
@@ -76,12 +77,15 @@ func (task EpicTask) Checking() (TaskVersion, bool) {
 	return TaskVersion{}, false
 }
 
-// RunItem returns the evidence item a run of the task in phase is held to: in phase red while the task has a checking
-// version, the item of that version, which its red run judges, and otherwise the task's current item. A checking
+// RunItem returns the active proof's evidence item. Additional items stay fixed across spec versions. For the primary
+// item in phase red a checking version's item governs; otherwise the task's current item does. A checking
 // version is in force for its red run alone, so the green run and the reproduction are held to the current item, the
 // one the implementer works to, until that red run settles the version. The engine starts a run under this item and
 // reads it back against it, so a run it started is never read as stale.
 func (task EpicTask) RunItem(phase string) evidence.Item {
+	if pos := task.Build.ProofPos; pos > 0 {
+		return task.AdditionalEvidence[pos-1]
+	}
 	if version, ok := task.Checking(); ok && phase == evidence.PhaseRed && version.Evidence != nil {
 		return *version.Evidence
 	}
@@ -135,6 +139,9 @@ func (v TaskVersion) Changed() []string {
 	if v.Evidence != nil {
 		changed = append(changed, "evidence")
 	}
+	if v.Writer != "" {
+		changed = append(changed, "writer")
+	}
 	return changed
 }
 
@@ -143,20 +150,22 @@ func (v TaskVersion) Changed() []string {
 // Files are the files the version adds to the task, after its last file, and Remove the files it removes from the
 // task. The version stores the task's whole file list after it: the task's current list minus Remove, then Files.
 type TaskVersionInput struct {
-	Source      string
-	Step        string
-	Reason      string
-	Deliverable *string
-	Files       []string
-	Remove      []string
-	TestChanges *[]string
-	Gate        *string
-	Evidence    *evidence.Item
+	Writer, WriterReason string
+	Source               string
+	Step                 string
+	Reason               string
+	Deliverable          *string
+	Files                []string
+	Remove               []string
+	TestChanges          *[]string
+	Gate                 *string
+	Evidence             *evidence.Item
 }
 
 // changesAny reports whether in changes a field. A version that changes none is not stored.
 func (in TaskVersionInput) changesAny() bool {
-	return in.Deliverable != nil || in.changesFiles() || in.TestChanges != nil || in.Gate != nil || in.Evidence != nil
+	return in.Writer != "" || in.Deliverable != nil || in.changesFiles() || in.TestChanges != nil || in.Gate != nil ||
+		in.Evidence != nil
 }
 
 // changesFiles reports whether in adds or removes a file.
@@ -195,8 +204,18 @@ func appendTaskVersion(
 		}
 	}
 	params := sqlcgen.InsertEpicTaskVersionParams{
-		Epic: epic, Task: seq, Version: highest + 1, Source: in.Source, Decision: decision, Step: in.Step,
-		Reason: in.Reason, State: state, Created: at.Unix(), Settled: settled,
+		Epic:         epic,
+		Task:         seq,
+		Version:      highest + 1,
+		Source:       in.Source,
+		Decision:     decision,
+		Step:         in.Step,
+		Writer:       in.Writer,
+		WriterReason: in.WriterReason,
+		Reason:       in.Reason,
+		State:        state,
+		Created:      at.Unix(),
+		Settled:      settled,
 	}
 	if in.changesFiles() {
 		encoded, filesErr := writeTaskFiles(ctx, queries, epic, seq, in, state == VersionApplied)
@@ -444,9 +463,17 @@ func taskVersionsOf(rows []sqlcgen.EpicTaskVersion) (map[int64][]TaskVersion, er
 // decoded from its JSON.
 func taskVersionOf(stored sqlcgen.EpicTaskVersion) (TaskVersion, error) {
 	version := TaskVersion{
-		Version: stored.Version, Source: stored.Source, Decision: stored.Decision, Step: stored.Step,
-		Reason: stored.Reason, State: stored.State, RedRun: stored.RedRun, Refusal: stored.Refusal,
-		Created: time.Unix(stored.Created, 0),
+		Version:      stored.Version,
+		Source:       stored.Source,
+		Decision:     stored.Decision,
+		Step:         stored.Step,
+		Writer:       stored.Writer,
+		WriterReason: stored.WriterReason,
+		Reason:       stored.Reason,
+		State:        stored.State,
+		RedRun:       stored.RedRun,
+		Refusal:      stored.Refusal,
+		Created:      time.Unix(stored.Created, 0),
 	}
 	if stored.Settled != 0 {
 		version.Settled = time.Unix(stored.Settled, 0)

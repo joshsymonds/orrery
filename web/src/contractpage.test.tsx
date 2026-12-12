@@ -36,13 +36,10 @@ function decision(init: MessageInitShape<typeof ContractDecisionSchema>): Contra
   return create(ContractDecisionSchema, { question, reason, row: "F1", answer: "", ...init });
 }
 
-// proposedGet is the Get of a proposed contract at version 1, whose body and decisions are the ones given, and whose length
-// is the lines given, warned from 41 and strongly from 61. Its care is limited and the server leaves nothing, so Accept is
-// offered.
+// proposedGet is a version 1 contract with limited care. The server leaves nothing to settle.
 function proposedGet(
   body: MessageInitShape<typeof EpicContractSchema>,
   decisions: ContractDecision[] = [],
-  lines = 1n,
 ): ContractsGetResponse {
   return create(ContractsGetResponseSchema, {
     contract: create(ContractSchema, {
@@ -67,7 +64,6 @@ function proposedGet(
         writer: "s1",
       }),
     ],
-    length: create(ContractLengthSchema, { lines, warn: 41n, strong: 61n }),
   });
 }
 
@@ -228,25 +224,13 @@ test("ContractPage: a question the design carries draws as a thread after the de
   });
 });
 
-test("ContractPage: a contract of 40 lines draws its count with no length word, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: "x" }, [], 40n), {}, (container) => {
-    assert.equal(one(container, ".dline .meter .value").textContent, "40 lines");
-    assert.ok(one(container, ".dline .meter").classList.contains("level-ok"));
+test("ContractPage: a long contract shows its full intent and enables Accept without a meter, even with a legacy length", (t) => {
+  const intent = "Another detail.\n".repeat(200);
+  const get = proposedGet({ intent });
+  get.length = create(ContractLengthSchema, { lines: 200n, warn: 41n, strong: 61n });
+  return rendered(t, get, {}, (container) => {
+    assert.equal(one(container, "p.intent").textContent, intent);
+    assertNone(container.querySelector(".dline .meter"), "the decision line shows a length meter");
     assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
-  }));
-
-test("ContractPage: a contract of 41 lines draws long, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: "x" }, [], 41n), {}, (container) => {
-    assert.equal(one(container, ".dline .meter .value").textContent, "41 lines · long");
-    assert.ok(one(container, ".dline .meter").classList.contains("level-warn"));
-    assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
-  }));
-
-test("ContractPage: a contract of 61 lines draws very long, says the length is never refused, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: "x" }, [], 61n), {}, (container) => {
-    const meter = one(container, ".dline .meter");
-    assert.equal(one(meter, ".value").textContent, "61 lines · very long");
-    assert.ok(meter.classList.contains("level-crit"));
-    assert.ok(meter.getAttribute("title")?.includes("never refused"), "the title says the length is never refused");
-    assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
-  }));
+  });
+});

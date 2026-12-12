@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -65,7 +65,7 @@ type Steps interface {
 
 // Config configures a Runner. Retry is how long a failed turn write, or a failed stop of a limited step, waits before
 // it is tried again; a Retry that is not positive means five seconds. A nil Now means time.Now. A nil Logger discards.
-// Resolve answers whether the gates and judges of a planned task resolve for its epic. NewTimer arms a timer that sends
+// Resolve supplies the writer catalog and resolves a planned task's gate and judges. NewTimer arms a timer that sends
 // on its channel once, after a duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. After
 // returns the channel a record of a turn's step that the store refused as busy waits on before it is tried again, and
 // nil is time.After. OriginHead returns the commit origin's default branch names in repository, and a nil OriginHead
@@ -469,13 +469,18 @@ func (r *Runner) recoverTurns(ctx context.Context) {
 	}
 }
 
+// runningStepID also finds the step when the controller died between Start and SetTurnStep.
+func runningStepID(turn store.EpicTurn) string {
+	if turn.Step != "" {
+		return turn.Step
+	}
+	return turnStepID(turn.Epic, turn.Seq)
+}
+
 // recoverTurn settles one running turn as recoverTurns describes. A turn with no recorded step reads the step stored
 // under its derived id, and is restarted when there is none.
 func (r *Runner) recoverTurn(ctx context.Context, turn store.EpicTurn) {
-	id, recorded := turn.Step, turn.Step != ""
-	if !recorded {
-		id = turnStepID(turn.Epic, turn.Seq)
-	}
+	id, recorded := runningStepID(turn), turn.Step != ""
 	row, err := r.steps.Status(ctx, id)
 	if !recorded && errors.Is(err, store.ErrNoStep) {
 		r.restart(ctx, turn)
@@ -676,14 +681,14 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 }
 
 // refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not
-// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as a
-// turn of the run of failed turns before it failed, compared normalized, other than for a host that does not answer,
-// frees the turn and parks the epic for the owner with that error, since the planner cannot run to decide anything (see
-// failedAlike). A host that does not answer is
+// resolve, is not a valid agent name, or names a role the role file does not define, frees the turn and parks the
+// epic with the error text. A start that fails as a turn of the run of failed turns before it failed, compared
+// normalized, other than for a host that does not answer, frees the turn and parks the epic for the owner with that
+// error, since the planner cannot run to decide anything (see failedAlike). A host that does not answer is
 // left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
-	case errors.Is(err, agents.ErrUnresolved), errors.Is(err, enginehost.ErrBadAgent):
+	case errors.Is(err, enginehost.ErrBadAgent), errors.Is(err, roles.ErrNoRole):
 		r.release(ctx, epic, seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
 	case !errors.Is(err, holderhost.ErrUnreachable) && r.failedAlike(ctx, epic, seq, err.Error()):
 		reason := "the planner cannot start: its turn failed to start again as the turn before it did: " + err.Error()
@@ -811,6 +816,11 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, result st
 	if err != nil {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
+	// The step may have finished under an older controller, before writer checks existed.
+	// Only new work in this return needs a choice; never revalidate the epic's existing tasks.
+	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
+		return r.failTurn(ctx, epic, seq, refusal)
+	}
 	plan, at := planOf(ret), r.now()
 	err = r.retry(ctx, fmt.Sprintf("complete turn %d of epic %s", seq, epic), func() error {
 		return r.store.CompleteTurn(ctx, epic, seq, plan, at)
@@ -881,6 +891,7 @@ func planOf(ret Return) store.EpicPlan {
 	tasks := make([]store.EpicTaskInput, 0, len(ret.Tasks))
 	for _, task := range ret.Tasks {
 		tasks = append(tasks, store.EpicTaskInput{
+			Writer: task.Writer, WriterReason: task.WriterReason, AdditionalEvidence: task.AdditionalEvidence,
 			Title: task.Title, Deliverable: task.Deliverable, Files: task.Files,
 			Requirements: task.Requirements, Contributes: task.Contributes, TestChanges: task.TestChanges,
 			Gate: task.Gate, Evidence: task.Evidence, Kind: task.Kind, DependsOn: task.DependsOn,
@@ -935,9 +946,17 @@ func splitTasksOf(descendants []Descendant) []store.SplitTask {
 	split := make([]store.SplitTask, 0, len(descendants))
 	for _, descendant := range descendants {
 		split = append(split, store.SplitTask{
-			Title: descendant.Title, Deliverable: descendant.Deliverable, Files: descendant.Files,
-			TestChanges: descendant.TestChanges, Claims: descendant.Claims, Contributes: descendant.Contributes,
-			Gate: descendant.Gate, Evidence: descendant.Evidence,
+			Title:              descendant.Title,
+			Deliverable:        descendant.Deliverable,
+			Files:              descendant.Files,
+			TestChanges:        descendant.TestChanges,
+			Claims:             descendant.Claims,
+			Contributes:        descendant.Contributes,
+			Writer:             descendant.Writer,
+			WriterReason:       descendant.WriterReason,
+			AdditionalEvidence: descendant.AdditionalEvidence,
+			Gate:               descendant.Gate,
+			Evidence:           descendant.Evidence,
 		})
 	}
 	return split
@@ -967,7 +986,7 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // returnCheck returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
 // epic, which keeps its park. A return that does not parse is one line.
 // Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
-// entry may name, and the gates and judges that resolve answers for epic, then those of checkAmendKeeps against the
+// entry may name, and the gates and judges that resolve answers for epic, the writer checks and checkAmendKeeps against the
 // epic's Requirements, then those of checkClosureTasks against the epic's phase, then those of checkCloses against the
 // epic's phase and the findings of review that the next closure round checks, then that of checkGapCall against gaps,
 // the keys of the gaps the turn's gap triggers give it, for a return that leaves them as they are, then those of
@@ -1008,6 +1027,7 @@ func returnCheck(
 		gate := func(name string) error { return resolve.Gate(ctx, epic, name) }
 		judge := func(name string) error { return resolve.Judge(ctx, epic, name) }
 		refusals := Check(ret, requirements, epic.Tasks, gate, judge)
+		refusals = append(refusals, writerRefusals(ret, resolve)...)
 		refusals = append(refusals, checkAmendKeeps(ret, epic.Requirements)...)
 		refusals = append(refusals, checkClosureTasks(ret, epic.Phase)...)
 		refusals = append(refusals, checkCloses(ret, epic.Phase, open)...)
@@ -1081,8 +1101,7 @@ func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.Ep
 	return woken
 }
 
-// heldReads returns the store-read fields of the Held a turn of epic is prompted with: the standing wait, the park
-// chain of each task, and the implementer time of each task. A read that fails is returned.
+// heldReads reads the writer guidance, standing wait, task park chains and implementer times for a turn.
 func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicTask) (Held, error) {
 	taskChains, err := r.taskParkChains(ctx, epic, tasks)
 	if err != nil {
@@ -1096,7 +1115,17 @@ func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicT
 	if err != nil {
 		return Held{}, err
 	}
-	return Held{Wait: wait, Waiting: waiting, TaskChains: taskChains, ImplementTimes: implementTimes}, nil
+	profiles, err := r.resolve.Writers()
+	if err != nil {
+		return Held{}, fmt.Errorf("read writers for epic %s: %w", epic, err)
+	}
+	return Held{
+		Wait:           wait,
+		Waiting:        waiting,
+		TaskChains:     taskChains,
+		ImplementTimes: implementTimes,
+		Writers:        writerLines(profiles),
+	}, nil
 }
 
 // implementTimes returns the wall time each of tasks spent in its implementer steps, by task number. An implementer

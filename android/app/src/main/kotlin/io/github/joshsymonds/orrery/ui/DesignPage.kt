@@ -158,7 +158,7 @@ internal class DesignContinuation(val send: ThreadSend, val run: () -> Unit)
 
 /**
  * What the contracts' rows draw beside the design itself: the [listed] contracts, which give a row its version and level
- * of care, each contract's Contracts.Get ([gets]), which say what it leaves the owner and its length, and an accepted
+ * of care, each contract's Contracts.Get ([gets]), which say what it leaves the owner, and an accepted
  * contract's epic as the inbox hangs it ([epicOf], by the epic's id), whose row [onOpenEpic] opens by its key.
  */
 internal class DesignCardFacts(
@@ -550,7 +550,7 @@ private fun DesignContracts(
 }
 
 // DesignContractRowBlock is one contract's row (O.contractRows on touch): its mark, its short name and version in bold,
-// its title, what blocks it in attention; its level of care, with the bare length meter when it is long; what it starts
+// its title, what blocks it in attention; its level of care; what it starts
 // after; then its state as a toned pill on a line of its own, with a chevron. The row opens its contract. A set-aside
 // contract's name and title are in the third ink (design.css .tr.asided). An accepted contract's row heads its epic, whose row hangs under it in a well.
 @Composable
@@ -564,7 +564,6 @@ private fun DesignContractRowBlock(
     val epic = if (contract.epic.isEmpty()) null else card.epicOf(contract.epic)
     val stand = standOf(contract, ordered, card.gets, epic?.epic?.releaseTag.orEmpty())
     val listed = card.listed.firstOrNull { it.id == contract.id } ?: card.gets[contract.id]?.contract
-    val length = card.gets[contract.id]?.stage?.length?.let(::lengthStatOf)
     val aside = stand.key == StandKey.ASIDE
     Column {
         RailRow(
@@ -606,14 +605,6 @@ private fun DesignContractRowBlock(
                     Text("not yet rated", color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
                 } else {
                     Chip(care, careToneOf(care))
-                }
-                if (length != null && length.level != LengthLevel.OK) {
-                    Text(
-                        length.value,
-                        modifier = Modifier.semantics { set(LengthLevelKey, length.level) },
-                        color = if (length.level == LengthLevel.CRIT) OrreryTokens.Level.crit else OrreryTokens.Level.warn,
-                        style = OrreryTokens.Type.small,
-                    )
                 }
                 AfterChips(afterChipsOf(contract, ordered))
             }

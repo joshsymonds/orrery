@@ -153,7 +153,7 @@ func TestTaskVersionEvidenceChangeAppliesWhenRedHolds(t *testing.T) {
 func TestTaskVersionGrantMayNotChangeTheEvidence(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 1, Files: []string{"a.go"}, Status: taskOpen}
-	check := OrchestratorCheck(task, []Peer{{Task: task}})
+	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	ret := orchReturn(t, map[string]any{
 		"decision": "grant", "version": versionWith(map[string]any{
 			"changed": []string{"files", "evidence"}, "files": []string{"b.go"}, "evidence": redCheckItem(),

@@ -84,8 +84,8 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 }
 
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the stage's reads by
-// part with the owner's words on small context, the questions with their recommendations, the steelman's passes and their refusal, the split of a design at its shared interfaces, the
-// question of whether any design, a design of one included, ships its interfaces first and builds its parts at once,
+// part with the owner's words on small context, the questions with their recommendations, the steelman's passes and
+// their refusal, how to choose outcomes and build tasks in parallel within a contract,
 // that an edge is only for behavior the later contract needs, the check of a draft against the principles its repository
 // states, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
@@ -148,28 +148,23 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",
 			"names every repository the design's contracts and drafts are based in",
 		}},
-		{name: "splitting a design at its shared interfaces", phrases: []string{
+		{name: "contract boundaries and task parallelism", phrases: []string{
+			"one coherent, independently deliverable and verifiable outcome of any size",
+			"Keep the owner's summary short and picture-first",
+			"Challenge gratuitous fragmentation",
+			"No line, task or file count decides the boundary",
+			"Internal parallelism is not a reason to split a contract",
+			"shared interfaces and structures first, then tasks in parallel except for actual dependencies",
 			"list the interfaces its contracts share",
-			"put the interfaces in a contract of their own that ships first",
 			"design_order records each edge with its reason, and the steelman's discovery pass reads the edges",
-		}},
-		{name: "splitting any design, a design of one included", phrases: []string{
-			"Before you draft any design, a design of one included, ask whether its interfaces ship first and its " +
-				"parts build at once",
-			"whether the wire messages, schemas, store tables, types and signatures it adds could be a contract of " +
-				"their own",
-			"whether its behaviors fall into parts that need none of each other's behavior and could build beside " +
-				"each other after it",
-			"A design of one is right only when it has no parts that could run in parallel",
-			"split when it shortens the critical path by more than that costs",
-			"The steelman's discovery pass asks the same of every contract",
 		}},
 		{name: "edges only for needed behavior", phrases: []string{
 			"An edge is only for behavior the later contract needs. Record no chosen wait",
 			"not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, " +
 				"and not because two contracts change the same files, which integration merges",
 			"Contracts with no edge between them build at once",
-			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then",
+			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the " +
+				"design's critical path until then",
 			"An edge whose reason is not a behavior the later contract needs is a finding there",
 		}},
 		{name: "edges of drafts", phrases: []string{

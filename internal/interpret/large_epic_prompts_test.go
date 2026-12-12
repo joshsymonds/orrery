@@ -70,7 +70,7 @@ func TestLargeEpicPromptsNodeCheckTriage(t *testing.T) {
 // reported items whole and stays under 256 KiB, counted in bytes.
 func TestLargeEpicPromptsStepGateTriage(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done",
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done",
 		`{"status":"done","verdict":"change","evidence":"","citation":"--- FAIL: TestHotReattach (31.02s)",`+
 			`"reason":"the change hangs the holder"}`)
 	largeepictest.RecordLedger(t, rig.s, stepGateEpic, rig.repo)

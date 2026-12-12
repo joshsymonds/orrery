@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -36,7 +36,8 @@ func (l *refusalLog) String() string {
 }
 
 // refusalFixture is a Steps over a real Manager, writer and store. Its worktrees directory is empty until a read-only
-// step starts. home is the HOME of the manager's environment, which holds the step agents reviewer and implementer.
+// step starts. home is the HOME of the manager's environment, whose config home holds the step roles reviewer and
+// implementer.
 type refusalFixture struct {
 	steps     *Steps
 	writer    *Writer
@@ -62,8 +63,9 @@ func newRefusalFixture(t *testing.T) *refusalFixture {
 	home := t.TempDir()
 	writeStepAgents(t, home)
 	manager := newHostedManager(t, Config{
-		Shell: sh, Claude: fakeClaudePath(t), Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
-		Writer: writer, Now: fixedClock, Notifier: &fakeSink{}, Store: s,
+		Shell: sh, Claude: fakeClaudePath(t),
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
+		Writer:  writer, Now: fixedClock, Notifier: &fakeSink{}, Store: s,
 	})
 	t.Cleanup(manager.Close)
 	worktrees := t.TempDir()
@@ -157,8 +159,8 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	start.Agent = agent
 
 	id, err := refusalStart(t, f.steps, start)
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("Start error = %v, want it to match %v", err, agents.ErrUnresolved)
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Start error = %v, want it to match %v", err, roles.ErrNoRole)
 	}
 	// Checked before refusalCheck, which commits a row of its own.
 	rows, rowsErr := f.manager.store.EngineSessions(t.Context())
@@ -171,9 +173,8 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	refusalCheck(t, f, id, err)
 	for _, place := range []string{
 		agent,
-		filepath.Join(f.home, ".claude", "agents"),
-		filepath.Join(f.home, ".claude", "settings.json"),
-		filepath.Join(f.home, ".claude", "plugins", "installed_plugins.json"),
+		filepath.Join(stepConfigHome(f.home), "orrery", "role-definitions.toml"),
+		stepRoleRefusedDefined,
 	} {
 		if !strings.Contains(err.Error(), place) {
 			t.Errorf("Start error = %v, want it to name %s", err, place)
@@ -189,8 +190,8 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	err = f.manager.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi", Agent: agent, Schema: stepSchema,
 	})
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("StartStep error = %v, want it to match %v", err, agents.ErrUnresolved)
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("StartStep error = %v, want it to match %v", err, roles.ErrNoRole)
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "fakeclaude.args")); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Errorf("fake claude args in %s: stat error = %v, want none, since claude must not start", dir, statErr)

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -29,9 +29,9 @@ type StepObserver interface {
 
 // StepSession is one step session: its id, its directory, the prompt it starts with, the claude agent it runs, the JSON
 // object of inline agent definitions claude is started with, the JSON schema its result must match, the engine ops
-// written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host and Files are the host
-// the step runs on and that host's file system, which its agent is resolved through. Role and Section are the role and
-// the section its prompt's bytes are observed under (see StartStep).
+// written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host is the host the step
+// runs on, and Files is that host's file system, which the step's directory is checked through.
+// Role and Section are the labels used to measure this step's prompt (see StartStep).
 type StepSession struct {
 	ID       string
 	Dir      string
@@ -43,8 +43,8 @@ type StepSession struct {
 	Observer StepObserver
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
-	// Files is the file system of the step's host, the host its epic runs on, which the step's agent folders, settings
-	// and plugin files are read through. Nil reads none, so only an agent its Agents defines resolves.
+	// Files is the file system of the step's host, the host its epic runs on, which the step's directory is checked
+	// through. Nil checks the directory on this machine.
 	Files hostexec.Files
 	// Role is the stable name of the builder that wrote Prompt, or "" for a step a session started. Section is the
 	// folded name of Prompt's largest top-level `## ` heading, and "" when Role is "" or Prompt has no such heading.
@@ -67,25 +67,25 @@ func (r stepRefusedError) Error() string { return r.err.Error() }
 
 func (r stepRefusedError) Unwrap() error { return r.err }
 
-// StartStep starts the step session step as step describes. It checks step, that claude would resolve its agent and
-// that the manager is open, records the row as working with its Ops in one write, spawns claude with its agent, inline
-// agents and schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an
-// empty name, or the controller's own, runs it on the controller. Its process is launched through that host's
-// holderhost.Host, its row stores that host's name, and its agent is resolved through step.Files. A step whose host is
-// unknown is refused before anything is stored. A step is listed as a step, never as a session, and sends no notice. A
-// step refused before anything is stored, for a bad step, an unknown host, an agent that does not resolve or a closed
-// manager, returns its error and stores nothing. A failure after the row is written, a record, spawn or send failure,
-// records the row failed and returns the error. The prompt is observed by its step's role and section just before it is
-// sent (see telemetry.Daemon.PromptSent).
+// StartStep starts the step session step as step describes. It checks step, that its agent is defined and that the
+// manager is open, records the row as working with its Ops in one write, spawns claude with its agent, inline agents
+// and schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty
+// name, or the controller's own, runs it on the controller. Its process is launched through that host's
+// holderhost.Host, and its row stores that host's name. A step whose host is unknown is refused before anything is
+// stored. A step is listed as a step, never as a session, and sends no notice. A step refused before anything is
+// stored, for a bad step, an unknown host, an agent that is not defined or a closed manager, returns its error and
+// stores nothing. A failure after the row is written, a record, spawn or send failure, records the row failed and
+// returns the error. The prompt is measured by role and section just before sending (see telemetry.Daemon.PromptSent).
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
 	if err := checkStep(ctx, step); err != nil {
 		return stepRefusedError{err}
 	}
-	if err := m.resolveStepAgent(ctx, step); err != nil {
+	sp, err := m.stepSpawn(step)
+	if err != nil {
 		return stepRefusedError{err}
 	}
-	if err := m.checkOpen(); err != nil {
+	if err = m.checkOpen(); err != nil {
 		return stepRefusedError{err}
 	}
 	place, err := m.resolveHost(step.Host)
@@ -103,8 +103,8 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		lock.Unlock()
 		return fmt.Errorf("record step %s: %w", step.ID, err)
 	}
-	live, err := m.spawnLive(ctx, step.ID, step.Dir, spawnSpec{agent: step.Agent, agents: step.Agents,
-		schema: step.Schema, step: true, observer: step.Observer, host: place.host})
+	sp.host = place.host
+	live, err := m.spawnLive(ctx, step.ID, step.Dir, sp)
 	lock.Unlock()
 	if err != nil {
 		recordErr := m.writeFailed(ctx, step.ID, err)
@@ -183,43 +183,52 @@ func checkStep(ctx context.Context, step StepSession) error {
 	return nil
 }
 
-// resolveStepAgent returns an error unless claude would resolve the agent of step for its directory under the manager's
-// environment. An agent that step's Agents defines resolves, except web-fetch, which claude never runs as a step's
-// agent. Any other agent is resolved as claude reads agents under the HOME and CLAUDE_CONFIG_DIR of that environment and
-// under the managed root, through step.Files, the file system of the step's host. An unset CLAUDE_CONFIG_DIR is "" and
-// takes the default, and an unset HOME is "", which Resolve refuses. The error names the agent and each place checked,
-// and an Agents that is not a JSON object of definitions is refused with an error matching ErrBadAgents.
-func (m *Manager) resolveStepAgent(ctx context.Context, step StepSession) error {
-	defined, err := inlineAgents(step.Agents)
+// stepSpawn reads a role once per launch on the controller. The model belongs to the selected agent;
+// effort is also a session flag so the process itself runs at that level. An inline agent takes precedence
+// and its original JSON travels unchanged, including any other definitions the caller supplied.
+func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
+	sp := spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer}
+	defs, err := inlineAgents(step.Agents)
 	if err != nil {
-		return fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
+		return spawnSpec{}, fmt.Errorf("inline agents of step %s: %w", step.ID, err)
 	}
-	if _, ok := defined[step.Agent]; ok && step.Agent != "web-fetch" {
-		return nil
+	if fields, ok := defs[step.Agent]; ok && step.Agent != "web-fetch" {
+		sp.agents = step.Agents
+		if effort, set := fields["effort"]; set {
+			value, valid := effort.(string)
+			if !valid {
+				return spawnSpec{}, fmt.Errorf("%w: agent %q effort must be a string", ErrBadAgents, step.Agent)
+			}
+			sp.effort = value
+		}
+		return sp, nil
 	}
-	home, _ := environValue(m.environ, "HOME")
-	configDir, _ := environValue(m.environ, "CLAUDE_CONFIG_DIR")
-	where := agents.Where{Dir: step.Dir, Home: home, ConfigDir: configDir, Managed: m.managedDir, Files: step.Files}
-	if err = agents.Resolve(ctx, step.Agent, where); err != nil {
-		return fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
+	role, err := roles.Get(m.getenv, step.Agent)
+	if err != nil {
+		if !errors.Is(err, roles.ErrNoRole) {
+			err = fmt.Errorf("%w: %w", roles.ErrNoRole, err)
+		}
+		return spawnSpec{}, fmt.Errorf("role %q of step %s: %w", step.Agent, step.ID, err)
 	}
-	return nil
+	sp.agent, sp.agents, err = session.StepAgents(role, step.Schema != "")
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("render role of step %s: %w", step.ID, err)
+	}
+	sp.effort = role.Effort
+	return sp, nil
 }
 
-// inlineAgents returns the agent definitions of agents, the JSON object a step's Agents holds, keyed by agent name. Empty
-// agents defines none. It returns an error matching ErrBadAgents unless agents is a JSON object whose every member is a
-// JSON object.
-func inlineAgents(agents string) (map[string]json.RawMessage, error) {
+// inlineAgents checks every definition, including ones other than the named agent. Empty means no definitions.
+func inlineAgents(agents string) (map[string]map[string]any, error) {
 	if agents == "" {
-		return map[string]json.RawMessage{}, nil
+		return map[string]map[string]any{}, nil
 	}
-	var defs map[string]json.RawMessage
+	var defs map[string]map[string]any
 	if err := json.Unmarshal([]byte(agents), &defs); err != nil || defs == nil {
-		return nil, fmt.Errorf("%w: the value is not a JSON object", ErrBadAgents)
+		return nil, fmt.Errorf("%w: expected an object of definitions", ErrBadAgents)
 	}
 	for name, def := range defs {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(def, &fields); err != nil || fields == nil {
+		if def == nil {
 			return nil, fmt.Errorf("%w: agent %q is not a JSON object", ErrBadAgents, name)
 		}
 	}

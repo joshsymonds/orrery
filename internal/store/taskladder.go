@@ -155,6 +155,7 @@ func ClimbCause(cause string, decided bool) string {
 func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 	to := from
 	to.Attempt = rung
+	to.ClearGreenProofs()
 	switch from.Stage {
 	case "red", "":
 		to.Stage = from.Stage

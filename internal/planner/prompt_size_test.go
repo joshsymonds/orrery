@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -216,10 +217,6 @@ func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
 	if err != nil {
 		t.Fatalf("contract of the fixture: %v", err)
 	}
-	tasks, err := taskLines(epic.Tasks, nil)
-	if err != nil {
-		t.Fatalf("tasks of the fixture: %v", err)
-	}
 	lines := append([]string{strings.TrimRight(role, "\n")}, contract...)
 	lines = append(lines, DecisionLines(epic)...)
 	for _, earlier := range epic.Turns {
@@ -230,7 +227,18 @@ func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
 			lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
 		}
 	}
-	lines = append(lines, tasks...)
+	for _, task := range epic.Tasks {
+		item, err := json.Marshal(task.Evidence)
+		if err != nil {
+			t.Fatalf("fixture evidence: %v", err)
+		}
+		for _, line := range taskLines([]store.EpicTask{task}, nil) {
+			if strings.HasPrefix(line, "  evidence: ") {
+				line = "  evidence: " + string(item)
+			}
+			lines = append(lines, line)
+		}
+	}
 	return strings.Join(lines, "\n")
 }
 

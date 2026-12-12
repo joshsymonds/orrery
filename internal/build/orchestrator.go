@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -46,13 +47,8 @@ const (
 	decisionAsk        = "ask"
 )
 
-// The writers a rerun, grant or re_brief names: the implementer writes the next try, or the orchestrator does, with the
-// attempt agent under its version. On a request, the orchestrator's writing ends the implementer's try, which the
-// implementer keeps otherwise.
-const (
-	writerImplementer  = "implementer"
-	writerOrchestrator = "orchestrator"
-)
+// writerImplementer keeps the current profile. Naming a different profile hands off the try.
+const writerImplementer = roleImplementer
 
 // The end of an implementer step whose return failed a check a fourth time, and the check that fails a commit changing a
 // path outside the task's files.
@@ -133,8 +129,8 @@ const OrchestratorSchema = `{
         }
       }
     },
-    "writer": {"type": "string", "enum": ["", "implementer", "orchestrator"],
-      "description": "Who writes the next try, on rerun, grant and re_brief: implementer, the implementer's agent, or orchestrator, the attempt agent under this version. Empty on every other decision."},
+    "writer": {"type": "string",
+      "description": "For rerun, grant and re_brief use implementer to retain the current writer, or name an offered writer profile. Otherwise empty."},
     "after_tasks": {"type": "array", "items": {"type": "integer"}},
     "failure": {"type": "string",
       "description": "The task's failure as the planner reads it, for fail and cannot_meet; cause in the first sentence."},
@@ -474,13 +470,17 @@ func unitOf(task store.EpicTask) string {
 // OrchestratorCheck returns the return check of an orchestrator step deciding a request or a failed try of task, with
 // peers the epic's tasks when the step started: the shape of the return, then, for a rerun or a grant, the state it
 // names. A value that does not decode is refused with its decode error.
-func OrchestratorCheck(task store.EpicTask, peers []Peer) func(context.Context, json.RawMessage) []string {
+func OrchestratorCheck(
+	task store.EpicTask,
+	peers []Peer,
+	profiles roles.File,
+) func(context.Context, json.RawMessage) []string {
 	return func(_ context.Context, value json.RawMessage) []string {
 		ret, err := decodeOrchestratorReturn(value)
 		if err != nil {
 			return []string{err.Error()}
 		}
-		refusals := shapeRefusals(ret)
+		refusals := shapeRefusals(ret, profiles)
 		if len(refusals) > 0 {
 			return refusals
 		}
@@ -493,7 +493,7 @@ func OrchestratorCheck(task store.EpicTask, peers []Peer) func(context.Context, 
 // gives a version under versionShape and a writer (writerShape), and leaves failure, needs_files and question empty. A
 // fail or a cannot_meet gives a failure and leaves version, writer, after_tasks and question empty, with needs_files
 // allowed. An ask gives every question field and leaves the rest empty.
-func shapeRefusals(ret orchestratorReturn) []string {
+func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	if ret.Status == statusBlocked {
 		var refusals []string
 		if ret.Decision != "" {
@@ -510,7 +510,7 @@ func shapeRefusals(ret orchestratorReturn) []string {
 	}
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
-		refusals = append(refusals, writerShape(ret.Decision, ret.Writer)...)
+		refusals = append(refusals, writerShape(profiles, ret.Writer)...)
 		refusals = append(refusals, rerunShape(ret)...)
 	case decisionFail, decisionCannotMeet:
 		refusals = append(refusals, nonEmpty("failure", ret.Failure)...)
@@ -531,13 +531,19 @@ func shapeRefusals(ret orchestratorReturn) []string {
 	return refusals
 }
 
-// writerShape returns the refusals of the writer a rerun, grant or re_brief names: the implementer or the orchestrator,
-// on a failed try or a request alike.
-func writerShape(decision, writer string) []string {
-	if writer != writerImplementer && writer != writerOrchestrator {
-		return []string{"writer: " + decision + " names implementer or orchestrator"}
+// writerShape rejects unknown profiles and roles that cannot write.
+func writerShape(profiles roles.File, writer string) []string {
+	if writer != writerImplementer {
+		if _, err := profiles.Writer(writer); err != nil {
+			return []string{"writer: " + err.Error()}
+		}
 	}
 	return nil
+}
+
+// handoff distinguishes a change of writer from naming the current profile again.
+func (ret orchestratorReturn) handoff(task store.EpicTask) bool {
+	return ret.Writer != "" && ret.Writer != writerImplementer && ret.Writer != task.Writer
 }
 
 // rerunShape returns the shape refusals of a rerun, grant or re_brief: its version (versionShape), and no failure,
@@ -1060,6 +1066,7 @@ func triedTree(task store.EpicTask) string {
 func decisionKey(view View, ret orchestratorReturn) string {
 	task, version := view.Task, ret.Version
 	spec := struct {
+		Writer      string        `json:"writer,omitempty"`
 		Decision    string        `json:"decision"`
 		Deliverable string        `json:"deliverable"`
 		Files       []string      `json:"files"`
@@ -1070,9 +1077,20 @@ func decisionKey(view View, ret orchestratorReturn) string {
 		Tree        string        `json:"tree"`
 		Request     requestFacts  `json:"request"`
 	}{
-		Decision: ret.Decision, Deliverable: task.Deliverable, Files: slices.Concat(filesLeft(task, version.Remove),
-			version.Files), TestChanges: task.TestChanges, Gate: task.Gate, Evidence: task.Evidence,
-		After: ret.AfterTasks, Tree: decisionTree(view), Request: requestOf(view),
+		Writer:      task.Writer,
+		Decision:    ret.Decision,
+		Deliverable: task.Deliverable,
+		Files: slices.Concat(filesLeft(task, version.Remove),
+			version.Files),
+		TestChanges: task.TestChanges,
+		Gate:        task.Gate,
+		Evidence:    task.Evidence,
+		After:       ret.AfterTasks,
+		Tree:        decisionTree(view),
+		Request:     requestOf(view),
+	}
+	if ret.handoff(task) {
+		spec.Writer = ret.Writer
 	}
 	if slices.Contains(version.Changed, "deliverable") {
 		spec.Deliverable = version.Deliverable
@@ -1176,7 +1194,7 @@ func keyOf(value any) string {
 // and the failure fallbackText gives, which on a needs_context request also says what the version granted (grantedText),
 // held waiting when it names tasks to wait for, and stores the version it returns (versionInput) (ActDecide). On a failed
 // try, the same decision starts the try after it (ActTry): the try's kind is the writer's, and the build is the one
-// ClimbedBuild gives, with the decisions and the keys kept. On a request whose writer is the orchestrator, the same
+// ClimbedBuild gives, with the decisions and the keys kept. When a request changes writer, the same
 // ActTry ends the implementer's open try first, with the failure fallbackText gives as its cause (Reason), and the
 // orchestrator's try starts in the same worktree with its work kept (nextTry). A rerun, grant or re_brief of a
 // needs_context request refuses the files it declared that the task does not own and the version does not add
@@ -1241,6 +1259,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	next.Stage = StageImplement
 	if slices.Contains(ret.Version.Changed, "evidence") {
 		next.Stage = StageRed
+		next.ProofPos = 0
 	}
 	next.Rerun++
 	next.NoVerdicts = ""
@@ -1255,12 +1274,12 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
 	}
-	if endedTry(view.Task) || ret.Writer == writerOrchestrator {
+	if endedTry(view.Task) || ret.handoff(view.Task) {
 		tried := store.ClimbedBuild(view.Task.Build, store.RungOf(view.Task.Build)+1, next.Failure)
 		tried.Stage, tried.Held, tried.After = next.Stage, next.Held, next.After
 		tried.Decisions, tried.Decided = next.Decisions, next.Decided
 		return Action{
-			Kind: ActTry, Next: tried, Decision: decision, Version: versionInput(view, ret), Writer: ret.Writer,
+			Kind: ActTry, Next: tried, Decision: decision, Version: versionInput(view, ret),
 			Reason: fallbackText(fallback),
 		}
 	}
@@ -1282,7 +1301,7 @@ func fallbackText(fallback Action) string {
 // so the request's step must be unended for this to apply. A failed try is not a request, and its next try is started,
 // never resumed.
 func resumes(view View, ret orchestratorReturn) bool {
-	return ret.Decision == decisionRerun && ret.Writer == writerImplementer && len(ret.Version.Changed) == 0 &&
+	return ret.Decision == decisionRerun && !ret.handoff(view.Task) && len(ret.Version.Changed) == 0 &&
 		len(ret.AfterTasks) == 0 && !endedTry(view.Task) && view.Returned != nil && view.Returned.End == ""
 }
 
@@ -1326,6 +1345,9 @@ func versionInput(view View, ret orchestratorReturn) store.TaskVersionInput {
 	in := store.TaskVersionInput{
 		Source: store.SourceOrchestrator, Step: view.Step.ID, Reason: ret.Reason, Files: version.Files,
 		Remove: version.Remove,
+	}
+	if ret.handoff(view.Task) {
+		in.Writer, in.WriterReason = ret.Writer, ret.Reason
 	}
 	if slices.Contains(version.Changed, "deliverable") {
 		in.Deliverable = &version.Deliverable

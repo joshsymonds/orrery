@@ -43,8 +43,8 @@ func ladderRungTurn(t *testing.T, f *passFixture, plan store.EpicPlan) {
 }
 
 // ladderRungToRecarve runs task 1 of f through three failed tries: its first attempt, its second, which the orchestrator's
-// rerun starts, and its third, which the orchestrator's own attempt writes, so the implementer's agent runs it as the
-// role file names no attempt. The orchestrator decides cannot_meet on the third try, which parks the task for the planner:
+// rerun starts, and its third, which runs under a newly selected profile.
+// The orchestrator decides cannot_meet on the third try, which parks the task for the planner:
 // the planner's recarve starts try 4 on approach (ladderRungRecarve).
 func ladderRungToRecarve(t *testing.T, f *passFixture) {
 	t.Helper()
@@ -58,13 +58,11 @@ func ladderRungToRecarve(t *testing.T, f *passFixture) {
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: second})
 	ladderClimbCheckEnded(f, 2, second)
 
-	ladderNextTry(f, writerOrchestrator)
-	// The fixture's role file names the implementer as claude-impl, and no attempt key.
-	const implementerAgent = "claude-impl"
+	ladderNextTry(f, recoveryProfile)
 	wantID := passStep(StageImplement, 3, 0)
-	if got := f.lastStart(); got.ID != wantID || got.Agent != implementerAgent {
-		t.Fatalf("last start %s under %q, want the orchestrator's own attempt on try %d under the implementer's %q",
-			got.ID, got.Agent, 3, implementerAgent)
+	if got := f.lastStart(); got.ID != wantID || got.Agent != recoveryProfile {
+		t.Fatalf("last start %s under %q, want the orchestrator's own attempt on try %d under profile %q",
+			got.ID, got.Agent, 3, recoveryProfile)
 	}
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: third})
 	ladderClimbEndedAt(f, 3)

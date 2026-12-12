@@ -51,7 +51,7 @@ func sampleContract() *v1.EpicContract {
 		ReleaseSteps: []*v1.EpicReleaseStep{
 			{Step: "Fast-forward main", Target: "origin main", Undo: "push a revert"},
 		},
-		ReleaseThen: "the rendered roles.toml names scout and steelman.",
+		ReleaseThen: "the rendered role-definitions.toml names scout and steelman.",
 		Checks:      checksWith(qualityBarLine),
 	}
 }
@@ -101,21 +101,13 @@ func TestContractTextRender(t *testing.T) {
 	}
 }
 
-func TestContractTextLinesAboveChecks(t *testing.T) {
-	// The sample contract writes 50 lines before the checks heading: the title and approval, then each section with its
-	// table or list and the blank line that ends it.
-	const want = 50
-	contract, decisions := sampleContract(), sampleDecisions()
-	if got := LinesAboveChecks(contract, decisions); got != want {
-		t.Errorf("LinesAboveChecks = %d, want %d", got, want)
-	}
-	rendered := Render(contract, decisions)
-	heading := strings.Index(rendered, checksHeading)
-	if heading < 0 {
-		t.Fatalf("Render has no %q", checksHeading)
-	}
-	if got := strings.Count(rendered[:heading], "\n"); got != want {
-		t.Errorf("Render writes %d lines before %q, want %d", got, checksHeading, want)
+func TestContractTextLongContractKeepsDetailAndChecks(t *testing.T) {
+	contract := sampleContract()
+	contract.Intent = strings.Repeat("One more detail.\n", 200)
+	rendered := Render(contract, sampleDecisions())
+	if !strings.Contains(rendered, contract.GetIntent()) ||
+		!strings.HasSuffix(rendered, checksHeading+"\n"+contract.GetChecks()+"\n") {
+		t.Fatal("Render omitted detail or checks from a long contract")
 	}
 }
 

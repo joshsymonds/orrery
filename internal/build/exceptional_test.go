@@ -3,7 +3,6 @@ package build
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +24,7 @@ const (
 	excBase   = "b5e1c0de"
 	excStepID = "ruling-step"
 	excGrant  = "grant-7"
-	excAgent  = "claude-orch"
+	excAgent  = "orchestrator"
 )
 
 // excNow returns the clock of the Runner in these tests, which the run's twelve minutes of running end at.
@@ -222,9 +221,15 @@ type excFixture struct {
 	armed  chan func()
 }
 
-// newExcFixture returns a Runner whose store holds the test's epic, and whose run control and steps record what they
-// are asked to do.
+// newExcFixture returns newExcFixtureRoles with the orchestrator role the rulings run under.
 func newExcFixture(t *testing.T) *excFixture {
+	t.Helper()
+	return newExcFixtureRoles(t, excAgent)
+}
+
+// newExcFixtureRoles returns a Runner whose store holds the test's epic, whose role file defines the roles named, and
+// whose run control and steps record what they are asked to do.
+func newExcFixtureRoles(t *testing.T, names ...string) *excFixture {
 	t.Helper()
 	calls := &excCalls{}
 	fx := &excFixture{
@@ -236,7 +241,7 @@ func newExcFixture(t *testing.T) *excFixture {
 		armed: make(chan func(), 4),
 	}
 	config := t.TempDir()
-	writeReadoptFile(t, filepath.Join(config, "orrery", "roles.toml"), "orchestrator = \""+excAgent+"\"\n")
+	writeTestRoles(t, config, names...)
 	fx.runner = New(Config{
 		Store: fx.store, Steps: fx.steps, Runs: fx.runs, Hosts: hostexec.LocalHosts(),
 		Getenv: func(name string) string {
@@ -341,27 +346,21 @@ func (fx *excFixture) excDecisions() []store.EpicDecision {
 	return fx.store.epic.Decisions
 }
 
-// TestExceptionalRulingRunsUnderItsOwnRole: a ruling step runs under the agent the role file names for exceptional,
-// the orchestrator's when it names none, and the planner's when it names neither.
+// A ruling prefers exceptional, then orchestrator, then planner, even when later choices are also defined.
 func TestExceptionalRulingRunsUnderItsOwnRole(t *testing.T) {
 	t.Parallel()
-	cases := []struct{ name, file, want string }{
-		{"its own role", "exceptional = \"exc-own\"\norchestrator = \"" + excAgent + "\"\n", "exc-own"},
-		{"the orchestrator's when it names none", "orchestrator = \"" + excAgent + "\"\n", excAgent},
-		{"the planner's when it names neither", "planner = \"exc-planner\"\n", "exc-planner"},
+	cases := []struct {
+		defined []string
+		want    string
+	}{
+		{[]string{"exceptional", "orchestrator", "planner"}, "exceptional"},
+		{[]string{"orchestrator", "planner"}, "orchestrator"},
+		{[]string{"planner"}, "planner"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
-			fx := newExcFixture(t)
-			config := t.TempDir()
-			writeReadoptFile(t, filepath.Join(config, "orrery", "roles.toml"), tc.file)
-			fx.runner.getenv = func(name string) string {
-				if name == "XDG_CONFIG_HOME" {
-					return config
-				}
-				return ""
-			}
+			fx := newExcFixtureRoles(t, tc.defined...)
 			start, err := fx.excRule(excRun(excAllChoices()...), excDone(
 				`{"choice":"let_run","reason":"its output still moves on","nextCheckSeconds":300}`,
 			))

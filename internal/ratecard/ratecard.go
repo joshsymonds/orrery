@@ -1,4 +1,4 @@
-// Package ratecard prices an LLM request at list price, from the rate card embedded in claude.json. A card entry gives
+// Package ratecard prices an LLM request at list price, from the rate card embedded in prices.json. A card entry gives
 // a model's price for each token kind in nano-USD per million tokens, and the entry names the page its prices came
 // from. An entry may also give a long-prompt tier: other prices for each kind that a request pays in full when its
 // prompt is over the tier's token count. Prices are integers throughout, so a request's cost is exact to the nano-USD
@@ -11,19 +11,20 @@ import (
 	"fmt"
 )
 
-// claudeCard is the Claude rate card, a JSON array of entries.
-//
-//go:embed claude.json
-var claudeCard []byte
+// Astra is the model ID the Codex translator reports for GPT-6.3 Astra.
+const Astra = "gpt-6.3-astra"
 
-// Usage is one request's tokens by kind. CacheWrite5m and CacheWrite1h are the cache writes at the 5-minute and the
-// 1-hour price.
+// embeddedCard is the rate card, a JSON array of entries.
+//
+//go:embed prices.json
+var embeddedCard []byte
+
+// Usage is one request's tokens by kind. Cache writes are separated by lifetime.
 type Usage struct {
-	Input, Output, CacheRead, CacheWrite5m, CacheWrite1h int64
+	Input, Output, CacheRead, CacheWrite5m, CacheWrite30m, CacheWrite1h int64
 }
 
-// Cost is one request's list cost by kind, in nano-USD. CacheWrite is the 5-minute and the 1-hour writes, each priced
-// at its own rate and summed.
+// Cost is one request's list cost by kind, in nano-USD. CacheWrite sums writes priced at each lifetime's rate.
 type Cost struct {
 	Input, Output, CacheRead, CacheWrite int64
 }
@@ -33,7 +34,7 @@ func (c Cost) Total() int64 {
 	return c.Input + c.Output + c.CacheRead + c.CacheWrite
 }
 
-// entry is one model's record in claude.json. Each rate is nano-USD per million tokens. LongPrompt is the model's
+// entry is one model's record in prices.json. Each rate is nano-USD per million tokens. LongPrompt is the model's
 // long-prompt tier, nil when the model has one price at every prompt length.
 type entry struct {
 	Model  string `json:"model"`
@@ -42,16 +43,17 @@ type entry struct {
 	LongPrompt *longPromptEntry `json:"longPrompt"`
 }
 
-// entryRates is a price for each token kind, as claude.json writes it, in nano-USD per million tokens.
+// entryRates is a price for each token kind, as prices.json writes it, in nano-USD per million tokens.
 type entryRates struct {
-	InputRate        int64 `json:"inputNanoUsdPerMtok"`
-	OutputRate       int64 `json:"outputNanoUsdPerMtok"`
-	CacheReadRate    int64 `json:"cacheReadNanoUsdPerMtok"`
-	CacheWrite5mRate int64 `json:"cacheWrite5mNanoUsdPerMtok"`
-	CacheWrite1hRate int64 `json:"cacheWrite1hNanoUsdPerMtok"`
+	InputRate         int64 `json:"inputNanoUsdPerMtok"`
+	OutputRate        int64 `json:"outputNanoUsdPerMtok"`
+	CacheReadRate     int64 `json:"cacheReadNanoUsdPerMtok"`
+	CacheWrite5mRate  int64 `json:"cacheWrite5mNanoUsdPerMtok"`
+	CacheWrite30mRate int64 `json:"cacheWrite30mNanoUsdPerMtok"`
+	CacheWrite1hRate  int64 `json:"cacheWrite1hNanoUsdPerMtok"`
 }
 
-// longPromptEntry is a long-prompt tier as claude.json writes it: the prices a request pays for every kind when its
+// longPromptEntry is a long-prompt tier as prices.json writes it: the prices a request pays for every kind when its
 // prompt is over OverTokens tokens.
 type longPromptEntry struct {
 	OverTokens int64 `json:"overTokens"`
@@ -60,7 +62,7 @@ type longPromptEntry struct {
 
 // rates is a price for each token kind, in nano-USD per million tokens.
 type rates struct {
-	input, output, cacheRead, cacheWrite5m, cacheWrite1h int64
+	input, output, cacheRead, cacheWrite5m, cacheWrite30m, cacheWrite1h int64
 }
 
 // rate is one model's prices: base at every prompt length, and long for a prompt over longOver tokens when hasLong.
@@ -74,11 +76,12 @@ type rate struct {
 // ratesOf returns the prices written as written.
 func ratesOf(written entryRates) rates {
 	return rates{
-		input:        written.InputRate,
-		output:       written.OutputRate,
-		cacheRead:    written.CacheReadRate,
-		cacheWrite5m: written.CacheWrite5mRate,
-		cacheWrite1h: written.CacheWrite1hRate,
+		input:         written.InputRate,
+		output:        written.OutputRate,
+		cacheRead:     written.CacheReadRate,
+		cacheWrite5m:  written.CacheWrite5mRate,
+		cacheWrite30m: written.CacheWrite30mRate,
+		cacheWrite1h:  written.CacheWrite1hRate,
 	}
 }
 
@@ -111,16 +114,16 @@ func loadCard(data []byte) (map[string]rate, error) {
 
 // Prompt returns the length of usage's prompt: its input tokens, cache reads and cache writes together.
 func (u Usage) Prompt() int64 {
-	return u.Input + u.CacheRead + u.CacheWrite5m + u.CacheWrite1h
+	return u.Input + u.CacheRead + u.CacheWrite5m + u.CacheWrite30m + u.CacheWrite1h
 }
 
 // Price returns the list cost of usage at model's list price. A request whose prompt is over the token count of the
 // model's long-prompt tier pays the tier's price for every kind, its output too. It returns false, and a zero Cost, for
-// a model the card does not name, so an unknown model has no list cost rather than a zero one. The embedded card is
+// a model or cache-write lifetime the card does not price. An absent rate is unknown. The embedded card is
 // parsed on each call; it is small, and TestGatewayListPriceCardLoads fails the build's tests if it does not load, so a
 // broken card never prices a request as unknown without a failing test.
 func Price(model string, usage Usage) (Cost, bool) {
-	card, err := loadCard(claudeCard)
+	card, err := loadCard(embeddedCard)
 	if err != nil {
 		return Cost{}, false
 	}
@@ -132,11 +135,18 @@ func Price(model string, usage Usage) (Cost, bool) {
 	if priced.hasLong && usage.Prompt() > priced.longOver {
 		prices = priced.long
 	}
+	// The providers offer different cache lifetimes. Never silently price a write at an absent rate.
+	if (usage.CacheWrite5m > 0 && prices.cacheWrite5m == 0) ||
+		(usage.CacheWrite30m > 0 && prices.cacheWrite30m == 0) ||
+		(usage.CacheWrite1h > 0 && prices.cacheWrite1h == 0) {
+		return Cost{}, false
+	}
 	return Cost{
-		Input:      perMTok(usage.Input, prices.input),
-		Output:     perMTok(usage.Output, prices.output),
-		CacheRead:  perMTok(usage.CacheRead, prices.cacheRead),
-		CacheWrite: perMTok(usage.CacheWrite5m, prices.cacheWrite5m) + perMTok(usage.CacheWrite1h, prices.cacheWrite1h),
+		Input:     perMTok(usage.Input, prices.input),
+		Output:    perMTok(usage.Output, prices.output),
+		CacheRead: perMTok(usage.CacheRead, prices.cacheRead),
+		CacheWrite: perMTok(usage.CacheWrite5m, prices.cacheWrite5m) +
+			perMTok(usage.CacheWrite30m, prices.cacheWrite30m) + perMTok(usage.CacheWrite1h, prices.cacheWrite1h),
 	}, true
 }
 

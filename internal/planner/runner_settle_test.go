@@ -116,6 +116,7 @@ func TestRunnerRetriesCompleteTurnWriteUntilItLands(t *testing.T) {
 	wantTasks := []store.EpicTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
+		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",
 	}}
 	if !reflect.DeepEqual(epic.Tasks, wantTasks) {
 		t.Errorf("tasks = %+v, want %+v", epic.Tasks, wantTasks)

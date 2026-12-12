@@ -43,7 +43,7 @@ func TestTestRunnerRequestsAreTheReviewStepsOwn(t *testing.T) {
 	if len(f.steps.starts) != 1 {
 		t.Fatalf("Start calls = %d after the review, want the verifier alone", len(f.steps.starts))
 	}
-	if start := f.lastStart(); start.ID != passStep(StageVerify, 1, 0) || start.Agent != "claude-verify" {
+	if start := f.lastStart(); start.ID != passStep(StageVerify, 1, 0) || start.Agent != "verifier" {
 		t.Errorf("start %s on %s, want finding 0's verifier under its derived id", start.ID, start.Agent)
 	}
 }

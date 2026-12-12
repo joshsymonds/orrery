@@ -93,7 +93,7 @@ func newParentRig(t *testing.T) parentRig {
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)

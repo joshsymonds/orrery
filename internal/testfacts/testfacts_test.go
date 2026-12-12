@@ -11,7 +11,7 @@ import (
 // and one whose tests ran, one failing.
 const goVerbose = `testing: warning: no tests to run
 PASS
-ok  	github.com/joshsymonds/orrery/internal/agents	1.009s [no tests to run]
+ok  	github.com/joshsymonds/orrery/internal/roles	1.009s [no tests to run]
 ?   	github.com/joshsymonds/orrery/internal/exectest	[no test files]
 === RUN   TestNodeReattachSessionOutlivesControllerRestart
 === PAUSE TestNodeReattachSessionOutlivesControllerRestart
@@ -29,7 +29,7 @@ FAIL	github.com/joshsymonds/orrery/internal/enginehost	82.526s
 // goNothing is go test -v output in which the -run pattern matched no test in any package.
 const goNothing = `testing: warning: no tests to run
 PASS
-ok  	github.com/joshsymonds/orrery/internal/agents	1.009s [no tests to run]
+ok  	github.com/joshsymonds/orrery/internal/roles	1.009s [no tests to run]
 testing: warning: no tests to run
 PASS
 ok  	github.com/joshsymonds/orrery/internal/alerts	1.016s [no tests to run]
@@ -102,7 +102,7 @@ func TestRead(t *testing.T) {
 				{Name: "TestNodeReattachSessionOutlivesDroppedLink", Result: resultFailed},
 			},
 			packages: []Package{
-				{Name: "github.com/joshsymonds/orrery/internal/agents", Result: packageNoTests},
+				{Name: "github.com/joshsymonds/orrery/internal/roles", Result: packageNoTests},
 				{Name: "github.com/joshsymonds/orrery/internal/exectest", Result: packageNoTestDir},
 				{Name: "github.com/joshsymonds/orrery/internal/enginehost", Result: packageFailed},
 			},
@@ -112,7 +112,7 @@ func TestRead(t *testing.T) {
 			logs:    []string{goNothing},
 			formats: []string{FormatGo},
 			packages: []Package{
-				{Name: "github.com/joshsymonds/orrery/internal/agents", Result: packageNoTests},
+				{Name: "github.com/joshsymonds/orrery/internal/roles", Result: packageNoTests},
 				{Name: "github.com/joshsymonds/orrery/internal/alerts", Result: packageNoTests},
 				{Name: "github.com/joshsymonds/orrery/internal/exectest", Result: packageNoTestDir},
 			},
@@ -179,7 +179,7 @@ func TestRead(t *testing.T) {
 				{Name: "AccountsWebAdd: Plan offers Claude Max", Result: resultSkipped},
 			},
 			packages: []Package{
-				{Name: "github.com/joshsymonds/orrery/internal/agents", Result: packageNoTests},
+				{Name: "github.com/joshsymonds/orrery/internal/roles", Result: packageNoTests},
 				{Name: "github.com/joshsymonds/orrery/internal/alerts", Result: packageNoTests},
 				{Name: "github.com/joshsymonds/orrery/internal/exectest", Result: packageNoTestDir},
 			},

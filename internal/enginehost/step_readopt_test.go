@@ -57,7 +57,8 @@ func newStepsRig(t *testing.T, haiku *Haiku) stepsRig {
 	writeStepAgents(t, home)
 	rig := stepsRig{
 		store: s, path: path, root: root, gateRoot: gateRoot, worktrees: t.TempDir(), haiku: haiku,
-		environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, applier: applier,
+		environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
+		applier: applier,
 	}
 	rig.manager = newRigManager(t, rig, writer)
 	rig.steps = newRigSteps(t, rig, rig.manager, writer, rig.environ, slog.New(slog.DiscardHandler))

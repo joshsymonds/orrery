@@ -1118,8 +1118,9 @@ INSERT INTO epic_turn_decisions (epic, turn, position, text) VALUES (?, ?, ?, ?)
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_tasks WHERE epic = ?;
 
 -- name: InsertEpicTask :exec
-INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, gate, evidence, status, depends_on, kind, revises)
-VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?);
+INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, gate, evidence, status, depends_on, kind, revises,
+    writer, writer_reason, additional_evidence)
+VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?);
 
 -- name: InsertEpicTaskFile :exec
 INSERT INTO epic_task_files (epic, task, position, path) VALUES (?, ?, ?, ?);
@@ -1144,6 +1145,7 @@ UPDATE epic_tasks
 SET stage = sqlc.arg(to_stage), base = sqlc.arg(to_base), attempt = sqlc.arg(to_attempt),
     rerun = sqlc.arg(to_rerun), no_verdicts = sqlc.arg(to_no_verdicts), held = sqlc.arg(to_held),
     step = sqlc.arg(to_step), red_run = sqlc.arg(to_red_run), green_run = sqlc.arg(to_green_run),
+    proof_pos = sqlc.arg(to_proof_pos), proof_runs = sqlc.arg(to_proof_runs),
     revision = sqlc.arg(to_revision), failure = sqlc.arg(to_failure), review = sqlc.arg(to_review),
     refs = sqlc.arg(to_refs), gate_pos = sqlc.arg(to_gate_pos), finding_pos = sqlc.arg(to_finding_pos),
     guard = sqlc.arg(to_guard), decisions = sqlc.arg(to_decisions), after_tasks = sqlc.arg(to_after_tasks),
@@ -1152,6 +1154,7 @@ WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND status = 'open'
   AND stage = sqlc.arg(from_stage) AND base = sqlc.arg(from_base) AND attempt = sqlc.arg(from_attempt)
   AND rerun = sqlc.arg(from_rerun) AND no_verdicts = sqlc.arg(from_no_verdicts) AND held = sqlc.arg(from_held)
   AND step = sqlc.arg(from_step) AND red_run = sqlc.arg(from_red_run) AND green_run = sqlc.arg(from_green_run)
+  AND proof_pos = sqlc.arg(from_proof_pos) AND proof_runs = sqlc.arg(from_proof_runs)
   AND revision = sqlc.arg(from_revision) AND failure = sqlc.arg(from_failure) AND review = sqlc.arg(from_review)
   AND refs = sqlc.arg(from_refs) AND gate_pos = sqlc.arg(from_gate_pos) AND finding_pos = sqlc.arg(from_finding_pos)
   AND guard = sqlc.arg(from_guard) AND decisions = sqlc.arg(from_decisions)
@@ -1311,8 +1314,8 @@ ORDER BY findings.task, findings.attempt, findings.review, findings.position;
 -- name: InsertEpicTaskVersion :exec
 INSERT INTO epic_task_versions (
     epic, task, version, source, decision, step, reason, deliverable, files, test_changes, gate, evidence,
-    state, created, settled
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    state, created, settled, writer, writer_reason
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: SettleEpicTaskVersion :execrows
 UPDATE epic_task_versions SET state = ?, red_run = ?, refusal = ?, settled = ?

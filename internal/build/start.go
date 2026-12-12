@@ -14,10 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The roles in the role file the implementer and verifier steps run under. The attempt role is the agent of an attempt the
-// orchestrator writes, which the implementer's agent stands in for when the role file names none.
+// Legacy tasks without a planned writer run under the configured implementer.
 const (
-	roleAttempt     = "attempt"
 	roleImplementer = "implementer"
 	roleVerifier    = "verifier"
 )
@@ -85,21 +83,19 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 // command gate the epic names for the task, and the previous implementer step's summary and the orchestrator's answer
 // to it (previousAttempt). A gate that is an agent gate is an error. The step is unjudged: its done
 // return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
-// reads it first. A try the orchestrator writes (store.RungOrchestrator, as its kind is stored) is the orchestrator's own
-// writing attempt under the task's files, gate and reviews, so it runs the attempt agent, or the implementer's when the
-// role file has no attempt key; it never runs the orchestrator's or the planner's agent. Every other try runs the
-// implementer's agent.
+// reads it first. A versioned writer takes precedence over the planned one on every try.
 func (r *Runner) implementerStart(
 	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
 ) (enginehost.StepStart, error) {
-	var (
-		agent string
-		err   error
-	)
-	if tryKind(task) == store.RungOrchestrator {
-		agent, err = roles.AgentOr(r.getenv, roleAttempt, roleImplementer)
+	profiles, err := roles.Read(r.getenv)
+	if err != nil {
+		return enginehost.StepStart{}, RoleError{Err: err}
+	}
+	var role roles.Role
+	if task.Writer == "" {
+		role, err = profiles.Get(roleImplementer)
 	} else {
-		agent, err = roles.Agent(r.getenv, roleImplementer)
+		role, err = profiles.Writer(task.Writer)
 	}
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
@@ -130,7 +126,7 @@ func (r *Runner) implementerStart(
 		knownFailuresBlock(known, knownErr)
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		Prompt:      prompt,
 		Schema:      ImplementerSchema,
 		Workspace:   path,
@@ -215,18 +211,6 @@ func answerTo(epic store.EpicRow, task store.EpicTask, row store.StepRow) string
 			return ""
 		}
 		return decision.Text
-	}
-	return ""
-}
-
-// tryKind returns the kind the task's current try is stored under, which names who writes it, or "" when the try has no
-// row: a task's first try has none until it ends. The kind is read from the row, never from the try's number.
-func tryKind(task store.EpicTask) string {
-	rung := store.RungOf(task.Build)
-	for _, stored := range task.Rungs {
-		if stored.Rung == rung {
-			return stored.Kind
-		}
 	}
 	return ""
 }
@@ -380,7 +364,7 @@ func checkRuns(checks []store.NodeCheck) []reviewers.GateRun {
 func (r *Runner) verifierStart(
 	ctx context.Context, epic store.EpicRow, view View, id string,
 ) (enginehost.StepStart, error) {
-	agent, err := roles.Agent(r.getenv, roleVerifier)
+	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
@@ -395,21 +379,21 @@ func (r *Runner) verifierStart(
 	}
 	task := view.Task
 	subject := Subject{Epic: epic, Task: &task, Base: task.Build.Base, Revision: task.Build.Revision}
-	return VerifierStart(subject, review.Findings[pos], runs, id, agent), nil
+	return VerifierStart(subject, review.Findings[pos], runs, id, role.Name), nil
 }
 
 // designJudgeStart returns the start of the design judge step id for the design task of view in epic. The step runs the
 // roles file's verifier agent read-only at the revision the task's build reached, in the epic's repository, with the
 // design judge's prompt, schema and return check.
 func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (enginehost.StepStart, error) {
-	agent, err := roles.Agent(r.getenv, roleVerifier)
+	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
 	task := view.Task
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    task.Build.Revision,
@@ -431,7 +415,11 @@ func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (eng
 func (r *Runner) orchestratorStart(
 	ctx context.Context, epic store.EpicRow, view View, id string,
 ) (enginehost.StepStart, error) {
-	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	profiles, err := roles.Read(r.getenv)
+	if err != nil {
+		return enginehost.StepStart{}, RoleError{Err: err}
+	}
+	role, err := profiles.GetOr(roleOrchestrator, rolePlanner)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
@@ -450,13 +438,13 @@ func (r *Runner) orchestratorStart(
 	task := view.Task
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    task.Build.Base,
-		Prompt:      prompt,
+		Prompt:      prompt + "\n## Writer profiles\n" + strings.Join(profiles.WriterLines(), "\n") + "\n",
 		Schema:      OrchestratorSchema,
-		ReturnCheck: OrchestratorCheck(task, peers),
+		ReturnCheck: OrchestratorCheck(task, peers, profiles),
 		DoneValue:   statusDone,
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),

@@ -243,9 +243,6 @@ func decodeContractReply(t *testing.T, text string, msg proto.Message) {
 	}
 }
 
-// fakeLengthWarning is the length warning the fake's revise answers with.
-const fakeLengthWarning = "contract: 412 lines above the checks, at or past the warning of 300 lines"
-
 // fakeStored returns the stored contract a fake write answers with: id in state at version 3, with open decisions
 // open, and its three versions, whose words an acknowledgement leaves out.
 func fakeStored(id, state string, open int64) *v1.StoredContract {
@@ -257,7 +254,7 @@ func fakeStored(id, state string, open int64) *v1.StoredContract {
 }
 
 // fakeContracts answers the write commands with a stored contract that carries the request's id at version 3 with its
-// versions (fakeStored), and the revise with a length warning too, and records each request. The reads and the
+// versions (fakeStored), and the revise with a legacy warning to ignore, and records each request. The reads and the
 // propose are not expected here.
 type fakeContracts struct {
 	mu        sync.Mutex
@@ -287,7 +284,7 @@ func (f *fakeContracts) ReviseContract(
 	defer f.mu.Unlock()
 	f.revises = append(f.revises, req.Msg)
 	return connect.NewResponse(&v1.ReviseContractResponse{
-		Contract: fakeStored(req.Msg.GetId(), "proposed", 1), Warnings: []string{fakeLengthWarning},
+		Contract: fakeStored(req.Msg.GetId(), "proposed", 1), Warnings: []string{"retired length warning"},
 	}), nil
 }
 
@@ -361,8 +358,8 @@ func (f *fakeContracts) calls() fakeContractCalls {
 }
 
 // TestContractRecordProposeStoresAndReadsBack checks that contract_propose over a real daemon answers a short
-// acknowledgement naming the contract's id, its state proposed, version 1, its one open decision and its length
-// warning, and none of the stored contract, and that contract_get reads back the file's contract stored as version 1 at the clock's time, with
+// acknowledgement naming the contract's id, state, version and open decisions, and none of the stored contract.
+// contract_get reads back the file's contract stored as version 1 at the clock's time, with
 // the caller's session as writer, the words and the file's decisions, and contract_list lists it.
 func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 	t.Parallel()
@@ -376,9 +373,7 @@ func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 	if proposed.isError {
 		t.Fatalf("contract_propose refused: %s", proposed.text)
 	}
-	// The synthetic contract runs past the default warning length, so the daemon's length warning follows.
-	wantAck := "contract " + contractTestID + ": state proposed, version 1, 1 open decisions\nproposed as version 1\n" +
-		"warning: contract: 56 lines above the checks, at or past the warning of 41 lines"
+	wantAck := "contract " + contractTestID + ": state proposed, version 1, 1 open decisions\nproposed as version 1"
 	if proposed.text != wantAck {
 		t.Errorf("contract_propose = %q, want the acknowledgement %q", proposed.text, wantAck)
 	}
@@ -481,8 +476,7 @@ func TestContractRecordProposeRefusesAPathThatDoesNotRead(t *testing.T) {
 
 // TestContractRecordWriteToolsSendTheirRequests checks that contract_revise, contract_accept, contract_set_aside and
 // contract_reopen send their request's id and words, and that contract_revise sends the file's body and decisions.
-// Each answers the acknowledgement of the stored contract its call returns, with the revise's length warning, and none
-// of its versions.
+// Each answers the acknowledgement of the stored contract its call returns, without legacy warnings or versions.
 func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 	t.Parallel()
 	repo, base := contractTestRepo(t)
@@ -516,8 +510,7 @@ func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 			decisions[1].GetAnswer() != "Synthetic option three." {
 			t.Errorf("revise decisions = %v, want the file's D1 and D2", decisions)
 		}
-		wantContractAck(t, outcome.text, "state proposed, version 3, 1 open decisions\nstored version 3\nwarning: "+
-			fakeLengthWarning)
+		wantContractAck(t, outcome.text, "state proposed, version 3, 1 open decisions\nstored version 3")
 	})
 
 	t.Run("contract_accept", func(t *testing.T) {

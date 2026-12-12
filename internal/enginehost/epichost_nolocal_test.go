@@ -55,8 +55,8 @@ func epicHostReadsPools(calls []hostexectest.Call) bool {
 	})
 }
 
-// epicHostReadsAgents reports whether calls hold a read of an agent folder, which a step's agent resolves through its
-// host.
+// epicHostReadsAgents reports whether calls hold a read of an agent folder. A step's agent is defined by the role file,
+// which is read on this machine, so a host's calls hold none.
 func epicHostReadsAgents(calls []hostexectest.Call) bool {
 	return slices.ContainsFunc(calls, func(call hostexectest.Call) bool {
 		return call.Op == "ReadDir" && strings.HasSuffix(call.Path, filepath.Join(".claude", "agents"))
@@ -200,8 +200,8 @@ func TestEpicHostNoLocalStepRun(t *testing.T) {
 	if !hostRoutingGitCall(calls, wt, "--no-optional-locks", "status") {
 		t.Errorf("host b recorded no checkout status of %s: %v", wt, calls)
 	}
-	if !epicHostReadsAgents(calls) {
-		t.Errorf("host b recorded no read of the agent folder: %v", calls)
+	if epicHostReadsAgents(calls) {
+		t.Errorf("host b read an agent folder, want none: the role file is read on this machine: %v", calls)
 	}
 	if err = f.steps.Stop(t.Context(), id); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -210,7 +210,7 @@ func TestEpicHostNoLocalStepRun(t *testing.T) {
 }
 
 // TestEpicHostNoLocalStepRespawn releases a read-only step under an epic stored on b, then continues it through its
-// run. The respawned step reads its agent folder on b, and the controller's local host records no call.
+// run. The respawned step reads no agent folder on b, and the controller's local host records no call.
 func TestEpicHostNoLocalStepRespawn(t *testing.T) {
 	t.Parallel()
 	f := newHostRoutingFixture(t)
@@ -240,8 +240,8 @@ func TestEpicHostNoLocalStepRespawn(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("continue: %v", err)
 	}
-	if calls := f.b.Calls()[before:]; !epicHostReadsAgents(calls) {
-		t.Errorf("host b recorded no read of the agent folder on respawn: %v", calls)
+	if calls := f.b.Calls()[before:]; epicHostReadsAgents(calls) {
+		t.Errorf("host b read an agent folder on respawn, want none: the role file is read on this machine: %v", calls)
 	}
 	if err = f.steps.Stop(t.Context(), id); err != nil {
 		t.Fatalf("Stop: %v", err)

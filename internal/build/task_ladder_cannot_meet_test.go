@@ -33,7 +33,7 @@ func ladderCannotMeetView(t *testing.T, attempt, decisions int64) View {
 func TestTaskLadderCannotMeetShape(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
-	check := OrchestratorCheck(task, []Peer{{Task: task}})
+	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	cases := []struct {
 		name   string
 		fields map[string]any

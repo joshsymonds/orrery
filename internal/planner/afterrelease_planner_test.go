@@ -46,10 +46,7 @@ func afterReleaseTask(title string, claims, contributes []string) map[string]any
 	return map[string]any{
 		"title": title, "deliverable": "d", "files": []string{"internal/a.go"},
 		"requirements": claims, "contributes": contributes, "gate": "check",
-		"evidence": map[string]any{
-			"capture": []string{"scripts/check"}, "limit": 60, "artifacts": []string{}, "supplied": []string{},
-			"conclusion": "c", "judge": "a judge", "kind": "capture",
-		},
+		"evidence": json.RawMessage(runnerProof),
 	}
 }
 

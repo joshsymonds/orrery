@@ -15,8 +15,8 @@ import (
 // ProposeWorking proposes what the stage is writing for the id req names. When a contract holds the id, its working copy
 // is stored as the contract's next version, by the sessions row the caller resolves to, as ReviseContract stores a body,
 // and the working copy is gone after it. When no contract holds the id, the draft of the id is stored as version 1, into
-// the draft's design, as ProposeContract stores a body. Both run the checks of a contract, and the reply carries the
-// length warnings. An id with no draft is not found, and a contract with no working copy is refused.
+// the draft's design, as ProposeContract stores a body. Both run the checks of a contract. An id with no draft is not
+// found, and a contract with no working copy is refused.
 func (s *contractService) ProposeWorking(
 	ctx context.Context,
 	req *connect.Request[v1.ProposeWorkingRequest],
@@ -58,10 +58,6 @@ func (s *contractService) reviseWorking(
 	if err = s.checkContract(ctx, id, contract, decisions); err != nil {
 		return nil, s.refuseWrite(ctx, req.Header(), id, record.Version+1, "", err)
 	}
-	warnings, err := s.contractLengthWarnings(contract, decisions)
-	if err != nil {
-		return nil, err
-	}
 	words := req.Msg.GetWords()
 	if words == "" {
 		return nil, refuseEpic(connect.CodeInvalidArgument, "words: empty")
@@ -85,7 +81,7 @@ func (s *contractService) reviseWorking(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1.ProposeWorkingResponse{Contract: stored, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.ProposeWorkingResponse{Contract: stored}), nil
 }
 
 // workingRevision returns the store version a working copy of the contract record makes: its body and decisions, with the
@@ -136,10 +132,6 @@ func (s *contractService) proposeDraft(
 	if err = s.checkContract(ctx, id, contract, decisions); err != nil {
 		return nil, s.refuseWrite(ctx, req.Header(), id, 1, draft.Design, err)
 	}
-	warnings, err := s.contractLengthWarnings(contract, decisions)
-	if err != nil {
-		return nil, err
-	}
 	writer, err := s.contractWriter(ctx, req.Header())
 	if err != nil {
 		return nil, err
@@ -161,7 +153,7 @@ func (s *contractService) proposeDraft(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1.ProposeWorkingResponse{Contract: stored, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.ProposeWorkingResponse{Contract: stored}), nil
 }
 
 // storedContractBody returns the contract and decisions a draft or working copy of the contract id holds: body is the

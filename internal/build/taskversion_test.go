@@ -183,7 +183,7 @@ func versionAcceptedCases() []versionCase {
 func TestTaskVersionOrchestratorCheckRefusesAVersionOutOfShape(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
-	check := OrchestratorCheck(task, []Peer{{Task: task}})
+	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	for _, tc := range append(versionRefusalCases(), versionAcceptedCases()...) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -28,6 +28,8 @@ A design has four parts:
 
 ## 2. Membership
 
+A contract describes one coherent outcome that can be delivered and verified independently, at any size. Keep the owner's summary short and picture-first, and retain the detail needed to verify the outcome. Separate outcomes can warrant separate contracts. Within one outcome, build shared interfaces and structures first and run tasks in parallel except where one needs another's work. Task parallelism alone calls for no extra contracts or starts-after edges.
+
 - A contract belongs to at most one design. It joins a design when `contract_propose` names that design in its `design` argument. No other call joins a contract to a design or moves it, so membership is set once, at proposal.
 - A contract's position is the order in which it joined its design, counted from 1. The first contract to join a design has position 1. Contracts do not leave a design, so a design's positions run 1, 2, ... N with no gaps.
 - A contract proposed with no design reads as a design of one. That design is not stored. Its `id` is the contract's id, its `title` is the contract's title in its newest version, its `conversation` is the sessions row that proposed the contract, and its `contracts` is that one contract at position 1.
@@ -171,7 +173,7 @@ The read back also holds the design's `drafts`, apart from its `contracts`, in t
 | `design_list` | none | every design, explicit and of one, ordered by `id` | `Designs.ListDesigns` |
 | `design_order` | `design`, `contract`, `after`, `reason` (optional), `remove` (optional) | the design read back, after the edge and its reason are stored, or, with `remove`, after the edge is deleted (section 3) | `Designs.OrderDesign` |
 | `design_stage` | `design`, and optionally `part` with `step`, `item`, `question`, `seq`, `open`, `offset` and `limit` | with no `part`, the one-screen summary of the design's stage, at most 6000 bytes: its steps, the running ones first, the counted passes of each contract and draft, the open ledger items and the unanswered questions, each as one line. With `part`, one part of the stage: a list with one line per item, or one step's record, one step's report, one ledger item, one question, one approach, one log line, one delegation or the choice, paged by `offset` and `limit` (see [design_stage](engine-protocol.md#design_stage)) | `Stage.GetStage` |
-| `contract_propose` | its arguments, with `design` | a short acknowledgement of the contract `ProposeContract` stores (section 2): its id, state, version and open decisions, and its length warning when it has one; `contract_get` reads the stored contract | `Contracts.ProposeContract` |
+| `contract_propose` | its arguments, with `design` | a short acknowledgement of the contract `ProposeContract` stores (section 2): its id, state, version and open decisions, then what changed; `contract_get` reads the stored contract | `Contracts.ProposeContract` |
 
 ### 6.3 Engine Designs service
 

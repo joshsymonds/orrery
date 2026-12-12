@@ -321,7 +321,7 @@ func ladderNextTry(f *passFixture, writer string) {
 // ladderNextTryWith is ladderNextTry with the passes run by runner, so a test can run them over the git it fakes.
 func ladderNextTryWith(f *passFixture, runner *Runner, writer string) {
 	f.t.Helper()
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent, recoveryProfile)
 	runner.pass(f.ctx)
 	build := f.task().Build
 	id := StepID(unitScope(passEpic, f.task()), 1, StageOrchestrate, build.Attempt, build.Rerun, build.Decisions, 0)

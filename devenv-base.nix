@@ -37,6 +37,8 @@ in
     pkgs.protoc-gen-connect-go
     pkgs.protoc-gen-es
     pkgs.protoc-gen-go
+    # scripts/role-parity.sh reads the registry and the store with tomllib and sqlite3.
+    pkgs.python3
     pkgs.ripgrep
     pkgs.rsync
     pkgs.sqlc

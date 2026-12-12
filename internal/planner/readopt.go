@@ -22,7 +22,7 @@ func ReadoptCheck(
 			return nil, fmt.Errorf("list running turns: %w", err)
 		}
 		for _, turn := range turns {
-			if turn.Step != row.ID {
+			if runningStepID(turn) != row.ID {
 				continue
 			}
 			return readoptTurnCheck(ctx, st, resolve, turn)

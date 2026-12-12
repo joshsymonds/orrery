@@ -47,6 +47,7 @@ func Defaults() []Entry {
 			},
 			Prompt: new(floorRole),
 			Model:  new("opus"),
+			Effort: new("high"),
 			Tools:  readOnlyTools(),
 			Verify: new(true),
 		},
@@ -63,7 +64,11 @@ func Defaults() []Entry {
 				"A task's change breaks an interface, ordering, lifecycle, configuration or data format " +
 					"that another task's change relies on.",
 			},
-			Prompt: new(integrationRole), Model: new("sonnet"), Tools: readOnlyTools(), Verify: new(true),
+			Prompt: new(integrationRole),
+			Model:  new("chatgpt/astra"),
+			Effort: new("medium"),
+			Tools:  readOnlyTools(),
+			Verify: new(true),
 		},
 		{
 			Name:  "security",

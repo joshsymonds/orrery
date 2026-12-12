@@ -162,25 +162,26 @@ type EngineAction struct {
 	Until       []store.WaitCondition `json:"-"`
 	Check       string                `json:"-"`
 	Max         string                `json:"-"`
-	Args        string                `json:"-"`
+	Args        string                `json:"args"`
 	Reason      string                `json:"reason"`
 	ArgsError   string                `json:"-"`
 	Unknown     []string              `json:"-"`
 }
 
-// Descendant is one task a split action gives in place of the task it splits, as the args of the action write it: its
-// title, deliverable, files, the test files it changes, the Requirements it claims and contributes to, its gate and its
-// evidence item. TestChanges is not read by these tags: readDescendants reads it from the key test_changes, as Parse
-// reads a task's, because the package's JSON tags are camel case.
+// Descendant is one task a split action gives in place of the task it splits. readDescendants reads
+// its test_changes, writer selection and additional_evidence by their wire keys, as for a task.
 type Descendant struct {
-	Title       string        `json:"title"`
-	Deliverable string        `json:"deliverable"`
-	Files       []string      `json:"files"`
-	TestChanges []string      `json:"-"`
-	Claims      []string      `json:"claims"`
-	Contributes []string      `json:"contributes"`
-	Gate        string        `json:"gate"`
-	Evidence    evidence.Item `json:"evidence"`
+	Writer             string          `json:"-"`
+	WriterReason       string          `json:"-"`
+	AdditionalEvidence []evidence.Item `json:"-"`
+	Title              string          `json:"title"`
+	Deliverable        string          `json:"deliverable"`
+	Files              []string        `json:"files"`
+	TestChanges        []string        `json:"-"`
+	Claims             []string        `json:"claims"`
+	Contributes        []string        `json:"contributes"`
+	Gate               string          `json:"gate"`
+	Evidence           evidence.Item   `json:"evidence"`
 }
 
 // The keys an action's args may hold, by the names the role text gives them.
@@ -208,8 +209,8 @@ const (
 // outside the fifteen above are listed in Unknown, and so are for, until, check and max, which are read into their
 // fields and listed too: checkAction takes them out of the refusal on a kind that uses them, a wait, and refuses them on
 // any other kind as it refuses any key no kind uses.
-func readArgs(action *EngineAction, args string) {
-	action.Args = args
+func readArgs(action *EngineAction) {
+	args := action.Args
 	if strings.TrimSpace(args) == "" {
 		return
 	}
@@ -257,10 +258,7 @@ func readArgs(action *EngineAction, args string) {
 	action.For, action.Until, action.Check, action.Max = read.For, read.Until, read.Check, read.Max
 }
 
-// readDescendants returns the descendants that the tasks key of a split action holds, a JSON array of objects. Each
-// object's test_changes is read into its TestChanges, and the rest of the object is decoded by Descendant's tags, where
-// a key none of them names is an error, as readArgs decodes an item. It returns an error when value is not such an
-// array, or when an object does not read; the error names the descendant by its index.
+// readDescendants reads the split's tasks array, refusing malformed or unknown fields by descendant index.
 func readDescendants(value json.RawMessage) ([]Descendant, error) {
 	var objects []map[string]json.RawMessage
 	if err := json.Unmarshal(value, &objects); err != nil {
@@ -268,9 +266,17 @@ func readDescendants(value json.RawMessage) ([]Descendant, error) {
 	}
 	var descendants []Descendant
 	for i, object := range objects {
-		var testChanges []string
+		var descendant Descendant
+		if err := takeSelection(
+			object,
+			&descendant.Writer,
+			&descendant.WriterReason,
+			&descendant.AdditionalEvidence,
+		); err != nil {
+			return nil, fmt.Errorf("descendant %d: %w", i, err)
+		}
 		if raw, ok := object["test_changes"]; ok {
-			if err := json.Unmarshal(raw, &testChanges); err != nil {
+			if err := json.Unmarshal(raw, &descendant.TestChanges); err != nil {
 				return nil, fmt.Errorf("descendant %d: test_changes: %w", i, err)
 			}
 			delete(object, "test_changes")
@@ -279,13 +285,11 @@ func readDescendants(value json.RawMessage) ([]Descendant, error) {
 		if err != nil {
 			return nil, fmt.Errorf("descendant %d: %w", i, err)
 		}
-		var descendant Descendant
 		decoder := json.NewDecoder(bytes.NewReader(rest))
 		decoder.DisallowUnknownFields()
 		if err = decoder.Decode(&descendant); err != nil {
 			return nil, fmt.Errorf("descendant %d: %w", i, err)
 		}
-		descendant.TestChanges = testChanges
 		descendants = append(descendants, descendant)
 	}
 	return descendants, nil
@@ -332,12 +336,16 @@ func closesOf(closes string) []string {
 	return ids
 }
 
-// Task is one task the planner proposes for the epic. Its evidence is an object, or a string holding one, which
-// UnmarshalJSON reads; EvidenceError is why a string did not read, and check.go refuses it. DependsOn is the tasks
+// Task is one task the planner proposes for the epic. Its evidence string holds the writer choice, primary
+// item and further proofs. EvidenceError is why a string did not read, and check.go refuses it. DependsOn is the tasks
 // this one depends on, each a T<n> of the epic or the title of a task of the return. Parse reads it from the key
 // depends_on, a JSON array of strings written as a string; DependsOnError is why that string did not read, and
 // check.go refuses it.
 type Task struct {
+	Writer             string          `json:"-"`
+	WriterReason       string          `json:"-"`
+	AdditionalEvidence []evidence.Item `json:"-"`
+
 	Title          string        `json:"title"`
 	Kind           string        `json:"kind"` // "" for an ordinary task, or store.TaskKindDesign
 	Deliverable    string        `json:"deliverable"`
@@ -352,9 +360,8 @@ type Task struct {
 	EvidenceError  string        `json:"-"`
 }
 
-// UnmarshalJSON decodes a task. Its key evidence is read as an object, or as a string holding one, which decodeEvidence
-// reads; every other key is read as the struct's tags say. A value of the evidence key that is neither a string nor an
-// object is an error of the whole return.
+// UnmarshalJSON reads a task's evidence string. An old single-item object still decodes, without a
+// writer choice. A value of the evidence key that is neither a string nor an object is a parse error.
 func (task *Task) UnmarshalJSON(raw []byte) error {
 	type plain Task
 	var shadow struct {
@@ -370,7 +377,7 @@ func (task *Task) UnmarshalJSON(raw []byte) error {
 	}
 	var text string
 	if err := json.Unmarshal(shadow.EvidenceValue, &text); err == nil {
-		task.Evidence, task.EvidenceError = decodeEvidence(text)
+		task.readSlice(text)
 		return nil
 	}
 	if err := json.Unmarshal(shadow.EvidenceValue, &task.Evidence); err != nil {
@@ -412,7 +419,6 @@ func Parse(raw json.RawMessage) (Return, error) {
 	}
 	var keyed struct {
 		Tasks        []map[string]json.RawMessage `json:"tasks"`
-		Actions      []map[string]json.RawMessage `json:"actions"`
 		Unresolvable json.RawMessage              `json:"unresolvable"`
 	}
 	if err := json.Unmarshal(raw, &keyed); err != nil {
@@ -430,14 +436,8 @@ func Parse(raw json.RawMessage) (Return, error) {
 	if err := readDependsOnKeys(&ret, keyed.Tasks); err != nil {
 		return Return{}, err
 	}
-	for i, action := range keyed.Actions {
-		var args string
-		if value, ok := action["args"]; ok {
-			if err := json.Unmarshal(value, &args); err != nil {
-				return Return{}, fmt.Errorf("planner return: actions[%d] args: %w", i, err)
-			}
-		}
-		readArgs(&ret.Actions[i], args)
+	for i := range ret.Actions {
+		readArgs(&ret.Actions[i])
 	}
 	if len(keyed.Unresolvable) > 0 {
 		var text string

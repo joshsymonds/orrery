@@ -81,8 +81,8 @@ func TestDesignJudgeDoneEndStartsOneReadOnlyJudgeStepAtRevision(t *testing.T) {
 		t.Errorf("design judge start ReadOnly, Revision, Workspace = %v, %s, %s, want read-only at %s in %s",
 			start.ReadOnly, start.Revision, start.Workspace, revision, setup.epic.Repository)
 	}
-	if start.Agent != "claude-verify" {
-		t.Errorf("design judge Agent = %q, want the roles file's verifier agent claude-verify", start.Agent)
+	if start.Agent != "verifier" {
+		t.Errorf("design judge Agent = %q, want the role file's verifier role verifier", start.Agent)
 	}
 	for _, phrase := range []string{"exists as compiling code with stubs", "contradicts the contract"} {
 		if !strings.Contains(start.Prompt, phrase) {

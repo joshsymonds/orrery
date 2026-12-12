@@ -1,19 +1,18 @@
 import { Fragment, type JSX } from "preact";
 
 import { contractSlug, ratingTone } from "./contracts";
-import { afterChipsOf, type AfterChip, lengthOf, type Stand, standOf } from "./designwords";
+import { afterChipsOf, type AfterChip, type Stand, standOf } from "./designwords";
 import { EpicMark } from "./epicmark";
 import { EpicRow, nodeMarkDetail } from "./epicrow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignContract, DesignDraft } from "./gen/orrery/v1/designs_pb";
 import { Icon } from "./glyphs";
-import { Meter } from "./meter";
 import { noticeClock } from "./noticewords";
 import type { EpicNode } from "./tree";
 
 // DesignCardProps are the design whose contracts the section draws, and the press that opens one of its contracts, by the
 // contract's id. contracts are the listed contracts, which give a contract its version and its level of care; gets are
-// each contract's Contracts.Get, which say what it leaves the owner and its length; epicOf is the inbox tree's node of an
+// each contract's Contracts.Get, which say what it leaves the owner; epicOf is the inbox tree's node of an
 // epic, by its id, whose mark and row an accepted contract's row draws, read at now; onOpenEpic holds an epic by its id;
 // and onSelect is the tree's own press, by a row's key, which the epic's row and its steps take. Absent, a contract draws
 // no version or care, and no epic row. The design's drafts draw after its contracts, each as a row being drafted.
@@ -253,7 +252,7 @@ function DraftRow({ draft, chips, onOpen }: { draft: DesignDraft; chips: AfterCh
 
 // DesignCard draws a design's contracts (round 8, "Contracts and their epics"): the order map at the desk, then a table
 // whose heads are contract, care and starts, a row per contract in start order. Each row opens its contract: its mark, its
-// name and version, its title, and what blocks it in attention; its level of care, with the length meter when it is long;
+// name and version, its title, and what blocks it in attention; its level of care;
 // what it starts after; and its state as a toned pill. A set-aside contract's row is in a quieter ink. After acceptance
 // each row heads its epic, whose row hangs under it in a well with its running steps. The design's drafts follow the
 // contracts, each a row being drafted.
@@ -277,7 +276,6 @@ export function DesignCard(props: DesignCardProps): JSX.Element {
           const stand = stands.get(contract.id) ?? standOf(contract, ordered, gets);
           const listed = contracts?.find((candidate) => candidate.id === contract.id);
           const epic = contract.epic === "" ? undefined : epicOf?.(contract.epic);
-          const length = lengthOf(gets.get(contract.id));
           const care = listed?.care ?? "";
           const classes = ["tr", "design-contract", epic !== undefined && "heads", stand.key === "aside" && "asided"]
             .filter(Boolean)
@@ -305,11 +303,6 @@ export function DesignCard(props: DesignCardProps): JSX.Element {
                   ) : (
                     // The level of care's chip: severe red, serious yellow (the live role), limited plain.
                     <span class={`chip care ${ratingTone(care)}`}>{care}</span>
-                  )}
-                  {length !== null && length.level !== "ok" && (
-                    <span class="lenmeter" title={length.title}>
-                      <Meter stat={{ label: "length", value: length.words, level: length.level }} series={5} />
-                    </span>
                   )}
                 </span>
                 <span class="wide">

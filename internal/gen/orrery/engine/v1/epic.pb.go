@@ -2023,9 +2023,18 @@ type EpicTask struct {
 	Rungs []*EpicTaskRung `protobuf:"bytes,28,rep,name=rungs,proto3" json:"rungs,omitempty"`
 	// Whether the integrate run that claims the task ended passed with the task in its batch, so the stored base holds
 	// the task's commit. False for a task no run claims.
-	Integrated    bool `protobuf:"varint,29,opt,name=integrated,proto3" json:"integrated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Integrated bool `protobuf:"varint,29,opt,name=integrated,proto3" json:"integrated,omitempty"`
+	// The current writer profile and why it was chosen. Empty for work planned before profile selection.
+	Writer       string `protobuf:"bytes,30,opt,name=writer,proto3" json:"writer,omitempty"`
+	WriterReason string `protobuf:"bytes,31,opt,name=writer_reason,json=writerReason,proto3" json:"writer_reason,omitempty"`
+	// Independent proof obligations after the primary item, and their runs in the same order.
+	AdditionalEvidence []*EvidenceItem  `protobuf:"bytes,32,rep,name=additional_evidence,json=additionalEvidence,proto3" json:"additional_evidence,omitempty"`
+	AdditionalRuns     []*TaskProofRuns `protobuf:"bytes,33,rep,name=additional_runs,json=additionalRuns,proto3" json:"additional_runs,omitempty"`
+	// Original choice, retained when the current writer changes.
+	PlannedWriter       string `protobuf:"bytes,34,opt,name=planned_writer,json=plannedWriter,proto3" json:"planned_writer,omitempty"`
+	PlannedWriterReason string `protobuf:"bytes,35,opt,name=planned_writer_reason,json=plannedWriterReason,proto3" json:"planned_writer_reason,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *EpicTask) Reset() {
@@ -2261,6 +2270,101 @@ func (x *EpicTask) GetIntegrated() bool {
 	return false
 }
 
+func (x *EpicTask) GetWriter() string {
+	if x != nil {
+		return x.Writer
+	}
+	return ""
+}
+
+func (x *EpicTask) GetWriterReason() string {
+	if x != nil {
+		return x.WriterReason
+	}
+	return ""
+}
+
+func (x *EpicTask) GetAdditionalEvidence() []*EvidenceItem {
+	if x != nil {
+		return x.AdditionalEvidence
+	}
+	return nil
+}
+
+func (x *EpicTask) GetAdditionalRuns() []*TaskProofRuns {
+	if x != nil {
+		return x.AdditionalRuns
+	}
+	return nil
+}
+
+func (x *EpicTask) GetPlannedWriter() string {
+	if x != nil {
+		return x.PlannedWriter
+	}
+	return ""
+}
+
+func (x *EpicTask) GetPlannedWriterReason() string {
+	if x != nil {
+		return x.PlannedWriterReason
+	}
+	return ""
+}
+
+// TaskProofRuns records the red and green observations of one additional item.
+type TaskProofRuns struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Red           *EvidenceRun           `protobuf:"bytes,1,opt,name=red,proto3" json:"red,omitempty"`
+	Green         *EvidenceRun           `protobuf:"bytes,2,opt,name=green,proto3" json:"green,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskProofRuns) Reset() {
+	*x = TaskProofRuns{}
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskProofRuns) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskProofRuns) ProtoMessage() {}
+
+func (x *TaskProofRuns) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskProofRuns.ProtoReflect.Descriptor instead.
+func (*TaskProofRuns) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *TaskProofRuns) GetRed() *EvidenceRun {
+	if x != nil {
+		return x.Red
+	}
+	return nil
+}
+
+func (x *TaskProofRuns) GetGreen() *EvidenceRun {
+	if x != nil {
+		return x.Green
+	}
+	return nil
+}
+
 // EpicTaskVersion is one stored version of a task's spec after the planner's: the source and epic decision that wrote
 // it, the fields it changes and its state. A field the version does not change is empty.
 type EpicTaskVersion struct {
@@ -2297,14 +2401,17 @@ type EpicTaskVersion struct {
 	// When the version was stored, in unix seconds.
 	Created int64 `protobuf:"varint,15,opt,name=created,proto3" json:"created,omitempty"`
 	// When the version left checking, in unix seconds; 0 while it is checking.
-	Settled       int64 `protobuf:"varint,16,opt,name=settled,proto3" json:"settled,omitempty"`
+	Settled int64 `protobuf:"varint,16,opt,name=settled,proto3" json:"settled,omitempty"`
+	// The profile selected by recovery and the reason for changing it.
+	Writer        string `protobuf:"bytes,17,opt,name=writer,proto3" json:"writer,omitempty"`
+	WriterReason  string `protobuf:"bytes,18,opt,name=writer_reason,json=writerReason,proto3" json:"writer_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EpicTaskVersion) Reset() {
 	*x = EpicTaskVersion{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2316,7 +2423,7 @@ func (x *EpicTaskVersion) String() string {
 func (*EpicTaskVersion) ProtoMessage() {}
 
 func (x *EpicTaskVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2329,7 +2436,7 @@ func (x *EpicTaskVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTaskVersion.ProtoReflect.Descriptor instead.
 func (*EpicTaskVersion) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{19}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EpicTaskVersion) GetVersion() int64 {
@@ -2444,6 +2551,20 @@ func (x *EpicTaskVersion) GetSettled() int64 {
 	return 0
 }
 
+func (x *EpicTaskVersion) GetWriter() string {
+	if x != nil {
+		return x.Writer
+	}
+	return ""
+}
+
+func (x *EpicTaskVersion) GetWriterReason() string {
+	if x != nil {
+		return x.WriterReason
+	}
+	return ""
+}
+
 // EpicTaskRung is one rung of a task's ladder: the task build's attempt it stands for, what moved the task onto it, and
 // how it ended.
 type EpicTaskRung struct {
@@ -2478,7 +2599,7 @@ type EpicTaskRung struct {
 
 func (x *EpicTaskRung) Reset() {
 	*x = EpicTaskRung{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2490,7 +2611,7 @@ func (x *EpicTaskRung) String() string {
 func (*EpicTaskRung) ProtoMessage() {}
 
 func (x *EpicTaskRung) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2503,7 +2624,7 @@ func (x *EpicTaskRung) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTaskRung.ProtoReflect.Descriptor instead.
 func (*EpicTaskRung) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{20}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *EpicTaskRung) GetRung() int64 {
@@ -2604,7 +2725,7 @@ type EpicTaskReview struct {
 
 func (x *EpicTaskReview) Reset() {
 	*x = EpicTaskReview{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2616,7 +2737,7 @@ func (x *EpicTaskReview) String() string {
 func (*EpicTaskReview) ProtoMessage() {}
 
 func (x *EpicTaskReview) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2629,7 +2750,7 @@ func (x *EpicTaskReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTaskReview.ProtoReflect.Descriptor instead.
 func (*EpicTaskReview) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{21}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *EpicTaskReview) GetAttempt() int64 {
@@ -2698,7 +2819,7 @@ type EpicTaskFinding struct {
 
 func (x *EpicTaskFinding) Reset() {
 	*x = EpicTaskFinding{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2710,7 +2831,7 @@ func (x *EpicTaskFinding) String() string {
 func (*EpicTaskFinding) ProtoMessage() {}
 
 func (x *EpicTaskFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2723,7 +2844,7 @@ func (x *EpicTaskFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTaskFinding.ProtoReflect.Descriptor instead.
 func (*EpicTaskFinding) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{22}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *EpicTaskFinding) GetId() string {
@@ -2816,7 +2937,7 @@ type EpicQuestion struct {
 
 func (x *EpicQuestion) Reset() {
 	*x = EpicQuestion{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2828,7 +2949,7 @@ func (x *EpicQuestion) String() string {
 func (*EpicQuestion) ProtoMessage() {}
 
 func (x *EpicQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2841,7 +2962,7 @@ func (x *EpicQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicQuestion.ProtoReflect.Descriptor instead.
 func (*EpicQuestion) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{23}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *EpicQuestion) GetId() string {
@@ -2962,7 +3083,7 @@ type EpicQuestionChoice struct {
 
 func (x *EpicQuestionChoice) Reset() {
 	*x = EpicQuestionChoice{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2974,7 +3095,7 @@ func (x *EpicQuestionChoice) String() string {
 func (*EpicQuestionChoice) ProtoMessage() {}
 
 func (x *EpicQuestionChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2987,7 +3108,7 @@ func (x *EpicQuestionChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicQuestionChoice.ProtoReflect.Descriptor instead.
 func (*EpicQuestionChoice) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{24}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *EpicQuestionChoice) GetId() string {
@@ -3019,7 +3140,7 @@ type EpicRecommendation struct {
 
 func (x *EpicRecommendation) Reset() {
 	*x = EpicRecommendation{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3031,7 +3152,7 @@ func (x *EpicRecommendation) String() string {
 func (*EpicRecommendation) ProtoMessage() {}
 
 func (x *EpicRecommendation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3044,7 +3165,7 @@ func (x *EpicRecommendation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicRecommendation.ProtoReflect.Descriptor instead.
 func (*EpicRecommendation) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{25}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *EpicRecommendation) GetChoice() string {
@@ -3087,7 +3208,7 @@ type EpicTrigger struct {
 
 func (x *EpicTrigger) Reset() {
 	*x = EpicTrigger{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3099,7 +3220,7 @@ func (x *EpicTrigger) String() string {
 func (*EpicTrigger) ProtoMessage() {}
 
 func (x *EpicTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3112,7 +3233,7 @@ func (x *EpicTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTrigger.ProtoReflect.Descriptor instead.
 func (*EpicTrigger) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{26}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *EpicTrigger) GetId() string {
@@ -3167,7 +3288,7 @@ type EpicTell struct {
 
 func (x *EpicTell) Reset() {
 	*x = EpicTell{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[27]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3179,7 +3300,7 @@ func (x *EpicTell) String() string {
 func (*EpicTell) ProtoMessage() {}
 
 func (x *EpicTell) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[27]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3192,7 +3313,7 @@ func (x *EpicTell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicTell.ProtoReflect.Descriptor instead.
 func (*EpicTell) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{27}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *EpicTell) GetSeq() int64 {
@@ -3238,7 +3359,7 @@ type EpicWorkflow struct {
 
 func (x *EpicWorkflow) Reset() {
 	*x = EpicWorkflow{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[28]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3250,7 +3371,7 @@ func (x *EpicWorkflow) String() string {
 func (*EpicWorkflow) ProtoMessage() {}
 
 func (x *EpicWorkflow) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[28]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3263,7 +3384,7 @@ func (x *EpicWorkflow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicWorkflow.ProtoReflect.Descriptor instead.
 func (*EpicWorkflow) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{28}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *EpicWorkflow) GetName() string {
@@ -3308,7 +3429,7 @@ type EpicNodeCheck struct {
 
 func (x *EpicNodeCheck) Reset() {
 	*x = EpicNodeCheck{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[29]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3320,7 +3441,7 @@ func (x *EpicNodeCheck) String() string {
 func (*EpicNodeCheck) ProtoMessage() {}
 
 func (x *EpicNodeCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[29]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3333,7 +3454,7 @@ func (x *EpicNodeCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicNodeCheck.ProtoReflect.Descriptor instead.
 func (*EpicNodeCheck) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{29}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *EpicNodeCheck) GetState() string {
@@ -3417,7 +3538,7 @@ type EpicNode struct {
 
 func (x *EpicNode) Reset() {
 	*x = EpicNode{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[30]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3429,7 +3550,7 @@ func (x *EpicNode) String() string {
 func (*EpicNode) ProtoMessage() {}
 
 func (x *EpicNode) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[30]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3442,7 +3563,7 @@ func (x *EpicNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicNode.ProtoReflect.Descriptor instead.
 func (*EpicNode) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{30}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *EpicNode) GetPath() string {
@@ -3566,7 +3687,7 @@ type EpicLedger struct {
 
 func (x *EpicLedger) Reset() {
 	*x = EpicLedger{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[31]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3578,7 +3699,7 @@ func (x *EpicLedger) String() string {
 func (*EpicLedger) ProtoMessage() {}
 
 func (x *EpicLedger) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[31]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3591,7 +3712,7 @@ func (x *EpicLedger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicLedger.ProtoReflect.Descriptor instead.
 func (*EpicLedger) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{31}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *EpicLedger) GetVerdicts() []*EpicReviewVerdict {
@@ -3634,7 +3755,7 @@ type EpicReviewVerdict struct {
 
 func (x *EpicReviewVerdict) Reset() {
 	*x = EpicReviewVerdict{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[32]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3646,7 +3767,7 @@ func (x *EpicReviewVerdict) String() string {
 func (*EpicReviewVerdict) ProtoMessage() {}
 
 func (x *EpicReviewVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[32]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3659,7 +3780,7 @@ func (x *EpicReviewVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReviewVerdict.ProtoReflect.Descriptor instead.
 func (*EpicReviewVerdict) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{32}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *EpicReviewVerdict) GetPosition() int64 {
@@ -3734,7 +3855,7 @@ type EpicLedgerFinding struct {
 
 func (x *EpicLedgerFinding) Reset() {
 	*x = EpicLedgerFinding{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[33]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3746,7 +3867,7 @@ func (x *EpicLedgerFinding) String() string {
 func (*EpicLedgerFinding) ProtoMessage() {}
 
 func (x *EpicLedgerFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[33]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3759,7 +3880,7 @@ func (x *EpicLedgerFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicLedgerFinding.ProtoReflect.Descriptor instead.
 func (*EpicLedgerFinding) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{33}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EpicLedgerFinding) GetId() string {
@@ -3877,7 +3998,7 @@ type EpicClosure struct {
 
 func (x *EpicClosure) Reset() {
 	*x = EpicClosure{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[34]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3889,7 +4010,7 @@ func (x *EpicClosure) String() string {
 func (*EpicClosure) ProtoMessage() {}
 
 func (x *EpicClosure) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[34]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3902,7 +4023,7 @@ func (x *EpicClosure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicClosure.ProtoReflect.Descriptor instead.
 func (*EpicClosure) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{34}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *EpicClosure) GetRound() int64 {
@@ -3951,7 +4072,7 @@ type EpicReviewRound struct {
 
 func (x *EpicReviewRound) Reset() {
 	*x = EpicReviewRound{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[35]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3963,7 +4084,7 @@ func (x *EpicReviewRound) String() string {
 func (*EpicReviewRound) ProtoMessage() {}
 
 func (x *EpicReviewRound) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[35]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3976,7 +4097,7 @@ func (x *EpicReviewRound) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReviewRound.ProtoReflect.Descriptor instead.
 func (*EpicReviewRound) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{35}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *EpicReviewRound) GetRound() int64 {
@@ -4095,7 +4216,7 @@ type StoredEpic struct {
 
 func (x *StoredEpic) Reset() {
 	*x = StoredEpic{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[36]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4107,7 +4228,7 @@ func (x *StoredEpic) String() string {
 func (*StoredEpic) ProtoMessage() {}
 
 func (x *StoredEpic) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[36]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4120,7 +4241,7 @@ func (x *StoredEpic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredEpic.ProtoReflect.Descriptor instead.
 func (*StoredEpic) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{36}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *StoredEpic) GetContract() *EpicContract {
@@ -4398,7 +4519,7 @@ type EpicAction struct {
 
 func (x *EpicAction) Reset() {
 	*x = EpicAction{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[37]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4410,7 +4531,7 @@ func (x *EpicAction) String() string {
 func (*EpicAction) ProtoMessage() {}
 
 func (x *EpicAction) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[37]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4423,7 +4544,7 @@ func (x *EpicAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicAction.ProtoReflect.Descriptor instead.
 func (*EpicAction) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{37}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *EpicAction) GetSeq() int64 {
@@ -4518,7 +4639,7 @@ type EpicReleaseRun struct {
 
 func (x *EpicReleaseRun) Reset() {
 	*x = EpicReleaseRun{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[38]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4530,7 +4651,7 @@ func (x *EpicReleaseRun) String() string {
 func (*EpicReleaseRun) ProtoMessage() {}
 
 func (x *EpicReleaseRun) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[38]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4543,7 +4664,7 @@ func (x *EpicReleaseRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReleaseRun.ProtoReflect.Descriptor instead.
 func (*EpicReleaseRun) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{38}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *EpicReleaseRun) GetPart() string {
@@ -4657,7 +4778,7 @@ type EpicReleaseProof struct {
 
 func (x *EpicReleaseProof) Reset() {
 	*x = EpicReleaseProof{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[39]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4669,7 +4790,7 @@ func (x *EpicReleaseProof) String() string {
 func (*EpicReleaseProof) ProtoMessage() {}
 
 func (x *EpicReleaseProof) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[39]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4682,7 +4803,7 @@ func (x *EpicReleaseProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReleaseProof.ProtoReflect.Descriptor instead.
 func (*EpicReleaseProof) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{39}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *EpicReleaseProof) GetPosition() int64 {
@@ -4765,7 +4886,7 @@ type EpicReport struct {
 
 func (x *EpicReport) Reset() {
 	*x = EpicReport{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[40]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4777,7 +4898,7 @@ func (x *EpicReport) String() string {
 func (*EpicReport) ProtoMessage() {}
 
 func (x *EpicReport) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[40]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4790,7 +4911,7 @@ func (x *EpicReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReport.ProtoReflect.Descriptor instead.
 func (*EpicReport) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{40}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *EpicReport) GetOutcome() string {
@@ -4870,7 +4991,7 @@ type EpicSummary struct {
 
 func (x *EpicSummary) Reset() {
 	*x = EpicSummary{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4882,7 +5003,7 @@ func (x *EpicSummary) String() string {
 func (*EpicSummary) ProtoMessage() {}
 
 func (x *EpicSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4895,7 +5016,7 @@ func (x *EpicSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicSummary.ProtoReflect.Descriptor instead.
 func (*EpicSummary) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{41}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *EpicSummary) GetId() string {
@@ -5045,7 +5166,7 @@ type CreateEpicRequest struct {
 
 func (x *CreateEpicRequest) Reset() {
 	*x = CreateEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5057,7 +5178,7 @@ func (x *CreateEpicRequest) String() string {
 func (*CreateEpicRequest) ProtoMessage() {}
 
 func (x *CreateEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5070,7 +5191,7 @@ func (x *CreateEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEpicRequest.ProtoReflect.Descriptor instead.
 func (*CreateEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{42}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CreateEpicRequest) GetDecisions() []*EpicDecisionInput {
@@ -5119,7 +5240,7 @@ type CreateEpicResponse struct {
 
 func (x *CreateEpicResponse) Reset() {
 	*x = CreateEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5131,7 +5252,7 @@ func (x *CreateEpicResponse) String() string {
 func (*CreateEpicResponse) ProtoMessage() {}
 
 func (x *CreateEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5144,7 +5265,7 @@ func (x *CreateEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEpicResponse.ProtoReflect.Descriptor instead.
 func (*CreateEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{43}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CreateEpicResponse) GetEpic() *StoredEpic {
@@ -5167,7 +5288,7 @@ type GetEpicRequest struct {
 
 func (x *GetEpicRequest) Reset() {
 	*x = GetEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5179,7 +5300,7 @@ func (x *GetEpicRequest) String() string {
 func (*GetEpicRequest) ProtoMessage() {}
 
 func (x *GetEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5192,7 +5313,7 @@ func (x *GetEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEpicRequest.ProtoReflect.Descriptor instead.
 func (*GetEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{44}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetEpicRequest) GetId() string {
@@ -5220,7 +5341,7 @@ type GetEpicResponse struct {
 
 func (x *GetEpicResponse) Reset() {
 	*x = GetEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5232,7 +5353,7 @@ func (x *GetEpicResponse) String() string {
 func (*GetEpicResponse) ProtoMessage() {}
 
 func (x *GetEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5245,7 +5366,7 @@ func (x *GetEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEpicResponse.ProtoReflect.Descriptor instead.
 func (*GetEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{45}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetEpicResponse) GetEpic() *StoredEpic {
@@ -5264,7 +5385,7 @@ type ListEpicsRequest struct {
 
 func (x *ListEpicsRequest) Reset() {
 	*x = ListEpicsRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5276,7 +5397,7 @@ func (x *ListEpicsRequest) String() string {
 func (*ListEpicsRequest) ProtoMessage() {}
 
 func (x *ListEpicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5289,7 +5410,7 @@ func (x *ListEpicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEpicsRequest.ProtoReflect.Descriptor instead.
 func (*ListEpicsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{46}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{47}
 }
 
 // ListEpicsResponse carries the summary of every stored epic.
@@ -5303,7 +5424,7 @@ type ListEpicsResponse struct {
 
 func (x *ListEpicsResponse) Reset() {
 	*x = ListEpicsResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5315,7 +5436,7 @@ func (x *ListEpicsResponse) String() string {
 func (*ListEpicsResponse) ProtoMessage() {}
 
 func (x *ListEpicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5328,7 +5449,7 @@ func (x *ListEpicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEpicsResponse.ProtoReflect.Descriptor instead.
 func (*ListEpicsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{47}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListEpicsResponse) GetEpics() []*EpicSummary {
@@ -5363,7 +5484,7 @@ type AnswerEpicRequest struct {
 
 func (x *AnswerEpicRequest) Reset() {
 	*x = AnswerEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5375,7 +5496,7 @@ func (x *AnswerEpicRequest) String() string {
 func (*AnswerEpicRequest) ProtoMessage() {}
 
 func (x *AnswerEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5388,7 +5509,7 @@ func (x *AnswerEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerEpicRequest.ProtoReflect.Descriptor instead.
 func (*AnswerEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{48}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *AnswerEpicRequest) GetEpicId() string {
@@ -5453,7 +5574,7 @@ type AnswerEpicResponse struct {
 
 func (x *AnswerEpicResponse) Reset() {
 	*x = AnswerEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5465,7 +5586,7 @@ func (x *AnswerEpicResponse) String() string {
 func (*AnswerEpicResponse) ProtoMessage() {}
 
 func (x *AnswerEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5478,7 +5599,7 @@ func (x *AnswerEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerEpicResponse.ProtoReflect.Descriptor instead.
 func (*AnswerEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{49}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *AnswerEpicResponse) GetDecision() *EpicDecision {
@@ -5508,7 +5629,7 @@ type MoveEpicRequest struct {
 
 func (x *MoveEpicRequest) Reset() {
 	*x = MoveEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5520,7 +5641,7 @@ func (x *MoveEpicRequest) String() string {
 func (*MoveEpicRequest) ProtoMessage() {}
 
 func (x *MoveEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5533,7 +5654,7 @@ func (x *MoveEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveEpicRequest.ProtoReflect.Descriptor instead.
 func (*MoveEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{50}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *MoveEpicRequest) GetId() string {
@@ -5561,7 +5682,7 @@ type MoveEpicResponse struct {
 
 func (x *MoveEpicResponse) Reset() {
 	*x = MoveEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5573,7 +5694,7 @@ func (x *MoveEpicResponse) String() string {
 func (*MoveEpicResponse) ProtoMessage() {}
 
 func (x *MoveEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5586,7 +5707,7 @@ func (x *MoveEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveEpicResponse.ProtoReflect.Descriptor instead.
 func (*MoveEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{51}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *MoveEpicResponse) GetEpic() *StoredEpic {
@@ -5607,7 +5728,7 @@ type ContinueEpicRequest struct {
 
 func (x *ContinueEpicRequest) Reset() {
 	*x = ContinueEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5619,7 +5740,7 @@ func (x *ContinueEpicRequest) String() string {
 func (*ContinueEpicRequest) ProtoMessage() {}
 
 func (x *ContinueEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5632,7 +5753,7 @@ func (x *ContinueEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueEpicRequest.ProtoReflect.Descriptor instead.
 func (*ContinueEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{52}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ContinueEpicRequest) GetId() string {
@@ -5655,7 +5776,7 @@ type ContinueEpicResponse struct {
 
 func (x *ContinueEpicResponse) Reset() {
 	*x = ContinueEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5667,7 +5788,7 @@ func (x *ContinueEpicResponse) String() string {
 func (*ContinueEpicResponse) ProtoMessage() {}
 
 func (x *ContinueEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5680,7 +5801,7 @@ func (x *ContinueEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueEpicResponse.ProtoReflect.Descriptor instead.
 func (*ContinueEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{53}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ContinueEpicResponse) GetEpic() *StoredEpic {
@@ -5708,7 +5829,7 @@ type PauseEpicRequest struct {
 
 func (x *PauseEpicRequest) Reset() {
 	*x = PauseEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5720,7 +5841,7 @@ func (x *PauseEpicRequest) String() string {
 func (*PauseEpicRequest) ProtoMessage() {}
 
 func (x *PauseEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5733,7 +5854,7 @@ func (x *PauseEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseEpicRequest.ProtoReflect.Descriptor instead.
 func (*PauseEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{54}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *PauseEpicRequest) GetId() string {
@@ -5754,7 +5875,7 @@ type PauseEpicResponse struct {
 
 func (x *PauseEpicResponse) Reset() {
 	*x = PauseEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5766,7 +5887,7 @@ func (x *PauseEpicResponse) String() string {
 func (*PauseEpicResponse) ProtoMessage() {}
 
 func (x *PauseEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5779,7 +5900,7 @@ func (x *PauseEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseEpicResponse.ProtoReflect.Descriptor instead.
 func (*PauseEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{55}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *PauseEpicResponse) GetEpic() *StoredEpic {
@@ -5800,7 +5921,7 @@ type ResumeEpicRequest struct {
 
 func (x *ResumeEpicRequest) Reset() {
 	*x = ResumeEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[56]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5812,7 +5933,7 @@ func (x *ResumeEpicRequest) String() string {
 func (*ResumeEpicRequest) ProtoMessage() {}
 
 func (x *ResumeEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[56]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5825,7 +5946,7 @@ func (x *ResumeEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeEpicRequest.ProtoReflect.Descriptor instead.
 func (*ResumeEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{56}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ResumeEpicRequest) GetId() string {
@@ -5848,7 +5969,7 @@ type ResumeEpicResponse struct {
 
 func (x *ResumeEpicResponse) Reset() {
 	*x = ResumeEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5860,7 +5981,7 @@ func (x *ResumeEpicResponse) String() string {
 func (*ResumeEpicResponse) ProtoMessage() {}
 
 func (x *ResumeEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5873,7 +5994,7 @@ func (x *ResumeEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeEpicResponse.ProtoReflect.Descriptor instead.
 func (*ResumeEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{57}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ResumeEpicResponse) GetEpic() *StoredEpic {
@@ -5901,7 +6022,7 @@ type StopEpicRequest struct {
 
 func (x *StopEpicRequest) Reset() {
 	*x = StopEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5913,7 +6034,7 @@ func (x *StopEpicRequest) String() string {
 func (*StopEpicRequest) ProtoMessage() {}
 
 func (x *StopEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5926,7 +6047,7 @@ func (x *StopEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopEpicRequest.ProtoReflect.Descriptor instead.
 func (*StopEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{58}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *StopEpicRequest) GetId() string {
@@ -5947,7 +6068,7 @@ type StopEpicResponse struct {
 
 func (x *StopEpicResponse) Reset() {
 	*x = StopEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5959,7 +6080,7 @@ func (x *StopEpicResponse) String() string {
 func (*StopEpicResponse) ProtoMessage() {}
 
 func (x *StopEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5972,7 +6093,7 @@ func (x *StopEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopEpicResponse.ProtoReflect.Descriptor instead.
 func (*StopEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{59}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *StopEpicResponse) GetEpic() *StoredEpic {
@@ -5995,7 +6116,7 @@ type RetryEpicRequest struct {
 
 func (x *RetryEpicRequest) Reset() {
 	*x = RetryEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6007,7 +6128,7 @@ func (x *RetryEpicRequest) String() string {
 func (*RetryEpicRequest) ProtoMessage() {}
 
 func (x *RetryEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6020,7 +6141,7 @@ func (x *RetryEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryEpicRequest.ProtoReflect.Descriptor instead.
 func (*RetryEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{60}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RetryEpicRequest) GetId() string {
@@ -6048,7 +6169,7 @@ type RetryEpicResponse struct {
 
 func (x *RetryEpicResponse) Reset() {
 	*x = RetryEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6060,7 +6181,7 @@ func (x *RetryEpicResponse) String() string {
 func (*RetryEpicResponse) ProtoMessage() {}
 
 func (x *RetryEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6073,7 +6194,7 @@ func (x *RetryEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryEpicResponse.ProtoReflect.Descriptor instead.
 func (*RetryEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{61}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *RetryEpicResponse) GetEpic() *StoredEpic {
@@ -6096,7 +6217,7 @@ type KickEpicRequest struct {
 
 func (x *KickEpicRequest) Reset() {
 	*x = KickEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6108,7 +6229,7 @@ func (x *KickEpicRequest) String() string {
 func (*KickEpicRequest) ProtoMessage() {}
 
 func (x *KickEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6121,7 +6242,7 @@ func (x *KickEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KickEpicRequest.ProtoReflect.Descriptor instead.
 func (*KickEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{62}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *KickEpicRequest) GetId() string {
@@ -6149,7 +6270,7 @@ type KickEpicResponse struct {
 
 func (x *KickEpicResponse) Reset() {
 	*x = KickEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6161,7 +6282,7 @@ func (x *KickEpicResponse) String() string {
 func (*KickEpicResponse) ProtoMessage() {}
 
 func (x *KickEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6174,7 +6295,7 @@ func (x *KickEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KickEpicResponse.ProtoReflect.Descriptor instead.
 func (*KickEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{63}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *KickEpicResponse) GetEpic() *StoredEpic {
@@ -6197,7 +6318,7 @@ type TakeMainEpicRequest struct {
 
 func (x *TakeMainEpicRequest) Reset() {
 	*x = TakeMainEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[64]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6209,7 +6330,7 @@ func (x *TakeMainEpicRequest) String() string {
 func (*TakeMainEpicRequest) ProtoMessage() {}
 
 func (x *TakeMainEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[64]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6222,7 +6343,7 @@ func (x *TakeMainEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeMainEpicRequest.ProtoReflect.Descriptor instead.
 func (*TakeMainEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{64}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *TakeMainEpicRequest) GetId() string {
@@ -6250,7 +6371,7 @@ type TakeMainEpicResponse struct {
 
 func (x *TakeMainEpicResponse) Reset() {
 	*x = TakeMainEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[65]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6262,7 +6383,7 @@ func (x *TakeMainEpicResponse) String() string {
 func (*TakeMainEpicResponse) ProtoMessage() {}
 
 func (x *TakeMainEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[65]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6275,7 +6396,7 @@ func (x *TakeMainEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeMainEpicResponse.ProtoReflect.Descriptor instead.
 func (*TakeMainEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{65}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *TakeMainEpicResponse) GetEpic() *StoredEpic {
@@ -6294,7 +6415,7 @@ type FollowEpicsRequest struct {
 
 func (x *FollowEpicsRequest) Reset() {
 	*x = FollowEpicsRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[66]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6306,7 +6427,7 @@ func (x *FollowEpicsRequest) String() string {
 func (*FollowEpicsRequest) ProtoMessage() {}
 
 func (x *FollowEpicsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[66]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6319,7 +6440,7 @@ func (x *FollowEpicsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowEpicsRequest.ProtoReflect.Descriptor instead.
 func (*FollowEpicsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{66}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{67}
 }
 
 // FollowEpicsResponse carries the follow counts of every label.
@@ -6333,7 +6454,7 @@ type FollowEpicsResponse struct {
 
 func (x *FollowEpicsResponse) Reset() {
 	*x = FollowEpicsResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[67]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6345,7 +6466,7 @@ func (x *FollowEpicsResponse) String() string {
 func (*FollowEpicsResponse) ProtoMessage() {}
 
 func (x *FollowEpicsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[67]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6358,7 +6479,7 @@ func (x *FollowEpicsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowEpicsResponse.ProtoReflect.Descriptor instead.
 func (*FollowEpicsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{67}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *FollowEpicsResponse) GetFollows() []*EpicFollow {
@@ -6383,7 +6504,7 @@ type EpicFollow struct {
 
 func (x *EpicFollow) Reset() {
 	*x = EpicFollow{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[68]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6395,7 +6516,7 @@ func (x *EpicFollow) String() string {
 func (*EpicFollow) ProtoMessage() {}
 
 func (x *EpicFollow) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[68]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6408,7 +6529,7 @@ func (x *EpicFollow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicFollow.ProtoReflect.Descriptor instead.
 func (*EpicFollow) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{68}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *EpicFollow) GetLabel() string {
@@ -6443,7 +6564,7 @@ type ReleaseEpicRequest struct {
 
 func (x *ReleaseEpicRequest) Reset() {
 	*x = ReleaseEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[69]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6455,7 +6576,7 @@ func (x *ReleaseEpicRequest) String() string {
 func (*ReleaseEpicRequest) ProtoMessage() {}
 
 func (x *ReleaseEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[69]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6468,7 +6589,7 @@ func (x *ReleaseEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseEpicRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{69}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ReleaseEpicRequest) GetId() string {
@@ -6489,7 +6610,7 @@ type ReleaseEpicResponse struct {
 
 func (x *ReleaseEpicResponse) Reset() {
 	*x = ReleaseEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[70]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6501,7 +6622,7 @@ func (x *ReleaseEpicResponse) String() string {
 func (*ReleaseEpicResponse) ProtoMessage() {}
 
 func (x *ReleaseEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[70]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6514,7 +6635,7 @@ func (x *ReleaseEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseEpicResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{70}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ReleaseEpicResponse) GetEpic() *StoredEpic {
@@ -6539,7 +6660,7 @@ type CloseEpicRequest struct {
 
 func (x *CloseEpicRequest) Reset() {
 	*x = CloseEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[71]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6551,7 +6672,7 @@ func (x *CloseEpicRequest) String() string {
 func (*CloseEpicRequest) ProtoMessage() {}
 
 func (x *CloseEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[71]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6564,7 +6685,7 @@ func (x *CloseEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseEpicRequest.ProtoReflect.Descriptor instead.
 func (*CloseEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{71}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *CloseEpicRequest) GetId() string {
@@ -6599,7 +6720,7 @@ type CloseEpicResponse struct {
 
 func (x *CloseEpicResponse) Reset() {
 	*x = CloseEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[72]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6611,7 +6732,7 @@ func (x *CloseEpicResponse) String() string {
 func (*CloseEpicResponse) ProtoMessage() {}
 
 func (x *CloseEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[72]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6624,7 +6745,7 @@ func (x *CloseEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseEpicResponse.ProtoReflect.Descriptor instead.
 func (*CloseEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{72}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *CloseEpicResponse) GetEpic() *StoredEpic {
@@ -6651,7 +6772,7 @@ type AmendEvidenceRequest struct {
 
 func (x *AmendEvidenceRequest) Reset() {
 	*x = AmendEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[73]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6663,7 +6784,7 @@ func (x *AmendEvidenceRequest) String() string {
 func (*AmendEvidenceRequest) ProtoMessage() {}
 
 func (x *AmendEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[73]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6676,7 +6797,7 @@ func (x *AmendEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AmendEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*AmendEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{73}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *AmendEvidenceRequest) GetId() string {
@@ -6720,7 +6841,7 @@ type AmendEvidenceResponse struct {
 
 func (x *AmendEvidenceResponse) Reset() {
 	*x = AmendEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[74]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6732,7 +6853,7 @@ func (x *AmendEvidenceResponse) String() string {
 func (*AmendEvidenceResponse) ProtoMessage() {}
 
 func (x *AmendEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[74]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6745,7 +6866,7 @@ func (x *AmendEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AmendEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*AmendEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{74}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *AmendEvidenceResponse) GetAmendment() *EpicAmendment {
@@ -6777,7 +6898,7 @@ type EscalateEpicRequest struct {
 
 func (x *EscalateEpicRequest) Reset() {
 	*x = EscalateEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[75]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6789,7 +6910,7 @@ func (x *EscalateEpicRequest) String() string {
 func (*EscalateEpicRequest) ProtoMessage() {}
 
 func (x *EscalateEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[75]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6802,7 +6923,7 @@ func (x *EscalateEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EscalateEpicRequest.ProtoReflect.Descriptor instead.
 func (*EscalateEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{75}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *EscalateEpicRequest) GetId() string {
@@ -6837,7 +6958,7 @@ type EscalateEpicResponse struct {
 
 func (x *EscalateEpicResponse) Reset() {
 	*x = EscalateEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[76]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6849,7 +6970,7 @@ func (x *EscalateEpicResponse) String() string {
 func (*EscalateEpicResponse) ProtoMessage() {}
 
 func (x *EscalateEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[76]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6862,7 +6983,7 @@ func (x *EscalateEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EscalateEpicResponse.ProtoReflect.Descriptor instead.
 func (*EscalateEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{76}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *EscalateEpicResponse) GetQuestion() *EpicQuestion {
@@ -6921,7 +7042,7 @@ type EpicAmendment struct {
 
 func (x *EpicAmendment) Reset() {
 	*x = EpicAmendment{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[77]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6933,7 +7054,7 @@ func (x *EpicAmendment) String() string {
 func (*EpicAmendment) ProtoMessage() {}
 
 func (x *EpicAmendment) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[77]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6946,7 +7067,7 @@ func (x *EpicAmendment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicAmendment.ProtoReflect.Descriptor instead.
 func (*EpicAmendment) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{77}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *EpicAmendment) GetSeq() int64 {
@@ -7093,7 +7214,7 @@ type SeeEpicRequest struct {
 
 func (x *SeeEpicRequest) Reset() {
 	*x = SeeEpicRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[78]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7105,7 +7226,7 @@ func (x *SeeEpicRequest) String() string {
 func (*SeeEpicRequest) ProtoMessage() {}
 
 func (x *SeeEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[78]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7118,7 +7239,7 @@ func (x *SeeEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeeEpicRequest.ProtoReflect.Descriptor instead.
 func (*SeeEpicRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{78}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *SeeEpicRequest) GetId() string {
@@ -7137,7 +7258,7 @@ type SeeEpicResponse struct {
 
 func (x *SeeEpicResponse) Reset() {
 	*x = SeeEpicResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[79]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7149,7 +7270,7 @@ func (x *SeeEpicResponse) String() string {
 func (*SeeEpicResponse) ProtoMessage() {}
 
 func (x *SeeEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[79]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7162,7 +7283,7 @@ func (x *SeeEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeeEpicResponse.ProtoReflect.Descriptor instead.
 func (*SeeEpicResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{79}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{80}
 }
 
 // ArchiveRowRequest names the list row the owner archives.
@@ -7178,7 +7299,7 @@ type ArchiveRowRequest struct {
 
 func (x *ArchiveRowRequest) Reset() {
 	*x = ArchiveRowRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[80]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7190,7 +7311,7 @@ func (x *ArchiveRowRequest) String() string {
 func (*ArchiveRowRequest) ProtoMessage() {}
 
 func (x *ArchiveRowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[80]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7203,7 +7324,7 @@ func (x *ArchiveRowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveRowRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveRowRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{80}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ArchiveRowRequest) GetKind() string {
@@ -7229,7 +7350,7 @@ type ArchiveRowResponse struct {
 
 func (x *ArchiveRowResponse) Reset() {
 	*x = ArchiveRowResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[81]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7241,7 +7362,7 @@ func (x *ArchiveRowResponse) String() string {
 func (*ArchiveRowResponse) ProtoMessage() {}
 
 func (x *ArchiveRowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[81]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7254,7 +7375,7 @@ func (x *ArchiveRowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveRowResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveRowResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{81}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{82}
 }
 
 // UnarchiveRowRequest names the list row the owner unarchives.
@@ -7270,7 +7391,7 @@ type UnarchiveRowRequest struct {
 
 func (x *UnarchiveRowRequest) Reset() {
 	*x = UnarchiveRowRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[82]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7282,7 +7403,7 @@ func (x *UnarchiveRowRequest) String() string {
 func (*UnarchiveRowRequest) ProtoMessage() {}
 
 func (x *UnarchiveRowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[82]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7295,7 +7416,7 @@ func (x *UnarchiveRowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnarchiveRowRequest.ProtoReflect.Descriptor instead.
 func (*UnarchiveRowRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{82}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *UnarchiveRowRequest) GetKind() string {
@@ -7321,7 +7442,7 @@ type UnarchiveRowResponse struct {
 
 func (x *UnarchiveRowResponse) Reset() {
 	*x = UnarchiveRowResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[83]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7333,7 +7454,7 @@ func (x *UnarchiveRowResponse) String() string {
 func (*UnarchiveRowResponse) ProtoMessage() {}
 
 func (x *UnarchiveRowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[83]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7346,7 +7467,7 @@ func (x *UnarchiveRowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnarchiveRowResponse.ProtoReflect.Descriptor instead.
 func (*UnarchiveRowResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{83}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{84}
 }
 
 // RunEvidenceRequest asks for one item's evidence to run at a revision for one phase.
@@ -7366,7 +7487,7 @@ type RunEvidenceRequest struct {
 
 func (x *RunEvidenceRequest) Reset() {
 	*x = RunEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[84]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7378,7 +7499,7 @@ func (x *RunEvidenceRequest) String() string {
 func (*RunEvidenceRequest) ProtoMessage() {}
 
 func (x *RunEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[84]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7391,7 +7512,7 @@ func (x *RunEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*RunEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{84}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *RunEvidenceRequest) GetEpic() string {
@@ -7433,7 +7554,7 @@ type RunEvidenceResponse struct {
 
 func (x *RunEvidenceResponse) Reset() {
 	*x = RunEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[85]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7445,7 +7566,7 @@ func (x *RunEvidenceResponse) String() string {
 func (*RunEvidenceResponse) ProtoMessage() {}
 
 func (x *RunEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[85]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7458,7 +7579,7 @@ func (x *RunEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*RunEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{85}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *RunEvidenceResponse) GetRun() *EvidenceRun {
@@ -7479,7 +7600,7 @@ type ListEvidenceRequest struct {
 
 func (x *ListEvidenceRequest) Reset() {
 	*x = ListEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[86]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7491,7 +7612,7 @@ func (x *ListEvidenceRequest) String() string {
 func (*ListEvidenceRequest) ProtoMessage() {}
 
 func (x *ListEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[86]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7504,7 +7625,7 @@ func (x *ListEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*ListEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{86}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ListEvidenceRequest) GetEpic() string {
@@ -7525,7 +7646,7 @@ type ListEvidenceResponse struct {
 
 func (x *ListEvidenceResponse) Reset() {
 	*x = ListEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[87]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7537,7 +7658,7 @@ func (x *ListEvidenceResponse) String() string {
 func (*ListEvidenceResponse) ProtoMessage() {}
 
 func (x *ListEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[87]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7550,7 +7671,7 @@ func (x *ListEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*ListEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{87}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *ListEvidenceResponse) GetRuns() []*EvidenceRun {
@@ -7575,7 +7696,7 @@ type GetEvidenceArtifactRequest struct {
 
 func (x *GetEvidenceArtifactRequest) Reset() {
 	*x = GetEvidenceArtifactRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[88]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7587,7 +7708,7 @@ func (x *GetEvidenceArtifactRequest) String() string {
 func (*GetEvidenceArtifactRequest) ProtoMessage() {}
 
 func (x *GetEvidenceArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[88]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7600,7 +7721,7 @@ func (x *GetEvidenceArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEvidenceArtifactRequest.ProtoReflect.Descriptor instead.
 func (*GetEvidenceArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{88}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *GetEvidenceArtifactRequest) GetRun() string {
@@ -7637,7 +7758,7 @@ type GetEvidenceArtifactResponse struct {
 
 func (x *GetEvidenceArtifactResponse) Reset() {
 	*x = GetEvidenceArtifactResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[89]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7649,7 +7770,7 @@ func (x *GetEvidenceArtifactResponse) String() string {
 func (*GetEvidenceArtifactResponse) ProtoMessage() {}
 
 func (x *GetEvidenceArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[89]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7662,7 +7783,7 @@ func (x *GetEvidenceArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEvidenceArtifactResponse.ProtoReflect.Descriptor instead.
 func (*GetEvidenceArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{89}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *GetEvidenceArtifactResponse) GetData() []byte {
@@ -7697,7 +7818,7 @@ type CaptureEvidenceRequest struct {
 
 func (x *CaptureEvidenceRequest) Reset() {
 	*x = CaptureEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[90]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7709,7 +7830,7 @@ func (x *CaptureEvidenceRequest) String() string {
 func (*CaptureEvidenceRequest) ProtoMessage() {}
 
 func (x *CaptureEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[90]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7722,7 +7843,7 @@ func (x *CaptureEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*CaptureEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{90}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *CaptureEvidenceRequest) GetCommit() string {
@@ -7770,7 +7891,7 @@ type CaptureEvidenceResponse struct {
 
 func (x *CaptureEvidenceResponse) Reset() {
 	*x = CaptureEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[91]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7782,7 +7903,7 @@ func (x *CaptureEvidenceResponse) String() string {
 func (*CaptureEvidenceResponse) ProtoMessage() {}
 
 func (x *CaptureEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[91]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7795,7 +7916,7 @@ func (x *CaptureEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*CaptureEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{91}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *CaptureEvidenceResponse) GetCapture() string {
@@ -7817,7 +7938,7 @@ type AttachEvidenceRequest struct {
 
 func (x *AttachEvidenceRequest) Reset() {
 	*x = AttachEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[92]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7829,7 +7950,7 @@ func (x *AttachEvidenceRequest) String() string {
 func (*AttachEvidenceRequest) ProtoMessage() {}
 
 func (x *AttachEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[92]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7842,7 +7963,7 @@ func (x *AttachEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*AttachEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{92}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *AttachEvidenceRequest) GetCapture() string {
@@ -7869,7 +7990,7 @@ type AttachEvidenceResponse struct {
 
 func (x *AttachEvidenceResponse) Reset() {
 	*x = AttachEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[93]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7881,7 +8002,7 @@ func (x *AttachEvidenceResponse) String() string {
 func (*AttachEvidenceResponse) ProtoMessage() {}
 
 func (x *AttachEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[93]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7894,7 +8015,7 @@ func (x *AttachEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*AttachEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{93}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *AttachEvidenceResponse) GetRuns() []*EvidenceRun {
@@ -7914,7 +8035,7 @@ type ListCapturesRequest struct {
 
 func (x *ListCapturesRequest) Reset() {
 	*x = ListCapturesRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[94]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7926,7 +8047,7 @@ func (x *ListCapturesRequest) String() string {
 func (*ListCapturesRequest) ProtoMessage() {}
 
 func (x *ListCapturesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[94]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7939,7 +8060,7 @@ func (x *ListCapturesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCapturesRequest.ProtoReflect.Descriptor instead.
 func (*ListCapturesRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{94}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *ListCapturesRequest) GetCommit() string {
@@ -7959,7 +8080,7 @@ type ListCapturesResponse struct {
 
 func (x *ListCapturesResponse) Reset() {
 	*x = ListCapturesResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[95]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7971,7 +8092,7 @@ func (x *ListCapturesResponse) String() string {
 func (*ListCapturesResponse) ProtoMessage() {}
 
 func (x *ListCapturesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[95]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7984,7 +8105,7 @@ func (x *ListCapturesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCapturesResponse.ProtoReflect.Descriptor instead.
 func (*ListCapturesResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{95}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *ListCapturesResponse) GetCaptures() []string {
@@ -8006,7 +8127,7 @@ type LeaveEvidenceRequest struct {
 
 func (x *LeaveEvidenceRequest) Reset() {
 	*x = LeaveEvidenceRequest{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[96]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8018,7 +8139,7 @@ func (x *LeaveEvidenceRequest) String() string {
 func (*LeaveEvidenceRequest) ProtoMessage() {}
 
 func (x *LeaveEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[96]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8031,7 +8152,7 @@ func (x *LeaveEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaveEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*LeaveEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{96}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *LeaveEvidenceRequest) GetBriefs() []string {
@@ -8058,7 +8179,7 @@ type LeaveEvidenceResponse struct {
 
 func (x *LeaveEvidenceResponse) Reset() {
 	*x = LeaveEvidenceResponse{}
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[97]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8070,7 +8191,7 @@ func (x *LeaveEvidenceResponse) String() string {
 func (*LeaveEvidenceResponse) ProtoMessage() {}
 
 func (x *LeaveEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_epic_proto_msgTypes[97]
+	mi := &file_orrery_engine_v1_epic_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8083,7 +8204,7 @@ func (x *LeaveEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaveEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*LeaveEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{97}
+	return file_orrery_engine_v1_epic_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *LeaveEvidenceResponse) GetRuns() []*EvidenceRun {
@@ -8281,7 +8402,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x1c\n" +
 	"\tdecisions\x18\a \x03(\tR\tdecisions\x12\x18\n" +
 	"\astarted\x18\b \x01(\x03R\astarted\x12\x14\n" +
-	"\x05ended\x18\t \x01(\x03R\x05ended\"\x9c\a\n" +
+	"\x05ended\x18\t \x01(\x03R\x05ended\"\xcf\t\n" +
 	"\bEpicTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x03R\x04turn\x12\x14\n" +
@@ -8314,7 +8435,16 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x05rungs\x18\x1c \x03(\v2\x1e.orrery.engine.v1.EpicTaskRungR\x05rungs\x12\x1e\n" +
 	"\n" +
 	"integrated\x18\x1d \x01(\bR\n" +
-	"integrated\"\xcd\x03\n" +
+	"integrated\x12\x16\n" +
+	"\x06writer\x18\x1e \x01(\tR\x06writer\x12#\n" +
+	"\rwriter_reason\x18\x1f \x01(\tR\fwriterReason\x12O\n" +
+	"\x13additional_evidence\x18  \x03(\v2\x1e.orrery.engine.v1.EvidenceItemR\x12additionalEvidence\x12H\n" +
+	"\x0fadditional_runs\x18! \x03(\v2\x1f.orrery.engine.v1.TaskProofRunsR\x0eadditionalRuns\x12%\n" +
+	"\x0eplanned_writer\x18\" \x01(\tR\rplannedWriter\x122\n" +
+	"\x15planned_writer_reason\x18# \x01(\tR\x13plannedWriterReason\"u\n" +
+	"\rTaskProofRuns\x12/\n" +
+	"\x03red\x18\x01 \x01(\v2\x1d.orrery.engine.v1.EvidenceRunR\x03red\x123\n" +
+	"\x05green\x18\x02 \x01(\v2\x1d.orrery.engine.v1.EvidenceRunR\x05green\"\x8a\x04\n" +
 	"\x0fEpicTaskVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1a\n" +
@@ -8332,7 +8462,9 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\ared_run\x18\r \x01(\tR\x06redRun\x12\x18\n" +
 	"\arefusal\x18\x0e \x01(\tR\arefusal\x12\x18\n" +
 	"\acreated\x18\x0f \x01(\x03R\acreated\x12\x18\n" +
-	"\asettled\x18\x10 \x01(\x03R\asettled\"\x8f\x02\n" +
+	"\asettled\x18\x10 \x01(\x03R\asettled\x12\x16\n" +
+	"\x06writer\x18\x11 \x01(\tR\x06writer\x12#\n" +
+	"\rwriter_reason\x18\x12 \x01(\tR\fwriterReason\"\x8f\x02\n" +
 	"\fEpicTaskRung\x12\x12\n" +
 	"\x04rung\x18\x01 \x01(\x03R\x04rung\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x19\n" +
@@ -8796,7 +8928,7 @@ func file_orrery_engine_v1_epic_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_epic_proto_rawDescData
 }
 
-var file_orrery_engine_v1_epic_proto_msgTypes = make([]protoimpl.MessageInfo, 98)
+var file_orrery_engine_v1_epic_proto_msgTypes = make([]protoimpl.MessageInfo, 99)
 var file_orrery_engine_v1_epic_proto_goTypes = []any{
 	(*EpicContract)(nil),                // 0: orrery.engine.v1.EpicContract
 	(*EpicFailure)(nil),                 // 1: orrery.engine.v1.EpicFailure
@@ -8817,216 +8949,221 @@ var file_orrery_engine_v1_epic_proto_goTypes = []any{
 	(*EpicDecision)(nil),                // 16: orrery.engine.v1.EpicDecision
 	(*EpicTurn)(nil),                    // 17: orrery.engine.v1.EpicTurn
 	(*EpicTask)(nil),                    // 18: orrery.engine.v1.EpicTask
-	(*EpicTaskVersion)(nil),             // 19: orrery.engine.v1.EpicTaskVersion
-	(*EpicTaskRung)(nil),                // 20: orrery.engine.v1.EpicTaskRung
-	(*EpicTaskReview)(nil),              // 21: orrery.engine.v1.EpicTaskReview
-	(*EpicTaskFinding)(nil),             // 22: orrery.engine.v1.EpicTaskFinding
-	(*EpicQuestion)(nil),                // 23: orrery.engine.v1.EpicQuestion
-	(*EpicQuestionChoice)(nil),          // 24: orrery.engine.v1.EpicQuestionChoice
-	(*EpicRecommendation)(nil),          // 25: orrery.engine.v1.EpicRecommendation
-	(*EpicTrigger)(nil),                 // 26: orrery.engine.v1.EpicTrigger
-	(*EpicTell)(nil),                    // 27: orrery.engine.v1.EpicTell
-	(*EpicWorkflow)(nil),                // 28: orrery.engine.v1.EpicWorkflow
-	(*EpicNodeCheck)(nil),               // 29: orrery.engine.v1.EpicNodeCheck
-	(*EpicNode)(nil),                    // 30: orrery.engine.v1.EpicNode
-	(*EpicLedger)(nil),                  // 31: orrery.engine.v1.EpicLedger
-	(*EpicReviewVerdict)(nil),           // 32: orrery.engine.v1.EpicReviewVerdict
-	(*EpicLedgerFinding)(nil),           // 33: orrery.engine.v1.EpicLedgerFinding
-	(*EpicClosure)(nil),                 // 34: orrery.engine.v1.EpicClosure
-	(*EpicReviewRound)(nil),             // 35: orrery.engine.v1.EpicReviewRound
-	(*StoredEpic)(nil),                  // 36: orrery.engine.v1.StoredEpic
-	(*EpicAction)(nil),                  // 37: orrery.engine.v1.EpicAction
-	(*EpicReleaseRun)(nil),              // 38: orrery.engine.v1.EpicReleaseRun
-	(*EpicReleaseProof)(nil),            // 39: orrery.engine.v1.EpicReleaseProof
-	(*EpicReport)(nil),                  // 40: orrery.engine.v1.EpicReport
-	(*EpicSummary)(nil),                 // 41: orrery.engine.v1.EpicSummary
-	(*CreateEpicRequest)(nil),           // 42: orrery.engine.v1.CreateEpicRequest
-	(*CreateEpicResponse)(nil),          // 43: orrery.engine.v1.CreateEpicResponse
-	(*GetEpicRequest)(nil),              // 44: orrery.engine.v1.GetEpicRequest
-	(*GetEpicResponse)(nil),             // 45: orrery.engine.v1.GetEpicResponse
-	(*ListEpicsRequest)(nil),            // 46: orrery.engine.v1.ListEpicsRequest
-	(*ListEpicsResponse)(nil),           // 47: orrery.engine.v1.ListEpicsResponse
-	(*AnswerEpicRequest)(nil),           // 48: orrery.engine.v1.AnswerEpicRequest
-	(*AnswerEpicResponse)(nil),          // 49: orrery.engine.v1.AnswerEpicResponse
-	(*MoveEpicRequest)(nil),             // 50: orrery.engine.v1.MoveEpicRequest
-	(*MoveEpicResponse)(nil),            // 51: orrery.engine.v1.MoveEpicResponse
-	(*ContinueEpicRequest)(nil),         // 52: orrery.engine.v1.ContinueEpicRequest
-	(*ContinueEpicResponse)(nil),        // 53: orrery.engine.v1.ContinueEpicResponse
-	(*PauseEpicRequest)(nil),            // 54: orrery.engine.v1.PauseEpicRequest
-	(*PauseEpicResponse)(nil),           // 55: orrery.engine.v1.PauseEpicResponse
-	(*ResumeEpicRequest)(nil),           // 56: orrery.engine.v1.ResumeEpicRequest
-	(*ResumeEpicResponse)(nil),          // 57: orrery.engine.v1.ResumeEpicResponse
-	(*StopEpicRequest)(nil),             // 58: orrery.engine.v1.StopEpicRequest
-	(*StopEpicResponse)(nil),            // 59: orrery.engine.v1.StopEpicResponse
-	(*RetryEpicRequest)(nil),            // 60: orrery.engine.v1.RetryEpicRequest
-	(*RetryEpicResponse)(nil),           // 61: orrery.engine.v1.RetryEpicResponse
-	(*KickEpicRequest)(nil),             // 62: orrery.engine.v1.KickEpicRequest
-	(*KickEpicResponse)(nil),            // 63: orrery.engine.v1.KickEpicResponse
-	(*TakeMainEpicRequest)(nil),         // 64: orrery.engine.v1.TakeMainEpicRequest
-	(*TakeMainEpicResponse)(nil),        // 65: orrery.engine.v1.TakeMainEpicResponse
-	(*FollowEpicsRequest)(nil),          // 66: orrery.engine.v1.FollowEpicsRequest
-	(*FollowEpicsResponse)(nil),         // 67: orrery.engine.v1.FollowEpicsResponse
-	(*EpicFollow)(nil),                  // 68: orrery.engine.v1.EpicFollow
-	(*ReleaseEpicRequest)(nil),          // 69: orrery.engine.v1.ReleaseEpicRequest
-	(*ReleaseEpicResponse)(nil),         // 70: orrery.engine.v1.ReleaseEpicResponse
-	(*CloseEpicRequest)(nil),            // 71: orrery.engine.v1.CloseEpicRequest
-	(*CloseEpicResponse)(nil),           // 72: orrery.engine.v1.CloseEpicResponse
-	(*AmendEvidenceRequest)(nil),        // 73: orrery.engine.v1.AmendEvidenceRequest
-	(*AmendEvidenceResponse)(nil),       // 74: orrery.engine.v1.AmendEvidenceResponse
-	(*EscalateEpicRequest)(nil),         // 75: orrery.engine.v1.EscalateEpicRequest
-	(*EscalateEpicResponse)(nil),        // 76: orrery.engine.v1.EscalateEpicResponse
-	(*EpicAmendment)(nil),               // 77: orrery.engine.v1.EpicAmendment
-	(*SeeEpicRequest)(nil),              // 78: orrery.engine.v1.SeeEpicRequest
-	(*SeeEpicResponse)(nil),             // 79: orrery.engine.v1.SeeEpicResponse
-	(*ArchiveRowRequest)(nil),           // 80: orrery.engine.v1.ArchiveRowRequest
-	(*ArchiveRowResponse)(nil),          // 81: orrery.engine.v1.ArchiveRowResponse
-	(*UnarchiveRowRequest)(nil),         // 82: orrery.engine.v1.UnarchiveRowRequest
-	(*UnarchiveRowResponse)(nil),        // 83: orrery.engine.v1.UnarchiveRowResponse
-	(*RunEvidenceRequest)(nil),          // 84: orrery.engine.v1.RunEvidenceRequest
-	(*RunEvidenceResponse)(nil),         // 85: orrery.engine.v1.RunEvidenceResponse
-	(*ListEvidenceRequest)(nil),         // 86: orrery.engine.v1.ListEvidenceRequest
-	(*ListEvidenceResponse)(nil),        // 87: orrery.engine.v1.ListEvidenceResponse
-	(*GetEvidenceArtifactRequest)(nil),  // 88: orrery.engine.v1.GetEvidenceArtifactRequest
-	(*GetEvidenceArtifactResponse)(nil), // 89: orrery.engine.v1.GetEvidenceArtifactResponse
-	(*CaptureEvidenceRequest)(nil),      // 90: orrery.engine.v1.CaptureEvidenceRequest
-	(*CaptureEvidenceResponse)(nil),     // 91: orrery.engine.v1.CaptureEvidenceResponse
-	(*AttachEvidenceRequest)(nil),       // 92: orrery.engine.v1.AttachEvidenceRequest
-	(*AttachEvidenceResponse)(nil),      // 93: orrery.engine.v1.AttachEvidenceResponse
-	(*ListCapturesRequest)(nil),         // 94: orrery.engine.v1.ListCapturesRequest
-	(*ListCapturesResponse)(nil),        // 95: orrery.engine.v1.ListCapturesResponse
-	(*LeaveEvidenceRequest)(nil),        // 96: orrery.engine.v1.LeaveEvidenceRequest
-	(*LeaveEvidenceResponse)(nil),       // 97: orrery.engine.v1.LeaveEvidenceResponse
+	(*TaskProofRuns)(nil),               // 19: orrery.engine.v1.TaskProofRuns
+	(*EpicTaskVersion)(nil),             // 20: orrery.engine.v1.EpicTaskVersion
+	(*EpicTaskRung)(nil),                // 21: orrery.engine.v1.EpicTaskRung
+	(*EpicTaskReview)(nil),              // 22: orrery.engine.v1.EpicTaskReview
+	(*EpicTaskFinding)(nil),             // 23: orrery.engine.v1.EpicTaskFinding
+	(*EpicQuestion)(nil),                // 24: orrery.engine.v1.EpicQuestion
+	(*EpicQuestionChoice)(nil),          // 25: orrery.engine.v1.EpicQuestionChoice
+	(*EpicRecommendation)(nil),          // 26: orrery.engine.v1.EpicRecommendation
+	(*EpicTrigger)(nil),                 // 27: orrery.engine.v1.EpicTrigger
+	(*EpicTell)(nil),                    // 28: orrery.engine.v1.EpicTell
+	(*EpicWorkflow)(nil),                // 29: orrery.engine.v1.EpicWorkflow
+	(*EpicNodeCheck)(nil),               // 30: orrery.engine.v1.EpicNodeCheck
+	(*EpicNode)(nil),                    // 31: orrery.engine.v1.EpicNode
+	(*EpicLedger)(nil),                  // 32: orrery.engine.v1.EpicLedger
+	(*EpicReviewVerdict)(nil),           // 33: orrery.engine.v1.EpicReviewVerdict
+	(*EpicLedgerFinding)(nil),           // 34: orrery.engine.v1.EpicLedgerFinding
+	(*EpicClosure)(nil),                 // 35: orrery.engine.v1.EpicClosure
+	(*EpicReviewRound)(nil),             // 36: orrery.engine.v1.EpicReviewRound
+	(*StoredEpic)(nil),                  // 37: orrery.engine.v1.StoredEpic
+	(*EpicAction)(nil),                  // 38: orrery.engine.v1.EpicAction
+	(*EpicReleaseRun)(nil),              // 39: orrery.engine.v1.EpicReleaseRun
+	(*EpicReleaseProof)(nil),            // 40: orrery.engine.v1.EpicReleaseProof
+	(*EpicReport)(nil),                  // 41: orrery.engine.v1.EpicReport
+	(*EpicSummary)(nil),                 // 42: orrery.engine.v1.EpicSummary
+	(*CreateEpicRequest)(nil),           // 43: orrery.engine.v1.CreateEpicRequest
+	(*CreateEpicResponse)(nil),          // 44: orrery.engine.v1.CreateEpicResponse
+	(*GetEpicRequest)(nil),              // 45: orrery.engine.v1.GetEpicRequest
+	(*GetEpicResponse)(nil),             // 46: orrery.engine.v1.GetEpicResponse
+	(*ListEpicsRequest)(nil),            // 47: orrery.engine.v1.ListEpicsRequest
+	(*ListEpicsResponse)(nil),           // 48: orrery.engine.v1.ListEpicsResponse
+	(*AnswerEpicRequest)(nil),           // 49: orrery.engine.v1.AnswerEpicRequest
+	(*AnswerEpicResponse)(nil),          // 50: orrery.engine.v1.AnswerEpicResponse
+	(*MoveEpicRequest)(nil),             // 51: orrery.engine.v1.MoveEpicRequest
+	(*MoveEpicResponse)(nil),            // 52: orrery.engine.v1.MoveEpicResponse
+	(*ContinueEpicRequest)(nil),         // 53: orrery.engine.v1.ContinueEpicRequest
+	(*ContinueEpicResponse)(nil),        // 54: orrery.engine.v1.ContinueEpicResponse
+	(*PauseEpicRequest)(nil),            // 55: orrery.engine.v1.PauseEpicRequest
+	(*PauseEpicResponse)(nil),           // 56: orrery.engine.v1.PauseEpicResponse
+	(*ResumeEpicRequest)(nil),           // 57: orrery.engine.v1.ResumeEpicRequest
+	(*ResumeEpicResponse)(nil),          // 58: orrery.engine.v1.ResumeEpicResponse
+	(*StopEpicRequest)(nil),             // 59: orrery.engine.v1.StopEpicRequest
+	(*StopEpicResponse)(nil),            // 60: orrery.engine.v1.StopEpicResponse
+	(*RetryEpicRequest)(nil),            // 61: orrery.engine.v1.RetryEpicRequest
+	(*RetryEpicResponse)(nil),           // 62: orrery.engine.v1.RetryEpicResponse
+	(*KickEpicRequest)(nil),             // 63: orrery.engine.v1.KickEpicRequest
+	(*KickEpicResponse)(nil),            // 64: orrery.engine.v1.KickEpicResponse
+	(*TakeMainEpicRequest)(nil),         // 65: orrery.engine.v1.TakeMainEpicRequest
+	(*TakeMainEpicResponse)(nil),        // 66: orrery.engine.v1.TakeMainEpicResponse
+	(*FollowEpicsRequest)(nil),          // 67: orrery.engine.v1.FollowEpicsRequest
+	(*FollowEpicsResponse)(nil),         // 68: orrery.engine.v1.FollowEpicsResponse
+	(*EpicFollow)(nil),                  // 69: orrery.engine.v1.EpicFollow
+	(*ReleaseEpicRequest)(nil),          // 70: orrery.engine.v1.ReleaseEpicRequest
+	(*ReleaseEpicResponse)(nil),         // 71: orrery.engine.v1.ReleaseEpicResponse
+	(*CloseEpicRequest)(nil),            // 72: orrery.engine.v1.CloseEpicRequest
+	(*CloseEpicResponse)(nil),           // 73: orrery.engine.v1.CloseEpicResponse
+	(*AmendEvidenceRequest)(nil),        // 74: orrery.engine.v1.AmendEvidenceRequest
+	(*AmendEvidenceResponse)(nil),       // 75: orrery.engine.v1.AmendEvidenceResponse
+	(*EscalateEpicRequest)(nil),         // 76: orrery.engine.v1.EscalateEpicRequest
+	(*EscalateEpicResponse)(nil),        // 77: orrery.engine.v1.EscalateEpicResponse
+	(*EpicAmendment)(nil),               // 78: orrery.engine.v1.EpicAmendment
+	(*SeeEpicRequest)(nil),              // 79: orrery.engine.v1.SeeEpicRequest
+	(*SeeEpicResponse)(nil),             // 80: orrery.engine.v1.SeeEpicResponse
+	(*ArchiveRowRequest)(nil),           // 81: orrery.engine.v1.ArchiveRowRequest
+	(*ArchiveRowResponse)(nil),          // 82: orrery.engine.v1.ArchiveRowResponse
+	(*UnarchiveRowRequest)(nil),         // 83: orrery.engine.v1.UnarchiveRowRequest
+	(*UnarchiveRowResponse)(nil),        // 84: orrery.engine.v1.UnarchiveRowResponse
+	(*RunEvidenceRequest)(nil),          // 85: orrery.engine.v1.RunEvidenceRequest
+	(*RunEvidenceResponse)(nil),         // 86: orrery.engine.v1.RunEvidenceResponse
+	(*ListEvidenceRequest)(nil),         // 87: orrery.engine.v1.ListEvidenceRequest
+	(*ListEvidenceResponse)(nil),        // 88: orrery.engine.v1.ListEvidenceResponse
+	(*GetEvidenceArtifactRequest)(nil),  // 89: orrery.engine.v1.GetEvidenceArtifactRequest
+	(*GetEvidenceArtifactResponse)(nil), // 90: orrery.engine.v1.GetEvidenceArtifactResponse
+	(*CaptureEvidenceRequest)(nil),      // 91: orrery.engine.v1.CaptureEvidenceRequest
+	(*CaptureEvidenceResponse)(nil),     // 92: orrery.engine.v1.CaptureEvidenceResponse
+	(*AttachEvidenceRequest)(nil),       // 93: orrery.engine.v1.AttachEvidenceRequest
+	(*AttachEvidenceResponse)(nil),      // 94: orrery.engine.v1.AttachEvidenceResponse
+	(*ListCapturesRequest)(nil),         // 95: orrery.engine.v1.ListCapturesRequest
+	(*ListCapturesResponse)(nil),        // 96: orrery.engine.v1.ListCapturesResponse
+	(*LeaveEvidenceRequest)(nil),        // 97: orrery.engine.v1.LeaveEvidenceRequest
+	(*LeaveEvidenceResponse)(nil),       // 98: orrery.engine.v1.LeaveEvidenceResponse
 }
 var file_orrery_engine_v1_epic_proto_depIdxs = []int32{
-	1,  // 0: orrery.engine.v1.EpicContract.failures:type_name -> orrery.engine.v1.EpicFailure
-	2,  // 1: orrery.engine.v1.EpicContract.additions:type_name -> orrery.engine.v1.EpicAddition
-	4,  // 2: orrery.engine.v1.EpicContract.requirements:type_name -> orrery.engine.v1.EpicRequirement
-	11, // 3: orrery.engine.v1.EpicContract.premises:type_name -> orrery.engine.v1.EpicPremise
-	12, // 4: orrery.engine.v1.EpicContract.alternatives:type_name -> orrery.engine.v1.EpicAlternative
-	13, // 5: orrery.engine.v1.EpicContract.release_steps:type_name -> orrery.engine.v1.EpicReleaseStep
-	6,  // 6: orrery.engine.v1.EpicContract.gates:type_name -> orrery.engine.v1.EpicGate
-	3,  // 7: orrery.engine.v1.EpicContract.reviewers:type_name -> orrery.engine.v1.EpicReviewer
-	7,  // 8: orrery.engine.v1.EpicRequirement.item:type_name -> orrery.engine.v1.EvidenceItem
-	5,  // 9: orrery.engine.v1.EpicGate.needs:type_name -> orrery.engine.v1.EpicGateNeed
-	8,  // 10: orrery.engine.v1.EvidenceItem.sources:type_name -> orrery.engine.v1.EvidenceSource
-	9,  // 11: orrery.engine.v1.EvidenceRun.artifacts:type_name -> orrery.engine.v1.EvidenceArtifact
-	14, // 12: orrery.engine.v1.EpicReleaseStep.params:type_name -> orrery.engine.v1.EpicReleaseParams
-	7,  // 13: orrery.engine.v1.EpicTask.evidence:type_name -> orrery.engine.v1.EvidenceItem
-	10, // 14: orrery.engine.v1.EpicTask.red:type_name -> orrery.engine.v1.EvidenceRun
-	10, // 15: orrery.engine.v1.EpicTask.green:type_name -> orrery.engine.v1.EvidenceRun
-	21, // 16: orrery.engine.v1.EpicTask.reviews:type_name -> orrery.engine.v1.EpicTaskReview
-	19, // 17: orrery.engine.v1.EpicTask.versions:type_name -> orrery.engine.v1.EpicTaskVersion
-	20, // 18: orrery.engine.v1.EpicTask.rungs:type_name -> orrery.engine.v1.EpicTaskRung
-	7,  // 19: orrery.engine.v1.EpicTaskVersion.evidence:type_name -> orrery.engine.v1.EvidenceItem
-	22, // 20: orrery.engine.v1.EpicTaskReview.findings:type_name -> orrery.engine.v1.EpicTaskFinding
-	24, // 21: orrery.engine.v1.EpicQuestion.choices:type_name -> orrery.engine.v1.EpicQuestionChoice
-	25, // 22: orrery.engine.v1.EpicQuestion.recommendation:type_name -> orrery.engine.v1.EpicRecommendation
-	29, // 23: orrery.engine.v1.EpicNode.check:type_name -> orrery.engine.v1.EpicNodeCheck
-	32, // 24: orrery.engine.v1.EpicLedger.verdicts:type_name -> orrery.engine.v1.EpicReviewVerdict
-	33, // 25: orrery.engine.v1.EpicLedger.findings:type_name -> orrery.engine.v1.EpicLedgerFinding
-	35, // 26: orrery.engine.v1.EpicLedger.rounds:type_name -> orrery.engine.v1.EpicReviewRound
-	34, // 27: orrery.engine.v1.EpicLedgerFinding.closures:type_name -> orrery.engine.v1.EpicClosure
-	0,  // 28: orrery.engine.v1.StoredEpic.contract:type_name -> orrery.engine.v1.EpicContract
-	16, // 29: orrery.engine.v1.StoredEpic.decisions:type_name -> orrery.engine.v1.EpicDecision
-	17, // 30: orrery.engine.v1.StoredEpic.turns:type_name -> orrery.engine.v1.EpicTurn
-	18, // 31: orrery.engine.v1.StoredEpic.tasks:type_name -> orrery.engine.v1.EpicTask
-	23, // 32: orrery.engine.v1.StoredEpic.questions:type_name -> orrery.engine.v1.EpicQuestion
-	28, // 33: orrery.engine.v1.StoredEpic.workflow:type_name -> orrery.engine.v1.EpicWorkflow
-	30, // 34: orrery.engine.v1.StoredEpic.nodes:type_name -> orrery.engine.v1.EpicNode
-	3,  // 35: orrery.engine.v1.StoredEpic.reviewers:type_name -> orrery.engine.v1.EpicReviewer
-	31, // 36: orrery.engine.v1.StoredEpic.ledger:type_name -> orrery.engine.v1.EpicLedger
-	38, // 37: orrery.engine.v1.StoredEpic.releases:type_name -> orrery.engine.v1.EpicReleaseRun
-	26, // 38: orrery.engine.v1.StoredEpic.triggers:type_name -> orrery.engine.v1.EpicTrigger
-	27, // 39: orrery.engine.v1.StoredEpic.tells:type_name -> orrery.engine.v1.EpicTell
-	40, // 40: orrery.engine.v1.StoredEpic.report:type_name -> orrery.engine.v1.EpicReport
-	39, // 41: orrery.engine.v1.StoredEpic.release_proof:type_name -> orrery.engine.v1.EpicReleaseProof
-	77, // 42: orrery.engine.v1.StoredEpic.amendments:type_name -> orrery.engine.v1.EpicAmendment
-	37, // 43: orrery.engine.v1.StoredEpic.actions:type_name -> orrery.engine.v1.EpicAction
-	15, // 44: orrery.engine.v1.CreateEpicRequest.decisions:type_name -> orrery.engine.v1.EpicDecisionInput
-	36, // 45: orrery.engine.v1.CreateEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 46: orrery.engine.v1.GetEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	41, // 47: orrery.engine.v1.ListEpicsResponse.epics:type_name -> orrery.engine.v1.EpicSummary
-	16, // 48: orrery.engine.v1.AnswerEpicResponse.decision:type_name -> orrery.engine.v1.EpicDecision
-	36, // 49: orrery.engine.v1.MoveEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 50: orrery.engine.v1.ContinueEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 51: orrery.engine.v1.PauseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 52: orrery.engine.v1.ResumeEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 53: orrery.engine.v1.StopEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 54: orrery.engine.v1.RetryEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 55: orrery.engine.v1.KickEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 56: orrery.engine.v1.TakeMainEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	68, // 57: orrery.engine.v1.FollowEpicsResponse.follows:type_name -> orrery.engine.v1.EpicFollow
-	36, // 58: orrery.engine.v1.ReleaseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	36, // 59: orrery.engine.v1.CloseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	7,  // 60: orrery.engine.v1.AmendEvidenceRequest.item:type_name -> orrery.engine.v1.EvidenceItem
-	77, // 61: orrery.engine.v1.AmendEvidenceResponse.amendment:type_name -> orrery.engine.v1.EpicAmendment
-	36, // 62: orrery.engine.v1.AmendEvidenceResponse.epic:type_name -> orrery.engine.v1.StoredEpic
-	23, // 63: orrery.engine.v1.EscalateEpicResponse.question:type_name -> orrery.engine.v1.EpicQuestion
-	7,  // 64: orrery.engine.v1.EpicAmendment.prior_item:type_name -> orrery.engine.v1.EvidenceItem
-	7,  // 65: orrery.engine.v1.EpicAmendment.item:type_name -> orrery.engine.v1.EvidenceItem
-	10, // 66: orrery.engine.v1.RunEvidenceResponse.run:type_name -> orrery.engine.v1.EvidenceRun
-	10, // 67: orrery.engine.v1.ListEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
-	10, // 68: orrery.engine.v1.AttachEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
-	10, // 69: orrery.engine.v1.LeaveEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
-	42, // 70: orrery.engine.v1.Epics.CreateEpic:input_type -> orrery.engine.v1.CreateEpicRequest
-	44, // 71: orrery.engine.v1.Epics.GetEpic:input_type -> orrery.engine.v1.GetEpicRequest
-	46, // 72: orrery.engine.v1.Epics.ListEpics:input_type -> orrery.engine.v1.ListEpicsRequest
-	48, // 73: orrery.engine.v1.Epics.AnswerEpic:input_type -> orrery.engine.v1.AnswerEpicRequest
-	54, // 74: orrery.engine.v1.Epics.PauseEpic:input_type -> orrery.engine.v1.PauseEpicRequest
-	56, // 75: orrery.engine.v1.Epics.ResumeEpic:input_type -> orrery.engine.v1.ResumeEpicRequest
-	58, // 76: orrery.engine.v1.Epics.StopEpic:input_type -> orrery.engine.v1.StopEpicRequest
-	60, // 77: orrery.engine.v1.Epics.RetryEpic:input_type -> orrery.engine.v1.RetryEpicRequest
-	62, // 78: orrery.engine.v1.Epics.KickEpic:input_type -> orrery.engine.v1.KickEpicRequest
-	64, // 79: orrery.engine.v1.Epics.TakeMainEpic:input_type -> orrery.engine.v1.TakeMainEpicRequest
-	66, // 80: orrery.engine.v1.Epics.FollowEpics:input_type -> orrery.engine.v1.FollowEpicsRequest
-	69, // 81: orrery.engine.v1.Epics.ReleaseEpic:input_type -> orrery.engine.v1.ReleaseEpicRequest
-	71, // 82: orrery.engine.v1.Epics.CloseEpic:input_type -> orrery.engine.v1.CloseEpicRequest
-	73, // 83: orrery.engine.v1.Epics.AmendEvidence:input_type -> orrery.engine.v1.AmendEvidenceRequest
-	75, // 84: orrery.engine.v1.Epics.EscalateEpic:input_type -> orrery.engine.v1.EscalateEpicRequest
-	78, // 85: orrery.engine.v1.Epics.SeeEpic:input_type -> orrery.engine.v1.SeeEpicRequest
-	80, // 86: orrery.engine.v1.Epics.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
-	82, // 87: orrery.engine.v1.Epics.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
-	50, // 88: orrery.engine.v1.Epics.MoveEpic:input_type -> orrery.engine.v1.MoveEpicRequest
-	52, // 89: orrery.engine.v1.Epics.ContinueEpic:input_type -> orrery.engine.v1.ContinueEpicRequest
-	84, // 90: orrery.engine.v1.Evidence.RunEvidence:input_type -> orrery.engine.v1.RunEvidenceRequest
-	86, // 91: orrery.engine.v1.Evidence.ListEvidence:input_type -> orrery.engine.v1.ListEvidenceRequest
-	88, // 92: orrery.engine.v1.Evidence.GetEvidenceArtifact:input_type -> orrery.engine.v1.GetEvidenceArtifactRequest
-	90, // 93: orrery.engine.v1.Evidence.CaptureEvidence:input_type -> orrery.engine.v1.CaptureEvidenceRequest
-	92, // 94: orrery.engine.v1.Evidence.AttachEvidence:input_type -> orrery.engine.v1.AttachEvidenceRequest
-	94, // 95: orrery.engine.v1.Evidence.ListCaptures:input_type -> orrery.engine.v1.ListCapturesRequest
-	96, // 96: orrery.engine.v1.Evidence.LeaveEvidence:input_type -> orrery.engine.v1.LeaveEvidenceRequest
-	43, // 97: orrery.engine.v1.Epics.CreateEpic:output_type -> orrery.engine.v1.CreateEpicResponse
-	45, // 98: orrery.engine.v1.Epics.GetEpic:output_type -> orrery.engine.v1.GetEpicResponse
-	47, // 99: orrery.engine.v1.Epics.ListEpics:output_type -> orrery.engine.v1.ListEpicsResponse
-	49, // 100: orrery.engine.v1.Epics.AnswerEpic:output_type -> orrery.engine.v1.AnswerEpicResponse
-	55, // 101: orrery.engine.v1.Epics.PauseEpic:output_type -> orrery.engine.v1.PauseEpicResponse
-	57, // 102: orrery.engine.v1.Epics.ResumeEpic:output_type -> orrery.engine.v1.ResumeEpicResponse
-	59, // 103: orrery.engine.v1.Epics.StopEpic:output_type -> orrery.engine.v1.StopEpicResponse
-	61, // 104: orrery.engine.v1.Epics.RetryEpic:output_type -> orrery.engine.v1.RetryEpicResponse
-	63, // 105: orrery.engine.v1.Epics.KickEpic:output_type -> orrery.engine.v1.KickEpicResponse
-	65, // 106: orrery.engine.v1.Epics.TakeMainEpic:output_type -> orrery.engine.v1.TakeMainEpicResponse
-	67, // 107: orrery.engine.v1.Epics.FollowEpics:output_type -> orrery.engine.v1.FollowEpicsResponse
-	70, // 108: orrery.engine.v1.Epics.ReleaseEpic:output_type -> orrery.engine.v1.ReleaseEpicResponse
-	72, // 109: orrery.engine.v1.Epics.CloseEpic:output_type -> orrery.engine.v1.CloseEpicResponse
-	74, // 110: orrery.engine.v1.Epics.AmendEvidence:output_type -> orrery.engine.v1.AmendEvidenceResponse
-	76, // 111: orrery.engine.v1.Epics.EscalateEpic:output_type -> orrery.engine.v1.EscalateEpicResponse
-	79, // 112: orrery.engine.v1.Epics.SeeEpic:output_type -> orrery.engine.v1.SeeEpicResponse
-	81, // 113: orrery.engine.v1.Epics.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
-	83, // 114: orrery.engine.v1.Epics.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
-	51, // 115: orrery.engine.v1.Epics.MoveEpic:output_type -> orrery.engine.v1.MoveEpicResponse
-	53, // 116: orrery.engine.v1.Epics.ContinueEpic:output_type -> orrery.engine.v1.ContinueEpicResponse
-	85, // 117: orrery.engine.v1.Evidence.RunEvidence:output_type -> orrery.engine.v1.RunEvidenceResponse
-	87, // 118: orrery.engine.v1.Evidence.ListEvidence:output_type -> orrery.engine.v1.ListEvidenceResponse
-	89, // 119: orrery.engine.v1.Evidence.GetEvidenceArtifact:output_type -> orrery.engine.v1.GetEvidenceArtifactResponse
-	91, // 120: orrery.engine.v1.Evidence.CaptureEvidence:output_type -> orrery.engine.v1.CaptureEvidenceResponse
-	93, // 121: orrery.engine.v1.Evidence.AttachEvidence:output_type -> orrery.engine.v1.AttachEvidenceResponse
-	95, // 122: orrery.engine.v1.Evidence.ListCaptures:output_type -> orrery.engine.v1.ListCapturesResponse
-	97, // 123: orrery.engine.v1.Evidence.LeaveEvidence:output_type -> orrery.engine.v1.LeaveEvidenceResponse
-	97, // [97:124] is the sub-list for method output_type
-	70, // [70:97] is the sub-list for method input_type
-	70, // [70:70] is the sub-list for extension type_name
-	70, // [70:70] is the sub-list for extension extendee
-	0,  // [0:70] is the sub-list for field type_name
+	1,   // 0: orrery.engine.v1.EpicContract.failures:type_name -> orrery.engine.v1.EpicFailure
+	2,   // 1: orrery.engine.v1.EpicContract.additions:type_name -> orrery.engine.v1.EpicAddition
+	4,   // 2: orrery.engine.v1.EpicContract.requirements:type_name -> orrery.engine.v1.EpicRequirement
+	11,  // 3: orrery.engine.v1.EpicContract.premises:type_name -> orrery.engine.v1.EpicPremise
+	12,  // 4: orrery.engine.v1.EpicContract.alternatives:type_name -> orrery.engine.v1.EpicAlternative
+	13,  // 5: orrery.engine.v1.EpicContract.release_steps:type_name -> orrery.engine.v1.EpicReleaseStep
+	6,   // 6: orrery.engine.v1.EpicContract.gates:type_name -> orrery.engine.v1.EpicGate
+	3,   // 7: orrery.engine.v1.EpicContract.reviewers:type_name -> orrery.engine.v1.EpicReviewer
+	7,   // 8: orrery.engine.v1.EpicRequirement.item:type_name -> orrery.engine.v1.EvidenceItem
+	5,   // 9: orrery.engine.v1.EpicGate.needs:type_name -> orrery.engine.v1.EpicGateNeed
+	8,   // 10: orrery.engine.v1.EvidenceItem.sources:type_name -> orrery.engine.v1.EvidenceSource
+	9,   // 11: orrery.engine.v1.EvidenceRun.artifacts:type_name -> orrery.engine.v1.EvidenceArtifact
+	14,  // 12: orrery.engine.v1.EpicReleaseStep.params:type_name -> orrery.engine.v1.EpicReleaseParams
+	7,   // 13: orrery.engine.v1.EpicTask.evidence:type_name -> orrery.engine.v1.EvidenceItem
+	10,  // 14: orrery.engine.v1.EpicTask.red:type_name -> orrery.engine.v1.EvidenceRun
+	10,  // 15: orrery.engine.v1.EpicTask.green:type_name -> orrery.engine.v1.EvidenceRun
+	22,  // 16: orrery.engine.v1.EpicTask.reviews:type_name -> orrery.engine.v1.EpicTaskReview
+	20,  // 17: orrery.engine.v1.EpicTask.versions:type_name -> orrery.engine.v1.EpicTaskVersion
+	21,  // 18: orrery.engine.v1.EpicTask.rungs:type_name -> orrery.engine.v1.EpicTaskRung
+	7,   // 19: orrery.engine.v1.EpicTask.additional_evidence:type_name -> orrery.engine.v1.EvidenceItem
+	19,  // 20: orrery.engine.v1.EpicTask.additional_runs:type_name -> orrery.engine.v1.TaskProofRuns
+	10,  // 21: orrery.engine.v1.TaskProofRuns.red:type_name -> orrery.engine.v1.EvidenceRun
+	10,  // 22: orrery.engine.v1.TaskProofRuns.green:type_name -> orrery.engine.v1.EvidenceRun
+	7,   // 23: orrery.engine.v1.EpicTaskVersion.evidence:type_name -> orrery.engine.v1.EvidenceItem
+	23,  // 24: orrery.engine.v1.EpicTaskReview.findings:type_name -> orrery.engine.v1.EpicTaskFinding
+	25,  // 25: orrery.engine.v1.EpicQuestion.choices:type_name -> orrery.engine.v1.EpicQuestionChoice
+	26,  // 26: orrery.engine.v1.EpicQuestion.recommendation:type_name -> orrery.engine.v1.EpicRecommendation
+	30,  // 27: orrery.engine.v1.EpicNode.check:type_name -> orrery.engine.v1.EpicNodeCheck
+	33,  // 28: orrery.engine.v1.EpicLedger.verdicts:type_name -> orrery.engine.v1.EpicReviewVerdict
+	34,  // 29: orrery.engine.v1.EpicLedger.findings:type_name -> orrery.engine.v1.EpicLedgerFinding
+	36,  // 30: orrery.engine.v1.EpicLedger.rounds:type_name -> orrery.engine.v1.EpicReviewRound
+	35,  // 31: orrery.engine.v1.EpicLedgerFinding.closures:type_name -> orrery.engine.v1.EpicClosure
+	0,   // 32: orrery.engine.v1.StoredEpic.contract:type_name -> orrery.engine.v1.EpicContract
+	16,  // 33: orrery.engine.v1.StoredEpic.decisions:type_name -> orrery.engine.v1.EpicDecision
+	17,  // 34: orrery.engine.v1.StoredEpic.turns:type_name -> orrery.engine.v1.EpicTurn
+	18,  // 35: orrery.engine.v1.StoredEpic.tasks:type_name -> orrery.engine.v1.EpicTask
+	24,  // 36: orrery.engine.v1.StoredEpic.questions:type_name -> orrery.engine.v1.EpicQuestion
+	29,  // 37: orrery.engine.v1.StoredEpic.workflow:type_name -> orrery.engine.v1.EpicWorkflow
+	31,  // 38: orrery.engine.v1.StoredEpic.nodes:type_name -> orrery.engine.v1.EpicNode
+	3,   // 39: orrery.engine.v1.StoredEpic.reviewers:type_name -> orrery.engine.v1.EpicReviewer
+	32,  // 40: orrery.engine.v1.StoredEpic.ledger:type_name -> orrery.engine.v1.EpicLedger
+	39,  // 41: orrery.engine.v1.StoredEpic.releases:type_name -> orrery.engine.v1.EpicReleaseRun
+	27,  // 42: orrery.engine.v1.StoredEpic.triggers:type_name -> orrery.engine.v1.EpicTrigger
+	28,  // 43: orrery.engine.v1.StoredEpic.tells:type_name -> orrery.engine.v1.EpicTell
+	41,  // 44: orrery.engine.v1.StoredEpic.report:type_name -> orrery.engine.v1.EpicReport
+	40,  // 45: orrery.engine.v1.StoredEpic.release_proof:type_name -> orrery.engine.v1.EpicReleaseProof
+	78,  // 46: orrery.engine.v1.StoredEpic.amendments:type_name -> orrery.engine.v1.EpicAmendment
+	38,  // 47: orrery.engine.v1.StoredEpic.actions:type_name -> orrery.engine.v1.EpicAction
+	15,  // 48: orrery.engine.v1.CreateEpicRequest.decisions:type_name -> orrery.engine.v1.EpicDecisionInput
+	37,  // 49: orrery.engine.v1.CreateEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 50: orrery.engine.v1.GetEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	42,  // 51: orrery.engine.v1.ListEpicsResponse.epics:type_name -> orrery.engine.v1.EpicSummary
+	16,  // 52: orrery.engine.v1.AnswerEpicResponse.decision:type_name -> orrery.engine.v1.EpicDecision
+	37,  // 53: orrery.engine.v1.MoveEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 54: orrery.engine.v1.ContinueEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 55: orrery.engine.v1.PauseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 56: orrery.engine.v1.ResumeEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 57: orrery.engine.v1.StopEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 58: orrery.engine.v1.RetryEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 59: orrery.engine.v1.KickEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 60: orrery.engine.v1.TakeMainEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	69,  // 61: orrery.engine.v1.FollowEpicsResponse.follows:type_name -> orrery.engine.v1.EpicFollow
+	37,  // 62: orrery.engine.v1.ReleaseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	37,  // 63: orrery.engine.v1.CloseEpicResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	7,   // 64: orrery.engine.v1.AmendEvidenceRequest.item:type_name -> orrery.engine.v1.EvidenceItem
+	78,  // 65: orrery.engine.v1.AmendEvidenceResponse.amendment:type_name -> orrery.engine.v1.EpicAmendment
+	37,  // 66: orrery.engine.v1.AmendEvidenceResponse.epic:type_name -> orrery.engine.v1.StoredEpic
+	24,  // 67: orrery.engine.v1.EscalateEpicResponse.question:type_name -> orrery.engine.v1.EpicQuestion
+	7,   // 68: orrery.engine.v1.EpicAmendment.prior_item:type_name -> orrery.engine.v1.EvidenceItem
+	7,   // 69: orrery.engine.v1.EpicAmendment.item:type_name -> orrery.engine.v1.EvidenceItem
+	10,  // 70: orrery.engine.v1.RunEvidenceResponse.run:type_name -> orrery.engine.v1.EvidenceRun
+	10,  // 71: orrery.engine.v1.ListEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
+	10,  // 72: orrery.engine.v1.AttachEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
+	10,  // 73: orrery.engine.v1.LeaveEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
+	43,  // 74: orrery.engine.v1.Epics.CreateEpic:input_type -> orrery.engine.v1.CreateEpicRequest
+	45,  // 75: orrery.engine.v1.Epics.GetEpic:input_type -> orrery.engine.v1.GetEpicRequest
+	47,  // 76: orrery.engine.v1.Epics.ListEpics:input_type -> orrery.engine.v1.ListEpicsRequest
+	49,  // 77: orrery.engine.v1.Epics.AnswerEpic:input_type -> orrery.engine.v1.AnswerEpicRequest
+	55,  // 78: orrery.engine.v1.Epics.PauseEpic:input_type -> orrery.engine.v1.PauseEpicRequest
+	57,  // 79: orrery.engine.v1.Epics.ResumeEpic:input_type -> orrery.engine.v1.ResumeEpicRequest
+	59,  // 80: orrery.engine.v1.Epics.StopEpic:input_type -> orrery.engine.v1.StopEpicRequest
+	61,  // 81: orrery.engine.v1.Epics.RetryEpic:input_type -> orrery.engine.v1.RetryEpicRequest
+	63,  // 82: orrery.engine.v1.Epics.KickEpic:input_type -> orrery.engine.v1.KickEpicRequest
+	65,  // 83: orrery.engine.v1.Epics.TakeMainEpic:input_type -> orrery.engine.v1.TakeMainEpicRequest
+	67,  // 84: orrery.engine.v1.Epics.FollowEpics:input_type -> orrery.engine.v1.FollowEpicsRequest
+	70,  // 85: orrery.engine.v1.Epics.ReleaseEpic:input_type -> orrery.engine.v1.ReleaseEpicRequest
+	72,  // 86: orrery.engine.v1.Epics.CloseEpic:input_type -> orrery.engine.v1.CloseEpicRequest
+	74,  // 87: orrery.engine.v1.Epics.AmendEvidence:input_type -> orrery.engine.v1.AmendEvidenceRequest
+	76,  // 88: orrery.engine.v1.Epics.EscalateEpic:input_type -> orrery.engine.v1.EscalateEpicRequest
+	79,  // 89: orrery.engine.v1.Epics.SeeEpic:input_type -> orrery.engine.v1.SeeEpicRequest
+	81,  // 90: orrery.engine.v1.Epics.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
+	83,  // 91: orrery.engine.v1.Epics.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
+	51,  // 92: orrery.engine.v1.Epics.MoveEpic:input_type -> orrery.engine.v1.MoveEpicRequest
+	53,  // 93: orrery.engine.v1.Epics.ContinueEpic:input_type -> orrery.engine.v1.ContinueEpicRequest
+	85,  // 94: orrery.engine.v1.Evidence.RunEvidence:input_type -> orrery.engine.v1.RunEvidenceRequest
+	87,  // 95: orrery.engine.v1.Evidence.ListEvidence:input_type -> orrery.engine.v1.ListEvidenceRequest
+	89,  // 96: orrery.engine.v1.Evidence.GetEvidenceArtifact:input_type -> orrery.engine.v1.GetEvidenceArtifactRequest
+	91,  // 97: orrery.engine.v1.Evidence.CaptureEvidence:input_type -> orrery.engine.v1.CaptureEvidenceRequest
+	93,  // 98: orrery.engine.v1.Evidence.AttachEvidence:input_type -> orrery.engine.v1.AttachEvidenceRequest
+	95,  // 99: orrery.engine.v1.Evidence.ListCaptures:input_type -> orrery.engine.v1.ListCapturesRequest
+	97,  // 100: orrery.engine.v1.Evidence.LeaveEvidence:input_type -> orrery.engine.v1.LeaveEvidenceRequest
+	44,  // 101: orrery.engine.v1.Epics.CreateEpic:output_type -> orrery.engine.v1.CreateEpicResponse
+	46,  // 102: orrery.engine.v1.Epics.GetEpic:output_type -> orrery.engine.v1.GetEpicResponse
+	48,  // 103: orrery.engine.v1.Epics.ListEpics:output_type -> orrery.engine.v1.ListEpicsResponse
+	50,  // 104: orrery.engine.v1.Epics.AnswerEpic:output_type -> orrery.engine.v1.AnswerEpicResponse
+	56,  // 105: orrery.engine.v1.Epics.PauseEpic:output_type -> orrery.engine.v1.PauseEpicResponse
+	58,  // 106: orrery.engine.v1.Epics.ResumeEpic:output_type -> orrery.engine.v1.ResumeEpicResponse
+	60,  // 107: orrery.engine.v1.Epics.StopEpic:output_type -> orrery.engine.v1.StopEpicResponse
+	62,  // 108: orrery.engine.v1.Epics.RetryEpic:output_type -> orrery.engine.v1.RetryEpicResponse
+	64,  // 109: orrery.engine.v1.Epics.KickEpic:output_type -> orrery.engine.v1.KickEpicResponse
+	66,  // 110: orrery.engine.v1.Epics.TakeMainEpic:output_type -> orrery.engine.v1.TakeMainEpicResponse
+	68,  // 111: orrery.engine.v1.Epics.FollowEpics:output_type -> orrery.engine.v1.FollowEpicsResponse
+	71,  // 112: orrery.engine.v1.Epics.ReleaseEpic:output_type -> orrery.engine.v1.ReleaseEpicResponse
+	73,  // 113: orrery.engine.v1.Epics.CloseEpic:output_type -> orrery.engine.v1.CloseEpicResponse
+	75,  // 114: orrery.engine.v1.Epics.AmendEvidence:output_type -> orrery.engine.v1.AmendEvidenceResponse
+	77,  // 115: orrery.engine.v1.Epics.EscalateEpic:output_type -> orrery.engine.v1.EscalateEpicResponse
+	80,  // 116: orrery.engine.v1.Epics.SeeEpic:output_type -> orrery.engine.v1.SeeEpicResponse
+	82,  // 117: orrery.engine.v1.Epics.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
+	84,  // 118: orrery.engine.v1.Epics.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
+	52,  // 119: orrery.engine.v1.Epics.MoveEpic:output_type -> orrery.engine.v1.MoveEpicResponse
+	54,  // 120: orrery.engine.v1.Epics.ContinueEpic:output_type -> orrery.engine.v1.ContinueEpicResponse
+	86,  // 121: orrery.engine.v1.Evidence.RunEvidence:output_type -> orrery.engine.v1.RunEvidenceResponse
+	88,  // 122: orrery.engine.v1.Evidence.ListEvidence:output_type -> orrery.engine.v1.ListEvidenceResponse
+	90,  // 123: orrery.engine.v1.Evidence.GetEvidenceArtifact:output_type -> orrery.engine.v1.GetEvidenceArtifactResponse
+	92,  // 124: orrery.engine.v1.Evidence.CaptureEvidence:output_type -> orrery.engine.v1.CaptureEvidenceResponse
+	94,  // 125: orrery.engine.v1.Evidence.AttachEvidence:output_type -> orrery.engine.v1.AttachEvidenceResponse
+	96,  // 126: orrery.engine.v1.Evidence.ListCaptures:output_type -> orrery.engine.v1.ListCapturesResponse
+	98,  // 127: orrery.engine.v1.Evidence.LeaveEvidence:output_type -> orrery.engine.v1.LeaveEvidenceResponse
+	101, // [101:128] is the sub-list for method output_type
+	74,  // [74:101] is the sub-list for method input_type
+	74,  // [74:74] is the sub-list for extension type_name
+	74,  // [74:74] is the sub-list for extension extendee
+	0,   // [0:74] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_epic_proto_init() }
@@ -9042,7 +9179,7 @@ func file_orrery_engine_v1_epic_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_epic_proto_rawDesc), len(file_orrery_engine_v1_epic_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   98,
+			NumMessages:   99,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -55,7 +55,7 @@ func (t *StepGateTriage) SetSteps(steps StepGateSteps) {
 }
 
 // TriageStepGate rules on failure, a failed gate of a writing step. The triage step is a read-only step at the failure's
-// commit, under the triage role's agent (roles.AgentOr), labeled with the failure's task. Its prompt states the facts of the
+// commit, under the triage role (roles.GetOr), labeled with the failure's task. Its prompt states the facts of the
 // failure (triagePrompt), and its return check is kinds.TriageFailures, so a quote the gate's output does not hold is sent
 // back to be fixed. The verdict and reason are what the step's done return gives, as kinds.JudgeTriage reads a node check's
 // triage, and the item is the open ledger item the return names, if any, any open item of the repository whether or not
@@ -76,7 +76,7 @@ func (t *StepGateTriage) TriageStepGate(
 	if err != nil {
 		return enginehost.StepGateVerdict{}, fmt.Errorf("read step %s: %w", failure.Step, err)
 	}
-	agent, err := roles.AgentOr(t.getenv, roleTriage, roleJudge)
+	role, err := roles.GetOr(t.getenv, roleTriage, roleJudge)
 	if err != nil {
 		return enginehost.StepGateVerdict{}, fmt.Errorf("the triage of step %s did not start: %w", failure.Step, err)
 	}
@@ -86,7 +86,7 @@ func (t *StepGateTriage) TriageStepGate(
 	}
 	check := stepGateCheck(failure.Check, failure.Commit)
 	id, err := t.steps.Start(ctx, enginehost.StepStart{
-		Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
+		Agent: role.Name, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: failure.Commit, ReadOnly: true, Epic: epic.ID, Task: failure.Task,
 		Role:    "gate-triage",
 		Purpose: fmt.Sprintf("Triage the failed gate %s of step %s.", failure.Gate, failure.Step),

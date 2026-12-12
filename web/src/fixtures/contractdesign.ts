@@ -8,8 +8,6 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   type ContractLeft,
   ContractLeftSchema,
-  type ContractLength,
-  ContractLengthSchema,
   ContractRefusalSchema,
   ContractRequirementTaskSchema,
   type ContractRequirementWork,
@@ -294,9 +292,6 @@ export function leftItem(kind: string, ref: string): ContractLeft {
 // officeLeft is what office-alerts v1 leaves: Q3, the added row A1, and its two release steps unshown at severe care.
 export const officeLeft = (): ContractLeft[] => [leftItem("question", "Q3"), leftItem("addition", "A1"), leftItem("not_shown", "S1"), leftItem("not_shown", "S2")];
 
-// officeLength is office-alerts' length: 31 lines, warned from 41 and strongly from 61.
-export const officeLength = (lines = 31n): ContractLength => create(ContractLengthSchema, { lines, warn: 41n, strong: 61n });
-
 // OfficeGet is what a scenario sets on office-alerts' Get over its proposed v1.
 export interface OfficeGet {
   state?: string;
@@ -308,7 +303,6 @@ export interface OfficeGet {
   working?: MessageInitShape<typeof ContractWorkingSchema>;
   refusals?: MessageInitShape<typeof ContractRefusalSchema>[];
   work?: ContractRequirementWork[];
-  length?: ContractLength | null;
 }
 
 // officeGet is the Contracts.Get of office-alerts: proposed at v1 with Q3, A1 and the unshown steps left, unless the
@@ -338,7 +332,6 @@ export function officeGet(over: OfficeGet = {}): ContractsGetResponse {
     working: over.working === undefined ? undefined : create(ContractWorkingSchema, over.working),
     refusals: (over.refusals ?? []).map((refusal) => create(ContractRefusalSchema, refusal)),
     work: over.work ?? [],
-    length: over.length === null ? undefined : (over.length ?? officeLength()),
   });
 }
 

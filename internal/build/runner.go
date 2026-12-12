@@ -481,7 +481,7 @@ func (r *Runner) stepRow(ctx context.Context, id string) (store.StepRow, bool, e
 // reproOf returns the reproduction check of a test item's green unit, and false with no error when the task is at no
 // such unit or the check is not stored.
 func (r *Runner) reproOf(ctx context.Context, epic store.EpicRow, task store.EpicTask) (store.NodeCheck, bool, error) {
-	if task.Build.Stage != StageGreen || task.Evidence.Kind != evidence.KindTest {
+	if task.Build.Stage != StageGreen || task.RunItem(StageGreen).Kind != evidence.KindTest {
 		return store.NodeCheck{}, false, nil
 	}
 	return r.nodeCheck(ctx, RunID(unitScope(epic.ID, task), task, unitRepro, task.Build.Attempt, task.Build.Rerun))

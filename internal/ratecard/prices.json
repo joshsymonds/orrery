@@ -51,5 +51,20 @@
       "cacheWrite5mNanoUsdPerMtok": 625000000,
       "cacheWrite1hNanoUsdPerMtok": 1000000000
     }
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "source": "OpenAI Standard, https://developers.openai.com/api/docs/models/gpt-6.3-astra and https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-12-12: input, output, cached input, default 30m write per million: $8, $40, $0.40, $10; above 272,000 input tokens: $16, $60, $0.80, $20 for the entire request.",
+    "inputNanoUsdPerMtok": 8000000000,
+    "outputNanoUsdPerMtok": 40000000000,
+    "cacheReadNanoUsdPerMtok": 400000000,
+    "cacheWrite30mNanoUsdPerMtok": 10000000000,
+    "longPrompt": {
+      "overTokens": 272000,
+      "inputNanoUsdPerMtok": 16000000000,
+      "outputNanoUsdPerMtok": 60000000000,
+      "cacheReadNanoUsdPerMtok": 800000000,
+      "cacheWrite30mNanoUsdPerMtok": 20000000000
+    }
   }
 ]

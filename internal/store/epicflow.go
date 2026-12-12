@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -323,20 +324,22 @@ func readEvidenceRuns(ctx context.Context, queries *sqlcgen.Queries, epic string
 	return evidenceRunsOf(stored, artifacts)
 }
 
-// currentRuns returns the runs of epic whose kept spec is current with the item now stored under their Item, in the
-// order given. A Requirement's run is named by the Requirement's id and holds its item; a task's run is named T and the
-// task's seq and holds the task's evidence. A run whose Item names nothing stored is not current.
+// currentRuns preserves run order and matches specs only within the named Requirement or task.
+// All proofs of a task share its T<seq> label.
 func currentRuns(runs []EvidenceRun, epic EpicRow) []EvidenceRun {
-	items := make(map[string]evidence.Item, len(epic.Requirements)+len(epic.Tasks))
+	items := make(map[string][]evidence.Item, len(epic.Requirements)+len(epic.Tasks))
 	for _, requirement := range epic.Requirements {
-		items[requirement.ID] = requirement.Item
+		items[requirement.ID] = []evidence.Item{requirement.Item}
 	}
 	for _, task := range epic.Tasks {
-		items[fmt.Sprintf("T%d", task.Seq)] = task.Evidence
+		items[fmt.Sprintf("T%d", task.Seq)] = append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
 	}
 	var current []EvidenceRun
 	for _, run := range runs {
-		if item, ok := items[run.Item]; ok && evidence.Current(run.Spec, item) {
+		if slices.ContainsFunc(
+			items[run.Item],
+			func(item evidence.Item) bool { return evidence.Current(run.Spec, item) },
+		) {
 			current = append(current, run)
 		}
 	}

@@ -4,54 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// userAgents returns the names of the agent files of the user's agent folder in the host tests, as many as the folder
-// a planner's judge is read from in production holds. Resolving one name reads every one of them.
-func userAgents() []string {
-	return []string{
-		"debugger", "fable-high", "haiku-high", "haiku-medium", "home-assistant-configurator", "opus-high",
-		"opus-xhigh", "sonnet-high", "sonnet-low",
-	}
-}
 
 // returnOfTasks returns a planner return of n tasks that each name the gate gate and the judge judge, and differ only in
 // their title and file.
 func returnOfTasks(n int, gate, judge string) json.RawMessage {
 	tasks := make([]string, 0, n)
 	for i := range n {
+		proof := fmt.Sprintf(`{"writer":"feature","writer_reason":"Implement this part together.",`+
+			`"primary":{"capture":["scripts/check"],"limit":60,"artifacts":[],"supplied":[],`+
+			`"conclusion":"part %d works","judge":%q,"kind":"capture"},"additional_evidence":[]}`, i, judge)
 		tasks = append(tasks, fmt.Sprintf(
 			`{"title":"Task %d","deliverable":"part %d","files":["internal/part%d.go"],"requirements":["R1"],`+
-				`"gate":%q,"evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],"supplied":[],`+
-				`"conclusion":"part %d works","judge":%q,"kind":"capture"}}`, i, i, i, gate, i, judge))
+				`"gate":%q,"evidence":%q}`, i, i, i, gate, proof))
 	}
 	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[` + strings.Join(tasks, ",") +
 		`],"outline":"the parts","questions":[],"outcome":"work"}`)
 }
 
-// hostEpic returns an epic stored on the host remote, whose repository's project file defines the gate lint and whose
-// user agent folder holds userAgents(), with the environ that names its HOME.
+// hostEpic returns an epic stored on the host remote, whose repository's project file defines the gate lint, with the
+// environ that names a role file defining the judge sonnet-high.
 func hostEpic(t *testing.T) (store.EpicRow, []string) {
 	t.Helper()
 	epic, environ := scratchEpic(t)
 	epic.Host = "remote"
 	epic.Requirements = []store.EpicRequirement{{ID: "R1"}}
 	epic.Base = commitScratch(t, epic.Repository, projectLint)
-	home := strings.TrimPrefix(environ[0], "HOME=")
-	for _, name := range userAgents() {
-		writeScratchFile(t, filepath.Join(home, ".claude", "agents", name+".md"), agentDefinition(name))
-	}
-	return epic, environ
+	return epic, withRoles(t, environ, "sonnet-high")
 }
 
 // hostCallsOfCheck runs the planner return check of epic on plan, with every host read made through a recorder, and
@@ -61,15 +49,15 @@ func hostCallsOfCheck(
 ) ([]string, []hostexectest.Call) {
 	t.Helper()
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
-	resolve := NewResolver(environ, "", hostexec.Map{"remote": recorder})
+	resolve := NewResolver(environ, hostexec.Map{"remote": recorder})
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
 	return check(t.Context(), plan), recorder.Calls()
 }
 
-// A planner's return is checked in its step's loop, and every read of the check is a call to the epic's host. The
-// check of a plan whose tasks all name one gate and one judge must ask the host about that gate and that judge once,
-// so its host calls do not grow with the plan: on 2026-12-07 four plans of 10 to 16 tasks each resolved the same judge
-// once per task, 44 host calls each time, and their steps ended 23 to 45 minutes after their returns arrived.
+// A planner's return is checked in its step's loop, and every read of the check that reaches the epic's host is a call to
+// that host. The check of a plan whose tasks all name one gate must ask the host about that gate once, so its host calls
+// do not grow with the plan: on 2026-12-07 four plans of 10 to 16 tasks each resolved the same agent once per task, 44
+// host calls each time, and their steps ended 23 to 45 minutes after their returns arrived.
 func TestReturnCheckHostCallsDoNotGrowWithThePlansTasks(t *testing.T) {
 	t.Parallel()
 	epic, environ := hostEpic(t)
@@ -85,22 +73,12 @@ func TestReturnCheckHostCallsDoNotGrowWithThePlansTasks(t *testing.T) {
 		t.Errorf("the check of 16 tasks that name one gate and one judge made %d host calls, want the %d of 1 task",
 			len(many), len(one))
 	}
-	home := strings.TrimPrefix(environ[0], "HOME=")
-	judgeFile := filepath.Join(home, ".claude", "agents", "sonnet-high.md")
-	reads := 0
-	for _, call := range many {
-		if call.Op == "ReadFile" && call.Path == judgeFile {
-			reads++
-		}
-	}
-	if reads != 1 {
-		t.Errorf("the check of 16 tasks read %s %d times, want 1", judgeFile, reads)
-	}
 }
 
 // countingResolver is a Resolver that counts the asks of each gate and judge name, and refuses every name as the real
 // resolver refuses one it does not know.
 type countingResolver struct {
+	testResolver
 	gates, judges map[string]int
 }
 
@@ -110,10 +88,10 @@ func (r countingResolver) Gate(_ context.Context, _ store.EpicRow, name string) 
 	return fmt.Errorf("resolve gate: %w: %q", gates.ErrUnknown, name)
 }
 
-// Judge counts the ask of name and refuses it as an unresolved agent.
+// Judge counts the ask of name and refuses it as an unknown role.
 func (r countingResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
 	r.judges[name]++
-	return fmt.Errorf("resolve judge: %w: %q", agents.ErrUnresolved, name)
+	return fmt.Errorf("resolve judge: %w: %q", roles.ErrNoRole, name)
 }
 
 // A name asked once still refuses every task that names it: each task keeps its own gate line and judge line, with the
@@ -130,7 +108,7 @@ func TestReturnCheckAsksEachNameOnceAndRefusesEveryTaskThatNamesIt(t *testing.T)
 			want,
 			fmt.Sprintf(`tasks[%d] "Task %d" gate: resolve gate: unknown gate: "missing"`, i, i),
 			fmt.Sprintf(
-				`tasks[%d] "Task %d" evidence.judge: resolve judge: agent name does not resolve: "nobody"`,
+				`tasks[%d] "Task %d" evidence.judge: resolve judge: no such role: "nobody"`,
 				i,
 				i,
 			),

@@ -67,6 +67,29 @@ func taskVersionItem(conclusion string) evidence.Item {
 	return item
 }
 
+func TestTaskProofJudgeUsesOnlyTheActiveConclusion(t *testing.T) {
+	t.Parallel()
+	extra := taskVersionItem("secondary assertion")
+	extra.Judge = "second judge"
+	task := store.EpicTask{
+		Seq: 1, Evidence: taskVersionItem("main assertion"), AdditionalEvidence: []evidence.Item{extra},
+		Build: store.TaskBuild{Stage: evidence.PhaseRed, ProofPos: 1}, Version: 1,
+		Versions: []store.TaskVersion{taskVersionCheckingEvidence(2, taskVersionItem("changed assertion"))},
+	}
+	item, err := evidenceRunTaskItemOf(store.EpicRow{Tasks: []store.EpicTask{task}}, 1, evidence.PhaseRed)
+	if err != nil || !reflect.DeepEqual(item, extra) {
+		t.Fatalf("red run item = %+v, %v; want independent proof %+v", item, err, extra)
+	}
+	run := store.EvidenceRun{ID: taskVersionRunID, Item: "T1", Phase: evidence.PhaseRed, Spec: item}
+	prompt := strings.Join(judgeSpecLines(run, task), "\n")
+	start := judgeStart(run, "repo", prompt)
+	if start.AgentGate.Agent != extra.Judge || len(start.AgentGate.Assertions) != 1 ||
+		start.AgentGate.Assertions[0].Text != extra.Conclusion || !strings.Contains(prompt, "independently") ||
+		strings.Contains(prompt, "version 2's evidence item") {
+		t.Fatalf("judge = %+v prompt = %q, want only the extra proof", start.AgentGate, prompt)
+	}
+}
+
 // TestTaskVersionJudgePromptRendersTheCurrentVersion: a green run of a task at version 2, which an applied orchestrator
 // version changes the evidence of, is judged on version 2's conclusion, and its lines name version 2 as the one that
 // governs.

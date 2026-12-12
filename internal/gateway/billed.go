@@ -48,11 +48,17 @@ func BilledCost(seat llmroutes.Seat, forward bool, summary Summary) *int64 {
 // cardUsage is the tokens of one answer by the kinds the rate card prices. Its cache writes are split by their time to
 // live, as the card prices them.
 func cardUsage(summary Summary) ratecard.Usage {
-	return ratecard.Usage{
+	usage := ratecard.Usage{
 		Input:        summary.InputTokens,
 		Output:       summary.OutputTokens,
 		CacheRead:    summary.CacheReadTokens,
 		CacheWrite5m: summary.CacheWrite5mTokens,
 		CacheWrite1h: summary.CacheWrite1hTokens,
 	}
+	if summary.ResolvedModel == ratecard.Astra {
+		// CLIProxyAPI already removed hits and writes from input. It sends no retention override and reports
+		// aggregate cache writes, so the equivalent API request pays the default 30-minute write rate.
+		usage.CacheWrite30m = summary.CacheWriteTokens - usage.CacheWrite5m - usage.CacheWrite1h
+	}
+	return usage
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
@@ -156,8 +157,7 @@ type Store interface {
 // detaches the sessions instead of stopping them, so their holders keep running. Shell, Claude and StateDir are the login
 // shell, the claude name and the state directory that the controller's host, Hosts[HostName], launches its sessions with
 // and keeps its holders under; the Manager reads none of them (see holderhost.LocalConfig). A session on another host is
-// detached by Close whatever HolderScope is. ManagedDir is the managed settings root that a step's agent resolves under,
-// or empty to read none. HolderVersion is the holder wire version this manager's controller speaks when it re-adopts a
+// detached by Close whatever HolderScope is. HolderVersion is the holder wire version this controller speaks when it re-adopts a
 // holder, or zero for holder.WireVersion. Metrics counts each holder lost in re-adoption, or nil to count none.
 //
 // CronWake, when set, is called with a session id after the owner's Say to that session returns nil, and after a turn's
@@ -183,7 +183,6 @@ type Config struct {
 	Environ       []string
 	HolderScope   string
 	StateDir      string
-	ManagedDir    string
 	HolderVersion int
 	Writer        *Writer
 	Now           func() time.Time
@@ -306,7 +305,6 @@ type liveSession struct {
 type Manager struct {
 	environ     []string
 	holderScope string
-	managedDir  string
 	// hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from. The controller's
 	// own host is one of hosts, under hostName.
 	hostName string
@@ -339,6 +337,9 @@ type Manager struct {
 	// putOffs and panes are Config.PutOffs and Config.Panes, which NotNow and BringBack use.
 	putOffs PutOffStore
 	panes   PaneQuestions
+	// directorCause is the cause of the last notice the owner was given about the director role (see tellDirectorCause),
+	// guarded by mu.
+	directorCause string
 
 	pumps sync.WaitGroup
 	// calls counts the calls under way that can start or end work (see callsInFlight).
@@ -433,7 +434,6 @@ func NewManager(cfg Config) *Manager {
 		watching:      map[string]context.CancelFunc{},
 		environ:       cfg.Environ,
 		holderScope:   cfg.HolderScope,
-		managedDir:    cfg.ManagedDir,
 		hostName:      cfg.HostName,
 		hosts:         cfg.Hosts,
 		holderVersion: cfg.HolderVersion,
@@ -572,7 +572,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 }
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
-// An empty Model runs claude's default. An empty ID mints a session id; a non-empty ID is the id the session takes.
+// An empty Model takes the director role's model, or claude's default. An empty ID mints a session id; a non-empty ID is the id the session takes.
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
@@ -702,6 +702,8 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := m.checkOpen(); err != nil {
 		return "", err
 	}
+	sp := m.directorSpawn(ctx, id, req.Dir, req.Model)
+	sp.host = place.host
 	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
 	lock := m.hostLock(place.name)
@@ -711,7 +713,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		lock.Unlock()
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
-	live, err := m.spawnLive(ctx, id, req.Dir, spawnSpec{model: req.Model, host: place.host})
+	live, err := m.spawnLive(ctx, id, req.Dir, sp)
 	lock.Unlock()
 	if err != nil {
 		return id, m.recordFailed(ctx, id, req.Dir, err)
@@ -1519,14 +1521,12 @@ func (m *Manager) failSend(ctx context.Context, live *liveSession, err error) er
 // and do nothing else, as Say does. A step that is not live, as after an idle stop or a drain at its hand-off, is
 // respawned first from its rows (see respawnStep). The prompt is recorded with its PromptID, sender and round, and a failed
 // send records the step failed without a notice. It returns an error wrapping ErrNoSession when id is not a step row, and
-// ErrEmptyPrompt for empty text. A respawn with no files reads the step's agents through no file system, so only an agent
-// its Agents defines resolves.
+// ErrEmptyPrompt for empty text. A respawn reads the current role unless the step defines its agent inline.
 func (m *Manager) Continue(ctx context.Context, id string, prompt StepPrompt) error {
 	return m.continueWithFiles(ctx, id, prompt, nil)
 }
 
-// continueWithFiles is Continue for a step whose respawn reads its agent files through files, the host its epic is
-// stored on, or through no file system when files is nil (see respawnStep).
+// continueWithFiles checks the directory of a respawned step through files, or locally if nil.
 func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepPrompt, files hostexec.Files) error {
 	defer m.calls.enter()()
 	if prompt.Text == "" {
@@ -1561,10 +1561,9 @@ func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepP
 // claude session with the step's agent, inline agents and schema, registered as a step with the observer it was started
 // with. It first waits for a drained holder of id to end (see awaitStopping), so the new process never starts over the
 // old holder's record or directory. Then it takes id out of the drained set, refusing when the manager is closed (see
-// claimRespawn), before it reads the rows. A directory that is gone, an agent that no longer
-// resolves, or a spawn that fails, records the step failed without a notice and returns the error. It returns the step
-// claimed with its turn running, as claimStep does. Its agent is resolved through files, the host the step's epic is
-// stored on (see continueWithFiles), or through no file system when files is nil. resumeMu makes concurrent
+// claimRespawn), before it reads the rows. A directory that is gone, a role that no longer exists or a failed spawn records the step
+// failed without a notice and returns the error. It returns the step claimed with its turn running, as claimStep does.
+// The directory is checked on the step's host (see continueWithFiles). resumeMu makes concurrent
 // calls for one id start a single process. It returns an error wrapping ErrNoSession when id is not a step row.
 func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Files) (*liveSession, error) {
 	m.resumeMu.Lock()
@@ -1589,20 +1588,20 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err = checkDirOn(ctx, files, row.Dir); err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
-	session := StepSession{ID: id, Dir: row.Dir, Agent: step.Agent, Agents: step.Agents, Files: files}
-	if err = m.resolveStepAgent(ctx, session); err != nil {
-		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
-	}
 	// The respawned session is given the schema its session is started with, which offers upkeep (see offeredSchema).
 	offered, err := offeredSchema(step.Schema, step.Epic, step.ReadOnly)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
+	sp, err := m.stepSpawn(StepSession{ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered})
+	if err != nil {
+		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
+	}
 	m.mu.Lock()
-	observer := m.stepObservers[id]
+	sp.observer = m.stepObservers[id]
 	m.mu.Unlock()
-	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession,
-		agent: step.Agent, agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
+	sp.claudeSession, sp.host = row.ClaudeSession, place.host
+	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, sp)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
@@ -2116,13 +2115,15 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err != nil {
 		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
 	}
-	carried := carriedPrompts(owed)
-	live, err := m.spawnLive(ctx, row.ID, row.Dir,
-		spawnSpec{claudeSession: row.ClaudeSession, host: place.host, carried: carried})
+	sp := m.directorSpawn(ctx, row.ID, row.Dir, "")
+	sp.claudeSession = row.ClaudeSession
+	sp.host = place.host
+	sp.carried = carriedPrompts(owed)
+	live, err := m.spawnLive(ctx, row.ID, row.Dir, sp)
 	if err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
-	if err = m.sendUnwritten(ctx, live, carried); err != nil {
+	if err = m.sendUnwritten(ctx, live, sp.carried); err != nil {
 		return nil, errors.Join(err, m.abandon(ctx, live, err))
 	}
 	return live, nil
@@ -2975,20 +2976,69 @@ func newWriteID() (string, error) {
 	return id, nil
 }
 
+// directorRole is the role a session that is not a step runs under, read from the role file (see directorSpawn).
+const directorRole = "director"
+
 // spawnSpec describes the process a spawn starts: the claude session it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
-// step session. host is the host the process starts on. carried is the owner messages the process is owed, which the launch
-// records by write id (see resume); a spawn that carries none has none.
+// step session. The role supplies the effort and, for a Director, the prompt and tool flags. host starts the process.
+// carried holds owner messages still owed, recorded by write id on this launch (see resume).
 type spawnSpec struct {
-	claudeSession string
-	model         string
-	agent         string
-	agents        string
-	schema        string
-	step          bool
-	observer      StepObserver
-	host          holderhost.Host
-	carried       []store.HolderPrompt
+	claudeSession      string
+	model              string
+	agent              string
+	agents             string
+	schema             string
+	step               bool
+	observer           StepObserver
+	effort             string
+	appendSystemPrompt string
+	tools              []string
+	disallowedTools    []string
+	host               holderhost.Host
+	carried            []store.HolderPrompt
+}
+
+// directorSpawn returns the spawn options of a session id in dir that is not a step, from the director role the role file
+// defines. The role is read through the manager's environment on each call. startModel is the model a start names, which
+// replaces the role's model when it is set; a resume passes "" and takes the role's. When the role cannot be read, the
+// spawn keeps startModel and takes no role option, and the owner is told why (see tellDirectorCause).
+func (m *Manager) directorSpawn(ctx context.Context, id, dir, startModel string) spawnSpec {
+	role, err := roles.Get(m.getenv, directorRole)
+	if err != nil {
+		m.tellDirectorCause(ctx, id, dir, err)
+		return spawnSpec{model: startModel}
+	}
+	cfg := session.DirectorConfig(session.Config{}, role, startModel)
+	return spawnSpec{
+		model:              cfg.Model,
+		effort:             cfg.Effort,
+		appendSystemPrompt: cfg.AppendSystemPrompt,
+		tools:              cfg.Tools,
+		disallowedTools:    cfg.DisallowedTools,
+	}
+}
+
+// tellDirectorCause tells the owner, with a notice of session id in dir, that the director role does not apply and why:
+// cause names the role file and what is missing from it, or the file's error. The owner is told each cause once per
+// manager, so the same cause is not repeated, and a different one is.
+func (m *Manager) tellDirectorCause(ctx context.Context, id, dir string, cause error) {
+	text := cause.Error()
+	m.mu.Lock()
+	told := m.directorCause == text
+	m.directorCause = text
+	m.mu.Unlock()
+	if told {
+		return
+	}
+	m.notify(ctx, id, dir, string(protocol.StateWaiting), fmt.Sprintf(
+		"The director role does not apply, so this session runs with no role flags: %v", cause))
+}
+
+// getenv returns the value of name in the environment sessions start with (see Config.Environ), or "" when it has none.
+func (m *Manager) getenv(name string) string {
+	value, _ := holderhost.EnvironValue(m.environ, name)
+	return value
 }
 
 // spawn starts the session process for id in dir as sp describes, ctx bounding its launch. The prompt is not sent here.
@@ -3004,25 +3054,23 @@ func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*ses
 		return nil, fmt.Errorf("launch session %s: %w", id, err)
 	}
 	sess, err := sp.host.Launch(ctx, holderhost.Spec{
-		Session: id,
-		Dir:     dir,
-		Resume:  sp.claudeSession,
-		Model:   sp.model,
-		Agent:   sp.agent,
-		Agents:  sp.agents,
-		Schema:  sp.schema,
-		Step:    sp.step,
+		Session:            id,
+		Dir:                dir,
+		Resume:             sp.claudeSession,
+		Model:              sp.model,
+		Effort:             sp.effort,
+		AppendSystemPrompt: sp.appendSystemPrompt,
+		Tools:              sp.tools,
+		DisallowedTools:    sp.disallowedTools,
+		Agent:              sp.agent,
+		Agents:             sp.agents,
+		Schema:             sp.schema,
+		Step:               sp.step,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("spawn session %s: %w", id, err)
 	}
 	return sess, nil
-}
-
-// environValue returns the value of name in environ, and whether environ has it, as holderhost.EnvironValue does. The
-// last entry for name wins.
-func environValue(environ []string, name string) (string, bool) {
-	return holderhost.EnvironValue(environ, name)
 }
 
 // pump records the events of one running session, line by line and in order, until its lines close, and tells the owner

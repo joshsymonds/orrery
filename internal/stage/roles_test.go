@@ -3,28 +3,26 @@ package stage
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 )
 
-// stageRoleHome returns a getenv whose HOME and XDG_CONFIG_HOME are one temp dir holding only orrery/roles.toml, with
-// text as its contents.
-func stageRoleHome(t *testing.T, text string) func(string) string {
+// stageRoleHome returns a getenv whose HOME and XDG_CONFIG_HOME are one temp dir holding the role file, with a table
+// for each role named in names, each under the claude harness.
+func stageRoleHome(t *testing.T, names ...string) func(string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "orrery", "roles.toml")
-	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
-		t.Fatal(err)
+	rs := make([]roles.Role, 0, len(names))
+	for _, name := range names {
+		rs = append(rs, roles.Role{Name: name, Harness: roles.HarnessClaude})
 	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	rolestest.Write(t, dir, rs...)
 	return func(name string) string {
 		if name == "HOME" || name == "XDG_CONFIG_HOME" {
 			return dir
@@ -35,7 +33,7 @@ func stageRoleHome(t *testing.T, text string) func(string) string {
 
 func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 	t.Parallel()
-	getenv := stageRoleHome(t, `scout = "scout-agent"`+"\n"+`steelman = "steelman-agent"`+"\n")
+	getenv := stageRoleHome(t, "scout", "steelman")
 	const question = "Does Foo call Bar?"
 	const checkout = "Your working directory is a temporary worktree at revision abc1234."
 	start, err := ScoutStart(getenv, "/repo", "abc1234", checkout, question)
@@ -43,7 +41,7 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 		t.Fatalf("ScoutStart: %v", err)
 	}
 	want := enginehost.StepStart{
-		Agent:     "scout-agent",
+		Agent:     "scout",
 		Prompt:    scoutContract + "\n## Checkout\n\n" + checkout + "\n\n## Question\n\n" + question,
 		Schema:    scoutSchema,
 		Workspace: "/repo",
@@ -62,14 +60,14 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 
 func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 	t.Parallel()
-	getenv := stageRoleHome(t, `scout = "scout-agent"`+"\n"+`steelman = "steelman-agent"`+"\n")
+	getenv := stageRoleHome(t, "scout", "steelman")
 	const packet = "Draft contract: Intent, R1, P1."
 	start, err := SteelmanStart(getenv, "/repo", packet)
 	if err != nil {
 		t.Fatalf("SteelmanStart: %v", err)
 	}
 	want := enginehost.StepStart{
-		Agent:     "steelman-agent",
+		Agent:     "steelman",
 		Prompt:    steelmanContract + packet,
 		Schema:    steelmanSchema,
 		Workspace: "/repo",
@@ -85,21 +83,22 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 	}
 }
 
-// TestStageRolesSteelmanClosureRunsUnderItsOwnRole: a closure pass runs under the agent the role file names for
-// steelman_closure, and under steelman's when the file has no steelman_closure key; its role and the rest of its start
-// are a steelman's. A file with neither key is a steelman role error.
+// Closure uses its own role table when present, but its prompt and recorded role remain steelman's.
 func TestStageRolesSteelmanClosureRunsUnderItsOwnRole(t *testing.T) {
 	t.Parallel()
 	const packet = "Closure: frozen ledger S1, delta R3."
-	cases := []struct{ name, file, want string }{
-		{"its own role", `steelman = "steelman-agent"` + "\n" + `steelman_closure = "closure-agent"` + "\n",
-			"closure-agent"},
-		{"the steelman's when it names none", `steelman = "steelman-agent"` + "\n", "steelman-agent"},
+	cases := []struct {
+		name  string
+		roles []string
+		want  string
+	}{
+		{"its own role", []string{"steelman", "steelman_closure"}, "steelman_closure"},
+		{"fallback to discovery", []string{"steelman"}, "steelman"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			start, err := SteelmanClosureStart(stageRoleHome(t, tc.file), "/repo", packet)
+			start, err := SteelmanClosureStart(stageRoleHome(t, tc.roles...), "/repo", packet)
 			if err != nil {
 				t.Fatalf("SteelmanClosureStart: %v", err)
 			}
@@ -117,31 +116,33 @@ func TestStageRolesSteelmanClosureRunsUnderItsOwnRole(t *testing.T) {
 			}
 		})
 	}
-	discovery, err := SteelmanStart(stageRoleHome(t, cases[0].file), "/repo", packet)
-	if err != nil || discovery.Agent != "steelman-agent" {
-		t.Fatalf("SteelmanStart with a steelman_closure key = agent %q, %v; want the steelman's, steelman-agent",
+	discovery, err := SteelmanStart(stageRoleHome(t, cases[0].roles...), "/repo", packet)
+	if err != nil || discovery.Agent != "steelman" {
+		t.Fatalf("SteelmanStart with a steelman_closure table = agent %q, %v; want steelman",
 			discovery.Agent, err)
 	}
-	_, err = SteelmanClosureStart(stageRoleHome(t, `scout = "scout-agent"`+"\n"), "/repo", packet)
+	_, err = SteelmanClosureStart(stageRoleHome(t, "scout"), "/repo", packet)
 	if err == nil || !strings.Contains(err.Error(), "steelman_closure role") ||
-		!strings.Contains(err.Error(), "names no steelman agent") {
-		t.Fatalf("SteelmanClosureStart with neither key: error %v, want a steelman_closure role error naming steelman",
-			err)
+		!errors.Is(err, roles.ErrNoRole) || !strings.Contains(err.Error(), `"steelman"`) {
+		t.Fatalf(
+			"SteelmanClosureStart with neither table: error %v, want a steelman_closure role error naming steelman",
+			err,
+		)
 	}
 }
 
 func TestStageRolesRefusesRoleWithoutItsKey(t *testing.T) {
 	t.Parallel()
-	_, err := ScoutStart(stageRoleHome(t, `steelman = "steelman-agent"`+"\n"), "/repo", "abc1234", "checkout", "q")
+	_, err := ScoutStart(stageRoleHome(t, "steelman"), "/repo", "abc1234", "checkout", "q")
 	if err == nil || !strings.Contains(err.Error(), "scout role") {
-		t.Fatalf("ScoutStart without a scout key: error %v, want a scout role error", err)
+		t.Fatalf("ScoutStart without a scout table: error %v, want a scout role error", err)
 	}
 	if errors.Unwrap(err) == nil {
 		t.Fatalf("ScoutStart error %v wraps no cause", err)
 	}
-	_, err = SteelmanStart(stageRoleHome(t, `scout = "scout-agent"`+"\n"), "/repo", "packet")
+	_, err = SteelmanStart(stageRoleHome(t, "scout"), "/repo", "packet")
 	if err == nil || !strings.Contains(err.Error(), "steelman role") {
-		t.Fatalf("SteelmanStart without a steelman key: error %v, want a steelman role error", err)
+		t.Fatalf("SteelmanStart without a steelman table: error %v, want a steelman role error", err)
 	}
 	if errors.Unwrap(err) == nil {
 		t.Fatalf("SteelmanStart error %v wraps no cause", err)
@@ -261,16 +262,13 @@ func TestStageRolesTextsNameNoClaudeHome(t *testing.T) {
 	}
 }
 
-// TestSteelmanDiscoveryChecksTheDesignsOrder checks that the steelman role asks a discovery pass to judge each edge of
-// the design's order: whether the later contract needs the earlier one's behavior or only its interfaces, which could
-// ship first as a contract of their own, and whether the edge's reason is a behavior the later contract needs at all,
-// since an edge recorded for anything else is a finding whose change drops the edge.
+// Check for chosen waits even when both contracts are independently useful.
 func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 	t.Parallel()
 	for _, phrase := range []string{
 		"When the prompt gives the design's order, check each edge",
 		"An edge that waits on a whole contract for its interfaces alone is a finding",
-		"shortens the design's critical path",
+		"show which shared interfaces the work needs first",
 		"An edge is only for behavior the later contract needs. An edge whose reason is anything else is a finding",
 		"convenience, avoiding a merge conflict, wanting the earlier contract's real data first, or files both " +
 			"contracts change, which integration merges",
@@ -282,13 +280,7 @@ func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 	}
 }
 
-// TestSteelmanDiscoveryAsksWhetherAContractShouldSplit checks that the steelman role's Discovery section asks, of
-// every contract and not only of one an edge names, whether the interfaces it defines could ship first as a contract
-// of their own and whether its behaviors fall into parts that could then build at once; that a contract bundling them
-// is a finding when the split shortens the critical path by more than another contract costs; that the finding names
-// the interfaces and the parts with evidence; and that proportionality still governs, so a split with no real parallel
-// gain is not a finding.
-func TestSteelmanDiscoveryAsksWhetherAContractShouldSplit(t *testing.T) {
+func TestSteelmanDiscoveryChallengesFragmentation(t *testing.T) {
 	t.Parallel()
 	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
 	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
@@ -298,16 +290,12 @@ func TestSteelmanDiscoveryAsksWhetherAContractShouldSplit(t *testing.T) {
 	}
 	discovery := steelmanContract[discoveryAt:ledgerAt]
 	for _, phrase := range []string{
-		"Ask of every contract, whether or not the design has an order, whether it should have been split",
-		"whether the interfaces it defines (wire messages, schemas, store tables, types, signatures, test seams) " +
-			"could ship first as a contract of their own",
-		"whether its behaviors fall into parts that could then build at once, none needing another's behavior",
-		"A contract that bundles them is a finding when the split would shorten the design's critical path by more " +
-			"than the overhead of another contract costs",
-		"Name the interfaces and the parts the contract would split into, with the evidence that the parts do not " +
-			"need one another's behavior",
-		"Proportionality still governs: a split that adds coordination cost for no real parallel gain is not a " +
-			"finding, and you weigh it",
+		"one coherent, independently deliverable and verifiable outcome of any size",
+		"Challenge gratuitous fragmentation",
+		"name the contracts, the outcome they share and the evidence for combining them",
+		"Internal parallelism is not a reason to split a contract",
+		"shared interfaces and structures first, then tasks in parallel except for actual dependencies",
+		"No line, task or file count decides the boundary",
 	} {
 		if !strings.Contains(discovery, phrase) {
 			t.Errorf("the steelman role's Discovery section does not say %q", phrase)

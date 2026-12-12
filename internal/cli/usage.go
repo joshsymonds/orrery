@@ -22,6 +22,13 @@ import (
 // usageDefaultDays is the span `orrery usage` reads when --days does not name one.
 const usageDefaultDays = 7
 
+const (
+	usageURLFlag   = "url"
+	usageDaysFlag  = "days"
+	usageJSONFlag  = "json"
+	usageLocalFlag = "local"
+)
+
 // secondsPerDay is the length of one day of --days, in seconds.
 const secondsPerDay = 24 * 60 * 60
 
@@ -36,21 +43,30 @@ const usageNone = "-"
 // session kind and step role, both sorted by list cost, the highest first. The span ends at the second after now, so a
 // request that started at now counts. With --json it writes the ModelTotals answer as one JSON object in place of the
 // tables. List costs are what the requests cost at list price; billed costs are what was billed, and a subscription
-// bills nothing.
+// bills nothing. With --local it reads lifetime pipeline outcomes from the controller and ledger files instead.
 func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Time) error {
 	flags := flag.NewFlagSet("usage", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	rawURL := flags.String("url", "", "base URL of the serve to read")
-	days := flags.Int64("days", usageDefaultDays, "days before now to read")
-	asJSON := flags.Bool("json", false, "write the answer as JSON")
+	rawURL := flags.String(usageURLFlag, "", "base URL of the serve to read")
+	days := flags.Int64(usageDaysFlag, usageDefaultDays, "days before now to read")
+	asJSON := flags.Bool(usageJSONFlag, false, "write the answer as JSON")
+	local := flags.Bool(usageLocalFlag, false, "read lifetime outcomes from local controller and ledger files")
+	var query outcomeQuery
+	query.flags(flags)
 	if err := flags.Parse(args); err != nil {
 		return usageError{msg: fmt.Sprintf("orrery usage: %v", err), cause: err}
 	}
 	if flags.NArg() > 0 {
 		return usageError{msg: fmt.Sprintf("orrery usage: unexpected argument %q", flags.Arg(0))}
 	}
+	if err := query.validate(flags, *local); err != nil {
+		return err
+	}
+	if *local {
+		return query.write(ctx, out, *asJSON)
+	}
 	if *rawURL == "" {
-		return usageError{msg: "orrery usage: --url is required"}
+		return usageError{msg: "orrery usage: --url or --local is required"}
 	}
 	if *days <= 0 {
 		return usageError{msg: fmt.Sprintf("orrery usage: --days %d is not a positive number of days", *days)}

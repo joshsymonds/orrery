@@ -19,6 +19,10 @@ lint *pkgs:
 lint-cache-test:
     scripts/lint-cache-test.sh
 
+# Verify the registry, names in flight and release report against fixture files and a temporary store.
+role-parity-test:
+    scripts/role-parity-test.sh
+
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
 measure-restart-cost:
@@ -282,7 +286,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test box-cache-test test-deadline-test test-budget-test gate-tail-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test role-parity-test box-cache-test test-deadline-test test-budget-test gate-tail-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,

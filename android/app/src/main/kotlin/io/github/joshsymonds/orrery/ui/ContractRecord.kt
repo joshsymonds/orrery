@@ -95,7 +95,7 @@ internal data class VersionLine(
 
 /**
  * The decision line under the title (O.dline in contract.js): the [title]; the level of [care] and the failures that
- * set it, [careBy]; how many decisions are [open]; the [length]; the [record] words, the base [commit] and [by] who
+ * set it, [careBy]; how many decisions are [open]; the [record] words, the base [commit] and [by] who
  * accepted or set it aside; the conversation that wrote it, [writer]; its [versions]; what it starts [after], null for a
  * contract in no design; and its epic's words, [epic], once accepted and made.
  */
@@ -104,7 +104,6 @@ internal data class DecisionLineView(
     val care: String,
     val careBy: List<String>,
     val open: Int,
-    val length: LengthStat?,
     val record: String,
     val commit: String,
     val by: MadeBy?,
@@ -422,7 +421,6 @@ internal fun contractViewOf(input: ContractInput): ContractView {
         care = drawn?.contract?.care ?: contract.care,
         careBy = careBy,
         open = open,
-        length = record.stage.length?.let(::lengthStatOf),
         record = recordWords(record, steps, zone),
         commit = drawn?.contract?.base.orEmpty(),
         by = byMark,

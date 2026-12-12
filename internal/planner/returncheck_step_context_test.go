@@ -14,6 +14,7 @@ var errStepStopped = errors.New("step stopped")
 // ctxResolver is a Resolver that records the context of each gate and judge ask, and answers an ask with the context's
 // error: nil while the context is live, so every name resolves.
 type ctxResolver struct {
+	testResolver
 	asked []context.Context
 }
 

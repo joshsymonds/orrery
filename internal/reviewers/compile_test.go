@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // one merges a single entry and returns the reviewer it declares.
@@ -55,6 +57,67 @@ func TestAgentName(t *testing.T) {
 				t.Errorf("AgentName() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProjectReviewerRoleReachesGate(t *testing.T) {
+	t.Parallel()
+	entries, err := ParseProject(project, []byte(`[[reviewers]]
+name = "alpha"
+model = "chatgpt/astra"
+effort = "medium"
+tools = ["Read", "Bash"]
+prompt = "Review the interface."
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := Merge([]Entry{modelEntry()}, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := merged[0]
+	want := roles.Role{
+		Name:        "orrery-reviewer-alpha",
+		Description: "orrery reviewer alpha",
+		Harness:     roles.HarnessClaude,
+		Model:       "chatgpt/astra",
+		Effort:      "medium",
+		Prompt:      "Review the interface.",
+		Allow:       []string{"Read", "Bash"},
+	}
+	if got := r.Role(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Role() = %+v, want %+v", got, want)
+	}
+	agent, definition, err := session.StepAgents(want, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := r.Agents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Gate().Agent != agent || agents != definition {
+		t.Errorf("gate runs %q with %s, want %q with %s", r.Gate().Agent, agents, agent, definition)
+	}
+}
+
+func TestNamedReviewerReplacesInlineRole(t *testing.T) {
+	t.Parallel()
+	merged, err := Merge([]Entry{modelEntry()}, []Entry{{Name: "alpha", Agent: str("project-reviewer")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := merged[0]
+	agents, err := r.Agents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Gate().Agent != "project-reviewer" || agents != "" || !reflect.DeepEqual(r.Role(), roles.Role{}) {
+		t.Errorf("named gate runs %q with role %+v and agents %q", r.Gate().Agent, r.Role(), agents)
+	}
+	if r.Prompt != "review it" {
+		t.Errorf("named review lost the prompt for its step: %q", r.Prompt)
 	}
 }
 

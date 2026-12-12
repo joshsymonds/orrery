@@ -90,8 +90,14 @@ func addIntegrateTask(t *testing.T, s *Store, seq int64, status, batch string) {
 	t.Helper()
 	ctx := context.Background()
 	if err := s.fixtureQueries().InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
-		Epic: integrateEpic, Seq: seq, Turn: 1, Title: "Synthetic task", Deliverable: "Synthetic deliverable",
-		Gate: "check", Evidence: "",
+		AdditionalEvidence: "[]",
+		Epic:               integrateEpic,
+		Seq:                seq,
+		Turn:               1,
+		Title:              "Synthetic task",
+		Deliverable:        "Synthetic deliverable",
+		Gate:               "check",
+		Evidence:           "",
 	}); err != nil {
 		t.Fatalf("insert task %d of epic %s: %v", seq, integrateEpic, err)
 	}

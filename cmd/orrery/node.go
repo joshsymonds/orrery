@@ -21,7 +21,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/autoseen"
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
@@ -483,17 +482,16 @@ func newNodeAgent(
 		return nil, nil, err
 	}
 	agent, err := node.NewAgent(node.AgentConfig{
-		Holders:    holders,
-		StateDir:   stateDir,
-		Scope:      cfg.holderScope,
-		Panes:      panes,
-		Roots:      cfg.roots,
-		ConfigDir:  configDir,
-		ClaudeDir:  claudeDir,
-		ManagedDir: agents.ManagedDir,
-		Local:      hostexec.NewLocal(),
-		WakePane:   cli.WakePane,
-		Logger:     logger,
+		Holders:   holders,
+		StateDir:  stateDir,
+		Scope:     cfg.holderScope,
+		Panes:     panes,
+		Roots:     cfg.roots,
+		ConfigDir: configDir,
+		ClaudeDir: claudeDir,
+		Local:     hostexec.NewLocal(),
+		WakePane:  cli.WakePane,
+		Logger:    logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)

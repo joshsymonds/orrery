@@ -86,7 +86,7 @@ func checkPromptBytes(t *testing.T, p *telemetry.Provider, role, section string,
 }
 
 // promptMetricRig is a manager whose sessions run fake claude and whose prompts are observed on a telemetry daemon,
-// over a store and writer of its own. Its step agents resolve under the HOME its environ names.
+// over a store and writer of its own. Its config home holds the step roles.
 type promptMetricRig struct {
 	manager *Manager
 	store   *store.Store
@@ -106,7 +106,7 @@ func newPromptMetricRig(t *testing.T, d *telemetry.Daemon) promptMetricRig {
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   fakeClaudePath(t),

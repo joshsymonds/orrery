@@ -3,8 +3,6 @@
 
 import type { Stories } from "./catalog/story";
 import * as line from "./contractline";
-import { lengthStatOf } from "./contracts";
-import { officeLength } from "./fixtures/contractdesign";
 
 const ignore = () => {};
 
@@ -15,29 +13,17 @@ const versions: line.VersionRow[] = [
 ];
 
 export const DecisionLine: Stories = {
-  // proposed is office-alerts v1, with Q3 open, 31 lines long, written in the conversation and starting after change-feed.
+  // proposed is office-alerts v1, with Q3 open, written in the conversation and starting after change-feed.
   proposed: () => (
     <line.DecisionLine
       title="The harbour office hears within a minute when a published tide table changes."
       care="severe"
       careBy={["F2"]}
       open={1}
-      length={lengthStatOf(officeLength())}
       record="v1 · proposed 15:03, after the steelman’s closure"
       writer={{ name: "tidepool · Why a pilot saw yesterday’s tide table", onOpen: ignore }}
       versions={{ count: 1, open: false, onToggle: ignore, table: null }}
       after={[{ id: "tidepool-4f1c2aa/change-feed", name: "change-feed", reason: "", met: false, broken: false }]}
-    />
-  ),
-  // long is a contract past its strong warning, its meter at crit.
-  long: () => (
-    <line.DecisionLine
-      title="The harbour office hears within a minute when a published tide table changes."
-      care="severe"
-      careBy={["F2"]}
-      open={0}
-      length={lengthStatOf(officeLength(84n))}
-      record="v1 · proposed 15:03 · no steelman pass read v1"
     />
   ),
   // accepted is office-alerts accepted in the conversation with his words, its versions open and its epic building.
@@ -47,7 +33,6 @@ export const DecisionLine: Stories = {
       care="severe"
       careBy={["F2"]}
       open={0}
-      length={lengthStatOf(officeLength())}
       record="v2 · accepted 15:12"
       by={{ who: "you", verb: "Accepted", at: "15:12", where: "in the conversation", words: "Accept office-alerts and pilot-push.", via: "the conversation" }}
       writer={{ name: "tidepool · Why a pilot saw yesterday’s tide table", onOpen: ignore }}

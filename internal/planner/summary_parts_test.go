@@ -28,12 +28,11 @@ func readingSectionOf(t *testing.T, prompt string) string {
 	return section
 }
 
-// TestSummaryNamesPartsReadCommandWithTheEpicID: the reading section names `orrery epic get <id> --part` with the id of
-// the epic it is read for.
+// TestSummaryNamesPartsReadCommandWithTheEpicID: the reading section points to the step tool with this epic's id.
 func TestSummaryNamesPartsReadCommandWithTheEpicID(t *testing.T) {
 	t.Parallel()
 	section := readingSectionOf(t, summaryPartsPrompt(t))
-	if want := "orrery epic get " + summaryPartsEpicID + " --part"; !strings.Contains(section, want) {
+	if want := `epic_get with {"id":"` + summaryPartsEpicID + `","part":"<part>"}`; !strings.Contains(section, want) {
 		t.Fatalf("reading section does not name %q:\n%s", want, section)
 	}
 }
@@ -44,14 +43,15 @@ func TestSummaryNamesPartsEveryPartAndFlag(t *testing.T) {
 	t.Parallel()
 	section := readingSectionOf(t, summaryPartsPrompt(t))
 	wants := []string{
-		"tasks, turns, decisions, questions and history",
+		"tasks, turns, decisions, questions, requirements, amendments and history",
 		"contract, workflow and report",
-		"--part task --task T<n>",
-		"--part question --question Q<n>",
-		"--part decision --decision <id>",
-		"--part turn --turn <n>",
-		"--offset",
-		"--limit",
+		`"task":"T<n>"`,
+		`"question":"Q<n>"`,
+		`"decision":"<id>"`,
+		`"turn":"<n>"`,
+		`"requirement":"<id>"`,
+		`"amendment":"A<n>"`,
+		"offset", "limit", "runes", "`orrery tool epic_get`", "JSON on stdin",
 	}
 	for _, want := range wants {
 		if !strings.Contains(section, want) {

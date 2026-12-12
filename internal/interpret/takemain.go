@@ -419,7 +419,7 @@ func (r *Runner) resolverStart(
 	if dir == "" {
 		return enginehost.StepStart{}, errors.New("the runner was not given a state directory")
 	}
-	agent, err := roles.AgentOr(r.getenv, roleIntegrator, roleRelease)
+	role, err := roles.GetOr(r.getenv, roleIntegrator, roleRelease)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("read the role of the resolver: %w", err)
 	}
@@ -444,7 +444,7 @@ func (r *Runner) resolverStart(
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID: act.IDs[0], Agent: agent, Prompt: prompt, Schema: TakeMainSchema, Workspace: merge.worktree,
+		ID: act.IDs[0], Agent: role.Name, Prompt: prompt, Schema: TakeMainSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, ReturnCheck: check,
 		Purpose: fmt.Sprintf("Merge origin's %s into %s.", result.Branch, build.Slug(epic.ID)),
 	}, nil

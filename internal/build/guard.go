@@ -12,7 +12,7 @@ import (
 const taskFailed = "failed"
 
 // guardSpec returns what the guard judges task's commit against: the test files and captures of the epic's Requirements'
-// items and of each task not failed, this task included, the task's own item's test files, and its test changes.
+// items and of all proofs of each task not failed, this task included, all its own proofs' test files and test changes.
 func guardSpec(epic store.EpicRow, task store.EpicTask) guard.Spec {
 	var spec guard.Spec
 	for _, requirement := range epic.Requirements {
@@ -25,8 +25,15 @@ func guardSpec(epic store.EpicRow, task store.EpicTask) guard.Spec {
 		}
 		spec.Guarded = append(spec.Guarded, other.Evidence.Tests...)
 		spec.CaptureArgs = append(spec.CaptureArgs, other.Evidence.Capture...)
+		for _, proof := range other.AdditionalEvidence {
+			spec.Guarded = append(spec.Guarded, proof.Tests...)
+			spec.CaptureArgs = append(spec.CaptureArgs, proof.Capture...)
+		}
 	}
-	spec.Own = task.Evidence.Tests
+	spec.Own = append(spec.Own, task.Evidence.Tests...)
+	for _, proof := range task.AdditionalEvidence {
+		spec.Own = append(spec.Own, proof.Tests...)
+	}
 	spec.Owned = task.TestChanges
 	return spec
 }

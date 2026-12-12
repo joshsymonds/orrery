@@ -146,6 +146,10 @@ func judgeArtifactWhere(artifact store.EvidenceArtifact, blobs evidenceBlobs) (s
 // task, so a task at version 1 with a checking version has only the checking line. It returns nil for a task at version 1
 // or lower with no checking version in red, whose prompts stay as they were before any version changed it.
 func judgeSpecLines(run store.EvidenceRun, task store.EpicTask) []string {
+	if len(task.AdditionalEvidence) > 0 {
+		return append(taskspec.Lines(task), "This task has several proofs. Judge this run's assertion independently "+
+			"using only its own evidence. Another proof's verdict cannot establish this one.")
+	}
 	if version, ok := task.Checking(); ok && run.Phase == evidence.PhaseRed && version.Evidence != nil {
 		return append(taskspec.Lines(task), fmt.Sprintf(
 			"Conclusion: the conclusion you judge is version %d's evidence item, "+

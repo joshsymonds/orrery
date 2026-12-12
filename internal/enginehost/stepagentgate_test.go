@@ -12,11 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/promptsize"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -221,8 +221,8 @@ func TestStepsStartAgentGateUnresolvedAgentStartsNothing(t *testing.T) {
 	stepGateWriteFile(t, gatesFile, stepAgentGateText(agent))
 
 	id, err := refusalStart(t, f.steps, stepAgentGateStart(repo, gatesFile))
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("Start error = %v, want it to match %v", err, agents.ErrUnresolved)
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Start error = %v, want it to match %v", err, roles.ErrNoRole)
 	}
 	if got := connect.CodeOf(stepCommandError(err)); got != connect.CodeInvalidArgument {
 		t.Errorf("refusal code = %v, want %v", got, connect.CodeInvalidArgument)

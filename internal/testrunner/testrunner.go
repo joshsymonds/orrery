@@ -14,10 +14,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 )
 
-// Role is the role file key the test runner's agent is read from.
+// Role names the test runner's table in the role file.
 const Role = "test_runner"
 
-// fallbackRole is the role file key the test runner's agent falls back to when the role file has no Role key.
+// fallbackRole names the role used when the role file has no test_runner table.
 const fallbackRole = "implementer"
 
 // maxOutput caps the text Output renders, in bytes. The tail is kept.
@@ -47,14 +47,14 @@ func Prompt(req Request) string {
 	return Contract + "\nCommand: " + req.Command + "\nRevision: " + req.Revision + "\n"
 }
 
-// Agent returns the agent the test runner role runs under: the agent the role file names for Role, or the agent it
-// names for the implementer when the role file has no Role key.
+// Agent returns the agent the test runner role runs under: the name of the role the role file defines for Role, or the
+// name of the implementer's role when the role file has no Role table.
 func Agent(getenv func(string) string) (string, error) {
-	agent, err := roles.AgentOr(getenv, Role, fallbackRole)
+	r, err := roles.GetOr(getenv, Role, fallbackRole)
 	if err != nil {
 		return "", fmt.Errorf("test runner role: %w", err)
 	}
-	return agent, nil
+	return r.Name, nil
 }
 
 // Start returns the start of a test runner step that runs req in repository, under a fresh id and with no labels. The

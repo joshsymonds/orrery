@@ -159,7 +159,7 @@ func ladderInfoWakes(t *testing.T, f *passFixture, match func(store.EpicTrigger)
 func TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1), Park: "the planner decides the task"})
 	ladderClimbEndedAt(f, 1)
@@ -205,7 +205,7 @@ func TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne(t *testing.T) {
 func TestLadderIsInformationApproachHoldWakesPlannerOnce(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	const park = "the planner writes the change of approach"
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1), Park: park})

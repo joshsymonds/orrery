@@ -1,7 +1,7 @@
 // Package stage holds the contract stage's roles, which any conversation runs through Orrery's own tools, records and
 // rules: the scout, which answers one question read-only about a repository, and the steelman, which tests a draft
-// contract in a discovery pass and a closure pass. Each role runs under the agent the role file names for it, with no
-// fallback, except the closure pass, whose steelman_closure key falls back to steelman's.
+// contract in a discovery pass and a closure pass. Each runs under its role table. Only the closure pass can fall
+// back: when steelman_closure is absent, it uses steelman.
 package stage
 
 import (
@@ -13,9 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 )
 
-// scoutRole, steelmanRole and steelmanClosureRole are the role file keys the scout's, the steelman's discovery pass's
-// and its closure pass's agents are read from. A file with no steelmanClosureRole key runs the closure pass under the
-// steelman's agent.
+// scoutRole, steelmanRole and steelmanClosureRole are the role tables for research, discovery and closure.
 const (
 	scoutRole           = "scout"
 	steelmanRole        = "steelman"
@@ -42,20 +40,20 @@ var steelmanContract string
 //go:embed steelman.json
 var steelmanSchema string
 
-// roleAgent returns the agent role runs under, as the role file names it. There is no fallback: a role file without
-// the role's key is an error. The error is wrapped with the role's name.
+// roleAgent returns the agent role runs under: the name of the role the role file defines under role. There is no
+// fallback: a role file without the role's table is an error. The error is wrapped with the role's name.
 func roleAgent(getenv func(string) string, role string) (string, error) {
-	agent, err := roles.Agent(getenv, role)
+	r, err := roles.Get(getenv, role)
 	if err != nil {
 		return "", fmt.Errorf("%s role: %w", role, err)
 	}
-	return agent, nil
+	return r.Name, nil
 }
 
 // ScoutStart returns the start of a scout step that answers question about repository at revision. The step is
 // read-only and not scratch, with the scout schema and the done value "done". Its prompt is the scout contract, then
 // checkout, the text that says which commit the scout reads, under a Checkout heading, then the question under a
-// Question heading (scoutPrompt). It runs under the agent the role file names for scout, and its role is scout.
+// Question heading (scoutPrompt). The step runs under the scout role.
 func ScoutStart(
 	getenv func(string) string, repository, revision, checkout, question string,
 ) (enginehost.StepStart, error) {
@@ -83,7 +81,7 @@ func scoutPrompt(checkout, question string) string {
 
 // SteelmanStart returns the start of a steelman discovery pass that tests the draft contract in prompt against
 // repository. The step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman
-// contract, then prompt. It runs under the agent the role file names for steelman, and its role is steelman.
+// contract, then prompt. The step runs under the steelman role.
 func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {
@@ -93,14 +91,13 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 }
 
 // SteelmanClosureStart returns the start of a steelman closure pass, as SteelmanStart does for discovery, except that it
-// runs under the agent the role file names for steelman_closure, or for steelman when it has no steelman_closure key.
-// Its role is steelman.
+// uses the steelman_closure table when present. Both passes are recorded as steelman.
 func SteelmanClosureStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
-	agent, err := roles.AgentOr(getenv, steelmanClosureRole, steelmanRole)
+	role, err := roles.GetOr(getenv, steelmanClosureRole, steelmanRole)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("%s role: %w", steelmanClosureRole, err)
 	}
-	return steelmanStep(agent, repository, prompt), nil
+	return steelmanStep(role.Name, repository, prompt), nil
 }
 
 // steelmanStep returns the start of a steelman pass under agent on prompt in repository.

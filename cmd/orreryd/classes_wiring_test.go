@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"log/slog"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -61,6 +65,9 @@ func startClassesWiring(
 	}
 	st := openPaneStore(t, path)
 	for _, host := range stored {
+		if host.State == store.FleetHostLaunching {
+			holdClassLaunch(t, filepath.Dir(path), host.Name)
+		}
 		if err := st.PutFleetHost(t.Context(), host); err != nil {
 			t.Fatalf("PutFleetHost of %s: %v", host.Name, err)
 		}
@@ -238,5 +245,46 @@ func TestFleetHostsGivenToBrokerAtStart(t *testing.T) {
 	want := grants.FleetBoardClass{Name: "gates", Live: 1, Launching: 1, Most: 2}
 	if len(board.Classes) != 1 || board.Classes[0] != want {
 		t.Fatalf("board classes = %+v, want [%+v]", board.Classes, want)
+	}
+}
+
+// holdClassLaunch leaves a real gate for the controller node to reattach. A launching row without a
+// holder is correctly marked gone as soon as the asynchronous follow answers.
+func holdClassLaunch(t *testing.T, state, name string) {
+	t.Helper()
+	root := filepath.Join(state, "fleet-launches")
+	fifo := filepath.Join(t.TempDir(), "release")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := hostexec.NewLocal()
+	dir, err := local.SessionDir(filepath.Join(root, "holders"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := local.Launch(
+		t.Context(),
+		hostexec.Launch{
+			Session:  name,
+			StateDir: root,
+			Path:     shell,
+			Args:     []string{"-c", `read -r signal < "$1"`, "launch", fifo},
+			Limit:    time.Minute,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if clearErr := local.Clear(context.Background(), dir); clearErr != nil {
+			t.Errorf("clear launch: %v", clearErr)
+		}
+	})
+	if err := held.Detach(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -39,7 +39,8 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 			// The return check of a planner step runs the same rule on the return, so the return is refused with the line.
 			const plan = `{"status":"done","decisions":[],"tasks":[{"title":"T","deliverable":"d",` +
 				`"files":["internal/x/x_test.go"],"requirements":["R1"],"gate":"check",` +
-				`"evidence":{"kind":"closure","conclusion":"c"}}],"outline":"o","questions":[],"outcome":"work"}`
+				`"evidence":"{\"writer\":\"feature\",\"writer_reason\":\"Correct tests\",` +
+				`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"outcome":"work"}`
 			epic := store.EpicRow{Phase: "accepted", Requirements: []store.EpicRequirement{{ID: "R1"}}}
 			check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 			got := check(t.Context(), json.RawMessage(plan))
@@ -57,7 +58,8 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 		// The return check of a planner step runs the same rules on the return, so the return passes.
 		const plan = `{"status":"done","decisions":[],"tasks":[{"title":"T","deliverable":"d",` +
 			`"files":["src/FooSpec.scala","android/app/src/test/X.kt"],"requirements":["R1"],"gate":"check",` +
-			`"evidence":{"kind":"closure","conclusion":"c"}}],"outline":"o","questions":[],"outcome":"work"}`
+			`"evidence":"{\"writer\":\"feature\",\"writer_reason\":\"Correct tests\",` +
+			`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"outcome":"work"}`
 		epic := store.EpicRow{Phase: phaseCorrecting, Requirements: []store.EpicRequirement{{ID: "R1"}}}
 		check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 		if got := check(t.Context(), json.RawMessage(plan)); len(got) != 0 {

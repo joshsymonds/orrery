@@ -99,6 +99,7 @@ func epicTableColumns() map[string][]string {
 			"park_class", "park", "park_wake",
 			// The files an implementer declared beyond the owned files with a reason each, from 00195_task_declared_files.sql.
 			"declared_files",
+			"writer", "writer_reason", "additional_evidence", "proof_pos", "proof_runs",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},
@@ -107,7 +108,7 @@ func epicTableColumns() map[string][]string {
 		// The task spec versions, from 00063_task_versions.sql.
 		"epic_task_versions": {
 			"epic", "task", "version", "source", "decision", "step", "reason", "deliverable", "files", "test_changes",
-			"gate", "evidence", "state", "red_run", "refusal", "created", "settled",
+			"gate", "evidence", "state", "red_run", "refusal", "created", "settled", "writer", "writer_reason",
 		},
 		// The reason a review gate with no holds or fails verdict ended so, from 00078_task_review_undetermined.sql. The
 		// generation each review, finding, rung and outcome was written under is from 00087_task_generation.sql.
@@ -359,6 +360,13 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epics", "retried", "INTEGER", "0"},
 		{"epics", "stored_base", "TEXT", "''"},
 		{"epics", "candidate", "TEXT", "''"},
+		{"epic_tasks", "writer", "TEXT", "''"},
+		{"epic_tasks", "writer_reason", "TEXT", "''"},
+		{"epic_tasks", "additional_evidence", "TEXT", "'[]'"},
+		{"epic_tasks", "proof_pos", "INTEGER", "0"},
+		{"epic_tasks", "proof_runs", "TEXT", "''"},
+		{"epic_task_versions", "writer", "TEXT", "''"},
+		{"epic_task_versions", "writer_reason", "TEXT", "''"},
 		{"epic_tasks", "batch", "TEXT", "''"},
 		{"epic_turns", "told", "INTEGER", "0"},
 		{"epic_turns", "stop", "INTEGER", "0"},

@@ -68,17 +68,16 @@ type verifierResult struct {
 // met spends the attempt, and so does one its judge found undetermined, which did not show its conclusion: its failure
 // names the verdict and the judge's reason, which names what evidence was missing (greenNotMet). A run whose judge gave
 // no verdict reruns the unit while it differs from every earlier no verdict of the unit, by its capture or by how its
-// judge ended (noVerdictRerun, runNoVerdictKey), and one that repeats an earlier one goes on to review with a note that
-// says so. A met run is kept as the green run and goes to the review gates; with none, decideReview accepts it
-// unreviewed.
+// judge ended (noVerdictRerun, runNoVerdictKey), and one that repeats an earlier one goes on with a note that says so.
+// Keep each met run and advance to the next proof. Only after the final proof does the task reach its review gates;
+// with none, decideReview accepts it unreviewed.
 func decideGreen(view View) Action {
-	build := view.Task.Build
 	run := view.Run
 	if run == nil {
 		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
-		if view.Task.Evidence.Kind == evidence.KindTest {
+		if view.Task.RunItem(StageGreen).Kind == evidence.KindTest {
 			if action, decided := decideRepro(view); decided {
 				return action
 			}
@@ -97,20 +96,27 @@ func decideGreen(view View) Action {
 		)
 	}
 	if run.NotCaptured != "" {
-		return spend(view, "green not captured: "+run.NotCaptured)
+		return spend(view, greenFailure(view.Task, "green not captured: "+run.NotCaptured))
 	}
 	if run.Verdict == "" {
 		action, earlier, again := noVerdictRerun(view, run.ID, runNoVerdictKey(view, run))
 		if again {
 			return action
 		}
-		note := fmt.Sprintf("%s green: %s", taskLabel(view.Task.Seq), runRepeated(earlier, run))
-		return noted(view, greenToReview(build, run), note)
+		note := fmt.Sprintf("%s green: %s", proofLabel(view.Task), runRepeated(earlier, run))
+		return noted(view, afterGreen(view.Task, run), note)
 	}
 	if !run.Passed {
-		return spend(view, greenNotMet(*run))
+		return spend(view, greenFailure(view.Task, greenNotMet(*run)))
 	}
-	return Action{Kind: ActMove, Next: greenToReview(build, run)}
+	return Action{Kind: ActMove, Next: afterGreen(view.Task, run)}
+}
+
+func greenFailure(task store.EpicTask, reason string) string {
+	if len(task.AdditionalEvidence) == 0 {
+		return reason
+	}
+	return proofLabel(task) + ": " + reason
 }
 
 // greenNotMet returns the failure of a green run that was judged not met: `green not met: exit <n>, verdict <v>`, and
@@ -123,15 +129,20 @@ func greenNotMet(run store.EvidenceRun) string {
 	return failure + ": " + run.JudgeReason
 }
 
-// greenToReview returns build moved to the review gates with run as its green run: at the first gate, with its rerun
-// counted from zero and no no verdicts.
-func greenToReview(build store.TaskBuild, run *store.EvidenceRun) store.TaskBuild {
-	build.Stage = StageReview
-	build.GreenRun = run.ID
-	build.GatePos = 0
-	build.FindingPos = 0
+// afterGreen keeps this green and moves to the next proof, or to the first review gate after the last proof.
+func afterGreen(task store.EpicTask, run *store.EvidenceRun) store.TaskBuild {
+	build := task.Build
+	build.KeepProof(run.ID)
 	build.Rerun = 0
 	build.NoVerdicts = ""
+	if build.ProofPos < int64(len(task.AdditionalEvidence)) {
+		build.ProofPos++
+		return build
+	}
+	build.ProofPos = 0
+	build.Stage = StageReview
+	build.GatePos = 0
+	build.FindingPos = 0
 	return build
 }
 
@@ -195,7 +206,7 @@ func reproStderr(repro store.NodeCheck) string {
 // reports true; the note goes first, on a move that keeps the build at green. Once the note is kept, it reports false,
 // so the green run starts. A note already kept is not written again, so an outcome is noted once per attempt.
 func reproNoted(view View, outcome string) (Action, bool) {
-	note := fmt.Sprintf("%s attempt %d reproduction: %s", taskLabel(view.Task.Seq), view.Task.Build.Attempt, outcome)
+	note := fmt.Sprintf("%s attempt %d reproduction: %s", proofLabel(view.Task), view.Task.Build.Attempt, outcome)
 	if slices.Contains(view.Task.Notes, note) {
 		return Action{}, false
 	}

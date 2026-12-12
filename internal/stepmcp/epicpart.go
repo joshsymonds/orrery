@@ -1,6 +1,7 @@
 package stepmcp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,25 +13,29 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// The parts epic_get reads. The list parts give one line per item; contract, workflow and report give their text; task,
-// question, decision and turn give one item each.
+// List parts give one line per item, text parts give their text and singular parts give one item as protobuf JSON.
 const (
-	partTasks     = "tasks"
-	partTurns     = "turns"
-	partDecisions = "decisions"
-	partQuestions = "questions"
-	partHistory   = "history"
-	partContract  = "contract"
-	partWorkflow  = "workflow"
-	partReport    = "report"
-	partTask      = "task"
-	partQuestion  = "question"
-	partDecision  = "decision"
-	partTurn      = "turn"
+	partTasks        = "tasks"
+	partTurns        = "turns"
+	partDecisions    = "decisions"
+	partQuestions    = "questions"
+	partRequirements = "requirements"
+	partAmendments   = "amendments"
+	partHistory      = "history"
+	partContract     = "contract"
+	partWorkflow     = "workflow"
+	partReport       = "report"
+	partTask         = "task"
+	partQuestion     = "question"
+	partDecision     = "decision"
+	partTurn         = "turn"
+	partRequirement  = "requirement"
+	partAmendment    = "amendment"
 )
 
 // epicPartNames names the parts epic_get accepts, in the order its refusal of an unknown part lists them.
-const epicPartNames = "tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision, turn"
+const epicPartNames = "tasks, turns, decisions, questions, requirements, amendments, history, contract, workflow, " +
+	"report, task, question, decision, turn, requirement, amendment"
 
 // The limits of epic_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
 // runes; an absent or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
@@ -40,10 +45,7 @@ const (
 	itemTextCap      = 120
 )
 
-// checkEpicGetArgs refuses the arguments of epic_get that no read can answer: a part that is not one of epicPartNames, a
-// task, question, decision or turn given with a part other than its own, a task, question, decision or turn part without
-// its item, a turn that is not a positive integer, offset or limit with no part, and a negative offset or limit. It runs
-// before the epic is read.
+// checkEpicGetArgs refuses unknown parts, missing or mismatched item keys and invalid pages before reading the epic.
 func checkEpicGetArgs(args epicGetArgs) error {
 	if args.Part != "" && !isEpicPart(args.Part) {
 		return fmt.Errorf("part: unknown part %q, want one of %s", args.Part, epicPartNames)
@@ -74,21 +76,26 @@ func checkPageArgs(part string, paged pageArgs) error {
 	return nil
 }
 
-// checkItemArgs refuses a task, question, decision or turn given with a part other than its own, the task, question,
-// decision or turn part that lacks its item, and a turn that is not a positive integer.
+// checkItemArgs requires exactly the key matching a single-item part, and a positive integer for turn.
 func checkItemArgs(args epicGetArgs) error {
-	if err := checkItemKeys(args); err != nil {
-		return err
+	var missing string
+	for _, item := range []struct{ part, key, example string }{
+		{partTask, args.Task, "T3"},
+		{partQuestion, args.Question, "Q2"},
+		{partDecision, args.Decision, "DL3"},
+		{partTurn, args.Turn, "3"},
+		{partRequirement, args.Requirement, "R2"},
+		{partAmendment, args.Amendment, "A2"},
+	} {
+		if item.key != "" && args.Part != item.part {
+			return needsPart(item.part, item.part, args.Part)
+		}
+		if item.key == "" && args.Part == item.part {
+			missing = item.example
+		}
 	}
-	switch {
-	case args.Part == partTask && args.Task == "":
-		return errors.New("part task needs task, such as T3")
-	case args.Part == partQuestion && args.Question == "":
-		return errors.New("part question needs question, such as Q2")
-	case args.Part == partDecision && args.Decision == "":
-		return errors.New("part decision needs decision, such as DL3")
-	case args.Part == partTurn && args.Turn == "":
-		return errors.New("part turn needs turn, such as 3")
+	if missing != "" {
+		return fmt.Errorf("part %s needs %s, such as %s", args.Part, args.Part, missing)
 	}
 	if args.Part == partTurn {
 		if _, err := turnSeq(args.Turn); err != nil {
@@ -107,25 +114,7 @@ func turnSeq(turn string) (int64, error) {
 	return seq, nil
 }
 
-// checkItemKeys refuses a task, question, decision or turn given with a part other than its own.
-func checkItemKeys(args epicGetArgs) error {
-	if args.Task != "" && args.Part != partTask {
-		return needsPart("task", partTask, args.Part)
-	}
-	if args.Question != "" && args.Part != partQuestion {
-		return needsPart("question", partQuestion, args.Part)
-	}
-	if args.Decision != "" && args.Part != partDecision {
-		return needsPart("decision", partDecision, args.Part)
-	}
-	if args.Turn != "" && args.Part != partTurn {
-		return needsPart("turn", partTurn, args.Part)
-	}
-	return nil
-}
-
-// needsPart is the refusal of key, a task, question, decision or turn, given with a call whose part is part rather than
-// want. An empty part means the call names no part.
+// needsPart refuses a key given to a part other than want. An empty part means the call names no part.
 func needsPart(key, want, part string) error {
 	if part == "" {
 		return fmt.Errorf("%s needs part %s", key, want)
@@ -136,8 +125,8 @@ func needsPart(key, want, part string) error {
 // isEpicPart reports whether part is one of the parts epic_get reads.
 func isEpicPart(part string) bool {
 	switch part {
-	case partTasks, partTurns, partDecisions, partQuestions, partHistory, partContract, partWorkflow, partReport,
-		partTask, partQuestion, partDecision, partTurn:
+	case partTasks, partTurns, partDecisions, partQuestions, partRequirements, partAmendments, partHistory,
+		partContract, partWorkflow, partReport, partTask, partQuestion, partDecision, partTurn, partRequirement, partAmendment:
 		return true
 	}
 	return false
@@ -152,8 +141,7 @@ func epicGetText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	return epicPartText(args, epic)
 }
 
-// epicPartText returns the text of the part args names, paged as its kind pages. A task, question, decision or turn the
-// epic lacks is an error.
+// epicPartText returns the page of the part args names. An item the epic lacks is an error.
 func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
@@ -165,6 +153,10 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 		return pageList(partDecisions, mapItems(epic.GetDecisions(), decisionItem), paged), nil
 	case partQuestions:
 		return pageList(partQuestions, mapItems(epic.GetQuestions(), questionItem), paged), nil
+	case partRequirements:
+		return pageList(partRequirements, mapItems(epic.GetContract().GetRequirements(), requirementItem), paged), nil
+	case partAmendments:
+		return pageList(partAmendments, mapItems(epic.GetAmendments(), amendmentItem), paged), nil
 	case partHistory:
 		lines := slices.Concat(mapItems(epic.GetTriggers(), triggerItem), mapItems(epic.GetTells(), tellItem))
 		return pageList(partHistory, lines, paged), nil
@@ -182,28 +174,28 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 			return "", err
 		}
 		return pageText(partReport, text, paged), nil
-	default: // The part is task, question, decision or turn: checkEpicGetArgs accepts no other part here.
+	default:
 		return itemPartText(args, epic)
 	}
 }
 
-// itemPartText returns the text of the one item args names, which is a task, decision or turn, or else a question. An
-// item the epic lacks is an error.
+// itemPartText returns one item as paged protobuf JSON, including the entire evidence spec when present.
 func itemPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTask:
-		task, ok := itemNamed(epic.GetTasks(), args.Task)
-		if !ok {
-			return "", fmt.Errorf("task: no task %s in epic %s", args.Task, args.ID)
-		}
-		return pageItem(partTask, task, paged)
+		return namedItemPage(args, epic.GetTasks(), args.Task, paged)
 	case partDecision:
-		decision, ok := itemNamed(epic.GetDecisions(), args.Decision)
-		if !ok {
-			return "", fmt.Errorf("decision: no decision %s in epic %s", args.Decision, args.ID)
+		return namedItemPage(args, epic.GetDecisions(), args.Decision, paged)
+	case partRequirement:
+		return namedItemPage(args, epic.GetContract().GetRequirements(), args.Requirement, paged)
+	case partAmendment:
+		for _, amendment := range epic.GetAmendments() {
+			if fmt.Sprintf("A%d", amendment.GetSeq()) == args.Amendment {
+				return pageItem(partAmendment, amendment, paged)
+			}
 		}
-		return pageItem(partDecision, decision, paged)
+		return "", fmt.Errorf("amendment: no amendment %s in epic %s", args.Amendment, args.ID)
 	case partTurn:
 		seq, err := turnSeq(args.Turn)
 		if err != nil {
@@ -214,13 +206,21 @@ func itemPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 			return "", fmt.Errorf("turn: no turn %d in epic %s", seq, args.ID)
 		}
 		return pageItem(partTurn, turn, paged)
-	default: // The part is question: checkEpicGetArgs accepts no other part here.
-		question, ok := itemNamed(epic.GetQuestions(), args.Question)
-		if !ok {
-			return "", fmt.Errorf("question: no question %s in epic %s", args.Question, args.ID)
-		}
-		return pageItem(partQuestion, question, paged)
+	default: // checkEpicGetArgs accepts only question here.
+		return namedItemPage(args, epic.GetQuestions(), args.Question, paged)
 	}
+}
+
+// namedItemPage looks up an item by its exact stored id and pages only that item.
+func namedItemPage[Item interface {
+	proto.Message
+	GetId() string
+}](args epicGetArgs, items []Item, id string, paged pageArgs) (string, error) {
+	item, ok := itemNamed(items, id)
+	if !ok {
+		return "", fmt.Errorf("%s: no %s %s in epic %s", args.Part, args.Part, id, args.ID)
+	}
+	return pageItem(args.Part, item, paged)
 }
 
 // itemNamed returns the item of items whose id is id, and whether there is one.
@@ -319,6 +319,18 @@ func mapItems[Item any](items []Item, line func(Item) string) []string {
 		lines = append(lines, line(item))
 	}
 	return lines
+}
+
+// requirementItem indexes the contract without the capture or its output.
+func requirementItem(requirement *v1.EpicRequirement) string {
+	kind := cmp.Or(requirement.GetItem().GetKind(), requirement.GetKind())
+	return itemLine([]string{requirement.GetId(), kind}, requirement.GetText())
+}
+
+// amendmentItem identifies an amendment and the Requirement it concerns without either evidence item.
+func amendmentItem(amendment *v1.EpicAmendment) string {
+	return itemLine([]string{fmt.Sprintf("A%d", amendment.GetSeq()), amendment.GetRequirement(), amendment.GetState()},
+		amendment.GetReason())
 }
 
 // taskItem returns the line of a task: its id and status, then its title.

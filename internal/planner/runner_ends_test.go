@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -216,7 +216,7 @@ func TestRunnerRefusedAgentStartFreesTurnAndParksEpicWithErrorText(t *testing.T)
 		name string
 		err  error
 	}{
-		{name: "unresolved agent", err: fmt.Errorf("resolve agent of step step-1: %w", agents.ErrUnresolved)},
+		{name: "unknown role", err: fmt.Errorf("resolve role of step step-1: %w", roles.ErrNoRole)},
 		{name: "bad agent", err: enginehost.ErrBadAgent},
 	}
 	for _, refusal := range refusals {

@@ -39,15 +39,12 @@ type StepPrompt struct {
 	Loop     *store.StepLoop
 }
 
-// fileContinuer is a stepSessions that continues a step with the host its agent files are read through named. Manager
-// is one: a step it respawns to take a prompt reads its agents through that host, not the manager's own.
+// fileContinuer checks the directory of a respawned step on its host (see Manager.continueWithFiles).
 type fileContinuer interface {
 	continueWithFiles(ctx context.Context, id string, prompt StepPrompt, files hostexec.Files) error
 }
 
-// hostSessions is the stepSessions a run on host drives. Its Continue names host as the files a respawned step reads
-// its agents through, so a step under an epic stored on host reads its agents there, and never on the controller. A
-// stepSessions that cannot name files is continued with its own Continue.
+// hostSessions continues a step through its host when the sessions can check the directory there.
 type hostSessions struct {
 	stepSessions
 	host hostexec.Host

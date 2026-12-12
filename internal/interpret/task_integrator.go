@@ -238,7 +238,7 @@ func (r *Runner) taskRoundStart(
 	if dir == "" {
 		return enginehost.StepStart{}, errors.New("the runner was not given a state directory")
 	}
-	agent, err := roles.AgentOr(r.getenv, roleIntegrator, roleRelease)
+	role, err := roles.GetOr(r.getenv, roleIntegrator, roleRelease)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("read the role of the task integrator: %w", err)
 	}
@@ -270,7 +270,7 @@ func (r *Runner) taskRoundStart(
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID: act.IDs[0], Agent: agent, Prompt: prompt, Schema: TaskIntegratorSchema, Workspace: merge.worktree,
+		ID: act.IDs[0], Agent: role.Name, Prompt: prompt, Schema: TaskIntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, ReturnCheck: check,
 		Role:    "task-integrator",
 		Purpose: fmt.Sprintf("Integrate T%d into %s.", task.Seq, build.Slug(epic.ID)),

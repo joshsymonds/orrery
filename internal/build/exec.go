@@ -163,9 +163,9 @@ func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, view View, a
 // it. A run the evidence refuses started nothing, and is handled as startFault decides.
 func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq := view.Task.Seq
-	_, err := r.evidence.RunTask(
-		ctx, action.ID, epic.ID, seq, action.Revision, action.Phase, view.Task.Build.Rerun > 0,
-	)
+	// All proofs share a task label. Request a fresh ruling even if another proof used identical inputs.
+	fresh := view.Task.Build.Rerun > 0 || len(view.Task.AdditionalEvidence) > 0
+	_, err := r.evidence.RunTask(ctx, action.ID, epic.ID, seq, action.Revision, action.Phase, fresh)
 	if errors.Is(err, enginehost.ErrEvidenceRefused) {
 		return r.execute(ctx, epic, view, startFault(view, err))
 	}
@@ -216,7 +216,12 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
-	to := endedBuild(from, cause)
+	to := from
+	if from.Stage == StageGreen && view.Run != nil && len(view.Task.AdditionalEvidence) > 0 {
+		// Keep the failing run alongside the earlier greens for the next ruling.
+		to.KeepProof(view.Run.ID)
+	}
+	to = endedBuild(to, cause)
 	if action.Decision != nil {
 		to.Decisions++
 	}
@@ -279,7 +284,9 @@ func (r *Runner) unitFacts(ctx context.Context, view View, action Action) (failu
 		if err != nil {
 			return failureFacts{}, false, err
 		}
-		return greenFacts(*view.Run, log), true, nil
+		facts := greenFacts(*view.Run, log)
+		facts.Proof = view.Task.Build.ProofPos
+		return facts, true, nil
 	case failureFinding:
 		return findingFacts(action.Move.Gate), true, nil
 	}
@@ -341,7 +348,7 @@ func tryTree(view View, from store.TaskBuild) string {
 }
 
 // nextTry starts the task's next try, action's Next, in one write (store.Store.StartTry). The kind of the try is an
-// attempt when the implementer writes it, and an orchestrator's try when the orchestrator does, as action's Writer names.
+// ordinary attempt for the current writer or an orchestrator-directed try when the version changes the writer.
 // The kept work moves onto the base the try lands on first (carry), and when git keeps the work rather than moving it,
 // the try's version names the ref it is kept on (withCarryNote). A carry that fails writes nothing, and the next pass
 // tries again. A task whose try is still open is a request, which the orchestrator's writer hands on: that try ends
@@ -358,7 +365,7 @@ func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, act
 		version = withCarryNote(version, view.Task.Deliverable, note)
 	}
 	kind := store.RungAttempt
-	if action.Writer == writerOrchestrator {
+	if version.Writer != "" {
 		kind = store.RungOrchestrator
 	}
 	if !endedTry(view.Task) {

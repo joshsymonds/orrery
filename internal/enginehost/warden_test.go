@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -569,12 +570,23 @@ const (
 	wardenTestHome       = "/state/orrery/warden"
 )
 
-// wardenTestGetenv writes a role file that names the warden's agent, in a fresh XDG_CONFIG_HOME, and returns the getenv
+// wardenTestGetenv writes a role file that has the warden's table, in a fresh XDG_CONFIG_HOME, and returns the getenv
 // that names it.
 func wardenTestGetenv(t *testing.T) func(string) string {
 	t.Helper()
+	return wardenTestRoleGetenv(t, wardenTestRole("warden"))
+}
+
+// wardenTestRole returns the role name, as a role file's table for it writes it: claude's harness and no other field.
+func wardenTestRole(name string) roles.Role {
+	return roles.Role{Name: name, Harness: roles.HarnessClaude}
+}
+
+// wardenTestRoleGetenv writes rs as the role file of a fresh XDG_CONFIG_HOME, and returns the getenv that names it.
+func wardenTestRoleGetenv(t *testing.T, rs ...roles.Role) func(string) string {
+	t.Helper()
 	home := t.TempDir()
-	stepGateWriteFile(t, filepath.Join(home, "orrery", "roles.toml"), "warden = \"warden-agent\"\n")
+	rolestest.Write(t, home, rs...)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return home
@@ -640,8 +652,8 @@ func checkWardenStart(t *testing.T, start StepStart, result string) {
 		t.Errorf("step runs as read-only %v, task %q, epic %q, host %q; want read-only, warden:box, no epic, %s",
 			start.ReadOnly, start.Task, start.Epic, start.Host, wardenTestController)
 	}
-	if start.Workspace != wardenTestHome || start.Revision != "" || start.Agent != "warden-agent" {
-		t.Errorf("step runs in %q at %q as agent %q; want %s at HEAD as warden-agent",
+	if start.Workspace != wardenTestHome || start.Revision != "" || start.Agent != "warden" {
+		t.Errorf("step runs in %q at %q under role %q; want %s at HEAD under the warden role",
 			start.Workspace, start.Revision, start.Agent, wardenTestHome)
 	}
 	if !start.Unjudged || start.ReturnCheck == nil {

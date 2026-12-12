@@ -368,8 +368,6 @@ func TestContractRecordGetGivesVersionsAndStates(t *testing.T) {
 		Work: []*orreryv1.ContractRequirementWork{
 			{Id: "R1", Text: "Synthetic requirement.", State: "not started"},
 		},
-		// The newest version's body is 44 lines above its checks, at the default thresholds.
-		Length: &orreryv1.ContractLength{Lines: 44, Warn: 41, Strong: 61},
 		// No row write rated F1, so version 1, which first held it, names its proposal as the rating.
 		Rated: []*orreryv1.ContractFailureRated{{
 			Row: "F1", Version: 1, Writer: contractWriterB, Words: "Synthetic proposal.", Time: contractTimeB,

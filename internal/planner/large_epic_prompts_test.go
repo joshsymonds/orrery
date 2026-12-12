@@ -2,8 +2,11 @@ package planner
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/largeepictest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -37,4 +40,63 @@ func TestLargeEpicPromptsPlanner(t *testing.T) {
 		t.Fatalf("Prompt: %v", err)
 	}
 	largeepictest.CheckSize(t, "planner", prompt)
+	largeepictest.CheckDecisions(t, prompt, largeepictest.Summary{ID: epic.ID, Turns: true})
+}
+
+func TestLargeEpicPromptsPlannerIndexesEveryRequirementWithoutCaptures(t *testing.T) {
+	t.Parallel()
+	epic := largeepictest.Grow(store.EpicRow{ID: "test-long"})
+	large := strings.Repeat("é", 20000) + "not-in-the-index"
+	for i := range epic.Requirements {
+		r := &epic.Requirements[i]
+		r.Text = r.ID + " restart " + large
+		r.Evidence = "raw-evidence-" + large
+		r.Item.Capture = []string{"raw-capture-" + large}
+		r.Item.Conclusion = "raw-conclusion-" + large
+	}
+	epic.Requirements[0].Item.AfterRelease = true
+	task := &epic.Tasks[0]
+	task.Requirements = []string{"R2", "R15"}
+	task.Writer, task.WriterReason = "builder", "The restart and cleanup share state."
+	task.Evidence = epic.Requirements[1].Item
+	task.AdditionalEvidence = []evidence.Item{epic.Requirements[14].Item}
+	prompt := promptOf(t, epic, largeepictest.TurnCount, summaryTestTrigger("T1-approach"))
+	largeepictest.CheckSize(t, "planner", prompt)
+	largeepictest.CheckDecisions(t, prompt, largeepictest.Summary{ID: epic.ID, Turns: true})
+	if !utf8.ValidString(prompt) {
+		t.Fatal("a preview split a rune")
+	}
+	for _, marker := range []string{"not-in-the-index", "raw-evidence-", "raw-capture-", "raw-conclusion-"} {
+		if strings.Contains(prompt, marker) {
+			t.Errorf("planner prompt includes %s", marker)
+		}
+	}
+	for _, r := range epic.Requirements {
+		if n := strings.Count(prompt, "- "+r.ID+": "+r.ID+" restart é"); n != 1 {
+			t.Errorf("got %d previews of %s, want 1", n, r.ID)
+		}
+	}
+	inOrder(t, prompt,
+		"… [capture; after release]", "… [capture]",
+		`epic_get with {"id":"test-long","part":"requirement","requirement":"<id>"}`,
+		"## Tasks", "  requirements: R2, R15", "  evidence: 1 primary, 1 additional; epic_get part task, task T1",
+		"  writer: builder", "  writer_reason: The restart and cleanup share state.",
+	)
+}
+
+func TestLargeEpicSteeringUsesTheRequirementAndDecisionTools(t *testing.T) {
+	t.Parallel()
+	epic := largeepictest.Grow(store.EpicRow{ID: "long-steering"})
+	epic.Requirements[0].Item.Capture = []string{strings.Repeat("raw-capture-", 30000)}
+	lines, err := SteeringLines(epic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := strings.Join(lines, "\n")
+	largeepictest.CheckSize(t, "steering", prompt)
+	largeepictest.CheckDecisions(t, prompt, largeepictest.Summary{ID: epic.ID})
+	if strings.Contains(prompt, "raw-capture-") ||
+		!strings.Contains(prompt, `epic_get with {"id":"long-steering","part":"requirement","requirement":"<id>"}`) {
+		t.Error("steering needs the requirement index and tool, without the capture")
+	}
 }

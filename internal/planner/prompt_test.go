@@ -121,6 +121,32 @@ func inOrder(t *testing.T, got string, wants ...string) {
 	}
 }
 
+func TestFullContractRetainsExactEvidenceAndCompactContractPointsToIt(t *testing.T) {
+	t.Parallel()
+	epic := syntheticEpic()
+	full, err := ContractLines(epic)
+	if err != nil {
+		t.Fatalf("ContractLines: %v", err)
+	}
+	inOrder(t, strings.Join(full, "\n"),
+		"- R1: a trigger is claimed", "  evidence: store test", "  kind: test",
+		`  evidence item: {"capture":["go","test","./internal/store/"],"limit":120,"artifacts":null,"supplied":null,`+
+			`"conclusion":"the trigger test passes","judge":"haiku-high","kind":"test",`+
+			`"tests":["internal/store/triggers_test.go"]}`,
+	)
+	compact, err := CompactContractLines(epic)
+	if err != nil {
+		t.Fatalf("CompactContractLines: %v", err)
+	}
+	text := strings.Join(compact, "\n")
+	inOrder(t, text, "Requirements:\n- R1: a trigger is claimed [test]",
+		`epic_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
+		"offset", "limit", "Gates:", "Review gates: review", "Must Not Ship:", "Checks: just check")
+	if strings.Contains(text, "internal/store/") || strings.Contains(text, "the trigger test passes") {
+		t.Fatal("compact contract inlined a capture or conclusion")
+	}
+}
+
 func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 	t.Parallel()
 	prompt := promptOf(t, syntheticEpic(), 2, triggersNamingT1())
@@ -141,12 +167,8 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"  why: R3",
 		"  cost: one file",
 		"Requirements:",
-		"- R1: a trigger is claimed",
-		"  evidence: store test",
-		"  kind: test",
-		`  evidence item: {"capture":["go","test","./internal/store/"],"limit":120,"artifacts":null,"supplied":null,`+
-			`"conclusion":"the trigger test passes","judge":"haiku-high","kind":"test",`+
-			`"tests":["internal/store/triggers_test.go"]}`,
+		"- R1: a trigger is claimed [test]",
+		`epic_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
 		"Gates:",
 		`- check: command ["just","check"]`,
 		"  limit: 600s",
@@ -192,8 +214,7 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"  requirements: R1",
 		"  contributes: R2",
 		"  gate: check",
-		`  evidence: {"capture":["scripts/check"],"limit":60,"artifacts":null,"supplied":null,`+
-			`"conclusion":"the task is done","judge":"a judge"}`,
+		"  evidence: 1 primary, 0 additional; epic_get part task, task T1",
 		"## Triggers",
 		"- created: epic created",
 		"- answered-1: owner answered Q1",

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -98,8 +98,8 @@ func requireRetryStands(t *testing.T, s *store.Store, reason string) {
 // yields to a retry that lands between its decision and its claim.
 func TestRunnerParkTurnYieldsToARetrySinceItsClaim(t *testing.T) {
 	t.Parallel()
-	roleErr := errors.New("no role file /home/user/.config/orrery/roles.toml")
-	unresolved := fmt.Errorf("resolve agent %q: %w", runnerAgent, agents.ErrUnresolved)
+	roleErr := errors.New("no role file /home/user/.config/orrery/role-definitions.toml")
+	unresolved := fmt.Errorf("resolve role %q: %w", runnerAgent, roles.ErrNoRole)
 
 	for _, beforeClaim := range []bool{false, true} {
 		t.Run(fmt.Sprintf("pass decides a park, retry before the claim %t", beforeClaim), func(t *testing.T) {

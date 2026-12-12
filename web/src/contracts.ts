@@ -1,11 +1,10 @@
 // The rules and words a contract shares across its page, its band, the transcript block and the dock: what is left to
-// settle, when Accept is offered, the record line and who made each change, the length meter, the band's words for the
+// settle, when Accept is offered, the record line and who made each change, the band's words for the
 // design and each of its contracts, what a contract starts after, the rating tones and the About message.
 
 import type {
   ContractDecision,
   ContractLeft,
-  ContractLength,
   ContractRowWrite,
   ContractStateChange,
   ContractsGetResponse,
@@ -13,7 +12,6 @@ import type {
   ContractWorking,
 } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignContract, DesignDelegation, DesignStep, RecordMaker } from "./gen/orrery/v1/designs_pb";
-import type { MeterStat } from "./meter";
 import { clock } from "./reader";
 
 // RowAbout is the row a dock About concerns: the row's name across its design, which is its contract's short name and
@@ -353,27 +351,6 @@ export function ratingTone(rating: string): "" | "live" | "bad" {
     return "live";
   }
   return "";
-}
-
-// lengthBarLines is the length the meter's bar is full at: past the strong warning, by as much again as the warning is
-// below it, so a contract at the strong warning fills most of the bar and one past it fills the rest.
-function lengthBarLines(length: ContractLength): number {
-  return Number(length.strong) + Number(length.strong - length.warn);
-}
-
-// lengthStatOf is a contract's length as the decision line's meter draws it, from the length its Get carries: its lines,
-// with "long" from the warning threshold and "very long" from the strong one, at ok, warn or crit; the bar filled to the
-// lines against the full bar; and the title that says what is counted and that length never refuses.
-export function lengthStatOf(length: ContractLength): { stat: MeterStat; title: string } {
-  const lines = Number(length.lines);
-  const level = length.lines >= length.strong ? "crit" : length.lines >= length.warn ? "warn" : "ok";
-  const words = level === "crit" ? " · very long" : level === "warn" ? " · long" : "";
-  const full = lengthBarLines(length);
-  const percent = full > 0 ? Math.min(100, Math.round((100 * lines) / full)) : 0;
-  return {
-    stat: { label: "length", value: `${lines} lines${words}`, percent, level },
-    title: `${lines} lines of rows and prose above the checks. Long from ${length.warn}, very long from ${length.strong}; never refused.`,
-  };
 }
 
 // aboutMessage is the message sent with a row's About: the row's name and text, then the draft.

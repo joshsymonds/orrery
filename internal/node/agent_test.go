@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -240,7 +241,7 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 				want := tc.want
 				want.Session = tc.name
 				want.Dir = spec.Dir
-				if got != want {
+				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("holders got spec %+v, want %+v", got, want)
 				}
 			default:

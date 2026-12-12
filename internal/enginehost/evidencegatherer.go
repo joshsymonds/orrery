@@ -369,9 +369,9 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	if err != nil {
 		return store.EvidenceGatherer{}, gathererGiven{}, false, err
 	}
-	agent, err := roles.AgentOr(g.cfg.Getenv, "evidence", "planner")
+	role, err := roles.GetOr(g.cfg.Getenv, "evidence", "planner")
 	if err != nil {
-		return store.EvidenceGatherer{}, gathererGiven{}, false, fmt.Errorf("agent of the evidence gatherer: %w", err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false, fmt.Errorf("role of the evidence gatherer: %w", err)
 	}
 	prompt, err := g.prompt(ctx, row, open, asks)
 	if err != nil {
@@ -382,7 +382,7 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 		revision = row.Base
 	}
 	step, err := g.cfg.Steps.Start(ctx, StepStart{
-		ID: id, Agent: agent, Prompt: prompt, Schema: gathererSchema, Workspace: row.Repository, Revision: revision,
+		ID: id, Agent: role.Name, Prompt: prompt, Schema: gathererSchema, Workspace: row.Repository, Revision: revision,
 		ReadOnly: true, Epic: epic, Task: gathererTask, Role: evidenceGathererRole,
 	})
 	if errors.Is(err, ErrStepExists) {

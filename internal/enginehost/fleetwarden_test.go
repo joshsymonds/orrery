@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -357,36 +358,41 @@ func fleetLaunchRow() store.StepRow {
 	return wardenDoneRow(`{"choice":"launch","class":"gates","reason":"no room for r1","nextLook":600}`)
 }
 
-// TestFleetWardenStepStartsOnWakeOneAtATime checks that one step runs at a time for the whole fleet: the wakes that
-// arrive while a step runs wait, and the next step starts once the running one ends, for all of them, merged into one
-// wake of each reason.
-// TestFleetWardenRunsUnderItsOwnRole: the fleet warden's step runs under the agent the role file names for
-// fleet_warden, and under the host warden's when it names none.
+// TestFleetWardenRunsUnderItsOwnRole checks the fleet, host and planner fallback order.
 func TestFleetWardenRunsUnderItsOwnRole(t *testing.T) {
-	cases := []struct{ name, file, want string }{
-		{"its own role", "fleet_warden = \"fleet-agent\"\nwarden = \"warden-agent\"\n", "fleet-agent"},
-		{"the host warden's when it names none", "warden = \"warden-agent\"\n", "warden-agent"},
+	cases := []struct {
+		name  string
+		roles []roles.Role
+		want  string
+	}{
+		{
+			"its own role",
+			[]roles.Role{wardenTestRole("fleet_warden"), wardenTestRole("warden"), wardenTestRole("planner")},
+			"fleet_warden",
+		},
+		{"the host warden", []roles.Role{wardenTestRole("warden"), wardenTestRole("planner")}, "warden"},
+		{"the planner", []roles.Role{wardenTestRole("planner")}, "planner"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFleetWardenTest(t, "")
-			home := t.TempDir()
-			stepGateWriteFile(t, filepath.Join(home, "orrery", "roles.toml"), tc.file)
-			f.warden.cfg.Getenv = func(key string) string {
-				if key == "XDG_CONFIG_HOME" {
-					return home
-				}
-				return ""
-			}
+			f.warden.cfg.Getenv = wardenTestRoleGetenv(t, tc.roles...)
 			f.wake(grants.FleetWakeNoRoom)
 			<-f.steps.starts
-			if got := f.steps.stepStarts()[0].Agent; got != tc.want {
+			start := f.steps.stepStarts()[0]
+			if start.Role != fleetWardenStepRole {
+				t.Errorf("fleet warden telemetry role = %q, want %q", start.Role, fleetWardenStepRole)
+			}
+			if got := start.Agent; got != tc.want {
 				t.Errorf("fleet warden step agent = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
+// TestFleetWardenStepStartsOnWakeOneAtATime checks that one step runs at a time for the whole fleet: the wakes that
+// arrive while a step runs wait, and the next step starts once the running one ends, for all of them, merged into one
+// wake of each reason.
 func TestFleetWardenStepStartsOnWakeOneAtATime(t *testing.T) {
 	f := newFleetWardenTest(t, "")
 	f.wake(grants.FleetWakeNoRoom)

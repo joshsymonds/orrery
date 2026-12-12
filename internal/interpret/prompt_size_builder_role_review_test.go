@@ -2,7 +2,6 @@ package interpret
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -48,7 +47,7 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 			role: "gate-triage",
 			start: func(t *testing.T) enginehost.StepStart {
 				t.Helper()
-				rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+				rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
 				if _, err := rig.triage.TriageStepGate(context.Background(), rig.failure()); err != nil {
 					t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
 				}
@@ -76,7 +75,7 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 			role: "review-verifier",
 			start: func(t *testing.T) enginehost.StepStart {
 				t.Helper()
-				w := newVerifyWorld(t, map[string]string{roleVerify: verifyAgent, roleJudge: verifyJudgeAgent})
+				w := newVerifyWorld(t, claudeRole(roleVerify), claudeRole(roleJudge))
 				return verifyStart(t, w, kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0))
 			},
 		},

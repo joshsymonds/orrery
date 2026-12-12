@@ -151,7 +151,7 @@ func BriefAfter(
 			gateNeededRule,
 		},
 		declaredLines(task.GateChanges),
-		evidenceLines(task.Evidence),
+		evidenceLines(task.Evidence), extraProofLines(task),
 		[]string{"Requirements:"},
 		requirementLines(epic.Requirements, task.Requirements),
 		[]string{"Must Not Ship:"},
@@ -429,19 +429,9 @@ func floorProvenLines(task store.EpicTask, gate store.StepCheck) []string {
 		items = append(items, fmt.Sprintf("the task's gate %s passed on the implementer's commit in round %d",
 			task.Gate, gate.Round))
 	}
-	for _, run := range []struct {
-		label string
-		run   *store.EvidenceRun
-	}{{"red at the base", task.Red}, {"green at the revision", task.Green}} {
-		if run.run == nil || run.run.Ended.IsZero() {
-			continue
-		}
-		line := fmt.Sprintf("the task's capture, %s %s: exit %d, verdict %s", run.label, run.run.Revision,
-			run.run.Exit, run.run.Verdict)
-		if run.run.JudgeReason != "" {
-			line += ": " + run.run.JudgeReason
-		}
-		items = append(items, line)
+	items = append(items, proofResults("the task's capture", task.Red, task.Green)...)
+	for i, runs := range task.AdditionalRuns {
+		items = append(items, proofResults(extraProofName(i), runs.Red, runs.Green)...)
 	}
 	if len(items) == 0 {
 		return nil
@@ -537,8 +527,62 @@ func bullets(items []string) []string {
 	return lines
 }
 
-// reviewEvidenceHeading heads the evidence a task reviewer judges: the task's own evidence item, with the conclusion it
-// must show.
+// extraProofName numbers additional items after the primary proof.
+func extraProofName(index int) string {
+	const firstExtra = 2
+	return fmt.Sprintf("proof %d", index+firstExtra)
+}
+
+// extraProofLines gives the writer and orchestrator each additional obligation and its own results. Logs remain on
+// the named runs rather than multiplying the primary red log excerpt by the size of the slice.
+func extraProofLines(task store.EpicTask) []string {
+	if len(task.AdditionalEvidence) == 0 {
+		return nil
+	}
+	lines := []string{
+		"The evidence above is proof 1. Each proof is judged independently on its own capture or files. " +
+			"The implementer must run every named capture and wait for it to finish.",
+	}
+	for i, item := range task.AdditionalEvidence {
+		name := extraProofName(i)
+		if line, ok := reviewEvidenceLine(name, item); ok {
+			lines = append(lines, line)
+		}
+		if i < len(task.AdditionalRuns) {
+			runs := task.AdditionalRuns[i]
+			lines = append(lines, proofResults(name, runs.Red, runs.Green)...)
+		}
+	}
+	return lines
+}
+
+func proofResults(name string, red, green *store.EvidenceRun) []string {
+	var lines []string
+	for _, result := range []struct {
+		label string
+		run   *store.EvidenceRun
+	}{{"red at the base", red}, {"green at the revision", green}} {
+		run := result.run
+		if run == nil || run.Ended.IsZero() {
+			continue
+		}
+		line := fmt.Sprintf("%s, %s %s: exit %d, verdict %s", name, result.label, run.Revision, run.Exit, run.Verdict)
+		if run.JudgeReason != "" {
+			line += ": " + run.JudgeReason
+		}
+		if run.NotCaptured != "" {
+			line += "; not captured: " + run.NotCaptured
+		}
+		if run.ID != "" {
+			line += " (run " + run.ID + ")"
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// reviewEvidenceHeading heads the evidence a task reviewer judges: the task's own evidence items, with the conclusions
+// they must show.
 const reviewEvidenceHeading = "Evidence (the task's own evidence and the conclusion it must show):"
 
 // reviewEvidenceLines renders, for a task reviewer, the task's own evidence item as a bullet, or none when it has no
@@ -549,8 +593,14 @@ const reviewEvidenceHeading = "Evidence (the task's own evidence and the conclus
 // task claims is not listed.
 func reviewEvidenceLines(task store.EpicTask) []string {
 	var items []string
-	if line, ok := reviewEvidenceLine(fmt.Sprintf("T%d", task.Seq), task.Evidence); ok {
+	label := taskLabel(task.Seq)
+	if line, ok := reviewEvidenceLine(label, task.Evidence); ok {
 		items = append(items, line)
+	}
+	for i, item := range task.AdditionalEvidence {
+		if line, ok := reviewEvidenceLine(label+" "+extraProofName(i), item); ok {
+			items = append(items, line)
+		}
 	}
 	return bullets(items)
 }

@@ -32,19 +32,19 @@ type epicDecisionArgs struct {
 // epicListArgs is the arguments of epic_list, which takes none.
 type epicListArgs struct{}
 
-// epicGetArgs is the arguments of epic_get, described for its input schema. Without part, the call returns the epic's
-// one-screen summary. part names the part to read; task, question, decision and turn name the one item a single-item part
-// reads. offset and limit page the part, counting items for a list part and runes for a text part or an item. They are
-// pointers, so that a key given with a zero value is told from a key left out.
+// epicGetArgs names the epic, an optional part and its matching item key. Page offsets and limits count
+// list items or text runes; their pointers distinguish an explicit zero from an omitted value.
 type epicGetArgs struct {
-	ID       string `json:"id"                 jsonschema:"the id of the stored epic"`
-	Part     string `json:"part,omitempty"     jsonschema:"the part of the epic to read: tasks, turns, decisions, questions or history, one line per item; contract, workflow or report, its text; or task, question, decision or turn, one item. Omit it for the one-screen summary"`
-	Task     string `json:"task,omitempty"     jsonschema:"the id of the task to read, such as T3: required with part task, and refused with any other part"`
-	Question string `json:"question,omitempty" jsonschema:"the id of the question to read, such as Q2: required with part question, and refused with any other part"`
-	Decision string `json:"decision,omitempty" jsonschema:"the id of the decision to read, such as DL3: required with part decision, and refused with any other part"`
-	Turn     string `json:"turn,omitempty"     jsonschema:"the number of the turn to read, a positive integer such as 3: required with part turn, and refused with any other part"`
-	Offset   *int   `json:"offset,omitempty"   jsonschema:"the first item of a list part, or the first rune of a text part or an item, to read: 0 when omitted; needs a part"`
-	Limit    *int   `json:"limit,omitempty"    jsonschema:"the most items of a list part, or runes of a text part or an item, to read: 50 items or 8000 runes when omitted or 0; needs a part"`
+	ID          string `json:"id"                    jsonschema:"the id of the stored epic"`
+	Part        string `json:"part,omitempty"        jsonschema:"the part of the epic to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary"`
+	Task        string `json:"task,omitempty"        jsonschema:"the id of the task to read, such as T3: required with part task, and refused with any other part"`
+	Question    string `json:"question,omitempty"    jsonschema:"the id of the question to read, such as Q2: required with part question, and refused with any other part"`
+	Decision    string `json:"decision,omitempty"    jsonschema:"the id of the decision to read, such as DL3: required with part decision, and refused with any other part"`
+	Turn        string `json:"turn,omitempty"        jsonschema:"the number of the turn to read, a positive integer such as 3: required with part turn, and refused with any other part"`
+	Requirement string `json:"requirement,omitempty" jsonschema:"the id of the requirement to read, such as R2: required with part requirement, and refused with any other part"`
+	Amendment   string `json:"amendment,omitempty"   jsonschema:"the id of the amendment to read, such as A2: required with part amendment, and refused with any other part"`
+	Offset      *int   `json:"offset,omitempty"      jsonschema:"the first item of a list part, or the first rune of a text part or an item, to read: 0 when omitted; needs a part"`
+	Limit       *int   `json:"limit,omitempty"       jsonschema:"the most items of a list part, or runes of a text part or an item, to read: 50 items or 8000 runes when omitted or 0; needs a part"`
 }
 
 // epicAnswerArgs is the arguments of epic_answer, described for its input schema as epicCreateArgs is.
@@ -194,15 +194,16 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			Name: "epic_get",
 			Step: true,
 			Description: "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, " +
-				"title and phase, whether it is paused or why it is parked, its open questions, its task counts by " +
-				"status, and each part with its item count and byte size. With part, it returns that part, one of " +
-				"tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision " +
-				"and turn. tasks, turns, decisions, questions and history give one line per item, 50 from offset by " +
-				"default, and an offset <n> continues line when items remain past them. task (with task such as T3), " +
-				"question (with question such as Q2), decision (with decision such as DL3) and turn (with turn such " +
-				"as 3) return that item whole as protobuf JSON. contract, workflow, report, task, question, decision " +
-				"and turn return limit runes from offset, 8000 by default, and name the offset that continues when " +
-				"text remains past them.",
+				"title and phase, whether it is paused or why it is parked, its open questions, its task counts " +
+				"by status, and each part with its item count and byte size. With part, tasks, turns, " +
+				"decisions, questions, requirements, amendments and history give one line per item, 50 from " +
+				"offset by default, and an offset <n> continues line when items remain. task, question, " +
+				"decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the " +
+				"matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement " +
+				"such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) " +
+				"includes the prior and proposed items. contract, workflow, report and single items return " +
+				"limit runes from offset, 8000 by default, and name the offset that continues when text " +
+				"remains.",
 			InputSchema: in.get,
 			Handler:     epicGetHandler(epics),
 		},

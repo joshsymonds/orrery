@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -55,16 +54,20 @@ func writeContractRow(t *testing.T, st *store.Store, design, id, row string, edi
 
 // proposeWorking sends a ProposeWorking of id with words from the caller headers set, and returns the reply's contract.
 func proposeWorking(
-	ctx context.Context,
+	t *testing.T,
 	client enginev1connect.ContractsClient,
 	headers func(http.Header),
 	id, words string,
 ) (*v1.StoredContract, error) {
+	t.Helper()
 	call := connect.NewRequest(&v1.ProposeWorkingRequest{Id: id, Words: words})
 	headers(call.Header())
-	reply, err := client.ProposeWorking(ctx, call)
+	reply, err := client.ProposeWorking(t.Context(), call)
 	if err != nil {
 		return nil, err
+	}
+	if warnings := reply.Msg.GetWarnings(); len(warnings) != 0 {
+		t.Errorf("ProposeWorking warnings = %q, want none", warnings)
 	}
 	return reply.Msg.GetContract(), nil
 }
@@ -91,12 +94,12 @@ func TestRecordsRowsWorkingDraftWrittenByRowsProposedAsVersionOne(t *testing.T) 
 	seedContractSessions(t, st)
 	server := startDesignServer(t, st)
 	createDesign(t, server.designs, draftTestDesign, "Design one")
-	body := contractTestBody(stepGitTestRepo(t))
+	body := longContract(stepGitTestRepo(t))
 	decisions := contractTestDecisions()
 	writeContractRow(t, st, draftTestDesign, epicServiceID, "F1", bodyEdit(t, body, nil), 0)
 	writeContractRow(t, st, draftTestDesign, epicServiceID, "D1", bodyEdit(t, body, decisions), 1)
 
-	got, err := proposeWorking(t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestWords)
+	got, err := proposeWorking(t, server.contracts, headlessCaller, epicServiceID, contractTestWords)
 	if err != nil {
 		t.Fatalf("ProposeWorking: %v", err)
 	}
@@ -117,11 +120,11 @@ func TestRecordsRowsWorkingRowsInWorkingCopyProposedAsVersionTwo(t *testing.T) {
 	st := epicTestStore(t)
 	seedContractSessions(t, st)
 	server := startContractServer(t, st, contractTestContracts(st))
-	body := contractTestBody(server.repo)
+	body := longContract(server.repo)
 	if _, err := proposeContract(t, server.contracts, headlessCaller, body, contractTestDecisions()); err != nil {
 		t.Fatalf("seed ProposeContract: %v", err)
 	}
-	revised := contractTestBody(server.repo)
+	revised := longContract(server.repo)
 	revised.Title = "Synthetic revised title"
 	answered := contractTestDecisions()
 	answered[0].Answer = "Synthetic option one."
@@ -139,7 +142,7 @@ func TestRecordsRowsWorkingRowsInWorkingCopyProposedAsVersionTwo(t *testing.T) {
 		t.Fatalf("working copy = %v, want version 1 with the revised title and rows F1 and D1", working)
 	}
 
-	got, err := proposeWorking(t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
+	got, err := proposeWorking(t, server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
 	if err != nil {
 		t.Fatalf("ProposeWorking: %v", err)
 	}
@@ -200,10 +203,10 @@ func TestRecordsRowsWorkingContinuedConversationRevisesAndProposes(t *testing.T)
 	retitled := contractTestBody(server.repo)
 	retitled.Title = "Synthetic continued title"
 	writeContractRow(t, st, "", epicServiceID, "F1", bodyEdit(t, retitled, contractTestDecisions()), 1)
-	_, err = proposeWorking(t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
+	_, err = proposeWorking(t, server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodePermissionDenied,
 		WorkingConversationRefusal(contractTestHeadless, contractTestPane, epicServiceID))
-	proposed, err := proposeWorking(t.Context(), server.contracts, paneCaller, epicServiceID, contractTestReviseWords)
+	proposed, err := proposeWorking(t, server.contracts, paneCaller, epicServiceID, contractTestReviseWords)
 	if err != nil {
 		t.Fatalf("ProposeWorking by the continued conversation: %v", err)
 	}
@@ -240,9 +243,9 @@ func TestRecordsRowsWorkingContinuedDesignRefusesTheReplacedSession(t *testing.T
 	wantContractRefusal(t, err, connect.CodePermissionDenied, refusal)
 
 	writeContractRow(t, st, draftTestDesign, body.GetId(), "F1", bodyEdit(t, body, nil), 1)
-	_, err = proposeWorking(t.Context(), server.contracts, headlessCaller, body.GetId(), contractTestWords)
+	_, err = proposeWorking(t, server.contracts, headlessCaller, body.GetId(), contractTestWords)
 	wantContractRefusal(t, err, connect.CodePermissionDenied, refusal)
-	proposed, err := proposeWorking(t.Context(), server.contracts, paneCaller, body.GetId(), contractTestWords)
+	proposed, err := proposeWorking(t, server.contracts, paneCaller, body.GetId(), contractTestWords)
 	if err != nil {
 		t.Fatalf("ProposeWorking of the draft by the continued conversation: %v", err)
 	}
@@ -269,7 +272,7 @@ func TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals(t *testing.T) {
 	writeContractRow(t, st, draftTestDesign, body.GetId(), "F1", bodyEdit(t, unrated, nil), 1)
 	writeContractRow(t, st, draftTestDesign, body.GetId(), "R1", bodyEdit(t, unrated, nil), 2)
 
-	_, err := proposeWorking(t.Context(), server.contracts, headlessCaller, body.GetId(), contractTestReviseWords)
+	_, err := proposeWorking(t, server.contracts, headlessCaller, body.GetId(), contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodeInvalidArgument, contractWorkingRefusal)
 
 	got, err := server.contracts.GetContract(
@@ -364,7 +367,7 @@ func TestRecordsRowsWorkingRefusedDraftProposalKeptUnderVersionOne(t *testing.T)
 		t.Fatalf("DraftContract into %s: %v", draftTestDesign, err)
 	}
 
-	_, err := proposeWorking(t.Context(), server.contracts, headlessCaller, body.GetId(), contractTestReviseWords)
+	_, err := proposeWorking(t, server.contracts, headlessCaller, body.GetId(), contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodeInvalidArgument, contractWorkingRefusal)
 	refusals, err := st.ContractRefusals(t.Context(), body.GetId())
 	if err != nil {
@@ -421,9 +424,9 @@ func TestRecordsRowsWorkingProposeWithNoWorkingRefused(t *testing.T) {
 	server := startContractServer(t, st, contractTestContracts(st))
 	seedProposed(t, server)
 
-	_, err := proposeWorking(t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
+	_, err := proposeWorking(t, server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodeFailedPrecondition, "working: none")
-	_, err = proposeWorking(t.Context(), server.contracts, headlessCaller, contractTestMissing, contractTestReviseWords)
+	_, err = proposeWorking(t, server.contracts, headlessCaller, contractTestMissing, contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodeNotFound, "contract "+contractTestMissing+" not found")
 
 	got, err := server.contracts.GetContract(

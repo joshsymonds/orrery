@@ -183,7 +183,7 @@ func contractProposeHandler(contracts enginev1connect.ContractsClient) ToolHandl
 			return toolFailure(err), nil
 		}
 		msg := proposed.Msg
-		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract()), msg.GetWarnings()), nil
+		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract())), nil
 	}
 }
 
@@ -225,7 +225,7 @@ func contractReviseHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		}
 		msg := revised.Msg
 		change := fmt.Sprintf("stored version %d", msg.GetContract().GetVersion())
-		return contractAck(msg.GetContract(), args.ID, change, msg.GetWarnings()), nil
+		return contractAck(msg.GetContract(), args.ID, change), nil
 	}
 }
 
@@ -246,7 +246,7 @@ func contractAcceptHandler(contracts enginev1connect.ContractsClient) ToolHandle
 			return toolFailure(err), nil
 		}
 		contract := accepted.Msg.GetContract()
-		return contractAck(contract, args.ID, fmt.Sprintf("accepted version %d", contract.GetVersion()), nil), nil
+		return contractAck(contract, args.ID, fmt.Sprintf("accepted version %d", contract.GetVersion())), nil
 	}
 }
 
@@ -262,7 +262,7 @@ func contractSetAsideHandler(contracts enginev1connect.ContractsClient) ToolHand
 		}
 		contract := setAside.Msg.GetContract()
 		change := fmt.Sprintf("set aside at version %d", contract.GetVersion())
-		return contractAck(contract, req.GetId(), change, nil), nil
+		return contractAck(contract, req.GetId(), change), nil
 	}
 }
 
@@ -278,7 +278,7 @@ func contractReopenHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		}
 		contract := reopened.Msg.GetContract()
 		change := fmt.Sprintf("reopened at version %d", contract.GetVersion())
-		return contractAck(contract, req.GetId(), change, nil), nil
+		return contractAck(contract, req.GetId(), change), nil
 	}
 }
 
@@ -312,20 +312,18 @@ func contractListHandler(contracts enginev1connect.ContractsClient) ToolHandler 
 
 // contractAckReturns is what each contract write's description says it returns.
 const contractAckReturns = "Returns a short acknowledgement, not the stored contract: the contract's id, state, " +
-	"version and open decisions, one line naming what changed, and a warning line for each length warning the " +
-	"contract's checks gave. contract_get reads the stored contract whole."
+	"version and open decisions, then one line naming what changed. contract_get reads the stored contract whole."
 
-// contractAck returns the acknowledgement of a contract write whose response carries contract, in the form ackText
-// gives: line 1 is `contract <id>: state <state>, version <n>, <k> open decisions`, line 2 is change, and each warning
-// the write's checks gave is a `warning: ` line. The id is the contract's, or requestID when the response carries none.
-func contractAck(contract *v1.StoredContract, requestID, change string, warnings []string) ToolResult {
+// contractAck returns the stored contract's state and what changed. When the response carries no contract, it
+// uses the request's id.
+func contractAck(contract *v1.StoredContract, requestID, change string) ToolResult {
 	id := requestID
 	if contract != nil {
 		id = contract.GetId()
 	}
 	head := fmt.Sprintf("contract %s: state %s, version %d, %d open decisions", capRunes(id, ackIDCap),
 		contract.GetState(), contract.GetVersion(), contract.GetOpenDecisions())
-	return ackResult(ackText(head, change, warnings...))
+	return ackResult(ackText(head, change))
 }
 
 // proposedChange returns what a proposal stored: the version it stored the contract as, which is 1 for a new contract

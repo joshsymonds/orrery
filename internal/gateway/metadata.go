@@ -1,6 +1,9 @@
 package gateway
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // maxObservedIDBytes bounds an observed account or session ID.
 const maxObservedIDBytes = 256
@@ -14,6 +17,28 @@ func Caller(body []byte) (accountUUID, sessionID string) {
 		return "", ""
 	}
 
+	return callerIdentity(fields)
+}
+
+// requestedEffort records only an explicit Messages effort level. Arbitrary request text, budgets and defaults
+// cannot become ledger labels. The downstream translator can still adjust the requested level.
+func requestedEffort(fields map[string]json.RawMessage) string {
+	config, ok := decodeObject(fields["output_config"])
+	if !ok {
+		return ""
+	}
+	effort, _ := decodeString(config["effort"])
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	switch effort {
+	case "low", "medium", "high", "xhigh", "max":
+		return effort
+	default:
+		return ""
+	}
+}
+
+// callerIdentity reads the identity from a request whose fields have already been decoded.
+func callerIdentity(fields map[string]json.RawMessage) (accountUUID, sessionID string) {
 	metadata, ok := decodeObject(fields["metadata"])
 	if !ok {
 		return "", ""

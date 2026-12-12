@@ -256,6 +256,18 @@ func TestContractRecordProposeStoresEmptyBase(t *testing.T) {
 	}
 }
 
+// wantProposedDetails adds the open items and ratings GetContract derives from a full proposal.
+func wantProposedDetails(want *v1.StoredContract) {
+	want.Left = []*v1.ContractLeft{
+		{Kind: store.LeftDecision, Ref: "D1", Text: "decision not yet answered"},
+		{Kind: store.LeftAddition, Ref: "A1", Text: "addition neither kept nor struck"},
+		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
+		{Kind: store.LeftAddition, Ref: "A3", Text: "addition neither kept nor struck"},
+	}
+	// Version 1 first holds both failures, and no row write rated them, so version 1 is what rated them.
+	want.Rated = firstHeldRated(want.GetVersions()[0], "F1", "F2")
+}
+
 // TestContractRecordGetAndListReadTheContractBack checks that GetContract returns the contract a propose stored, with its
 // versions and states, that ListContracts lists it with neither, and that GetContract refuses an id no contract has.
 func TestContractRecordGetAndListReadTheContractBack(t *testing.T) {
@@ -275,14 +287,7 @@ func TestContractRecordGetAndListReadTheContractBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("clone of the proposed contract is %T, want *v1.StoredContract", proposed)
 	}
-	want.Left = []*v1.ContractLeft{
-		{Kind: store.LeftDecision, Ref: "D1", Text: "decision not yet answered"},
-		{Kind: store.LeftAddition, Ref: "A1", Text: "addition neither kept nor struck"},
-		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
-		{Kind: store.LeftAddition, Ref: "A3", Text: "addition neither kept nor struck"},
-	}
-	// Version 1 first holds both failures, and no row write rated them, so version 1 is what rated them.
-	want.Rated = firstHeldRated(want.GetVersions()[0], "F1", "F2")
+	wantProposedDetails(want)
 	got, err := server.contracts.GetContract(
 		t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
 	if err != nil {

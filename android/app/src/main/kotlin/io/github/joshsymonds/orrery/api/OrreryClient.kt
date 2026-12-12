@@ -28,7 +28,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Contract as ContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision as ContractDecisionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated as ContractFailureRatedProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft as ContractLeftProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLength as ContractLengthProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRefusal as ContractRefusalProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRequirementTask as ContractRequirementTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRequirementWork as ContractRequirementWorkProto
@@ -2736,7 +2735,6 @@ class OrreryClient(
             left = leftList.map { it.toContractLeftRow() },
             work = workList.map { it.toContractRequirementWorkRow() },
             shown = shownList.map { it.toContractShownRow() },
-            length = if (hasLength()) length.toContractLengthRow() else null,
             rated = ratedList.map { it.toContractFailureRatedRow() },
         )
 
@@ -2794,9 +2792,6 @@ class OrreryClient(
 
     private fun ContractShownProto.toContractShownRow(): ContractShownRow =
         ContractShownRow(version = version, row = row, time = time)
-
-    private fun ContractLengthProto.toContractLengthRow(): ContractLengthRow =
-        ContractLengthRow(lines = lines, warn = warn, strong = strong)
 
     private fun EpicRequirementProto.toEpicRequirementRow(): EpicRequirementRow =
         EpicRequirementRow(

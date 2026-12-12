@@ -22,7 +22,6 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -65,17 +64,12 @@ const (
 	routingStepID = "5e0bb2c4d7a1490f8e3c6d2a9b1f0e74"
 )
 
-// Agents and roles the epics' steps run under. Their files are written under the claude config directory, which each
-// agent admits. The warden and the evidence gatherer have agents of their own: each falls back to the planner's agent
-// when its role names none, and agent b answers the planner's turn on each launch of the planner's agent.
+// The implementer and release steps name their roles. The epic names the reviewer and judge roles itself.
 const (
-	routingImplementer = "orrery-implementer"
+	routingImplementer = "implementer"
 	routingReviewer    = "orrery-reviewer"
 	routingJudge       = "orrery-judge"
-	routingReleaser    = "orrery-releaser"
-	routingPlanner     = "orrery-planner"
-	routingWarden      = "orrery-warden"
-	routingGatherer    = "orrery-evidence"
+	routingReleaseRole = "release"
 )
 
 // routingRelayListen is the --relay-listen of the routing fixture's controller: a free loopback port, which the relay's own
@@ -179,6 +173,8 @@ type routingEvent struct {
 	host    string
 	session string
 	agent   string
+	agents  string
+	effort  string
 	dir     string
 	args    []string
 }
@@ -262,8 +258,17 @@ func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 	if err != nil {
 		return nil, err
 	}
-	h.log.add(routingEvent{kind: "launch", host: h.host, session: spec.Session, agent: spec.Agent})
-	if spec.Agent == routingPlanner && h.planned != nil {
+	h.log.add(
+		routingEvent{
+			kind:    "launch",
+			host:    h.host,
+			session: spec.Session,
+			agent:   spec.Agent,
+			agents:  spec.Agents,
+			effort:  spec.Effort,
+		},
+	)
+	if spec.Agent == "planner" && h.planned != nil {
 		if err = h.planned(ctx); err != nil {
 			return nil, fmt.Errorf("answer the planner of %s: %w", spec.Session, err)
 		}
@@ -344,7 +349,7 @@ func (a *relayAgent) start(t *testing.T) {
 	t.Helper()
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders: a.cfg.holders, StateDir: a.cfg.stateDir,
-		Roots: a.cfg.roots, ConfigDir: a.cfg.configDir, ClaudeDir: a.cfg.claudeDir, ManagedDir: agents.ManagedDir,
+		Roots: a.cfg.roots, ConfigDir: a.cfg.configDir, ClaudeDir: a.cfg.claudeDir,
 		Local: &hostexec.Local{Environ: a.cfg.environ},
 	})
 	if err != nil {
@@ -640,7 +645,7 @@ func (f *routingFixture) controllerWork(t *testing.T) []hostexectest.Call {
 	worktrees := f.wardenWorktrees(t)
 	return slices.DeleteFunc(slices.Clone(calls), func(call hostexectest.Call) bool {
 		return call.Op == "ReadFile" && slices.Contains(carried, call.Path) ||
-			routingWardenCall(call, f.stateDir, f.env.claudeDir, f.env.home, worktrees)
+			routingWardenCall(call, f.stateDir, worktrees)
 	})
 }
 
@@ -676,24 +681,12 @@ func (f *routingFixture) wardenWorktrees(t *testing.T) []string {
 	return worktrees
 }
 
-// routingWardenCall reports whether call is one of a warden step's on the controller: a call in the warden's home under
-// stateDir or in a warden step's worktree, or, once a warden step has run (worktrees is not empty), a read of the agent
-// definitions its start resolves its agent from, under claudeDir, the managed agents directory and home. Any other step
-// on the controller makes calls in its own workspace and worktree, which this keeps.
-func routingWardenCall(call hostexectest.Call, stateDir, claudeDir, home string, worktrees []string) bool {
-	under := func(path, dir string) bool {
-		return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+// routingWardenCall reports calls in the controller's warden home or one of its worktrees.
+func routingWardenCall(call hostexectest.Call, stateDir string, worktrees []string) bool {
+	under := func(dir string) bool {
+		return call.Path == dir || strings.HasPrefix(call.Path, dir+string(filepath.Separator))
 	}
-	if under(call.Path, filepath.Join(stateDir, "warden")) ||
-		slices.ContainsFunc(worktrees, func(worktree string) bool { return under(call.Path, worktree) }) {
-		return true
-	}
-	if len(worktrees) == 0 {
-		return false
-	}
-	return under(call.Path, filepath.Join(claudeDir, "agents")) ||
-		under(call.Path, filepath.Join(agents.ManagedDir, ".claude", "agents")) ||
-		call.Op == "EvalSymlinks" && call.Path == home
+	return under(filepath.Join(stateDir, "warden")) || slices.ContainsFunc(worktrees, under)
 }
 
 // newRoutingFixture starts the controller over a store of its own, and then agents a and b, which reach it through its relay.
@@ -740,17 +733,13 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		routingHostA, net.JoinHostPort(routingAddrA, "1"),
 		routingHostB, net.JoinHostPort(routingAddrB, "1"),
 	))
-	writeRoutingFile(t, filepath.Join(env.config, "orrery", "roles.toml"), fmt.Sprintf(
-		"planner = %q\nimplementer = %q\nreviewer = %q\njudge = %q\nrelease = %q\nwarden = %q\nevidence = %q\n",
-		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser,
-		routingWarden, routingGatherer,
-	))
-	for _, agent := range []string{
-		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
-	} {
-		writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", agent+".md"),
-			"---\nname: "+agent+"\ndescription: A synthetic agent\n---\n")
-	}
+	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"), roleDefinitionsText(
+		"planner", "reviewer", "judge", "release", "warden", "evidence",
+		routingReviewer, routingJudge, routingImplementer,
+	)+`model = "chatgpt/astra"
+effort = "medium"
+writer_guide = "Write a bounded change."
+`)
 	secretFile := relaySecretFile(t)
 
 	f.repo, f.base = f.routingRepo(t, filepath.Join(env.home, "repo"))
@@ -887,6 +876,16 @@ func writeRoutingFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+// roleDefinitionsText returns a role-definitions file that gives each of names the claude harness and nothing else: one
+// table per name, in the order given.
+func roleDefinitionsText(names ...string) string {
+	tables := make([]string, 0, len(names))
+	for _, name := range names {
+		tables = append(tables, fmt.Sprintf("[%q]\nharness = \"claude\"\n", name))
+	}
+	return strings.Join(tables, "\n")
 }
 
 // routingRepo makes a repository at dir with one commit, and returns its path and that commit. Its project file declares
@@ -1066,7 +1065,8 @@ func routingPlan(reqs []string, complete bool) store.EpicPlan {
 	}
 	return store.EpicPlan{
 		Tasks: []store.EpicTaskInput{{
-			Title:        "Route the build",
+			Title:  "Route the build",
+			Writer: routingImplementer, WriterReason: "One bounded change.",
 			Deliverable:  "the build runs",
 			Files:        []string{"wiring.go"},
 			Requirements: reqs,
@@ -1257,13 +1257,13 @@ func routingLocalSites() []routingSite {
 }
 
 // routingNewLocalLines returns each line of the non-test Go source under internal/enginehost, internal/build,
-// internal/agents and cmd/orreryd that calls hostexec.NewLocal(), as its file, slash-separated from the repository root,
+// internal/roles and cmd/orreryd that calls hostexec.NewLocal(), as its file, slash-separated from the repository root,
 // and its text, in path order. It reads the tree itself rather than asking git, so it runs where the source has no
 // repository, such as a nix build's sandbox.
 func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 	t.Helper()
 	root := filepath.Join("..", "..")
-	for _, dir := range []string{"internal/enginehost", "internal/build", "internal/agents", "cmd/orreryd"} {
+	for _, dir := range []string{"internal/enginehost", "internal/build", "internal/roles", "cmd/orreryd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -1323,7 +1323,7 @@ func TestRemoteRouting(t *testing.T) {
 			t.Errorf("host b recorded no gate launch")
 		}
 		agents := f.log.launchedAgents(routingHostB)
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaser} {
+		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
 			if !slices.Contains(agents, want) {
 				t.Errorf("host b launched no %s session: launched %v", want, agents)
 			}
@@ -1334,6 +1334,15 @@ func TestRemoteRouting(t *testing.T) {
 		for _, e := range f.log.snapshot() {
 			if e.kind != "launch" || e.host != routingHostB {
 				continue
+			}
+			if e.agent == routingImplementer &&
+				(e.effort != "medium" || !strings.Contains(e.agents, `"model":"chatgpt/astra"`) || !strings.Contains(e.agents, `"effort":"medium"`)) {
+				t.Errorf(
+					"host b launched %s with effort %q and agents %s, want chatgpt/astra at medium effort",
+					e.session,
+					e.effort,
+					e.agents,
+				)
 			}
 			row, ok := rows[e.session]
 			if !ok {
@@ -1346,7 +1355,7 @@ func TestRemoteRouting(t *testing.T) {
 				steps[e.agent] = true
 			}
 		}
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaser} {
+		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
 			if !steps[want] {
 				t.Errorf("no step row of the %s session stores host b", want)
 			}

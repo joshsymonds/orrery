@@ -156,8 +156,7 @@ const (
 // Move says: Move is the failure that ends the try, where an empty MovedBy means a unit failed (store.MovedByUnit).
 // NeedsFiles is what a fail carries as the files a later task may need: the paths an implementer that returned
 // needs_context named. Park is the reason a fail hands the task to the planner, empty when the fail hands it to the
-// orchestrator, and Writer is the kind of try an ActTry starts, the value the orchestrator's writer names. Phase and ID
-// name the evidence
+// orchestrator. A writer change is part of Version. Phase and ID name the evidence
 // run or step to start, Revision the revision it runs at, and Unit the step's unit. Review and Finding are what a
 // review or finding action stores, and Tells are the texts the owner is told. Decision is the epic decision that
 // records an orchestrator's decision, written with the action. Version is the task spec version a decided rerun or
@@ -189,7 +188,6 @@ type Action struct {
 	Tells       []string
 	Decision    *store.TaskDecision
 	Version     store.TaskVersionInput
-	Writer      string
 	Question    *store.EpicQuestionInput
 	Settle      *store.TaskVersionSettle
 	Move        store.RungMove
@@ -236,7 +234,8 @@ func environmentRerun(view View, unit, earlier, failed string) Action {
 	reason := fmt.Sprintf(
 		"%s %s %s exited %d, its gate's word that its environment failed it, as the earlier run %s did at the same "+
 			"commit with the same stderr, so nothing changed between the runs and it was not run again",
-		taskLabel(view.Task.Seq), unit, strings.Join(view.Task.Evidence.Capture, " "), store.EnvironmentExit, earlier,
+		proofLabel(view.Task), unit, strings.Join(view.Task.RunItem(next.Stage).Capture, " "),
+		store.EnvironmentExit, earlier,
 	)
 	if failed != "" {
 		reason += "; " + failed

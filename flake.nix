@@ -157,11 +157,33 @@
           withRoles = homeFor {
             package = orrery;
             roles = {
-              planner = "example-agent";
+              director.harness = "claude";
+              writer = {
+                harness = "claude";
+                model = "chatgpt/astra";
+                effort = "medium";
+                writer_guide = "Prefer for substantial changes.";
+                tools.allow = [ ];
+              };
+              planner = {
+                harness = "claude";
+                model = "opus";
+                effort = "high";
+                prompt = "Plan the change.\nKeep it small.";
+                tools = {
+                  allow = [
+                    "Read"
+                    "Grep"
+                  ];
+                  deny = [ "Bash" ];
+                };
+              };
             };
           };
           localRootsFile = local.config.xdg.configFile."orrery/roots".source or "";
+          localRoleDefinitionsFile = local.config.xdg.configFile."orrery/role-definitions.toml".source or "";
           localRolesFile = local.config.xdg.configFile."orrery/roles.toml".source or "";
+          withRolesFile = withRoles.config.xdg.configFile."orrery/roles.toml".source or "";
         in
         {
           package = self.packages.${system}.default;
@@ -210,9 +232,33 @@
             rootsFile=${withRoots.config.xdg.configFile."orrery/roots".source}
             cmp -s "$rootsFile" expectedRoots || fail "roots file is [$(cat "$rootsFile")], want [2 Work, 1 Shared Projects]"
 
+            [ -z "${localRoleDefinitionsFile}" ] || fail "configuration without roles writes an orrery/role-definitions.toml file"
             [ -z "${localRolesFile}" ] || fail "configuration without roles writes an orrery/roles.toml file"
-            rolesFile=${withRoles.config.xdg.configFile."orrery/roles.toml".source}
-            grep -qxF 'planner = "example-agent"' "$rolesFile" || fail "roles file is [$(cat "$rolesFile")], want the line planner = \"example-agent\""
+            [ -z "${withRolesFile}" ] || fail "configuration with roles writes an orrery/roles.toml file"
+
+            roleDefinitions=${withRoles.config.xdg.configFile."orrery/role-definitions.toml".source}
+            status=0
+            ${orrery}/bin/orrery roles --file "$roleDefinitions" > roles.out || status=$?
+            [ "$status" -eq 0 ] || fail "orrery roles --file $roleDefinitions exited $status"
+            grep -qxF "role planner" roles.out || fail "orrery roles prints no role planner"
+            grep -qxF "role writer" roles.out || fail "orrery roles prints no role writer"
+            [ "$(grep -cxF '  writer_guide:' roles.out)" -eq 1 ] || fail "expected guidance for the writer alone"
+            grep -qxF '    Prefer for substantial changes.' roles.out || fail "missing writer guidance"
+            grep -qxF '  model: chatgpt/astra' roles.out || fail "Astra selector changed"
+            grep -qxF '  effort: medium' roles.out || fail "missing writer effort"
+            grep -qxF '  tools.allow: none' roles.out || fail "explicit empty allow list was lost"
+            grep -qxF '  director: (none)' roles.out || fail "director must inherit the harness settings"
+            roleField() {
+              grep -qxF "  $1: $2" roles.out || fail "orrery roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
+            }
+            roleField harness claude
+            roleField model opus
+            roleField effort high
+            roleField tools.allow Read,Grep
+            roleField tools.deny Bash
+            promptWant=$(printf '  prompt:\n    Plan the change.\n    Keep it small.')
+            promptGot=$(sed -n '/^role planner$/,/^  tools.allow:/p' roles.out | sed -n '/^  prompt:$/,$p' | sed '$d')
+            [ "$promptGot" = "$promptWant" ] || fail "orrery roles prints prompt as [$promptGot], want [$promptWant]"
 
             status=0
             "$p_remote" . 2>err || status=$?

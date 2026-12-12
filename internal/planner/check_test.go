@@ -148,7 +148,7 @@ func TestCheckRefusesUnknownJudge(t *testing.T) {
 	task := validTask("T", "internal/a.go")
 	task.Evidence.Judge = "nobody"
 	checkLines(t, checkPlan(Return{Tasks: []Task{task}}, nil),
-		`tasks[0] "T" evidence.judge: resolve judge: agent name does not resolve: "nobody"`)
+		`tasks[0] "T" evidence.judge: resolve judge: no such role: "nobody"`)
 }
 
 func TestCheckGivesBlankJudgeOnlyItsFormRefusal(t *testing.T) {
@@ -180,7 +180,7 @@ func TestCheckResolvesGateAndJudgeAfterFormRefusals(t *testing.T) {
 	checkLines(t, checkPlan(Return{Tasks: []Task{task}}, nil),
 		`tasks[0] "T" evidence.limit: 0 is outside 1 to 9223372036 seconds`,
 		`tasks[0] "T" gate: resolve gate: unknown gate: "missing"`,
-		`tasks[0] "T" evidence.judge: resolve judge: agent name does not resolve: "nobody"`)
+		`tasks[0] "T" evidence.judge: resolve judge: no such role: "nobody"`)
 }
 
 func TestCheckRefusesEmptyTaskText(t *testing.T) {

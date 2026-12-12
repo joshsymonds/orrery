@@ -1,7 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.ContractLeftRow
-import io.github.joshsymonds.orrery.api.ContractLengthRow
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRefusalRow
 import io.github.joshsymonds.orrery.api.ContractRow
@@ -360,22 +359,6 @@ class ContractModelTest {
         assertEquals("$lead The other two contracts do not start after it.", asideSentence(office.id, design(feed, history, office)))
         assertEquals("$lead The other contract does not start after it.", asideSentence(office.id, design(feed, office)))
         assertEquals(lead, asideSentence(feed.id, null))
-    }
-
-    @Test
-    fun theLengthMeterIsLongFromTheWarningAndVeryLongFromTheStrongCount() {
-        val ok = lengthStatOf(ContractLengthRow(lines = 40, warn = 41, strong = 61))
-        assertEquals("40 lines", ok.value)
-        assertEquals(LengthLevel.OK, ok.level)
-        assertEquals(LengthLevel.WARN, lengthStatOf(ContractLengthRow(lines = 41, warn = 41, strong = 61)).level)
-        val crit = lengthStatOf(ContractLengthRow(lines = 61, warn = 41, strong = 61))
-        assertEquals("61 lines · very long", crit.value)
-        assertEquals(LengthLevel.CRIT, crit.level)
-        assertEquals(75, crit.percent)
-        assertEquals(
-            "61 lines of rows and prose above the checks. Long from 41, very long from 61; never refused.",
-            crit.title,
-        )
     }
 
     @Test

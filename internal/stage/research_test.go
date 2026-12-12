@@ -23,9 +23,6 @@ import (
 // stageDesign is the id of the design the Stage research tests store their steps on.
 const stageDesign = "design-one"
 
-// stageResearchRoles is the role file the Stage research tests run their roles under.
-const stageResearchRoles = `scout = "scout-agent"` + "\n" + `test_runner = "runner-agent"` + "\n"
-
 // stageResearchReturn is a scout's return and stageResearchRunnerReturn a test runner's, as the steps keep them.
 const (
 	stageResearchReturn       = `{"status":"done","answer":"Foo calls Bar.","evidence":[],"not_inspected":[]}`
@@ -98,7 +95,7 @@ func newStageResearchFixture(t *testing.T) stageResearchFixture {
 	}); err != nil {
 		t.Fatalf("CreateDesign: %v", err)
 	}
-	getenv := stageRoleHome(t, stageResearchRoles)
+	getenv := stageRoleHome(t, "scout", "test_runner")
 	starter := &fakeStarter{store: s}
 	service := NewService(Config{Store: s, Steps: starter, Now: stageResearchNow, Getenv: getenv})
 	return stageResearchFixture{service: service, store: s, starter: starter, getenv: getenv}
@@ -140,7 +137,7 @@ func TestStageResearchStartsScoutForDesign(t *testing.T) {
 		"revision the research named. How far it is behind origin's default branch cannot be read: no hosts to " +
 		`resolve host "".`
 	wantStart := enginehost.StepStart{
-		Agent: "scout-agent", Prompt: scoutPrompt(checkout, question), Schema: scoutSchema, Workspace: "/repo",
+		Agent: "scout", Prompt: scoutPrompt(checkout, question), Schema: scoutSchema, Workspace: "/repo",
 		Revision: "abc1234", ReadOnly: true, DoneValue: "done", Caller: store.EpicCaller{Session: "session-one"},
 		Role: "scout",
 	}
@@ -202,8 +199,8 @@ func TestStageResearchReproduceStartsTestRunnerAtRevision(t *testing.T) {
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one start %+v", fx.starter.starts, wantStart)
 	}
-	if got := fx.starter.starts[0]; got.Agent != "runner-agent" || !got.ReadOnly || !got.Scratch {
-		t.Fatalf("start = %+v, want the test runner's read-only scratch step under runner-agent", got)
+	if got := fx.starter.starts[0]; got.Agent != "test_runner" || !got.ReadOnly || !got.Scratch {
+		t.Fatalf("start = %+v, want the test runner's read-only scratch step under test_runner", got)
 	}
 
 	id := reply.Msg.GetStep().GetStep()

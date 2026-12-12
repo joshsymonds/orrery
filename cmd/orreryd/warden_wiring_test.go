@@ -24,7 +24,6 @@ import (
 const (
 	wardenWiringHost       = "warden-wiring-host"
 	wardenWiringController = "warden-wiring-controller"
-	wardenWiringRole       = "warden-wiring-agent"
 	wardenWiringStep       = "warden-wiring-step"
 	wardenWiringWords      = "the capture queue waits with nothing running"
 	wardenWiringCause      = "nothing runs"
@@ -108,8 +107,8 @@ func TestWardenWiring(t *testing.T) {
 	}
 	st := openPaneStore(t, path)
 	createAttentionEpic(t, st, "")
-	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "roles.toml"),
-		"warden = \""+wardenWiringRole+"\"\n")
+	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "role-definitions.toml"),
+		roleDefinitionsText("warden"))
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"database/sql"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,11 +21,11 @@ import (
 // the rows those steps and the release write. They live in internal/integration because they start the orreryd binary
 // and read the store over its socket, which crosses the packages the release runs in.
 
-// releaseAgent and judgeAgent are the agents the roles file names for a release step and for the judge. Their files are
-// written under the claude config directory, as the agent-node tests write theirs.
+// releaseRole and judgeRole are the roles a release step and the judge start under. A step's agent is the name of its
+// role, which the role file defines.
 const (
-	releaseAgent = "orrery-releaser"
-	judgeAgent   = "orrery-judge"
+	releaseRole = "release"
+	judgeRole   = "judge"
 )
 
 // releasedPhase is the phase a release whose judge passed ends the epic in.
@@ -58,19 +57,15 @@ const (
 // releaseNodesText is the workflow the release tests pin: one release node at the top level.
 const releaseNodesText = "name: " + nodesName + "\nnodes:\n  - id: release\n    kind: release\n"
 
-// newReleaseRig returns the nodes rig with the roles file and agents the release names, a bare origin of the repository,
-// and the epic branch at the base. The fake claude writes its files into the worktrees, so the repository's info/exclude
+// newReleaseRig returns the nodes rig with the role file the release defines, a bare origin of the repository, and the
+// epic branch at the base. The fake claude writes its files into the worktrees, so the repository's info/exclude
 // ignores them.
 func newReleaseRig(t *testing.T) *buildRig {
 	t.Helper()
 	r := newNodesRig(t)
-	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "roles.toml"),
-		fmt.Sprintf("release = %q\njudge = %q\n", releaseAgent, judgeAgent))
+	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(releaseRole, judgeRole))
 	claude := filepath.Join(r.f.root, "home", ".claude")
-	for _, agent := range []string{releaseAgent, judgeAgent} {
-		stepReadoptWrite(t, filepath.Join(claude, "agents", agent+".md"),
-			"---\nname: "+agent+"\ndescription: Releases a base\n---\n")
-	}
 	r.f.env = append(r.f.env, "CLAUDE_CONFIG_DIR="+claude)
 	stepReadoptWrite(t, filepath.Join(r.repo, ".git", "info", "exclude"), "fakeclaude.*\n")
 	origin := filepath.Join(r.f.root, "origin.git")
@@ -188,17 +183,17 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	r.passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
 	step := r.epicSteps(t)[0]
 	wt := filepath.Join(r.stateDir, releaseWorktrees, step.GetId(), releaseWorktreeName)
-	if step.GetAgent() != releaseAgent || step.GetReadOnly() || step.GetTask() != "" ||
+	if step.GetAgent() != releaseRole || step.GetReadOnly() || step.GetTask() != "" ||
 		step.GetEpic() != buildRigEpic || step.GetRevision() != r.base || step.GetWorkspace() != wt {
-		t.Fatalf("release step %+v, want an unowned writing step under agent %s at base %s in worktree %s",
-			step, releaseAgent, r.base, wt)
+		t.Fatalf("release step %+v, want an unowned writing step under role %s at base %s in worktree %s",
+			step, releaseRole, r.base, wt)
 	}
 	stdin := filepath.Join(wt, "fakeclaude.stdin")
 	waittest.Until(t, daemon.done, "the release step's prompt reaching its fake claude", func() bool {
 		return fileContains(t, stdin, releaseStepText)
 	})
-	if !fileContains(t, filepath.Join(wt, "fakeclaude.args"), "--agent "+releaseAgent) {
-		t.Fatalf("fake claude was not started with --agent %s", releaseAgent)
+	if !fileContains(t, filepath.Join(wt, "fakeclaude.args"), "--agent "+releaseRole) {
+		t.Fatalf("fake claude was not started with --agent %s", releaseRole)
 	}
 	stepReadoptTouch(t, filepath.Join(wt, "fakeclaude.release"))
 	r.awaitEnd(t, daemon, step.GetId())
@@ -225,9 +220,9 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	if judge == nil {
 		t.Fatalf("epic %s holds no step besides release step %s", buildRigEpic, step.GetId())
 	}
-	if judge.GetAgent() != judgeAgent || !judge.GetReadOnly() || judge.GetRevision() != r.base ||
+	if judge.GetAgent() != judgeRole || !judge.GetReadOnly() || judge.GetRevision() != r.base ||
 		judge.GetEpic() != buildRigEpic {
-		t.Fatalf("judge step %+v, want a read-only step under agent %s at base %s", judge, judgeAgent, r.base)
+		t.Fatalf("judge step %+v, want a read-only step under role %s at base %s", judge, judgeRole, r.base)
 	}
 	t.Run("the judge's prompt carries the step's evidence", func(t *testing.T) {
 		judgeStdin := filepath.Join(judge.GetWorktree(), "fakeclaude.stdin")

@@ -135,7 +135,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
 	rec := g.startRecord(ledgerCtx, r.Header, body, res, place, pin, snap)
-	capture := &answerCapture{ResponseWriter: w}
+	capture := &answerCapture{ResponseWriter: w, clock: g.clock}
 	defer g.finishRecord(ledgerCtx, rec, capture)
 
 	if pinRefused != nil {

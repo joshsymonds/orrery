@@ -1,7 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.ContractLeftRow
-import io.github.joshsymonds.orrery.api.ContractLengthRow
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.ContractStageRow
@@ -84,11 +83,11 @@ class DesignWordsTest {
     private fun facts(record: DesignRecordRow, gets: Map<String, ContractRecordRow> = emptyMap()) =
         DesignFacts(record, record.stage ?: DesignStageRow(), gets, NOW)
 
-    private fun get(id: String, left: List<ContractLeftRow> = emptyList(), length: ContractLengthRow? = null) = ContractRecordRow(
+    private fun get(id: String, left: List<ContractLeftRow> = emptyList()) = ContractRecordRow(
         contract = ContractRow(id, "example-repo", "Title", "serious", "proposed", 2L, 0L, "example-session", BASE, BASE),
         versions = emptyList(),
         states = emptyList(),
-        stage = ContractStageRow(left = left, length = length),
+        stage = ContractStageRow(left = left),
     )
 
     private fun approach(seq: Long, name: String, recommended: Boolean = false) =
@@ -372,14 +371,6 @@ class DesignWordsTest {
             contract("o/b", "accepted", epicPhase = "accepted"),
         )
         assertEquals("2 accepted · 1 released · 1 building", contractsNoteOf(accepted, emptyMap()))
-    }
-
-    @Test
-    fun aLongContractsLengthIsReadAgainstTheServersThresholds() {
-        val length = get("o/a", length = ContractLengthRow(lines = 45L, warn = 41L, strong = 61L)).stage.length?.let(::lengthStatOf)
-
-        assertEquals(LengthLevel.WARN, length?.level)
-        assertEquals("45 lines · long", length?.value)
     }
 
     // ---------- the research ----------

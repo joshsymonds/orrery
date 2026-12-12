@@ -18,14 +18,21 @@ func TestDefaultReviewerToolsCompiled(t *testing.T) {
 			t.Fatalf("%s: Agents: %v", r.Name, err)
 		}
 		var decoded map[string]struct {
-			Tools []string `json:"tools"`
+			Model  string   `json:"model"`
+			Effort string   `json:"effort"`
+			Prompt string   `json:"prompt"`
+			Tools  []string `json:"tools"`
 		}
 		if err := json.Unmarshal([]byte(agents), &decoded); err != nil {
 			t.Fatalf("%s: Agents() = %q is not JSON: %v", r.Name, agents, err)
 		}
-		def, ok := decoded[r.AgentName()]
+		agent := r.Gate().Agent
+		def, ok := decoded[agent]
 		if !ok {
-			t.Fatalf("%s: Agents() has no agent %q", r.Name, r.AgentName())
+			t.Fatalf("%s: Agents() has no gate agent %q", r.Name, agent)
+		}
+		if def.Model != r.Model || def.Effort != r.Effort || def.Prompt != r.Prompt {
+			t.Errorf("%s: gate definition does not match the reviewer's model, effort and prompt: %s", r.Name, agents)
 		}
 		if !slices.Equal(def.Tools, want) {
 			t.Errorf("%s: compiled tools = %q, want %q", r.Name, def.Tools, want)

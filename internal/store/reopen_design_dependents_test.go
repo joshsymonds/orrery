@@ -28,7 +28,8 @@ func addDependentsTask(t *testing.T, s *Store, seq int64, kind, status, dependsO
 		t.Fatalf("encode evidence of task %d: %v", seq, err)
 	}
 	if err = s.fixtureQueries().InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
-		Epic: integrateEpic, Seq: seq, Turn: 1, Title: fmt.Sprintf("Task %d", seq),
+		AdditionalEvidence: "[]",
+		Epic:               integrateEpic, Seq: seq, Turn: 1, Title: fmt.Sprintf("Task %d", seq),
 		Deliverable: fmt.Sprintf("the work of task %d", seq), Gate: "review", Evidence: item,
 		DependsOn: dependsOn, Kind: kind,
 	}); err != nil {

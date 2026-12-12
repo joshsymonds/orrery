@@ -26,7 +26,6 @@ import {
   contractSlug,
   leftOf,
   leftWords,
-  lengthStatOf,
   newestVersion,
   passOf,
   recordWords,
@@ -623,7 +622,6 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
       care={drawn.contract.care}
       careBy={careBy}
       open={open}
-      length={get.length === undefined ? undefined : lengthStatOf(get.length)}
       record={recordWords(get, steps)}
       commit={drawn.contract.base}
       by={byMark}

@@ -198,7 +198,12 @@ func insertDescendant(
 	if err != nil {
 		return fmt.Errorf("evidence of task %d of epic %s: %w", seq, epic, err)
 	}
+	proofs, proofErr := encodeList(descendant.AdditionalEvidence)
+	if proofErr != nil {
+		return fmt.Errorf("additional evidence of split: %w", proofErr)
+	}
 	if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
+		Writer: descendant.Writer, WriterReason: descendant.WriterReason, AdditionalEvidence: proofs,
 		Epic: epic, Seq: seq, Turn: action.Turn, Title: descendant.Title, Deliverable: descendant.Deliverable,
 		Gate: descendant.Gate, Evidence: item, DependsOn: dependsOn,
 	}); err != nil {

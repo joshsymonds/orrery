@@ -23,10 +23,9 @@ const (
 	limitFieldStatus      = "status"
 )
 
-// UnifiedClaims reads the subscription rate-limit claims a response's headers report, one per claim name, sorted by
-// name. A header that is repeated is ambiguous and is left out, and so is a value its field cannot read. A header that
-// names no claim, such as the top-level status, is not a claim and is left out too.
-func UnifiedClaims(header http.Header) []ledger.Claim {
+// UnifiedClaims reads Anthropic and Codex subscription claims, one per name in sorted order. Repeated, unreadable
+// and top-level fields are omitted. receivedAt is the Unix second the headers arrived, for relative resets.
+func UnifiedClaims(header http.Header, receivedAt int64) []ledger.Claim {
 	claims := make(map[string]ledger.Claim)
 	for name, values := range header {
 		suffix, isLimit := strings.CutPrefix(strings.ToLower(name), limitHeaderPrefix)
@@ -46,6 +45,13 @@ func UnifiedClaims(header http.Header) []ledger.Claim {
 		}
 	}
 
+	for _, window := range []string{"primary", "secondary"} {
+		claim := codexClaim(header, window, receivedAt)
+		if claim.Utilization != nil || claim.Reset != nil {
+			claims[claim.Name] = claim
+		}
+	}
+
 	names := slices.Sorted(maps.Keys(claims))
 	result := make([]ledger.Claim, 0, len(names))
 	for _, name := range names {
@@ -53,6 +59,33 @@ func UnifiedClaims(header http.Header) []ledger.Claim {
 	}
 
 	return result
+}
+
+// codexClaim keeps the upstream slot and its actual duration. The primary window can itself be weekly. Neither a
+// missing duration nor account-wide signals such as limit-reached say anything about a particular window's status.
+func codexClaim(header http.Header, window string, receivedAt int64) ledger.Claim {
+	field := func(name string) string {
+		values := header.Values("X-Codex-" + window + "-" + name)
+		if len(values) != 1 {
+			return ""
+		}
+		return values[0]
+	}
+
+	claim := ledger.Claim{Name: "codex-" + window}
+	if minutes, err := strconv.ParseInt(field("Window-Minutes"), 10, 64); err == nil && minutes > 0 {
+		claim.Name += "-" + strconv.FormatInt(minutes, 10) + "m"
+	}
+	if used, err := strconv.ParseFloat(field("Used-Percent"), 64); err == nil && used >= 0 && used <= 100 {
+		claim.Utilization = new(used / 100)
+	}
+	if !setClaimField(&claim, limitFieldReset, field("Reset-At")) && receivedAt > 0 {
+		after, err := strconv.ParseInt(field("Reset-After-Seconds"), 10, 64)
+		if err == nil && after >= 0 && after <= math.MaxInt64-receivedAt {
+			claim.Reset = new(receivedAt + after)
+		}
+	}
+	return claim
 }
 
 // cutLastDash splits a header suffix at its last dash: the claim name before it and the field after it.

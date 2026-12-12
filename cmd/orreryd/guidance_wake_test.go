@@ -49,6 +49,7 @@ func startGuidanceWakeHost(
 ) *sessionHost {
 	t.Helper()
 	opts := options{
+		environ:          routingEnviron(map[string]string{"XDG_CONFIG_HOME": getenv("XDG_CONFIG_HOME")}),
 		socket:           filepath.Join(filepath.Dir(path), "orreryd.sock"),
 		claude:           eventWakeClaude(t),
 		sessionShell:     eventWakeShell(t),
@@ -264,10 +265,8 @@ func guidanceWakeHeld(
 func TestGuidanceWake_DaemonWarden(t *testing.T) {
 	t.Parallel()
 	st, getenv, path := openEventWakeStore(t)
-	// The warden starts its step only when the role file names an agent for its role, as TestWardenWiring writes it. The
-	// agent is a built-in one, which resolves with no agent file, so the warden's step starts.
-	writeRoutingFile(t, filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "roles.toml"),
-		"warden = \"general-purpose\"\n")
+	writeRoutingFile(t, filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "role-definitions.toml"),
+		roleDefinitionsText("warden"))
 	repo := guidanceDaemonRepo(t)
 	starts := make(chan guidanceWakeStart)
 	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)}, starts)

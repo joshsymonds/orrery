@@ -20,7 +20,7 @@ func TestAfterTasksMovesWorktreeAcceptsIntegratedEntries(t *testing.T) {
 		openPeer(4, "x.go"),
 		{Task: store.EpicTask{Seq: 7, Status: taskDone}, State: Integrated, Composed: "c7"},
 	}
-	check := OrchestratorCheck(task, peers)
+	check := OrchestratorCheck(task, peers, recoveryRoles())
 	cases := []struct {
 		name  string
 		after []int64

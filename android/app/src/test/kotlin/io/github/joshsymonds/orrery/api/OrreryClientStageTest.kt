@@ -785,7 +785,7 @@ class OrreryClientStageTest {
     }
 
     @Test
-    fun contractCarriesItsStageRecordsItsWorkingCopyAndItsLength() {
+    fun contractCarriesItsStageRecordsAndWorkingCopyAndIgnoresLegacyLength() {
         FakeOrreryServer().use { server ->
             server.respond(CONTRACTS_GET, contractRecordProto)
 
@@ -916,7 +916,6 @@ class OrreryClientStageTest {
                             ),
                         ),
                         shown = listOf(ContractShownRow(version = 3L, row = "R1", time = 4102444860L)),
-                        length = ContractLengthRow(lines = 120L, warn = 150L, strong = 300L),
                     ),
                 ),
                 record,

@@ -333,6 +333,19 @@ func resultBaseOf(t *testing.T, run store.NodeRun) string {
 	return result.Base
 }
 
+func TestTakeMainResolverFallsBackToReleaseWithoutIntegrator(t *testing.T) {
+	t.Parallel()
+	w := newTakeWorld(t)
+	w.runner.getenv = releaseRoles(t)
+	w.integrated()
+	mergeOriginCommit(t, w.origin, "b.go")
+	w.ask()
+	w.pass()
+	if got := w.resolverStart().Agent; got != roleRelease {
+		t.Errorf("resolver without an integrator role started as %q, want %q", got, roleRelease)
+	}
+}
+
 // TestTakeMainResolverFinishesAConflictedMerge: origin's commit writes b.go, which task 2 wrote on the stored base, so
 // git's merge conflicts. One resolver step starts under the integrator's agent, in a worktree that holds the merge in
 // progress, with a prompt that names the conflicted path. Its merge commit, checked by the engine, becomes the merge

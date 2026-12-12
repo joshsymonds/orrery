@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -832,7 +832,7 @@ func TestRefusedAgentStartParksAndTells(t *testing.T) {
 	}{
 		{name: "bad schema", err: enginehost.ErrBadSchema},
 		{name: "bad agent", err: enginehost.ErrBadAgent},
-		{name: "unresolved agent", err: agents.ErrUnresolved},
+		{name: "unknown role", err: roles.ErrNoRole},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -44,6 +44,7 @@
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - gate-remote-test when scripts/gate-remote.sh or its test changed.
 #   - lint-test when scripts/lint.sh or its test changed.
+#   - role-parity-test when the parity script, its test or the fixture schema changed.
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
 #   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix, scripts/box-cache.sh or internal/store/sqlitestats.go
 #     changed.
@@ -253,6 +254,7 @@ if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/git
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
+if has '^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$'; then just role-parity-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi

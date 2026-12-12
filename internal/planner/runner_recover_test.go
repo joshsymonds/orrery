@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -91,6 +92,9 @@ func TestRecoveryStartsStepOfTurnWithNoStepAndKeepsItsTriggers(t *testing.T) {
 		turns := epicOf(t, s).Turns
 		return len(turns) == 1 && turns[0].Step == "step-1"
 	})
+	if got := steps.started()[0].Prompt; !strings.Contains(got, runnerWriterSection) {
+		t.Error("restarted step is missing writer guidance")
+	}
 	if got := steps.started()[0].ID; got != runnerTurnStepID {
 		t.Errorf("step id = %q, want %q", got, runnerTurnStepID)
 	}
@@ -141,6 +145,7 @@ func TestRecoveryStartsStepOfTurnWithNoStepAndSettlesItByItsDoneEnd(t *testing.T
 	wantTasks := []store.EpicTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
+		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",
 	}}
 	if !reflect.DeepEqual(epic.Tasks, wantTasks) {
 		t.Errorf("tasks = %+v, want %+v", epic.Tasks, wantTasks)
@@ -258,6 +263,7 @@ func TestRecoveryCompletesTurnWhoseStepEndedDoneWithValidReturn(t *testing.T) {
 	wantTasks := []store.EpicTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
+		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",
 	}}
 	if !reflect.DeepEqual(epic.Tasks, wantTasks) {
 		t.Errorf("tasks = %+v, want %+v", epic.Tasks, wantTasks)

@@ -21,11 +21,8 @@ const (
 	steelmanIDB = "contract-b"
 )
 
-// stageSteelmanRoles is the role file the Stage steelman tests run their steelman under.
-const stageSteelmanRoles = `steelman = "steelman-agent"` + "\n"
-
-// newStageSteelmanFixture returns a fixture whose store holds the design stageDesign and whose roles name a steelman
-// agent.
+// newStageSteelmanFixture returns a fixture whose store holds the design stageDesign and whose role file defines the
+// steelman role.
 func newStageSteelmanFixture(t *testing.T) stageResearchFixture {
 	t.Helper()
 	s := openStageStore(t)
@@ -34,7 +31,7 @@ func newStageSteelmanFixture(t *testing.T) stageResearchFixture {
 	}); err != nil {
 		t.Fatalf("CreateDesign: %v", err)
 	}
-	getenv := stageRoleHome(t, stageSteelmanRoles)
+	getenv := stageRoleHome(t, "steelman")
 	starter := &fakeStarter{store: s}
 	service := NewService(Config{Store: s, Steps: starter, Now: stageResearchNow, Getenv: getenv})
 	return stageResearchFixture{service: service, store: s, starter: starter, getenv: getenv}
@@ -162,7 +159,7 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
 			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + answered + "\n" + siblings
 	wantStart := enginehost.StepStart{
-		Agent: "steelman-agent", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
+		Agent: "steelman", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
 		DoneValue: "done", Role: "steelman",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {

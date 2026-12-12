@@ -1726,31 +1726,51 @@ func taskMessages(tasks []store.EpicTask) ([]*v1.EpicTask, error) {
 // stored after the planner's, and its ladder rungs in rung order. It fails when one of those runs fails to convert.
 func taskMessage(task store.EpicTask) (*v1.EpicTask, error) {
 	message := &v1.EpicTask{
-		Id:           fmt.Sprintf("T%d", task.Seq),
-		Turn:         task.Turn,
-		Title:        task.Title,
-		Deliverable:  task.Deliverable,
-		Files:        task.Files,
-		Requirements: task.Requirements,
-		Contributes:  task.Contributes,
-		TestChanges:  task.TestChanges,
-		Gate:         task.Gate,
-		Evidence:     evidenceItemMessage(task.Evidence),
-		Status:       task.Status,
-		Stage:        task.Build.Stage,
-		Attempt:      task.Build.Attempt,
-		Step:         task.Build.Step,
-		Base:         task.Build.Base,
-		Revision:     task.Build.Revision,
-		Failure:      task.Build.Failure,
-		Guard:        task.Build.Guard,
-		Review:       task.Build.Review,
-		Held:         task.Build.Held,
-		Reviews:      epicMap(task.Reviews, taskReviewMessage),
-		Version:      task.Version,
-		Versions:     epicMap(task.Versions, taskVersionMessage),
-		Source:       task.Source(),
-		Rungs:        epicMap(task.Rungs, taskRungMessage),
+		Writer: task.Writer, WriterReason: task.WriterReason,
+		PlannedWriter: task.PlannedWriter, PlannedWriterReason: task.PlannedWriterReason,
+		AdditionalEvidence: epicMap(task.AdditionalEvidence, evidenceItemMessage),
+		Id:                 fmt.Sprintf("T%d", task.Seq),
+		Turn:               task.Turn,
+		Title:              task.Title,
+		Deliverable:        task.Deliverable,
+		Files:              task.Files,
+		Requirements:       task.Requirements,
+		Contributes:        task.Contributes,
+		TestChanges:        task.TestChanges,
+		Gate:               task.Gate,
+		Evidence:           evidenceItemMessage(task.Evidence),
+		Status:             task.Status,
+		Stage:              task.Build.Stage,
+		Attempt:            task.Build.Attempt,
+		Step:               task.Build.Step,
+		Base:               task.Build.Base,
+		Revision:           task.Build.Revision,
+		Failure:            task.Build.Failure,
+		Guard:              task.Build.Guard,
+		Review:             task.Build.Review,
+		Held:               task.Build.Held,
+		Reviews:            epicMap(task.Reviews, taskReviewMessage),
+		Version:            task.Version,
+		Versions:           epicMap(task.Versions, taskVersionMessage),
+		Source:             task.Source(),
+		Rungs:              epicMap(task.Rungs, taskRungMessage),
+	}
+	for _, pair := range task.AdditionalRuns {
+		runs := &v1.TaskProofRuns{}
+		var err error
+		if pair.Red != nil {
+			runs.Red, err = evidenceServiceRunMessage(*pair.Red)
+			if err != nil {
+				return nil, fmt.Errorf("additional red run: %w", err)
+			}
+		}
+		if pair.Green != nil {
+			runs.Green, err = evidenceServiceRunMessage(*pair.Green)
+			if err != nil {
+				return nil, fmt.Errorf("additional green run: %w", err)
+			}
+		}
+		message.AdditionalRuns = append(message.AdditionalRuns, runs)
 	}
 	if task.Red != nil {
 		red, err := evidenceServiceRunMessage(*task.Red)
@@ -1774,6 +1794,7 @@ func taskMessage(task store.EpicTask) (*v1.EpicTask, error) {
 // change is empty.
 func taskVersionMessage(version store.TaskVersion) *v1.EpicTaskVersion {
 	message := &v1.EpicTaskVersion{
+		Writer: version.Writer, WriterReason: version.WriterReason,
 		Version:  version.Version,
 		Source:   version.Source,
 		Decision: version.Decision,

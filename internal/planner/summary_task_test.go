@@ -37,20 +37,11 @@ func TestSummaryTaskDoneTaskIsOneLine(t *testing.T) {
 		Gate: "check", Evidence: summaryTestItem("the finished task holds"),
 		Rungs: []store.TaskRung{{Rung: 1, Kind: store.RungAttempt}},
 	}
-	got, err := summaryTaskLines([]store.EpicTask{done}, nil, nil)
-	if err != nil {
-		t.Fatalf("summaryTaskLines: %v", err)
-	}
+	got := summaryTaskLines([]store.EpicTask{done}, nil, nil)
 	requireSummaryLines(t, got, []string{"- T1 [done] finished task", "  implementer 0 min, 1 files"})
 
-	named, err := summaryTaskLines([]store.EpicTask{done}, summaryTestTrigger("T1-failed"), nil)
-	if err != nil {
-		t.Fatalf("summaryTaskLines named: %v", err)
-	}
-	full, err := taskLines([]store.EpicTask{done}, nil)
-	if err != nil {
-		t.Fatalf("taskLines: %v", err)
-	}
+	named := summaryTaskLines([]store.EpicTask{done}, summaryTestTrigger("T1-failed"), nil)
+	full := taskLines([]store.EpicTask{done}, nil)
 	requireSummaryLines(t, named, full)
 }
 
@@ -65,10 +56,7 @@ func TestSummaryTaskOpenTaskKeepsFilesAndIdsButNoDeliverableOrEvidence(t *testin
 		TestChanges: []string{"one_test.go"}, Gate: "check", Evidence: summaryTestItem("the first task holds"),
 		Build: store.TaskBuild{Guard: "one_test.go: TestOld: test present at the base removed"},
 	}
-	got, err := summaryTaskLines([]store.EpicTask{open}, nil, nil)
-	if err != nil {
-		t.Fatalf("summaryTaskLines: %v", err)
-	}
+	got := summaryTaskLines([]store.EpicTask{open}, nil, nil)
 	requireSummaryLines(t, got, []string{
 		"- T1 [open] first task",
 		"  files: internal/a/one.go",
@@ -94,10 +82,7 @@ func TestSummaryTaskFailedAndGapTaskShowsOnlyTheFirstLineOfItsFailure(t *testing
 			}},
 			Build: store.TaskBuild{Failure: failure}, NeedsFiles: []string{"internal/b/z.go"},
 		}
-		got, err := summaryTaskLines([]store.EpicTask{task}, nil, nil)
-		if err != nil {
-			t.Fatalf("summaryTaskLines of a %s task: %v", status, err)
-		}
+		got := summaryTaskLines([]store.EpicTask{task}, nil, nil)
 		requireSummaryLines(t, got, []string{
 			"- T2 [" + status + "] second task",
 			"  rung 2 attempt moved by unit: the unit check failed",
@@ -134,22 +119,13 @@ func TestSummaryTaskTriggerNamingATaskRendersItInFull(t *testing.T) {
 		"- T2 [failed] second task", "  files: internal/a/two.go", "  requirements: R2", "  contributes: R3",
 		"  failure: checks_failed: gate: lint failed", "  files the next task may need: None.",
 	}
-	secondFull, err := taskLines(tasks[1:], nil)
-	if err != nil {
-		t.Fatalf("taskLines: %v", err)
-	}
+	secondFull := taskLines(tasks[1:], nil)
 	for _, id := range []string{"T2-failed", "T2-approach", "T2-gap", "T2-gap-2", "gap:task:T2"} {
-		got, err := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
-		if err != nil {
-			t.Fatalf("summaryTaskLines named by %s: %v", id, err)
-		}
+		got := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
 		requireSummaryLines(t, got, slices.Concat(firstSummary, secondFull))
 	}
 	for _, id := range []string{"T20-failed", "T02-failed", "T2x-failed", "created"} {
-		got, err := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
-		if err != nil {
-			t.Fatalf("summaryTaskLines named by %s: %v", id, err)
-		}
+		got := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
 		requireSummaryLines(t, got, slices.Concat(firstSummary, secondSummary))
 	}
 }
@@ -170,10 +146,7 @@ func TestSummaryTaskNoUntriggeredTaskRendersItsDeliverableOrEvidence(t *testing.
 			Build:       store.TaskBuild{Guard: "x_test.go: TestOld: test present at the base removed"},
 		})
 	}
-	got, err := summaryTaskLines(tasks, nil, nil)
-	if err != nil {
-		t.Fatalf("summaryTaskLines: %v", err)
-	}
+	got := summaryTaskLines(tasks, nil, nil)
 	for _, line := range got {
 		for _, banned := range []string{
 			"  deliverable: ", "  evidence: ", "  test_changes: ", "  gate: ", "  guard refused: ",

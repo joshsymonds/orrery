@@ -25,7 +25,8 @@ func splitEvidence(conclusion string) evidence.Item {
 // when it names file. It claims R1, contributes to R2, gates on check and judges its evidence item.
 func splitPart(title, file string) map[string]any {
 	return map[string]any{
-		"title":       title,
+		"title":  title,
+		"writer": "feature", "writer_reason": "Implement " + title,
 		"deliverable": "a deliverable for " + title,
 		"files":       []string{file},
 		"claims":      []string{"R1"},
@@ -65,11 +66,13 @@ func TestTaskSplitActionReadsDescendants(t *testing.T) {
 	got := ret.Actions[0]
 	want := []Descendant{
 		{
+			Writer: "feature", WriterReason: "Implement A",
 			Title: "A", Deliverable: "a deliverable for A", Files: []string{"internal/planner/a.go"},
 			TestChanges: []string{"internal/planner/a.go"}, Claims: []string{"R1"}, Contributes: []string{"R2"},
 			Gate: "check", Evidence: splitEvidence("a conclusion for A"),
 		},
 		{
+			Writer: "feature", WriterReason: "Implement B",
 			Title: "B", Deliverable: "a deliverable for B", Files: []string{"internal/planner/b.go"},
 			Claims: []string{"R1"}, Contributes: []string{"R2"}, Gate: "check",
 			Evidence: splitEvidence("a conclusion for B"),
@@ -244,6 +247,7 @@ func TestTaskSplitActionStoresDescendants(t *testing.T) {
 	}
 	a := splitPart("A", "internal/planner/a.go")
 	a["test_changes"] = []string{"internal/planner/a.go"}
+	a["additional_evidence"] = []evidence.Item{splitEvidence("another outcome"), splitEvidence("a third outcome")}
 	ret := parseSplit(t, 2, []map[string]any{a, splitPart("B", "internal/planner/b.go")})
 	checkLines(t, checkPlan(ret, nil))
 	if err = s.CompleteTurn(ctx, runnerEpicID, turn.Seq, planOf(ret), claimedAt()); err != nil {
@@ -255,11 +259,14 @@ func TestTaskSplitActionStoresDescendants(t *testing.T) {
 	}
 	want := []store.SplitTask{
 		{
-			Title: "A", Deliverable: "a deliverable for A", Files: []string{"internal/planner/a.go"},
+			Writer: "feature", WriterReason: "Implement A",
+			AdditionalEvidence: []evidence.Item{splitEvidence("another outcome"), splitEvidence("a third outcome")},
+			Title:              "A", Deliverable: "a deliverable for A", Files: []string{"internal/planner/a.go"},
 			TestChanges: []string{"internal/planner/a.go"}, Claims: []string{"R1"}, Contributes: []string{"R2"},
 			Gate: "check", Evidence: splitEvidence("a conclusion for A"),
 		},
 		{
+			Writer: "feature", WriterReason: "Implement B",
 			Title: "B", Deliverable: "a deliverable for B", Files: []string{"internal/planner/b.go"},
 			Claims: []string{"R1"}, Contributes: []string{"R2"}, Gate: "check",
 			Evidence: splitEvidence("a conclusion for B"),
@@ -280,14 +287,8 @@ func TestTaskSplitPromptNamesSplitTasks(t *testing.T) {
 		{Seq: 2, Title: "Part A", Status: taskOpen, SplitFrom: 1},
 		{Seq: 3, Title: "Part B", Status: taskDone, SplitFrom: 1},
 	}
-	summary, err := summaryTaskLines(tasks, nil, nil)
-	if err != nil {
-		t.Fatalf("summaryTaskLines: %v", err)
-	}
-	full, err := taskLines(tasks, nil)
-	if err != nil {
-		t.Fatalf("taskLines: %v", err)
-	}
+	summary := summaryTaskLines(tasks, nil, nil)
+	full := taskLines(tasks, nil)
 	want := []string{
 		"- T1 [split] Big task", "- T2 [open] Part A (split from T1)", "- T3 [done] Part B (split from T1)",
 	}

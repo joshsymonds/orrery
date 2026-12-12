@@ -55,6 +55,7 @@ func buildWiringRepo(t *testing.T) (string, string) {
 func buildWiringPlan() store.EpicPlan {
 	return store.EpicPlan{
 		Tasks: []store.EpicTaskInput{{
+			Writer: routingImplementer, WriterReason: "One bounded change.",
 			Title: "Wire the build", Deliverable: "the build runs", Files: []string{"wiring.go"},
 			Requirements: []string{"R1"}, Gate: "check",
 			Evidence: evidence.Item{
@@ -193,7 +194,7 @@ func TestReadoptCheckComposesPlannerThenBuild(t *testing.T) {
 		t.Fatalf("set turn step: %v", err)
 	}
 	check := readoptCheck(
-		st, planner.NewResolver(nil, t.TempDir(), hostexec.LocalHosts()), hostexec.LocalHosts(),
+		st, planner.NewResolver(nil, hostexec.LocalHosts()), hostexec.LocalHosts(),
 	)
 	rows := []struct {
 		name string

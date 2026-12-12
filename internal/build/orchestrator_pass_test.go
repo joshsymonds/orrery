@@ -11,19 +11,21 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// orchAgent and plannerAgent are the agents the role files of the orchestrate pass tests name.
+// orchAgent and plannerAgent are the roles the role files of the orchestrate pass tests define, and the agents their
+// steps run under.
 const (
-	orchAgent    = "claude-orchestrator"
-	plannerAgent = "claude-planner"
+	orchAgent    = "orchestrator"
+	plannerAgent = "planner"
 )
 
-// writeRoles writes the fixture's role file with the implementer and verifier of newStartSetup and the lines given.
-func (f *passFixture) writeRoles(lines string) {
+// writeRoles writes the fixture's role file with the implementer and verifier of newStartSetup and the roles named.
+func (f *passFixture) writeRoles(names ...string) {
 	f.t.Helper()
-	writeReadoptFile(f.t, f.rolesPath, "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n"+lines)
+	writeTestRoles(f.t, f.getenv("XDG_CONFIG_HOME"), names...)
 }
 
 // orchID returns the derived id of task 1's orchestrator step at attempt 1, rerun and decisions.
@@ -89,7 +91,7 @@ func (f *passFixture) startCount(id string) int {
 func newRequestFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent, recoveryProfile)
 	guardStartImplementer(f)
 	f.returnRequest(0, "blocked", "the spec does not say which field")
 	f.pass()
@@ -115,6 +117,8 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 	}
 	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
 	for _, want := range []string{
+		"\n## Writer profiles\n", recoveryProfile + " (chatgpt/astra, medium): whole features",
+		"Current writer: implementer (no profile recorded)",
 		strings.TrimRight(OrchestratorRole, "\n"), "\n## Contract\n", "\n## Decisions\n", "\n## Task\n",
 		"T1: Build the thing", "\n## Worktree\n", "Path: " + worktree, "Base: " + f.base, "Commits since the base: ", "\n## Tasks\n",
 		"\n## Return\n", "Status: blocked", "the spec does not say which field", "\n## Gate\n",
@@ -132,7 +136,7 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 func TestOrchestratePassFallsBackToThePlannerAgent(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("planner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(plannerAgent)
 	guardStartImplementer(f)
 	f.returnRequest(0, "blocked", "stuck")
 	f.pass()
@@ -152,7 +156,7 @@ func TestOrchestratePassWithNoAgentParksOnTheRoleError(t *testing.T) {
 		t.Fatalf("build held %q at %q, want parked at orchestrate", build.Held, build.Stage)
 	}
 	epic := f.epic()
-	if !strings.Contains(epic.Parked, "names no planner agent") || epic.ParkClass != store.ParkClassOrchestrator {
+	if !strings.Contains(epic.Parked, "no such role \"planner\"") || epic.ParkClass != store.ParkClassOrchestrator {
 		t.Errorf("epic parked %q as %q, want the role error as %q", epic.Parked, epic.ParkClass,
 			store.ParkClassOrchestrator)
 	}
@@ -174,11 +178,24 @@ func TestOrchestratePassAfterARestartFindsTheStepByItsDerivedID(t *testing.T) {
 	if n := f.startCount(orchID(0, 0)); n != 1 {
 		t.Fatalf("orchestrator started %d times across the restart, want once", n)
 	}
-	check, err := ReadoptCheck(f.store, nil)(f.ctx, store.StepRow{
-		ID: orchID(0, 0), Schema: OrchestratorSchema, Epic: passEpic, Task: "T1",
-	})
+	check, err := ReadoptCheck(
+		f.store,
+		nil,
+		func() (roles.File, error) { return roles.Read(f.getenv) },
+	)(
+		f.ctx,
+		store.StepRow{
+			ID: orchID(0, 0), Schema: OrchestratorSchema, Epic: passEpic, Task: "T1",
+		},
+	)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck nil = %v, error %v, want the orchestrator's check", check == nil, err)
+	}
+	for profile, wantOK := range map[string]bool{recoveryProfile: true, plannerAgent: false, "absent": false} {
+		raw := json.RawMessage(orchReturn(t, map[string]any{"decision": "rerun", "writer": profile}))
+		if got := check(t.Context(), raw); (len(got) == 0) != wantOK {
+			t.Errorf("restored writer %q: %v", profile, got)
+		}
 	}
 	got := check(t.Context(),
 		json.RawMessage(orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{1}})),
@@ -186,9 +203,16 @@ func TestOrchestratePassAfterARestartFindsTheStepByItsDerivedID(t *testing.T) {
 	if want := []string{"after_tasks[0]: T1 is this task"}; !slices.Equal(got, want) {
 		t.Errorf("restored check = %q, want %q", got, want)
 	}
-	if _, err := ReadoptCheck(f.store, nil)(f.ctx, store.StepRow{
-		ID: "x", Schema: OrchestratorSchema, Epic: passEpic, Task: "T9",
-	}); err == nil {
+	if _, err := ReadoptCheck(
+		f.store,
+		nil,
+		func() (roles.File, error) { return roles.Read(f.getenv) },
+	)(
+		f.ctx,
+		store.StepRow{
+			ID: "x", Schema: OrchestratorSchema, Epic: passEpic, Task: "T9",
+		},
+	); err == nil {
 		t.Error("ReadoptCheck of a row naming no task = nil error, want one")
 	}
 }
@@ -462,7 +486,7 @@ func newWaitFixture(t *testing.T) *passFixture {
 	t.Helper()
 	const file = waitFile
 	f := newOwnerFixture(t, file)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
+	f.writeRoles(orchAgent)
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
@@ -510,7 +534,7 @@ func TestOrchestratePassGrantOfAHeldFileIsStoredWhenItsHolderReopens(t *testing.
 	// store grants the file anyway, since tasks may share a file.
 	peers := []Peer{{Task: f.task()}}
 	ret := orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion("internal/c.go", file)})
-	if got := OrchestratorCheck(f.task(), peers)(t.Context(), json.RawMessage(ret)); len(got) != 0 {
+	if got := OrchestratorCheck(f.task(), peers, recoveryRoles())(t.Context(), json.RawMessage(ret)); len(got) != 0 {
 		t.Fatalf("check with T2 unseen = %q, want none", got)
 	}
 	view := View{Epic: passEpic, Task: f.task(), Returned: &store.StepRow{

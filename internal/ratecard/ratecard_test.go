@@ -187,18 +187,42 @@ func TestGatewayListPriceUnknownModel(t *testing.T) {
 	}
 }
 
+// The translated input count excludes hits and writes. Both count towards Astra's whole-request tier.
+func TestGatewayListPriceAstra(t *testing.T) {
+	for _, tc := range []struct {
+		input int64
+		want  Cost
+	}{
+		{1_000, Cost{Input: 8_000_000, Output: 40_000_000, CacheRead: 108_000_000, CacheWrite: 10_000_000}},
+		{1_001, Cost{Input: 16_016_000, Output: 60_000_000, CacheRead: 216_000_000, CacheWrite: 20_000_000}},
+	} {
+		usage := Usage{Input: tc.input, Output: 1_000, CacheRead: 270_000, CacheWrite30m: 1_000}
+		got, ok := Price("gpt-6.3-astra", usage)
+		if !ok || got != tc.want {
+			t.Errorf("Astra at %d prompt tokens = %+v, known %t; want %+v", usage.Prompt(), got, ok, tc.want)
+		}
+	}
+}
+
+func TestGatewayListPriceUnknownCacheLifetime(t *testing.T) {
+	if _, ok := Price("gpt-6.3-astra", Usage{Input: 42, CacheWrite1h: 50}); ok {
+		t.Error("a write with no rate at its reported lifetime must leave the request unpriced")
+	}
+}
+
 // TestGatewayListPriceCardLoads checks the embedded card loads and names each card model once. It also checks that
 // loadCard refuses a card that does not parse and a card that names a model twice, with invented models.
 func TestGatewayListPriceCardLoads(t *testing.T) {
-	rates, err := loadCard(claudeCard)
+	rates, err := loadCard(embeddedCard)
 	if err != nil {
-		t.Fatalf("loadCard(claude.json): %v", err)
+		t.Fatalf("loadCard(prices.json): %v", err)
 	}
 	for _, model := range []string{
 		"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
+		"gpt-6.3-astra",
 	} {
 		if _, ok := rates[model]; !ok {
-			t.Errorf("claude.json does not name %s", model)
+			t.Errorf("prices.json does not name %s", model)
 		}
 	}
 	if _, err := loadCard([]byte(`[{"model":"claude-invented-1-1"},`)); err == nil {

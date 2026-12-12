@@ -169,7 +169,7 @@ func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *te
 		}
 	}
 	speed := strings.Index(OrchestratorRole, "The epic's speed comes first.")
-	implementer := strings.Index(OrchestratorRole, "The implementer is a small model")
+	implementer := strings.Index(OrchestratorRole, "The implementer runs under the selected writer profile")
 	if speed < 0 || speed > implementer {
 		t.Errorf("speed-first paragraph at %d, want it before the implementer paragraph at %d", speed, implementer)
 	}

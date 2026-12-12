@@ -167,7 +167,7 @@ func TestTriageLedgerSlice_NodeCheckListsReportedAndCountsOthers(t *testing.T) {
 func TestTriageLedgerSlice_StepGateListsReportedAndCountsOthers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", "")
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", "")
 	failure := rig.failure()
 	failure.Check.Stderr = stepGateStderr + "FAIL\tgithub.com/x/gatepkg\t0.1s\n"
 	recordSliceNoise(t, rig.s, rig.repo)

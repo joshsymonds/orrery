@@ -50,7 +50,7 @@ type exceptionalReturn struct {
 }
 
 // Exceptional rules on run, a granted run that has passed one of its exceptional points. It starts one read-only step
-// under the orchestrator role's agent (the planner's when the role file names none) in the epic's repository at its
+// under exceptional (falling back to orchestrator, then planner) in the epic's repository at its
 // stored base, waits for the step to end, and carries out the choice the step returns. The schema offers only the
 // choices run offers, with stop offered only for a run of a task. A let_run, rerun or move is carried out through the
 // run control. A stop ends the run as stopped through the run control, and once the stopped run's end is recorded, or
@@ -193,14 +193,13 @@ func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.E
 	return offered, nil
 }
 
-// startRuling starts the ruling step on run, which offers the choices offered, and returns its id. The step runs the
-// exceptional role's agent, or the orchestrator's when the role file names none, or the planner's when it names neither, read-only at the epic's stored base in the
-// epic's repository, with the prompt, a schema that offers only offered, and the check of its return.
+// startRuling starts the read-only ruling step at the epic's stored base and returns its id. Its schema offers only
+// the choices in offered.
 func (r *Runner) startRuling(
 	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice,
 ) (string, error) {
-	agent, err := roles.AgentOr(r.getenv, roleExceptional, roleOrchestrator, rolePlanner)
+	role, err := roles.GetOr(r.getenv, roleExceptional, roleOrchestrator, rolePlanner)
 	if err != nil {
 		return "", fmt.Errorf("ruling agent of run %s: %w", run.Run.Grant, err)
 	}
@@ -213,7 +212,7 @@ func (r *Runner) startRuling(
 		return "", fmt.Errorf("prompt of the ruling on run %s: %w", run.Run.Grant, err)
 	}
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    epic.StoredBase,
@@ -633,12 +632,16 @@ func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
 	}
 	lines := []string{fmt.Sprintf("%s: %s", taskLabel(task.Seq), task.Title)}
 	lines = append(lines, taskspec.Lines(*task)...)
-	return append(lines,
+	if task.Writer != "" {
+		lines = append(lines, "Current writer: "+task.Writer+" — "+task.WriterReason)
+	}
+	lines = append(lines,
 		"Deliverable: "+task.Deliverable,
 		"Files: "+listText(task.Files),
 		"Gate: "+task.Gate,
 		"Evidence item: "+string(item),
-	), nil
+	)
+	return append(lines, extraProofLines(*task)...), nil
 }
 
 // runLines returns the Run section: the run's epic, grant, host, machine, repository and workspace, its command, its

@@ -3,8 +3,6 @@ package interpret
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,15 +10,14 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // refusedTriage is the line a failed gate's output starts with under a runner whose environment names no role file:
 // its triage could not start, so it was recorded a change and the gate failed as it would with no triage.
 const refusedTriage = "triage: change: the triage did not start: neither XDG_CONFIG_HOME nor HOME is set"
-
-// triageAgent is the agent a role file's triage role names in the tests that set one.
-const triageAgent = "triage-agent"
 
 // loadedStderr is the stderr of a gate that ran out its test budget on a loaded host, as a wrapper that says where it
 // runs the gate, orrery's own scripts/gate-remote.sh, and the recipe it runs print it.
@@ -88,23 +85,23 @@ func endCheckWith(t *testing.T, s *store.Store, id string, end store.NodeCheckEn
 	}
 }
 
-// roleFile writes a role file holding text, and returns the environment a runner reads it under.
-func roleFile(t *testing.T, text string) func(string) string {
+// roleFile writes a role file holding the tables of rs, and returns the environment a runner reads it under.
+func roleFile(t *testing.T, rs ...roles.Role) func(string) string {
 	t.Helper()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("make role directory: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "roles.toml"), []byte(text), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
+	rolestest.Write(t, config, rs...)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config
 		}
 		return ""
 	}
+}
+
+// claudeRole returns the role named name, whose table holds only the claude harness, which is all a test's role needs
+// for the start to name it.
+func claudeRole(name string) roles.Role {
+	return roles.Role{Name: name, Harness: roles.HarnessClaude}
 }
 
 // triageOf returns the triage stored for the check with id of the test epic, which must be stored.
@@ -121,18 +118,18 @@ func triageOf(t *testing.T, s *store.Store, id string) store.GateTriage {
 	return triages[i]
 }
 
-// triageWorld returns an integrate world whose role file names a judge and no triage role, run up to its first batch's
-// Done gate, with the candidate the batch was claimed at.
+// triageWorld returns an integrate world whose role file has a judge table and no triage table, run up to its first
+// batch's Done gate, with the candidate the batch was claimed at.
 func triageWorld(t *testing.T) (*integrateWorld, string) {
 	t.Helper()
 	w := newIntegrateWorld(t)
-	w.runner.getenv = roleFile(t, fmt.Sprintf("judge = %q\n", judgeAgent))
+	w.runner.getenv = roleFile(t, claudeRole(roleJudge))
 	candidate := w.toGate()
 	return w, candidate
 }
 
 // TestTriageEnvironmentRerunsTheDoneGate: a Done gate that ran out its test budget on a loaded host starts one
-// read-only triage step at the candidate, under the judge agent when the role file names no triage role, labeled with
+// read-only triage step at the candidate, under the judge role when the role file has no triage table, labeled with
 // the batch and checked by its return check. Its prompt states the facts of the failure. An environment verdict that
 // quotes the load line is recorded and reruns the gate at the candidate, and the rerun that passes lets the batch
 // advance.
@@ -145,11 +142,11 @@ func TestTriageEnvironmentRerunsTheDoneGate(t *testing.T) {
 	w.pass()
 
 	start := w.triageAt(candidate)
-	if start.ID != workID(t, w.s, integrateBatch, "triage done 1") || start.Agent != judgeAgent || !start.ReadOnly ||
+	if start.ID != workID(t, w.s, integrateBatch, "triage done 1") || start.Agent != roleJudge || !start.ReadOnly ||
 		start.Workspace != w.repo || start.Epic != runEpic || start.Task != integrateBatch ||
 		start.ReturnCheck == nil {
-		t.Errorf("start = %+v, want a read-only judge step at %s labeled %s with a return check", start, candidate,
-			integrateBatch)
+		t.Errorf("start = %+v, want a read-only %s step at %s labeled %s with a return check", start, roleJudge,
+			candidate, integrateBatch)
 	}
 	for _, want := range []string{
 		"The Done gate lint of integrate run " + integrateBatch + ", at commit " + candidate + ".\n",
@@ -267,17 +264,17 @@ func TestTriageRefusedStartRecordsAChangeOnce(t *testing.T) {
 	}
 }
 
-// TestTriageRunsUnderTheTriageRole: a role file that names a triage role runs the triage under it, not under the
+// TestTriageRunsUnderTheTriageRole: a role file that has a triage table runs the triage under that role, not under the
 // judge.
 func TestTriageRunsUnderTheTriageRole(t *testing.T) {
 	t.Parallel()
 	w := newIntegrateWorld(t)
-	w.runner.getenv = roleFile(t, fmt.Sprintf("judge = %q\ntriage = %q\n", judgeAgent, triageAgent))
+	w.runner.getenv = roleFile(t, claudeRole(roleJudge), claudeRole(roleTriage))
 	candidate := w.toGate()
 	nodeEndCheck(t, w.s, workID(t, w.s, integrateBatch, "done 1"), 1, "lint failed")
 	w.pass()
-	if agent := w.triageAt(candidate).Agent; agent != triageAgent {
-		t.Errorf("triage agent = %q, want %q", agent, triageAgent)
+	if agent := w.triageAt(candidate).Agent; agent != roleTriage {
+		t.Errorf("triage agent = %q, want %q", agent, roleTriage)
 	}
 }
 
@@ -291,7 +288,7 @@ func TestTriageFlakeRerunsAGateNode(t *testing.T) {
 	createNodeEpic(t, s, repo, base, nodeLintFlow)
 	fakes := newNodeFakes(s)
 	cfg := nodeConfig(s, fakes)
-	cfg.Getenv = roleFile(t, fmt.Sprintf("judge = %q\n", judgeAgent))
+	cfg.Getenv = roleFile(t, claudeRole(roleJudge))
 	runner := New(cfg)
 	runner.passSettled(ctx)
 	check := workID(t, s, "lint", "check")

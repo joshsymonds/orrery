@@ -193,3 +193,33 @@ func TestTaskVersionFirstIsThePlannersRow(t *testing.T) {
 		t.Errorf("Deliverable = %q, want the planner's %q", task.Deliverable, want)
 	}
 }
+
+func TestWriterChangeAloneMakesAVersion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openRequestStore(ctx, t)
+	v := store.TaskVersionInput{
+		Source:       store.SourceOrchestrator,
+		Step:         "decide",
+		Reason:       "change the writer",
+		Writer:       "feature",
+		WriterReason: "needs a broader view",
+	}
+	if err := s.RerunTask(
+		ctx,
+		buildEpic,
+		1,
+		openBuildOf(),
+		grantedBuild(),
+		v,
+		requestDecision(),
+		writtenAt(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	task := buildTaskOf(ctx, t, s)
+	if task.Writer != v.Writer || task.WriterReason != v.WriterReason || len(task.Versions) != 1 ||
+		!slices.Equal(task.Versions[0].Changed(), []string{"writer"}) {
+		t.Fatalf("writer version lost: %+v", task)
+	}
+}

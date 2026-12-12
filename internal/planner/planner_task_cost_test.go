@@ -151,8 +151,7 @@ func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 }
 
 // TestPlannerTaskCostRoleGuidance: the role text sizes tasks by the owner's dated words on parallel fan-out, with the
-// measured cost of a task and of a dependency link, and says that restating existing tests a change moves is its own
-// task naming each test and its assertion. It sets no file-count rule.
+// measured cost of a task and a dependency link. Each slice owns the outcome and the tests and docs it changes.
 func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 	t.Parallel()
 	t.Run("sized by the owner's words and the measured cost", func(t *testing.T) {
@@ -171,12 +170,21 @@ func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 			t.Errorf("role text still holds the file-count rule")
 		}
 	})
-	t.Run("restating existing tests is its own task", func(t *testing.T) {
+	t.Run("plan by outcome including tests and docs", func(t *testing.T) {
 		t.Parallel()
-		want := "Restating existing tests that a change moves is its own task, whose deliverable names each test " +
-			"and what it asserts after."
-		if !strings.Contains(role, want) {
-			t.Errorf("role text lacks %q", want)
+		for _, want := range []string{
+			"Plan full outcomes", "coherent, independently verifiable slices", "any number of Requirements",
+			"no size target or limit", "shared interfaces and structures first", "in parallel",
+			"Keep related tests and documentation in the same task", "name each changed test and what it asserts after",
+		} {
+			assertRoleHasSentence(t, want)
+		}
+		for _, old := range []string{
+			"Restating existing tests that a change moves is its own task", "keep the task small",
+		} {
+			if strings.Contains(role, old) {
+				t.Errorf("role text still says %q", old)
+			}
 		}
 	})
 }

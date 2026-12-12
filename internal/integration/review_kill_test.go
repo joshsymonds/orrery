@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -38,12 +37,9 @@ const (
 	reviewKillRerunPart    = "reviewer 1 try 2"
 )
 
-// reviewKillVerifierRole and reviewKillVerifierAgent are the role and agent the roles file names. The reviewer has
-// verify off, so no verifier runs; the file names one as a machine's roles file does.
-const (
-	reviewKillVerifierRole  = "verifier"
-	reviewKillVerifierAgent = "orrery-verifier"
-)
+// reviewKillVerifierRole is the role the role file defines for the verifier. The reviewer has verify off, so no
+// verifier runs; the file defines one as a machine's role file does.
+const reviewKillVerifierRole = "verifier"
 
 // reviewKillPassLimit bounds the passes a test runs to reach a state the flow reaches by its passes. A state the flow
 // never reaches fails the test within that many passes, rather than waiting forever.
@@ -98,11 +94,13 @@ func reviewKillSeed(t *testing.T, r *buildRig) {
 	}
 }
 
-// reviewKillRoles writes the roles file of the rig's config directory, which names the verifier.
+// reviewKillRoles writes the role file of the rig's config directory, which defines the verifier's role and the
+// reviewer's agent. newAgentNodesRig wrote that file with the reviewer's agent alone, and this write replaces it with
+// both.
 func reviewKillRoles(t *testing.T, r *buildRig) {
 	t.Helper()
-	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "roles.toml"),
-		fmt.Sprintf("%s = %q\n", reviewKillVerifierRole, reviewKillVerifierAgent))
+	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(reviewKillVerifierRole, agentNodeAgent))
 }
 
 // reviewKillPass signals daemon to run its flow one pass at a time, each pass awaited in ack, until done reports true.

@@ -15,9 +15,8 @@ import (
 func claimPlan(outcome string, requirements ...string) string {
 	claims, _ := json.Marshal(requirements)
 	return fmt.Sprintf(`{"status":"done","decisions":[],"tasks":[{"title":"Touch a","deliverable":"d",`+
-		`"files":["internal/a.go"],"requirements":%s,"gate":"check","evidence":{"capture":["scripts/check"],`+
-		`"limit":60,"artifacts":[],"supplied":[],"conclusion":"c","judge":"a judge","kind":"capture"}}],`+
-		`"outline":"o","questions":[],"outcome":%q}`, claims, outcome)
+		`"files":["internal/a.go"],"requirements":%s,"gate":"check","evidence":%s}],`+
+		`"outline":"o","questions":[],"outcome":%q}`, claims, runnerProof, outcome)
 }
 
 func TestPlannerInfoAcceptsAReturnThatLeavesARequirementUnclaimed(t *testing.T) {

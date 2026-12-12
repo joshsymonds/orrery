@@ -705,7 +705,7 @@ export interface DesignPageProps {
   now?: number;
   // onRetry reads the record again, which the unavailable page's Try again does. Absent, no Try again is drawn.
   onRetry?: () => void;
-  // contractGets are each contract's Contracts.Get answer, by its id, which say what each leaves the owner and its length.
+  // contractGets are each contract's Contracts.Get answer, by its id, which say what each leaves the owner.
   contractGets?: ReadonlyMap<string, ContractsGetResponse>;
   // conversation is the conversation that works the design, which the lede's door opens.
   conversation?: DesignConversation;

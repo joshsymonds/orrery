@@ -150,7 +150,8 @@ func TestSetTaskBuildOnDoneFailedOrUnknownTaskIsErrTaskMoved(t *testing.T) {
 func insertBuildTask(t *testing.T, s *Store, epic string, seq int64) {
 	t.Helper()
 	if err := s.fixtureQueries().InsertEpicTask(context.Background(), sqlcgen.InsertEpicTaskParams{
-		Epic: epic, Seq: seq, Turn: 1, Title: "Build it", Deliverable: "the build", Gate: "check",
+		AdditionalEvidence: "[]",
+		Epic:               epic, Seq: seq, Turn: 1, Title: "Build it", Deliverable: "the build", Gate: "check",
 	}); err != nil {
 		t.Fatalf("insert task %d of %s: %v", seq, epic, err)
 	}

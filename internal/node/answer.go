@@ -66,7 +66,7 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 }
 
 // carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, command, file, liveness,
-// pane and agent folder kinds. Any other kind is unimplemented here.
+// and pane kinds. Any other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Git:
@@ -89,8 +89,6 @@ func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fl
 		return a.declinePane(ctx, kind.DeclinePane)
 	case *fleetv1.Work_OpenPane:
 		return a.openPane(ctx, kind.OpenPane, result)
-	case *fleetv1.Work_AgentFolder:
-		return a.agentFolder(ctx, kind.AgentFolder, result)
 	default:
 		return codedError{
 			code: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,

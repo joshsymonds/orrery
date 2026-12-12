@@ -462,6 +462,7 @@ func checkTask(
 	if task.EvidenceError != "" {
 		refusals = append(refusals, prefix+" evidence: not a JSON object: "+task.EvidenceError)
 	}
+	refusals = append(refusals, checkAdditional(prefix, task.Evidence, task.AdditionalEvidence, judge)...)
 	for _, line := range evidence.CheckTask(task.Evidence) {
 		refusals = append(refusals, prefix+" evidence."+line)
 	}
@@ -874,6 +875,7 @@ func checkDescendant(
 	} else if err := gate(descendant.Gate); err != nil {
 		refusals = append(refusals, item+" gate: "+err.Error())
 	}
+	refusals = append(refusals, checkAdditional(item, descendant.Evidence, descendant.AdditionalEvidence, judge)...)
 	return append(refusals, checkItemLines(item, descendant.Evidence, judge)...)
 }
 

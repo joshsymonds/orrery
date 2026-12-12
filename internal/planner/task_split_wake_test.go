@@ -15,8 +15,7 @@ import (
 // split of its approach can give each file to a descendant.
 const wakeTwoFilePlan = `{"status":"done","decisions":[],"tasks":[{"title":"Build it","deliverable":"the runner",` +
 	`"files":["internal/planner/runner.go","internal/planner/plan.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge","kind":"capture"}}],"outline":"one task",` +
+	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task",` +
 	`"questions":[],"outcome":"work"}`
 
 // wakeSplitReturn returns the planner return of a turn that answers the approach trigger of task 1 with a split: a

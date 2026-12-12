@@ -697,6 +697,22 @@ message EpicTask {
   // Whether the integrate run that claims the task ended passed with the task in its batch, so the stored base holds
   // the task's commit. False for a task no run claims.
   bool integrated = 29;
+
+  // The current writer profile and why it was chosen. Empty for work planned before profile selection.
+  string writer = 30;
+  string writer_reason = 31;
+  // Independent proof obligations after the primary item, and their runs in the same order.
+  repeated EvidenceItem additional_evidence = 32;
+  repeated TaskProofRuns additional_runs = 33;
+  // Original choice, retained when the current writer changes.
+  string planned_writer = 34;
+  string planned_writer_reason = 35;
+}
+
+// TaskProofRuns records the red and green observations of one additional item.
+message TaskProofRuns {
+  EvidenceRun red = 1;
+  EvidenceRun green = 2;
 }
 
 // EpicTaskVersion is one stored version of a task's spec after the planner's: the source and epic decision that wrote
@@ -750,6 +766,10 @@ message EpicTaskVersion {
 
   // When the version left checking, in unix seconds; 0 while it is checking.
   int64 settled = 16;
+
+  // The profile selected by recovery and the reason for changing it.
+  string writer = 17;
+  string writer_reason = 18;
 }
 
 // EpicTaskRung is one rung of a task's ladder: the task build's attempt it stands for, what moved the task onto it, and

@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -236,8 +237,9 @@ func implementerReturnJSON(commit string) string {
 // no steerer, so the question routes the run's one owner notice, whose window to its told marker the harness checks.
 const crashPlanReturn = `{"status":"done","decisions":["use the store"],` +
 	`"tasks":[{"title":"Build the thing","deliverable":"the thing holds","files":["thing.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the thing holds","judge":"the judge"}}],"outline":"one task","questions":[` +
+	`"requirements":["R1"],"gate":"check","evidence":"{\"writer\":\"feature-medium\",` +
+	`\"writer_reason\":\"shared work\",\"primary\":{\"capture\":[\"scripts/check\"],\"limit\":60,` +
+	`\"artifacts\":[],\"supplied\":[],\"conclusion\":\"the thing holds\",\"judge\":\"the judge\"}}"}],"outline":"one task","questions":[` +
 	`{"label":"which-store","text":"which store?","choices":[` +
 	`{"id":"sqlite","does":"Keep the store in SQLite."},{"id":"files","does":"Write the store to files."}],` +
 	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
@@ -903,3 +905,5 @@ func (crashResolver) Judge(context.Context, store.EpicRow, string) error { retur
 func crashAgent() (string, error) {
 	return crashPlannerAgent, nil
 }
+
+func (crashResolver) Writers() (roles.File, error) { return recoveryRoles(), nil }

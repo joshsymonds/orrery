@@ -1,0 +1,284 @@
+package cli_test
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/storetest"
+)
+
+func seedUsageSQL(t *testing.T, path, statements string) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), statements)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The two tasks share a requirement, and two writers worked on T1. The session shared by steps of
+// different epics remains ambiguous even when a filter selects only one of the steps.
+func pipelineStore(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "controller #1.db")
+	storetest.Seed(t, path)
+	seedUsageSQL(t, path, `
+	INSERT INTO epics (id,repository,title,approved,intent,care,approach,release_then,checks,phase,created,changed)
+	VALUES ('e','','','','','','','','','released',1,1), ('other','','','','','','','','','building',1,1);
+	INSERT INTO epic_tasks (epic,seq,turn,title,deliverable,status)
+	VALUES ('e',1,1,'one','','done'), ('e',2,1,'two','','failed'), ('other',1,1,'three','','open');
+	INSERT INTO epic_requirements (epic,position,id,text,evidence,kind,item)
+	VALUES ('e',1,'R1','','','','{}'), ('e',2,'R2','','','','{}');
+	INSERT INTO evidence_runs (id,epic,item,revision,phase,source,state,spec,created,passed)
+	VALUES ('green','e','R1','','green','captured','ended','{}',1,1),
+	       ('stale','e','R2','','green','captured','ended','{"limit":1}',1,1);
+	INSERT INTO epic_task_requirements (epic,task,position,requirement) VALUES ('e',1,1,'R1'), ('e',2,1,'R2');
+	INSERT INTO epic_task_contributes (epic,task,position,requirement) VALUES ('e',1,1,'R2');
+	INSERT INTO epic_task_reviews (epic,task,generation,attempt,position,gate,step,verdict)
+	VALUES ('e',1,0,1,1,'lint','review','fails'), ('e',1,0,2,1,'lint','again','holds');
+	INSERT INTO epic_review_rounds (epic,round,revision,tasks,outcome) VALUES ('e',1,'','[1]','closed');
+	INSERT INTO epic_review_verdicts (epic,position,reviewer,step,verdict,reason)
+	VALUES ('e',1,'last','epic-review','holds','');
+	WITH work(id,epic,task,role,agent) AS (VALUES
+	 ('a','e','T1','implementer','little'), ('b','e','T1','implementer','big'),
+	 ('review','e','T1','review-gate','critic'), ('epic-review','e','','reviewer','critic'),
+	 ('c','e','T2','implementer','big'), ('d','other','T1','implementer','big'), ('lost','e','T2','',''))
+	INSERT INTO steps (id,epic,task,role,agent,prompt,output_schema,workspace,revision,worktree,done_value,
+	 read_only,owned,gate,gate_limit,started,checks,result,status,end_value,reason,ended)
+	SELECT id,epic,task,role,agent,'','','','','','',0,'','',0,1,'','','','','',1 FROM work;
+	INSERT INTO sessions (id,server,pane,claude_session) VALUES ('a','','','one'), ('b','','','two'),
+	 ('review','','','critic'), ('epic-review','','','last'), ('c','','','shared'), ('d','','','shared');
+	INSERT INTO process_runs (kind,epic,task,step,gate,round,ended,cpu_usec) VALUES
+	 ('step gate','e','T1','a','check',1,5,200), ('step gate','e','T1','a','check',2,6,300),
+	 ('step gate','e','T1','b','check',1,7,NULL), ('step gate','e','T1','b','check',2,NULL,900),
+	 ('node check','e','','','done',1,8,400), ('command','e','T1','a','',0,1,800);`)
+	return path
+}
+
+func pipelineLedger(t *testing.T, path string) {
+	t.Helper()
+	writer, err := ledger.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	seedUsageSQL(t, path, `
+	WITH work(session,model,effort,price,billed,ended) AS (VALUES
+	 ('one','first','high',1000000000,0,2), ('one','first','high',NULL,NULL,3),
+	 ('one','first','low',2000000000,1000000000,4), ('one','first','high',999,999,NULL),
+	 ('two','second','',4000000000,0,5), ('critic','judge','medium',8000000000,0,6),
+	 ('last','judge','medium',16000000000,0,7), ('shared','ambiguous','',999,999,2), ('','empty','',999,999,2))
+	INSERT INTO requests (started_at,completed_at,account,seat,context,requested_model,resolved_model,
+	 reasoning_effort,claude_session,agent_id,agent_type,list_cost_nano_usd,billed_cost_nano_usd)
+	SELECT 1,ended,'','','','asked',model,effort,session,'','',price,billed FROM work;`)
+}
+
+type localTestCost struct {
+	Role, Agent, Model, Effort      string
+	Requests, Unpriced, ListNanoUSD int64
+}
+
+func TestUsageLocalOutcomes(t *testing.T) {
+	path := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(path))
+	out, err := runUsage(t, "--local", "--store", path, "--epic", "e", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Total struct{ Requests, ListNanoUSD, BilledNanoUSD, Unpriced, Unbilled int64 }
+		Rows  []struct {
+			Epic, Phase, Task, Status                                             string
+			Attempts, Reviews, FailedReviews, CorrectionRounds, MissingUsageSteps int
+			Gates, GateRetries, GateCPUUsec, UnmeasuredGates                      int
+			Profiles, Requirements                                                []string
+			Costs                                                                 []localTestCost
+		}
+		Requirements []struct{ Epic, Requirement, State string }
+	}
+	if err = json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if total := report.Total; total.Requests != 6 || total.ListNanoUSD != 31_000_000_000 ||
+		total.BilledNanoUSD != 1_000_000_000 || total.Unpriced != 1 || total.Unbilled != 1 {
+		t.Errorf("wrong sums: %s", out)
+	}
+	if len(report.Rows) != 3 || len(report.Requirements) != 2 || report.Requirements[0].State != "green" ||
+		report.Requirements[1].State != "pending" {
+		t.Fatalf("expected epic-only, T1 and T2, and current evidence only: %s", out)
+	}
+	overhead, task, failed := report.Rows[0], report.Rows[1], report.Rows[2]
+	if overhead.Task != "" || overhead.Reviews != 1 || overhead.CorrectionRounds != 1 || overhead.GateCPUUsec != 400 ||
+		len(overhead.Costs) != 1 || overhead.Costs[0].ListNanoUSD != 16_000_000_000 {
+		t.Errorf("wrong epic overhead: %+v", overhead)
+	}
+	if task.Epic != "e" || task.Phase != "released" || task.Task != "T1" || task.Status != "done" ||
+		task.Attempts != 2 || task.Reviews != 2 || task.FailedReviews != 1 || task.CorrectionRounds != 1 ||
+		task.Gates != 3 || task.GateRetries != 1 || task.GateCPUUsec != 500 || task.UnmeasuredGates != 1 ||
+		!slices.Equal(
+			task.Profiles,
+			[]string{"big", "little"},
+		) || !slices.Equal(task.Requirements, []string{"R1", "R2"}) {
+		t.Errorf("wrong task: %+v", task)
+	}
+	if len(task.Costs) != 4 || !slices.ContainsFunc(task.Costs, func(c localTestCost) bool {
+		return c.Role == "implementer" && c.Agent == "little" && c.Model == "first" && c.Effort == "high" &&
+			c.Requests == 2 && c.Unpriced == 1 && c.ListNanoUSD == 1_000_000_000
+	}) {
+		t.Errorf("missing resolved model and effort group: %+v", task.Costs)
+	}
+	if failed.Status != "failed" || failed.MissingUsageSteps != 2 || len(failed.Costs) != 0 {
+		t.Errorf("lost the failed task or charged ambiguous requests: %+v", failed)
+	}
+}
+
+func TestUsageLocalAttributesRepeatedAttemptsAndGateTime(t *testing.T) {
+	path := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(path))
+	seedUsageSQL(t, path, `
+	UPDATE steps SET agent='little', started=10, ended=30, end_value='gate_failed' WHERE id='a';
+	UPDATE steps SET agent='little', started=29, ended=45, end_value='done' WHERE id='b';
+	UPDATE steps SET role='orchestrator', started=25, ended=29 WHERE id='review';
+	UPDATE steps SET ended=0 WHERE id='c';
+	UPDATE process_runs SET run_usec=round*1000 WHERE step IN ('a','b');`)
+	seedUsageSQL(t, ledger.Path(path), `
+	UPDATE requests SET resolved_model='first', reasoning_effort='high' WHERE claude_session='two';`)
+	out, err := runUsage(t, "--local", "--store", path, "--epic", "e", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Rows []struct {
+			Task                    string
+			StepSpanSeconds         *int64
+			GateRunUsec, Recoveries int64
+			Costs                   []localTestCost
+			Steps                   []struct {
+				ID, Role, Agent, End string
+				Started, Ended       int64
+				Costs                []localTestCost
+			}
+		}
+	}
+	if err = json.Unmarshal([]byte(out), &report); err != nil || len(report.Rows) != 3 {
+		t.Fatalf("report: %v: %s", err, out)
+	}
+	row := report.Rows[1]
+	if row.Task != "T1" || row.GateRunUsec != 4000 || row.Recoveries != 1 || row.StepSpanSeconds == nil ||
+		*row.StepSpanSeconds != 35 || report.Rows[2].StepSpanSeconds != nil {
+		t.Fatalf("wrong recorded intervals or recovery count: %s", out)
+	}
+	if len(row.Steps) != 3 || row.Steps[0].ID != "a" || row.Steps[0].End != "gate_failed" ||
+		row.Steps[0].Started != 10 || row.Steps[0].Ended != 30 || len(row.Steps[0].Costs) != 2 ||
+		row.Steps[1].Role != "orchestrator" || row.Steps[2].ID != "b" || row.Steps[2].Agent != "little" ||
+		len(row.Steps[2].Costs) != 1 || row.Steps[2].Costs[0].ListNanoUSD != 4_000_000_000 ||
+		row.Steps[2].Costs[0].Model != "first" || row.Steps[2].Costs[0].Effort != "high" {
+		t.Fatalf("lost attempt detail: %+v", row.Steps)
+	}
+	if len(row.Costs) != 3 || !slices.ContainsFunc(row.Costs, func(cost localTestCost) bool {
+		return cost.Agent == "little" && cost.Effort == "high" && cost.Requests == 3 &&
+			cost.ListNanoUSD == 5_000_000_000
+	}) {
+		t.Fatalf("lost aggregate: %+v", row.Costs)
+	}
+}
+
+func TestUsageLocalFilters(t *testing.T) {
+	path := pipelineStore(t)
+	other := filepath.Join(t.TempDir(), "ledger #2.db")
+	pipelineLedger(t, other)
+	args := []string{"--local", "--store", path, "--ledger", other, "--epic", "e"}
+	for _, filter := range [][]string{{"--profile", "little"}, {"--task", "T1"}, {"--requirement", "R1"}} {
+		out, err := runUsage(t, append(slices.Clone(args), filter...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireUsageRow(t, out, "total", "5", "$15.00", "$1.00", "1", "1")
+		for _, want := range []string{"big,little", "R1,R2", "first", "high", "low", "shared", "known"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%q: missing %q: %s", filter, want, out)
+			}
+		}
+		if strings.Contains(out, "T2") || strings.Contains(out, "last") {
+			t.Errorf("%q: leaked another task or epic overhead: %s", filter, out)
+		}
+	}
+	out, err := runUsage(t, append(args, "--task", "T2", "--requirement", "R2", "--profile", "big")...)
+	if err != nil || !strings.Contains(out, "failed") || strings.Contains(out, "T1") {
+		t.Errorf("contributor and owner filters: %v: %s", err, out)
+	}
+}
+
+func TestUsageLocalBeforeEffortWasRecorded(t *testing.T) {
+	path := pipelineStore(t)
+	seedUsageSQL(t, path, `
+	INSERT INTO integrate_rounds (epic,path,attempt,task,round,step,verdict,created)
+	VALUES ('e','integrate',1,1,1,'review','merged',1), ('e','integrate',1,1,2,'review','merged',2);
+	UPDATE steps SET task = 'integrate' WHERE id = 'review';
+	UPDATE steps SET task = 'release/step' WHERE id = 'epic-review';`)
+	seedUsageSQL(t, ledger.Path(path), `
+	CREATE TABLE requests(id INTEGER PRIMARY KEY, claude_session TEXT, completed_at INTEGER, resolved_model TEXT,
+	 list_cost_nano_usd INTEGER, billed_cost_nano_usd INTEGER);
+	INSERT INTO requests VALUES (1,'critic',1,'resolved',2000000000,0), (2,'last',2,'resolved',1000000000,0);`)
+	out, err := runUsage(t, "--local", "--store", path, "--requirement", "R2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireUsageRow(t, out, "e", "T1", "review-gate", "critic", "resolved", "-", "1", "$2.00", "$0.00", "0", "0")
+	requireUsageRow(t, out, "total", "1", "$2.00", "$0.00", "0", "0")
+	if !strings.Contains(out, "T2") {
+		t.Errorf("missing requirement owner: %s", out)
+	}
+	out, err = runUsage(t, "--local", "--store", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireUsageRow(t, out, "e", "-", "reviewer", "critic", "resolved", "-", "1", "$1.00", "$0.00", "0", "0")
+	requireUsageRow(t, out, "total", "2", "$3.00", "$0.00", "0", "0")
+	db, err := sql.Open("sqlite3", ledger.Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var migrated int
+	err = db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM pragma_table_info('requests')
+	 WHERE name = 'reasoning_effort'`).Scan(&migrated)
+	if err = errors.Join(err, db.Close()); err != nil || migrated != 0 {
+		t.Errorf("ledger schema changed: %d: %v", migrated, err)
+	}
+}
+
+func TestUsageLocalReadOnly(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path := filepath.Join(os.Getenv("XDG_STATE_HOME"), "orrery", "orrery.db")
+	for _, missing := range []string{path, ledger.Path(path)} {
+		if _, err := runUsage(t, "--local"); err == nil {
+			t.Errorf("expected error for absent %s", missing)
+		}
+		if _, err := os.Stat(missing); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("report created %s: %v", missing, err)
+		}
+		storetest.Seed(t, path)
+	}
+	for _, args := range [][]string{
+		{"--local", "--url", "http://serve.invalid"}, {"--local", "--days", "7"},
+		{"--url", "http://serve.invalid", "--epic", "e"}, {"--local", "--task", "bad"},
+	} {
+		if _, err := runUsage(t, args...); !errors.Is(err, cli.ErrUsage) {
+			t.Errorf("Usage(%q) = %v, want a usage error", args, err)
+		}
+	}
+}

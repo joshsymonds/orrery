@@ -602,23 +602,6 @@ export function afterChipsOf(
   });
 }
 
-// LengthLevel is a contract's length against its thresholds: ok, warn ("long") or crit ("very long").
-export type LengthLevel = "ok" | "warn" | "crit";
-
-// lengthOf is a contract's length from its Contracts.Get, with its level against the thresholds the server gives, or null
-// while it is unread or not counted.
-export function lengthOf(get: ContractsGetResponse | undefined): { lines: number; level: LengthLevel; words: string; title: string } | null {
-  const length = get?.length;
-  if (length === undefined) {
-    return null;
-  }
-  const lines = Number(length.lines);
-  const level: LengthLevel = lines >= Number(length.strong) ? "crit" : lines >= Number(length.warn) ? "warn" : "ok";
-  const words = `${lines} lines${level === "warn" ? " · long" : level === "crit" ? " · very long" : ""}`;
-  const title = `${lines} lines of rows and prose above the checks. Long from ${length.warn}, very long from ${length.strong}; never refused.`;
-  return { lines, level, words, title };
-}
-
 // accepted reports whether every one of a design's contracts is accepted: the design is done, and has one at least.
 export function allAccepted(contracts: readonly DesignContract[]): boolean {
   return contracts.length > 0 && contracts.every((contract) => contract.state === "accepted");

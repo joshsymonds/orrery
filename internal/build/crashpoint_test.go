@@ -221,6 +221,7 @@ func newCrashWorld(t *testing.T) *crashWorld {
 	t.Helper()
 	ctx := context.Background()
 	setup := newStartSetup(t, readoptCommandGate("check"))
+	writeTestRoles(t, setup.getenv("XDG_CONFIG_HOME"), recoveryProfile)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(ctx, path, storetest.NoSync())

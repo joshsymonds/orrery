@@ -1,0 +1,283 @@
+package cli
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Both file names are paths, never caller-provided SQLite URI parameters. In particular a missing
+// attached ledger must fail rather than open a new database beside a live store.
+func usageFile(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve %q: %w", path, err)
+	}
+	return (&url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro&_query_only=1"}).String(), nil
+}
+
+func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err error) {
+	if q.store == "" {
+		q.store, err = store.Path(os.Getenv)
+		if err != nil {
+			return report, fmt.Errorf("controller path: %w", err)
+		}
+	}
+	if q.ledger == "" {
+		q.ledger = ledger.Path(q.store)
+	}
+	controller, err := usageFile(q.store)
+	if err != nil {
+		return report, err
+	}
+	requests, err := usageFile(q.ledger)
+	if err != nil {
+		return report, err
+	}
+	db, err := sql.Open("sqlite3", controller)
+	if err != nil {
+		return report, fmt.Errorf("open controller: %w", err)
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return report, fmt.Errorf("read controller %q: %w", q.store, err)
+	}
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
+	if _, err = tx.ExecContext(ctx, "ATTACH DATABASE ? AS usage_ledger", requests); err != nil {
+		return report, fmt.Errorf("read ledger %q: %w", q.ledger, err)
+	}
+	return q.collect(ctx, tx)
+}
+
+const outcomeScope = "Lifetime, known costs of finalized step requests only. Ledger prices can be estimates. " +
+	"Unpriced and unbilled counts mark missing list and billed prices. " +
+	"Multi-profile and multi-requirement rows are shared: filters select the whole task. " +
+	"Epic-only work (no task) is separate and excluded by task, requirement and profile filters."
+
+type outcomeKey struct{ epic, label string }
+
+func (q *outcomeQuery) collect(ctx context.Context, tx *sql.Tx) (outcomeReport, error) {
+	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{}}
+	selected := make(map[outcomeKey]*outcomeRow)
+	linked := make(map[outcomeKey]bool)
+	err := scanUsage(ctx, tx, outcomeSubjects, q.epic, func(rows *sql.Rows) error {
+		row, err := scanSubject(rows)
+		if err != nil || !q.matches(row) {
+			return err
+		}
+		report.Rows = append(report.Rows, row)
+		selected[outcomeKey{row.Epic, row.Task}] = row
+		for _, id := range row.Requirements {
+			linked[outcomeKey{row.Epic, id}] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return report, fmt.Errorf("read tasks: %w", err)
+	}
+	if err = readOutcomeCosts(ctx, tx, q.epic, selected); err != nil {
+		return report, fmt.Errorf("read requests: %w", err)
+	}
+	for _, row := range report.Rows {
+		report.Total.add(row.Total)
+	}
+	err = scanUsage(ctx, tx, outcomeEvidence, q.epic, func(rows *sql.Rows) error {
+		var item requirementOutcome
+		if scanErr := rows.Scan(&item.Epic, &item.Requirement, &item.State); scanErr != nil {
+			return fmt.Errorf("read requirement: %w", scanErr)
+		}
+		if (q.requirement == "" || item.Requirement == q.requirement) &&
+			((q.task == "" && q.profile == "") || linked[outcomeKey{item.Epic, item.Requirement}]) {
+			report.Requirements = append(report.Requirements, item)
+		}
+		return nil
+	})
+	return report, err
+}
+
+func scanUsage(ctx context.Context, tx *sql.Tx, query, epic string, scan func(*sql.Rows) error) (err error) {
+	rows, err := tx.QueryContext(ctx, query, epic)
+	if err != nil {
+		return fmt.Errorf("query usage: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		if scanErr := scan(rows); scanErr != nil {
+			return scanErr
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("read usage: %w", err)
+	}
+	return nil
+}
+
+// A step's task field can also be a workflow path or evidence label. Resolve those through the
+// stored integration round or evidence item; keep everything else at epic scope. Each step occurs
+// once even if the same integration step was recorded in multiple rounds.
+const outcomeSteps = `WITH tasks AS (
+    SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE ?1 = '' OR epic = ?1
+), integrations AS (
+    SELECT epic, step, 'T'||MIN(task) AS label FROM integrate_rounds
+    WHERE step <> '' AND (?1 = '' OR epic = ?1) GROUP BY epic, step HAVING MIN(task) = MAX(task)
+), work AS (
+    SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, COALESCE(t.label, '') AS task
+    FROM steps s
+    LEFT JOIN integrations i ON i.epic = s.epic AND i.step = s.id
+    LEFT JOIN evidence_runs ev ON ev.id = substr(s.task, 10) AND s.task = 'evidence-'||ev.id AND ev.epic = s.epic
+    LEFT JOIN tasks t ON t.epic = s.epic AND t.label = COALESCE(i.label, ev.item, s.task)
+    WHERE s.epic <> '' AND (?1 = '' OR s.epic = ?1)
+)`
+
+// Aggregate the independent one-to-many relations before joining. Counting distinct prices, or
+// joining a task's requests to its requirements, reviews or gates, would change the amount spent.
+const outcomeSubjects = outcomeSteps + `, runs AS (
+    SELECT p.epic, COALESCE(t.label, w.task, '') AS label, p.cpu_usec, p.run_usec,
+        p.step <> '' AND ROW_NUMBER() OVER (
+            PARTITION BY p.epic, p.step, p.kind, p.gate, COALESCE(NULLIF(p.command_key,''),p.argv)
+            ORDER BY p.id) > 1 AS repeated
+    FROM process_runs p
+    LEFT JOIN work w ON w.id = p.step AND w.epic = p.epic
+    LEFT JOIN tasks t ON t.epic = p.epic AND t.label = p.task
+    WHERE p.kind IN ('step gate','node check') AND p.ended IS NOT NULL AND (?1 = '' OR p.epic = ?1)
+), gates AS (
+    SELECT epic, label, COUNT(*) AS runs, SUM(repeated) AS retries, SUM(cpu_usec) AS cpu,
+        SUM(run_usec) AS duration, COUNT(*) - COUNT(cpu_usec) AS unknown FROM runs GROUP BY epic, label
+), activity AS (
+    SELECT epic, task, COUNT(*) FILTER (WHERE role = 'implementer') AS attempts,
+        json_group_array(DISTINCT agent) FILTER (WHERE role = 'implementer') AS profiles,
+        COUNT(*) FILTER (WHERE role = 'orchestrator') AS recoveries,
+        CASE WHEN MIN(started) > 0 AND MIN(ended >= started) THEN MAX(ended) - MIN(started) END AS span
+    FROM work GROUP BY epic, task
+), corrections AS (
+    SELECT r.epic, j.value AS seq, COUNT(DISTINCT r.round) AS rounds
+    FROM epic_review_rounds r, json_each(r.tasks) j WHERE ?1 = '' OR r.epic = ?1 GROUP BY r.epic, j.value
+), subjects AS (
+    SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements,
+        (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id) AS reviews,
+        (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id AND verdict = 'fails') AS failed,
+        (SELECT COUNT(*) FROM epic_ledger WHERE epic = e.id) AS findings,
+        (SELECT COUNT(*) FROM epic_review_rounds WHERE epic = e.id) AS rounds
+    FROM epics e WHERE ?1 = '' OR e.id = ?1
+    UNION ALL
+    SELECT t.epic, t.seq, t.label, t.status,
+        (SELECT json_group_array(requirement) FROM (
+            SELECT requirement FROM epic_task_requirements WHERE epic = t.epic AND task = t.seq
+            UNION SELECT requirement FROM epic_task_contributes WHERE epic = t.epic AND task = t.seq)),
+        (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq),
+        (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq AND verdict = 'fails'),
+        (SELECT COUNT(*) FROM epic_task_findings WHERE epic = t.epic AND task = t.seq), COALESCE(c.rounds,0)
+    FROM tasks t LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
+)
+SELECT s.epic, e.phase, e.release_tag, s.label, s.status, s.requirements, COALESCE(w.profiles,'[]'),
+    COALESCE(w.attempts,0), s.reviews, s.failed, s.findings, s.rounds, COALESCE(g.runs,0),
+    COALESCE(g.retries,0), COALESCE(g.cpu,0), COALESCE(g.unknown,0), COALESCE(g.duration,0),
+    COALESCE(w.recoveries,0), w.span
+FROM subjects s JOIN epics e ON e.id = s.epic
+LEFT JOIN activity w ON w.epic = s.epic AND w.task = s.label
+LEFT JOIN gates g ON g.epic = s.epic AND g.label = s.label
+ORDER BY s.epic, s.seq`
+
+func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
+	row := &outcomeRow{Costs: []outcomeCost{}, Steps: []outcomeStep{}}
+	var requirements, profiles string
+	if err := rows.Scan(&row.Epic, &row.Phase, &row.ReleaseTag, &row.Task, &row.Status, &requirements, &profiles,
+		&row.Attempts, &row.Reviews, &row.FailedReviews, &row.Findings, &row.CorrectionRounds, &row.Gates,
+		&row.GateRetries, &row.GateCPUUsec, &row.UnmeasuredGates, &row.GateRunUsec, &row.Recoveries,
+		&row.StepSpanSeconds); err != nil {
+		return nil, fmt.Errorf("scan outcome: %w", err)
+	}
+	if err := json.Unmarshal([]byte(requirements), &row.Requirements); err != nil {
+		return nil, fmt.Errorf("read requirements: %w", err)
+	}
+	if err := json.Unmarshal([]byte(profiles), &row.Profiles); err != nil {
+		return nil, fmt.Errorf("read profiles: %w", err)
+	}
+	slices.Sort(row.Requirements)
+	slices.Sort(row.Profiles)
+	return row, nil
+}
+
+// Decide uniqueness across the whole controller before filtering. A left join with no finalized
+// request produces one missing step, not a zero-priced request. The ledger index is on claude_session.
+const outcomeRequests = outcomeSteps + `, owners AS (
+    SELECT MIN(id) AS id, claude_session FROM sessions WHERE claude_session <> ''
+    GROUP BY claude_session HAVING COUNT(*) = 1
+)
+SELECT w.epic, w.task, w.role, w.agent, COALESCE(r.resolved_model,''), `
+
+const outcomeSums = `, w.id, w.started, w.ended, w.end_value, COUNT(r.id),
+    COALESCE(SUM(r.list_cost_nano_usd),0), COALESCE(SUM(r.billed_cost_nano_usd),0),
+    COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)
+FROM work w LEFT JOIN owners o ON o.id = w.id
+LEFT JOIN usage_ledger.requests r ON r.claude_session = o.claude_session AND r.completed_at IS NOT NULL
+GROUP BY w.id,5,6 ORDER BY w.epic,w.task,w.started,w.id,5,6`
+
+func readOutcomeCosts(ctx context.Context, tx *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow) error {
+	const effortColumn = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests','usage_ledger')
+        WHERE name = 'reasoning_effort')`
+	var hasEffort bool
+	if err := tx.QueryRowContext(ctx, effortColumn).Scan(&hasEffort); err != nil {
+		return fmt.Errorf("read ledger columns: %w", err)
+	}
+	query := outcomeRequests + `''` + outcomeSums
+	if hasEffort {
+		query = outcomeRequests + `COALESCE(r.reasoning_effort,'')` + outcomeSums
+	}
+	return scanUsage(ctx, tx, query, epic, func(rows *sql.Rows) error {
+		var key outcomeKey
+		var cost outcomeCost
+		var step outcomeStep
+		if err := rows.Scan(&key.epic, &key.label, &cost.Role, &cost.Agent, &cost.Model, &cost.Effort,
+			&step.ID, &step.Started, &step.Ended, &step.End, &cost.Requests,
+			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled); err != nil {
+			return fmt.Errorf("scan cost: %w", err)
+		}
+		if row := selected[key]; row != nil {
+			row.addStepCost(step, cost)
+		}
+		return nil
+	})
+}
+
+// The query emits one step at a time, with a group per observed model and effort. Keep the
+// attempt detail and fold those same groups into the row's cross-attempt breakdown once.
+func (row *outcomeRow) addStepCost(step outcomeStep, cost outcomeCost) {
+	if len(row.Steps) == 0 || row.Steps[len(row.Steps)-1].ID != step.ID {
+		step.Role, step.Agent, step.Costs = cost.Role, cost.Agent, []outcomeCost{}
+		row.Steps = append(row.Steps, step)
+	}
+	if cost.Requests == 0 {
+		row.MissingUsageSteps++
+		return
+	}
+	current := &row.Steps[len(row.Steps)-1]
+	current.Costs = append(current.Costs, cost)
+	row.Total.add(cost.outcomeSpend)
+	for i, group := range row.Costs {
+		if group.Role == cost.Role && group.Agent == cost.Agent && group.Model == cost.Model &&
+			group.Effort == cost.Effort {
+			row.Costs[i].add(cost.outcomeSpend)
+			return
+		}
+	}
+	row.Costs = append(row.Costs, cost)
+}
+
+// Both spec and item are the canonical encoding written by store.encodeItem. A stale green
+// before an evidence amendment must not mark the current requirement as met.
+const outcomeEvidence = `SELECT r.epic, r.id,
+    CASE WHEN MAX(ev.phase = 'green') THEN 'green' WHEN MAX(ev.phase = 'red') THEN 'red' ELSE 'pending' END
+FROM epic_requirements r LEFT JOIN evidence_runs ev
+    ON ev.epic = r.epic AND ev.item = r.id AND ev.spec = r.item AND ev.passed = 1
+WHERE ?1 = '' OR r.epic = ?1 GROUP BY r.epic, r.id ORDER BY r.epic, r.position`

@@ -32,7 +32,7 @@ func (r *Runner) orchestratorPrompt(
 	task := view.Task
 	var out strings.Builder
 	out.WriteString(strings.TrimRight(OrchestratorRole, "\n") + "\n")
-	contract, err := planner.ContractLines(epic)
+	contract, err := planner.CompactContractLines(epic)
 	if err != nil {
 		return "", fmt.Errorf("contract section: %w", err)
 	}
@@ -99,7 +99,12 @@ func (r *Runner) requestTaskLines(
 			lines = append(lines, fmt.Sprintf("Planned by turn %d: %s", turn.Seq, turn.Outline))
 		}
 	}
-	return lines, nil
+	if task.Writer != "" {
+		lines = append(lines, "Current writer: "+task.Writer+" — "+task.WriterReason)
+	} else {
+		lines = append(lines, "Current writer: implementer (no profile recorded)")
+	}
+	return append(lines, extraProofLines(task)...), nil
 }
 
 // listText returns items joined with commas, or None. when there are none.

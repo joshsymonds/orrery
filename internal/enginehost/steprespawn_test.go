@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -45,7 +46,7 @@ const inlineAgentName = "inline-check"
 
 // inlineAgentsJSON is the JSON object of agent definitions that defines inlineAgentName. It has no spaces, so it stays one
 // field of the fake claude's argument line.
-const inlineAgentsJSON = `{"inline-check":{"description":"checks","prompt":"check"}}`
+const inlineAgentsJSON = `{"inline-check":{"description":"checks","prompt":"check","effort":"medium"}}`
 
 func TestInlineAgentStepStartsAndRespawnsWithAgentsFlags(t *testing.T) {
 	t.Parallel()
@@ -84,6 +85,9 @@ func TestInlineAgentStepStartsAndRespawnsWithAgentsFlags(t *testing.T) {
 		t.Fatalf("fake claude starts = %q, want two", args)
 	}
 	for i, line := range args {
+		if !hasFlagValue(line, "--effort", "medium") {
+			t.Fatalf("start %d args = %q, want --effort medium", i+1, line)
+		}
 		if !hasFlagValue(line, "--agents", inlineAgentsJSON) {
 			t.Fatalf("start %d args = %q, want --agents %s", i+1, line, inlineAgentsJSON)
 		}
@@ -99,7 +103,7 @@ func TestInlineAgentStepStartsAndRespawnsWithAgentsFlags(t *testing.T) {
 func TestStepWithMalformedAgentsIsRefusedWithNothingStored(t *testing.T) {
 	t.Parallel()
 	m, _ := newStepManager(t, fakeClaudePath(t), &fakeSink{})
-	// Each Agents value is refused although the step's agent, reviewer, resolves from its file, so only the refusal of
+	// Each Agents value is refused although the step's agent, reviewer, is in the role file, so only the refusal of
 	// the JSON keeps the start from running.
 	for _, agents := range []string{`not json`, `["reviewer"]`, `{"reviewer":"not an object"}`, `null`} {
 		dir := t.TempDir()
@@ -361,14 +365,13 @@ func TestRespawnOfStepWhoseAgentNoLongerResolvesFailsBeforeClaude(t *testing.T) 
 	m.checkIdle(t.Context())
 	requireGone(t, pid)
 
-	home, _ := environValue(m.environ, "HOME")
-	if err := os.Remove(filepath.Join(home, ".claude", "agents", "reviewer.md")); err != nil {
-		t.Fatalf("remove the step's agent: %v", err)
-	}
+	// The role file loses the step's role, and keeps the other one, so the respawn must find reviewer gone.
+	home := m.getenv("HOME")
+	rolestest.Write(t, stepConfigHome(home), roles.Role{Name: "implementer", Harness: roles.HarnessClaude})
 
 	err := m.continueWithFiles(t.Context(), stepA, StepPrompt{Text: "again"}, hostexec.NewLocal())
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("Continue with the agent gone: err = %v, want it to match %v", err, agents.ErrUnresolved)
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Continue with the role gone: err = %v, want it to match %v", err, roles.ErrNoRole)
 	}
 	if !strings.Contains(err.Error(), "reviewer") {
 		t.Fatalf("Continue error = %q, want it to name the agent reviewer", err)

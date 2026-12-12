@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/ratecard"
 )
 
 // The stream event types the summary is read from, and the framing a server-sent event uses.
@@ -31,7 +33,7 @@ type Summary struct {
 	// ResolvedModel is the model the answer says served it, or empty when it names none.
 	ResolvedModel string
 
-	// UsagePresent reports whether the answer returned a usage object at all.
+	// UsagePresent reports whether the answer returned usage beyond any opening Codex placeholder.
 	UsagePresent bool
 
 	// InputTokens, OutputTokens and CacheReadTokens are the counts the answer reported, zero when it reported none.
@@ -170,6 +172,11 @@ func (a *answer) applyEvent(eventType string, fields map[string]json.RawMessage,
 		}
 
 		a.absorb(message)
+		if a.model == ratecard.Astra && !a.usage.hasTokens() {
+			// CLIProxyAPI opens with placeholder zeroes; only message_delta carries the actual counts.
+			a.usage = usageReport{}
+			a.usagePresent = false
+		}
 	case eventMessageDelta:
 		if !state.started || state.stopped {
 			a.complete = false
@@ -211,6 +218,9 @@ func (a *answer) absorb(fields map[string]json.RawMessage) {
 // when the answer splits them, and cache_creation_input_tokens when it does not.
 func summaryOf(result answer) Summary {
 	report := result.usage
+	if result.model == ratecard.Astra && (report.input == nil || report.output == nil || !report.hasTokens()) {
+		result.complete = false
+	}
 
 	cacheWrites := valueOf(report.cacheCreation)
 	if report.cache5m != nil || report.cache1h != nil {
@@ -229,6 +239,12 @@ func summaryOf(result answer) Summary {
 		ProviderCostNanoUSD: report.cost,
 		Complete:            result.complete,
 	}
+}
+
+// hasTokens distinguishes Codex usage from the translator's all-zero placeholder.
+func (r *usageReport) hasTokens() bool {
+	return valueOf(r.input) > 0 || valueOf(r.output) > 0 || valueOf(r.cacheRead) > 0 ||
+		valueOf(r.cacheCreation) > 0 || valueOf(r.cache5m) > 0 || valueOf(r.cache1h) > 0
 }
 
 // merge folds a later usage object into the report: each count it gives replaces the earlier one, and so does a cost.

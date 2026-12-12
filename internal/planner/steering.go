@@ -6,12 +6,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// SteeringLines returns the lines a steering session's first prompt carries for row: the lines of its contract, the line
-// Log:, then the lines of its decisions.
+// SteeringLines indexes the contract and summarizes decisions for a new or transferred steering
+// session. Both summaries point to the epic_get calls that read the full records.
 func SteeringLines(row store.EpicRow) ([]string, error) {
-	lines, err := ContractLines(row)
+	lines, err := CompactContractLines(row)
 	if err != nil {
 		return nil, fmt.Errorf("contract lines of epic %s: %w", row.ID, err)
 	}
-	return append(append(lines, "Log:"), DecisionLines(row)...), nil
+	return append(append(lines, "Log:"), DecisionsSummary(row, 0, "")...), nil
 }

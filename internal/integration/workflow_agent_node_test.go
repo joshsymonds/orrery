@@ -64,6 +64,8 @@ func newAgentNodesRig(t *testing.T) *buildRig {
 	config := filepath.Join(r.f.root, "home", ".claude")
 	stepReadoptWrite(t, filepath.Join(config, "agents", agentNodeAgent+".md"),
 		"---\nname: "+agentNodeAgent+"\ndescription: Reviews a base\n---\n")
+	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(agentNodeAgent))
 	r.f.env = append(r.f.env, "CLAUDE_CONFIG_DIR="+config)
 	stepReadoptWrite(t, filepath.Join(r.repo, ".git", "info", "exclude"), "fakeclaude.*\n")
 	return r

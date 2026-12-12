@@ -18,7 +18,7 @@ func (r *Runner) reproduce(ctx context.Context, epic store.EpicRow, view View, a
 		r.failed(ctx, epic.ID, seq, "run reproduction", errors.New("the runner has no checks to run a reproduction"))
 		return false
 	}
-	item := view.Task.Evidence
+	item := view.Task.RunItem(StageGreen)
 	ref := refsOrreryPrefix + Slug(epic.ID) + "/repro/" + action.ID
 	host, err := r.hostOf(epic)
 	if err != nil {

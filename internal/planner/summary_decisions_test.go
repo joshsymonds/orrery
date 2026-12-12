@@ -53,9 +53,9 @@ func summaryDecisionsSection(t *testing.T, prompt string) []string {
 // summaryReadLine returns the line that ends the Decisions section of summaryDecisionsEpic when cut of its lines are
 // cut to their first sentence.
 func summaryReadLine(cut int) string {
-	return fmt.Sprintf("Lines cut to their first sentence: %d. Read a decision whole with "+
-		"`orrery epic get epic-6 --part decision --decision <id>`, and a turn's decisions with "+
-		"`orrery epic get epic-6 --part turn --turn <n>`.", cut)
+	return fmt.Sprintf("Lines cut to their first sentence: %d. For a full decision use "+
+		`epic_get with {"id":"epic-6","part":"decision","decision":"<id>"}; for a turn's decisions use `+
+		`epic_get with {"id":"epic-6","part":"turn","turn":"<n>"}.`, cut)
 }
 
 // assertSummaryDecisions fails the test unless the Decisions section of prompt has exactly the lines want, then the

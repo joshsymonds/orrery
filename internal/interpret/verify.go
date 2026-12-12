@@ -97,14 +97,14 @@ func (r *Runner) startVerify(
 }
 
 // verifyStart returns the start of the verification step act names: a read-only step at the commit it verifies, in the
-// epic's repository, under the agent the role file gives the verify role, or else the judge role, labeled with the
-// epic and the run's path, so the run's rows hold it. Its prompt is verifyPrompt's of the facts verifyFacts reads, and
+// epic's repository, under the verify role, or else the judge role, labeled with the epic and the run's path, so the
+// run's rows hold it. Its prompt is verifyPrompt's of the facts verifyFacts reads, and
 // its return is VerifySchema's. A role that does not resolve, facts that do not read and a prompt that cannot be built
 // fail the start.
 func (r *Runner) verifyStart(
 	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget,
 ) (enginehost.StepStart, error) {
-	agent, err := roles.AgentOr(r.getenv, roleVerify, roleJudge)
+	role, err := roles.GetOr(r.getenv, roleVerify, roleJudge)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("read the role of the verification step: %w", err)
 	}
@@ -117,7 +117,7 @@ func (r *Runner) verifyStart(
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID: act.IDs[0], Agent: agent, Prompt: prompt, Schema: VerifySchema, Workspace: epic.Repository,
+		ID: act.IDs[0], Agent: role.Name, Prompt: prompt, Schema: VerifySchema, Workspace: epic.Repository,
 		Revision: facts.head, ReadOnly: true, Epic: epic.ID, Task: act.Path,
 		Role:    "review-verifier",
 		Purpose: fmt.Sprintf("Choose the verification of %s.", facts.what),

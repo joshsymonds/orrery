@@ -34,10 +34,6 @@ func (s *contractService) ReviseContract(
 	if err := s.checkContract(ctx, id, contract, decisions); err != nil {
 		return nil, s.refuseRevision(ctx, req.Header(), id, err)
 	}
-	warnings, err := s.contractLengthWarnings(contract, decisions)
-	if err != nil {
-		return nil, err
-	}
 	if req.Msg.GetWords() == "" {
 		return nil, refuseEpic(connect.CodeInvalidArgument, "words: empty")
 	}
@@ -78,7 +74,7 @@ func (s *contractService) ReviseContract(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1.ReviseContractResponse{Contract: stored, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.ReviseContractResponse{Contract: stored}), nil
 }
 
 // NotProposedRefusal returns the message a call that needs a proposed contract is refused with while the contract, or

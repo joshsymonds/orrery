@@ -242,10 +242,14 @@
   },
   {
     "name": "epic_get",
-    "description": "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, it returns that part, one of tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision and turn. tasks, turns, decisions, questions and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain past them. task (with task such as T3), question (with question such as Q2), decision (with decision such as DL3) and turn (with turn such as 3) return that item whole as protobuf JSON. contract, workflow, report, task, question, decision and turn return limit runes from offset, 8000 by default, and name the offset that continues when text remains past them.",
+    "description": "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, tasks, turns, decisions, questions, requirements, amendments and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain. task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) includes the prior and proposed items. contract, workflow, report and single items return limit runes from offset, 8000 by default, and name the offset that continues when text remains.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "amendment": {
+          "description": "the id of the amendment to read, such as A2: required with part amendment, and refused with any other part",
+          "type": "string"
+        },
         "decision": {
           "description": "the id of the decision to read, such as DL3: required with part decision, and refused with any other part",
           "type": "string"
@@ -263,11 +267,15 @@
           "type": "integer"
         },
         "part": {
-          "description": "the part of the epic to read: tasks, turns, decisions, questions or history, one line per item; contract, workflow or report, its text; or task, question, decision or turn, one item. Omit it for the one-screen summary",
+          "description": "the part of the epic to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
           "type": "string"
         },
         "question": {
           "description": "the id of the question to read, such as Q2: required with part question, and refused with any other part",
+          "type": "string"
+        },
+        "requirement": {
+          "description": "the id of the requirement to read, such as R2: required with part requirement, and refused with any other part",
           "type": "string"
         },
         "task": {
@@ -763,7 +771,7 @@
   },
   {
     "name": "contract_accept",
-    "description": "Accept a stored contract by id, with the owner's words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
+    "description": "Accept a stored contract by id, with the owner's words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -869,7 +877,7 @@
   },
   {
     "name": "contract_propose",
-    "description": "Propose a contract: store the contract in the file at path as version 1 in state proposed, under id, with the words and the file's decisions. The file is one JSON object holding the contract in protobuf JSON field names, plus an optional decisions array. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole. A file that does not read is refused, naming the path.",
+    "description": "Propose a contract: store the contract in the file at path as version 1 in state proposed, under id, with the words and the file's decisions. The file is one JSON object holding the contract in protobuf JSON field names, plus an optional decisions array. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole. A file that does not read is refused, naming the path.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -900,7 +908,7 @@
   },
   {
     "name": "contract_reopen",
-    "description": "Reopen a stored contract by id, moving it back to state proposed, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
+    "description": "Reopen a stored contract by id, moving it back to state proposed, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -921,7 +929,7 @@
   },
   {
     "name": "contract_revise",
-    "description": "Revise a stored contract by id: append the contract in the file at path as a new version, with the words and the file's decisions. The file has the shape contract_propose reads. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
+    "description": "Revise a stored contract by id: append the contract in the file at path as a new version, with the words and the file's decisions. The file has the shape contract_propose reads. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -948,7 +956,7 @@
   },
   {
     "name": "contract_set_aside",
-    "description": "Set a stored contract aside by id, with words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
+    "description": "Set a stored contract aside by id, with words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1788,7 +1796,7 @@
   },
   {
     "name": "contract_propose_working",
-    "description": "Propose the working copy of a contract a design holds as a new contract under id, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
+    "description": "Propose the working copy of a contract a design holds as a new contract under id, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, then one line naming what changed. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

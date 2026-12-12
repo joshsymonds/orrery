@@ -19,7 +19,7 @@ const reproExitZero = "exited 0 on the base with the commit's test files"
 // which the unit has no other use for, so each judge after one that gave no verdict has its own id under the same
 // rerun, and the reproduction does not run again.
 func reproJudgeID(scope string, seq int64, build store.TaskBuild, judge int64) string {
-	return StepID(scope, seq, unitReproJudge, build.Attempt, build.Rerun, 0, judge)
+	return StepID(proofScope(scope, build), seq, unitReproJudge, build.Attempt, build.Rerun, 0, judge)
 }
 
 // decideReproJudge returns the action for the judge of a test item's reproduction that ran and exited 0 without timing
@@ -125,14 +125,15 @@ func (r *Runner) reproJudgeStart(
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("diff stat of %s: %w", taskLabel(task.Seq), err)
 	}
+	item := task.RunItem(StageGreen)
 	prompt, err := enginehost.ReproJudgePrompt(enginehost.ReproJudgeInput{
-		Tasks: []store.EpicTask{task}, Conclusion: task.Evidence.Conclusion, Red: task.Red, Repro: *view.Repro,
+		Tasks: []store.EpicTask{task}, Conclusion: item.Conclusion, Red: task.ProofRed(), Repro: *view.Repro,
 		Base: base, Commit: revision, DiffStat: stat,
 	})
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("judge prompt of %s: %w", taskLabel(task.Seq), err)
 	}
-	gate := enginehost.ReproJudgeGate(task.Evidence.Judge)
+	gate := enginehost.ReproJudgeGate(item.Judge)
 	return enginehost.StepStart{
 		ID:        id,
 		ReadOnly:  true,
@@ -142,7 +143,7 @@ func (r *Runner) reproJudgeStart(
 		Prompt:    prompt,
 		Epic:      epic.ID,
 		Task:      taskLabel(task.Seq),
-		Purpose:   fmt.Sprintf("Judge %s's reproduction.", taskLabel(task.Seq)),
+		Purpose:   fmt.Sprintf("Judge %s's reproduction.", proofLabel(task)),
 		Role:      "task-repro-judge",
 	}, nil
 }

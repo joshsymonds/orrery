@@ -1,5 +1,5 @@
 // The contract's decision line (round 8, contract.js dline) and its versions table (versionList). The line says, under the
-// title, the level of care and the rows that set it, how many decisions are open and the contract's length; then the
+// title, the level of care and the rows that set it, and how many decisions are open; then the
 // record: the version and when, and who accepted or set it aside, with their words; then the conversation that wrote it,
 // its versions, what it starts after and its epic. The versions table opens under it.
 
@@ -9,7 +9,6 @@ import { ByMark } from "./bymark";
 import { CommitMark } from "./commitmark";
 import { type AfterChip, type ByMark as Mark, type Pass, passWords, ratingTone } from "./contracts";
 import { Icon } from "./glyphs";
-import { Meter, type MeterStat } from "./meter";
 
 // DecisionLineProps are what the decision line draws. A part that is absent is not drawn.
 export interface DecisionLineProps {
@@ -19,7 +18,6 @@ export interface DecisionLineProps {
   careBy: readonly string[];
   // open is the decisions still open: the contract's own and the design questions it carries.
   open: number;
-  length?: { stat: MeterStat; title: string };
   record: string;
   commit?: string;
   by?: Mark;
@@ -51,7 +49,7 @@ export function IdChip({ id }: { id: string }): JSX.Element {
 // DecisionLine draws the line under a contract's title, and the versions table after it while it is open, across the
 // document's width rather than the line's reading measure.
 export function DecisionLine(props: DecisionLineProps): JSX.Element {
-  const { title, care, careBy, open, length, record, commit = "", by, writer, versions, after, epic } = props;
+  const { title, care, careBy, open, record, commit = "", by, writer, versions, after, epic } = props;
   const rec = writer !== undefined || versions !== undefined || after !== undefined || epic !== undefined;
   return (
     <>
@@ -73,7 +71,6 @@ export function DecisionLine(props: DecisionLineProps): JSX.Element {
           <span>
             Decisions needed: <b class={open > 0 ? "is-attention" : "ink-1"}>{open > 0 ? open : "none"}</b>
           </span>
-          {length !== undefined && <Meter stat={length.stat} series={5} title={length.title} />}
         </div>
         {(record !== "" || by !== undefined) && (
           <div class="facts">

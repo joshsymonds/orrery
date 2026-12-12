@@ -33,28 +33,36 @@ func ShellArgs(login bool, argv0, program string, args ...string) []string {
 // or empty, HolderScope the absolute path of systemd-run that runs the session's holder in its own user
 // scope or empty to start the holder plainly, StateDir the state directory that holds the session's
 // holder or empty for a private directory per session, and Environ the daemon's environment.
+// Effort is the claude effort level the session runs at, or empty. AppendSystemPrompt is the text
+// claude appends to its system prompt, or empty. Tools is the set of tools the session may use: nil means unset,
+// which leaves every tool, and a non-nil list, even an empty one, means only those tools. DisallowedTools is the
+// tools the session may not use, or none.
 type Config struct {
-	Shell          string
-	Claude         string
-	Dir            string
-	PermissionMode string
-	Resume         string
-	Model          string
-	Agent          string
-	Agents         string
-	Schema         string
-	Settings       string
-	MCPConfig      string
-	Name           string
-	HolderScope    string
-	StateDir       string
-	Environ        []string
+	Shell              string
+	Claude             string
+	Dir                string
+	PermissionMode     string
+	Resume             string
+	Model              string
+	Agent              string
+	Agents             string
+	Schema             string
+	Settings           string
+	MCPConfig          string
+	Name               string
+	HolderScope        string
+	StateDir           string
+	Environ            []string
+	Effort             string
+	AppendSystemPrompt string
+	Tools              []string
+	DisallowedTools    []string
 }
 
 // Command returns the process that starts a headless session: the owner's login shell execs claude in
 // the stream-json form with the permission prompt tool on stdio and the configured permission mode. It
 // takes Settings as its --settings argument when set, resumes Resume when set, runs Model when set,
-// takes Agents as its --agents argument when set, takes MCPConfig as its --mcp-config argument with a
+// takes role flags when set, Agents as --agents and MCPConfig as --mcp-config with a
 // strict MCP config when set, runs Agent with a strict MCP config when set, and returns Schema as its
 // result when set. The environment is Environ without the names dropsEnv drops, then the
 // session marker. An error is returned, with no Command, when Shell or Claude is not absolute, or when
@@ -93,6 +101,7 @@ func Command(cfg Config) (proc.Config, error) {
 	if cfg.Model != "" {
 		args = append(args, "--model", cfg.Model)
 	}
+	args = appendRoleFlags(args, cfg)
 	if cfg.Agents != "" {
 		args = append(args, "--agents", cfg.Agents)
 	}
@@ -128,6 +137,25 @@ func mcpArgs(cfg Config) []string {
 		return []string{"--strict-mcp-config"}
 	}
 	return nil
+}
+
+// appendRoleFlags appends to args the flags a role gives a session: --effort, --append-system-prompt, --tools and
+// --disallowedTools, each only when its Config field is set. Tools is set when it is non-nil, so an empty list passes an
+// empty argument.
+func appendRoleFlags(args []string, cfg Config) []string {
+	if cfg.Effort != "" {
+		args = append(args, "--effort", cfg.Effort)
+	}
+	if cfg.AppendSystemPrompt != "" {
+		args = append(args, "--append-system-prompt", cfg.AppendSystemPrompt)
+	}
+	if cfg.Tools != nil {
+		args = append(args, "--tools", strings.Join(cfg.Tools, ","))
+	}
+	if len(cfg.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(cfg.DisallowedTools, ","))
+	}
+	return args
 }
 
 // Start starts a headless session in cfg: it builds the process with Command, starts it under its holder

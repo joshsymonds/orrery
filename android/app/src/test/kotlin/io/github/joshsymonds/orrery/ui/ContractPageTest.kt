@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.MainThreadComposeRule
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
 import io.github.joshsymonds.orrery.api.ContractLeftRow
-import io.github.joshsymonds.orrery.api.ContractLengthRow
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRefusalRow
 import io.github.joshsymonds.orrery.api.ContractRow
@@ -433,13 +432,12 @@ class ContractPageTest {
     }
 
     @Test
-    fun theLengthMeterSaysItsLinesLevelAndTitle() {
-        val stage = ContractStageRow(length = ContractLengthRow(lines = 41, warn = 41, strong = 61))
-        composeRule.setContractPage(cpView(cpRecord(cpVersion(1), stage = stage)))
+    fun theFullIntentOfALongContractIsShownWithoutALengthMeter() {
+        val intent = "Another detail.\n".repeat(200)
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1, cpContract().copy(intent = intent)))))
 
-        composeRule.onNodeWithTag(CONTRACT_LENGTH_TAG, useUnmergedTree = true).assertTextEquals("41 lines · long")
-        composeRule.onNodeWithTag(CONTRACT_LENGTH_TAG, useUnmergedTree = true)
-            .assert(SemanticsMatcher.expectValue(LengthLevelKey, LengthLevel.WARN))
+        composeRule.onNodeWithText(intent, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("contract-length", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

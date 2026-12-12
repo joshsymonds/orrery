@@ -16,8 +16,8 @@ import (
 // ends it: a task is never set to a gap or held for its try number, and each turn sees every earlier try in order. The
 // epic, task, steps and tries they use are invented: each failure has its own cause, gate, step and tree.
 
-// ladderInfoAttemptAgent is the attempt agent the role file of the writer tests names.
-const ladderInfoAttemptAgent = "claude-attempt"
+// recoveryProfile is a selectable writer distinct from all decision roles.
+const recoveryProfile = "feature-medium"
 
 // ladderInfoCause returns the cause of failure i of the invented epic's task: each failure has its own.
 func ladderInfoCause(i int) string {
@@ -125,7 +125,7 @@ func ladderInfoRunTries(t *testing.T) {
 	t.Helper()
 	const failures = 10
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	for i := 1; i <= failures; i++ {
 		stored := f.task().Build
@@ -212,20 +212,19 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 	}
 }
 
-// TestLadderIsInformationWriterOrchestratorRunsAttemptAgent: a rerun the orchestrator writes starts the next try as an
-// orchestrator's try, which the attempt agent runs, while a rerun the implementer writes runs the implementer's agent.
-func TestLadderIsInformationWriterOrchestratorRunsAttemptAgent(t *testing.T) {
+// TestLadderIsInformationWriterOrchestratorRunsSelectedWriter: a rerun the orchestrator writes starts the next try as an
+// orchestrator's try, which the selected writer runs, while a rerun the implementer writes runs the implementer's agent.
+func TestLadderIsInformationWriterOrchestratorRunsSelectedWriter(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("attempt = \"" + ladderInfoAttemptAgent + "\"\norchestrator = \"" + orchAgent + "\"\nplanner = \"" +
-		plannerAgent + "\"\n")
+	f.writeRoles(recoveryProfile, orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1)})
 	ladderInfoTurn(f)
-	ladderInfoDecide(f, writerOrchestrator)
-	if got := f.lastStart(); got.ID != passStep(StageImplement, 2, 0) || got.Agent != ladderInfoAttemptAgent {
-		t.Fatalf("last start %s under %q, want try 2 under the attempt agent %q", got.ID, got.Agent,
-			ladderInfoAttemptAgent)
+	ladderInfoDecide(f, recoveryProfile)
+	if got := f.lastStart(); got.ID != passStep(StageImplement, 2, 0) || got.Agent != recoveryProfile {
+		t.Fatalf("last start %s under %q, want try 2 under the selected writer %q", got.ID, got.Agent,
+			recoveryProfile)
 	}
 	if rungs := f.task().Rungs; len(rungs) != 2 || rungs[1].Kind != store.RungOrchestrator {
 		t.Errorf("rungs = %+v, want try 2 stored as an orchestrator's try", rungs)

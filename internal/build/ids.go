@@ -53,8 +53,18 @@ func StepID(scope string, seq int64, unit string, attempt, rerun, gatePos, findi
 // id is that run.
 func RunID(scope string, task store.EpicTask, phase string, attempt, rerun int64) string {
 	return digest(
-		idNamespace, scope, taskLabel(task.Seq), phase, decimal(attempt), decimal(rerun), keyOf(task.RunItem(phase)),
+		idNamespace, proofScope(scope, task.Build), taskLabel(task.Seq), phase,
+		decimal(attempt), decimal(rerun), keyOf(task.RunItem(phase)),
 	)[:idLength]
+}
+
+// proofScope separates equal items at different positions. Tie each additional proof and its reproduction judge to
+// the primary red, so a change of version rechecks the whole set even when it keeps the same attempt and rerun.
+func proofScope(scope string, build store.TaskBuild) string {
+	if build.ProofPos == 0 {
+		return scope
+	}
+	return scope + "/proof-" + decimal(build.ProofPos) + "/" + build.RedRun
 }
 
 // TaskDir returns the directory the worktrees of task seq of epic are added under: a name of taskDirLength hex
@@ -85,6 +95,15 @@ func digest(parts ...string) string {
 // taskLabel is the label of task seq, T and its seq.
 func taskLabel(seq int64) string {
 	return "T" + decimal(seq)
+}
+
+// proofLabel distinguishes notes and failures when one task has several proofs.
+func proofLabel(task store.EpicTask) string {
+	label := taskLabel(task.Seq)
+	if len(task.AdditionalEvidence) > 0 {
+		label += " proof " + decimal(task.Build.ProofPos+1)
+	}
+	return label
 }
 
 // decimal renders n in base ten, as the numbers of a derived id are rendered.

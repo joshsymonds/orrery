@@ -12,7 +12,6 @@ import { at } from "./fixtures/clock";
 import { FakeInbox } from "./fakeinbox";
 import {
   type Contract,
-  ContractLengthSchema,
   ContractSchema,
   ContractVersionSchema,
   type ContractsGetResponse,
@@ -172,7 +171,6 @@ function contractRecord(): ContractsGetResponse {
         writer: session,
       }),
     ],
-    length: create(ContractLengthSchema, { lines: 1n, warn: 41n, strong: 61n }),
   });
 }
 

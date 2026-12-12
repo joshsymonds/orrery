@@ -20,7 +20,7 @@ const maxSymlinks = 40
 // names such a path is refused with result_code REFUSED, and nothing runs.
 var errOutside = errors.New("node: path lies outside the agent's roots")
 
-// claudeFolderName is the folder Claude Code reads a directory's settings and agents from.
+// claudeFolderName is the folder Claude Code reads a directory's settings from.
 const claudeFolderName = ".claude"
 
 // allowedDirs returns the directories an op may name: the agent's Roots, StateDir, ConfigDir and ClaudeDir, each resolved
@@ -60,10 +60,9 @@ func (a *Agent) checkPaths(paths ...string) error {
 }
 
 // checkRead returns nil when the read-only op may name path. It may name what checkPaths allows, and also the places
-// Claude Code and orrery read settings and agents from for a process in an allowed directory, which a controller reads to
-// resolve a step's agents and stamp on this host:
+// Claude Code and orrery read settings from to find the stamp for a process in an allowed directory:
 //
-//   - the config directory, Claude's directory, the agent's ManagedDir, and the .claude of each folder above an allowed
+//   - the config directory, Claude's directory and the .claude of each folder above an allowed
 //     directory, with anything under them. These hold the owner's settings, which a dotfile manager such as
 //     home-manager often links elsewhere (into the nix store), so path is taken as named and its links are followed
 //     wherever they lead. A path with a ".." in it is resolved first, as any other, so it cannot climb out by name.
@@ -92,11 +91,11 @@ func (a *Agent) checkRead(op fleetv1.FileOperation, path string) error {
 }
 
 // settingsDirs returns the directories that checkRead lets a read-only op name with its links followed: the config
-// directory, Claude's directory and the agent's ManagedDir, both as configured and resolved, and the .claude of each
+// directory and Claude's directory, both as configured and resolved, and the .claude of each
 // folder above one of the agent's directories, as configured or as allowed resolves them.
 func (a *Agent) settingsDirs(allowed []string) ([]string, error) {
 	var dirs []string
-	for _, dir := range []string{a.cfg.ConfigDir, a.cfg.ClaudeDir, a.cfg.ManagedDir} {
+	for _, dir := range []string{a.cfg.ConfigDir, a.cfg.ClaudeDir} {
 		if dir == "" {
 			continue
 		}

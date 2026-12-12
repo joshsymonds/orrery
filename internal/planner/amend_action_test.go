@@ -97,7 +97,7 @@ func TestCheckAmendEvidenceAction(t *testing.T) {
 			name:   "an item whose judge does not resolve",
 			action: EngineAction{Kind: store.ActionAmendEvidence, Requirement: "R1", Item: unknownJudge, Reason: "r"},
 			want: []string{
-				`actions[0] "amend_evidence" item.judge: resolve judge: agent name does not resolve: "nobody"`,
+				`actions[0] "amend_evidence" item.judge: resolve judge: no such role: "nobody"`,
 			},
 		},
 		{
@@ -164,18 +164,19 @@ func TestPromptListsTheEvidenceAmendments(t *testing.T) {
 			Item: amendedItem("c"), State: store.AmendmentChecking,
 		},
 	}
-	item, err := json.Marshal(amendedItem("c"))
-	if err != nil {
-		t.Fatalf("encode item: %v", err)
+	epic.Amendments[0].Item.Capture = []string{"never-inline-refused-capture"}
+	epic.Amendments[1].Item.Capture = []string{"never-inline-pending-capture"}
+	prompt := promptOf(t, epic, 2, syntheticTriggers())
+	if strings.Contains(prompt, "never-inline-") {
+		t.Fatal("the planner sees amendment captures instead of an amendment pointer")
 	}
-	inOrder(t, promptOf(t, epic, 2, syntheticTriggers()),
+	inOrder(t, prompt,
 		"## Tasks",
 		"## Evidence amendments",
 		"- A1 R1 by planner [refused]: the test moved",
-		"  new item: "+string(item),
 		"  refused: the red holds at the base",
 		"- A2 R1 by owner [checking]: the owner's item",
-		"  new item: "+string(item),
+		`epic_get with {"id":"epic-1","part":"amendment","amendment":"A<n>"}`,
 		"## Triggers",
 	)
 	if prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers()); !strings.Contains(prompt,

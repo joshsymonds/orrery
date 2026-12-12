@@ -43,10 +43,7 @@ func gappedTask() store.EpicTask {
 func TestTaskLadderPromptListsRungs(t *testing.T) {
 	t.Parallel()
 	plain := store.EpicTask{Seq: 3, Turn: 1, Title: "plain task", Deliverable: "a plain deliverable", Status: "open"}
-	got, err := taskLines([]store.EpicTask{ladderedTask(), gappedTask(), plain}, nil)
-	if err != nil {
-		t.Fatalf("taskLines: %v", err)
-	}
+	got := taskLines([]store.EpicTask{ladderedTask(), gappedTask(), plain}, nil)
 	text := strings.Join(got, "\n") + "\n"
 	inOrder(t, text,
 		"- T1 [open] laddered task\n"+

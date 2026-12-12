@@ -231,7 +231,7 @@ func TestGatewayLedgerSummaryUnifiedClaims(t *testing.T) {
 	header.Add("Anthropic-Ratelimit-Unified-5h-Reset", "1794549600")
 	header.Add("Anthropic-Ratelimit-Unified-5h-Reset", "1794549601")
 
-	got := UnifiedClaims(header)
+	got := UnifiedClaims(header, 1_800_000_000)
 
 	want := []ledger.Claim{
 		{Name: "5h", Utilization: float64Ptr(0)},

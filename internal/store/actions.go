@@ -71,14 +71,17 @@ type EpicActionInput struct {
 // SplitTask is one task a split action gives in place of the task it splits: its title and deliverable, the files it
 // touches, the test files it changes, the Requirements it claims and contributes to, its gate and its evidence item.
 type SplitTask struct {
-	Title       string        `json:"title"`
-	Deliverable string        `json:"deliverable"`
-	Files       []string      `json:"files"`
-	TestChanges []string      `json:"testChanges"`
-	Claims      []string      `json:"claims"`
-	Contributes []string      `json:"contributes"`
-	Gate        string        `json:"gate"`
-	Evidence    evidence.Item `json:"evidence"`
+	Writer             string          `json:"writer"`
+	WriterReason       string          `json:"writerReason"`
+	AdditionalEvidence []evidence.Item `json:"additionalEvidence"`
+	Title              string          `json:"title"`
+	Deliverable        string          `json:"deliverable"`
+	Files              []string        `json:"files"`
+	TestChanges        []string        `json:"testChanges"`
+	Claims             []string        `json:"claims"`
+	Contributes        []string        `json:"contributes"`
+	Gate               string          `json:"gate"`
+	Evidence           evidence.Item   `json:"evidence"`
 }
 
 // PlannerAction is a stored action of a planner turn: the epic and turn that returned it, its 1-based position in the
@@ -588,6 +591,7 @@ func reopenDesign(ctx context.Context, queries *sqlcgen.Queries, action PlannerA
 	}
 	if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
 		Epic: action.Epic, Seq: seq, Turn: action.Turn, Title: fmt.Sprintf("Revise T%d: %s", action.Task, stored.Title),
+		Writer: spec.Writer, WriterReason: spec.WriterReason, AdditionalEvidence: stored.AdditionalEvidence,
 		Deliverable: action.Deliverable, Gate: spec.Gate, Evidence: item, Kind: TaskKindDesign, Revises: action.Task,
 	}); err != nil {
 		return fmt.Errorf("insert task %d of epic %s: %w", seq, action.Epic, err)

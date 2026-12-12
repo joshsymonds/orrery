@@ -86,8 +86,8 @@ func TestActionArgsThatDoNotReadAreRefusedByCheck(t *testing.T) {
 // that checkAction refuses each of them on every kind that is checked now, as a key no kind uses, whatever its value.
 func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
 	t.Parallel()
-	var action EngineAction
-	readArgs(&action, `{"for":"main","until":[{"ref":"main"}],"check":"5m","max":"1h"}`)
+	action := EngineAction{Args: `{"for":"main","until":[{"ref":"main"}],"check":"5m","max":"1h"}`}
+	readArgs(&action)
 	if action.For != "main" || len(action.Until) != 1 || action.Until[0].Ref != "main" || action.Check != "5m" ||
 		action.Max != "1h" || len(action.Unknown) != 4 {
 		t.Fatalf("readArgs read %+v, want the for, until, check and max of a wait, each listed in Unknown", action)

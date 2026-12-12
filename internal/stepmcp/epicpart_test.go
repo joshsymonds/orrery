@@ -162,7 +162,11 @@ func TestEpicByPartListsOneLinePerItem(t *testing.T) {
 func TestEpicByPartReadsOneTaskAndOneQuestionWhole(t *testing.T) {
 	task := &v1.EpicTask{
 		Id: "T3", Turn: 2, Title: "Add the recovery flow", Deliverable: "The recovery flow sends a code by mail.",
-		Files: []string{"auth/recovery.go"}, Requirements: []string{"R2"}, Status: "open", Gate: "unit",
+		Files: []string{"auth/recovery.go"}, Requirements: []string{"R2", "R9"}, Status: "open", Gate: "unit",
+		Writer: "builder", WriterReason: "Shared state spans the two flows.",
+		Versions:           []*v1.EpicTaskVersion{{Version: 2, Writer: "builder", WriterReason: "Needs two flows."}},
+		Evidence:           &v1.EvidenceItem{Kind: "capture", Capture: []string{"check-recovery"}},
+		AdditionalEvidence: []*v1.EvidenceItem{{Kind: "capture", Capture: []string{"check-mail"}}},
 	}
 	// The question's text is 5000 runes, and its 30 short choices keep its JSON under the default limit.
 	question := &v1.EpicQuestion{
@@ -479,7 +483,9 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 	if !found {
 		t.Fatal("tools/list does not name epic_get")
 	}
-	wantProperties := []string{"decision", "id", "limit", "offset", "part", "question", "task", "turn"}
+	wantProperties := []string{
+		"amendment", "decision", "id", "limit", "offset", "part", "question", "requirement", "task", "turn",
+	}
 	if !slices.Equal(properties, wantProperties) {
 		t.Fatalf("epic_get properties = %v, want %v", properties, wantProperties)
 	}
@@ -487,14 +493,15 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 		t.Fatalf("epic_get required = %v, want [id]", required)
 	}
 	// The description says what each part returns: the summary without a part, every part by name, one line per item
-	// for the list parts, the whole item for task, question, decision and turn, and the runes of text for the rest.
+	// for the list parts, the whole item for each single-item part, and the runes of text for the rest.
 	says := []string{
 		"Without part, it returns the one-screen text summary",
-		"With part, it returns that part, one of tasks, turns, decisions, questions, history, contract, workflow, " +
-			"report, task, question, decision and turn.",
-		"tasks, turns, decisions, questions and history give one line per item, 50 from offset by default",
-		"return that item whole as protobuf JSON",
-		"contract, workflow, report, task, question, decision and turn return limit runes from offset, 8000 by default",
+		"tasks, turns, decisions, questions, requirements, amendments and history give one line per item, " +
+			"50 from offset by default",
+		"requirement (with requirement such as R2) includes the exact claim and evidence item",
+		"amendment (with amendment such as A2) includes the prior and proposed items",
+		"task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON",
+		"contract, workflow, report and single items return limit runes from offset, 8000 by default",
 		"name the offset that continues",
 	}
 	for _, phrase := range says {

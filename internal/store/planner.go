@@ -84,27 +84,31 @@ type EpicTurn struct {
 // infrastructure failure its build last reran its unit for, free, the zero TaskFault for none. Park is the task's park,
 // the zero TaskPark for a task that is not parked.
 type EpicTask struct {
-	Seq           int64
-	Turn          int64
-	Title         string
-	Deliverable   string
-	Files         []string
-	Requirements  []string
-	Contributes   []string
-	TestChanges   []string
-	Gate          string
-	Evidence      evidence.Item
-	Status        string
-	Build         TaskBuild
-	Reviews       []TaskReview
-	Red           *EvidenceRun
-	Green         *EvidenceRun
-	Batch         string
-	NeedsFiles    []string
-	GateChanges   []GateChange
-	DeclaredFiles []DeclaredFile
-	Notes         []string
-	Refused       []string
+	Writer, WriterReason               string
+	PlannedWriter, PlannedWriterReason string
+	AdditionalEvidence                 []evidence.Item
+	AdditionalRuns                     []TaskProofRuns
+	Seq                                int64
+	Turn                               int64
+	Title                              string
+	Deliverable                        string
+	Files                              []string
+	Requirements                       []string
+	Contributes                        []string
+	TestChanges                        []string
+	Gate                               string
+	Evidence                           evidence.Item
+	Status                             string
+	Build                              TaskBuild
+	Reviews                            []TaskReview
+	Red                                *EvidenceRun
+	Green                              *EvidenceRun
+	Batch                              string
+	NeedsFiles                         []string
+	GateChanges                        []GateChange
+	DeclaredFiles                      []DeclaredFile
+	Notes                              []string
+	Refused                            []string
 	// Version is the number of the task's current version: its highest applied version, or 1 when none is applied. The
 	// Deliverable, TestChanges, Gate and Evidence above are the current version's.
 	Version int64
@@ -180,15 +184,17 @@ type EpicPlan struct {
 // the tasks it depends on. Kind is "" or TaskKindDesign; CompleteTurn stores it as given, and the store refuses any
 // other kind.
 type EpicTaskInput struct {
-	Title        string
-	Deliverable  string
-	Files        []string
-	Requirements []string
-	Contributes  []string
-	TestChanges  []string
-	Gate         string
-	Evidence     evidence.Item
-	Kind         string
+	Writer, WriterReason string
+	AdditionalEvidence   []evidence.Item
+	Title                string
+	Deliverable          string
+	Files                []string
+	Requirements         []string
+	Contributes          []string
+	TestChanges          []string
+	Gate                 string
+	Evidence             evidence.Item
+	Kind                 string
 	// DependsOn names the tasks this task depends on, in order. An entry of the form T<n>, with n >= 1 and no leading
 	// zero, names the task of the epic with seq n, which must already be stored. Any other entry names the task of the
 	// return with that exact title, so a title is never T<n>. A title two tasks of the return share names neither task,
@@ -425,33 +431,46 @@ func taskOf(
 		return EpicTask{}, fmt.Errorf("task %d: %w", stored.Seq, err)
 	}
 	task := EpicTask{
-		Seq: stored.Seq, Turn: stored.Turn, Title: stored.Title, Deliverable: stored.Deliverable,
-		Files: files, Requirements: requirements, Contributes: contributes, TestChanges: testChanges,
-		Gate: stored.Gate, Evidence: item,
-		Status: stored.Status, Build: buildOf(stored), Reviews: reviews, Batch: stored.Batch,
-		NeedsFiles: needsFiles, GateChanges: gateChanges, DeclaredFiles: declaredFiles, Notes: notes,
-		Refused: refused, Version: 1, Versions: versions, Generation: stored.Generation, DependsOn: dependsOn,
-		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom, Fault: fault,
-		Park: TaskPark{Class: ParkClass(stored.ParkClass), Reason: stored.Park, Wake: stored.ParkWake},
+		Writer:              stored.Writer,
+		WriterReason:        stored.WriterReason,
+		PlannedWriter:       stored.Writer,
+		PlannedWriterReason: stored.WriterReason,
+		Seq:                 stored.Seq,
+		Turn:                stored.Turn,
+		Title:               stored.Title,
+		Deliverable:         stored.Deliverable,
+		Files:               files,
+		Requirements:        requirements,
+		Contributes:         contributes,
+		TestChanges:         testChanges,
+		Gate:                stored.Gate,
+		Evidence:            item,
+		Status:              stored.Status,
+		Build:               buildOf(stored),
+		Reviews:             reviews,
+		Batch:               stored.Batch,
+		NeedsFiles:          needsFiles,
+		GateChanges:         gateChanges,
+		DeclaredFiles:       declaredFiles,
+		Notes:               notes,
+		Refused:             refused,
+		Version:             1,
+		Versions:            versions,
+		Generation:          stored.Generation,
+		DependsOn:           dependsOn,
+		Kind:                stored.Kind,
+		Revises:             stored.Revises,
+		SplitFrom:           stored.SplitFrom,
+		Fault:               fault,
+		Park:                TaskPark{Class: ParkClass(stored.ParkClass), Reason: stored.Park, Wake: stored.ParkWake},
+	}
+	task.AdditionalEvidence, err = decodeList[evidence.Item](stored.AdditionalEvidence)
+	if err != nil {
+		return EpicTask{}, fmt.Errorf("task %d additional evidence: %w", stored.Seq, err)
 	}
 	overlayVersions(&task)
-	if task.Build.RedRun != "" {
-		run, runErr := taskRunOf(ctx, queries, task.Build.RedRun)
-		if runErr != nil {
-			return EpicTask{}, fmt.Errorf("task %d red run: %w", stored.Seq, runErr)
-		}
-		if evidence.Current(run.Spec, task.Evidence) {
-			task.Red = &run
-		}
-	}
-	if task.Build.GreenRun != "" {
-		run, runErr := taskRunOf(ctx, queries, task.Build.GreenRun)
-		if runErr != nil {
-			return EpicTask{}, fmt.Errorf("task %d green run: %w", stored.Seq, runErr)
-		}
-		if evidence.Current(run.Spec, task.Evidence) {
-			task.Green = &run
-		}
+	if proofErr := loadProofRuns(ctx, queries, &task); proofErr != nil {
+		return EpicTask{}, proofErr
 	}
 	return task, nil
 }
@@ -465,6 +484,9 @@ func overlayVersions(task *EpicTask) {
 			continue
 		}
 		task.Version = version.Version
+		if version.Writer != "" {
+			task.Writer, task.WriterReason = version.Writer, version.WriterReason
+		}
 		if version.Deliverable != nil {
 			task.Deliverable = *version.Deliverable
 		}
@@ -510,7 +532,7 @@ func currentSpecOf(
 		func(change sqlcgen.EpicTaskTestChange) string { return change.Path })
 	task := EpicTask{
 		Files: files, TestChanges: testChanges[stored.Seq], Gate: stored.Gate, Evidence: item,
-		Versions: versions[stored.Seq],
+		Versions: versions[stored.Seq], Writer: stored.Writer, WriterReason: stored.WriterReason,
 	}
 	overlayVersions(&task)
 	return task, nil
@@ -801,7 +823,12 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 		if encodeErr != nil {
 			return fmt.Errorf("evidence of task %d of epic %s: %w", seq, epic, encodeErr)
 		}
+		proofs, proofErr := encodeList(task.AdditionalEvidence)
+		if proofErr != nil {
+			return fmt.Errorf("additional evidence of task %d: %w", seq, proofErr)
+		}
 		if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
+			Writer: task.Writer, WriterReason: task.WriterReason, AdditionalEvidence: proofs,
 			Epic: epic, Seq: seq, Turn: turn, Title: task.Title, Deliverable: task.Deliverable,
 			Gate: task.Gate, Evidence: item, DependsOn: encodeSeqs(dependsOn[taskPosition-1]),
 			Kind: task.Kind, Revises: 0,

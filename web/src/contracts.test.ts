@@ -16,7 +16,6 @@ import {
   leftOf,
   leftSentence,
   leftWords,
-  lengthStatOf,
   passOf,
   passWords,
   type RowAbout,
@@ -44,7 +43,6 @@ import {
   officeGet,
   officeId,
   officeLeft,
-  officeLength,
   pilotsId,
   reopening,
   settingAside,
@@ -205,21 +203,6 @@ test("ContractBy: a kept addition's write reads who kept it, when and with what 
   assert.equal(mark.verb, "Kept");
   assert.equal(mark.who, "you");
   assert.equal(mark.words, "Keep the retry.");
-});
-
-test("ContractLength: the meter reads the length the Get carries, long from its warning and very long from its strong one", () => {
-  const ok = lengthStatOf(officeLength(31n));
-  assert.equal(ok.stat.value, "31 lines");
-  assert.equal(ok.stat.level, "ok");
-  assert.equal(ok.stat.label, "length");
-  assert.equal(ok.title, "31 lines of rows and prose above the checks. Long from 41, very long from 61; never refused.");
-  const long = lengthStatOf(officeLength(47n));
-  assert.equal(long.stat.value, "47 lines · long");
-  assert.equal(long.stat.level, "warn");
-  const veryLong = lengthStatOf(officeLength(84n));
-  assert.equal(veryLong.stat.value, "84 lines · very long");
-  assert.equal(veryLong.stat.level, "crit");
-  assert.equal(veryLong.stat.percent, 100, "the bar is full past the strong warning");
 });
 
 test("ContractDoc: ratingTone maps limited to grey, serious to yellow and severe to red", () => {

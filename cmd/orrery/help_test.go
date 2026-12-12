@@ -70,6 +70,19 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	}
 }
 
+func TestUsageTextListsLocalAndRemoteUsage(t *testing.T) {
+	t.Parallel()
+	for _, form := range []string{
+		"usage --url URL [--days N] [--json]",
+		"usage --local [--epic ID] [--task T1] [--requirement ID] [--profile NAME] " +
+			"[--store PATH] [--ledger PATH] [--json]",
+	} {
+		if !strings.Contains(usageText, "\n  "+form+" ") && !strings.Contains(usageText, "\n  "+form+"\n") {
+			t.Errorf("usage text does not list %q:\n%s", form, usageText)
+		}
+	}
+}
+
 // TestUsageTextListsGateTail lists --gate-tail BYTES on the holder gate line, the flag holder takes with --gate-limit.
 func TestUsageTextListsGateTail(t *testing.T) {
 	t.Parallel()

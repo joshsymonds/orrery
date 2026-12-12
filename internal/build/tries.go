@@ -30,6 +30,7 @@ type failureFacts struct {
 	Tests   []string `json:"tests"`
 	Capture string   `json:"capture"`
 	Exit    int      `json:"exit"`
+	Proof   int64    `json:"proof,omitempty"`
 }
 
 // checkFacts returns the facts of the checks step failed: the check names kinds.StepSignature gives, and the test names
@@ -90,7 +91,7 @@ func unitFailureKind(view View, action Action) string {
 	case build.Stage == StageImplement && view.Step != nil && view.Step.End == endChecksFailed &&
 		action.Reason == endText(view.Step):
 		return failureCheck
-	case build.Stage == StageGreen && view.Run != nil && action.Reason == greenNotMet(*view.Run):
+	case build.Stage == StageGreen && view.Run != nil && action.Reason == greenFailure(view.Task, greenNotMet(*view.Run)):
 		return failureGreen
 	}
 	return ""

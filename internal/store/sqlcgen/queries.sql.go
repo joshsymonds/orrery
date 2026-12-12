@@ -3418,7 +3418,7 @@ func (q *Queries) GetEpicSteererSession(ctx context.Context, id string) (GetEpic
 }
 
 const getEpicTask = `-- name: GetEpicTask :one
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files FROM epic_tasks WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files, writer, writer_reason, additional_evidence, proof_pos, proof_runs FROM epic_tasks WHERE epic = ? AND seq = ?
 `
 
 type GetEpicTaskParams struct {
@@ -3472,6 +3472,11 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.Park,
 		&i.ParkWake,
 		&i.DeclaredFiles,
+		&i.Writer,
+		&i.WriterReason,
+		&i.AdditionalEvidence,
+		&i.ProofPos,
+		&i.ProofRuns,
 	)
 	return i, err
 }
@@ -6815,21 +6820,25 @@ func (q *Queries) InsertEpicStall(ctx context.Context, arg InsertEpicStallParams
 }
 
 const insertEpicTask = `-- name: InsertEpicTask :exec
-INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, gate, evidence, status, depends_on, kind, revises)
-VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
+INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, gate, evidence, status, depends_on, kind, revises,
+    writer, writer_reason, additional_evidence)
+VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicTaskParams struct {
-	Epic        string
-	Seq         int64
-	Turn        int64
-	Title       string
-	Deliverable string
-	Gate        string
-	Evidence    string
-	DependsOn   string
-	Kind        string
-	Revises     int64
+	Epic               string
+	Seq                int64
+	Turn               int64
+	Title              string
+	Deliverable        string
+	Gate               string
+	Evidence           string
+	DependsOn          string
+	Kind               string
+	Revises            int64
+	Writer             string
+	WriterReason       string
+	AdditionalEvidence string
 }
 
 func (q *Queries) InsertEpicTask(ctx context.Context, arg InsertEpicTaskParams) error {
@@ -6844,6 +6853,9 @@ func (q *Queries) InsertEpicTask(ctx context.Context, arg InsertEpicTaskParams) 
 		arg.DependsOn,
 		arg.Kind,
 		arg.Revises,
+		arg.Writer,
+		arg.WriterReason,
+		arg.AdditionalEvidence,
 	)
 	return err
 }
@@ -7133,26 +7145,28 @@ func (q *Queries) InsertEpicTaskTestChange(ctx context.Context, arg InsertEpicTa
 const insertEpicTaskVersion = `-- name: InsertEpicTaskVersion :exec
 INSERT INTO epic_task_versions (
     epic, task, version, source, decision, step, reason, deliverable, files, test_changes, gate, evidence,
-    state, created, settled
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    state, created, settled, writer, writer_reason
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicTaskVersionParams struct {
-	Epic        string
-	Task        int64
-	Version     int64
-	Source      string
-	Decision    string
-	Step        string
-	Reason      string
-	Deliverable sql.NullString
-	Files       sql.NullString
-	TestChanges sql.NullString
-	Gate        sql.NullString
-	Evidence    sql.NullString
-	State       string
-	Created     int64
-	Settled     int64
+	Epic         string
+	Task         int64
+	Version      int64
+	Source       string
+	Decision     string
+	Step         string
+	Reason       string
+	Deliverable  sql.NullString
+	Files        sql.NullString
+	TestChanges  sql.NullString
+	Gate         sql.NullString
+	Evidence     sql.NullString
+	State        string
+	Created      int64
+	Settled      int64
+	Writer       string
+	WriterReason string
 }
 
 func (q *Queries) InsertEpicTaskVersion(ctx context.Context, arg InsertEpicTaskVersionParams) error {
@@ -7172,6 +7186,8 @@ func (q *Queries) InsertEpicTaskVersion(ctx context.Context, arg InsertEpicTaskV
 		arg.State,
 		arg.Created,
 		arg.Settled,
+		arg.Writer,
+		arg.WriterReason,
 	)
 	return err
 }
@@ -13353,7 +13369,7 @@ func (q *Queries) ListEpicTaskTestChanges(ctx context.Context, epic string) ([]E
 }
 
 const listEpicTaskVersions = `-- name: ListEpicTaskVersions :many
-SELECT epic, task, version, source, decision, step, reason, deliverable, files, test_changes, gate, evidence, state, red_run, refusal, created, settled FROM epic_task_versions WHERE epic = ? ORDER BY task, version
+SELECT epic, task, version, source, decision, step, reason, deliverable, files, test_changes, gate, evidence, state, red_run, refusal, created, settled, writer, writer_reason FROM epic_task_versions WHERE epic = ? ORDER BY task, version
 `
 
 func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]EpicTaskVersion, error) {
@@ -13383,6 +13399,8 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 			&i.Refusal,
 			&i.Created,
 			&i.Settled,
+			&i.Writer,
+			&i.WriterReason,
 		); err != nil {
 			return nil, err
 		}
@@ -13398,7 +13416,7 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 }
 
 const listEpicTasks = `-- name: ListEpicTasks :many
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files FROM epic_tasks WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files, writer, writer_reason, additional_evidence, proof_pos, proof_runs FROM epic_tasks WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, error) {
@@ -13453,6 +13471,11 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.Park,
 			&i.ParkWake,
 			&i.DeclaredFiles,
+			&i.Writer,
+			&i.WriterReason,
+			&i.AdditionalEvidence,
+			&i.ProofPos,
+			&i.ProofRuns,
 		); err != nil {
 			return nil, err
 		}
@@ -21802,19 +21825,21 @@ UPDATE epic_tasks
 SET stage = ?1, base = ?2, attempt = ?3,
     rerun = ?4, no_verdicts = ?5, held = ?6,
     step = ?7, red_run = ?8, green_run = ?9,
-    revision = ?10, failure = ?11, review = ?12,
-    refs = ?13, gate_pos = ?14, finding_pos = ?15,
-    guard = ?16, decisions = ?17, after_tasks = ?18,
-    question = ?19, decided = ?20
-WHERE epic = ?21 AND seq = ?22 AND status = 'open'
-  AND stage = ?23 AND base = ?24 AND attempt = ?25
-  AND rerun = ?26 AND no_verdicts = ?27 AND held = ?28
-  AND step = ?29 AND red_run = ?30 AND green_run = ?31
-  AND revision = ?32 AND failure = ?33 AND review = ?34
-  AND refs = ?35 AND gate_pos = ?36 AND finding_pos = ?37
-  AND guard = ?38 AND decisions = ?39
-  AND after_tasks = ?40 AND question = ?41
-  AND decided = ?42
+    proof_pos = ?10, proof_runs = ?11,
+    revision = ?12, failure = ?13, review = ?14,
+    refs = ?15, gate_pos = ?16, finding_pos = ?17,
+    guard = ?18, decisions = ?19, after_tasks = ?20,
+    question = ?21, decided = ?22
+WHERE epic = ?23 AND seq = ?24 AND status = 'open'
+  AND stage = ?25 AND base = ?26 AND attempt = ?27
+  AND rerun = ?28 AND no_verdicts = ?29 AND held = ?30
+  AND step = ?31 AND red_run = ?32 AND green_run = ?33
+  AND proof_pos = ?34 AND proof_runs = ?35
+  AND revision = ?36 AND failure = ?37 AND review = ?38
+  AND refs = ?39 AND gate_pos = ?40 AND finding_pos = ?41
+  AND guard = ?42 AND decisions = ?43
+  AND after_tasks = ?44 AND question = ?45
+  AND decided = ?46
 `
 
 type SetEpicTaskBuildParams struct {
@@ -21827,6 +21852,8 @@ type SetEpicTaskBuildParams struct {
 	ToStep         string
 	ToRedRun       string
 	ToGreenRun     string
+	ToProofPos     int64
+	ToProofRuns    string
 	ToRevision     string
 	ToFailure      string
 	ToReview       string
@@ -21849,6 +21876,8 @@ type SetEpicTaskBuildParams struct {
 	FromStep       string
 	FromRedRun     string
 	FromGreenRun   string
+	FromProofPos   int64
+	FromProofRuns  string
 	FromRevision   string
 	FromFailure    string
 	FromReview     string
@@ -21873,6 +21902,8 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.ToStep,
 		arg.ToRedRun,
 		arg.ToGreenRun,
+		arg.ToProofPos,
+		arg.ToProofRuns,
 		arg.ToRevision,
 		arg.ToFailure,
 		arg.ToReview,
@@ -21895,6 +21926,8 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.FromStep,
 		arg.FromRedRun,
 		arg.FromGreenRun,
+		arg.FromProofPos,
+		arg.FromProofRuns,
 		arg.FromRevision,
 		arg.FromFailure,
 		arg.FromReview,

@@ -18,7 +18,6 @@ import (
 // Synthetic values for the fleet warden wiring test. The controller, the role, the home and the words are invented.
 const (
 	fleetWiringController = "fleet-wiring-controller"
-	fleetWiringRole       = "fleet-wiring-agent"
 	fleetWiringHome       = "/state/orrery/fleet-wiring/warden"
 	fleetWiringWords      = "gates are out of quota"
 	fleetWiringCause      = "quota"
@@ -92,8 +91,8 @@ func TestFleetWardenWiringRunsOneStepAtATime(t *testing.T) {
 		t.Fatalf("store path: %v", err)
 	}
 	st := openPaneStore(t, path)
-	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "roles.toml"),
-		"warden = \""+fleetWiringRole+"\"\n")
+	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "role-definitions.toml"),
+		roleDefinitionsText("warden"))
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

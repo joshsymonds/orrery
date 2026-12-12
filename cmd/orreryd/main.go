@@ -29,7 +29,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
@@ -1424,7 +1423,6 @@ func startSessions(
 			HolderScope: opts.holderScope,
 			HostName:    opts.orrery,
 			StateDir:    stateDir,
-			ManagedDir:  agents.ManagedDir,
 			Writer:      host.writer,
 			Notifier:    enginehost.NewNotifier(enginehost.NotifierConfig{Route: router}),
 			Store:       st,
@@ -1471,7 +1469,7 @@ func startSessions(
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, host.passHosts),
+			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, host.steps, logger)
@@ -1776,7 +1774,7 @@ func readoptCheck(
 ) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	plan := planner.ReadoptCheck(st, resolve)
 	integrate := interpret.ReadoptCheck(st, hosts)
-	verify := build.ReadoptCheck(st, hosts)
+	verify := build.ReadoptCheck(st, hosts, resolve.Writers)
 	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		check, err := plan(ctx, row)
 		if err != nil || check != nil {
@@ -2316,7 +2314,7 @@ func (h *sessionHost) newSteps(
 ) *enginehost.Steps {
 	// The triage starts its steps through the Steps, which is configured with it, so it is given them once they exist.
 	triage := interpret.NewStepGateTriage(st, hosts, getenv)
-	resolver := planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, hosts)
+	resolver := planner.NewResolver(baseEnviron(opts.environ), hosts)
 	guidance := enginehost.NewGuidanceMatcher(hosts, logger)
 	steps := enginehost.NewSteps(enginehost.StepsConfig{
 		Sessions:     h.manager,
@@ -2453,9 +2451,15 @@ func (h *sessionHost) startFlow(
 		plannerStore = plannerWrap(st, hosts)
 	}
 	plannerRun := planner.New(planner.Config{
-		Store:      plannerStore,
-		Steps:      h.steps,
-		Agent:      func() (string, error) { return roles.Agent(getenv, "planner") },
+		Store: plannerStore,
+		Steps: h.steps,
+		Agent: func() (string, error) {
+			role, err := roles.Get(getenv, "planner")
+			if err != nil {
+				return "", fmt.Errorf("planner role: %w", err)
+			}
+			return role.Name, nil
+		},
 		Logger:     logger,
 		Resolve:    resolve,
 		OriginHead: enginehost.FetchOriginHead,

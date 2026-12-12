@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -45,19 +45,33 @@ func (testResolver) Gate(_ context.Context, _ store.EpicRow, name string) error 
 	}
 }
 
-// Judge returns nil for the judge a judge, and an unresolved-agent error for any other name.
+// Judge returns nil for the judge a judge, and an unknown-role error for any other name.
 func (testResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
 	if name == "a judge" {
 		return nil
 	}
-	return fmt.Errorf("resolve judge: %w: %q", agents.ErrUnresolved, name)
+	return fmt.Errorf("resolve judge: %w: %q", roles.ErrNoRole, name)
+}
+
+func (testResolver) Writers() (roles.File, error) {
+	return roles.File{Roles: map[string]roles.Role{
+		"feature": {
+			Name:        "feature",
+			Model:       "model",
+			Effort:      "high",
+			WriterGuide: "Keep related work together.",
+			Prompt:      "private role text",
+		},
+		"review": {Name: "review", Model: "other"},
+	}}, nil
 }
 
 const (
-	runnerEpicID = "orrery-1a2b3c4/planner-runner"
-	runnerRepo   = "/work/synthetic-repo"
-	runnerAgent  = "planner-agent"
-	runnerRetry  = 5 * time.Millisecond
+	runnerWriterSection = "\n## Writer profiles\n- feature (model, high): Keep related work together.\n"
+	runnerEpicID        = "orrery-1a2b3c4/planner-runner"
+	runnerRepo          = "/work/synthetic-repo"
+	runnerAgent         = "planner-agent"
+	runnerRetry         = 5 * time.Millisecond
 )
 
 // claimedAt is the time the runner's clock reads, so every claim and end is stamped at a known second.
@@ -71,20 +85,23 @@ const storeQuestion = `{"label":"which-store","text":"which store?","choices":[`
 	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
 	`"confidence":"high","replaces":""}`
 
+// runnerProof is the evidence string the planner writes for the runner task.
+const runnerProof = `"{\"writer\":\"feature\",\"writer_reason\":\"Shared work\",` +
+	`\"primary\":{\"capture\":[\"scripts/check\"],\"limit\":60,\"artifacts\":[],\"supplied\":[],` +
+	`\"conclusion\":\"the runner runs\",\"judge\":\"a judge\",\"kind\":\"capture\"},\"additional_evidence\":[]}"`
+
 // validPlan is a planner return that passes the check: one task on R1 that names a file no task owns, a gate, an
 // evidence item whose lists are empty, and the question storeQuestion.
 const validPlan = `{"status":"done","decisions":["use the store"],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge","kind":"capture"}}],"outline":"one task","questions":[` +
+	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task","questions":[` +
 	storeQuestion + `],` +
 	`"outcome":"work"}`
 
 // badQuestionPlan is validPlan with its question declaring one choice, which the store refuses.
 const badQuestionPlan = `{"status":"done","decisions":["use the store"],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge","kind":"capture"}}],"outline":"one task","questions":[` +
+	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task","questions":[` +
 	`{"label":"which-store","text":"which store?","choices":[{"id":"sqlite","does":"Keep the store in SQLite."}],` +
 	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
 	`"confidence":"high","replaces":""}],` +
@@ -102,22 +119,13 @@ func runnerEvidenceItem() evidence.Item {
 // unknownRequirementPlan is validPlan with its task on R9, which the epic does not have.
 const unknownRequirementPlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R9"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge","kind":"capture"}}],"outline":"one task",` +
+	`"requirements":["R9"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task",` +
 	`"questions":[],"outcome":"work"}`
 
 // unknownGatePlan is validPlan with its task's gate named missing, which no gate defines.
 const unknownGatePlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R1"],"gate":"missing","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"a judge","kind":"capture"}}],"outline":"one task",` +
-	`"questions":[],"outcome":"work"}`
-
-// unknownJudgePlan is validPlan with its task's judge named nobody, which no agent answers to.
-const unknownJudgePlan = `{"status":"done","decisions":[],` +
-	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
-	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the runner runs","judge":"nobody","kind":"capture"}}],"outline":"one task",` +
+	`"requirements":["R1"],"gate":"missing","evidence":` + runnerProof + `}],"outline":"one task",` +
 	`"questions":[],"outcome":"work"}`
 
 // fakeSteps is a Steps whose steps end when the test ends them. It records each start and each Stop. The first
@@ -465,7 +473,7 @@ func TestRunnerClaimsOneTurnAndStartsReadOnlyPlannerStep(t *testing.T) {
 	if start.Epic != runnerEpicID {
 		t.Errorf("step Epic = %q, want %q", start.Epic, runnerEpicID)
 	}
-	if want := promptOf(t, epic, 1, triggers); start.Prompt != want {
+	if want := promptOf(t, epic, 1, triggers) + runnerWriterSection; start.Prompt != want {
 		t.Errorf("step Prompt differs from Prompt of the claimed turn:\n got %s\nwant %s", start.Prompt, want)
 	}
 	if start.ReturnCheck == nil {
@@ -514,8 +522,14 @@ func TestRunnerReturnCheckRefusesUnknownGateAndJudge(t *testing.T) {
 	if got := check(t.Context(), json.RawMessage(unknownGatePlan)); !reflect.DeepEqual(got, wantGate) {
 		t.Errorf("ReturnCheck of a plan naming gate missing = %q, want %q", got, wantGate)
 	}
-	wantJudge := []string{`tasks[0] "Build it" evidence.judge: resolve judge: agent name does not resolve: "nobody"`}
-	if got := check(t.Context(), json.RawMessage(unknownJudgePlan)); !reflect.DeepEqual(got, wantJudge) {
+	wantJudge := []string{`tasks[0] "Build it" evidence.judge: resolve judge: no such role: "nobody"`}
+	if got := check(
+		t.Context(),
+		json.RawMessage(strings.Replace(validPlan, "a judge", "nobody", 1)),
+	); !reflect.DeepEqual(
+		got,
+		wantJudge,
+	) {
 		t.Errorf("ReturnCheck of a plan naming judge nobody = %q, want %q", got, wantJudge)
 	}
 }
@@ -551,6 +565,7 @@ func TestRunnerDoneReturnStoresTasksAndConsumesTrigger(t *testing.T) {
 	wantTasks := []store.EpicTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
+		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",
 	}}
 	if !reflect.DeepEqual(epic.Tasks, wantTasks) {
 		t.Errorf("tasks = %+v, want %+v", epic.Tasks, wantTasks)

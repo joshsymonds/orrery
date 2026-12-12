@@ -57,13 +57,16 @@ func (g *Gateway) startRecord(
 	if pin == "" {
 		pinnedBy = place.route.Pin
 	}
-	callerAccount, session := Caller(body)
+	fields, _ := decodeObject(body)
+	callerAccount, session := callerIdentity(fields)
+	model, _ := decodeString(fields[fieldModel])
 	start := ledger.Start{
 		Account:         recordedAccount(res.SeatID, sentAccount(header, res, place, pin, snap), snap.Accounts),
 		CallerAccount:   callerAccount,
 		Seat:            res.SeatID,
 		Context:         res.Context.ID,
-		RequestedModel:  requestModel(body),
+		RequestedModel:  model,
+		ReasoningEffort: requestedEffort(fields),
 		ClaudeSession:   session,
 		Directory:       place.directory,
 		PinnedBy:        pinnedBy,
@@ -143,9 +146,14 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 		CacheReadTokens:   summary.CacheReadTokens,
 		CacheWriteTokens:  summary.CacheWriteTokens,
 		BilledCostNanoUSD: BilledCost(rec.res.Seat, rec.res.Seat.AuthMode == llmroutes.AuthForward, summary),
-		Claims:            UnifiedClaims(capture.Header()),
+		Claims:            UnifiedClaims(capture.Header(), capture.receivedAt),
 	}
-	setListCosts(&finish, summary)
+	// A successful Codex call can end before the translator delivers its usage. Keep its list cost unknown,
+	// including when even the message_start carrying the resolved model is missing.
+	astra := summary.ResolvedModel == ratecard.Astra || rec.res.Seat.Model == ratecard.Astra
+	if !astra || capture.status != http.StatusOK || (summary.Complete && summary.UsagePresent && !capture.overflowed) {
+		setListCosts(&finish, summary)
+	}
 
 	if err := g.ledger.Finish(ctx, rec.id, finish); err != nil {
 		g.logger.WarnContext(ctx, "ledger: finish failed",
@@ -153,9 +161,8 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 	}
 }
 
-// setListCosts prices a request at its resolved model's list price, in the four token kinds, from the rate card. An
-// answer that returned no usage used no tokens, so each of the five costs is 0, as its billed cost is. Otherwise a model
-// the card does not name has no list cost, so every one of the five costs stays nil.
+// setListCosts prices a request in four token kinds at its resolved model's list rates. After finishRecord has
+// excluded incomplete Codex usage, no usage costs zero. A missing rate leaves all five costs nil.
 func setListCosts(finish *ledger.Finish, summary Summary) {
 	cost, ok := ratecard.Price(summary.ResolvedModel, cardUsage(summary))
 	if !summary.UsagePresent {
@@ -176,11 +183,21 @@ func setListCosts(finish *ledger.Finish, summary Summary) {
 // the bytes the caller was sent, so that the answer's usage and claims can be read once it completes.
 type answerCapture struct {
 	http.ResponseWriter
+	clock      Clock
+	status     int
+	receivedAt int64
 
 	// kept is the answer's first bytes, up to answerCaptureBytes. overflowed reports that some of the answer was not
 	// kept.
 	kept       []byte
 	overflowed bool
+}
+
+// WriteHeader anchors relative resets at header arrival, before a streamed turn can delay completion.
+func (c *answerCapture) WriteHeader(status int) {
+	c.status = status
+	c.receivedAt = c.clock.Now().Unix()
+	c.ResponseWriter.WriteHeader(status)
 }
 
 // Write sends chunk to the caller and keeps the bytes the caller was sent.

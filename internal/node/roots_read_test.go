@@ -9,8 +9,8 @@ import (
 )
 
 // readAboveRootsFixture is an agent whose one root lies two folders below a home, with a managed settings directory
-// beside the home. Each folder above the root, and the managed directory, holds Claude settings a controller reads when
-// it resolves a step's agents and stamp. The home's .claude/agents links into a store outside every allowed directory,
+// beside the home. Each folder above the root holds settings a controller reads for a step's stamp.
+// The managed directory lies outside the roots. The home's .claude/agents links into a store outside every allowed directory,
 // as home-manager links it into the nix store, and the root holds a link out of it.
 type readAboveRootsFixture struct {
 	agent   *Agent
@@ -60,7 +60,7 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 		}
 	}
 	local, _ := nodeLocal(t)
-	agent, err := NewAgent(AgentConfig{Holders: local, Roots: []string{f.root}, ManagedDir: f.managed})
+	agent, err := NewAgent(AgentConfig{Holders: local, Roots: []string{f.root}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +70,7 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 
 // TestNodeV2OpsReadsClaudeSettingsAboveRoots shows that the read-only file ops may name what Claude Code reads for a
 // process under the agent's root: each folder above the root, to stat or resolve; anything in such a folder's .claude,
-// through a link that leads out of every allowed directory as well; and anything under the managed directory. Those are what a controller reads to resolve a step's agents and stamp on
-// this host.
+// including through a link that leads out of every allowed directory.
 func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 	f := startReadAboveRoots(t)
 	for _, spec := range []*fleetv1.FileSpec{
@@ -83,9 +82,6 @@ func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 		{Operation: fileOpRead, Path: filepath.Join(f.mid, ".claude", "settings.local.json")},
 		{Operation: fileOpReadDir, Path: filepath.Join(f.mid, ".claude")},
 		{Operation: fileOpStat, Path: filepath.Join(f.mid, ".claude", "agents")},
-		{Operation: fileOpRead, Path: filepath.Join(f.managed, "managed-settings.json")},
-		{Operation: fileOpReadDir, Path: filepath.Join(f.managed, ".claude", "agents")},
-		{Operation: fileOpReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "planner.md"},
 		{Operation: fileOpEvalSymlinks, Path: filepath.Join(f.home, ".claude", "agents")},
 		{Operation: fileOpReadDir, Path: filepath.Join(f.home, ".claude", "agents")},
 		{Operation: fileOpStat, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
@@ -100,7 +96,7 @@ func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 }
 
 // TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings shows what stays refused above the agent's root: reading or listing
-// a folder above it, or a file in one outside its .claude, reading beside the managed directory, reading the store a
+// a folder above it, or a file in one outside its .claude, reading in or beside the managed directory, reading the store a
 // .claude links to by its own name, a ".." that climbs out of a .claude through its link, a read through a link out of
 // the root, and every op that writes, in a .claude above the root or in the managed directory alike. Nothing a refused
 // write names is made.
@@ -112,6 +108,9 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		{Operation: fileOpRead, Path: filepath.Join(f.home, "private")},
 		{Operation: fileOpStat, Path: filepath.Join(f.mid, "private")},
 		{Operation: fileOpReadRooted, Root: f.home, Name: "private"},
+		{Operation: fileOpRead, Path: filepath.Join(f.managed, "managed-settings.json")},
+		{Operation: fileOpReadDir, Path: filepath.Join(f.managed, ".claude", "agents")},
+		{Operation: fileOpReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "planner.md"},
 		{Operation: fileOpRead, Path: filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings")},
 		{Operation: fileOpRead, Path: filepath.Join(f.store, "planner.md")},
 		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents") + "/../private"},

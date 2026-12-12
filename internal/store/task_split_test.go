@@ -479,3 +479,24 @@ func TestTaskSplitSurvivesReopen(t *testing.T) {
 		t.Errorf("records after the reopen = %+v, want %+v", after, before)
 	}
 }
+
+func TestSplitCarriesEachWritersReasonAndProofs(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openEpicStore(t)
+	splitSeed(t, s, "")
+	children := splitDescendants()
+	children[0].Writer, children[0].WriterReason = "bounded", "local change"
+	children[1].Writer, children[1].WriterReason = "feature", "shared understanding"
+	children[1].AdditionalEvidence = []evidence.Item{children[0].Evidence}
+	if _, err := s.CarryOutAction(ctx, splitAction(t, s, children), closeAt()); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range children {
+		got := climbTaskOf(ctx, t, s, int64(i+2))
+		if got.Writer != c.Writer || got.WriterReason != c.WriterReason ||
+			!reflect.DeepEqual(got.AdditionalEvidence, c.AdditionalEvidence) {
+			t.Errorf("descendant %d: %+v", i, got)
+		}
+	}
+}

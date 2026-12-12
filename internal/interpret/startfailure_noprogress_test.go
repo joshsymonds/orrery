@@ -299,7 +299,7 @@ func TestStartFailureNoProgressGathererAlreadyExistsReachesThePlanner(t *testing
 	fire := make(chan time.Time, 4)
 	gatherers := enginehost.NewGatherers(enginehost.GatherersConfig{
 		Store: rig.store, Steps: steps, Deliver: func(context.Context, enginehost.DeliverRequest) error { return nil },
-		Getenv: roleFile(t, "planner = \"planner-agent\"\n"),
+		Getenv: roleFile(t, claudeRole("planner")),
 		// Each failed start is recorded at a minute after the brief was filed, so the brief waits from before it.
 		Now: func() time.Time { return filed.Add(time.Minute) },
 		// Each retry is armed on the loop's timer, and the test fires it, once the failure before it is recorded.

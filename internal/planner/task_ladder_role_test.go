@@ -41,22 +41,22 @@ const ladderRoleTriesSentence = "Every failure the work causes records a try, wi
 // ladderRoleApproachTriggerSentence is the sentence on the task a park hands the planner for a change of approach, and on
 // when it returns split in place of change_approach.
 const ladderRoleApproachTriggerSentence = "A task that the orchestrator or a repeat hands you is judged from its tries, " +
-	"its versions and its failure: return split in place of change_approach when the task's failures show it is two or " +
-	"more separable behaviors whose files part cleanly, and otherwise return one change_approach action for it, and plan " +
-	"no task in its place."
+	"its versions and its failure: return split when independently verifiable outcomes would resolve the failure, " +
+	"or change_approach to revise the work in place; plan no replacement task."
 
 // ladderRoleSplitArgsSentence is the sentence role.md gives the planner about the split action's args and descendants: it
 // splits an open task on whatever try it is on.
 const ladderRoleSplitArgsSentence = `split {"task": <number>, "tasks": [<descendants>]} splits an open task, on whatever ` +
 	`try the task is on, into descendants in place of a change of approach, where each descendant is an object with ` +
-	`title, deliverable, files, test_changes, claims, contributes, gate and evidence.`
+	`title, deliverable, files, test_changes, claims, contributes, gate, writer, writer_reason, evidence and optional ` +
+	`additional_evidence.`
 
 // ladderRoleSplitEndsSentence is the sentence role.md gives the planner about what a split leaves of its task.
 const ladderRoleSplitEndsSentence = "Between them the descendants take each of the task's claims once, each keeps the " +
 	"task's depends_on, and they may name files the task did not own; the task ends split and never runs again."
 
-// ladderRoleSplitOnceSentence is the sentence role.md gives the planner about a descendant's split.
-const ladderRoleSplitOnceSentence = "A descendant cannot be split again."
+// ladderRoleDescendantSentence gives descendants the same recovery choices as other open tasks.
+const ladderRoleDescendantSentence = "An open descendant can itself be split when its work warrants it."
 
 // ladderRoleGapTriggerSentence is the sentence on the trigger a task ended as a gap wakes the planner with, and on what
 // a gap is.
@@ -81,6 +81,7 @@ func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 		ladderRoleChangeApproachSentence,
 		ladderRoleNeverReplacedSentence,
 		ladderRoleTriesSentence,
+		"the task parks and wakes you with the failure, so retry_task once its cause is gone",
 		ladderRoleApproachTriggerSentence,
 		ladderRoleGapTriggerSentence,
 		ladderRoleClaimsSentence,
@@ -90,15 +91,18 @@ func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 }
 
 // TestTaskLadderPlannerRoleDescribesSplit asserts that the role text tells the planner the split action's args and
-// descendants, what a split leaves of its task, when to return it in place of change_approach, and that a descendant
-// cannot be split again.
+// descendants, what a split leaves of its task, and how to recover an open descendant.
 func TestTaskLadderPlannerRoleDescribesSplit(t *testing.T) {
 	t.Parallel()
 	for _, sentence := range []string{
 		ladderRoleSplitArgsSentence,
+		"Give at least two descendants with distinct titles and disjoint file lists.",
 		ladderRoleSplitEndsSentence,
-		ladderRoleSplitOnceSentence,
+		ladderRoleDescendantSentence,
 	} {
 		assertRoleHasSentence(t, sentence)
+	}
+	if strings.Contains(role, "A descendant cannot be split again.") {
+		t.Error("role text forbids splitting an open descendant")
 	}
 }

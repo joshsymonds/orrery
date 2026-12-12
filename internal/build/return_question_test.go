@@ -30,7 +30,7 @@ func TestReturnQuestionStartsTheOrchestrator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPassFixture(t)
-			f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+			f.writeRoles(orchAgent, plannerAgent)
 			guardStartImplementer(f)
 			step := passStep(StageImplement, 1, 0)
 			f.steps.rows[step] = store.StepRow{
@@ -58,7 +58,7 @@ func TestReturnQuestionStartsTheOrchestrator(t *testing.T) {
 func TestReturnQuestionAbsentDecidesNothingNew(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	guardStartImplementer(f)
 	worktree := f.addTaskWorktree(passStep(StageImplement, 1, 0))
 	commit := guardCommitFiles(t, worktree, map[string]string{"thing.go": "package thing\n"})

@@ -95,7 +95,7 @@ func TestPlannerRoleFilesIncludeWhatTheChangeReaches(t *testing.T) {
 			"symbol the task renames or removes, found by searching the repository's documentation for that name.",
 		"why the files belong to the task": "These files are as much the task's as the ones its deliverable names. An " +
 			"implementer changes and declares any file its Deliverable needs that its list lacks, so files are named to " +
-			"keep the task small and its reviewers informed.",
+			"show the scope of the outcome and keep its reviewers informed.",
 	}
 	for name, sentence := range sentences {
 		t.Run(name, func(t *testing.T) {

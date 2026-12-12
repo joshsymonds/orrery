@@ -12,11 +12,13 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// integratorAgent is the agent the role file of integratorRoles names for the release integrator.
-const integratorAgent = "integrator-agent"
+// integratorAgent is the role name the role file of integratorRoles defines for the release integrator.
+const integratorAgent = roleIntegrator
 
 // conflictWorld is a release world whose epic's tip and origin's main both change README from the base, so the
 // release's merge of origin's commit into the tip conflicts there. tip is the epic's branch tip and origin origin's
@@ -53,18 +55,16 @@ func newCleanWorld(t *testing.T, requirements ...store.EpicRequirement) conflict
 	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}
 }
 
-// integratorRoles returns a getenv whose role file names releaseAgent, judgeAgent and integratorAgent.
+// integratorRoles returns a getenv whose role file defines the release, judge and integrator roles. The triage and
+// verification steps a test of the integrator reaches have no table of their own, so they fall back to the judge role.
 func integratorRoles(t *testing.T) func(string) string {
 	t.Helper()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("make role directory: %v", err)
-	}
-	roles := fmt.Sprintf("release = %q\njudge = %q\nintegrator = %q\n", releaseAgent, judgeAgent, integratorAgent)
-	if err := os.WriteFile(filepath.Join(dir, "roles.toml"), []byte(roles), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
+	rolestest.Write(t, config,
+		roles.Role{Name: releaseAgent, Harness: roles.HarnessClaude},
+		roles.Role{Name: judgeAgent, Harness: roles.HarnessClaude},
+		roles.Role{Name: integratorAgent, Harness: roles.HarnessClaude},
+	)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config

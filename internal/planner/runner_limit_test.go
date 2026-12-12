@@ -32,9 +32,7 @@ func newLimitedSteps() *limitedSteps {
 
 // limitRunnerConfig returns the Config of a runner over s and steps, at the runner retry and claimed time.
 func limitRunnerConfig(s *store.Store, steps *limitedSteps, reads *atomic.Int64) Config {
-	return Config{
-		Store: s, Steps: steps, Agent: agentReturning(runnerAgent, nil, reads), Retry: runnerRetry, Now: claimedAt,
-	}
+	return runnerConfig(s, steps, agentReturning(runnerAgent, nil, reads))
 }
 
 func TestRunnerStopsLimitedStepOnceAndFreesTurnAndPausesEpic(t *testing.T) {

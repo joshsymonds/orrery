@@ -65,16 +65,6 @@ func WithQualityBar(checks string) string {
 // Render renders a contract as the design packet lays one out: its title and approval, its sections in order, and last
 // the checks the machines run. decisions are the decisions the packet asks the owner to answer; none reads None.
 func Render(contract *v1.EpicContract, decisions []*v1.ContractDecision) string {
-	return aboveChecks(contract, decisions) + checksHeading + "\n" + contract.GetChecks() + "\n"
-}
-
-// LinesAboveChecks counts the lines Render writes before the checks heading.
-func LinesAboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) int {
-	return strings.Count(aboveChecks(contract, decisions), "\n")
-}
-
-// aboveChecks renders the sections before the checks, each ending in a blank line.
-func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) string {
 	var doc strings.Builder
 	fmt.Fprintf(&doc, "# %s\nApproved: %s\n\n", contract.GetTitle(), contract.GetApproved())
 
@@ -142,6 +132,7 @@ func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) st
 		})
 		writeTable(&doc, []string{"Decision", "Recommended", "Why"}, asked)
 	}
+	fmt.Fprintf(&doc, "%s\n%s\n", checksHeading, contract.GetChecks())
 	return doc.String()
 }
 

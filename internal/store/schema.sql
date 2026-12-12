@@ -727,7 +727,7 @@ CREATE TABLE epic_tasks (
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', park TEXT NOT NULL DEFAULT '', park_wake TEXT NOT NULL DEFAULT '', declared_files TEXT NOT NULL DEFAULT '[]',
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', park TEXT NOT NULL DEFAULT '', park_wake TEXT NOT NULL DEFAULT '', declared_files TEXT NOT NULL DEFAULT '[]', writer TEXT NOT NULL DEFAULT '', writer_reason TEXT NOT NULL DEFAULT '', additional_evidence TEXT NOT NULL DEFAULT '[]', proof_pos INTEGER NOT NULL DEFAULT 0, proof_runs TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (
@@ -1428,7 +1428,7 @@ CREATE TABLE epic_task_versions (
     red_run TEXT NOT NULL DEFAULT '',
     refusal TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
-    settled INTEGER NOT NULL DEFAULT 0,
+    settled INTEGER NOT NULL DEFAULT 0, writer TEXT NOT NULL DEFAULT '', writer_reason TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, task, version)
 );
 CREATE INDEX host_inbox_follow ON host_inbox (host, follow);
@@ -1967,6 +1967,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (213,22
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (214,227,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (215,228,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (216,229,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (217,230,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (218,231,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);

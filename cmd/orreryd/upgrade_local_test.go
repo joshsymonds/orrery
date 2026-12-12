@@ -263,8 +263,8 @@ func upgradeHolderSessions(t *testing.T, stateDir string) []string {
 // the grant restores as the controller's, and the epic's next git call and step session run on the Local.
 func TestUpgradeKeepsLocalWork(t *testing.T) {
 	getenv, root := upgradeEnv(t)
-	writeRoutingFile(t, filepath.Join(root, "home", ".claude", "agents", routingImplementer+".md"),
-		"---\nname: "+routingImplementer+"\ndescription: A synthetic agent\n---\n")
+	writeRoutingFile(t, filepath.Join(root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(routingImplementer))
 	repo, base := restartRepo(t, filepath.Join(root, "repo"))
 	path := mustStorePath(t, getenv)
 	stateDir, err := stateDirOf(getenv)

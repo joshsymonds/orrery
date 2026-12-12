@@ -18,9 +18,10 @@ import (
 func smallEpic() *v1.StoredEpic {
 	return &v1.StoredEpic{
 		Contract: &v1.EpicContract{
-			Id:     testEpicID,
-			Title:  "Login with passkeys",
-			Intent: "Let members sign in with a passkey.",
+			Id:           testEpicID,
+			Title:        "Login with passkeys",
+			Intent:       "Let members sign in with a passkey.",
+			Requirements: []*v1.EpicRequirement{{Id: "R1", Text: "Keep passkeys."}},
 		},
 		Phase:  "accepted",
 		Paused: true,
@@ -139,6 +140,8 @@ func TestEpicByPartSummaryNamesEachLineOfASmallEpic(t *testing.T) {
 		"tasks: 4 (done 2, failed 1, open 1)",
 		"parts:",
 		partLineWant("contract", 1, indentedSize(t, epic.GetContract())),
+		partLineWant("requirements", 1, compactSize(t, epic.GetContract().GetRequirements())),
+		partLineWant("amendments", 0, 0),
 		partLineWant("workflow", 1, len(epic.GetWorkflow().GetText())),
 		partLineWant("tasks", 4, compactSize(t, epic.GetTasks())),
 		partLineWant("turns", 2, compactSize(t, epic.GetTurns())),
@@ -196,7 +199,7 @@ func TestEpicByPartSummaryOfALargeEpicListsEveryOpenQuestionWithinFourKilobytes(
 		name  string
 		items int
 	}{
-		{"contract", 1}, {"workflow", 1}, {"tasks", 200}, {"turns", 100},
+		{"contract", 1}, {"requirements", 0}, {"amendments", 0}, {"workflow", 1}, {"tasks", 200}, {"turns", 100},
 		{"decisions", 300}, {"questions", 50}, {"history", 5}, {"report", 1},
 	}
 	at := slices.Index(lines, "parts:")
@@ -316,6 +319,8 @@ func TestEpicSummaryCountsOpenQuestionsPastItsBudget(t *testing.T) {
 	}
 	wantParts := []string{
 		partLineWant("contract", 1, indentedSize(t, epic.GetContract())),
+		partLineWant("requirements", 0, 0),
+		partLineWant("amendments", 0, 0),
 		partLineWant("workflow", 0, 0),
 		partLineWant("tasks", 2, compactSize(t, epic.GetTasks())),
 		partLineWant("turns", 0, 0),

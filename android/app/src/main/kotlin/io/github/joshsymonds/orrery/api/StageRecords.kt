@@ -390,19 +390,9 @@ data class ContractRequirementWorkRow(
 )
 
 /**
- * A contract's length in lines of rows and prose above its checks: [lines] is its count, [warn] the count from which it is
- * long and [strong] the count from which it is very long, never refused (O.lengthMeter and O.LENGTH in design.js).
- */
-data class ContractLengthRow(
-    val lines: Long = 0L,
-    val warn: Long = 0L,
-    val strong: Long = 0L,
-)
-
-/**
  * A contract's stage as its page reads it: the [working] copy being written (null when there is none), its [refusals],
- * [writes] and [left] to settle, its [work] once it is accepted, the rows it [shown] the owner, its [length] (null when it
- * is not measured), and who [rated] each failure, oldest first. The contract page draws all of it (ContractPage, and
+ * [writes] and [left] to settle, its [work] once it is accepted, the rows [shown] to the owner,
+ * and who [rated] each failure, oldest first. The contract page draws all of it (ContractPage, and
  * O.contractPage in contract.js).
  */
 data class ContractStageRow(
@@ -412,7 +402,6 @@ data class ContractStageRow(
     val left: List<ContractLeftRow> = emptyList(),
     val work: List<ContractRequirementWorkRow> = emptyList(),
     val shown: List<ContractShownRow> = emptyList(),
-    val length: ContractLengthRow? = null,
     val rated: List<ContractFailureRatedRow> = emptyList(),
 )
 

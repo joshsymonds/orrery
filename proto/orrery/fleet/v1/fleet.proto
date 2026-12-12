@@ -426,6 +426,24 @@ message LaunchSpec {
 
   // Whether the session is a step session.
   bool step = 7;
+
+  // The claude effort level the launch takes, or empty.
+  string effort = 8;
+
+  // The text the launch appends to the claude system prompt, or empty.
+  string append_system_prompt = 9;
+
+  // The tools the launch may use. Unset leaves every tool; a set list, even an empty one, means only the tools it names.
+  ToolList tools = 10;
+
+  // The tools the launch may not use, or none.
+  repeated string disallowed_tools = 11;
+}
+
+// ToolList is a list of tool names. Its presence in a message tells a set list, even an empty one, from an unset one.
+message ToolList {
+  // The tool names, in the order listed.
+  repeated string names = 1;
 }
 
 // Stop names the session whose holder a stop Work ends.

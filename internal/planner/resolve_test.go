@@ -9,16 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // scratchEpic returns an epic whose repository is a new git repository under a new HOME, with epicGates as its gates,
-// and the environ that names that HOME. Claude Code reads a project's agents only below HOME, so the repository sits
-// there.
+// and the environ that names that HOME.
 func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, []string) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
@@ -38,9 +37,9 @@ func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, []st
 }
 
 // commandGate is an epic gate that Define accepts as a command gate.
-func commandGate(name string) store.EpicGate {
+func commandGate() store.EpicGate {
 	return store.EpicGate{
-		Name:  name,
+		Name:  "check",
 		Argv:  []string{"/opt/tools/run", "-c", "check"},
 		Limit: 60,
 		Needs: []store.EpicGateNeed{{Pool: "gate", Count: 1}},
@@ -97,8 +96,8 @@ func scratchGit(t *testing.T, repo string, args ...string) string {
 
 func TestResolverGateResolvesEpicGate(t *testing.T) {
 	t.Parallel()
-	epic, environ := scratchEpic(t, commandGate("check"))
-	if err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "check"); err != nil {
+	epic, environ := scratchEpic(t, commandGate())
+	if err := NewResolver(environ, nil).Gate(context.Background(), epic, "check"); err != nil {
 		t.Fatalf("Gate(check) = %v, want nil", err)
 	}
 }
@@ -107,15 +106,15 @@ func TestResolverGateResolvesGateOnlyProjectFileDefines(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	epic.Base = commitScratch(t, epic.Repository, projectLint)
-	if err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "lint"); err != nil {
+	if err := NewResolver(environ, nil).Gate(context.Background(), epic, "lint"); err != nil {
 		t.Fatalf("Gate(lint) = %v, want nil", err)
 	}
 }
 
 func TestResolverGateUnknownWrapsErrUnknown(t *testing.T) {
 	t.Parallel()
-	epic, environ := scratchEpic(t, commandGate("check"))
-	err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "missing")
+	epic, environ := scratchEpic(t, commandGate())
+	err := NewResolver(environ, nil).Gate(context.Background(), epic, "missing")
 	if !errors.Is(err, gates.ErrUnknown) {
 		t.Fatalf("Gate(missing) = %v, want an error wrapping gates.ErrUnknown", err)
 	}
@@ -125,7 +124,7 @@ func TestResolverGateRefusesAgentGate(t *testing.T) {
 	t.Parallel()
 	review := store.EpicGate{Name: "review", Agent: "reviewer", Limit: 60, Must: []string{"the diff is correct"}}
 	epic, environ := scratchEpic(t, review)
-	err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "review")
+	err := NewResolver(environ, nil).Gate(context.Background(), epic, "review")
 	const want = `gate "review" is an agent gate, not a command gate`
 	if err == nil || err.Error() != want {
 		t.Fatalf("Gate(review) = %v, want %q", err, want)
@@ -136,63 +135,75 @@ func TestResolverGateNamesEpicGateThatFailsDefine(t *testing.T) {
 	t.Parallel()
 	bad := store.EpicGate{Name: "Check", Argv: []string{"/opt/tools/run"}, Limit: 60}
 	epic, environ := scratchEpic(t, bad)
-	err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "check")
+	err := NewResolver(environ, nil).Gate(context.Background(), epic, "check")
 	if err == nil || !strings.Contains(err.Error(), `gate "Check"`) {
 		t.Fatalf("Gate(check) = %v, want an error naming the epic gate %q", err, "Check")
 	}
 }
 
-func TestResolverJudgeResolvesBuiltInAgent(t *testing.T) {
+func TestResolverJudgeResolvesDefinedRole(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
-	if err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "general-purpose"); err != nil {
-		t.Fatalf("Judge(general-purpose) = %v, want nil", err)
+	environ = withRoles(t, environ, "implementer")
+	if err := NewResolver(environ, nil).Judge(t.Context(), epic, "implementer"); err != nil {
+		t.Fatalf("Judge(implementer) = %v, want nil", err)
 	}
 }
 
-func TestResolverJudgeResolvesProjectAgent(t *testing.T) {
+func TestResolverJudgeEndsWithTheCheckContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	resolve := NewResolver(withRoles(t, nil, "reviewer"), nil)
+	if err := resolve.Judge(ctx, store.EpicRow{}, "reviewer"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Judge(reviewer) = %v, want an error wrapping context.Canceled", err)
+	}
+}
+
+func TestResolverJudgeIgnoresAgentFiles(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	writeScratchFile(t, filepath.Join(epic.Repository, ".claude", "agents", "reviewer.md"), agentDefinition("reviewer"))
-	if err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "reviewer"); err != nil {
-		t.Fatalf("Judge(reviewer) = %v, want nil", err)
+	environ = withRoles(t, environ, "implementer")
+	err := NewResolver(environ, nil).Judge(t.Context(), epic, "reviewer")
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Judge(reviewer) = %v, want an error wrapping roles.ErrNoRole: an agent file defines no role", err)
 	}
 }
 
-func TestResolverJudgeUnknownWrapsErrUnresolved(t *testing.T) {
+func TestResolverJudgeUnknownWrapsErrNoRole(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
-	err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "nobody")
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("Judge(nobody) = %v, want an error wrapping agents.ErrUnresolved", err)
+	environ = withRoles(t, environ, "implementer")
+	err := NewResolver(environ, nil).Judge(t.Context(), epic, "nobody")
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Judge(nobody) = %v, want an error wrapping roles.ErrNoRole", err)
 	}
 }
 
-func TestResolverJudgeReadsAgentsThroughEpicHost(t *testing.T) {
+func TestResolverJudgeReadsNoAgentFileThroughEpicHost(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	epic.Host = "remote"
-	agentFile := filepath.Join(epic.Repository, ".claude", "agents", "reviewer.md")
-	writeScratchFile(t, agentFile, agentDefinition("reviewer"))
+	writeScratchFile(t, filepath.Join(epic.Repository, ".claude", "agents", "reviewer.md"), agentDefinition("reviewer"))
+	environ = withRoles(t, environ, "reviewer")
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
 	hosts := hostexec.Map{"remote": recorder}
-	if err := NewResolver(environ, "", hosts).Judge(t.Context(), epic, "reviewer"); err != nil {
+	if err := NewResolver(environ, hosts).Judge(t.Context(), epic, "reviewer"); err != nil {
 		t.Fatalf("Judge(reviewer) = %v, want nil", err)
 	}
-	for _, call := range recorder.Calls() {
-		if call.Op == "ReadFile" && call.Path == agentFile {
-			return
-		}
+	if calls := recorder.Calls(); len(calls) != 0 {
+		t.Fatalf("Judge(reviewer) made host calls %+v, want none: the role file is read on this machine", calls)
 	}
-	t.Fatalf("Judge(reviewer) did not read %s through the epic's host; calls = %+v", agentFile, recorder.Calls())
 }
 
 func TestResolverJudgeUnknownHostWrapsErrUnknownHost(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	epic.Host = "missing"
-	err := NewResolver(environ, "", hostexec.Map{}).Judge(t.Context(), epic, "general-purpose")
+	environ = withRoles(t, environ, "implementer")
+	err := NewResolver(environ, hostexec.Map{}).Judge(t.Context(), epic, "implementer")
 	if !errors.Is(err, hostexec.ErrUnknownHost) {
-		t.Fatalf("Judge(general-purpose) = %v, want an error wrapping hostexec.ErrUnknownHost", err)
+		t.Fatalf("Judge(implementer) = %v, want an error wrapping hostexec.ErrUnknownHost", err)
 	}
 }

@@ -241,13 +241,26 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
 		Session: spec.Session,
 		Launch: &fleetv1.LaunchSpec{
-			Dir:    spec.Dir,
-			Resume: spec.Resume,
-			Model:  spec.Model,
-			Agent:  spec.Agent,
-			Agents: spec.Agents,
-			Schema: spec.Schema,
-			Step:   spec.Step,
+			Dir:                spec.Dir,
+			Resume:             spec.Resume,
+			Model:              spec.Model,
+			Agent:              spec.Agent,
+			Agents:             spec.Agents,
+			Schema:             spec.Schema,
+			Step:               spec.Step,
+			Effort:             spec.Effort,
+			AppendSystemPrompt: spec.AppendSystemPrompt,
+			Tools:              toolList(spec.Tools),
+			DisallowedTools:    spec.DisallowedTools,
 		},
 	}}}
+}
+
+// toolList returns the ToolList that names tools, or nil when tools is nil, so that an unset list stays unset on the wire
+// and an empty set list stays set.
+func toolList(tools []string) *fleetv1.ToolList {
+	if tools == nil {
+		return nil
+	}
+	return &fleetv1.ToolList{Names: tools}
 }

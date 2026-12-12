@@ -23,7 +23,6 @@ import {
   officeEpic,
   officeGet,
   officeId,
-  officeLength,
   officeRequirements,
   q3,
   reopening,
@@ -761,26 +760,12 @@ test("ContractActions: a reopened contract says when it was set aside and reopen
   });
 });
 
-test("ContractVersions: the decision line says the care and who set it, the decisions open, and the length as a meter", async (t) => {
+test("ContractVersions: the decision line says the care, who set it and the decisions open", async (t) => {
   await withRecord(t, { id: officeId, design: carried(), script: { get: () => officeGet() } }, async (rig) => {
     await drawn(rig);
     assert.equal(textOf(rig.container, ".dline .care"), "Level of care severe set by F2");
     assert.equal(textOf(rig.container, ".dline .facts .is-attention"), "1", "the carried question counts");
-    const meter = rig.container.querySelector<HTMLElement>(".dline .meter");
-    assert.ok(meter !== null);
-    assert.equal(textOf(meter, ".name"), "length");
-    assert.equal(textOf(meter, ".value"), "31 lines");
-    assert.ok(meter.classList.contains("level-ok"));
-    assert.equal(meter.getAttribute("title"), "31 lines of rows and prose above the checks. Long from 41, very long from 61; never refused.");
-  });
-  await withRecord(t, { id: officeId, script: { get: () => officeGet({ length: officeLength(47n) }) } }, async (rig) => {
-    await drawn(rig);
-    assert.equal(textOf(rig.container, ".dline .meter .value"), "47 lines · long");
-    assert.ok(rig.container.querySelector(".dline .meter.level-warn") !== null);
-  });
-  await withRecord(t, { id: officeId, script: { get: () => officeGet({ length: null }) } }, async (rig) => {
-    await drawn(rig);
-    assertNone(rig.container.querySelector(".dline .meter"), "an uncounted contract draws no meter");
+    assertNone(rig.container.querySelector(".dline .meter"), "the decision line shows a length meter");
   });
 });
 

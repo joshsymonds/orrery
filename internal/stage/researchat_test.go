@@ -91,7 +91,7 @@ func newResearchAtFixture(t *testing.T) researchAtFixture {
 	}
 	starter := &fakeStarter{store: s}
 	service := NewService(Config{
-		Store: s, Steps: starter, Now: stageResearchNow, Getenv: stageRoleHome(t, stageResearchRoles),
+		Store: s, Steps: starter, Now: stageResearchNow, Getenv: stageRoleHome(t, "scout", "test_runner"),
 		Hosts: hostexec.Map{researchController: hostexec.NewLocal()}, Controller: researchController,
 	})
 	return researchAtFixture{service: service, store: s, starter: starter, repos: newResearchRepos(t)}

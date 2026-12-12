@@ -10,7 +10,6 @@ import {
   type DesignFacts,
   delegatedDidOf,
   designStillOpen,
-  lengthOf,
   logLineWordsOf,
   logShownOf,
   needsOf,
@@ -251,19 +250,6 @@ test("DesignWords: what a contract starts after is met once it released and brok
     { name: "office-alerts", met: false, broken: false },
     { name: "pilot-push", met: false, broken: true },
   ]);
-});
-
-test("DesignWords: a contract's length is long from the warn threshold and very long from the strong one", () => {
-  assert.deepEqual(lengthOf(contractGet(feed, [], 22)), {
-    lines: 22,
-    level: "ok",
-    words: "22 lines",
-    title: "22 lines of rows and prose above the checks. Long from 41, very long from 61; never refused.",
-  });
-  assert.equal(lengthOf(contractGet(feed, [], 41))?.words, "41 lines · long");
-  assert.equal(lengthOf(contractGet(feed, [], 61))?.level, "crit");
-  assert.equal(lengthOf(contractGet(feed, [], 61))?.words, "61 lines · very long");
-  assert.equal(lengthOf(undefined), null);
 });
 
 test("DesignWords: the contracts' note counts them by state before acceptance, and by their epics after", () => {

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -102,12 +102,12 @@ func TestCatastropheParkPlannerRoutesItsOwnerNotice(t *testing.T) {
 		s := openRunnerStore(t)
 		createRunnerEpic(t, s)
 		steps := newFakeSteps()
-		steps.startErr = agents.ErrUnresolved
+		steps.startErr = roles.ErrNoRole
 		var reads atomic.Int64
 		runner := New(runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 		runner.Pass(ctx)
 		runner.WaitTurns()
-		reason := "start planner step: " + agents.ErrUnresolved.Error()
+		reason := "start planner step: " + roles.ErrNoRole.Error()
 		requireOrchestratorTell(ctx, t, s, reason)
 		requireOneTellNotice(ctx, t, s, reason)
 	})

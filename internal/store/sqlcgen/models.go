@@ -1112,48 +1112,53 @@ type EpicStall struct {
 }
 
 type EpicTask struct {
-	Epic          string
-	Seq           int64
-	Turn          int64
-	Title         string
-	Deliverable   string
-	Status        string
-	Gate          string
-	Evidence      string
-	Stage         string
-	Base          string
-	Attempt       int64
-	Rerun         int64
-	Held          string
-	Step          string
-	RedRun        string
-	GreenRun      string
-	Revision      string
-	Failure       string
-	Review        string
-	Refs          string
-	GatePos       int64
-	FindingPos    int64
-	Batch         string
-	Guard         string
-	NeedsFiles    string
-	Decisions     int64
-	AfterTasks    string
-	Question      int64
-	GateChanges   string
-	Decided       string
-	Notes         string
-	Generation    int64
-	DependsOn     string
-	Kind          string
-	Revises       int64
-	SplitFrom     int64
-	NoVerdicts    string
-	Fault         string
-	ParkClass     string
-	Park          string
-	ParkWake      string
-	DeclaredFiles string
+	Epic               string
+	Seq                int64
+	Turn               int64
+	Title              string
+	Deliverable        string
+	Status             string
+	Gate               string
+	Evidence           string
+	Stage              string
+	Base               string
+	Attempt            int64
+	Rerun              int64
+	Held               string
+	Step               string
+	RedRun             string
+	GreenRun           string
+	Revision           string
+	Failure            string
+	Review             string
+	Refs               string
+	GatePos            int64
+	FindingPos         int64
+	Batch              string
+	Guard              string
+	NeedsFiles         string
+	Decisions          int64
+	AfterTasks         string
+	Question           int64
+	GateChanges        string
+	Decided            string
+	Notes              string
+	Generation         int64
+	DependsOn          string
+	Kind               string
+	Revises            int64
+	SplitFrom          int64
+	NoVerdicts         string
+	Fault              string
+	ParkClass          string
+	Park               string
+	ParkWake           string
+	DeclaredFiles      string
+	Writer             string
+	WriterReason       string
+	AdditionalEvidence string
+	ProofPos           int64
+	ProofRuns          string
 }
 
 type EpicTaskContribute struct {
@@ -1254,23 +1259,25 @@ type EpicTaskTestChange struct {
 }
 
 type EpicTaskVersion struct {
-	Epic        string
-	Task        int64
-	Version     int64
-	Source      string
-	Decision    string
-	Step        string
-	Reason      string
-	Deliverable sql.NullString
-	Files       sql.NullString
-	TestChanges sql.NullString
-	Gate        sql.NullString
-	Evidence    sql.NullString
-	State       string
-	RedRun      string
-	Refusal     string
-	Created     int64
-	Settled     int64
+	Epic         string
+	Task         int64
+	Version      int64
+	Source       string
+	Decision     string
+	Step         string
+	Reason       string
+	Deliverable  sql.NullString
+	Files        sql.NullString
+	TestChanges  sql.NullString
+	Gate         sql.NullString
+	Evidence     sql.NullString
+	State        string
+	RedRun       string
+	Refusal      string
+	Created      int64
+	Settled      int64
+	Writer       string
+	WriterReason string
 }
 
 type EpicTell struct {

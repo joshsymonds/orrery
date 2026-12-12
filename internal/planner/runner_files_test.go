@@ -14,8 +14,7 @@ import (
 // resolves.
 func filesTaskJSON(title, file string) string {
 	return fmt.Sprintf(`{"title":%q,"deliverable":"d","files":[%q],"requirements":[],`+
-		`"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],`+
-		`"supplied":[],"conclusion":"c","judge":"a judge","kind":"capture"}}`, title, file)
+		`"gate":"check","evidence":%s}`, title, file, runnerProof)
 }
 
 // TestReturnCheckAcceptsFilesOfTasksOfEveryStatus checks that a plan touching a file of an open, a done and a failed
