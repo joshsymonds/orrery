@@ -47,7 +47,12 @@ type stallReportCall struct {
 
 // stallRunRegister registers a gate under grant in live, attaches held as its process, and returns its registration and
 // the func that unregisters it. The watch of the registration's machine never ticks.
-func stallRunRegister(t *testing.T, live *LiveRuns, grant string, held hostexec.Held) (*liveRunEntry, func()) {
+func stallRunRegister(
+	t *testing.T,
+	live *LiveRuns,
+	grant string,
+	held hostexec.Held,
+) (*liveRunEntry, func()) {
 	t.Helper()
 	unregister := liveRegister(t, live, liveRunEntry{LiveRun: LiveRun{Grant: grant}})
 	live.attachTo(grant, held)
@@ -70,7 +75,9 @@ func TestStallReportLiveReachesReport(t *testing.T) {
 	held := newStallFakeHeld()
 	stallRunRegister(t, live, "grant-1", held)
 
-	held.change(hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3})
+	held.change(
+		hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3},
+	)
 	got := <-reports
 	want := stallReportCall{
 		grant:  "grant-1",
@@ -95,15 +102,22 @@ func TestStallReportLiveEndReachesAsEnded(t *testing.T) {
 	held := newStallFakeHeld()
 	stallRunRegister(t, live, "grant-2", held)
 
-	held.change(hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3})
+	held.change(
+		hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3},
+	)
 	if got := <-reports; got.report.Ended {
 		t.Fatalf("stalled report = %+v, want not Ended", got)
 	}
 	held.change(hostexec.Stall{Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3})
 	got := <-reports
 	want := stallReportCall{
-		grant:  "grant-2",
-		report: grants.StallReport{Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3, Ended: true},
+		grant: "grant-2",
+		report: grants.StallReport{
+			Stall:     7 * time.Second,
+			Point:     2 * time.Second,
+			PointRuns: 3,
+			Ended:     true,
+		},
 	}
 	if got != want {
 		t.Fatalf("end report = %+v, want %+v", got, want)
@@ -124,16 +138,23 @@ func TestStallReportLiveNothingAfterUnregister(t *testing.T) {
 	held := newStallFakeHeld()
 	entry, unregister := stallRunRegister(t, live, "grant-3", held)
 
-	held.change(hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3})
+	held.change(
+		hostexec.Stall{Stalled: true, Stall: 7 * time.Second, Point: 2 * time.Second, PointRuns: 3},
+	)
 	if got := <-reports; got.grant != "grant-3" {
 		t.Fatalf("stall report grant = %q, want grant-3", got.grant)
 	}
 	unregister()
-	held.change(hostexec.Stall{Stalled: true, Stall: 9 * time.Second, Point: 2 * time.Second, PointRuns: 3})
+	held.change(
+		hostexec.Stall{Stalled: true, Stall: 9 * time.Second, Point: 2 * time.Second, PointRuns: 3},
+	)
 	<-entry.stallDone
 	select {
 	case got := <-reports:
-		t.Fatalf("stall report %+v reached the report function after the gate was unregistered", got)
+		t.Fatalf(
+			"stall report %+v reached the report function after the gate was unregistered",
+			got,
+		)
 	default:
 	}
 }
