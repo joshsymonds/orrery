@@ -434,11 +434,15 @@ func unquoted(check store.NodeCheck, quote string) []string {
 }
 
 // checkOutput returns the output of check that a triage's quotes are checked against, and that the identity it names is
-// checked against: its stdout and stderr tails and its key lines, each read as TriageText reads them, with each run of
-// white space made one space.
+// checked against: its stdout and stderr tails and its key lines, each read as TriageText reads them, and the line that
+// says a ruling stopped it when one did (store.NodeCheck.StoppedLine), with each run of white space made one space.
 func checkOutput(check store.NodeCheck) string {
-	return spaced(TriageText(check.Stdout) + "\n" + TriageText(check.Stderr) + "\n" +
-		TriageText(strings.Join(check.KeyLines, "\n")))
+	output := TriageText(check.Stdout) + "\n" + TriageText(check.Stderr) + "\n" +
+		TriageText(strings.Join(check.KeyLines, "\n"))
+	if line := check.StoppedLine(); line != "" {
+		output += "\n" + TriageText(line)
+	}
+	return spaced(output)
 }
 
 // spaced returns text with each run of white space made one space, and none at its ends.
@@ -516,19 +520,22 @@ func namedIdentity(names func(string) bool, named *triageIdentity) (store.Failur
 }
 
 // SignIdentity returns the signature identity of check, a failed run of gate ("" for a command), for the failure
-// ledger: its sign is store.CheckSign, or when that is empty, "<gate> exit <n>", or "<gate> timed out" for a check that
-// timed out. Its kind is hang for a check that timed out and other otherwise, and its description is its sign. A cost
-// check takes the same identity.
+// ledger: its sign is store.CheckSign, or when that is empty, "<gate> exit <n>", "<gate> stopped by a ruling" for a
+// check a ruling stopped, or "<gate> timed out" for a check that timed out. Its kind is hang for a check that timed out
+// or was stopped, and other otherwise, and its description is its sign. A cost check takes the same identity.
 func SignIdentity(check store.NodeCheck, gate string) store.FailureIdentity {
 	sign := store.CheckSign(check)
 	if sign == "" {
 		sign = fmt.Sprintf("%s exit %d", gate, check.Exit)
-		if check.TimedOut {
+		switch {
+		case check.Stopped != "":
+			sign = gate + " stopped by a ruling"
+		case check.TimedOut:
 			sign = gate + " timed out"
 		}
 	}
 	kind := store.FailureKindOther
-	if check.TimedOut {
+	if check.TimedOut || check.Stopped != "" {
 		kind = store.FailureKindHang
 	}
 	return store.FailureIdentity{Sign: sign, Kind: kind, Description: sign}
