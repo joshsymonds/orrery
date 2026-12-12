@@ -44,6 +44,12 @@
 #          $ORRERY_GATE_COLLECT_SECS (default 120) pass without a connection that brings output, stays up 5 s or sees
 #          the run end. A signal to this script (TERM, INT, HUP) stops the run on the box too, and a run left going by
 #          a script killed outright is stopped by the next run from the work tree before it syncs (host_prepare);
+#          while the command runs, a pulse watcher beside gpu_watch samples its scope once a second into the checkout's
+#          .meta, as a pulse log: one whole sample each second, its count on an n= line, then its memory and one proc=
+#          line for each process, and a blank line. The sample leaves out the watcher and gpu_watch and what they start. A
+#          third connection follows that log as the out and err logs are followed, and writes the newest whole sample to
+#          ORRERY_RUN_PULSE. Before the command starts the script writes a waiting sample there each time it waits: for
+#          the work tree's lock, for the destination to answer, and for the work tree's copy to be prepared and to start.
 #       When steps 2-4 fail because the box stopped answering, it goes back to step 1 once; when they fail on a box that
 #       still answers, or fail a second time, the run ends with exit 75 and a line naming the destination and the cause.
 #       Before the command starts it prints one line on stderr, "gate-remote: running <command> on <destination>", with the
@@ -78,8 +84,15 @@
 #                          a value that cannot be read is left out, with one line on stderr, and the command's status is
 #                          unchanged
 #   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, held_usec=, gpu_usec= and
-#                          peak_vram_bytes= are read from (default: the cgroup of the command's scope, under
-#                          /sys/fs/cgroup)
+#                          peak_vram_bytes= are read from, and whose cgroup.procs and memory.current the pulse samples
+#                          read (default: the cgroup of the command's scope, under /sys/fs/cgroup)
+#   ORRERY_GATE_PROC       the proc root on the box that the pulse samples read each process's stat under (default /proc)
+#   ORRERY_RUN_PULSE       file the run keeps its newest pulse sample in, in the format runinfo.ParseSample reads: an n=
+#                          count line, then waiting=<why the command has not started> or memory=<bytes of the command's
+#                          scope> with one proc=<pid> <age in seconds> <cpu_usec> <name> line for each process. Each
+#                          sample replaces the file whole, written to a temporary file that is renamed over it. A
+#                          waiting sample is written while the run waits; the box's samples follow once the command
+#                          runs. A sample that cannot be written is said on stderr, and the run goes on
 #   ORRERY_GATE_NVIDIA_SMI the nvidia-smi the box reads its GPUs with and samples the command's GPU use with (default:
 #                          nvidia-smi on its PATH); a box without one writes none of the GPU keys
 #   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: passed
@@ -335,6 +348,17 @@ cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
 nvidia=${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}
 gpu_state="$usage.gpu"
 gpu_stop=""
+# The pulse samples: the log they are appended to, the proc root and the clock ticks per second that their ages and CPU
+# times are read with (USER_HZ, 100 where getconf does not say), the pattern of what follows a name in a stat line (from
+# the ")" that closes the name, since no later field holds one), and the sample in making. systemd-run expands each
+# brace-form variable in its arguments, this wrap among them, so the pulse code reads fields with read and patterns.
+pulse_log="$(dirname "$usage")/pulse"
+pulse_stop=""
+proc=${ORRERY_GATE_PROC:-/proc}
+clk=$(getconf CLK_TCK 2>/dev/null)
+[[ $clk =~ ^[1-9][0-9]*$ ]] || clk=100
+stat_tail=") [^)]*\$"
+sample_text=""
 # gpu_read reads the GPU use of the run now. It takes the pids of the scope from its cgroup.procs and those of its child
 # cgroups, reads the compute apps and pmon reports, and keeps only the rows of those pids. It sets own_sm to the sm
 # percent of those rows summed and own_mib to their used memory in MiB summed. It fails, and the sample is skipped, when
@@ -382,6 +406,58 @@ gpu_watch() {
         [ -n "$gpu_stop" ] || sleep 1
     done
 }
+# pulse_sampler <pid>: true when the process is the pulse watch or gpu_watch, or was started by one of them at any depth.
+# Its parents are read under the proc root until one of those is found, or the chain reaches init.
+pulse_sampler() {
+    local q="$1" st
+    while [ -n "$q" ] && [ "$q" -gt 1 ]; do
+        if [ "$q" = "$BASHPID" ] || [ "$q" = "$gpu_pid" ]; then return 0; fi
+        read -r st 2>/dev/null <"$proc/$q/stat" || return 1
+        [[ $st =~ $stat_tail ]] || return 1
+        read -r _ _ q _ <<<"$BASH_REMATCH"
+    done
+    return 1
+}
+# pulse_sample: sets sample_text to one sample of the scope, its memory from memory.current and a proc line for each
+# process listed in cgroup.procs of the scope or of its child cgroups, but not the samplers, its name from comm and its
+# times from stat. It fails, and the sample is skipped, when memory.current or the process list of the scope cannot be read.
+pulse_sample() {
+    local p pids st name age cpu mem up utime stime started
+    read -r mem 2>/dev/null <"$cg/memory.current" || return 1
+    [[ $mem =~ ^[0-9]+$ ]] || return 1
+    pids="$(find "$cg" -name cgroup.procs -exec cat {} + 2>/dev/null)" || return 1
+    read -r up _ 2>/dev/null <"$proc/uptime" || return 1
+    [[ $up =~ ^[0-9]+ ]] || return 1
+    up=$BASH_REMATCH
+    printf -v sample_text "memory=%s\n" "$mem"
+    while read -r p; do
+        [ -n "$p" ] || continue
+        pulse_sampler "$p" && continue
+        read -r st 2>/dev/null <"$proc/$p/stat" || continue
+        read -r name 2>/dev/null <"$proc/$p/comm" || continue
+        [[ $st =~ $stat_tail ]] || continue
+        read -r _ _ _ _ _ _ _ _ _ _ _ _ utime stime _ _ _ _ _ _ started _ <<<"$BASH_REMATCH"
+        [[ $utime =~ ^[0-9]+$ && $stime =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]] && [ -n "$name" ] || continue
+        age=$((up - started / clk))
+        [ "$age" -ge 0 ] || age=0
+        cpu=$(((utime + stime) * 1000000 / clk))
+        printf -v sample_text "%sproc=%s %s %s %s\n" "$sample_text" "$p" "$age" "$cpu" "$name"
+    done <<<"$pids"
+}
+# pulse_watch runs beside gpu_watch, in a shell of its own. Each second it appends one sample to the pulse log: its count
+# on an n= line, the sample, and a blank line, which ends it, so a reader takes each sample whole. A sample that cannot be
+# read is skipped. TERM ends the watch once the sample it is in has been written.
+pulse_watch() {
+    local n=0
+    trap "pulse_stop=1" TERM
+    while [ -z "$pulse_stop" ]; do
+        if pulse_sample; then
+            n=$((n + 1))
+            printf "n=%s\n%s\n\n" "$n" "$sample_text" >>"$pulse_log"
+        fi
+        [ -n "$pulse_stop" ] || sleep 1
+    done
+}
 # A QUIT to the group of the run reaches this shell as well as the command. The shell survives it, so it still writes the
 # measures and the command status, and the command takes the QUIT for its own dump: a trap is reset to its default in
 # what the shell starts.
@@ -392,9 +468,13 @@ if command -v "$nvidia" >/dev/null 2>&1; then
     gpu_watch &
     gpu_pid=$!
 fi
+pulse_watch &
+pulse_pid=$!
 "$@"
 status=$?
 end=$(date +%s%6N)
+kill -TERM "$pulse_pid" 2>/dev/null
+wait "$pulse_pid" 2>/dev/null
 if [ -n "$gpu_pid" ]; then
     kill -TERM "$gpu_pid" 2>/dev/null
     wait "$gpu_pid" 2>/dev/null
@@ -497,8 +577,8 @@ if ! flock -w 30 9; then
     echo "gate-remote: the run before this one still holds $m/runner.lock on $(uname -n)" >&2
     exit 1
 fi
-rm -f "$m/exit" "$m/out" "$m/err" "$m/usage"
-: >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
+rm -f "$m/exit" "$m/out" "$m/err" "$m/usage" "$m/pulse"
+: >"$m/out" && : >"$m/err" && : >"$m/pulse" && echo "$id" >"$m/runner" || exit 1
 if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
 if [ "$report_set" = 1 ]; then export ORRERY_GATE_REPORT="$report_value"; else unset ORRERY_GATE_REPORT; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
@@ -614,7 +694,62 @@ shown_bytes() {
     echo "$(($(stat -c %s "$collect/out") + $(stat -c %s "$collect/err")))"
 }
 
-# read_stream <out|err>: passes one stream connection's output on to stdout or stderr. The box's first line,
+# Pulse samples (ORRERY_RUN_PULSE): the run's newest sample goes to that file, in the format runinfo.ParseSample reads. The
+# script writes a waiting sample each time the run waits, numbered by pulse_count; the box's samples follow once the
+# command runs, and pulse_follow numbers them past pulse_base, the count the last waiting sample had, so the count rises
+# across both.
+pulse_count=0
+pulse_base=0
+
+# pulse_write <sample>: replaces ORRERY_RUN_PULSE with the sample, written to a temporary file that is renamed over it.
+# Nothing is written when ORRERY_RUN_PULSE is unset. A sample that cannot be written is said on stderr, and the run goes on.
+pulse_write() {
+    [ -n "${ORRERY_RUN_PULSE:-}" ] || return 0
+    local tmp="$ORRERY_RUN_PULSE.$BASHPID.tmp"
+    if printf '%s' "$1" >"$tmp" && mv -f -- "$tmp" "$ORRERY_RUN_PULSE"; then
+        return 0
+    fi
+    rm -f -- "$tmp" 2>/dev/null || true
+    echo "gate-remote: cannot write the pulse sample to $ORRERY_RUN_PULSE; the run goes on" >&2
+}
+
+# pulse_wait <why>: writes a waiting sample that names what the run waits for.
+pulse_wait() {
+    pulse_count=$((pulse_count + 1))
+    pulse_write "$(printf 'n=%s\nwaiting=%s\n' "$pulse_count" "$1")"
+}
+
+# pulse_follow: reads the pulse log's bytes from stdin and writes each whole sample to ORRERY_RUN_PULSE. A sample starts at
+# its n= line and is whole at the blank line after it. A connection that starts in the middle of a sample, as one does
+# after a dropped connection, writes none of that sample: the next n= line starts the next one.
+pulse_follow() {
+    local line count block=""
+    while IFS= read -r line; do
+        case "$line" in
+            n=*)
+                count="${line#n=}"
+                block=""
+                if [[ $count =~ ^[0-9]+$ ]]; then
+                    block="n=$((pulse_base + count))"$'\n'
+                fi
+                ;;
+            "")
+                if [ -n "$block" ]; then
+                    pulse_write "$block"
+                fi
+                block=""
+                ;;
+            *)
+                if [ -n "$block" ]; then
+                    block+="$line"$'\n'
+                fi
+                ;;
+        esac
+    done
+    return 0
+}
+
+# read_stream <out|err|pulse>: passes one stream connection's output on to stdout or stderr. The box's first line,
 # "orrery-gate-stream <run> <state>", goes to $collect/<log>.state, and every byte after it is shown and appended to
 # $collect/<log>. Output that does not start with that line did not come from the stream and is shown as it is. After a
 # drop ($collect/lost), the stderr stream says the run is back as its first line arrives, before its output goes on.
@@ -628,6 +763,12 @@ read_stream() {
                 rm -f -- "$collect/lost"
                 echo "gate-remote: reconnected to $dest; the run's output goes on from where it stopped" >&2
             fi
+            if [ "$1" = pulse ]; then
+                # The log keeps the bytes exactly as they came, for the offset of the next connection; the samples are
+                # written from a copy of them, which pulse_follow reads.
+                tee -a "$collect/pulse" | pulse_follow
+                return 0
+            fi
             exec tee -a "$collect/$1" >&"$fd"
         fi
         printf '%s\n' "$line" >&"$fd"
@@ -635,48 +776,51 @@ read_stream() {
     exec cat >&"$fd"
 }
 
-# One attempt to stream both logs from the bytes already shown. Each log has a connection of its own, so the box's
-# stderr never mixes with ssh's own messages. When one connection fails the other is ended too, so both reconnect
-# together. streamed is 1 when both connections ended as the box ended them.
+# One attempt to stream the logs (out, err and pulse) from the bytes already shown. Each log has a connection of its own, so
+# the box's stderr never mixes with ssh's own messages. When one connection fails the others are ended too, so all of them
+# reconnect together. streamed is 1 when every connection ended as the box ended it.
 streamed=0
 stream_logs() {
-    local log first other status failed=0 hold_out hold_err
+    local log first status failed=0 hold_out hold_err hold_pulse
     local -a readers=()
     local -A ssh_pid=()
     stream_pids=()
-    for log in out err; do
+    for log in out err pulse; do
         rm -f -- "$collect/$log.fifo" "$collect/$log.state"
         mkfifo "$collect/$log.fifo"
     done
     # This shell holds each FIFO open for reading and writing while its connection runs, so neither the reader's open nor
-    # the connection's waits for the other, whichever of them the machine schedules first; each child closes both held
+    # the connection's waits for the other, whichever of them the machine schedules first; each child closes all the held
     # descriptors, so they keep no FIFO open. Closing them once the connections have ended ends each reader's input.
-    exec {hold_out}<>"$collect/out.fifo" {hold_err}<>"$collect/err.fifo"
-    for log in out err; do
-        read_stream "$log" <"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- &
+    exec {hold_out}<>"$collect/out.fifo" {hold_err}<>"$collect/err.fifo" {hold_pulse}<>"$collect/pulse.fifo"
+    for log in out err pulse; do
+        read_stream "$log" <"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- {hold_pulse}>&- &
         readers+=("$!")
         stream_pids+=("$!")
         "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stream)" orrery-gate-stream "$sub" "$run_id" "$log" \
-            "$(stat -c %s "$collect/$log")")" </dev/null >"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- &
+            "$(stat -c %s "$collect/$log")")" </dev/null >"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- {hold_pulse}>&- &
         ssh_pid[$log]=$!
         stream_pids+=("$!")
     done
-    # A QUIT's trap interrupts a wait, which then sets no first (it stays unset) and returns above 128 while both connections
+    # A QUIT's trap interrupts a wait, which then sets no first (it stays unset) and returns above 128 while the connections
     # run, so the wait is repeated until one of them ends.
     while :; do
         status=0
-        wait -n -p first "${ssh_pid[out]}" "${ssh_pid[err]}" || status=$?
+        wait -n -p first "${ssh_pid[out]}" "${ssh_pid[err]}" "${ssh_pid[pulse]}" || status=$?
         if [ -n "${first:-}" ] || [ "$status" -le 128 ]; then break; fi
     done
-    other="${ssh_pid[out]}"
-    [ "${first:-}" != "$other" ] || other="${ssh_pid[err]}"
     if [ "$status" -ne 0 ]; then
         failed=1
-        kill -TERM "$other" 2>/dev/null || true
     fi
-    wait_ended "$other"
-    [ "$waited" -eq 0 ] || failed=1
-    exec {hold_out}>&- {hold_err}>&-
+    for log in out err pulse; do
+        [ "${ssh_pid[$log]}" != "${first:-}" ] || continue
+        if [ "$status" -ne 0 ]; then
+            kill -TERM "${ssh_pid[$log]}" 2>/dev/null || true
+        fi
+        wait_ended "${ssh_pid[$log]}"
+        [ "$waited" -eq 0 ] || failed=1
+    done
+    exec {hold_out}>&- {hold_err}>&- {hold_pulse}>&-
     wait_ended "${readers[@]}"
     stream_pids=()
     streamed=$((1 - failed))
@@ -733,6 +877,7 @@ run_remote() {
         exit 2
     fi
     cd "$top"
+    pulse_wait "waiting for the lock that orders the runs of this work tree"
 
     sub="$(basename "$top")-$(printf '%s' "$top" | sha256sum | cut -c1-8)"
     remote="gate/$sub"
@@ -755,9 +900,11 @@ run_remote() {
     fi
 
     for round in 1 2; do
+        pulse_wait "waiting for $ORRERY_GATE_DEST to answer"
         if ! find_box; then
             environment_result "$why"
         fi
+        pulse_wait "waiting for the work tree's copy on $dest to be prepared"
         if prepare; then
             break
         fi
@@ -769,12 +916,15 @@ run_remote() {
     local one five fifteen cpus mem gpu_line
     read -r _ one five fifteen _ cpus _ mem <<<"$(tail -n 1 <<<"$prepared")"
     gpu_line="$(grep -m 1 '^gpu ' <<<"$prepared" || true)"
+    pulse_wait "waiting for the work tree's copy on $dest to start its command"
+    pulse_base=$pulse_count
 
     run_id="$(date +%s)-$$-$RANDOM"
     collect="$meta/collect"
     mkdir "$collect"
     : >"$collect/out"
     : >"$collect/err"
+    : >"$collect/pulse"
     # ORRERY_GATE_BASE reaches the command on the box as whether it is set and its value, each one word.
     local base_set=0
     if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
@@ -796,7 +946,7 @@ run_remote() {
     # A QUIT is the holder's first word on a stop: it is passed on to the run's group on the box, and collection goes on, so
     # the command's dump comes back and the run's status with it. The TERM that follows stops the run.
     trap 'stop_remote QUIT' QUIT
-    local launched=0 deadline=0 delay=1 now begun shown connected out_state err_state record="" state
+    local launched=0 deadline=0 delay=1 now begun shown connected out_state err_state pulse_state record="" state
     while :; do
         begun="$(clock_now)"
         shown="$(shown_bytes)"
@@ -807,10 +957,12 @@ run_remote() {
         streamed=0
         out_state=""
         err_state=""
+        pulse_state=""
         if [ "$launched" -eq 1 ]; then
             stream_logs
             out_state="$(cat "$collect/out.state" 2>/dev/null || true)"
             err_state="$(cat "$collect/err.state" 2>/dev/null || true)"
+            pulse_state="$(cat "$collect/pulse.state" 2>/dev/null || true)"
             if [ -n "$out_state" ] && [ -n "$err_state" ]; then
                 connected=1
             fi
@@ -823,7 +975,7 @@ run_remote() {
             delay=1
         fi
         if [ "$streamed" -eq 1 ] && [ "$connected" -eq 1 ]; then
-            if [ "$out_state" = unknown ] || [ "$err_state" = unknown ]; then
+            if [ "$out_state" = unknown ] || [ "$err_state" = unknown ] || [ "$pulse_state" = unknown ]; then
                 stop_collecting
                 echo "gate-remote: $dest no longer knows the run (its checkout was removed or replaced); environment result, not a test failure (exit $environment_exit)" >&2
                 run_info_end
