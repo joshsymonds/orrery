@@ -55,6 +55,8 @@ type Config struct {
 	memory memoryCap
 	// gpu runs nvidia-smi for a gate's GPU samples. Nil takes execGPUCommand.
 	gpu gpuCommand
+	// procfs is the root of the procfs a gate's pulse reads its processes from. Empty takes procRoot.
+	procfs string
 }
 
 // withDefaults returns cfg with each zero field set to its default.
@@ -79,6 +81,9 @@ func (cfg Config) withDefaults() Config {
 	}
 	if cfg.gpu == nil {
 		cfg.gpu = execGPUCommand
+	}
+	if cfg.procfs == "" {
+		cfg.procfs = procRoot
 	}
 	return cfg
 }
@@ -259,9 +264,10 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		h.watchDir()
 	}()
 	publishing := make(chan struct{})
+	pulse := h.startPulse()
 	go func() {
 		defer close(publishing)
-		h.publishLive()
+		h.publishLive(pulse)
 	}()
 	// The GPU sampler runs while the child does: it ends once the child has, or once ctx ends and stops the child.
 	sampling, stopSampling := context.WithCancel(ctx)
@@ -321,7 +327,8 @@ func (h *holder) withMemoryKills(exit Exit) Exit {
 
 // withGateCost returns exit with what the holder's scope cost the gate: Cost when the scope's files can be read, and
 // otherwise CostUnread, saying why. Cost carries the GPU use that gpu, the channel startGPU returned, delivers once its
-// sampler has ended; a nil gpu samples nothing. A holder with no gate limit records no cost.
+// sampler has ended; a nil gpu samples nothing. Cost also carries the longest stall of the gate's run when its pulse
+// sampled one: the larger of the current stall and the longest earlier one. A holder with no gate limit records no cost.
 func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 	if !h.child.gate {
 		return exit
@@ -330,6 +337,11 @@ func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 	if unread != "" {
 		exit.CostUnread = unread
 		return exit
+	}
+	if h.child.pulse != nil {
+		if stall, ok := h.child.pulse.longestStall(); ok {
+			cost.LongestStallUsec = &stall
+		}
 	}
 	if gpu != nil {
 		cost.GPU = <-gpu
@@ -385,11 +397,28 @@ func (h *holder) watchDir() {
 	}
 }
 
+// startPulse readies the pulse of a gate child whose holder runs in a scope: the child's pulse tracker starts, and the
+// sampler it returns takes one sample of the scope each liveEvery, as publishLive writes the child's live output. The
+// sample is taken on the same tick as the write, so the pulse a write carries is that tick's. It returns nil for a child
+// that is no gate, and for a holder that runs in no scope, since no pulse is published then.
+func (h *holder) startPulse() *pulseSampler {
+	if !h.child.gate {
+		return nil
+	}
+	scope, ok := h.cfg.memory.dir()
+	if !ok {
+		return nil
+	}
+	h.child.pulse = &pulseTracker{}
+	return &pulseSampler{procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
+}
+
 // publishLive writes a running gate child's output to LiveFileName in the holder's directory once each liveEvery on the
-// holder's clock, until the child ends. A write is made only while the directory is the holder's own, so a directory
-// that is gone or replaced never gets this holder's file. A write that fails is logged, and the child runs on. A child
-// that is no gate publishes nothing.
-func (h *holder) publishLive() {
+// holder's clock, until the child ends. Each tick first takes the sample of the child's scope that pulse gives, when
+// pulse is not nil, so the write carries the sample of its own tick. A write is made only while the directory is the
+// holder's own, so a directory that is gone or replaced never gets this holder's file. A failed sample or write is
+// logged, and the child runs on. A child that is no gate publishes nothing.
+func (h *holder) publishLive(pulse *pulseSampler) {
 	if !h.child.gate {
 		return
 	}
@@ -402,6 +431,11 @@ func (h *holder) publishLive() {
 			case <-h.child.Done():
 				return
 			default:
+			}
+			if pulse != nil {
+				if err := pulse.sample(h.child, at); err != nil {
+					h.cfg.Logger.Debug("holder: sample pulse", "err", err)
+				}
 			}
 			if !h.ownsDir() {
 				continue

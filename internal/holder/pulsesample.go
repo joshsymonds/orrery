@@ -1,0 +1,391 @@
+package holder
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// procRoot is the procfs a holder reads a gate's processes from, unless a test sets another root.
+const procRoot = "/proc"
+
+// userHZ is the number of clock ticks a second in the times of /proc/<pid>/stat, USER_HZ, which Linux reports as 100 on
+// every architecture.
+const userHZ = 100
+
+// usecPerTick is the number of microseconds in one clock tick of those times.
+const usecPerTick = usecPerSecond / userHZ
+
+// usecPerSecond is the number of microseconds in one second.
+const usecPerSecond = 1_000_000
+
+// The fields of /proc/<pid>/stat after its command name, counted from zero at the state, which is field 3 of the file.
+const (
+	statPPIDField  = 1
+	statUtimeField = 11
+	statStimeField = 12
+	statStartField = 19
+	// statFields is the number of fields a sample reads, through the start time.
+	statFields = statStartField + 1
+)
+
+// The progress thresholds of a run, measured from its last progress: the CPU time its processes must use, in
+// microseconds, which is a full CPU-second, and the bytes its byte total must rise by, which is a MiB.
+const (
+	pulseCPUStepUsec = usecPerSecond
+	pulseIOStepBytes = bytesPerMiB
+)
+
+// pulseWindow is the span the CPU and byte totals a pulse gives for the last minute are read over.
+const pulseWindow = time.Minute
+
+// pulseSampler reads a gate's processes for its pulse. The processes are the pids in the scope's cgroup.procs, except
+// the holder's own pid and every process whose parent is the holder other than the gate child: what the holder started to
+// measure, such as the GPU sampler's nvidia-smi, is left out.
+type pulseSampler struct {
+	// procfs is the root the processes' stat files and the uptime are read from.
+	procfs string
+	// scope is the scope's cgroup directory, which names the pids and holds memory.current.
+	scope string
+	// self is the holder's pid.
+	self int
+	// child is the gate child's pid.
+	child int
+}
+
+// pulseReading is one sample of a gate's scope: the processes it kept, and the scope's memory in bytes.
+type pulseReading struct {
+	procs  []sampledProc
+	memory int64
+}
+
+// sampledProc is one process a sample kept: its pid and name, its age and its CPU time, in microseconds.
+type sampledProc struct {
+	pid     int
+	name    string
+	ageUsec int64
+	cpuUsec int64
+}
+
+// sample takes one sample of the scope and observes it in the child's pulse tracker, at at.
+func (s pulseSampler) sample(c *Child, at time.Time) error {
+	reading, err := s.read()
+	if err != nil {
+		return err
+	}
+	c.observePulse(at, reading)
+	return nil
+}
+
+// read reads the scope's pids, the uptime, the stat file of each process the sample keeps, and the scope's memory. A
+// process whose stat file is gone has ended since the pids were read, so it is left out.
+func (s pulseSampler) read() (pulseReading, error) {
+	pids, err := scopePids(s.scope)
+	if err != nil {
+		return pulseReading{}, err
+	}
+	uptime, err := readUptimeUsec(s.procfs)
+	if err != nil {
+		return pulseReading{}, err
+	}
+	memory, ok := readCount(filepath.Join(s.scope, "memory.current"))
+	if !ok {
+		return pulseReading{}, fmt.Errorf("holder: memory.current missing or malformed in %s", s.scope)
+	}
+	procs := make([]sampledProc, 0, len(pids))
+	for _, pid := range slices.Sorted(maps.Keys(pids)) {
+		if pid == s.self {
+			continue
+		}
+		stat, statErr := readPidStat(s.procfs, pid)
+		if errors.Is(statErr, fs.ErrNotExist) {
+			continue
+		}
+		if statErr != nil {
+			return pulseReading{}, statErr
+		}
+		if stat.ppid == s.self && pid != s.child {
+			continue
+		}
+		procs = append(procs, sampledProc{
+			pid:     pid,
+			name:    stat.name,
+			ageUsec: max(0, uptime-stat.startTicks*usecPerTick),
+			cpuUsec: stat.cpuTicks * usecPerTick,
+		})
+	}
+	return pulseReading{procs: procs, memory: memory}, nil
+}
+
+// pidStat is what one process's /proc/<pid>/stat gives a sample: its name, its parent, and its CPU and start times in
+// clock ticks.
+type pidStat struct {
+	name       string
+	ppid       int
+	cpuTicks   int64
+	startTicks int64
+}
+
+// readPidStat reads the stat file of process pid under procfs.
+func readPidStat(procfs string, pid int) (pidStat, error) {
+	path := filepath.Join(procfs, strconv.Itoa(pid), "stat")
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return pidStat{}, fmt.Errorf("holder: read process stat %s: %w", path, err)
+	}
+	stat, err := parsePidStat(string(data))
+	if err != nil {
+		return pidStat{}, fmt.Errorf("holder: process stat %s: %w", path, err)
+	}
+	return stat, nil
+}
+
+// parsePidStat parses the text of a /proc/<pid>/stat file. The command name is in parentheses and may hold spaces and
+// parentheses of its own, so the fields are those after its last closing parenthesis.
+func parsePidStat(data string) (pidStat, error) {
+	open := strings.IndexByte(data, '(')
+	end := strings.LastIndexByte(data, ')')
+	if open < 0 || end < open {
+		return pidStat{}, errors.New("no command name in parentheses")
+	}
+	fields := strings.Fields(data[end+1:])
+	if len(fields) < statFields {
+		return pidStat{}, fmt.Errorf("%d fields after the command name, want at least %d", len(fields), statFields)
+	}
+	ppid, err := strconv.Atoi(fields[statPPIDField])
+	if err != nil {
+		return pidStat{}, fmt.Errorf("parent pid %q: %w", fields[statPPIDField], err)
+	}
+	utime, err := strconv.ParseInt(fields[statUtimeField], 10, 64)
+	if err != nil {
+		return pidStat{}, fmt.Errorf("user time %q: %w", fields[statUtimeField], err)
+	}
+	stime, err := strconv.ParseInt(fields[statStimeField], 10, 64)
+	if err != nil {
+		return pidStat{}, fmt.Errorf("system time %q: %w", fields[statStimeField], err)
+	}
+	start, err := strconv.ParseInt(fields[statStartField], 10, 64)
+	if err != nil {
+		return pidStat{}, fmt.Errorf("start time %q: %w", fields[statStartField], err)
+	}
+	return pidStat{name: data[open+1 : end], ppid: ppid, cpuTicks: utime + stime, startTicks: start}, nil
+}
+
+// readUptimeUsec returns the seconds since boot the uptime file under procfs gives, in microseconds.
+func readUptimeUsec(procfs string) (int64, error) {
+	path := filepath.Join(procfs, "uptime")
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return 0, fmt.Errorf("holder: read uptime %s: %w", path, err)
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) == 0 {
+		return 0, fmt.Errorf("holder: uptime %s is empty", path)
+	}
+	seconds, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return 0, fmt.Errorf("holder: uptime in %s: %w", path, err)
+	}
+	return int64(math.Round(seconds * usecPerSecond)), nil
+}
+
+// pulseObservation is one sample of a gate's scope as the tracker takes it: when it was taken, the processes it kept,
+// the child's output so far and the scope's memory. A sample that has a running byte total of the processes sets hasIO
+// and ioBytes.
+type pulseObservation struct {
+	at     time.Time
+	procs  []sampledProc
+	output int64
+	memory int64
+	hasIO  bool
+	// ioBytes is the running byte total of the processes, when hasIO is set.
+	ioBytes int64
+}
+
+// pulseBase is the state at a run's last progress: when it was, and the processes, their CPU time, the output and the
+// byte total then.
+type pulseBase struct {
+	at     time.Time
+	pids   map[int]bool
+	cpu    int64
+	output int64
+	io     int64
+}
+
+// pulseTracker follows a gate's run from its observations: when it made progress, how long its current stall is, the
+// longest stall that ended before it, and what its processes used over the last minute. Its zero value is ready for
+// the first observation. It is safe for concurrent use.
+type pulseTracker struct {
+	mu sync.Mutex
+	// history holds the observations of the last minute, oldest first. Its first is the newest observation at or before
+	// the minute's start, or the first observation when none is that old, so the minute's CPU and bytes are read from
+	// its first and its last.
+	history []pulseObservation
+	// base is the state at the run's last progress.
+	base pulseBase
+	// longestEarlierUsec is the longest stall that ended before the current one, in microseconds.
+	longestEarlierUsec int64
+	// outputAt is when output last came.
+	outputAt time.Time
+}
+
+// observe takes one observation. The first one sets the base. Each later one makes progress when its output has risen,
+// its processes are not those of the base, its CPU time has risen by pulseCPUStepUsec since the base, or its byte total
+// has risen by pulseIOStepBytes since the base. Progress ends the current stall, which becomes an earlier stall, and
+// makes the observation the new base.
+func (t *pulseTracker) observe(obs pulseObservation) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.history) == 0 {
+		t.base = baseOf(obs)
+	} else {
+		if obs.output > t.history[len(t.history)-1].output {
+			t.outputAt = obs.at
+		}
+		if t.progressed(obs) {
+			t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
+			t.base = baseOf(obs)
+		}
+	}
+	t.history = append(t.history, obs)
+	cutoff := obs.at.Add(-pulseWindow)
+	for len(t.history) > 1 && !t.history[1].at.After(cutoff) {
+		t.history = t.history[1:]
+	}
+}
+
+// progressed reports whether obs makes progress over the base. The caller holds t.mu.
+func (t *pulseTracker) progressed(obs pulseObservation) bool {
+	base := t.base
+	if obs.output > base.output {
+		return true
+	}
+	if !samePids(obs.procs, base.pids) {
+		return true
+	}
+	if sumCPU(obs.procs)-base.cpu >= pulseCPUStepUsec {
+		return true
+	}
+	return obs.hasIO && obs.ioBytes-base.io >= pulseIOStepBytes
+}
+
+// longestStall returns the longest stall the run has had: the current one, from its last progress to its newest
+// observation, or the longest that ended before it, whichever is longer. It returns false before any observation.
+func (t *pulseTracker) longestStall() (int64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.history) == 0 {
+		return 0, false
+	}
+	current := t.history[len(t.history)-1].at.Sub(t.base.at).Microseconds()
+	return max(current, t.longestEarlierUsec), true
+}
+
+// snapshot returns the pulse the tracker's newest observation shows: the current stall and the longest earlier one, the
+// CPU and byte total over the last minute, the output, the memory, and the processes, most CPU time first and at most
+// MaxPulseProcesses. It returns the zero Pulse before any observation.
+func (t *pulseTracker) snapshot() Pulse {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.history) == 0 {
+		return Pulse{}
+	}
+	newest, minuteBase := t.history[len(t.history)-1], t.history[0]
+	pulse := Pulse{
+		StallUsec:               newest.at.Sub(t.base.at).Microseconds(),
+		LongestEarlierStallUsec: t.longestEarlierUsec,
+		SampledAt:               newest.at,
+		CPUMinuteUsec:           cpuSince(minuteBase.procs, newest.procs),
+		MemoryBytes:             newest.memory,
+		OutputBytes:             newest.output,
+		OutputAt:                t.outputAt,
+		ProcessCount:            len(newest.procs),
+		Processes:               topProcesses(newest.procs),
+	}
+	if newest.hasIO && minuteBase.hasIO {
+		pulse.IOMinuteBytes = newest.ioBytes - minuteBase.ioBytes
+	}
+	return pulse
+}
+
+// observePulse observes one sample of the child's scope, reading, taken at at, in the child's pulse tracker with the
+// child's stdout and stderr bytes so far. The child must have a tracker, which startPulse gives a gate child whose holder
+// has a scope.
+func (c *Child) observePulse(at time.Time, reading pulseReading) {
+	_, stdoutBytes := c.proc.StdoutTailCounted()
+	_, stderrBytes := c.proc.StderrCounted()
+	c.pulse.observe(pulseObservation{
+		at: at, procs: reading.procs, output: stdoutBytes + stderrBytes, memory: reading.memory,
+	})
+}
+
+// baseOf returns the base an observation makes.
+func baseOf(obs pulseObservation) pulseBase {
+	pids := make(map[int]bool, len(obs.procs))
+	for _, p := range obs.procs {
+		pids[p.pid] = true
+	}
+	return pulseBase{at: obs.at, pids: pids, cpu: sumCPU(obs.procs), output: obs.output, io: obs.ioBytes}
+}
+
+// samePids reports whether procs are exactly the processes pids holds.
+func samePids(procs []sampledProc, pids map[int]bool) bool {
+	if len(procs) != len(pids) {
+		return false
+	}
+	for _, p := range procs {
+		if !pids[p.pid] {
+			return false
+		}
+	}
+	return true
+}
+
+// sumCPU returns the CPU time of procs, in microseconds.
+func sumCPU(procs []sampledProc) int64 {
+	var total int64
+	for _, p := range procs {
+		total += p.cpuUsec
+	}
+	return total
+}
+
+// cpuSince returns the CPU time, in microseconds, that the processes of now used since the observation base was taken:
+// each process's CPU time less its time in base, or all of it for a process base does not hold.
+func cpuSince(base, now []sampledProc) int64 {
+	before := make(map[int]int64, len(base))
+	for _, p := range base {
+		before[p.pid] = p.cpuUsec
+	}
+	var used int64
+	for _, p := range now {
+		prev, ok := before[p.pid]
+		if !ok || p.cpuUsec < prev {
+			prev = 0
+		}
+		used += p.cpuUsec - prev
+	}
+	return used
+}
+
+// topProcesses returns procs as the pulse lists them: most CPU time first, at most MaxPulseProcesses of them.
+func topProcesses(procs []sampledProc) []PulseProcess {
+	ranked := slices.Clone(procs)
+	slices.SortStableFunc(ranked, func(a, b sampledProc) int { return cmp.Compare(b.cpuUsec, a.cpuUsec) })
+	ranked = ranked[:min(len(ranked), MaxPulseProcesses)]
+	out := make([]PulseProcess, 0, len(ranked))
+	for _, p := range ranked {
+		out = append(out, PulseProcess{Name: p.name, AgeUsec: p.ageUsec, CPUUsec: p.cpuUsec})
+	}
+	return out
+}

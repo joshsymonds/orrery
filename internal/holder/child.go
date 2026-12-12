@@ -76,6 +76,8 @@ type Child struct {
 	// publishes them.
 	stallPoint     time.Duration
 	stallPointRuns int
+	// pulse tracks the run from its samples. It is nil when the holder has no scope of its own, which publishes no pulse.
+	pulse *pulseTracker
 
 	stopOnce sync.Once
 
@@ -213,7 +215,8 @@ func (c *Child) Exit(reason string) Exit {
 
 // live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
 // of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far. A child
-// started with a stall point carries a pulse that holds the point and its run count, and no other sample yet.
+// whose holder has a scope carries the pulse its samples give, which holds the stall point and its run count as the child
+// was started with them. A child with no scope carries no pulse.
 func (c *Child) live(at time.Time) LiveOutput {
 	stdout, stdoutBytes := c.proc.StdoutTailCounted()
 	stderr, stderrBytes := c.proc.StderrCounted()
@@ -225,11 +228,11 @@ func (c *Child) live(at time.Time) LiveOutput {
 		KeyLines:    c.proc.KeyLines(),
 		At:          at,
 	}
-	if c.stallPoint > 0 {
-		live.Pulse = &Pulse{
-			StallPointUsec: c.stallPoint.Microseconds(),
-			StallPointRuns: c.stallPointRuns,
-		}
+	if c.pulse != nil {
+		pulse := c.pulse.snapshot()
+		pulse.StallPointUsec = c.stallPoint.Microseconds()
+		pulse.StallPointRuns = c.stallPointRuns
+		live.Pulse = &pulse
 	}
 	return live
 }

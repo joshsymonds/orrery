@@ -70,8 +70,8 @@ type Pulse struct {
 
 // LiveOutput is a running gate child's output as its holder publishes it in LiveFileName: the newest bytes of its stdout
 // and of its stderr, the total bytes each stream has carried so far, the key lines of both so far, the time of the write
-// on the holder's clock, and the child's pulse. Pulse is nil, and absent from the file, for a holder launched with no
-// stall point; a holder launched with one publishes a Pulse that holds the point.
+// on the holder's clock, and the child's pulse. Pulse is nil, and absent from the file, for a holder with no scope of its
+// own; a holder with one publishes a Pulse with each write, sampled on the same tick.
 type LiveOutput struct {
 	Stdout      string    `json:"stdout"`
 	StdoutBytes int64     `json:"stdoutBytes"`
