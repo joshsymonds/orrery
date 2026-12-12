@@ -158,7 +158,9 @@ func exceptionalWhy(grant string, run *waiter, machine string, now time.Time, wo
 			labels = append(labels, label.name+" "+label.value)
 		}
 	}
-	parts := []string{fmt.Sprintf("exceptional run: %s, running %v", strings.Join(labels, ", "), now.Sub(run.grantedAt))}
+	parts := []string{
+		fmt.Sprintf("exceptional run: %s, running %v", strings.Join(labels, ", "), now.Sub(run.grantedAt)),
+	}
 	if woken.For == WakeForStall {
 		parts = append(parts, fmt.Sprintf(
 			"stalled %v, past its stall point %v, the longest stall of its newest %d passing runs",
