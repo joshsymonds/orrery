@@ -22,10 +22,10 @@ type machineNowArgs struct {
 
 // machineHistoryArgs is the arguments of machine_history, described for its input schema as machineNowArgs is.
 type machineHistoryArgs struct {
-	Machine string `json:"machine"            jsonschema:"the machine to read: the name of a heard host, or of a class's instance"`
-	Minutes int64  `json:"minutes,omitempty"  jsonschema:"the window's length in minutes, counted back from now; used when fromMs and toMs are not given"`
-	FromMs  int64  `json:"fromMs,omitempty"   jsonschema:"the window's start in unix milliseconds; 0 to count back from toMs or from now"`
-	ToMs    int64  `json:"toMs,omitempty"     jsonschema:"the window's end in unix milliseconds; 0 for now"`
+	Machine string `json:"machine"           jsonschema:"the machine to read: the name of a heard host, or of a class's instance"`
+	Minutes int64  `json:"minutes,omitempty" jsonschema:"the window's length in minutes, counted back from now; used when fromMs and toMs are not given"`
+	FromMs  int64  `json:"fromMs,omitempty"  jsonschema:"the window's start in unix milliseconds; 0 to count back from toMs or from now"`
+	ToMs    int64  `json:"toMs,omitempty"    jsonschema:"the window's end in unix milliseconds; 0 for now"`
 }
 
 // commandMetricsArgs is the arguments of command_metrics, described for its input schema as machineNowArgs is.
