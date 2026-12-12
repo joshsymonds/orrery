@@ -66,8 +66,9 @@ func roomWaitingID(t *testing.T, broker *grants.Broker, project string) string {
 // TestRoomUnusedWakeAdmitsWaitingRequestsEndToEnd runs the path that keeps a machine full, from the broker's wake to
 // the grants, over a real broker and a real warden. A holder runs on a host with 4 GiB available and its whole 3 GiB
 // peak is counted, so two more requests of 3 GiB each wait for memory, though the host's reading has room for one of
-// them at a time and shows the holder using none. The broker wakes the warden with room unused for each. The warden's
-// step is shown both requests, the wake and the admit choice, and returns an admit of both in one list. The engine
+// them at a time and shows the holder using none. The broker wakes the warden with room unused for each, the first
+// waking a step and the second the step after it. The warden's steps are shown each request's wake and the admit
+// choice, and the second returns an admit of both in one list. The engine
 // carries it out: both requests are granted beside the holder, and the board shows the warden's ruling on each run.
 // The broker's sample and expectation are fixed and no timer of it fires, and the test waits only on the broker's
 // events and wakes and on the warden's step starts.
@@ -121,13 +122,14 @@ func TestRoomUnusedWakeAdmitsWaitingRequestsEndToEnd(t *testing.T) {
 		Admit: []string{"true"}, AdmitLimit: time.Minute,
 	}
 
-	// The holder queues while nothing runs, which wakes the warden: its first step is left running while the others
-	// queue, so their wakes reach one step together.
+	// The holder's wait on the members the pool prepares wakes no one. The second request waits for memory behind the
+	// holder's counted peak while the reading has room, which wakes the warden: that first step is left running while
+	// the third queues, so the third's wake reaches the next step.
 	holder := startRoomAcquire(t, broker, def, "holder")
 	<-holder.granted
-	first := <-steps.starts
 	second := startRoomAcquire(t, broker, def, "b")
 	<-second.queued
+	first := <-steps.starts
 	third := startRoomAcquire(t, broker, def, "c")
 	<-third.queued
 	idB, idC := roomWaitingID(t, broker, "b"), roomWaitingID(t, broker, "c")
@@ -153,15 +155,18 @@ func TestRoomUnusedWakeAdmitsWaitingRequestsEndToEnd(t *testing.T) {
 	steps.end(first, wardenDoneRow(`{"status":"done","choice":"wait","reason":"the holder was just granted"}`))
 	look := <-steps.starts
 	started := steps.stepStarts()
-	prompt := started[len(started)-1].Prompt
-	for _, want := range []string{
-		"by room unused.",
-		"request " + idB + " (b, capture, waiting on memory)",
-		"request " + idC + " (c, capture, waiting on memory)",
-		"- admit: requests, the ids of waiting requests, and reason.",
+	for i, wants := range [][]string{
+		{"by room unused.", "request " + idB + " (b, capture, waiting on memory)"},
+		{
+			"by room unused.", "request " + idC + " (c, capture, waiting on memory)",
+			"- admit: requests, the ids of waiting requests, and reason.",
+		},
 	} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		prompt := started[len(started)-2+i].Prompt
+		for _, want := range wants {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("prompt of step %d lacks %q:\n%s", i+1, want, prompt)
+			}
 		}
 	}
 	steps.end(look, wardenDoneRow(

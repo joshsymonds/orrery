@@ -69,15 +69,15 @@ func (r *unreadRig) queue(t *testing.T, project, epic, ref, task string) *call {
 	return c
 }
 
-// runHolder grants a capture of project "a" on the readable host, and takes the nothing-runs wake that its wait for its
-// members' statuses gives. The run it starts settles while it holds, since its scope is never seen, so the broker keeps
+// runHolder grants a capture of project "a" on the readable host. Its wait for its members' statuses wakes no one, since
+// the pool prepares them on its own. The run it starts settles while it holds, since its scope is never seen, so the broker keeps
 // sampling the host while it runs, whether or not a request waits.
 func (r *unreadRig) runHolder(t *testing.T) {
 	t.Helper()
 	holder := r.queue(t, "a", "epic-a", "cap-a", "")
 	awaitGrant(t, holder)
 	r.quiet()
-	wantReasons(t, r.next(t), WakeNothingRuns)
+	r.none(t)
 }
 
 // sampleAgain advances the clock by one sample interval, which fires the armed sample, and waits for the sample and the

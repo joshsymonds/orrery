@@ -57,8 +57,8 @@ type watchedGrant struct {
 	end  context.CancelFunc
 }
 
-// grantWatched starts req on the rig's broker and waits for its grant. The warden is woken once for the request's wait,
-// and the run's normal run time is read before grantWatched returns, so the run is judged from its grant on.
+// grantWatched starts req on the rig's broker and waits for its grant. Its wait on the members the pool prepares wakes no
+// one, and the run's normal run time is read before grantWatched returns, so the run is judged from its grant on.
 func grantWatched(t *testing.T, r *wardenRig, req Request) watchedGrant {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -66,12 +66,11 @@ func grantWatched(t *testing.T, r *wardenRig, req Request) watchedGrant {
 	if e := c.next(t); e.Position != 1 {
 		t.Fatalf("event = %+v, want position 1", e)
 	}
-	wantReasons(t, r.nextWake(t), WakeNothingRuns)
 	grant := c.next(t).Grant
 	if grant == nil {
 		t.Fatal("run got no grant")
 	}
-	r.flush()
+	r.noWake(t)
 	return watchedGrant{id: grant.ID, hold: c, end: cancel}
 }
 

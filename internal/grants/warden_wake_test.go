@@ -225,8 +225,8 @@ func (r *wardenRig) queue(t *testing.T, project string) *call {
 }
 
 // grantHolder starts the holder capture, of project "a", under a context it returns the cancel of, and waits for its
-// grant. The member is awake only after its status runs, so the request waits with nothing running, and the warden is
-// woken for that first. grantHolder takes that wake, so the rig's wakes hold only what the test then does.
+// grant. The member is awake only after its status runs, so the request waits on members with nothing running while
+// the pool prepares it, and that wakes no one (see testWardenPreparingWakesNothing).
 func (r *wardenRig) grantHolder(t *testing.T) (*call, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -234,8 +234,8 @@ func (r *wardenRig) grantHolder(t *testing.T) (*call, context.CancelFunc) {
 	if e := c.next(t); e.Position != 1 {
 		t.Fatalf("holder event = %+v, want position 1", e)
 	}
-	wantReasons(t, r.nextWake(t), WakeNothingRuns)
 	awaitGrant(t, c)
+	r.noWake(t)
 	return c, cancel
 }
 
@@ -283,6 +283,7 @@ func (r *wardenRig) noWake(t *testing.T) {
 // wall clock.
 func TestWardenWakesOnNoProgress(t *testing.T) {
 	t.Run("nothing runs", testWardenNothingRuns)
+	t.Run("members being prepared wake nothing", testWardenPreparingWakesNothing)
 	t.Run("behind forecast", testWardenBehindForecast)
 	t.Run("named check", testWardenNamedCheck)
 	t.Run("one wake per fact until progress", testWardenOneWakePerFact)
@@ -307,6 +308,23 @@ func testWardenNothingRuns(t *testing.T) {
 	if state, _ := memberOf(t, r.b, "fleet", "m1"); state != Unavailable {
 		t.Fatalf("m1 is %v, want unavailable after its failed wake", state)
 	}
+	r.queue(t, "b")
+	r.noWake(t)
+}
+
+// testWardenPreparingWakesNothing checks that a request waiting on members the pool is preparing does not make nothing
+// runs hold. On an idle host a request queues on a pool whose member's state is unknown: it waits on members while the
+// member's status and then its admit run, with no run granted, and is granted when they end. That wait is the pool's
+// own work and ends on its own, so the warden is not woken for it, neither while the commands run nor once the request
+// is granted. A Kind request queued behind the granted run then waits with a run holding, which wakes no one either.
+func testWardenPreparingWakesNothing(t *testing.T) {
+	r := newWardenRig(t, nil)
+	c := start(t.Context(), r.b, captureRequest(r.fleet, "a"))
+	if e := c.next(t); e.Position != 1 {
+		t.Fatalf("event = %+v, want position 1", e)
+	}
+	awaitGrant(t, c)
+	r.noWake(t)
 	r.queue(t, "b")
 	r.noWake(t)
 }

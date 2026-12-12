@@ -130,7 +130,8 @@ func (b *Broker) wardenLocked() {
 }
 
 // wardenHostLocked settles the facts of host at now. It counts progress, and wakes the warden for nothing runs when
-// that holds and has not fired since the last progress on host. It wakes the warden for each request that has fallen
+// that holds and has not fired since the last progress on host. A request the pools are still preparing members for
+// does not make nothing runs hold (see unpreparedLocked). It wakes the warden for each request that has fallen
 // behind the forecast, waits for room a reading shows, or is unsized with no reading to judge it by, and has not woken
 // it for that: such a fact is a request's own, so it wakes the warden once for the request and again only when the
 // request's own wait changes, whatever starts or ends around it (see newlyBehind, roomUnusedLocked and
@@ -141,11 +142,11 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 	view := b.wardenViewLocked(host, granted)
 	var reasons []WakeReason
 	var why []string
-	if len(view.waits) > 0 && len(view.runs) == 0 && !b.warden.idle[host] {
+	if stalled := b.unpreparedLocked(view.waits); len(stalled) > 0 && len(view.runs) == 0 && !b.warden.idle[host] {
 		b.warden.idle[host] = true
 		reasons = append(reasons, WakeNothingRuns)
 		why = append(why, fmt.Sprintf("nothing runs on %s: %s waits, and no granted run with a kind holds",
-			host, describeRequests(view.waits)))
+			host, describeRequests(stalled)))
 	}
 	if behind := newlyBehind(host, view, now); len(behind) > 0 {
 		reasons = append(reasons, WakeBehindForecast)
@@ -169,6 +170,34 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 		b.wakeLocked(WardenWake{Host: host, At: now, Reasons: reasons, Why: why})
 	}
 	b.forecastLocked(host, view, now)
+}
+
+// unpreparedLocked returns the requests of waits that wait for something other than members the pools are preparing.
+// A request waits on members while the members it needs are not all admitted, and the broker moves them there itself:
+// a status reads an unknown member, a wake wakes an asleep one and an admit admits an awake one, and each command ends
+// in a settle that grants the request once its members are admitted. While a command runs for a member of a pool the
+// request needs, its wait is that work in progress, which ends on its own, so the request is left out, and nothing
+// runs is read again at the settle the command ends in. A request that waits on members with no member command running
+// for its pools, such as one whose member was left unavailable, waits for something the pools will not end, and counts.
+// A request the last decision gave no reason, as a broker that reads no host state gives every request, is judged by
+// its pools' rules alone, so it is read as one that waits on members.
+func (b *Broker) unpreparedLocked(waits []*waiter) []*waiter {
+	var unprepared []*waiter
+	for _, waiting := range waits {
+		if (waiting.reason == WaitMembers || waiting.reason == "") && b.preparingLocked(waiting) {
+			continue
+		}
+		unprepared = append(unprepared, waiting)
+	}
+	return unprepared
+}
+
+// preparingLocked reports whether a member command runs for a pool the waiting request needs.
+func (b *Broker) preparingLocked(waiting *waiter) bool {
+	return slices.ContainsFunc(waiting.req.Needs, func(n Need) bool {
+		use, ok := b.pools[n.poolOf()]
+		return ok && use.running > 0
+	})
 }
 
 // unusedRoom is a waiting request that waits for room while the reading of machine, one it is judged on, holds it: spare

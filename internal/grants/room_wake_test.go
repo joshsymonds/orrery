@@ -195,7 +195,7 @@ func TestRoomUnusedWakesTheWardenOncePerRequest(t *testing.T) {
 		return Expectation{PeakBytes: admitPeak, Measured: true}
 	})
 	r.grant(t, "a")
-	wantReasons(t, r.next(t), WakeNothingRuns)
+	r.none(t)
 
 	second := r.queue(t.Context(), t, "b")
 	r.wantWaits(t, "b", WaitMemory)
@@ -273,7 +273,7 @@ func TestRoomUnusedWakesAgainWhenTheRequestsOwnWaitChanges(t *testing.T) {
 		return roomSized(admitPeak, 2)
 	})
 	r.grant(t, "a")
-	wantReasons(t, r.next(t), WakeNothingRuns)
+	r.none(t)
 	r.queue(t.Context(), t, "b")
 	r.wantWaits(t, "b", WaitMemory)
 	wantReasons(t, r.next(t), WakeRoomUnused)
@@ -307,7 +307,7 @@ func TestBehindForecastWakesTheWardenOncePerRequest(t *testing.T) {
 		return small
 	})
 	run1, end1 := r.grant(t, "s1")
-	wantReasons(t, r.next(t), WakeNothingRuns)
+	r.none(t)
 
 	r.queue(t.Context(), t, "big-1")
 	r.wantWaits(t, "big-1", WaitMemory)
@@ -361,7 +361,7 @@ func TestUnsizedWithNoReadingWakesTheWardenOnce(t *testing.T) {
 		return Expectation{PeakBytes: admitPeak, Measured: true}
 	})
 	r.grant(t, "a")
-	wantReasons(t, r.next(t), WakeNothingRuns)
+	r.none(t)
 
 	far := r.queue(t.Context(), t, "far")
 	r.wantWaits(t, "far", WaitNoReading)

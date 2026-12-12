@@ -51,19 +51,15 @@ func guidanceRequest(def pools.Pool, project, host, repository string) Request {
 }
 
 // holdOn starts req, which the pool of its host grants at once, and waits for the grant. The member is awake only after
-// its status runs, so the warden of the request's host is woken for the nothing that runs there first, and holdOn takes
-// that wake.
+// its status runs, and that wait on the member the pool prepares wakes no one.
 func (r *guidanceRig) holdOn(t *testing.T, req Request) {
 	t.Helper()
-	host := r.b.hostOr(req.Host)
 	c := start(t.Context(), r.b, req)
 	if e := c.next(t); e.Position != 1 {
 		t.Fatalf("holder event = %+v, want position 1", e)
 	}
-	if w := r.nextWake(t); w.Host != host || !slices.Equal(w.Reasons, []WakeReason{WakeNothingRuns}) {
-		t.Fatalf("wake = %+v, want the nothing-runs wake of %s", w, host)
-	}
 	awaitGrant(t, c)
+	r.noWake(t)
 }
 
 // queueOn starts req and waits for its queue position, so the request is queued behind whatever holds its pool.
