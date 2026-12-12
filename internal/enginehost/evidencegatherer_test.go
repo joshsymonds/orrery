@@ -175,8 +175,8 @@ func TestGathererStartsOneReadOnlyStepUnderTheEvidenceRole(t *testing.T) {
 		[]byte(start.Schema),
 		&schema,
 	); err != nil ||
-		!slices.Equal(schema.Required, []string{"note"}) {
-		t.Fatalf("schema = %s, want one required string note", start.Schema)
+		!slices.Equal(schema.Required, []string{"status", "note"}) {
+		t.Fatalf("schema = %s, want the required status and note", start.Schema)
 	}
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatalf("schema is refused: %v", err)
@@ -375,5 +375,33 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 	}
 	if strings.Contains(prompt, "mcp__") {
 		t.Errorf("prompt names a tool with Claude's mcp__ prefix:\n%s", prompt)
+	}
+}
+
+// TestGathererSchemaRequiresStatusDone checks a gatherer's return against the schema its step is started with. A return
+// with status done and a note passes. A return with no status, or with a status other than done, fails the schema check,
+// so the step asks again instead of ending returned past its judge and the bar on briefs no capture answers.
+func TestGathererSchemaRequiresStatusDone(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, value string
+		valid       bool
+	}{
+		{"done with a note", `{"status":"done","note":"started capture c1 for T2"}`, true},
+		{"no status", `{"note":"started capture c1 for T2"}`, false},
+		{"blocked", `{"status":"blocked","note":"the brief has already ended"}`, false},
+		{"no note", `{"status":"done"}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateReturn(gathererSchema, json.RawMessage(tc.value))
+			if tc.valid && err != nil {
+				t.Fatalf("validateReturn(%s) = %v, want nil", tc.value, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatalf("validateReturn(%s) = nil, want a schema error", tc.value)
+			}
+		})
 	}
 }

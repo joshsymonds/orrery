@@ -41,11 +41,14 @@ const gathererAskPrefix = "ask:"
 // errGatherersClosed is what Ask returns once the Gatherers is closed, when it would keep an ask nothing will take.
 var errGatherersClosed = errors.New("evidence gatherers are closed")
 
-// gathererSchema is the schema a gatherer's return follows. The step's done value is read from status, which the schema
-// declares as a string; note is the reason the gatherer gives for the briefs it leaves without a capture, which those
-// briefs end not captured with.
-const gathererSchema = `{"type":"object","additionalProperties":false,"required":["note"],` +
-	`"properties":{"status":{"type":"string"},"note":{"type":"string"}}}`
+// gathererSchema is the schema a gatherer's return follows. Its status is done only: a return that is not done does not
+// pass, and the step asks again, so every end of a gatherer that returns goes through its judge and the bar on briefs
+// no capture answers. note is what the gatherer started, attached or joined, and the reason it gives for the briefs it
+// leaves without a capture, which those briefs end not captured with.
+const gathererSchema = `{"type":"object","additionalProperties":false,"required":["status","note"],` +
+	`"properties":{` +
+	`"status":{"type":"string","enum":["done"],"description":"done, once every brief has a capture or is left"},` +
+	`"note":{"type":"string"}}}`
 
 // gathererIDNamespace starts the parts a gatherer's derived step id hashes, so the ids are this package's.
 const gathererIDNamespace = "orrery-evidence-gatherer"
