@@ -12,7 +12,7 @@ data class EpicLine(val count: String, val state: String, val blocker: String)
  * `epic unavailable`, with the rest empty.
  */
 fun epicLineOf(detail: EpicDetail?, now: Long): EpicLine {
-    if (detail == null) return EpicLine(count = "epic unavailable", state = "", blocker = "")
+    if (detail == null) return EpicLine(count = "Change unavailable", state = "", blocker = "")
     val wedges = wedgesOf(detail)
     return EpicLine(
         count = countOf(detail, wedges),

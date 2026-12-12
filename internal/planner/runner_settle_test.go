@@ -43,7 +43,7 @@ func (f *faultyStore) CompleteTurn(
 	ctx context.Context,
 	epic string,
 	turn int64,
-	plan store.EpicPlan,
+	plan store.PlannerTurnResult,
 	at time.Time,
 ) error {
 	if err := f.fault("CompleteTurn"); err != nil {
@@ -113,7 +113,7 @@ func TestRunnerRetriesCompleteTurnWriteUntilItLands(t *testing.T) {
 	if want := []string{"use the store"}; !reflect.DeepEqual(epic.Turns[0].Decisions, want) {
 		t.Errorf("turn 1 decisions = %q, want %q", epic.Turns[0].Decisions, want)
 	}
-	wantTasks := []store.EpicTask{{
+	wantTasks := []store.ChangeTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
 		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",

@@ -20,6 +20,7 @@ import { contractSlug, type RowAbout, statePill } from "./contracts";
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
 import { ConvoRow, designName, type RunItem } from "./convorow";
+import { ChangeAgreement, DesignDelivery } from "./delivery";
 import { useContractGets } from "./designcontracts";
 import { DelegatedBanner } from "./designdelegated";
 import { DesignEndedBar } from "./designended";
@@ -274,9 +275,9 @@ const stateWorking = "working";
 const runningPrefix = "running:";
 // The block kind a notice names when it opens the contract page.
 const contractBlock = "contract";
-const loadingEpicText = "loading the epic…";
-const couldNotReadEpicText = "The server could not read this epic.";
-const noSteererText = "No conversation steers this epic.";
+const loadingEpicText = "loading the Change…";
+const couldNotReadEpicText = "The server could not read this Change.";
+const noSteererText = "No conversation steers this Change.";
 const noProjectText = "Nothing in the inbox is in this project.";
 // The session states that end a conversation: its row holds it, but it is not live.
 const endedStates: readonly string[] = ["stopped", "failed"];
@@ -2954,7 +2955,7 @@ export function App({
   // the line its read leaves: loading, or the could-not-read line with Try again. live is whether the section takes pageRef,
   // which a copy folding away does not.
   const epicPageSection = (entry: EpicItem, detail: EpicsGetResponse | undefined, live = true) => (
-    <section class={pageClasses(epicPage.move)} aria-label="epic" ref={live ? pageRef : undefined}>
+    <section class={pageClasses(epicPage.move)} aria-label="Change" ref={live ? pageRef : undefined}>
       {detail !== undefined ? (
         pageNode(entry, detail)
       ) : (
@@ -3171,6 +3172,17 @@ export function App({
       item.kind === "design" && item.design?.what === "asked" && item.design.design === design?.id ? item.design.ids : [],
     ),
   );
+  // Delivery links can point to another repository, a folded Change, or the very Change under
+  // the open agreement. Close the overlaid record even when the target already has the cursor.
+  const openDeliveryChange = navigated((id: string) => {
+    setOpenedContract(null);
+    setOpenedDesign(null);
+    setNarrowBy("");
+    setSearchText(null);
+    setView(epics.archived.some((item) => item.id === id) ? "archived" : "inbox");
+    setEpicPage(openEpicPage);
+    openEpic(id);
+  });
   const designPage =
     design === undefined ? null : (
       <DesignPage
@@ -3186,6 +3198,15 @@ export function App({
         now={now}
         onRetry={() => void refetchDesign(design.id)}
         contractGets={designContractGets}
+        delivery={design.contracts.length === 1 && (
+          <DesignDelivery
+            client={clients.delivery}
+            contract={design.contracts[0].id}
+            stamp={epics.listed}
+            onContract={navigated(openContractPanel)}
+            onChange={openDeliveryChange}
+          />
+        )}
         conversation={designConversation}
         onContinue={designStillOpen(design.contracts) ? () => continueDesign(design.id) : undefined}
         onAbout={talkAbout}
@@ -3272,13 +3293,16 @@ export function App({
             live={contractLiveRow !== null}
             narrow={!wide}
             stamp={contractRecordStamp}
+            deliveryStamp={epics.listed}
+            onOpenDesign={navigated(openDesign)}
+            loadArtifact={loadArtifact}
             now={now}
             onAbout={talkAbout}
             aboutId={about?.id}
             onTalk={
               wide || contractLiveRow === null || contract.state !== "proposed" ? undefined : () => setTalking(true)
             }
-            onOpenEpic={navigated(openEpic)}
+            onOpenEpic={openDeliveryChange}
             onOpenWriter={closeContract}
             design={contractDesignOf(contract.id)}
             listed={contractDesign}
@@ -3370,6 +3394,10 @@ export function App({
             <ContractRecord
               key={listed.id}
               id={listed.id}
+              onOpenEpic={openDeliveryChange}
+              onOpenDesign={navigated(openDesign)}
+              deliveryStamp={epics.listed}
+              loadArtifact={loadArtifact}
               clients={clients}
               writer={writerOf}
               hasEpic
@@ -3454,6 +3482,15 @@ export function App({
         numberKeys={!epicPage.closed}
         sight={sight}
         commandError={epicCommandLine}
+        agreement={
+          <ChangeAgreement
+            client={clients.delivery}
+            change={entry.id}
+            stamp={detail}
+            onContract={navigated(openContractPanel)}
+            onDesign={navigated(openDesign)}
+          />
+        }
         onOpenContract={openContract}
         onOpenSession={openSession}
         onOpenPhase={openPhase}

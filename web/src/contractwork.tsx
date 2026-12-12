@@ -155,7 +155,7 @@ export function ContractWork({ work, epic, detail, now = 0 }: ContractWorkProps)
           <span class="ws">{workSentence(states)}</span>
           {open !== undefined && (
             <span class="end">
-              open the epic
+              open the Change
               <Icon name="chevronRight" />
             </span>
           )}

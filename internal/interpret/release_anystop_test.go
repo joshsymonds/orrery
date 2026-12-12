@@ -243,7 +243,7 @@ func (w replanWorld) plannerTurn(tasks []store.EpicTaskInput, actions ...store.E
 	if err != nil {
 		w.t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: tasks, Outline: "the release's stop", Outcome: "work", Actions: actions,
 	}
 	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {

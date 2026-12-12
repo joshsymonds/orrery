@@ -42,7 +42,7 @@ const (
 )
 
 // guardRefusal is the refusal the commit of guardCaptureChanged earns against the base.
-const guardRefusal = "guard refused: scripts/check: capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; if the capture itself must change, the planner changes that Requirement's evidence with amend_evidence"
+const guardRefusal = "guard refused: scripts/check: capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; if the capture must change, the Director or Orchestrator revises planned proof through plan_decide; the planner uses amend_evidence only without a Plan"
 
 // newGuardFixture returns a fixture whose epic has one Requirement, R1, whose test item runs guardCapture and
 // guardTestFile. Its base commit holds both, with TestThing making two assertions, and task 1 lists testChanges as its
@@ -65,10 +65,10 @@ func newGuardFixture(t *testing.T, testChanges ...string) *passFixture {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: setup.epic.Repository, Base: base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
-		Requirements: []store.EpicRequirement{{
+		Requirements: []store.ChangeRequirement{{
 			ID: "R1", Text: "TestThing holds", Evidence: "TestThing", Kind: "test", Item: guardRequirementItem(),
 		}},
 	}); err != nil {
@@ -102,8 +102,8 @@ func guardRequirementItem() evidence.Item {
 }
 
 // guardPlan is the planner's return for task 1, which touches guardTestFile and lists testChanges as its test changes.
-func guardPlan(testChanges []string) store.EpicPlan {
-	return store.EpicPlan{
+func guardPlan(testChanges []string) store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title: "Build the thing", Deliverable: "The thing holds", Files: []string{"thing.go", guardTestFile},
 			Requirements: []string{"R1"}, TestChanges: testChanges, Gate: "check",

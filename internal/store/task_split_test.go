@@ -72,7 +72,7 @@ func insertSplitStep(t *testing.T, s *Store, id string) {
 }
 
 // splitTasksOf returns the tasks of climbEpic, as Epic reads them.
-func splitTasksOf(ctx context.Context, t *testing.T, s *Store) []EpicTask {
+func splitTasksOf(ctx context.Context, t *testing.T, s *Store) []ChangeTask {
 	t.Helper()
 	epic, err := s.Epic(ctx, climbEpic)
 	if err != nil {
@@ -427,7 +427,7 @@ type splitRecord struct {
 // splitRecordsOf returns the split record of each task of climbEpic, as Epic reads them.
 func splitRecordsOf(ctx context.Context, t *testing.T, s *Store) []splitRecord {
 	t.Helper()
-	return mapInOrder(splitTasksOf(ctx, t, s), func(task EpicTask) splitRecord {
+	return mapInOrder(splitTasksOf(ctx, t, s), func(task ChangeTask) splitRecord {
 		return splitRecord{
 			Seq:          task.Seq,
 			Status:       task.Status,

@@ -29,7 +29,7 @@ func earlierTurnFlow() workflow.Workflow {
 // earlierTurnRows returns the rows of a fix plan started after turn 1, so with mark 1, while the first plan has ended:
 // turn 1 planned T1 and T2, which the first plan built and integrated, and turn 2, the fix plan's, sent T1 back. first
 // is T1 as given, and tasks and runs are the tasks and node runs beyond those.
-func earlierTurnRows(first store.EpicTask, tasks []store.EpicTask, runs ...store.NodeRun) kinds.Rows {
+func earlierTurnRows(first store.ChangeTask, tasks []store.ChangeTask, runs ...store.NodeRun) kinds.Rows {
 	turns := []store.EpicTurn{turnAt(1, "complete"), turnAt(2, "work")}
 	all := make([]store.NodeRun, 0, 5+len(runs))
 	all = append(all,
@@ -39,7 +39,7 @@ func earlierTurnRows(first store.EpicTask, tasks []store.EpicTask, runs ...store
 		ended(attempted(startOf("plan/S2/integrate", "integrate", "integrate", 0), 1), outcomePassed),
 		withMark(running(startOf("fix", "fix", "plan", 0)), 1),
 	)
-	return rowsOf(turns, append([]store.EpicTask{first, claimed(2, "plan/S2/integrate")}, tasks...),
+	return rowsOf(turns, append([]store.ChangeTask{first, claimed(2, "plan/S2/integrate")}, tasks...),
 		append(all, runs...)...)
 }
 
@@ -96,7 +96,7 @@ func TestSendBackEarlierTurnTaskIntegratesOnceDoneAgain(t *testing.T) {
 func TestSendBackEarlierTurnUntouchedTaskIsNotRestarted(t *testing.T) {
 	t.Parallel()
 	reg := integrateKinds(kinds.Integrate{})
-	untouched := []store.EpicTask{openTask(3, 1), doneTask(4, 1)}
+	untouched := []store.ChangeTask{openTask(3, 1), doneTask(4, 1)}
 	acts := Decide(earlierTurnFlow(), earlierTurnRows(reopened(taskOpen, 1), untouched), reg)
 	for _, seq := range []int64{2, 3, 4} {
 		if slices.ContainsFunc(acts, func(act Action) bool {
@@ -107,7 +107,7 @@ func TestSendBackEarlierTurnUntouchedTaskIsNotRestarted(t *testing.T) {
 		}
 	}
 
-	done := earlierTurnRows(doneTask(1, 1), []store.EpicTask{doneTask(4, 1)})
+	done := earlierTurnRows(doneTask(1, 1), []store.ChangeTask{doneTask(4, 1)})
 	if acts = Decide(earlierTurnFlow(), done, reg); startsIntegrate(acts) {
 		t.Errorf("with no task of turn 1 reopened, Decide = %+v, want no integrate run started", acts)
 	}
@@ -148,7 +148,7 @@ func TestSendBackEarlierTurnTaskIsRebuiltAndIntegratedByTheFixPlan(t *testing.T)
 	w.endCapture(integrateBatch)
 	w.passIn(flow)
 	landed := w.requireAdvanced(integrateBatch)
-	completeTurn(t, w.s, store.EpicPlan{Decisions: []string{}, Outline: "built", Outcome: "complete"})
+	completeTurn(t, w.s, store.PlannerTurnResult{Decisions: []string{}, Outline: "built", Outcome: "complete"})
 	w.passIn(flow)
 	w.passIn(flow)
 	if run := runAt(t, w.s, "fix"); run.State != store.NodeRunning || run.Mark != 2 {
@@ -193,7 +193,7 @@ func TestSendBackEarlierTurnLoopRoundWithAReopenedTaskMovesOn(t *testing.T) {
 		{
 			name: "round 2 whose fix plan rebuilt a reopened task of turn 1 moves on to round 3",
 			flow: []workflow.Node{builtInCorrect(t)},
-			rows: rowsOf(turns, []store.EpicTask{reopened(taskDone, 1)},
+			rows: rowsOf(turns, []store.ChangeTask{reopened(taskDone, 1)},
 				correctLoop(2), correctFix(2), rebuilt, correctClosure(2)),
 			want: []Action{{Kind: ActRound, Path: "correct", Round: 2}},
 		},

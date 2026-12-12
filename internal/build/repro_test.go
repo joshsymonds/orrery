@@ -42,8 +42,8 @@ func (f *reproChecks) Run(ctx context.Context, check store.NodeCheck) (store.Nod
 }
 
 // reproPlan is the planner's return for one task, task 1, whose evidence is a test item that runs reproTestFile.
-func reproPlan() store.EpicPlan {
-	return store.EpicPlan{
+func reproPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title: "Build the thing", Deliverable: "The thing holds", Files: []string{reproThing, reproTestFile},
 			Requirements: []string{"R1"}, Gate: "check",
@@ -84,7 +84,7 @@ func newReproFixture(t *testing.T) (*passFixture, *reproChecks) {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: setup.epic.Repository, Base: base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
 	}); err != nil {

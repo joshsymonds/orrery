@@ -98,7 +98,7 @@ func (d *heldDaemon) AnswerEpic(
 	return connect.NewResponse(&v1.AnswerEpicResponse{}), nil
 }
 
-// GetEpic answers at once: epic_answer reads the epic's phase with it after AnswerEpic returns, and no test holds
+// GetEpic answers at once: change_answer reads the epic's phase with it after AnswerEpic returns, and no test holds
 // a read.
 func (d *heldDaemon) GetEpic(
 	_ context.Context, _ *connect.Request[v1.GetEpicRequest],
@@ -291,21 +291,21 @@ func TestCancelLeavesAMutatingCallRunning(t *testing.T) {
 		{tool: "step_start", arguments: `{"prompt":"p","workspace":"/work/demo"}`},
 		{tool: "step_stop", arguments: `{"id":"step-1"}`},
 		{tool: "step_resume", arguments: `{"id":"step-1"}`},
-		{tool: "epic_create", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "epic_answer", arguments: `{"epicId":"` + epicID + `","id":"D3","text":"Yes."}`},
-		{tool: "epic_pause", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "epic_resume", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "epic_stop", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "epic_retry", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "epic_kick", arguments: `{"id":"` + epicID + `","text":"Try again."}`},
-		{tool: "epic_take_main", arguments: `{"id":"` + epicID + `","reason":"Main moved."}`},
+		{tool: "change_create", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_answer", arguments: `{"changeId":"` + epicID + `","id":"D3","text":"Yes."}`},
+		{tool: "change_pause", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_resume", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_stop", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_retry", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_kick", arguments: `{"id":"` + epicID + `","text":"Try again."}`},
+		{tool: "change_take_main", arguments: `{"id":"` + epicID + `","reason":"Main moved."}`},
 		{
-			tool: "epic_amend",
+			tool: "change_amend",
 			arguments: `{"id":"` + epicID + `","requirement":"R1","item":{"capture":["/bin/true"],"limit":1,` +
 				`"conclusion":"it holds","judge":"j","kind":"capture"}}`,
 		},
-		{tool: "epic_escalate", arguments: `{"id":"` + epicID + `","question":"Q2","reason":"Needs the owner."}`},
-		{tool: "epic_steer", arguments: `{"id":"` + epicID + `"}`},
+		{tool: "change_escalate", arguments: `{"id":"` + epicID + `","question":"Q2","reason":"Needs the owner."}`},
+		{tool: "change_steer", arguments: `{"id":"` + epicID + `"}`},
 		{
 			tool: "evidence_run",
 			arguments: `{"epic":"` + epicID + `","item":"R1",` +

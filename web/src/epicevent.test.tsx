@@ -171,7 +171,7 @@ const kindCases: { kind: string; tail: string; body: string; tone: string; icon:
   {
     kind: "release",
     tail: "released",
-    body: `${title} is released. epic_get gives its report.`,
+    body: `${title} is released. change_get gives its report.`,
     tone: "ok",
     icon: "open",
     sentence: `${title} is released.`,
@@ -179,7 +179,7 @@ const kindCases: { kind: string; tail: string; body: string; tone: string; icon:
   {
     kind: "end",
     tail: "done",
-    body: `${title} is done. epic_get gives its report.`,
+    body: `${title} is done. change_get gives its report.`,
     tone: "quiet",
     icon: "stop",
     sentence: `${title} is done.`,
@@ -202,7 +202,7 @@ test("Shapes: each of an epic's question, park, release and end draws one EpicEv
       const block = blocks[0];
       assert.equal(block.getAttribute("data-tone"), kindCase.tone, `${kindCase.kind} draws its tone`);
       assert.equal(block.querySelector(".head svg")?.outerHTML, iconMarkup(kindCase.icon), `${kindCase.kind} draws its icon`);
-      assert.equal(block.querySelector(".head .label")?.textContent, "EPIC", `${kindCase.kind} is labelled EPIC`);
+      assert.equal(block.querySelector(".head .label")?.textContent, "CHANGE", `${kindCase.kind} is labelled EPIC`);
       assert.equal(block.querySelector(".ring-sentence")?.textContent, kindCase.sentence, `${kindCase.kind} draws its sentence`);
       const link = block.querySelector<HTMLButtonElement>(".end button");
       assert.equal(link?.textContent, "planner-runner", `${kindCase.kind} links the epic's slug`);
@@ -221,12 +221,12 @@ test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its
     const block = container.querySelector(".block.epicevent");
     assert.notEqual(block, null, "the card draws one EpicEventBlock");
     assert.equal(block?.getAttribute("data-tone"), "engine", "the Created block is in the engine tone");
-    assert.equal(block?.querySelector(".head .label")?.textContent, "EPIC");
+    assert.equal(block?.querySelector(".head .label")?.textContent, "CHANGE");
     const head = block?.querySelector(".head");
     assert.equal(head?.children[0]?.getAttribute("class"), "epicmark", "the head is led by the epic's mark");
     assert.equal(head?.children[1]?.getAttribute("class"), "label", "the mark stands in the plus icon's place");
     assertNone(head?.querySelector(":scope > svg.icon"), "the head draws no icon beside the mark");
-    assert.equal(block?.querySelector(".ring-sentence")?.textContent, "Created the epic from the accepted contract.");
+    assert.equal(block?.querySelector(".ring-sentence")?.textContent, "Created the Change from the accepted contract.");
     const link = block?.querySelector<HTMLButtonElement>(".end button");
     assert.equal(link?.textContent, "planner-runner", "the Created block links the epic's slug");
     await click(link ?? null);

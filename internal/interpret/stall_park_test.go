@@ -42,7 +42,7 @@ func flowPin(t *testing.T, flow string) store.EpicWorkflow {
 // tests give it.
 func createParkEpic(t *testing.T, s *store.Store, pin store.EpicWorkflow, phase, steerer string) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: phase,
 		Created: runClock(), Changed: runClock(), Steerer: steerer, Workflow: pin,
 	}); err != nil {
@@ -80,7 +80,7 @@ func endRunningTurn(t *testing.T, s *store.Store) {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("running turns = %v, %v; want one turn to end", turns, err)
 	}
-	wait := store.EpicPlan{Outcome: "wait", Outline: "wait"}
+	wait := store.PlannerTurnResult{Outcome: "wait", Outline: "wait"}
 	if err = s.CompleteTurn(context.Background(), runEpic, turns[0].Seq, wait, runClock()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
@@ -358,9 +358,9 @@ func TestEpicStallWakesAPlannerParkNothingWakes(t *testing.T) {
 		}
 	}
 	if len(told) != 1 || told[0].Audience != store.TellSteerer ||
-		!strings.Contains(told[0].Text, "epic_kick wakes the planner") ||
-		!strings.Contains(told[0].Text, "orrery epic retry ends the park") {
-		t.Fatalf("halt tells = %+v, want one for the steerer naming epic_kick and orrery epic retry", told)
+		!strings.Contains(told[0].Text, "change_kick wakes the planner") ||
+		!strings.Contains(told[0].Text, "orrery change retry ends the park") {
+		t.Fatalf("halt tells = %+v, want one for the steerer naming change_kick and orrery change retry", told)
 	}
 
 	rig.runner.Pass(ctx)
@@ -378,7 +378,7 @@ func refuseAnAction(ctx context.Context, t *testing.T, rig stallRig) {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("running turns = %v, %v; want one", turns, err)
 	}
-	plan := store.EpicPlan{Outcome: "wait", Outline: "wait", Actions: []store.EpicActionInput{
+	plan := store.PlannerTurnResult{Outcome: "wait", Outline: "wait", Actions: []store.EpicActionInput{
 		{Kind: store.ActionRetryNode, Node: "missing", Reason: "rerun a node that is not there"},
 	}}
 	if err = rig.store.CompleteTurn(ctx, runEpic, turns[0].Seq, plan, runClock()); err != nil {

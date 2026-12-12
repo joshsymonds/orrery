@@ -162,7 +162,7 @@ const rotaPlanningItems: ItemInit[] = [
   prompt(at("@13:48"), "owner", rotaPrompt),
   ...call(1, at("@13:48:30"), "Read", "docs/rota-export.md"),
   ...call(2, at("@13:49"), "Read", "internal/rota/export.go"),
-  ...call(3, at("@13:50"), "epic_create", "rota-export", "created"),
+  ...call(3, at("@13:50"), "change_create", "rota-export", "created"),
   reply(at("@13:51"), "The epic is building. I will tell you when it asks for anything."),
 ];
 
@@ -185,10 +185,10 @@ const followItems: ItemInit[] = [
   prompt(at("@13:02"), "owner", "Turn the round-5 review into epics: the judge follow-ups, orbit labels, notices, and the harbour map."),
   ...call(1, at("@13:03"), "Read", "docs/round-5-review.md"),
   ...call(2, at("@13:04"), "Read", "internal/judge/followups.go"),
-  ...call(3, at("@13:10"), "epic_create", "orrery-followups", "created"),
-  ...call(4, at("@13:20"), "epic_create", "orbit-labels", "created"),
-  ...call(5, at("@13:30"), "epic_create", "notices-usable", "created"),
-  ...call(6, at("@13:35"), "epic_create", "harbour-map", "created"),
+  ...call(3, at("@13:10"), "change_create", "orrery-followups", "created"),
+  ...call(4, at("@13:20"), "change_create", "orbit-labels", "created"),
+  ...call(5, at("@13:30"), "change_create", "notices-usable", "created"),
+  ...call(6, at("@13:35"), "change_create", "harbour-map", "created"),
   reply(at("@13:40"), "Four epics are out. notices-usable is parked on a question for you; the other three need nothing."),
 ];
 
@@ -294,7 +294,7 @@ paneStreams.set("%23", paneStream("%23", paneShell, [], {}));
 for (const [id, pane, time, text] of [
   ["%15", panePhase, at("@14:02"), "Done. `GET /phase` now answers ISO 8601 and the three callers are updated."],
   ["%17", paneOffline, at("@12:41"), "Release is running. I will tell you how it goes."],
-  ["%18", paneBuoy, at("@14:38"), "Made for the epic you created with orrery epic create."],
+  ["%18", paneBuoy, at("@14:38"), "Made for the epic you created with orrery change create."],
   ["%19", paneHolder, at("@09:52"), "Shipped v0.45.0."],
   ["%20", paneCache, at("@-4d 14:41"), "Superseded by offline-tables."],
   ["%21", paneStale, at("@-5d 14:20"), "No fleet boxes are running at all, so the likely blocker is the budget pace check."],

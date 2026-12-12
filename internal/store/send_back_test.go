@@ -106,7 +106,7 @@ func sendBackClimb(t *testing.T, s *Store, cause string) {
 }
 
 // sendBackTask returns task seq of sendBackEpic as the store reads it.
-func sendBackTask(t *testing.T, s *Store, seq int64) EpicTask {
+func sendBackTask(t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	for _, task := range closeRow(t, s, sendBackEpic).Tasks {
 		if task.Seq == seq {
@@ -114,7 +114,7 @@ func sendBackTask(t *testing.T, s *Store, seq int64) EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", sendBackEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // sendBackRun starts the integrate run sendBackBatch of sendBackEpic, running.

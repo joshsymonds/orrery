@@ -325,7 +325,7 @@ func revisedDependents(
 // currentDeliverable returns the deliverable of revision as its current version leaves it: the one the task is stored
 // with, or the one the last applied version that sets a deliverable gives it.
 func currentDeliverable(revision sqlcgen.EpicTask, versions []TaskVersion) string {
-	task := EpicTask{Deliverable: revision.Deliverable, Versions: versions}
+	task := ChangeTask{Deliverable: revision.Deliverable, Versions: versions}
 	overlayVersions(&task)
 	return task.Deliverable
 }
@@ -497,6 +497,9 @@ func setEpicPhase(ctx context.Context, queries *sqlcgen.Queries, epic, phase str
 	}); err != nil {
 		return fmt.Errorf("set phase of epic %s: %w", epic, err)
 	}
+	if FinalPhase(phase) {
+		return deliveryEnded(ctx, queries, epic, at)
+	}
 	return nil
 }
 
@@ -546,7 +549,7 @@ func claimedPassed(runs []NodeRun, task sqlcgen.EpicTask) bool {
 
 // Integrated reports whether the integrate run among runs that claims task ended passed with the task in its batch, so
 // the stored base holds the task's commit (batchPassed).
-func Integrated(runs []NodeRun, task EpicTask) bool {
+func Integrated(runs []NodeRun, task ChangeTask) bool {
 	return batchPassed(runs, task.Batch, task.Seq)
 }
 

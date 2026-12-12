@@ -37,9 +37,9 @@ function stepEnd(time: bigint, step: string, attrs: { agent: string; end: string
   return { ...prompt(time, "event", text), promptId: `step:${step}`, stepFacts: create(StepFactsSchema, facts) };
 }
 
-// rotaCreated is the call that created rota-export, and its result: an epic_create call that names the epic it creates.
+// rotaCreated is the call that created rota-export, and its result: an change_create call that names the epic it creates.
 const rotaCreated: ItemInit[] = [
-  { kind: "tool", time: at("@-2d 13:50"), id: "toolu_epic_rota", tool: "mcp__orrery__epic_create", input: "rota-export", epic: rota },
+  { kind: "tool", time: at("@-2d 13:50"), id: "toolu_epic_rota", tool: "mcp__orrery__change_create", input: "rota-export", epic: rota },
   { kind: "result", time: at("@-2d 13:50"), id: "toolu_epic_rota", text: "created", error: false },
 ];
 

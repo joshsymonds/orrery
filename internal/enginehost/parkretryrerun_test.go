@@ -35,7 +35,7 @@ func parkNestedRun(t *testing.T, st *store.Store, path, reason string) {
 	}
 }
 
-// TestParkRetryRerunEpicRetryNamingParkedPathRerunsItAtNextAttempt checks that epic_retry naming a nested run by the path a
+// TestParkRetryRerunEpicRetryNamingParkedPathRerunsItAtNextAttempt checks that change_retry naming a nested run by the path a
 // park reason gives reruns that run at its next attempt and ends the epic's park.
 func TestParkRetryRerunEpicRetryNamingParkedPathRerunsItAtNextAttempt(t *testing.T) {
 	t.Parallel()
@@ -64,7 +64,7 @@ func TestParkRetryRerunEpicRetryNamingParkedPathRerunsItAtNextAttempt(t *testing
 	}
 }
 
-// TestParkRetryRerunEpicRetryNamingPathWithNoParkedRunIsRefused checks that epic_retry naming a path that no parked run
+// TestParkRetryRerunEpicRetryNamingPathWithNoParkedRunIsRefused checks that change_retry naming a path that no parked run
 // has is refused with a message that names the path, and changes neither the epic's park nor the parked run.
 func TestParkRetryRerunEpicRetryNamingPathWithNoParkedRunIsRefused(t *testing.T) {
 	t.Parallel()

@@ -59,13 +59,13 @@ type runnerReviewers struct {
 }
 
 // Epic returns the reviewers the fake holds.
-func (r runnerReviewers) Epic(store.EpicRow) []kinds.Reviewer {
+func (r runnerReviewers) Epic(store.ChangeRow) []kinds.Reviewer {
 	return r.reviewers
 }
 
 // Start fails: the review tests start no reviewer step.
 func (runnerReviewers) Start(
-	context.Context, store.EpicRow, string, string, string, []store.NodeCheck, []store.NodeCheck,
+	context.Context, store.ChangeRow, string, string, string, []store.NodeCheck, []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	return enginehost.StepStart{}, errors.New("runnerReviewers: no step is started in these tests")
 }
@@ -193,7 +193,7 @@ func TestRunnerReviewWithoutReviewersOrEndingStartsNoWork(t *testing.T) {
 			s := openRunStore(t)
 			createRunEpic(t, s, store.EpicWorkflow{})
 			runner := runnerReviewRunner(s, seam.reviewers, seam.ending)
-			runner.passFlow(ctx, store.EpicRow{ID: runEpic}, runnerFlow(reviewNodeKind))
+			runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, runnerFlow(reviewNodeKind))
 
 			if run := runAt(t, s, reviewNodeKind); run.State != store.NodeRunning || run.Revision != "" {
 				t.Errorf("review run state %q revision %q, want running with no revision", run.State, run.Revision)
@@ -229,9 +229,9 @@ func TestRunnerReviewEndLandsVerdictsAndLedger(t *testing.T) {
 		}
 	})
 	flow := runnerFlow(reviewNodeKind)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 	runnerFreezeReview(t, s)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 
 	if !reflect.DeepEqual(seen, reviewers) {
 		t.Errorf("reviewers the kind saw = %+v, want %+v", seen, reviewers)
@@ -271,9 +271,9 @@ func TestRunnerClosureEndLandsItsRound(t *testing.T) {
 		Closures: []store.Closure{runnerClosure()},
 	})
 	flow := runnerFlow(reviewNodeKind, closureNodeKind)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 	runnerFreezeReview(t, s)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 
 	review, err := s.EpicReview(ctx, runEpic)
 	if err != nil {
@@ -330,8 +330,8 @@ func TestRunnerConcludeEndsEpicOnceAndRunPassed(t *testing.T) {
 		Kind: kinds.ActEnd, Outcome: "passed", Phase: "ended_with_gaps", Output: body,
 		Question: runnerConcludeQuestion(),
 	})
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, runnerFlow(concludeNodeKind))
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, runnerFlow(concludeNodeKind))
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, runnerFlow(concludeNodeKind))
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, runnerFlow(concludeNodeKind))
 
 	if got := epicTellTexts(t, s); !slices.Equal(got, []string{body}) {
 		t.Errorf("tells = %q, want the one ending %q", got, body)
@@ -389,14 +389,14 @@ func TestRunnerConcludeKilledAfterItsEndingThenReleasedEndsEpicOnce(t *testing.T
 	})
 	killed := runnerReviewRunner(s, runnerReviewers{}, killedAfterEnding{store: s})
 	killed.kinds[concludeNodeKind] = conclude
-	killed.passFlow(ctx, store.EpicRow{ID: runEpic}, runnerFlow(concludeNodeKind))
+	killed.passFlow(ctx, store.ChangeRow{ID: runEpic}, runnerFlow(concludeNodeKind))
 
 	if err := s.ReleaseEpic(ctx, runEpic, store.Maker{}, runClock().Add(time.Minute)); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	restarted := runnerReviewRunner(s, runnerReviewers{}, s)
 	restarted.kinds[concludeNodeKind] = conclude
-	restarted.passFlow(ctx, store.EpicRow{ID: runEpic}, runnerFlow(concludeNodeKind))
+	restarted.passFlow(ctx, store.ChangeRow{ID: runEpic}, runnerFlow(concludeNodeKind))
 
 	if got, want := epicTellTexts(t, s), []string{runnerConcludeBody}; !slices.Equal(got, want) {
 		t.Errorf("tells after the restart = %q, want %q: the ending told once", got, want)
@@ -425,10 +425,10 @@ func TestRunnerStopHoldsStepOnce(t *testing.T) {
 		return kinds.Action{Kind: kinds.ActStopTry, IDs: []string{runnerHeldStep}, Output: runnerHoldReason}
 	})
 	flow := runnerFlow(reviewNodeKind)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 	runnerFreezeReview(t, s)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 
 	if want := []runnerHold{{step: runnerHeldStep, reason: runnerHoldReason}}; !reflect.DeepEqual(holds.holds, want) {
 		t.Errorf("holds = %+v, want %+v", holds.holds, want)

@@ -61,7 +61,7 @@ const ClosureSchema = `{
 // store.TaskFinding the verifier checks, its ID the ledger id, and runs, the test runs of the step of the reviewer that
 // raised it, which its prompt carries.
 func epicVerifierStart(
-	epic store.EpicRow, base, frozen string, finding store.LedgerFinding, runs []store.NodeCheck, id, agent string,
+	epic store.ChangeRow, base, frozen string, finding store.LedgerFinding, runs []store.NodeCheck, id, agent string,
 ) enginehost.StepStart {
 	start := build.VerifierStart(
 		build.Subject{Epic: epic, Base: base, Revision: frozen},
@@ -81,7 +81,7 @@ func epicVerifierStart(
 // and its return check. Its Task label is set by the caller. slowdowns are the recorded durations a cost ruling's
 // closure reads at revision (closurePrompt); a finding of another reviewer takes none.
 func closureStart(
-	epic store.EpicRow, frozen, revision string, finding store.LedgerFinding, id, agent string,
+	epic store.ChangeRow, frozen, revision string, finding store.LedgerFinding, id, agent string,
 	slowdowns ...runcost.Slowdown,
 ) enginehost.StepStart {
 	return enginehost.StepStart{
@@ -106,7 +106,7 @@ func closureStart(
 // earlier round whose closure left the finding undetermined (closureUndeterminedLines), and, for a cost ruling, the
 // durations at revision (closureDurationLines).
 func closurePrompt(
-	epic store.EpicRow, frozen, revision string, finding store.LedgerFinding, slowdowns []runcost.Slowdown,
+	epic store.ChangeRow, frozen, revision string, finding store.LedgerFinding, slowdowns []runcost.Slowdown,
 ) string {
 	decisions := planner.DecisionsSummary(epic, 0, "")
 	if len(decisions) == 0 {

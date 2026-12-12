@@ -197,6 +197,10 @@ const (
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
 const HeaderHost = "Orrery-Host"
 
+// HeaderOwnerLogin carries the public guard's login on an owner decision. Only a verified serve peer may assert it;
+// the daemon also verifies the accompanying registered device against its store.
+const HeaderOwnerLogin = "Orrery-Owner-Login"
+
 // FleetProtocolVersion is the version of the fleet protocol a build speaks. A host reports it in its Heartbeat, and the
 // controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It lives here so the release step
 // can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl. It changes

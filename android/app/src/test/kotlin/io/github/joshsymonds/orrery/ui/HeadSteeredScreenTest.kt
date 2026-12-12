@@ -129,7 +129,7 @@ class HeadSteeredScreenTest {
             CREATED_EPIC to EpicsGetResponse.newBuilder()
                 .setEpic(created)
                 .addQuestions(EpicQuestionProto.newBuilder().setId("Q1").setText("Bump the embedded tz database?"))
-                .addSessions(EpicSessionProto.newBuilder().setId(ORRERY_ID).setCall("epic_create").setCreator(true))
+                .addSessions(EpicSessionProto.newBuilder().setId(ORRERY_ID).setCall("change_create").setCreator(true))
                 .build(),
             STEERED_EPIC to EpicsGetResponse.newBuilder()
                 .setEpic(steered)

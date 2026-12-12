@@ -78,7 +78,7 @@ func (f triageFacts) what() string {
 // from the epic's stored base, or from its base when it has no stored base yet, to the check's revision, read with git
 // in the epic's repository on its host. A diff git cannot read is a fact too: its error is stated in place of the diff.
 func (r *Runner) triageFacts(
-	ctx context.Context, epic store.EpicRow, act Action, check store.NodeCheck, flow store.EpicFlow,
+	ctx context.Context, epic store.ChangeRow, act Action, check store.NodeCheck, flow store.EpicFlow,
 ) (triageFacts, error) {
 	facts := triageFacts{
 		nodeKind: act.NodeKind, gate: act.Items[1], path: act.Path, host: epic.Host, check: check,

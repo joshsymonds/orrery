@@ -78,7 +78,7 @@ func waitTaskStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("first", "internal/interpret/runner.go")},
 		Outline: "one task", Outcome: "work",
 	}
@@ -184,7 +184,7 @@ func TestWaitTaskIntegratedWakesPlanner(t *testing.T) {
 // that can be waited for.
 func TestWaitTaskIntegratedRefusesUnknownTask(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Status: "open"}, {Seq: 2, Status: "failed"}, {Seq: 3, Status: store.TaskGap},
 		{Seq: 4, Status: store.TaskSplit},
 	}
@@ -237,7 +237,7 @@ func TestWaitTaskIntegratedRefusesUnknownTask(t *testing.T) {
 // with the reading it last showed, and says it is not read yet before its first reading.
 func TestWaitTaskIntegratedPromptLine(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: waitTaskEpic, Phase: runPhase, Created: runClock(), Changed: runClock()}
+	epic := store.ChangeRow{ID: waitTaskEpic, Phase: runPhase, Created: runClock(), Changed: runClock()}
 	triggers := []store.EpicTrigger{{ID: "wait:1:1", Cause: "the task integrated"}}
 	cases := []struct {
 		name string

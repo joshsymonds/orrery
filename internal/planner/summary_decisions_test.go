@@ -12,8 +12,8 @@ import (
 
 // summaryDecisionsEpic is an epic with seed decisions D1 and D2 by owner, answer ans-3 to Q1 with sqlite, which has a
 // second sentence, and note n-4 by orreryd, with turns as its turns.
-func summaryDecisionsEpic(turns ...store.EpicTurn) store.EpicRow {
-	return store.EpicRow{
+func summaryDecisionsEpic(turns ...store.EpicTurn) store.ChangeRow {
+	return store.ChangeRow{
 		ID: "epic-6",
 		Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D1", Text: "seed one", Maker: store.Maker{By: store.MakerOwner}},
@@ -54,8 +54,8 @@ func summaryDecisionsSection(t *testing.T, prompt string) []string {
 // cut to their first sentence.
 func summaryReadLine(cut int) string {
 	return fmt.Sprintf("Lines cut to their first sentence: %d. For a full decision use "+
-		`epic_get with {"id":"epic-6","part":"decision","decision":"<id>"}; for a turn's decisions use `+
-		`epic_get with {"id":"epic-6","part":"turn","turn":"<n>"}.`, cut)
+		`change_get with {"id":"epic-6","part":"decision","decision":"<id>"}; for a turn's decisions use `+
+		`change_get with {"id":"epic-6","part":"turn","turn":"<n>"}.`, cut)
 }
 
 // assertSummaryDecisions fails the test unless the Decisions section of prompt has exactly the lines want, then the
@@ -165,7 +165,7 @@ func TestDecisionsSummaryPlannerLargeEpic(t *testing.T) {
 func TestDecisionsSummaryKeepsTheTaskDecisionsWhole(t *testing.T) {
 	t.Parallel()
 	orreryd := store.Maker{By: store.MakerOrreryd}
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: "epic-6",
 		Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "T1-run-1", Text: "T1 rerun. The spec keeps its shape.", Maker: orreryd},
@@ -194,7 +194,7 @@ func TestDecisionsSummaryKeepsTheTaskDecisionsWhole(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("DecisionsSummary with no task = %q, want %q", got, want)
 	}
-	if got = DecisionsSummary(store.EpicRow{ID: "epic-6"}, 0, ""); got != nil {
+	if got = DecisionsSummary(store.ChangeRow{ID: "epic-6"}, 0, ""); got != nil {
 		t.Fatalf("DecisionsSummary of an epic with no decision = %q, want no lines", got)
 	}
 }

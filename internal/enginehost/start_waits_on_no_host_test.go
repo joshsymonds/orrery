@@ -211,7 +211,7 @@ func TestCaptureResumeWaitsOnNoHost(t *testing.T) {
 	t.Parallel()
 	st := captureTestStore{Store: openTestStore(t, t.TempDir()+"/orrery.db")}
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: captureTestEpic, Repository: "/work/repo", Base: "base", Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

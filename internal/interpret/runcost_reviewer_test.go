@@ -24,7 +24,7 @@ func runCostHistorySeconds() []int {
 // costReviewerSetup seeds the test epic with the runs the run-cost tests compare, in a repository whose candidate adds a file to
 // package p and whose project file lowers the gate floor to 5 seconds, so the gate is listed beside TestSlow. It returns the
 // store, the epic as the store holds it with the contract's intent and one task in package p, the candidate and the seeded runs.
-func costReviewerSetup(t *testing.T) (*store.Store, store.EpicRow, string, runCostSeeded) {
+func costReviewerSetup(t *testing.T) (*store.Store, store.ChangeRow, string, runCostSeeded) {
 	t.Helper()
 	s, path := openNodeStore(t)
 	repo, base, _ := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
@@ -36,12 +36,12 @@ func costReviewerSetup(t *testing.T) (*store.Store, store.EpicRow, string, runCo
 	seeded := runCostSeed(t, s, repo)
 	epic := epicOf(t, s)
 	epic.Intent = "Keep the test gate cheap as it grows."
-	epic.Tasks = []store.EpicTask{{Seq: 3, Title: "Add the p feature", Files: []string{"p/feature.txt"}}}
+	epic.Tasks = []store.ChangeTask{{Seq: 3, Title: "Add the p feature", Files: []string{"p/feature.txt"}}}
 	return s, epic, candidate, seeded
 }
 
 // costReviewerStartOf returns the cost reviewer's step for epic at revision, from a runner over s, and fails the test on error.
-func costReviewerStartOf(t *testing.T, s *store.Store, epic store.EpicRow, revision string) enginehost.StepStart {
+func costReviewerStartOf(t *testing.T, s *store.Store, epic store.ChangeRow, revision string) enginehost.StepStart {
 	t.Helper()
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
 	start, err := runner.costReviewerStart(context.Background(), epic, revision)

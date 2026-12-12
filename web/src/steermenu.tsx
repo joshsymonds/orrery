@@ -21,7 +21,7 @@ export interface SteerHandle {
 }
 
 // The note an unanswered move shows while the epic is read again.
-const unansweredText = "The server did not answer, so the move may have gone through. Reading the epic again…";
+const unansweredText = "The server did not answer, so the move may have gone through. Reading the Change again…";
 
 // useSteer makes one steering call for an epic at a time. choose sends a move to a session, or a continue when it is given
 // null, and a choice while a call is sending or unanswered sends nothing. An answered call reads the epic back and steers
@@ -173,7 +173,7 @@ export function SteerMenu({
         onClick={() => steer.choose(null)}
       >
         <span class="t">A new conversation in {lastPathElement(repository)}</span>
-        <span class="s">starts with the contract and the epic’s log</span>
+        <span class="s">starts with the contract and the Change’s log</span>
       </button>
       {steer.state.kind === "refused" && <p class="steer-note error">{steer.state.reason}</p>}
       {steer.state.kind === "unanswered" && <p class="steer-note error">{unansweredText}</p>}

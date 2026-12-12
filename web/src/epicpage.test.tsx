@@ -1110,7 +1110,7 @@ test("EpicClose: an ended-with-gaps epic's Close as… lists the listed epics on
       await pressButton(container, ".report", "Close as…");
       assert.deepEqual(
         textsOf(container, ".report select option"),
-        ["pick the epic", "next-epic"],
+        ["pick the Change", "next-epic"],
         "the other epic on the path is listed, the epic itself and the other path's are not",
       );
       const pick = container.querySelector<HTMLSelectElement>(".report select");

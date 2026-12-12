@@ -511,7 +511,7 @@ test("DesignPage: the contracts section is named for its epics once one has an e
   });
   const accepted = designOf(acceptedAll(["released", "built", "built", "held"]));
   await withPage({ design: accepted, get: recordOf(accepted) }, (container) => {
-    assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .name")), "Contracts and their epics");
+    assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .name")), "Contracts and their Changes");
     assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .n")), "4 accepted · 1 released · 2 building · 1 waits");
   });
 });

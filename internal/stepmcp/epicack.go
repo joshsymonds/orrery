@@ -39,7 +39,7 @@ func ackText(head, change string, warnings ...string) string {
 
 // ackHead returns the first line of an acknowledgement, `epic <id>: <status>`, with the id cut to ackIDCap runes.
 func ackHead(id, status string) string {
-	return fmt.Sprintf("epic %s: %s", capRunes(id, ackIDCap), status)
+	return fmt.Sprintf("change %s: %s", capRunes(id, ackIDCap), status)
 }
 
 // epicAck returns the acknowledgement of a write whose response carries epic.
@@ -63,13 +63,13 @@ func answerPhase(got *connect.Response[v1.GetEpicResponse], err error) string {
 	return "phase " + got.Msg.GetEpic().GetPhase()
 }
 
-// createChange returns what epic_create stored: the requirements of its contract and the decisions of the epic.
+// createChange returns what change_create stored: the requirements of its contract and the decisions of the epic.
 func createChange(epic *v1.StoredEpic) string {
 	return fmt.Sprintf("created with %d requirements and %d decisions",
 		len(epic.GetContract().GetRequirements()), len(epic.GetDecisions()))
 }
 
-// answerChange returns what epic_answer recorded: a decision that answers the question the request names, with the
+// answerChange returns what change_answer recorded: a decision that answers the question the request names, with the
 // choice it gives, or a note when the request names no question.
 func answerChange(req *v1.AnswerEpicRequest, decision *v1.EpicDecision) string {
 	if req.GetQuestion() == "" {
@@ -79,7 +79,7 @@ func answerChange(req *v1.AnswerEpicRequest, decision *v1.EpicDecision) string {
 		decision.GetId(), req.GetQuestion(), req.GetChoice())
 }
 
-// resumeChange returns what epic_resume resumed: the count of the limited steps it resumed and, when any, their ids.
+// resumeChange returns what change_resume resumed: the count of the limited steps it resumed and, when any, their ids.
 func resumeChange(resumed []string) string {
 	change := fmt.Sprintf("resumed %d limited steps", len(resumed))
 	if len(resumed) > 0 {
@@ -88,7 +88,7 @@ func resumeChange(resumed []string) string {
 	return change
 }
 
-// stopChange returns what epic_stop did: it paused a running turn, or it stopped the release, so no step starts.
+// stopChange returns what change_stop did: it paused a running turn, or it stopped the release, so no step starts.
 func stopChange(epic *v1.StoredEpic) string {
 	if epic.GetPaused() {
 		return "stopped its running turn and paused it"
@@ -96,7 +96,7 @@ func stopChange(epic *v1.StoredEpic) string {
 	return "stopped its release, so no further step starts"
 }
 
-// retryChange returns what epic_retry did: it reran the named node, or it ended the epic's park.
+// retryChange returns what change_retry did: it reran the named node, or it ended the epic's park.
 func retryChange(node string) string {
 	if node != "" {
 		return "reran node " + node
@@ -104,12 +104,12 @@ func retryChange(node string) string {
 	return "ended the park"
 }
 
-// releaseChange returns what epic_release started.
+// releaseChange returns what change_release started.
 func releaseChange() string {
 	return "release started"
 }
 
-// closeChange returns what epic_close closed the epic as, and the epic that replaces it, when it names one.
+// closeChange returns what change_close closed the epic as, and the epic that replaces it, when it names one.
 func closeChange(kind, by string) string {
 	change := "closed as " + kind
 	if by != "" {
@@ -118,7 +118,7 @@ func closeChange(kind, by string) string {
 	return change
 }
 
-// amendChange returns the amendment epic_amend stored: its sequence number, its Requirement and its state.
+// amendChange returns the amendment change_amend stored: its sequence number, its Requirement and its state.
 func amendChange(amendment *v1.EpicAmendment) string {
 	return fmt.Sprintf("amendment A%d of %s is %s",
 		amendment.GetSeq(), amendment.GetRequirement(), amendment.GetState())

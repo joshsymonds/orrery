@@ -157,7 +157,7 @@ async function click(control: HTMLElement): Promise<void> {
 }
 
 test("EventRing: epicEventOf reads a block's kind, epic, event tail and first sentence, and no other text", () => {
-  assert.deepEqual(eventOf(eventBlock("release", "released", `${title} is released. epic_get gives its report.`)), {
+  assert.deepEqual(eventOf(eventBlock("release", "released", `${title} is released. change_get gives its report.`)), {
     kind: "release",
     epic: ringEpic,
     tail: "released",
@@ -312,8 +312,8 @@ const collapsedChoices = [
   ...Array.from({ length: 28 }, (_, index) => ({ id: `choice-${index + 3}`, does: `Choice ${index + 3} does its part.` })),
 ];
 const collapsedQuestion: MessageInitShape<typeof EpicQuestionSchema> = { ...openQuestion, choices: collapsedChoices };
-const questionLine = "epic_get with part question and question Q1 reads it whole; epic_answer answers it.";
-const reportLine = "epic_get with part report reads its report.";
+const questionLine = "change_get with part question and question Q1 reads it whole; change_answer answers it.";
+const reportLine = "change_get with part report reads its report.";
 
 // plannedBlocks are the four kinds' blocks as the planner writes them: the question with its choices collapsed to two
 // listed and a count of the rest, the park with its one choice, and the release and end with their report line.
@@ -339,7 +339,7 @@ const plannedBlocks = [
     body: [
       `${title} is parked.`,
       "Q1 park:",
-      "  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does",
+      "  retry: end the park and start a turn on the waiting triggers, as orrery change retry does",
       "  other: answer in your own words",
       "  recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers",
       "parked: the reason",

@@ -7,16 +7,16 @@ import type { SteerCalls } from "./steer";
 import { SteerMenu, useSteer } from "./steermenu";
 
 // The note an unanswered move shows while the epic is read again. steermenu.tsx holds the same text for the menu.
-const unansweredText = "The server did not answer, so the move may have gone through. Reading the epic again…";
+const unansweredText = "The server did not answer, so the move may have gone through. Reading the Change again…";
 
 // endedLead is the bar's lead when the conversation that steered an epic has ended.
 export function endedLead(slug: string): string {
-  return `This conversation has ended, and ${slug} still runs. Continue it in a new conversation, which starts with the contract and the epic’s log, or move it to one that is running.`;
+  return `This conversation has ended, and ${slug} still runs. Continue it in a new conversation, which starts with the contract and the Change’s log, or move it to one that is running.`;
 }
 
 // unsteeredLead is the bar's lead when no conversation steers an epic.
 export function unsteeredLead(slug: string): string {
-  return `No conversation steers ${slug}. Continue it in a new conversation, which starts with the contract and the epic’s log, or move it to one that is running.`;
+  return `No conversation steers ${slug}. Continue it in a new conversation, which starts with the contract and the Change’s log, or move it to one that is running.`;
 }
 
 // EndedBar stands where a conversation's dock was when the conversation steering an epic has ended. Its lead says so, and

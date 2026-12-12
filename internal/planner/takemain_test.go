@@ -53,15 +53,15 @@ func TestTakeMainRoleSaysWhatTheActionDoes(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"hand_over {}, take_main {}, change_approach",
-		"take_main merges origin's default branch into the epic's stored base and runs every Done gate of the epic",
-		"the epic's branch and stored base move to the merge and its base moves to the commit of origin's default " +
+		"take_main merges origin's default branch into the Change's stored base and runs every Done gate of the Change",
+		"the Change's branch and stored base move to the merge and its base moves to the commit of origin's default " +
 			"branch that was merged",
 		"A merge that conflicts costs a resolver step",
 		"moves nothing and wakes you with why, naming the conflicted paths",
 		"It starts once no batch is being integrated, and a task building on the old stored base composes onto the " +
 			"new one in its batch",
-		"It is refused for an epic in release or in a final phase",
-		"The Origin section says how many commits origin's default branch is past the epic's base",
+		"It is refused for a Change in release or in a final phase",
+		"The Origin section says how many commits origin's default branch is past the Change's base",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)

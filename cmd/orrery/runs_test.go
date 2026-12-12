@@ -177,8 +177,8 @@ func TestOrreryRunsCommand(t *testing.T) {
 			t.Fatalf("listing exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
 		}
 		wantAll := repoA + "\n" +
-			"5 step gate 2026-12-01T12:00:00Z 1.5s 0 vermissian epic=EPIC-1 task=T2 step=S4 go test ./...\n" +
-			"3 implementer command 2026-12-01T10:00:00Z 2s 2 - epic=EPIC-1 task=T1 make\n" +
+			"5 step gate 2026-12-01T12:00:00Z 1.5s 0 vermissian change=EPIC-1 task=T2 step=S4 go test ./...\n" +
+			"3 implementer command 2026-12-01T10:00:00Z 2s 2 - change=EPIC-1 task=T1 make\n" +
 			repoB + "\n" +
 			"4 capture 2026-12-01T11:00:00Z 250ms - - just check\n"
 		if got := all.String(); got != wantAll {
@@ -190,8 +190,8 @@ func TestOrreryRunsCommand(t *testing.T) {
 		if res.code != exitOK {
 			t.Fatalf("listing one repository exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
 		}
-		wantOne := "5 step gate 2026-12-01T12:00:00Z 1.5s 0 vermissian epic=EPIC-1 task=T2 step=S4 go test ./...\n" +
-			"3 implementer command 2026-12-01T10:00:00Z 2s 2 - epic=EPIC-1 task=T1 make\n"
+		wantOne := "5 step gate 2026-12-01T12:00:00Z 1.5s 0 vermissian change=EPIC-1 task=T2 step=S4 go test ./...\n" +
+			"3 implementer command 2026-12-01T10:00:00Z 2s 2 - change=EPIC-1 task=T1 make\n"
 		if got := one.String(); got != wantOne {
 			t.Errorf("listing one repository stdout %q, want %q", got, wantOne)
 		}
@@ -216,7 +216,7 @@ func TestOrreryRunsCommand(t *testing.T) {
 			"run 5",
 			"kind step gate",
 			"repository " + repoA,
-			"epic EPIC-1",
+			"change EPIC-1",
 			"task T2",
 			"step S4",
 			"gate unit",
@@ -258,7 +258,7 @@ func TestOrreryRunsCommand(t *testing.T) {
 			"run 4",
 			"kind capture",
 			"repository " + repoB,
-			"epic -",
+			"change -",
 			"task -",
 			"step -",
 			"gate -",

@@ -169,7 +169,7 @@ func TestWaitActionHoldsCheck(t *testing.T) {
 		t.Parallel()
 		const reason = "workflow node check failed: boom"
 		ctx := context.Background()
-		nodePark := store.EpicRow{Parked: reason, ParkClass: store.ParkClassNode}
+		nodePark := store.ChangeRow{Parked: reason, ParkClass: store.ParkClassNode}
 		bare := json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
 			`"outcome":"wait"}`)
 		want := []string{

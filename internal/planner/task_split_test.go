@@ -282,7 +282,7 @@ func TestTaskSplitActionStoresDescendants(t *testing.T) {
 // names the task it was split from, in both the summary and the full task lines.
 func TestTaskSplitPromptNamesSplitTasks(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Title: "Big task", Status: store.TaskSplit},
 		{Seq: 2, Title: "Part A", Status: taskOpen, SplitFrom: 1},
 		{Seq: 3, Title: "Part B", Status: taskDone, SplitFrom: 1},

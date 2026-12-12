@@ -24,7 +24,7 @@ func TestStepFaultsReachTheCallerTreeBuildRerunsFault(t *testing.T) {
 			name: "an implementer whose worktree's tree could not be read reruns free",
 			view: View{
 				Epic: decideEpic, Now: faultNow(), Step: treeFaultStep("git in /wt: read failed"),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: faultRerunOf(implement, faultWait, "implement tree"),
 		},

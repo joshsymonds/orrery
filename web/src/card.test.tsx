@@ -17,7 +17,7 @@ import { turn, until } from "./testwait";
 
 // epicId is the id the create call names, in the form a contract names: its repository's id and the epic's slug.
 const epicId = "demo-0abcdef/demo-epic";
-// createId is the id of the epic_create call and of its result.
+// createId is the id of the change_create call and of its result.
 const createId = "c1";
 // seenAt is past every item's time, so the reader draws no since-you-looked rule among the rows the tests count.
 const seenAt = 1_000;
@@ -26,9 +26,9 @@ function item(init: MessageInitShape<typeof ConversationItemSchema>): Conversati
   return create(ConversationItemSchema, init);
 }
 
-// createCall is the epic_create call that creates the epic, as the reader draws it.
+// createCall is the change_create call that creates the epic, as the reader draws it.
 function createCall(): ConversationItem {
-  return item({ kind: "tool", time: 100n, tool: "epic_create", input: "demo-epic", id: createId, epic: epicId });
+  return item({ kind: "tool", time: 100n, tool: "change_create", input: "demo-epic", id: createId, epic: epicId });
 }
 
 // resultItem is the result of the call under id, refused when error is set.
@@ -198,7 +198,7 @@ test("EpicWidget: an epic that cannot be read draws its Created block with no ma
     await drawn(t, container);
     await settle(t, () => fake.reads.length === 1, "the card reads its epic");
     await act(turn);
-    assert.equal(container.querySelector(".block.epicevent .ring-sentence")?.textContent, "Created the epic from the accepted contract.");
+    assert.equal(container.querySelector(".block.epicevent .ring-sentence")?.textContent, "Created the Change from the accepted contract.");
     assertNone(container.querySelector(".epicmark"), "an unreadable epic draws no mark");
   });
 });
@@ -207,17 +207,17 @@ test("EpicWidget: a refused create and a create with no result yet keep their to
   const fake = new FakeEpics(orreryd("accepted"));
   await withReader([createCall(), resultItem(createId, "refused", true)], fake.calls(), (container) => {
     assertNone(container.querySelector(".epic-card"));
-    assert.equal(container.querySelector(".call b")?.textContent, "epic_create");
+    assert.equal(container.querySelector(".call b")?.textContent, "change_create");
     assert.equal(container.querySelector(".call .fail")?.textContent, "✗");
   });
   await withReader([createCall()], fake.calls(), (container) => {
     assertNone(container.querySelector(".epic-card"));
-    assert.equal(container.querySelector(".call b")?.textContent, "epic_create");
+    assert.equal(container.querySelector(".call b")?.textContent, "change_create");
   });
   assert.deepEqual(fake.reads, []);
 });
 
-test("EpicWidget: an epic_create call between other tool calls draws its card outside any fold", async (t) => {
+test("EpicWidget: an change_create call between other tool calls draws its card outside any fold", async (t) => {
   const items = [
     toolCall("b1"),
     toolCall("b2"),

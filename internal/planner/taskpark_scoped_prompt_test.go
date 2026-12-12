@@ -17,10 +17,10 @@ import (
 // twoParkedTasksEpic is syntheticEpic with two more tasks, T2 and T3, each parked as a task park: T2 by a gate's failure
 // and T3 by its guard. Each reason runs to a second line that the Tasks section does not show, and each wake is a trigger
 // of its own.
-func twoParkedTasksEpic() store.EpicRow {
+func twoParkedTasksEpic() store.ChangeRow {
 	epic := syntheticEpic()
 	epic.Tasks = append(epic.Tasks,
-		store.EpicTask{
+		store.ChangeTask{
 			Seq: 2, Turn: 1, Title: "parse the trigger", Status: "open",
 			Park: store.TaskPark{
 				Class:  store.ParkClassTask,
@@ -28,7 +28,7 @@ func twoParkedTasksEpic() store.EpicRow {
 				Wake:   "park4",
 			},
 		},
-		store.EpicTask{
+		store.ChangeTask{
 			Seq: 3, Turn: 1, Title: "render the chain", Status: "open",
 			Park: store.TaskPark{
 				Class:  store.ParkClassTask,
@@ -193,7 +193,7 @@ func planTwoTasks(t *testing.T, s *store.Store) {
 			Evidence: evidence.Item{Capture: []string{"scripts/check"}, Limit: 60, Conclusion: "it holds", Judge: "j"},
 		}
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Tasks:   []store.EpicTaskInput{task("parse", "R1"), task("render", "R2")},
 		Outline: "two tasks", Outcome: "work",
 	}

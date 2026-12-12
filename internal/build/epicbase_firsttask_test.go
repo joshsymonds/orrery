@@ -44,7 +44,7 @@ func newMovedBaseFixture(t *testing.T) (*passFixture, string) {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: repo, Base: setup.base, StoredBase: setup.base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
 	}); err != nil {

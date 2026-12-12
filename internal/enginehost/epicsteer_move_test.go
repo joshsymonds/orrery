@@ -197,7 +197,7 @@ func TestSteerMoveEmptySessionWithoutConversationIsRefused(t *testing.T) {
 
 			err := env.move(t, "", c.header(t, env))
 			wantConnectError(t, err, connect.CodeFailedPrecondition,
-				"session: empty, and no conversation called epic_steer")
+				"session: empty, and no conversation called change_steer")
 			env.wantUnmoved(t)
 		})
 	}

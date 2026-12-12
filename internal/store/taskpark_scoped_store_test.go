@@ -27,7 +27,7 @@ func scopedPlannedStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store"), chainTask("write the index")}}
+	plan := PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store"), chainTask("write the index")}}
 	if err = s.CompleteTurn(ctx, scopedEpic, turn.Seq, plan, completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

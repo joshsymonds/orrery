@@ -77,7 +77,7 @@ func upkeepAppend(value json.RawMessage, findings string) json.RawMessage {
 func upkeepCreateEpic(t *testing.T, s *store.Store) {
 	t.Helper()
 	created := time.Unix(1_700_000_000, 0)
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: upkeepEpic, Repository: upkeepRepo, Title: "upkeep epic", Phase: "accepted", Created: created,
 		Changed: created,
 	}); err != nil {
@@ -532,7 +532,7 @@ func upkeepCreateContractEpic(t *testing.T, s *store.Store, repository string) {
 		t.Fatalf("AcceptContract %s: %v", upkeepContractEpic, err)
 	}
 	created := time.Unix(1_700_000_030, 0)
-	if err := s.CreateContractEpic(ctx, store.EpicRow{
+	if err := s.CreateContractEpic(ctx, store.ChangeRow{
 		ID: upkeepContractEpic, Repository: upkeepEpicRepo, Title: "upkeep contract epic", Phase: "accepted",
 		Created: created, Changed: created,
 	}, 1); err != nil {

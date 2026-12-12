@@ -5,9 +5,8 @@ import type { createClients } from "./client";
 import { type Design, DesignSchema, type DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { Row } from "./rows";
 
-// finishedStates are the server's phrases for a design that is done: every contract shipped, or every one set aside. Such a
-// design runs no step and asks nothing, so the tree reads no record of it.
-const finishedStates: ReadonlySet<string> = new Set(["released", "set aside"]);
+// A fulfilled agreement, or a historical design fully shipped or set aside, asks nothing of the owner.
+const finishedStates: ReadonlySet<string> = new Set(["released", "set aside", "fulfilled"]);
 
 // recordsHeld is the response of each design record that holds one, by the design's id: the records the tree draws a
 // design's running steps and open questions from. A record that holds an error is left out.

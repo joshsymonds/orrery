@@ -24,6 +24,29 @@ import { type Who, whoOf } from "./stagewho";
 // bad, the engine's, or neutral ("").
 export type Tone = "live" | "attention" | "ok" | "bad" | "engine" | "";
 
+// The server judges the Design as a whole. Its delivery state takes precedence over any
+// counts inferred from historical per-contract phases, even after every Change ships.
+export function deliveryStage(state: string): {
+  text: string;
+  tone: "attention" | "live" | "bad" | "ok";
+  sentence: string;
+} | undefined {
+  switch (state) {
+    case "active":
+      return { text: "active", tone: "live", sentence: "Work is underway on the delivery Plan." };
+    case "awaiting_owner":
+      return { text: "waiting for your decision", tone: "attention", sentence: "Open the agreement to decide the proposed revision." };
+    case "verifying":
+      return { text: "verifying", tone: "live", sentence: "The combined result is being checked against the agreement." };
+    case "needs_work":
+      return { text: "needs work", tone: "bad", sentence: "The combined result still needs work. See the requirement verdicts in the agreement." };
+    case "fulfilled":
+      return { text: "fulfilled", tone: "ok", sentence: "The combined result fulfills the agreement." };
+    default:
+      return undefined;
+  }
+}
+
 // DesignFacts is what a design's words are read from: the design as the list holds it, its record and the record's
 // stage, each contract's Contracts.Get answer by its id (absent while unread), and now, in unix seconds.
 export interface DesignFacts {
@@ -719,6 +742,8 @@ export function directorAnsweredLast(question: DesignQuestion, log: readonly Des
 // waitsOnOwner reports whether the design waits on the owner: an open question, a finding that waits on him, a contract
 // proposed for him, or approaches compared with none chosen, which the Director put to him.
 export function waitsOnOwner(facts: DesignFacts): boolean {
+  const delivery = deliveryStage(facts.design.state);
+  if (delivery) return delivery.tone === "attention";
   const { design, record, stage } = facts;
   return (
     openQuestionsOf(stage).length > 0 ||
@@ -920,7 +945,7 @@ export function stageWordsOf(facts: DesignFacts, reached: Reached): Partial<Reco
   if (at >= index("Design")) say("Design", designWords(record, design.contracts, at === index("Design")));
   if (at >= index("Steelman")) say("Steelman", steelmanWords(stage, at === index("Steelman"), now));
   if (at >= index("Closure")) say("Closure", closureWords(stage, now));
-  if (at >= index("Proposed")) say("Proposed", proposedWords(facts));
+  if (at >= index("Proposed")) say("Proposed", deliveryStage(design.state)?.text ?? proposedWords(facts));
   return words;
 }
 
@@ -1261,41 +1286,36 @@ function doneSentence(facts: DesignFacts): string {
   return [lead, ...parts].join(" ");
 }
 
+function stageSentence(facts: DesignFacts, reached: Reached): string {
+  const { stage, record } = facts;
+  switch (reached) {
+    case "Research":
+      return researchSentence(stage);
+    case "Questions":
+      return questionsSentence(stage, record.log);
+    case "Design": {
+      const recommended = record.approaches.find((approach) => approach.recommended);
+      return record.choice !== undefined
+        ? "The approach is chosen. The Director is drafting."
+        : recommended === undefined
+          ? `The Director compared ${countWord(record.approaches.length)} approaches.`
+          : `The Director compared ${countWord(record.approaches.length)} approaches and recommends ${recommended.name}. It goes on with that one unless you say otherwise.`;
+    }
+    case "Steelman":
+      return steelmanSentence(stage);
+    case "Closure":
+      return closureSentence(stage);
+    case "Proposed":
+      return proposedSentence(facts);
+    case "done":
+      return doneSentence(facts);
+  }
+}
+
 // nowSentenceOf is the Now section's sentence, composed from the record for the stage the design is at; and, when its
 // conversation has ended, when it ended.
 export function nowSentenceOf(facts: DesignFacts, reached: Reached, endedAt: number | null): string {
-  const { stage, record } = facts;
-  let sentence: string;
-  switch (reached) {
-    case "Research":
-      sentence = researchSentence(stage);
-      break;
-    case "Questions":
-      sentence = questionsSentence(stage, record.log);
-      break;
-    case "Design": {
-      const recommended = record.approaches.find((approach) => approach.recommended);
-      sentence =
-        record.choice !== undefined
-          ? "The approach is chosen. The Director is drafting."
-          : recommended === undefined
-            ? `The Director compared ${countWord(record.approaches.length)} approaches.`
-            : `The Director compared ${countWord(record.approaches.length)} approaches and recommends ${recommended.name}. It goes on with that one unless you say otherwise.`;
-      break;
-    }
-    case "Steelman":
-      sentence = steelmanSentence(stage);
-      break;
-    case "Closure":
-      sentence = closureSentence(stage);
-      break;
-    case "Proposed":
-      sentence = proposedSentence(facts);
-      break;
-    case "done":
-      sentence = doneSentence(facts);
-      break;
-  }
+  const sentence = deliveryStage(facts.design.state)?.sentence ?? stageSentence(facts, reached);
   if (endedAt === null) {
     return sentence;
   }

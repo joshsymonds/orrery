@@ -16,6 +16,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -76,6 +77,8 @@ type ServeConfig struct {
 	Changes   *ChangeFeed
 	Contracts *Contracts
 	Designs   *Designs
+	// Delivery holds agreements, their plans and the executions they authorize. Nil refuses both calls.
+	Delivery  *store.Store
 	Stage     enginev1connect.StageHandler
 	PaneSends PaneSendRecorder
 	Accounts  *Accounts
@@ -182,11 +185,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	stepsPath, stepsHandler := enginev1connect.NewStepsHandler(
 		&stepService{steps: cfg.Steps},
 		opts...)
-	epicsPath, epicsHandler := enginev1connect.NewEpicsHandler(
-		&epicService{
-			epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
-			placement: cfg.Placement, roots: cfg.Roots,
-		}, opts...)
 	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
 		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
@@ -196,10 +194,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
-	contractsPath, contractsHandler := enginev1connect.NewContractsHandler(
-		&contractService{contracts: cfg.Contracts}, opts...)
 	designsPath, designsHandler := enginev1connect.NewDesignsHandler(
-		&designService{designs: cfg.Designs}, opts...)
+		&designService{designs: cfg.Designs, delivery: cfg.Delivery != nil}, opts...)
 	stage := cfg.Stage
 	if stage == nil {
 		stage = enginev1connect.UnimplementedStageHandler{}
@@ -222,12 +218,11 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
-	mux.Handle(epicsPath, epicsHandler)
+	mountDelivery(mux, cfg)
 	mux.Handle(poolsPath, poolsHandler)
 	mux.Handle(evidencePath, evidenceHandler)
 	mux.Handle(cronsPath, cronsHandler)
 	mux.Handle(changesPath, changesHandler)
-	mux.Handle(contractsPath, contractsHandler)
 	mux.Handle(designsPath, designsHandler)
 	mux.Handle(stagePath, stageHandler)
 	mux.Handle(paneSendsPath, paneSendsHandler)
@@ -240,6 +235,19 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(draftingPath, draftingHandler)
 	mux.Handle(straysPath, straysHandler)
 	return mux
+}
+
+// mountDelivery shares the controller's stage checks and execution preparation between their RPCs and plan activation.
+func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {
+	epics := &epicService{
+		epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
+		placement: cfg.Placement, roots: cfg.Roots, delivery: cfg.Delivery,
+	}
+	contracts := &contractService{contracts: cfg.Contracts, delivery: cfg.Delivery != nil}
+	delivery := &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics}
+	mux.Handle(enginev1connect.NewEpicsHandler(epics, cfg.Options...))
+	mux.Handle(enginev1connect.NewContractsHandler(contracts, cfg.Options...))
+	mux.Handle(orreryv1connect.NewDeliveryHandler(delivery, cfg.Options...))
 }
 
 // ServeWith answers the services that cfg describes on ln until ctx ends, as Serve does, and also answers the PaneSends
@@ -258,6 +266,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
 		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),
+		ConnContext:       publicPeerContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 

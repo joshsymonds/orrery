@@ -12,21 +12,47 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+func TestOrchestratorReadsTaskFilesByKey(t *testing.T) {
+	t.Parallel()
+	owner := openPeer(3, "secret.go", "secret_test.go").Task
+	owner.TestChanges = []string{"secret_test.go"}
+	runner := &Runner{getenv: func(string) string { return "" }}
+	lines, err := runner.requestTaskLines(
+		t.Context(),
+		hostexec.NewLocal(),
+		store.ChangeRow{ID: "repo/api", Repository: t.TempDir()},
+		owner,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(lines, "\n")
+	if strings.Contains(text, "secret") ||
+		!strings.Contains(text, `Files: 2; change_get {"id":"repo/api","part":"task","task":"T3"}`) ||
+		!strings.Contains(text, "Test changes: 1") {
+		t.Fatalf("expected task counts and a keyed read: %s", text)
+	}
+}
+
 func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t)
 	repo := setup.epic.Repository
 	earlier := commitOff(t, repo, setup.base, "earlier.go", "package earlier\n")
 	later := commitOff(t, repo, earlier, "later.go", "package later\n")
-	task := store.EpicTask{Seq: 1, Status: taskOpen, Build: store.TaskBuild{Base: earlier}}
+	task := store.ChangeTask{Seq: 1, Status: taskOpen, Build: store.TaskBuild{Base: earlier}}
 	waiter := openPeer(2, "w.go")
 	waiter.Task.Title, waiter.Task.Deliverable = "Wait", "waits"
 	waiter.Task.Build.Held, waiter.Task.Build.After = HeldWaiting, "3"
 	pending := acceptedPeer(3, "p.go")
 	pending.Task.Title = "Pending"
-	old := Peer{Task: store.EpicTask{Seq: 4, Status: taskDone, Title: "Old"}, State: Integrated, Composed: earlier}
-	recent := Peer{Task: store.EpicTask{Seq: 5, Status: taskDone, Title: "Recent"}, State: Integrated, Composed: later}
-	failed := Peer{Task: store.EpicTask{
+	old := Peer{Task: store.ChangeTask{Seq: 4, Status: taskDone, Title: "Old"}, State: Integrated, Composed: earlier}
+	recent := Peer{
+		Task:     store.ChangeTask{Seq: 5, Status: taskDone, Title: "Recent"},
+		State:    Integrated,
+		Composed: later,
+	}
+	failed := Peer{Task: store.ChangeTask{
 		Seq: 6, Status: taskFailed, Title: "Broke", Build: store.TaskBuild{Failure: "it broke"},
 	}, State: Lost}
 	got := peerLines(
@@ -37,10 +63,18 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 		[]Peer{{Task: task}, waiter, pending, old, recent, failed},
 	)
 	want := []string{
-		"- T2 [open, implement, waiting] Wait", "  deliverable: waits", "  files: w.go", "  waits for: T3",
-		"- T3 [accepted, not yet integrated] Pending", "  deliverable: ", "  changed: p.go",
-		"Integrated since this task's base:", "- T5 Recent, composed as " + later,
-		"Failed:", "- T6 Broke", "  failure: it broke",
+		"- T2 [open, implement, waiting] Wait",
+		"  deliverable: waits",
+		"  files: 1; change_get part task, task T2",
+		"  waits for: T3",
+		"- T3 [accepted, not yet integrated] Pending",
+		"  deliverable: ",
+		"  changed: 1; change_get part task, task T3",
+		"Integrated since this task's base:",
+		"- T5 Recent, composed as " + later,
+		"Failed:",
+		"- T6 Broke",
+		"  failure: it broke",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("peerLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -53,7 +87,7 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 // decision, and says nothing of a count of decisions left.
 func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
+	task := store.ChangeTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
 	rows := []store.StepRow{
 		{ID: "i0", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"summary":"first"}`},
 		{ID: "o0", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{

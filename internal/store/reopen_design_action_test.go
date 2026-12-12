@@ -48,7 +48,7 @@ func reopenDesignAction(t *testing.T, s *Store, seq int64) PlannerAction {
 }
 
 // reopenTasksOf returns the tasks of climbEpic, as Epic reads them.
-func reopenTasksOf(t *testing.T, s *Store) []EpicTask {
+func reopenTasksOf(t *testing.T, s *Store) []ChangeTask {
 	t.Helper()
 	epic, err := s.Epic(context.Background(), climbEpic)
 	if err != nil {

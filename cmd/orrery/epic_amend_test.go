@@ -17,7 +17,7 @@ const amendItemJSON = `{"capture":["/usr/bin/go","test","-run","QuietStepRestart
 	`"conclusion":"a quiet step survives a restart","judge":"haiku-high","kind":"test",` +
 	`"tests":["cmd/orreryd/quiet_test.go"]}`
 
-// TestAmendEpicCLISendsTheToolsRequest checks that `orrery epic amend` sends the request the epic_amend tool sends for
+// TestAmendEpicCLISendsTheToolsRequest checks that `orrery change amend` sends the request the change_amend tool sends for
 // the same input, with and without a reason, that the request carries the item as the JSON gave it, and that the result
 // it prints is the tool's: the amendment and the epic.
 func TestAmendEpicCLISendsTheToolsRequest(t *testing.T) {
@@ -42,23 +42,23 @@ func TestAmendEpicCLISendsTheToolsRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cliFake := newRecordingEpics()
-			stdout, _, err := runEpicCommand(t, cliFake, nil, tc.args...)
+			stdout, _, err := runEpicCommand(t, cliFake, tc.args...)
 			if err != nil {
 				t.Fatalf("epicCommand(%v) = %v, want nil", tc.args, err)
 			}
 
 			mcpFake := newRecordingEpics()
-			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_amend", json.RawMessage(tc.input))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "change_amend", json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("Table.Call(epic_amend) = %v, want nil", err)
+				t.Fatalf("Table.Call(change_amend) = %v, want nil", err)
 			}
 			if result.IsError {
-				t.Fatalf("Table.Call(epic_amend) returned an error result: %v", result.Content)
+				t.Fatalf("Table.Call(change_amend) returned an error result: %v", result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
 			if len(got) != 1 || len(want) != 1 || !proto.Equal(got[0], want[0]) {
-				t.Fatalf("epicCommand(%v) sent %v, want the epic_amend tool's request %v", tc.args, got, want)
+				t.Fatalf("epicCommand(%v) sent %v, want the change_amend tool's request %v", tc.args, got, want)
 			}
 			var item v1.EvidenceItem
 			if err = protojson.Unmarshal([]byte(amendItemJSON), &item); err != nil {
@@ -75,7 +75,7 @@ func TestAmendEpicCLISendsTheToolsRequest(t *testing.T) {
 	}
 }
 
-// TestAmendEpicCLIRefusesABadFormAndCallsNothing checks each form `orrery epic amend` refuses as a usage error naming its
+// TestAmendEpicCLIRefusesABadFormAndCallsNothing checks each form `orrery change amend` refuses as a usage error naming its
 // form: no Requirement, no --item, an --item that is not a JSON object, and a stray argument.
 func TestAmendEpicCLIRefusesABadFormAndCallsNothing(t *testing.T) {
 	t.Parallel()
@@ -95,7 +95,7 @@ func TestAmendEpicCLIRefusesABadFormAndCallsNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cliFake := newRecordingEpics()
-			_, _, err := runEpicCommand(t, cliFake, nil, tc.args...)
+			_, _, err := runEpicCommand(t, cliFake, tc.args...)
 			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("epicCommand(%v) = %v, want a usage error", tc.args, err)
 			}

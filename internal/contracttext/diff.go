@@ -1,4 +1,4 @@
-package enginehost
+package contracttext
 
 import (
 	"cmp"
@@ -10,11 +10,11 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// contractChanges returns the ids of the failures, requirements, premises and decisions of next that differ from prev,
+// Changes returns the ids of the failures, requirements, premises and decisions of next that differ from prev,
 // then the names of the contract sections that differ. An id differs when it was added, was removed, or its message
 // changed. Within each list the ids come in next's order, then the removed ids in prev's order. The sections are the
 // proto field names of EpicContract in field-number order, never id, then decisions when the decision lists differ.
-func contractChanges(prev, next *v1.ContractVersion) (rows, sections []string) {
+func Changes(prev, next *v1.ContractVersion) (rows, sections []string) {
 	rows = append(rows, changedIDs(prev.GetContract().GetFailures(), next.GetContract().GetFailures(),
 		(*v1.EpicFailure).GetId)...)
 	rows = append(rows, changedIDs(prev.GetContract().GetRequirements(), next.GetContract().GetRequirements(),

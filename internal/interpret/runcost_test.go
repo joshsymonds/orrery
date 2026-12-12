@@ -52,7 +52,7 @@ func runCostRepo(t *testing.T, project string) (string, string, string) {
 func runCostSetup(t *testing.T, s *store.Store, path, repo, base, candidate string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Measure the run cost", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{runCostGate},
 	}); err != nil {

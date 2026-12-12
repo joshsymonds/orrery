@@ -75,7 +75,7 @@ func TestContractRecordBodyRefusesFields(t *testing.T) {
 }
 
 // TestContractRecordBodyRefusesReviewer asserts that a contract reviewer the merge cannot hold is refused with the
-// reviewers error CreateEpic gets: it names epic_create, the entry, and the key.
+// reviewers error CreateEpic gets: it names change_create, the entry, and the key.
 func TestContractRecordBodyRefusesReviewer(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
@@ -86,9 +86,9 @@ func TestContractRecordBodyRefusesReviewer(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("checkContractBody error = %v (%T), want *reviewers.Error", err, err)
 	}
-	if refusal.Source != "epic_create" || refusal.Index != 0 || refusal.Name != "floor" || refusal.Key != "limit" ||
+	if refusal.Source != "change_create" || refusal.Index != 0 || refusal.Name != "floor" || refusal.Key != "limit" ||
 		refusal.Reason != "must be at least 1 second" {
-		t.Fatalf("refusal = %+v, want epic_create reviewers[0] floor limit must be at least 1 second", refusal)
+		t.Fatalf("refusal = %+v, want change_create reviewers[0] floor limit must be at least 1 second", refusal)
 	}
 }
 

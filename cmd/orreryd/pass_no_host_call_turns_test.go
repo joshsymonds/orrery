@@ -99,7 +99,7 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 }
 
 // epic reads the epic under test as the store holds it.
-func (rig *passTurnsRig) epic(t *testing.T) store.EpicRow {
+func (rig *passTurnsRig) epic(t *testing.T) store.ChangeRow {
 	t.Helper()
 	row, err := rig.st.Epic(t.Context(), passTurnsEpic)
 	if err != nil {

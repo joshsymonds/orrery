@@ -204,7 +204,7 @@ func releaseEnding(run store.NodeRun, rows Rows, revision, outcome string) Actio
 //
 // Each check is keyed by its attempt and Requirement, so a release that runs again after a fix is checked afresh.
 func afterReleaseCheck(
-	run store.NodeRun, rows Rows, requirement store.EpicRequirement, position int64, revision string,
+	run store.NodeRun, rows Rows, requirement store.ChangeRequirement, position int64, revision string,
 ) (Action, bool) {
 	recorded, found := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartAfterRelease && r.Attempt == run.Attempt && r.Step == requirement.ID

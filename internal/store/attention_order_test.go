@@ -25,7 +25,7 @@ func TestAttentionNeverPairsANewLatestTurnWithOpenQuestionsItLacks(t *testing.T)
 		t.Fatalf("second ClaimTurn: %v", err)
 	}
 
-	later := EpicPlan{
+	later := PlannerTurnResult{
 		Questions: []EpicQuestionInput{
 			shapedQuestion("is-second-turn-right", "Is the second turn right?"),
 			shapedQuestion("which-module", "Which module?"),

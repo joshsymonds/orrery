@@ -67,7 +67,7 @@ func TestMergeRules(t *testing.T) {
 						Verify: on(false),
 					},
 				},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Enabled: on(false), Prompt: str("new"),
+				{{Source: "change_create", Index: 0, Name: "alpha", Enabled: on(false), Prompt: str("new"),
 					Effort: str("max"), Limit: secs(120), Verify: on(true)}},
 			},
 			want: []Reviewer{{
@@ -80,7 +80,7 @@ func TestMergeRules(t *testing.T) {
 			layers: [][]Entry{
 				{{Source: project, Index: 0, Name: "alpha", Stage: []string{StageTask, StageEpic},
 					Must: []string{"a", "b"}, MustNot: []string{"c"}, Agent: str("code-reviewer")}},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Stage: []string{StageEpic}, Must: []string{"d"}}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Stage: []string{StageEpic}, Must: []string{"d"}}},
 			},
 			want: []Reviewer{{
 				Name: "alpha", Enabled: true, Stage: []string{StageEpic}, Must: []string{"d"}, MustNot: []string{"c"},
@@ -101,7 +101,7 @@ func TestMergeRules(t *testing.T) {
 						Agent:   str("code-reviewer"),
 					},
 				},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Must: []string{}}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Must: []string{}}},
 			},
 			want: []Reviewer{{
 				Name: "alpha", Enabled: true, Stage: []string{StageTask}, Must: []string{}, MustNot: []string{"c"},
@@ -124,7 +124,7 @@ func TestMergeRules(t *testing.T) {
 						Effort: str("high"),
 					},
 				},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Agent: str("code-reviewer")}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Agent: str("code-reviewer")}},
 			},
 			want: []Reviewer{{
 				Name: "alpha", Enabled: true, Stage: []string{StageTask}, Must: []string{"the diff holds"},
@@ -135,7 +135,7 @@ func TestMergeRules(t *testing.T) {
 			name: "model displaces agent",
 			layers: [][]Entry{
 				{base(project, 0, "alpha")},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Model: str("m-1"), Prompt: str("review it")}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Model: str("m-1"), Prompt: str("review it")}},
 			},
 			want: []Reviewer{{
 				Name: "alpha", Enabled: true, Stage: []string{StageTask}, Must: []string{"the diff holds"},
@@ -191,7 +191,7 @@ func TestMergeOrder(t *testing.T) {
 			name: "an override keeps the place its name first took and new names append",
 			layers: [][]Entry{
 				{base(project, 0, "beta"), base(project, 1, "alpha")},
-				{base("epic_create", 0, "gamma"), base("epic_create", 1, "alpha")},
+				{base("change_create", 0, "gamma"), base("change_create", 1, "alpha")},
 				{base("orrery defaults", 0, "delta")},
 			},
 			want: []string{"beta", "alpha", "gamma", "delta"},
@@ -566,25 +566,25 @@ func TestReviewerRefusals(t *testing.T) {
 			name: "tools displace agent and leave no runner",
 			layers: [][]Entry{
 				{base(project, 0, "alpha")},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Tools: []string{"read"}}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Tools: []string{"read"}}},
 			},
-			want: "epic_create: reviewers[0] alpha: agent: needs an agent or a model",
+			want: "change_create: reviewers[0] alpha: agent: needs an agent or a model",
 		},
 		{
 			name: "effort displaces agent and leaves no runner",
 			layers: [][]Entry{
 				{base(project, 0, "alpha")},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Effort: str("high")}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Effort: str("high")}},
 			},
-			want: "epic_create: reviewers[0] alpha: agent: needs an agent or a model",
+			want: "change_create: reviewers[0] alpha: agent: needs an agent or a model",
 		},
 		{
 			name: "the last entry that set the reviewer is named",
 			layers: [][]Entry{
 				{base(project, 0, "alpha")},
-				{{Source: "epic_create", Index: 3, Name: "alpha", Model: str("m")}},
+				{{Source: "change_create", Index: 3, Name: "alpha", Model: str("m")}},
 			},
-			want: "epic_create: reviewers[3] alpha: prompt: is required when model is set",
+			want: "change_create: reviewers[3] alpha: prompt: is required when model is set",
 		},
 	})
 }
@@ -662,7 +662,7 @@ func TestReviewersHaveNoRepository_KeyGateOutputMergesAndDefaultsFalse(t *testin
 			name: "a later layer sets it true over unset",
 			layers: [][]Entry{
 				{base(project, 0, "alpha")},
-				{{Source: "epic_create", Index: 0, Name: "alpha", GateOutput: on(true)}},
+				{{Source: "change_create", Index: 0, Name: "alpha", GateOutput: on(true)}},
 			},
 			want: true,
 		},
@@ -670,7 +670,7 @@ func TestReviewersHaveNoRepository_KeyGateOutputMergesAndDefaultsFalse(t *testin
 			name: "a later layer sets it false over true",
 			layers: [][]Entry{
 				{withGateOutput(base(project, 0, "alpha"), true)},
-				{{Source: "epic_create", Index: 0, Name: "alpha", GateOutput: on(false)}},
+				{{Source: "change_create", Index: 0, Name: "alpha", GateOutput: on(false)}},
 			},
 			want: false,
 		},
@@ -678,7 +678,7 @@ func TestReviewersHaveNoRepository_KeyGateOutputMergesAndDefaultsFalse(t *testin
 			name: "a later layer that leaves it unset keeps true",
 			layers: [][]Entry{
 				{withGateOutput(base(project, 0, "alpha"), true)},
-				{{Source: "epic_create", Index: 0, Name: "alpha", Limit: secs(60)}},
+				{{Source: "change_create", Index: 0, Name: "alpha", Limit: secs(60)}},
 			},
 			want: true,
 		},

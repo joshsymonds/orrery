@@ -107,14 +107,13 @@ func TestMagnumProtosBlueprints(t *testing.T) {
 	requireMagnumUnfilled(t, "Blueprints.Offer", "magnum-contract-stage", err)
 }
 
-// TestMagnumProtosDesignsBegin checks that serve answers Designs.Begin unimplemented, naming magnum-contract-stage,
-// and that each existing Designs call still answers as it did with no store or stage: unavailable.
+// TestMagnumProtosDesignsBegin checks that every Designs call names its missing dependency.
 func TestMagnumProtosDesignsBegin(t *testing.T) {
 	ctx := t.Context()
 	client := orreryv1connect.NewDesignsClient(magnumHTTPClient(), magnumServeURL(t))
 
 	_, err := client.Begin(ctx, connect.NewRequest(&orreryv1.DesignsBeginRequest{Id: "synthetic-design"}))
-	requireMagnumUnfilled(t, "Designs.Begin", "magnum-contract-stage", err)
+	requireMagnumUnavailable(t, "Designs.Begin", err, "delivery service unavailable")
 
 	const storeUnavailable, stageUnavailable = "design store unavailable", "design stage service unavailable"
 	_, err = client.List(ctx, connect.NewRequest(&orreryv1.DesignsListRequest{}))

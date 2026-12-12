@@ -425,7 +425,7 @@ func TestContractRecordSetAsideRefusedWhenEpicHoldsIDAndUnknownIDStoresNothing(t
 	); err != nil {
 		t.Fatalf("AcceptContract: %v", err)
 	}
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Care: "serious", Phase: "accepted",
 		Created: time.Unix(contractProposedAt+40, 0), Changed: time.Unix(contractProposedAt+40, 0),
 		PhaseAt: time.Unix(contractProposedAt+40, 0),

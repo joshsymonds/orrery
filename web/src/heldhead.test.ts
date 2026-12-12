@@ -134,19 +134,19 @@ test("HeldHead contractPills: an accepted contract says where its epic stands, a
   const accepted = contractOf({ state: "accepted", version: 2n });
   const office = listed("office-alerts", "accepted", "building");
   const epic = { contract: office, contracts: [office] };
-  assert.deepEqual(texts(contractPills(accepted, null, epic, now)), [["accepted · v2 · its epic is building", "ok"]]);
+  assert.deepEqual(texts(contractPills(accepted, null, epic, now)), [["accepted · v2 · its Change is building", "ok"]]);
   const forYou = getOf(2n, {
     states: [create(ContractStateChangeSchema, { state: "accepted", maker: create(RecordMakerSchema, { kind: "conversation" }) })],
   });
-  assert.deepEqual(texts(contractPills(accepted, forYou, epic, now)), [["accepted for you · v2 · its epic is building", "ok"]]);
+  assert.deepEqual(texts(contractPills(accepted, forYou, epic, now)), [["accepted for you · v2 · its Change is building", "ok"]]);
   const waiting = listed("office-alerts", "accepted", "held");
   assert.deepEqual(texts(contractPills(accepted, null, { contract: waiting, contracts: [waiting] }, now)), [
-    ["accepted · v2 · its epic waits its turn", "ok"],
+    ["accepted · v2 · its Change waits its turn", "ok"],
   ]);
   const feed = listed("change-feed", "accepted", "building");
   const after = listed("office-alerts", "accepted", "held", ["change-feed"]);
   assert.deepEqual(texts(contractPills(accepted, null, { contract: after, contracts: [feed, after] }, now)), [
-    ["accepted · v2 · its epic waits for change-feed", "ok"],
+    ["accepted · v2 · its Change waits for change-feed", "ok"],
   ], "a waiting epic says what it waits for, as the design page says it");
   assert.equal(contractTone(accepted, null), "ok");
 });

@@ -126,7 +126,7 @@ func TestExceptionalRunWakesGateReportsMachine(t *testing.T) {
 type requestNamesStore struct {
 	NodeCheckStore
 	step store.StepRow
-	epic store.EpicRow
+	epic store.ChangeRow
 	runs []store.NodeRun
 }
 
@@ -136,7 +136,7 @@ func (s requestNamesStore) Step(context.Context, string) (store.StepRow, error) 
 }
 
 // Epic returns the epic row the store holds.
-func (s requestNamesStore) Epic(context.Context, string) (store.EpicRow, error) {
+func (s requestNamesStore) Epic(context.Context, string) (store.ChangeRow, error) {
 	return s.epic, nil
 }
 
@@ -221,7 +221,7 @@ func TestExceptionalRunWakesRequestNamesTaskRepositoryLimit(t *testing.T) {
 
 	runChecks := NewNodeChecks(NodeChecksConfig{
 		Store: requestNamesStore{
-			epic: store.EpicRow{ID: "epic-1", Repository: repo}, runs: []store.NodeRun{{Path: "p1", Task: 3}},
+			epic: store.ChangeRow{ID: "epic-1", Repository: repo}, runs: []store.NodeRun{{Path: "p1", Task: 3}},
 		},
 		Pools:        pools,
 		Environ:      environ,

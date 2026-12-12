@@ -41,7 +41,7 @@ func openCheckStore(t *testing.T) *store.Store {
 	s, _ := openNodeStore(t)
 	for _, id := range []string{checkEpic, checkOther} {
 		row := loopEpicRow(id)
-		row.Requirements = []store.EpicRequirement{{
+		row.Requirements = []store.ChangeRequirement{{
 			ID: "R1", Text: "The check runs", Evidence: "make check", Kind: "check", Item: checkItem(),
 		}}
 		if err := s.CreateEpic(context.Background(), row); err != nil {

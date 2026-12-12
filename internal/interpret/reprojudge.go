@@ -25,8 +25,8 @@ const amendmentLabelPrefix = "amendment A"
 // Requirement's red at the epic's base, nil when none is kept; the reproduction check; the base it ran at and the commit
 // whose test files it laid over that base; and the label its step carries as its task, which the step is found by.
 type reproJudgment struct {
-	requirement store.EpicRequirement
-	tasks       []store.EpicTask
+	requirement store.ChangeRequirement
+	tasks       []store.ChangeTask
 	red         *store.EvidenceRun
 	repro       store.NodeCheck
 	base        string
@@ -37,7 +37,7 @@ type reproJudgment struct {
 // reproJudge carries out one ActReproJudge action of an integrate run, as the first of its items says: the start of a
 // judge's step, or the record of the ruling of a judge whose step has ended. The items after it name the Requirement,
 // the reproduction check and the judge's number.
-func (r *Runner) reproJudge(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) reproJudge(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	judge, err := strconv.ParseInt(act.Items[3], 10, 64)
 	if err != nil {
 		return fmt.Errorf("read the judge of node %s: %w", act.Path, err)
@@ -66,7 +66,7 @@ func (r *Runner) reproJudge(ctx context.Context, epic store.EpicRow, act Action,
 // names, which the integrate run ran at the epic's base with the test files of its candidate, the batch's tasks that
 // the run composed and that claim or contribute to the Requirement, and the Requirement's red at the epic's base. Its
 // step is labeled with the run's path. A Requirement or check that is not stored is an error.
-func (r *Runner) integrateJudgment(ctx context.Context, epic store.EpicRow, act Action) (reproJudgment, error) {
+func (r *Runner) integrateJudgment(ctx context.Context, epic store.ChangeRow, act Action) (reproJudgment, error) {
 	requirement, err := requirementOf(epic, act.Items[1])
 	if err != nil {
 		return reproJudgment{}, err
@@ -79,7 +79,7 @@ func (r *Runner) integrateJudgment(ctx context.Context, epic store.EpicRow, act 
 	if i < 0 {
 		return reproJudgment{}, fmt.Errorf("reproduction %s of node %s is not stored", act.Items[2], act.Path)
 	}
-	tasks := claimingTasks(epic.Tasks, requirement.ID, func(task store.EpicTask) bool {
+	tasks := claimingTasks(epic.Tasks, requirement.ID, func(task store.ChangeTask) bool {
 		return task.Batch == act.Path && composedBy(act.Run, task.Seq)
 	})
 	return reproJudgment{
@@ -93,7 +93,7 @@ func (r *Runner) integrateJudgment(ctx context.Context, epic store.EpicRow, act 
 // ruling as a judge that did not start, with why, so a judge that cannot start holds nothing up. Any other start error
 // is returned, and the start is tried again on the next pass. It reports whether it recorded a ruling.
 func (r *Runner) judgeReproduction(
-	ctx context.Context, epic store.EpicRow, judged reproJudgment, ruling store.ReproRuling, id string, at time.Time,
+	ctx context.Context, epic store.ChangeRow, judged reproJudgment, ruling store.ReproRuling, id string, at time.Time,
 ) (bool, error) {
 	if r.steps == nil {
 		return false, missingService("steps")
@@ -128,7 +128,7 @@ func judgeRefused(err error) bool {
 // now on the epic's host. A host that does not resolve, a diff that errs and a prompt that cannot be built fail the
 // start.
 func (r *Runner) reproJudgeStart(
-	ctx context.Context, epic store.EpicRow, judged reproJudgment, id string,
+	ctx context.Context, epic store.ChangeRow, judged reproJudgment, id string,
 ) (enginehost.StepStart, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -158,7 +158,7 @@ func (r *Runner) reproJudgeStart(
 // reproduction that does not contradict red, fails for one that does, undetermined for one the judge found shows
 // neither, and no verdict, with how the step ended, for any other end.
 func (r *Runner) recordJudgeRuling(
-	ctx context.Context, epic store.EpicRow, ruling store.ReproRuling, row store.StepRow, at time.Time,
+	ctx context.Context, epic store.ChangeRow, ruling store.ReproRuling, row store.StepRow, at time.Time,
 ) error {
 	ruling.Step, ruling.End = row.ID, row.End
 	ruling.Verdict, ruling.Reason = enginehost.ReproJudgeVerdict(row)
@@ -166,7 +166,7 @@ func (r *Runner) recordJudgeRuling(
 }
 
 // recordRuling stores ruling, a ruling on a reproduction of epic, once (store.Store.RecordReproRuling).
-func (r *Runner) recordRuling(ctx context.Context, epic store.EpicRow, ruling store.ReproRuling, at time.Time) error {
+func (r *Runner) recordRuling(ctx context.Context, epic store.ChangeRow, ruling store.ReproRuling, at time.Time) error {
 	if err := r.store.RecordReproRuling(ctx, epic.ID, ruling, at); err != nil {
 		return fmt.Errorf("record ruling of judge %d of reproduction %s: %w", ruling.Judge, ruling.Check, err)
 	}
@@ -175,8 +175,8 @@ func (r *Runner) recordRuling(ctx context.Context, epic store.EpicRow, ruling st
 
 // claimingTasks returns the tasks among tasks, in their order, that claim or contribute to Requirement id and that
 // counts reports are counted.
-func claimingTasks(tasks []store.EpicTask, id string, counts func(task store.EpicTask) bool) []store.EpicTask {
-	var claiming []store.EpicTask
+func claimingTasks(tasks []store.ChangeTask, id string, counts func(task store.ChangeTask) bool) []store.ChangeTask {
+	var claiming []store.ChangeTask
 	for _, task := range tasks {
 		if (slices.Contains(task.Requirements, id) || slices.Contains(task.Contributes, id)) && counts(task) {
 			claiming = append(claiming, task)
@@ -257,7 +257,7 @@ func integrateJudgeGate(flow store.EpicFlow, run store.NodeRun, row store.StepRo
 
 // amendmentJudgeGate returns the reproduction judge's gate for the judge of the item the amendment of epic whose seq is
 // seq asks for. A seq that does not read, or that names no amendment of epic, is an error.
-func amendmentJudgeGate(epic store.EpicRow, seq string) (*gates.Gate, error) {
+func amendmentJudgeGate(epic store.ChangeRow, seq string) (*gates.Gate, error) {
 	amendmentSeq, err := strconv.ParseInt(seq, 10, 64)
 	if err != nil {
 		return nil, fmt.Errorf("read the amendment of epic %s: %w", epic.ID, err)

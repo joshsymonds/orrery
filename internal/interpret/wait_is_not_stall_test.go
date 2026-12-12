@@ -38,8 +38,8 @@ func (c *fakeClock) advance(d time.Duration) {
 
 // waitStallPlan is the planner return of the test epic's turn that holds the epic for a wait: its one action is a wait
 // for the owner's call, on a ref of the test repository, checked every waitStallCheck.
-func waitStallPlan() store.EpicPlan {
-	return store.EpicPlan{Outcome: "wait", Outline: "wait", Actions: []store.EpicActionInput{{
+func waitStallPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{Outcome: "wait", Outline: "wait", Actions: []store.EpicActionInput{{
 		Kind: store.ActionWait, Reason: "the owner's call waits",
 		Wait: store.WaitSpec{
 			For:   "the owner's call",
@@ -54,7 +54,7 @@ func waitStallPlan() store.EpicPlan {
 type waitStallRefs struct{}
 
 // Read sees the condition not held.
-func (waitStallRefs) Read(context.Context, store.EpicRow, store.WaitCondition) (RefSight, error) {
+func (waitStallRefs) Read(context.Context, store.ChangeRow, store.WaitCondition) (RefSight, error) {
 	return RefSight{Detail: "refs/heads/main has no path docs/contract.md"}, nil
 }
 

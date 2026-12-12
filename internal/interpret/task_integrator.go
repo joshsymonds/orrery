@@ -167,7 +167,7 @@ func clashFailures(ret taskIntegratorReturn) []string {
 // taskIntegrator carries out one ActTaskIntegrator action of an integrate run, as the first of its items says: the start
 // of a round's step, the record of a round whose step ended, the compose of a round's merged commit into the candidate,
 // or the failure of a round.
-func (r *Runner) taskIntegrator(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) taskIntegrator(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Items[0] {
 	case kinds.TaskStart:
 		return r.startTaskRound(ctx, epic, act, at)
@@ -195,7 +195,7 @@ func roundOf(act Action) (int64, error) {
 // a worktree that holds the merge of the task's revision into the candidate with its conflicts in place. A round whose
 // step cannot start is recorded ended with why, and so is a start refused for good: the round gave no verdict, and the
 // next round starts with why (kinds.walkRounds).
-func (r *Runner) startTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startTaskRound(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
 	}
@@ -233,7 +233,7 @@ func (r *Runner) taskRoundDir(id string) string {
 // taskIntegratorCheck's, which checks the commit's migrations too. It fails when dir is "", since the runner has no
 // state directory to make the worktree under.
 func (r *Runner) taskRoundStart(
-	ctx context.Context, epic store.EpicRow, act Action, dir string,
+	ctx context.Context, epic store.ChangeRow, act Action, dir string,
 ) (enginehost.StepStart, error) {
 	if dir == "" {
 		return enginehost.StepStart{}, errors.New("the runner was not given a state directory")
@@ -280,7 +280,7 @@ func (r *Runner) taskRoundStart(
 // recordTaskRound records the round act names once its step has ended: merged with the commit its return names, pinned
 // under the round's own ref, when the return merged the task; clash with its explanation when it found the sides cannot
 // hold; and otherwise ended with how the step ended. The round's worktree is removed once it is recorded.
-func (r *Runner) recordTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordTaskRound(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	round, err := roundOf(act)
 	if err != nil {
 		return err
@@ -331,7 +331,7 @@ func decodeTaskReturn(raw string) (taskIntegratorReturn, string) {
 // after a restart is not checked by its return check: a merged return whose commit fails the engine's checks, its
 // migration check among them (check), or a clash that names a commit or gives no explanation, is ended too.
 func (r *Runner) judgeTaskRound(
-	ctx context.Context, epic store.EpicRow, row store.StepRow, seq int64, check migrationCheck,
+	ctx context.Context, epic store.ChangeRow, row store.StepRow, seq int64, check migrationCheck,
 ) (roundVerdict, error) {
 	if row.End != releaseDone {
 		return roundVerdict{
@@ -417,7 +417,7 @@ func refusedSignature(failures []string) string {
 
 // composeTaskRound composes the task of the round act names into the candidate: the run's revision becomes the round's
 // commit, and its result lists the task as composed rather than left out, in one write.
-func (r *Runner) composeTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) composeTaskRound(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	round, err := roundOf(act)
 	if err != nil {
 		return err
@@ -436,7 +436,7 @@ func (r *Runner) composeTaskRound(ctx context.Context, epic store.EpicRow, act A
 
 // failTaskRound fails the round act names with its Output, the failure the next round reads, and its third item, the
 // failure's signature.
-func (r *Runner) failTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) failTaskRound(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	round, err := roundOf(act)
 	if err != nil {
 		return err
@@ -453,7 +453,7 @@ func (r *Runner) failTaskRound(ctx context.Context, epic store.EpicRow, act Acti
 // endTaskRound records the round act names as ended with explanation, a round whose step did not start, and removes the
 // worktree its step ran in under dir.
 func (r *Runner) endTaskRound(
-	ctx context.Context, epic store.EpicRow, act Action, round int64, dir, explanation string, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, round int64, dir, explanation string, at time.Time,
 ) error {
 	record := roundRecordOf(act, round)
 	record.Verdict, record.Explanation, record.Signature = kinds.RoundEnded, explanation, kinds.RoundNotStarted
@@ -463,7 +463,7 @@ func (r *Runner) endTaskRound(
 // storeRound stores record, the round of an integrate run's task integrator, once, and then removes the worktree of its
 // step under dir, which the stored round no longer needs. A dir of "" has no worktree to remove.
 func (r *Runner) storeRound(
-	ctx context.Context, epic store.EpicRow, record store.IntegrateRound, dir string, at time.Time,
+	ctx context.Context, epic store.ChangeRow, record store.IntegrateRound, dir string, at time.Time,
 ) error {
 	if err := r.store.RecordIntegrateRound(ctx, epic.ID, record, at); err != nil {
 		return fmt.Errorf("record round %d of task %d of node %s: %w", record.Round, record.Task, record.Path, err)
@@ -537,15 +537,15 @@ func taskConflicts(ctx context.Context, host hostexec.Host, merge integratorMerg
 
 // taskPin returns the ref the merged commit of a round is pinned under: the epic's slug, the integrate run and its
 // attempt, then the task and the round, so each round pins its own commit.
-func taskPin(epic store.EpicRow, run store.NodeRun, seq, round int64) string {
+func taskPin(epic store.ChangeRow, run store.NodeRun, seq, round int64) string {
 	return fmt.Sprintf("refs/orrery/%s/integrate/%s-%d-T%d-%d", build.Slug(epic.ID), run.ID, run.Attempt, seq, round)
 }
 
 // taskBySeq returns the task with seq among tasks, and whether there is one.
-func taskBySeq(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func taskBySeq(tasks []store.ChangeTask, seq int64) (store.ChangeTask, bool) {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
-		return store.EpicTask{}, false
+		return store.ChangeTask{}, false
 	}
 	return tasks[i], true
 }

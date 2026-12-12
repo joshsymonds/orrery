@@ -295,7 +295,7 @@ func childrenOf(parent int) ([]procRef, error) {
 		if readErr != nil {
 			return nil, fmt.Errorf("holder: read stat of pid %d: %w", pid, readErr)
 		}
-		ppid, parentErr := parentOf(raw)
+		ppid, parentErr := ParentOf(raw)
 		if parentErr != nil {
 			return nil, parentErr
 		}
@@ -311,8 +311,8 @@ func childrenOf(parent int) ([]procRef, error) {
 	return children, nil
 }
 
-// parentOf returns field 4, the parent's pid, of a /proc/PID/stat line.
-func parentOf(stat []byte) (int, error) {
+// ParentOf returns field 4, the parent's pid, of a /proc/PID/stat line.
+func ParentOf(stat []byte) (int, error) {
 	end := bytes.LastIndexByte(stat, ')')
 	if end < 0 {
 		return 0, fmt.Errorf("holder: stat has no command name: %q", stat)

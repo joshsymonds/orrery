@@ -34,7 +34,7 @@ func ladderFindingRungsReview(attempt, pos int64, gate, claim string) store.Task
 func ladderFindingRungsView(build store.TaskBuild, run *store.EvidenceRun, step *store.StepRow) View {
 	return View{
 		Epic: passEpic, ReviewGates: ladderFindingRungsGates(), Run: run, Step: step,
-		Task: store.EpicTask{Seq: 1, Status: taskOpen, Build: build},
+		Task: store.ChangeTask{Seq: 1, Status: taskOpen, Build: build},
 	}
 }
 
@@ -96,7 +96,7 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 	gates := ladderFindingRungsGates()
 	const attempt = 3
 	reviewStep := StepID(passEpic, 1, StageReview, attempt, 0, 0, 0)
-	greenRun := RunID(passEpic, store.EpicTask{Seq: 1}, StageGreen, attempt, 0)
+	greenRun := RunID(passEpic, store.ChangeTask{Seq: 1}, StageGreen, attempt, 0)
 
 	t.Run("a passed green run moves to the first review gate", func(t *testing.T) {
 		t.Parallel()

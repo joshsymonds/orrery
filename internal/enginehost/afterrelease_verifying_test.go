@@ -22,7 +22,7 @@ const verifyingJudgeReason = "the running system has not yet pushed the tag the 
 func verifyingRelease(t *testing.T, st *store.Store, id, repo string, at time.Time) {
 	t.Helper()
 	ctx := t.Context()
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: id, Repository: repo, Base: releaseTestBase, Title: "Synthetic due epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: store.PhaseClean, Created: at, Changed: at, ReleaseSteps: releaseTestSteps(),
 	}); err != nil {

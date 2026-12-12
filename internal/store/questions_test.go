@@ -179,7 +179,7 @@ func TestCompleteTurnStoresShapedQuestionsAndReadsThemBack(t *testing.T) {
 		},
 		Recommended: "sqlite", Why: "The tables already hold the epic.", Confidence: "high",
 	}
-	if err := s.CompleteTurn(ctx, id, 1, EpicPlan{Questions: []EpicQuestionInput{first}, Outcome: "wait"},
+	if err := s.CompleteTurn(ctx, id, 1, PlannerTurnResult{Questions: []EpicQuestionInput{first}, Outcome: "wait"},
 		completedAt()); err != nil {
 		t.Fatalf("first CompleteTurn: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestCompleteTurnStoresShapedQuestionsAndReadsThemBack(t *testing.T) {
 		},
 		Recommended: "idle", Why: "Triggers already wake the runner.", Confidence: "low", Replaces: "Q1",
 	}
-	if err := s.CompleteTurn(ctx, id, 2, EpicPlan{Questions: []EpicQuestionInput{second}, Outcome: "wait"},
+	if err := s.CompleteTurn(ctx, id, 2, PlannerTurnResult{Questions: []EpicQuestionInput{second}, Outcome: "wait"},
 		completedAt().Add(time.Minute)); err != nil {
 		t.Fatalf("second CompleteTurn: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestCompleteTurnStoresTheFindingsAChoiceClosesAndReadsThemBack(t *testing.T
 		},
 		Recommended: "keep-fix", Why: "The edit fixes a flake at its cause.", Confidence: "high",
 	}
-	if err := s.CompleteTurn(ctx, id, 1, EpicPlan{Questions: []EpicQuestionInput{question}, Outcome: "wait"},
+	if err := s.CompleteTurn(ctx, id, 1, PlannerTurnResult{Questions: []EpicQuestionInput{question}, Outcome: "wait"},
 		completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
@@ -281,7 +281,7 @@ func claimLaterTurn(t *testing.T, s *Store, turn int64) {
 // completeLaterTurn completes the running turn on claimEpic with a plan of the questions given.
 func completeLaterTurn(t *testing.T, s *Store, turn int64, questions ...EpicQuestionInput) {
 	t.Helper()
-	plan := EpicPlan{Questions: questions, Outcome: "wait"}
+	plan := PlannerTurnResult{Questions: questions, Outcome: "wait"}
 	if err := s.CompleteTurn(context.Background(), claimEpic, turn, plan,
 		completedAt().Add(time.Duration(turn)*time.Minute)); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn, err)
@@ -388,7 +388,7 @@ func TestCompleteTurnReplacingUnknownQuestionIsBadQuestionAndWritesNothing(t *te
 
 	bad := replacing("which-cache", "Which cache?", "Q9")
 	err := s.CompleteTurn(context.Background(), claimEpic, 2,
-		EpicPlan{Questions: []EpicQuestionInput{bad}, Outcome: "wait"}, completedAt().Add(2*time.Minute))
+		PlannerTurnResult{Questions: []EpicQuestionInput{bad}, Outcome: "wait"}, completedAt().Add(2*time.Minute))
 	if !errors.Is(err, ErrBadQuestion) {
 		t.Fatalf("CompleteTurn replacing Q9 = %v, want ErrBadQuestion", err)
 	}
@@ -408,7 +408,7 @@ func parkQuestionOf(seq int64, text string) EpicQuestion {
 		Seq: seq, Turn: 0, Text: text, State: QuestionOpen, Label: ParkLabel,
 		Choices: []EpicChoice{{
 			ID:   "retry",
-			Does: "end the park and start a turn on the waiting triggers, as orrery epic retry does",
+			Does: "end the park and start a turn on the waiting triggers, as orrery change retry does",
 		}},
 		Recommended: "retry",
 		Why:         "no model judges a park; retry runs the epic again on its waiting triggers",

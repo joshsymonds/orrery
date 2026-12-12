@@ -377,7 +377,7 @@ func roundRun(run store.NodeRun, seq, round int64) store.NodeRun {
 // (gateCheck). A capture fails as an integrate run's does (captureCauses): it was not captured or not judged, or its
 // Requirement was green at the base the batch composed on and its capture does not pass at the commit.
 func mergedChecks(
-	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.EpicRequirement,
+	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.ChangeRequirement,
 ) (roundFailure, Action, bool) {
 	gate, act, settled := doneGates(checked, rows, chosen)
 	if !settled {
@@ -529,8 +529,8 @@ func roundItem(round int64) string {
 }
 
 // taskRevision returns the revision the build of the task seq holds, and "" when no task has seq.
-func taskRevision(tasks []store.EpicTask, seq int64) string {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func taskRevision(tasks []store.ChangeTask, seq int64) string {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		return ""
 	}
@@ -552,7 +552,7 @@ func prepareBatch(run store.NodeRun, rows Rows) Action {
 
 // batchOf returns the seqs of the batch of the integrate run at path, in seq order: the tasks that run claimed, or else
 // the accepted tasks no run has claimed.
-func batchOf(path string, tasks []store.EpicTask) []int64 {
+func batchOf(path string, tasks []store.ChangeTask) []int64 {
 	var claimed, accepted []int64
 	for i := range tasks {
 		switch {
@@ -650,7 +650,7 @@ func checkPassed(check store.NodeCheck) bool {
 // it had at the base the batch composed on. A result whose composed tasks do not decode, or whose base failedBelow
 // cannot account for, returns every Requirement that names an item and is not marked read after release, since a change
 // nothing is known of could have changed any of them.
-func batchRequirements(run store.NodeRun, rows Rows) []store.EpicRequirement {
+func batchRequirements(run store.NodeRun, rows Rows) []store.ChangeRequirement {
 	items := preReleaseItems(rows.Epic.Requirements)
 	seqs, err := composedSeqs(run.Result)
 	if err != nil {
@@ -670,7 +670,7 @@ func batchRequirements(run store.NodeRun, rows Rows) []store.EpicRequirement {
 			touched[id] = true
 		}
 	}
-	return slices.DeleteFunc(items, func(requirement store.EpicRequirement) bool { return !touched[requirement.ID] })
+	return slices.DeleteFunc(items, func(requirement store.ChangeRequirement) bool { return !touched[requirement.ID] })
 }
 
 // failedBelow returns the tasks that the failed batches between the stored base and the base run composed on composed,
@@ -761,7 +761,7 @@ func baseText(rows Rows, base string) string {
 // earlier run of it did is one of them: it captured nothing, so it fails the batch, and its cause quotes its stderr and
 // says why it was not rerun (captureCauses).
 func captures(
-	run store.NodeRun, rows Rows, requirements []store.EpicRequirement,
+	run store.NodeRun, rows Rows, requirements []store.ChangeRequirement,
 ) (map[string]store.EvidenceRun, Action, bool) {
 	captured := make(map[string]store.EvidenceRun)
 	var ids, items []string
@@ -1091,7 +1091,7 @@ func baseGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool) m
 // one whose new item the Requirement now holds. Its runs are the proof of that item that the amendment ran: its red at
 // the epic's base and, once the stored base had moved past the base, its green and reproduction at that stored base.
 func amendment(rows Rows, id string) (store.EvidenceAmendment, bool) {
-	i := slices.IndexFunc(rows.Epic.Requirements, func(requirement store.EpicRequirement) bool {
+	i := slices.IndexFunc(rows.Epic.Requirements, func(requirement store.ChangeRequirement) bool {
 		return requirement.ID == id
 	})
 	if i < 0 {
@@ -1253,25 +1253,25 @@ func MetAtBase(node Node, rows Rows) []string {
 }
 
 // hasItem reports whether a Requirement names an evidence item.
-func hasItem(requirement store.EpicRequirement) bool {
+func hasItem(requirement store.ChangeRequirement) bool {
 	return !reflect.ValueOf(requirement.Item).IsZero()
 }
 
 // gapHeld reports whether a task whose status is taskGap claims Requirement id among tasks.
-func gapHeld(tasks []store.EpicTask, id string) bool {
-	return slices.ContainsFunc(tasks, func(task store.EpicTask) bool {
+func gapHeld(tasks []store.ChangeTask, id string) bool {
+	return slices.ContainsFunc(tasks, func(task store.ChangeTask) bool {
 		return task.Status == taskGap && slices.Contains(task.Requirements, id)
 	})
 }
 
 // isTestItem reports whether a Requirement names a test item.
-func isTestItem(requirement store.EpicRequirement) bool {
+func isTestItem(requirement store.ChangeRequirement) bool {
 	return requirement.Item.Kind == evidence.KindTest
 }
 
 // testRequirements returns the Requirements that name a test item, in contract order.
-func testRequirements(requirements []store.EpicRequirement) []store.EpicRequirement {
-	var tests []store.EpicRequirement
+func testRequirements(requirements []store.ChangeRequirement) []store.ChangeRequirement {
+	var tests []store.ChangeRequirement
 	for _, requirement := range requirements {
 		if isTestItem(requirement) {
 			tests = append(tests, requirement)

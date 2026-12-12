@@ -310,7 +310,7 @@ func TestWaitConditionWakesOnEpics(t *testing.T) {
 }
 
 // waitCondRow returns the stored row of epic, and fails the test when no row holds it.
-func waitCondRow(t *testing.T, s *store.Store, epic string) store.EpicRow {
+func waitCondRow(t *testing.T, s *store.Store, epic string) store.ChangeRow {
 	t.Helper()
 	epics, err := s.Epics(context.Background())
 	if err != nil {
@@ -322,5 +322,5 @@ func waitCondRow(t *testing.T, s *store.Store, epic string) store.EpicRow {
 		}
 	}
 	t.Fatalf("no epic %s", epic)
-	return store.EpicRow{}
+	return store.ChangeRow{}
 }

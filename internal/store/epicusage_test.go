@@ -110,7 +110,7 @@ func TestStoreEpicUsageSessions(t *testing.T) {
 		insertUsageSession(t, raw, "step-b", "step", "claude-b")
 		insertUsageStep(t, raw, "step-a", usageEpic, "steer-1")
 		insertUsageStep(t, raw, "step-b", usageEpic, "steer-1")
-		insertUsageCall(t, raw, usageEpic, "step-a", "epic_create")
+		insertUsageCall(t, raw, usageEpic, "step-a", "change_create")
 
 		assertUsageSessions(t, usageSessions(t, path, usageEpic), []store.EpicUsageSession{
 			{Session: "step-a", ClaudeSession: "claude-a"},
@@ -119,14 +119,14 @@ func TestStoreEpicUsageSessions(t *testing.T) {
 		})
 	})
 
-	t.Run("a session linked only by epic_get is absent", func(t *testing.T) {
+	t.Run("a session linked only by change_get is absent", func(t *testing.T) {
 		t.Parallel()
 		raw, path := openUsageStore(t)
 		insertUsageEpic(t, raw, usageEpic, "")
 		insertUsageSession(t, raw, "step-a", "step", "claude-a")
 		insertUsageStep(t, raw, "step-a", usageEpic, "")
 		insertUsageSession(t, raw, "get-1", "", "claude-get")
-		insertUsageCall(t, raw, usageEpic, "get-1", "epic_get")
+		insertUsageCall(t, raw, usageEpic, "get-1", "change_get")
 
 		assertUsageSessions(t, usageSessions(t, path, usageEpic), []store.EpicUsageSession{
 			{Session: "step-a", ClaudeSession: "claude-a"},

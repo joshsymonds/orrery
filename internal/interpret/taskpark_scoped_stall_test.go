@@ -32,7 +32,7 @@ func newTaskParkRig(t *testing.T) stallRig {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("running turns after the first pass = %v, %v; want the first turn", turns, err)
 	}
-	plan := store.EpicPlan{Outcome: "wait", Outline: "two tasks", Tasks: []store.EpicTaskInput{
+	plan := store.PlannerTurnResult{Outcome: "wait", Outline: "two tasks", Tasks: []store.EpicTaskInput{
 		runTask("first", "internal/interpret/runner.go"), runTask("second", "internal/interpret/decide.go"),
 	}}
 	if err = s.CompleteTurn(ctx, runEpic, turns[0].Seq, plan, runClock()); err != nil {
@@ -43,7 +43,7 @@ func newTaskParkRig(t *testing.T) stallRig {
 }
 
 // taskOfSeq returns task seq of the test epic as the store holds it, and fails the test when there is none.
-func taskOfSeq(t *testing.T, s *store.Store, seq int64) store.EpicTask {
+func taskOfSeq(t *testing.T, s *store.Store, seq int64) store.ChangeTask {
 	t.Helper()
 	epic, err := s.Epic(context.Background(), runEpic)
 	if err != nil {
@@ -55,7 +55,7 @@ func taskOfSeq(t *testing.T, s *store.Store, seq int64) store.EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", runEpic, seq)
-	return store.EpicTask{}
+	return store.ChangeTask{}
 }
 
 // parkTaskOf parks task seq of the test epic as a task park with reason, as a build that parks does: its build keeps
@@ -90,7 +90,7 @@ func TestTaskParkScopedStallOnlyParkedTasksNotIdleParked(t *testing.T) {
 	rig := newTaskParkRig(t)
 	parkTaskOf(t, rig.store, 1, "the gate failed")
 	parkTaskOf(t, rig.store, 2, "the reproduction failed")
-	completeTurn(t, rig.store, store.EpicPlan{Outcome: "wait", Outline: "wait"})
+	completeTurn(t, rig.store, store.PlannerTurnResult{Outcome: "wait", Outline: "wait"})
 	for range 3 {
 		rig.runner.Pass(ctx)
 	}
@@ -114,7 +114,7 @@ func TestTaskParkScopedStallNoWakeEveryPass(t *testing.T) {
 	rig := newTaskParkRig(t)
 	parkTaskOf(t, rig.store, 1, "the gate failed")
 	parkTaskOf(t, rig.store, 2, "the reproduction failed")
-	completeTurn(t, rig.store, store.EpicPlan{Outcome: "wait", Outline: "wait"})
+	completeTurn(t, rig.store, store.PlannerTurnResult{Outcome: "wait", Outline: "wait"})
 	before := triggerCount(t, rig.store)
 
 	for pass := range 4 {
@@ -138,7 +138,7 @@ func TestTaskParkScopedStallCauseNamesTaskPark(t *testing.T) {
 	ctx := context.Background()
 	rig := newTaskParkRig(t)
 	parkTaskOf(t, rig.store, 1, "the build of T1 parked on its gate\nits stderr ends: exit 2")
-	completeTurn(t, rig.store, store.EpicPlan{Outcome: "wait", Outline: "wait"})
+	completeTurn(t, rig.store, store.PlannerTurnResult{Outcome: "wait", Outline: "wait"})
 	rig.runner.Pass(ctx)
 
 	want := stallWakeHead + "\nopen tasks, each with why it is idle:\n" +
@@ -168,7 +168,7 @@ func TestTaskParkScopedStallPlannerPassesAPendingWake(t *testing.T) {
 	if named := planner.named[len(planner.named)-1]; !slices.Contains(named, runEpic) {
 		t.Errorf("epics the planner was passed = %q, want %s: its task park's wake is pending", named, runEpic)
 	}
-	completeTurn(t, s, store.EpicPlan{Outcome: "wait", Outline: "wait"})
+	completeTurn(t, s, store.PlannerTurnResult{Outcome: "wait", Outline: "wait"})
 	runner.Pass(ctx)
 	if named := planner.named[len(planner.named)-1]; slices.Contains(named, runEpic) {
 		t.Errorf("epics the planner was passed = %q, want none: the turn claimed the park's wake", named)

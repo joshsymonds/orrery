@@ -941,7 +941,7 @@ private fun NothingMatches(words: String) {
     ) {
         Text("Nothing matches “$words”.", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
         Text(
-            "Search looks at titles, directories, hosts, states, and the names of epics and contracts.",
+            "Search looks at titles, directories, hosts, states, and the names of Changes and contracts.",
             style = OrreryTokens.Type.small,
             color = OrreryTokens.Ink.three,
         )

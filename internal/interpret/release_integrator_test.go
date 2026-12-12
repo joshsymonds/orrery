@@ -30,7 +30,7 @@ type conflictWorld struct {
 
 // newConflictWorld returns a conflict world whose epic declares requirements, stored clean with the tag step as its one
 // release step.
-func newConflictWorld(t *testing.T, requirements ...store.EpicRequirement) conflictWorld {
+func newConflictWorld(t *testing.T, requirements ...store.ChangeRequirement) conflictWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
 	w.requirements = requirements
@@ -44,7 +44,7 @@ func newConflictWorld(t *testing.T, requirements ...store.EpicRequirement) confl
 // newCleanWorld returns a conflict world whose epic's tip adds epic.txt and whose origin's main adds origin.txt, so git
 // merges origin's commit into the tip with no conflict. Its epic declares requirements, and is stored clean with the tag
 // step as its one release step.
-func newCleanWorld(t *testing.T, requirements ...store.EpicRequirement) conflictWorld {
+func newCleanWorld(t *testing.T, requirements ...store.ChangeRequirement) conflictWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
 	w.requirements = requirements
@@ -1081,12 +1081,12 @@ func TestConflictStatusCodesByStage(t *testing.T) {
 }
 
 // TestIntegratorTaskLinesNameComposedCommits: each accepted task is listed by its title with the commit the integrate
-// run that passed composed for it, a task with no composed commit says None., and the last line points to epic_get for
+// run that passed composed for it, a task with no composed commit says None., and the last line points to change_get for
 // each task's spec. No deliverable or file is listed. Open and failed tasks are not listed, and with no accepted task
 // the section has no lines.
 func TestIntegratorTaskLinesNameComposedCommits(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Title: "add the cache", Deliverable: "a cache", Files: []string{"cache.go", "cache_test.go"},
 			Status: "done"},
 		{Seq: 2, Title: "open work", Status: "open"},
@@ -1099,7 +1099,7 @@ func TestIntegratorTaskLinesNameComposedCommits(t *testing.T) {
 	want := []string{
 		"- T1 add the cache, composed as aaa111",
 		"- T3 tune it, composed as None.",
-		"Each task's deliverable, files and current spec version: the epic_get tool with part task and task T<n>.",
+		"Each task's deliverable, files and current spec version: the change_get tool with part task and task T<n>.",
 	}
 	if got := integratorTaskLines(tasks, runs); !slices.Equal(got, want) {
 		t.Errorf("integratorTaskLines = %q, want %q", got, want)

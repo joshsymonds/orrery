@@ -141,7 +141,7 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 	}
 }
 
-// TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch: the role text puts the epic's speed first,
+// TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch: the role text puts the Change's speed first,
 // says which steps churn, that a long command is judged against the measured run times command_metrics gives and the
 // earlier rulings the Watch section gives, and that a churning step is cut and re-specified by a re_brief or a fail, and says an unchanged
 // rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal command,
@@ -149,11 +149,11 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"The epic's speed comes first.",
+		"The Change's speed comes first.",
 		"The Watch section gives the step's start, end and wall time, its commits from the base, the long commands and " +
 			"the watch's evidence of an escalation, and each monitor verdict on the step with its trip and doing line.",
 		"The Watch section names the command_metrics tool, which gives how long each of this repository's commands has " +
-			"run, and when the epic has ruled on escalated requests, it gives those rulings.",
+			"run, and when the Change has ruled on escalated requests, it gives those rulings.",
 		"Churning means a long time, few or no commits, or repeated commands or tests.",
 		"A long command is judged against its measured run times, which command_metrics gives, and the earlier " +
 			"rulings: a command near what this repository measured for it is normal.",
@@ -168,7 +168,7 @@ func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *te
 			t.Errorf("orchestrator role lacks %q", want)
 		}
 	}
-	speed := strings.Index(OrchestratorRole, "The epic's speed comes first.")
+	speed := strings.Index(OrchestratorRole, "The Change's speed comes first.")
 	implementer := strings.Index(OrchestratorRole, "The implementer runs under the selected writer profile")
 	if speed < 0 || speed > implementer {
 		t.Errorf("speed-first paragraph at %d, want it before the implementer paragraph at %d", speed, implementer)

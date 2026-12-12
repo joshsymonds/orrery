@@ -40,7 +40,7 @@ func stoppedReleaseEpicWithSteps(t *testing.T, repo string, steps []store.EpicRe
 	ctx := t.Context()
 	st := epicTestStore(t)
 	now := time.Unix(turnStarted, 0)
-	row := store.EpicRow{
+	row := store.ChangeRow{
 		ID:           epicServiceID,
 		Repository:   repo,
 		Base:         releaseTestBase,

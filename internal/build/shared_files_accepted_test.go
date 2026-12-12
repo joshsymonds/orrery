@@ -12,7 +12,7 @@ import (
 // changed and no batch has integrated, with no after_tasks, is refused by no rule: the file is granted at once.
 func TestSharedFilesAcceptedGrantOfHeldFile(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Files: []string{"mine.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 1, Files: []string{"mine.go"}, Status: taskOpen}
 	peers := []Peer{{Task: task}, openPeer(2, "owned.go"), acceptedPeer(3, "changed.go")}
 	check := OrchestratorCheck(task, peers, recoveryRoles())
 	for _, tc := range []struct {

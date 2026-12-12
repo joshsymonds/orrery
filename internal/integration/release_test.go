@@ -86,7 +86,7 @@ func seedReleaseEpic(t *testing.T, r *buildRig, steps ...store.EpicReleaseStep) 
 		t.Fatalf("open store: %v", err)
 	}
 	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID:           buildRigEpic,
 		Repository:   r.repo,
 		Base:         r.base,
@@ -102,7 +102,7 @@ func seedReleaseEpic(t *testing.T, r *buildRig, steps ...store.EpicReleaseStep) 
 		Changed:      created,
 		Workflow:     nodesPin(t, releaseNodesText),
 		ReleaseSteps: steps,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the release is tagged", Evidence: "release test", Kind: "test"},
 		},
 		Exclusions: []string{buildRigExclusion},

@@ -344,7 +344,7 @@ internal fun WorkSheetBody(
 
 /** What the group of things with no design says it is: epics, contracts, or both, by how many. */
 internal fun looseLabelOf(loose: List<Hung>): String = when {
-    loose.all { it is EpicNode } -> if (loose.size == 1) "an epic with no design" else "epics with no design"
+    loose.all { it is EpicNode } -> if (loose.size == 1) "a Change with no design" else "Changes with no design"
     loose.all { it is ContractNode } -> if (loose.size == 1) "a contract with no design" else "contracts with no design"
     else -> "with no design"
 }

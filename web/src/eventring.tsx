@@ -237,7 +237,7 @@ export function EventRing({
         tone={look.tone}
         kind="epicevent"
         icon={look.icon}
-        label="EPIC"
+        label="CHANGE"
         mark={markOf(eventMarkOf(event.epic, calls))}
         end={
           <button type="button" class="epic-link" onClick={() => calls.openEpic(event.epic)}>

@@ -19,7 +19,7 @@ const kindBuild = "build"
 // turn. A task of an earlier turn that an earlier plan run built is that run's alone, since its build child runs under
 // the earlier plan's path (PlanMark). The interpreter settles and integrates a plan's tasks by this rule, a correction
 // round's closure records them, a loop round counts them as planned, and the clients are shown them.
-func PlanTask(task store.EpicTask, plan store.NodeRun, runs []store.NodeRun) bool {
+func PlanTask(task store.ChangeTask, plan store.NodeRun, runs []store.NodeRun) bool {
 	if task.Turn > plan.Mark {
 		return true
 	}
@@ -51,7 +51,7 @@ func PlanMark(rows Rows) int64 {
 
 // neverBuilt reports whether task is open at generation 0 and no build node run of the epic, among runs, is the
 // task's, running or ended, under any plan run.
-func neverBuilt(task store.EpicTask, runs []store.NodeRun) bool {
+func neverBuilt(task store.ChangeTask, runs []store.NodeRun) bool {
 	if task.Status != taskOpen || task.Generation != 0 {
 		return false
 	}

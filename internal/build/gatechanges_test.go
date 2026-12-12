@@ -144,7 +144,7 @@ func TestMergeGateChanges(t *testing.T) {
 // change is rerun or granted, not failed.
 func TestOrchestratorReadsTheDeclaredGateChangesAndNeverFailsATaskForOne(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 13, Title: "Keep the step open", Deliverable: "the step stays open", Status: taskOpen,
 		Files: []string{"internal/enginehost/record.go"}, Build: store.TaskBuild{Base: "b0se"},
 		GateChanges: []store.GateChange{
@@ -153,7 +153,7 @@ func TestOrchestratorReadsTheDeclaredGateChangesAndNeverFailsATaskForOne(t *test
 	}
 	runner := &Runner{getenv: func(string) string { return "" }}
 	got, err := runner.requestTaskLines(
-		context.Background(), hostexec.NewLocal(), store.EpicRow{Repository: t.TempDir()}, task,
+		context.Background(), hostexec.NewLocal(), store.ChangeRow{Repository: t.TempDir()}, task,
 	)
 	if err != nil {
 		t.Fatalf("requestTaskLines: %v", err)

@@ -147,7 +147,7 @@ func (f *passEvidence) RunTask(
 }
 
 // taskItem returns the evidence item a run of task seq of epic in phase is held to, as the store holds the task
-// (store.EpicTask.RunItem). A run of the task keeps that item as its spec, as enginehost.Evidence.RunTask does.
+// (store.ChangeTask.RunItem). A run of the task keeps that item as its spec, as enginehost.Evidence.RunTask does.
 func taskItem(ctx context.Context, s *store.Store, epic string, seq int64, phase string) (evidence.Item, error) {
 	row, err := s.Epic(ctx, epic)
 	if err != nil {
@@ -170,8 +170,8 @@ func (f *passEvidence) StderrLog(_ context.Context, _ string) ([]byte, string, e
 }
 
 // passPlan is the planner's return for one task, task 1, which builds at check and whose evidence is its conclusion.
-func passPlan() store.EpicPlan {
-	return store.EpicPlan{
+func passPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title: "Build the thing", Deliverable: "The thing holds", Files: []string{"thing.go"},
 			Requirements: []string{"R1"}, Gate: "check",
@@ -213,7 +213,7 @@ func newPassFixture(t *testing.T, reviewGates ...string) *passFixture {
 }
 
 // newPassFixtureWith returns a fixture whose epic declares revs as its reviewers. Its review gates are the names of its
-// enabled task-stage reviewers in order, as epic_create fills them. Its repository has main at the base, recorded as
+// enabled task-stage reviewers in order, as change_create fills them. Its repository has main at the base, recorded as
 // origin's default branch, and the epic has no branch yet.
 func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 	t.Helper()
@@ -235,7 +235,7 @@ func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: setup.epic.Repository, Base: setup.base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
 		ReviewGates: reviewGates, Reviewers: revs,
@@ -297,7 +297,7 @@ func newVerifyingFixture(t *testing.T) *passFixture {
 }
 
 // epic returns the stored epic.
-func (f *passFixture) epic() store.EpicRow {
+func (f *passFixture) epic() store.ChangeRow {
 	f.t.Helper()
 	row, err := f.store.Epic(f.ctx, passEpic)
 	if err != nil {
@@ -307,7 +307,7 @@ func (f *passFixture) epic() store.EpicRow {
 }
 
 // task returns task 1 of the stored epic.
-func (f *passFixture) task() store.EpicTask {
+func (f *passFixture) task() store.ChangeTask {
 	f.t.Helper()
 	return f.epic().Tasks[0]
 }
@@ -638,7 +638,7 @@ func TestPassRedFailingAtBaseSnapshotsRefsAndStartsImplementer(t *testing.T) {
 	if start.CommandGate == nil || start.CommandGate.Name != "check" {
 		t.Errorf("start CommandGate = %+v, want the check gate", start.CommandGate)
 	}
-	if want := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}); start.Workspace != want {
+	if want := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}); start.Workspace != want {
 		t.Errorf("start Workspace = %s, want %s", start.Workspace, want)
 	}
 }
@@ -755,7 +755,7 @@ func TestPassImplementerDoneWithoutCommitGreenAtWorktreeHead(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
 	id := passStep(StageImplement, 1, 0)
-	head := buildCommit(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}))
+	head := buildCommit(t, ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}))
 	f.setStep(id, "done", `{"summary":"done"}`)
 	f.pass()
 	f.expectGreenAt(head)

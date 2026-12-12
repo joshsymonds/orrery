@@ -37,10 +37,10 @@ func legacyEpicRows(runs ...store.NodeRun) kinds.Rows {
 	turns := []store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")}
 	integrated := doneTask(2, 2)
 	integrated.Batch = batchPath
-	tasks := []store.EpicTask{doneTask(1, 1), integrated}
-	epic := store.EpicRow{
+	tasks := []store.ChangeTask{doneTask(1, 1), integrated}
+	epic := store.ChangeRow{
 		ID: decideEpic, Base: legacySynced, StoredBase: legacyStored, Phase: "accepted", Turns: turns, Tasks: tasks,
-		Requirements: []store.EpicRequirement{itemRequirement("R1")},
+		Requirements: []store.ChangeRequirement{itemRequirement("R1")},
 	}
 	return kinds.Rows{Epic: epic, Runs: append([]store.NodeRun{runningPlan(1)}, runs...)}
 }
@@ -69,7 +69,7 @@ func TestEpicBaseLegacyPlanEndsBuiltWhenNoSyncHoldsIt(t *testing.T) {
 		ID: recaptureGreen, Item: "R1", Revision: legacyStored, Phase: evidence.PhaseGreen, State: "ended",
 		NotCaptured: "the capture command is missing",
 	}
-	requirements := []store.EpicRequirement{itemRequirement("R1")}
+	requirements := []store.ChangeRequirement{itemRequirement("R1")}
 	decideCases(t, []decideCase{
 		{
 			name: "skipped and passed syncs end the plan built, with R1 green at the stored base",
@@ -114,7 +114,7 @@ func TestEpicBaseLegacyReviewersStartFromTheSyncedBase(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: legacySynced, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(),
 	}); err != nil {

@@ -112,7 +112,7 @@ func decideGreen(view View) Action {
 	return Action{Kind: ActMove, Next: afterGreen(view.Task, run)}
 }
 
-func greenFailure(task store.EpicTask, reason string) string {
+func greenFailure(task store.ChangeTask, reason string) string {
 	if len(task.AdditionalEvidence) == 0 {
 		return reason
 	}
@@ -130,7 +130,7 @@ func greenNotMet(run store.EvidenceRun) string {
 }
 
 // afterGreen keeps this green and moves to the next proof, or to the first review gate after the last proof.
-func afterGreen(task store.EpicTask, run *store.EvidenceRun) store.TaskBuild {
+func afterGreen(task store.ChangeTask, run *store.EvidenceRun) store.TaskBuild {
 	build := task.Build
 	build.KeepProof(run.ID)
 	build.Rerun = 0

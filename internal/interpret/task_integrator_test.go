@@ -149,7 +149,7 @@ func TestConflictIntegratorBriefCarriesBothSides(t *testing.T) {
 	t.Parallel()
 	c := newTaskClash(t)
 	merge := c.start(t)
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Title: "Title one", Deliverable: "Deliverable one"},
 		{Seq: 2, Title: "Title two", Deliverable: "Deliverable two"},
 		{Seq: 3, Title: "Title three", Deliverable: "Deliverable three"},

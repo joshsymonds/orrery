@@ -51,7 +51,7 @@ func TestTaskParkScopedInterfaceColumnsRoundTrip(t *testing.T) {
 	if err := s.CompleteTurn(ctx, id, 1, plannedTurn(), completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
-	readTask := func(seq int64) EpicTask {
+	readTask := func(seq int64) ChangeTask {
 		t.Helper()
 		row, err := s.Epic(ctx, id)
 		if err != nil {
@@ -63,7 +63,7 @@ func TestTaskParkScopedInterfaceColumnsRoundTrip(t *testing.T) {
 			}
 		}
 		t.Fatalf("epic %s has no task %d", id, seq)
-		return EpicTask{}
+		return ChangeTask{}
 	}
 	if got := readTask(1).Park; got != (TaskPark{}) || got.Parked() {
 		t.Fatalf("park of an unparked task = %+v, want the zero TaskPark", got)

@@ -255,7 +255,7 @@ func (w *integrateWorld) hasRunAt(path string) bool {
 // planner returns an action from does, and returns the action as the store keeps it pending.
 func (w *integrateWorld) actionTurn(action store.EpicActionInput) store.PlannerAction {
 	w.t.Helper()
-	completeTurn(w.t, w.s, store.EpicPlan{
+	completeTurn(w.t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "act on the epic", Outcome: "work", Actions: []store.EpicActionInput{action},
 	})
 	pending, err := w.s.PendingActions(context.Background())

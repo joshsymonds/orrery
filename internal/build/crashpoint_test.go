@@ -233,12 +233,12 @@ func newCrashWorld(t *testing.T) *crashWorld {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: crashEpic, Host: crashHost, Repository: setup.epic.Repository, Base: setup.base, Title: "Build the thing",
 		Approved: "approved text", Intent: "build the thing", Care: "serious", Approach: "one planner turn",
 		ReleaseThen: "release it", Checks: "just check", Phase: "accepted", Created: roundAt(0), Changed: roundAt(0),
 		Gates: setup.epic.Gates,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the thing holds", Evidence: "crash harness", Kind: "test"},
 		},
 	}); err != nil {

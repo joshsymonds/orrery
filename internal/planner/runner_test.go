@@ -34,7 +34,7 @@ var (
 type testResolver struct{}
 
 // Gate returns nil for the command gate check, the agent gate refusal for review, and an unknown-gate error otherwise.
-func (testResolver) Gate(_ context.Context, _ store.EpicRow, name string) error {
+func (testResolver) Gate(_ context.Context, _ store.ChangeRow, name string) error {
 	switch name {
 	case "check":
 		return nil
@@ -46,7 +46,7 @@ func (testResolver) Gate(_ context.Context, _ store.EpicRow, name string) error 
 }
 
 // Judge returns nil for the judge a judge, and an unknown-role error for any other name.
-func (testResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
+func (testResolver) Judge(_ context.Context, _ store.ChangeRow, name string) error {
 	if name == "a judge" {
 		return nil
 	}
@@ -329,12 +329,12 @@ func openRunnerStore(t *testing.T) *store.Store {
 // createRunnerEpic stores runnerEpicID with Requirements R1 and R2, whose created trigger is pending.
 func createRunnerEpic(t *testing.T, s *store.Store) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runnerEpicID, Repository: runnerRepo, Title: "Plan the runner", Approved: "approved text",
 		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
 		Checks: "just check", Phase: "accepted", Created: claimedAt().Add(-time.Minute),
 		Changed: claimedAt().Add(-time.Minute),
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a trigger is claimed", Evidence: "runner test", Kind: "test"},
 			{ID: "R2", Text: "a pending trigger gets a turn", Evidence: "runner test", Kind: "test"},
 		},
@@ -424,7 +424,7 @@ func waitFor(t *testing.T, changes *changeNotice, _ string, cond func() bool) {
 }
 
 // epicOf returns the stored runner epic.
-func epicOf(t *testing.T, s *store.Store) store.EpicRow {
+func epicOf(t *testing.T, s *store.Store) store.ChangeRow {
 	t.Helper()
 	epic, err := s.Epic(context.Background(), runnerEpicID)
 	if err != nil {
@@ -562,7 +562,7 @@ func TestRunnerDoneReturnStoresTasksAndConsumesTrigger(t *testing.T) {
 	if turn.Outline != "one task" || turn.Outcome != "work" {
 		t.Errorf("turn 1 outline, outcome = %q, %q, want one task, work", turn.Outline, turn.Outcome)
 	}
-	wantTasks := []store.EpicTask{{
+	wantTasks := []store.ChangeTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
 		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",

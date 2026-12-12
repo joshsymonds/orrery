@@ -72,7 +72,7 @@ func reproJudges(run store.NodeRun, rows Rows) (Action, bool) {
 // and that judge's reason. A reproduction's exit is never read, so a reproduction with no ruling, one ruled not to
 // contradict red, and one whose judges gave no verdict give nothing. It returns "" for any other Requirement too.
 func Disagreement(rows Rows, id string) string {
-	if !slices.ContainsFunc(rows.Epic.Requirements, func(requirement store.EpicRequirement) bool {
+	if !slices.ContainsFunc(rows.Epic.Requirements, func(requirement store.ChangeRequirement) bool {
 		return requirement.ID == id && isTestItem(requirement)
 	}) {
 		return ""

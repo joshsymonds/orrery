@@ -83,7 +83,7 @@ func (f *startEvidence) StderrLog(_ context.Context, run string) ([]byte, string
 // startSetup is the epic, its base commit, the state directory and the environment the start tests run under. The role
 // file at rolesPath defines the implementer and verifier roles of newStartSetup.
 type startSetup struct {
-	epic      store.EpicRow
+	epic      store.ChangeRow
 	base      string
 	stateDir  string
 	rolesPath string
@@ -136,8 +136,8 @@ func writeTestRoles(tb testing.TB, config string, names ...string) string {
 
 // startTask is task 3 of an epic at attempt one, built at base, with a red run whose log is stored and one failure
 // from the previous attempt.
-func startTask(base string) store.EpicTask {
-	return store.EpicTask{
+func startTask(base string) store.ChangeTask {
+	return store.ChangeTask{
 		Seq:          3,
 		Title:        "Start the steps",
 		Deliverable:  "Steps start under derived ids",
@@ -263,7 +263,7 @@ func TestStartImplementerWorktreeIsDetachedAtBaseUnderTaskDir(t *testing.T) {
 	); err != nil {
 		t.Fatalf("startStep(implement) = %v, want nil", err)
 	}
-	want := ImplementWorktree(setup.stateDir, setup.epic.ID, store.EpicTask{Seq: task.Seq})
+	want := ImplementWorktree(setup.stateDir, setup.epic.ID, store.ChangeTask{Seq: task.Seq})
 	start := onlyStart(t, steps)
 	if start.Workspace != want {
 		t.Fatalf("start Workspace = %s, want %s", start.Workspace, want)
@@ -478,7 +478,7 @@ func TestStartReturnsStartErrorAsIsSoItsSentinelMatches(t *testing.T) {
 }
 
 // reviewTask is task 3 at the review of gate position gatePos of attempt one, built from base to revision.
-func reviewTask(base, revision string, gatePos int64) store.EpicTask {
+func reviewTask(base, revision string, gatePos int64) store.ChangeTask {
 	task := startTask(base)
 	task.Build = store.TaskBuild{Stage: StageReview, Base: base, Revision: revision, Attempt: 1, GatePos: gatePos}
 	return task
@@ -600,7 +600,7 @@ func TestStartReviewGatePositionOutOfRangeErrors(t *testing.T) {
 
 // startFindingTask is task 3 at the verification of finding position 1 of the failed review of gate position 0, built
 // from base to revision. The review raised two findings.
-func startFindingTask(base, revision string) store.EpicTask {
+func startFindingTask(base, revision string) store.ChangeTask {
 	task := startTask(base)
 	task.Build = store.TaskBuild{
 		Stage: StageVerify, Base: base, Revision: revision, Attempt: 1, GatePos: 0, FindingPos: 1,
@@ -749,7 +749,7 @@ func TestStartImplementerLaterAttemptKeepsTheEarlierWork(t *testing.T) {
 		Action{Kind: ActStartStep, Unit: StageImplement, ID: first}); err != nil {
 		t.Fatalf("startStep(first attempt) = %v, want nil", err)
 	}
-	worktree := ImplementWorktree(setup.stateDir, setup.epic.ID, store.EpicTask{Seq: task.Seq})
+	worktree := ImplementWorktree(setup.stateDir, setup.epic.ID, store.ChangeTask{Seq: task.Seq})
 	earlier := buildCommit(t, worktree)
 	task.Build.Attempt = 2
 	second := StepID(setup.epic.ID, task.Seq, StageImplement, task.Build.Attempt, task.Build.Rerun, 0, 0)

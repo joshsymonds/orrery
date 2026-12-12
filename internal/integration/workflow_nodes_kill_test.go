@@ -127,7 +127,7 @@ func seedNodesEpic(t *testing.T, r *buildRig, text string, epicGates []store.Epi
 		t.Fatalf("open store: %v", err)
 	}
 	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID:          buildRigEpic,
 		Repository:  r.repo,
 		Base:        r.base,
@@ -143,7 +143,7 @@ func seedNodesEpic(t *testing.T, r *buildRig, text string, epicGates []store.Epi
 		Changed:     created,
 		Workflow:    nodesPin(t, text),
 		Gates:       epicGates,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
 		},
 		Exclusions: []string{buildRigExclusion},
@@ -168,7 +168,7 @@ func (r *buildRig) nodeRun(t *testing.T, path string) sqlcgen.EpicNodeRun {
 	return sqlcgen.EpicNodeRun{}
 }
 
-// retryNode reruns the parked run of node in the rig's epic through the Epics service, as `orrery epic retry` does.
+// retryNode reruns the parked run of node in the rig's epic through the Epics service, as `orrery change retry` does.
 func (r *buildRig) retryNode(t *testing.T, node string) {
 	t.Helper()
 	if _, err := r.epics().RetryEpic(t.Context(), connect.NewRequest(&v1.RetryEpicRequest{

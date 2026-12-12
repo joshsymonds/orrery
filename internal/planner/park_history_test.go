@@ -123,7 +123,7 @@ func answerRunnerPark(t *testing.T, s *store.Store, at time.Time, actions ...sto
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = s.CompleteTurn(ctx, runnerEpicID, turn.Seq, store.EpicPlan{Actions: actions}, at); err != nil {
+	if err = s.CompleteTurn(ctx, runnerEpicID, turn.Seq, store.PlannerTurnResult{Actions: actions}, at); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	pending, err := s.PendingActions(ctx)

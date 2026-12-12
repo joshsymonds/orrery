@@ -129,7 +129,7 @@ func TestSessionTitleReadersReturnTitleAndOldestPrompt(t *testing.T) {
 	s, path := titleStore(t)
 	const epic = "orrery-1/epic-titles"
 	for _, id := range []string{"e-a", "e-c"} {
-		recorded, err := s.RecordEpicCall(ctx, epic, EpicCaller{Session: id}, "epic_get", engineNowAt())
+		recorded, err := s.RecordEpicCall(ctx, epic, EpicCaller{Session: id}, "change_get", engineNowAt())
 		if err != nil {
 			t.Fatalf("RecordEpicCall %s: %v", id, err)
 		}

@@ -107,12 +107,12 @@ export function DecisionLine(props: DecisionLineProps): JSX.Element {
               (epic.onOpen === undefined ? (
                 <span class="epic-link">
                   <Icon name="pools" />
-                  {`its epic · ${epic.words}`}
+                  {`its Change · ${epic.words}`}
                 </span>
               ) : (
                 <button type="button" class="link epic-link" onClick={() => epic.onOpen?.()}>
                   <Icon name="pools" />
-                  {`its epic · ${epic.words}`}
+                  {`its Change · ${epic.words}`}
                 </button>
               ))}
           </div>

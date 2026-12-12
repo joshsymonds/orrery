@@ -14,7 +14,7 @@ import (
 // Requirement with no judged capture at the stored base, keep the line as it was.
 func TestUnbuiltNamesTheJudgesReason(t *testing.T) {
 	t.Parallel()
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	integrated := store.NodeRun{
 		ID: "int-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
 	}
@@ -25,7 +25,7 @@ func TestUnbuiltNamesTheJudgesReason(t *testing.T) {
 		}
 	}
 	captureR1 := store.NodeWorkID("int-run", 1, "capture R1")
-	epic := store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}}
+	epic := store.ChangeRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.ChangeRequirement{r1}}
 	item := reproItem("the suite passes")
 	amendedEvidence := []store.EvidenceRun{
 		{ID: "red-1", Item: "R1", Phase: evidence.PhaseRed, Revision: "base-1", State: runEnded, Passed: true},

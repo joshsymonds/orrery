@@ -107,7 +107,7 @@ func (r *Runner) failed(ctx context.Context, epic string, seq int64, action stri
 // making no progress: a
 // pass would only take the action again. The task then parks held parked with a planner park whose reason names the
 // action and its error, so the planner is woken to decide what to do, and the task waits for it.
-func (r *Runner) afterAction(ctx context.Context, epic store.EpicRow, view View) {
+func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view View) {
 	seq, from := view.Task.Seq, view.Task.Build
 	failure, stuck := r.stuck.settle(epic.ID, seq, from)
 	if !stuck {

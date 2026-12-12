@@ -23,7 +23,7 @@ func afterRerun(t *testing.T, after ...int64) orchestratorReturn {
 // does. An open task that depends on an unrelated task is not refused.
 func TestAfterTasksRefusesCycleThroughDependsOn(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	cases := []struct {
 		name  string
 		peers []Peer

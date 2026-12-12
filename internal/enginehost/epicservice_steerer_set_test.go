@@ -28,7 +28,7 @@ var errStoreWrite = errors.New("fake store write failed")
 type failingCreate struct{ EpicCommands }
 
 // CreateContractEpic returns errStoreWrite.
-func (failingCreate) CreateContractEpic(context.Context, store.EpicRow, int64) error {
+func (failingCreate) CreateContractEpic(context.Context, store.ChangeRow, int64) error {
 	return errStoreWrite
 }
 
@@ -45,7 +45,7 @@ func concreteStore(t *testing.T, m *Manager) *store.Store {
 
 // rowRender is the Render of the steering tests: the epic's title as its contract line and its seed decision ids as its
 // log line, so a steering prompt shows that the created epic's own contract and log reached its session.
-func rowRender(row store.EpicRow) ([]string, error) {
+func rowRender(row store.ChangeRow) ([]string, error) {
 	ids := make([]string, 0, len(row.Decisions))
 	for _, decision := range row.Decisions {
 		ids = append(ids, decision.ID)
@@ -139,7 +139,7 @@ func wantStartedSteerer(t *testing.T, m *Manager, path, repo string, before int)
 	}
 	want := strings.Join([]string{
 		steeringInstruction,
-		"Epic: " + epicServiceID,
+		"Change: " + epicServiceID,
 		"Contract: Epic service",
 		"Log: D1 D2 D3",
 	}, "\n")

@@ -5,6 +5,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { type DeviceIdentity, type DeviceStorage, pageDevice, pageStorage, register } from "./device";
 import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
 import { Contracts } from "./gen/orrery/v1/contracts_pb";
+import { Delivery } from "./gen/orrery/v1/delivery_pb";
 import { Designs } from "./gen/orrery/v1/designs_pb";
 import { Epics, Evidence, Steps } from "./gen/orrery/v1/epics_pb";
 import { ConversationAckSchema, Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
@@ -128,6 +129,7 @@ export function createClients(transport: Transport, options: ClientsOptions = {}
     picker: createClient(Picker, transport),
     epics: createClient(Epics, transport),
     contracts: createClient(Contracts, transport),
+    delivery: createClient(Delivery, transport),
     designs: createClient(Designs, transport),
     evidence: createClient(Evidence, transport),
     steps: createClient(Steps, transport),

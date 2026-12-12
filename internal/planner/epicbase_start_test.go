@@ -68,12 +68,12 @@ func rewriteOrigin(t *testing.T, repo baseStartRepo) string {
 // task and no branch, and its created trigger pending.
 func createBaseStartEpic(t *testing.T, s *store.Store, repo baseStartRepo) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: baseStartEpic, Repository: repo.checkout, Base: repo.base, StoredBase: repo.base,
 		Title: "Start from origin's main", Approved: "approved text", Intent: "start from origin's main",
 		Care: "serious", Approach: "one planner turn", ReleaseThen: "release it", Checks: "just check",
 		Phase: "accepted", Created: claimedAt().Add(-time.Minute), Changed: claimedAt().Add(-time.Minute),
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a trigger is claimed", Evidence: "runner test", Kind: "test"},
 			{ID: "R2", Text: "a pending trigger gets a turn", Evidence: "runner test", Kind: "test"},
 		},
@@ -99,7 +99,7 @@ func runBaseStartTurn(
 }
 
 // baseStartRow returns the stored baseStartEpic.
-func baseStartRow(t *testing.T, s *store.Store) store.EpicRow {
+func baseStartRow(t *testing.T, s *store.Store) store.ChangeRow {
 	t.Helper()
 	row, err := s.Epic(context.Background(), baseStartEpic)
 	if err != nil {

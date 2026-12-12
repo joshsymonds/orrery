@@ -107,7 +107,7 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	}
 
 	const declared = "the reviewer needs the owner's call on the test"
-	_, causes := gapTurnClaim(t, s, store.EpicPlan{
+	_, causes := gapTurnClaim(t, s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "declare the gap", Outcome: "complete",
 		Unresolvable: []store.GapDeclaration{{
 			Gap: "reviewer:" + testParsimony, Reason: declared, Recommended: store.ChoiceCorrect,

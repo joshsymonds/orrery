@@ -18,7 +18,7 @@ import (
 
 // scratchEpic returns an epic whose repository is a new git repository under a new HOME, with epicGates as its gates,
 // and the environ that names that HOME.
-func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, []string) {
+func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.ChangeRow, []string) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -31,7 +31,7 @@ func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, []st
 	if out, gitErr := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); gitErr != nil {
 		t.Fatalf("git init %s: %v: %s", repo, gitErr, out)
 	}
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Repository: repo, Gates: epicGates}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Repository: repo, Gates: epicGates}
 	epic.Base = commitScratch(t, repo, "")
 	return epic, []string{"HOME=" + home}
 }
@@ -155,7 +155,7 @@ func TestResolverJudgeEndsWithTheCheckContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	resolve := NewResolver(withRoles(t, nil, "reviewer"), nil)
-	if err := resolve.Judge(ctx, store.EpicRow{}, "reviewer"); !errors.Is(err, context.Canceled) {
+	if err := resolve.Judge(ctx, store.ChangeRow{}, "reviewer"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Judge(reviewer) = %v, want an error wrapping context.Canceled", err)
 	}
 }

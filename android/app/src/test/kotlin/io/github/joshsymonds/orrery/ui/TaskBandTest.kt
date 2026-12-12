@@ -81,7 +81,7 @@ class TaskBandTest {
     fun theStripDrawsOneChipPerTaskInTaskOrderWithItsPips() {
         showBand(detail())
 
-        composeRule.onNodeWithContentDescription("this epic's tasks").assertExists()
+        composeRule.onNodeWithContentDescription("this Change's tasks").assertExists()
         listOf(DONE_TASK, CURRENT_TASK, PLANNED_TASK, CHECKING_TASK).forEach { id ->
             composeRule.onNodeWithTag("task-chip:$id").assertTextContains("Parser $id")
         }

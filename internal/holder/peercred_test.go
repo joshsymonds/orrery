@@ -44,6 +44,10 @@ func TestPeerUIDBothEnds(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: PeerUID = %d, want os.Getuid() = %d", side.name, got, want)
 		}
+		uid, pid, err := PeerCredentials(side.conn)
+		if err != nil || uid != want || pid != os.Getpid() {
+			t.Errorf("%s: peer = (%d, %d, %v), want (%d, %d, nil)", side.name, uid, pid, err, want, os.Getpid())
+		}
 	}
 }
 

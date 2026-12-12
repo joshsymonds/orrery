@@ -197,7 +197,7 @@ type contractEpicSetAside struct {
 }
 
 // CreateContractEpic sets the contract aside, then stores row through the store.
-func (s contractEpicSetAside) CreateContractEpic(ctx context.Context, row store.EpicRow, version int64) error {
+func (s contractEpicSetAside) CreateContractEpic(ctx context.Context, row store.ChangeRow, version int64) error {
 	if err := s.SetAsideContract(ctx, s.id, store.ContractChange{At: contractEpicAt + 1}); err != nil {
 		return err
 	}

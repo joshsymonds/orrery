@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -75,7 +74,7 @@ func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Ti
 	to := now().Unix() + 1
 	from := to - *days*secondsPerDay
 	client := orreryv1connect.NewUsageClient(
-		&http.Client{Transport: clientTransport{base: http.DefaultTransport}}, *rawURL)
+		ServeHTTPClient(), *rawURL)
 	resp, err := client.ModelTotals(ctx, connect.NewRequest(&orreryv1.UsageModelTotalsRequest{From: from, To: to}))
 	if err != nil {
 		return fmt.Errorf("orrery usage: model totals: %w", err)

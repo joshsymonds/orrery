@@ -27,13 +27,13 @@ type countingEpicStore struct {
 	listingCalls atomic.Int64
 }
 
-func (c *countingEpicStore) Epics(ctx context.Context) ([]store.EpicRow, error) {
+func (c *countingEpicStore) Epics(ctx context.Context) ([]store.ChangeRow, error) {
 	c.epicsCalls.Add(1)
 	c.t.Error("ListEpics read Epics, want EpicListings")
 	return c.Store.Epics(ctx)
 }
 
-func (c *countingEpicStore) EpicListings(ctx context.Context) ([]store.EpicRow, error) {
+func (c *countingEpicStore) EpicListings(ctx context.Context) ([]store.ChangeRow, error) {
 	c.listingCalls.Add(1)
 	return c.Store.EpicListings(ctx)
 }
@@ -46,7 +46,7 @@ func TestEpicSummaryReadMatchesFullRead(t *testing.T) {
 	const epics = 4
 	for n := range epics {
 		id := fmt.Sprintf("synthetic-repo-0000000/summary-read-%d", n)
-		if err := st.CreateEpic(ctx, store.EpicRow{
+		if err := st.CreateEpic(ctx, store.ChangeRow{
 			ID: id, Repository: "/work/synthetic-repo", Title: "Summary read", Phase: "accepted",
 			Approved: "Synthetic approval.", Intent: text, Care: "serious", Approach: "Synthetic approach.",
 			Checks:  "just check",

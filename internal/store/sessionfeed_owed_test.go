@@ -36,7 +36,7 @@ func sessionFeedOwedQuiet(t *testing.T, feed *sessionFeedRecorder, what string) 
 // sessionFeedOwedQuestion completes the first turn of epic with one question, which raises it.
 func sessionFeedOwedQuestion(ctx context.Context, t *testing.T, s *Store, epic string) {
 	t.Helper()
-	plan := EpicPlan{Outcome: "wait", Questions: []EpicQuestionInput{
+	plan := PlannerTurnResult{Outcome: "wait", Questions: []EpicQuestionInput{
 		shapedQuestion("which-store", "Which store holds the plan?"),
 	}}
 	if err := s.CompleteTurn(ctx, epic, 1, plan, completedAt()); err != nil {
@@ -54,8 +54,8 @@ func TestSessionFeedOwedStreamFeedNamesOwedSessions(t *testing.T) {
 	steered := fullEpic(claimEpic)
 	steered.Steerer = "S"
 	createEpic(t, s, steered)
-	if _, err := s.RecordEpicCall(ctx, claimEpic, EpicCaller{Session: "S"}, "epic_create", claimedAt()); err != nil {
-		t.Fatalf("RecordEpicCall epic_create by S: %v", err)
+	if _, err := s.RecordEpicCall(ctx, claimEpic, EpicCaller{Session: "S"}, "change_create", claimedAt()); err != nil {
+		t.Fatalf("RecordEpicCall change_create by S: %v", err)
 	}
 	if _, err := s.ClaimTurn(ctx, claimEpic, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn %s: %v", claimEpic, err)

@@ -37,7 +37,7 @@ func TestFollowsCountsAnsweredRecommendationsPerLabelAcrossEpics(t *testing.T) {
 	// their label or recommendation is cleared afterwards.
 	// Seq 1 is answered as recommended, 2 with other, 3 stays open, 4 is replaced, 5 has no label and 6 no
 	// recommendation.
-	first := EpicPlan{Outcome: "wait", Questions: []EpicQuestionInput{
+	first := PlannerTurnResult{Outcome: "wait", Questions: []EpicQuestionInput{
 		shapedQuestion("which-store", "Which store holds the plan?"),
 		shapedQuestion("which-store", "Which store holds the tells?"),
 		shapedQuestion("which-store", "Which store holds the notes?"),
@@ -49,7 +49,7 @@ func TestFollowsCountsAnsweredRecommendationsPerLabelAcrossEpics(t *testing.T) {
 		t.Fatalf("CompleteTurn %s: %v", claimEpic, err)
 	}
 	// Seq 1 and 2 are answered as recommended; seq 3 is answered with a declared choice that is not recommended.
-	second := EpicPlan{Outcome: "wait", Questions: []EpicQuestionInput{
+	second := PlannerTurnResult{Outcome: "wait", Questions: []EpicQuestionInput{
 		shapedQuestion("which-store", "Which store for the second epic?"),
 		shapedQuestion("backend", "Which backend?"),
 		shapedQuestion("tick-rate", "How often in the second epic?"),
@@ -115,7 +115,10 @@ func TestFollowsIsNoneWithoutAnAnsweredRecommendation(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, claimEpic, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	open := EpicPlan{Outcome: "wait", Questions: []EpicQuestionInput{shapedQuestion("which-store", "Which store?")}}
+	open := PlannerTurnResult{
+		Outcome:   "wait",
+		Questions: []EpicQuestionInput{shapedQuestion("which-store", "Which store?")},
+	}
 	if err := s.CompleteTurn(ctx, claimEpic, 1, open, completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

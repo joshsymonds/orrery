@@ -39,7 +39,25 @@ private val STEP_WHO = mapOf(
 
 // The server's phrases for a design that is done: every contract shipped, or every one set aside. Such a design runs no
 // step and asks nothing, so the inbox reads no record of it.
-private val FINISHED_STATES = setOf("released", "set aside")
+private val FINISHED_STATES = setOf("released", "set aside", "fulfilled")
+
+/** The server judges the combined result; a member's release never speaks for it. */
+internal enum class DeliveryStatus(val pill: HeldPill, val dot: DotTone, val sentence: String) {
+    ACTIVE(HeldPill("active", WordTone.LIVE), DotTone.LIVE, "The Plan is active."),
+    WAITING(HeldPill("awaiting your decision", WordTone.ATTENTION), DotTone.ATTENTION, "A proposal needs your decision."),
+    VERIFYING(HeldPill("verifying", WordTone.LIVE), DotTone.LIVE, "Verifying the combined result."),
+    NEEDS_WORK(HeldPill("needs work", WordTone.ENGINE), DotTone.ENGINE, "The combined result needs work."),
+    FULFILLED(HeldPill("fulfilled", WordTone.OK), DotTone.OK, "The agreement is fulfilled."),
+}
+
+internal fun deliveryStatus(state: String): DeliveryStatus? = when (state) {
+    "active" -> DeliveryStatus.ACTIVE
+    "awaiting_owner" -> DeliveryStatus.WAITING
+    "verifying" -> DeliveryStatus.VERIFYING
+    "needs_work" -> DeliveryStatus.NEEDS_WORK
+    "fulfilled" -> DeliveryStatus.FULFILLED
+    else -> null
+}
 
 /** Whether the inbox reads [design]'s record: it is not finished, so it may run a step or ask something. */
 internal fun readsRecord(design: DesignRow): Boolean = design.state !in FINISHED_STATES
@@ -121,6 +139,7 @@ private fun contractsAsk(contracts: List<DesignContractRow>): String {
  * proposed contracts ask, joined by middots. Empty when it asks nothing.
  */
 internal fun designAsks(design: DesignRow, record: DesignRecordRow?): String {
+    deliveryStatus(design.state)?.let { return if (it == DeliveryStatus.WAITING) it.pill.text else "" }
     val questions = recordQuestionsOf(record).size
     return listOf(if (questions == 0) "" else "${pluralOf(questions, "question")} open", contractsAsk(design.contracts))
         .filter { it.isNotEmpty() }
@@ -204,6 +223,7 @@ internal fun startWords(contract: DesignContractRow): String =
  * start, wait, accepted, proposed and set aside, each count that is not zero, in that order.
  */
 internal fun designStateWords(design: DesignRow, record: DesignRecordRow?, now: Long): String {
+    deliveryStatus(design.state)?.let { return it.pill.text }
     if (design.contracts.isEmpty()) return ownsNothingState(design, record, now).joinToString(" · ") { it.text }
     val states = design.contracts.map { childState(design, it).words }
     val proposed = states.count { it == "proposed" }
@@ -230,6 +250,7 @@ internal fun designStateWords(design: DesignRow, record: DesignRecordRow?, now: 
  * nothing.
  */
 internal fun designNowSentence(design: DesignRow, record: DesignRecordRow?): String {
+    deliveryStatus(design.state)?.let { return it.sentence }
     val clauses = mutableListOf<String>()
     val running = runningStepsOf(design.id, record)
     val scouts = running.count { it.who == "scout" }

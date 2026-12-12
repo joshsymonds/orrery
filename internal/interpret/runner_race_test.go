@@ -15,7 +15,7 @@ type turnCommit struct {
 	Store
 	s    *store.Store
 	turn int64
-	plan store.EpicPlan
+	plan store.PlannerTurnResult
 	err  error
 	done bool
 }
@@ -46,7 +46,7 @@ func TestTurnCommittedAfterEpicReadBuildsItsTasks(t *testing.T) {
 	// The built-in epic's cost run prepares at the base and starts its check, so the epic is on a repository that exists
 	// and the runners are given the checks.
 	repo, base := nodeRepo(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: builtinPin(t),
 	}); err != nil {

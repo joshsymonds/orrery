@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -16,6 +18,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	publicv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -32,6 +37,9 @@ import (
 
 // evidenceKillEpic is the id of the epic the test creates. Its repository prefix has the form a contract requires.
 const evidenceKillEpic = "evidence-0123456/kill-test"
+
+// evidenceKillAgreement is the agreement the single execution proves.
+const evidenceKillAgreement = "evidence-0123456/judgment"
 
 // evidenceKillAt is the unix time the test proposes and accepts its contract at.
 const evidenceKillAt = 1700000000
@@ -144,12 +152,12 @@ func (r *evidenceKillRig) steps() enginev1connect.StepsClient {
 	return enginev1connect.NewStepsClient(r.f.client, cli.SessionBaseURL)
 }
 
-// createEpic accepts the rig's contract in the store file, then creates the rig's epic by its id: one Requirement whose
-// evidence is the committed README, judged against its conclusion.
+// createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
+// its one Requirement and pins the repository's workflow; its evidence is the committed README.
 func (r *evidenceKillRig) createEpic(t *testing.T) {
 	t.Helper()
 	contract := &v1.EpicContract{
-		Id:         evidenceKillEpic,
+		Id:         evidenceKillAgreement,
 		Repository: r.repo,
 		Title:      "Evidence kill test",
 		Intent:     "A SIGKILL during a judge loses nothing and runs nothing twice.",
@@ -168,31 +176,91 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 	}
 	body, err := protojson.Marshal(contract)
 	if err != nil {
-		t.Fatalf("encode contract %s: %v", evidenceKillEpic, err)
+		t.Fatalf("encode contract %s: %v", evidenceKillAgreement, err)
 	}
 	st, err := store.Open(t.Context(), r.f.dbPath, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	writer := store.EngineAdd{ID: "evidence-director", Dir: r.repo, State: "idle", Host: testHost}
+	if err = st.ApplyEngine(t.Context(), []store.EngineOp{writer}, time.Unix(evidenceKillAt, 0)); err != nil {
+		t.Fatal(err)
+	}
 	version := store.ContractVersion{
 		Repository: r.repo, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
-		At: evidenceKillAt,
+		At: evidenceKillAt, Writer: writer.ID,
 	}
-	if err = st.ProposeContract(t.Context(), evidenceKillEpic, version); err != nil {
-		t.Fatalf("propose contract %s: %v", evidenceKillEpic, err)
+	if err = st.ProposeContract(t.Context(), evidenceKillAgreement, version); err != nil {
+		t.Fatalf("propose contract %s: %v", evidenceKillAgreement, err)
 	}
-	if err = st.AcceptContract(t.Context(), evidenceKillEpic, store.ContractChange{At: evidenceKillAt}); err != nil {
-		t.Fatalf("accept contract %s: %v", evidenceKillEpic, err)
+	if err = st.AcceptContract(
+		t.Context(),
+		evidenceKillAgreement,
+		store.ContractChange{At: evidenceKillAt},
+	); err != nil {
+		t.Fatalf("accept contract %s: %v", evidenceKillAgreement, err)
 	}
 	if err = st.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
-	_, err = r.epics().CreateEpic(t.Context(), connect.NewRequest(&v1.CreateEpicRequest{
-		Id: evidenceKillEpic, Base: r.base, Workflow: evidenceKillWorkflow,
-	}))
+	contract.Id = evidenceKillEpic
+	spec, err := protojson.Marshal(contract)
 	if err != nil {
-		t.Fatalf("create epic %s: %v", evidenceKillEpic, err)
+		t.Fatal(err)
 	}
+	client := orreryv1connect.NewDeliveryClient(r.f.client, cli.SessionBaseURL)
+	proposal := connect.NewRequest(&publicv1.DeliveryDecideRequest{
+		Contract: evidenceKillAgreement, Version: 1, Action: "plan", Reason: "Use the committed README.",
+		Proposed: &publicv1.DeliveryPlan{Changes: []*publicv1.DeliveryChange{{
+			Id: evidenceKillEpic, Repository: r.repo, Title: contract.GetTitle(), Base: r.base, Target: "main",
+			Reason: "The judge reads the supplied evidence.", Owns: []string{"R1"}, Specification: string(spec),
+			Workflow: evidenceKillWorkflow,
+		}}},
+	})
+	proposal.Header().Set(protocol.HeaderSession, writer.ID)
+	plan, err := client.Decide(t.Context(), proposal)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	r.beginDelivery(t, client, plan.Msg.GetRecord().GetPlan().GetRevision())
+	if got := r.epicRecord(t).GetWorkflow().GetName(); got != evidenceKillWorkflow {
+		t.Fatalf("pinned workflow = %q, want %q", got, evidenceKillWorkflow)
+	}
+}
+
+// The private client shares serve's uid and can copy every public header. Only the guarded public process may
+// start the work. Exercise the real session socket and both built binaries before interrupting the judge.
+func (r *evidenceKillRig) beginDelivery(t *testing.T, private orreryv1connect.DeliveryClient, revision int64) {
+	t.Helper()
+	ctx := t.Context()
+	serve, base := startAPIServe(t, r.f.env, r.f.server)
+	registerServeDevices(t, base, exampleLogin)
+	public := orreryv1connect.NewDeliveryClient(&http.Client{}, base)
+	begin := &publicv1.DeliveryDecideRequest{
+		Contract: evidenceKillAgreement, Version: 1, Plan: revision,
+		Action: "begin", Reason: "Use the approved fixture with discovery open.", Accepting: []string{"discovery"},
+	}
+	if _, err := private.Decide(ctx, connect.NewRequest(begin)); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("callerless private begin: %v", err)
+	}
+	forged := guardedRequest(begin)
+	forged.Header().Set(protocol.HeaderOwnerLogin, exampleLogin)
+	if _, err := private.Decide(ctx, forged); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("private begin with copied public identity: %v", err)
+	}
+	if _, err := public.Decide(ctx, connect.NewRequest(begin)); err == nil {
+		t.Fatal("public begin without authentication")
+	}
+	reply, err := public.Decide(ctx, guardedRequest(begin))
+	if err != nil {
+		t.Fatalf("public begin: %v", err)
+	}
+	decisions := reply.Msg.GetRecord().GetDecisions()
+	if len(decisions) != 2 || decisions[0].GetActor() != "director" || decisions[1].GetActor() != "owner" ||
+		decisions[1].GetSession() != "" {
+		t.Fatalf("decision attribution: %v", decisions)
+	}
+	wantExit(t, serve.stop(t), 0)
 }
 
 // runEvidence starts the run of the epic's R1 at the base commit in phase green, and returns its id.
@@ -360,21 +428,21 @@ func (r *evidenceKillRig) requireLegacyBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	record, err := st.Contract(t.Context(), evidenceKillEpic)
+	record, err := st.Contract(t.Context(), evidenceKillAgreement)
 	if err != nil {
-		t.Fatalf("read contract %s: %v", evidenceKillEpic, err)
+		t.Fatalf("read contract %s: %v", evidenceKillAgreement, err)
 	}
 	if err = st.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
 	if len(record.Versions) != 1 {
-		t.Fatalf("versions of %s = %d, want 1", evidenceKillEpic, len(record.Versions))
+		t.Fatalf("versions of %s = %d, want 1", evidenceKillAgreement, len(record.Versions))
 	}
 	body := record.Versions[0].Body
 	for _, key := range []string{`"verb"`, `"survives"`, `"tests"`, `"reason"`} {
 		if strings.Contains(body, key) {
 			t.Fatalf("stored body of %s holds %s, want a body from before the contract fields: %s",
-				evidenceKillEpic, key, body)
+				evidenceKillAgreement, key, body)
 		}
 	}
 }

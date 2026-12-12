@@ -1602,7 +1602,7 @@ function stateNote(root: HTMLElement): string {
 // epicNoteOf is the one line an epic page draws in place of its body: the loading or could-not-read line, or the empty
 // string when the epic's page is drawn.
 function epicNoteOf(root: HTMLElement): string {
-  return root.querySelector('section[aria-label="epic"] > p.side-note')?.textContent ?? "";
+  return root.querySelector('section[aria-label="Change"] > p.side-note')?.textContent ?? "";
 }
 
 // nowAsk is the Ask the epic page's Now section draws, or null when it draws none.
@@ -1930,10 +1930,10 @@ test("FixtureTransport: page/epic-loading draws loading the epic, with no button
   return withStory(
     t,
     Page["epic-loading"],
-    (root) => epicNoteOf(root) === "loading the epic…",
+    (root) => epicNoteOf(root) === "loading the Change…",
     (root) => {
       assertNoFailure(root);
-      assertNone(root.querySelector('section[aria-label="epic"] > button'), "no button is drawn");
+      assertNone(root.querySelector('section[aria-label="Change"] > button'), "no button is drawn");
     },
   );
 });
@@ -1943,10 +1943,10 @@ test("FixtureTransport: page/epic-unavailable draws the could-not-read line with
   return withStory(
     t,
     Page["epic-unavailable"],
-    (root) => epicNoteOf(root) === "The server could not read this epic.",
+    (root) => epicNoteOf(root) === "The server could not read this Change.",
     (root) => {
       assertNoFailure(root);
-      const again = root.querySelector('section[aria-label="epic"] > button');
+      const again = root.querySelector('section[aria-label="Change"] > button');
       assert.equal(again?.textContent, "Try again", "the read can be tried again");
     },
   );
@@ -2295,7 +2295,7 @@ test("FixtureTransport: a story whose after rejects draws no failure and no erro
 
 // searchValue is the words in the inbox's search field, or null while the field is shut.
 function searchValue(root: HTMLElement): string | null {
-  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search sessions and epics"]');
+  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search sessions and Changes"]');
   return field?.value ?? null;
 }
 

@@ -177,7 +177,7 @@ func TestContractRecordProposeOfHeldIDIsErrContractExistsAndStoresNothing(t *tes
 		t.Fatalf("held contract changed: versions %+v, states %+v", got.Versions, got.States)
 	}
 
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: epicID, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Care: "serious", Phase: "accepted",
 		Created: time.Unix(contractProposedAt, 0), Changed: time.Unix(contractProposedAt, 0),
 		PhaseAt: time.Unix(contractProposedAt, 0),

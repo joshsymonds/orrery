@@ -238,7 +238,7 @@ private fun ProjectHead(project: Project, now: Long) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen)) {
             HeadCount(Glyph.CHAT, countWords(conversationsOf(project), "conversation", "conversations"), "chat")
-            HeadCount(Glyph.POOLS, countWords(epics, "epic", "epics"), "epics")
+            HeadCount(Glyph.POOLS, countWords(epics, "Change", "Changes"), "epics")
             if (waits > 0) {
                 HeadCount(Glyph.QUESTION, waitsWords(waits), "waits", OrreryTokens.Role.attention, bold = true)
             }

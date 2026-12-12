@@ -39,7 +39,7 @@ func needsFilesView(status, result string) View {
 	return View{
 		Epic: decideEpic,
 		Step: &store.StepRow{ID: "impl-step", End: endReturned, Status: status, Result: result},
-		Task: store.EpicTask{Seq: 3, Build: build},
+		Task: store.ChangeTask{Seq: 3, Build: build},
 	}
 }
 

@@ -24,7 +24,7 @@ func retryPlannedStore(t *testing.T) *Store {
 	}
 	first := chainTask("write the store")
 	first.Files = []string{"index.go", "store.go"}
-	plan := EpicPlan{Tasks: []EpicTaskInput{first, chainTask("write the index"), chainTask("write the test")}}
+	plan := PlannerTurnResult{Tasks: []EpicTaskInput{first, chainTask("write the index"), chainTask("write the test")}}
 	if err = s.CompleteTurn(ctx, taskRetryEpic, turn.Seq, plan, completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
@@ -49,7 +49,13 @@ func retryTurn(t *testing.T, s *Store, actions ...EpicActionInput) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = s.CompleteTurn(ctx, taskRetryEpic, turn.Seq, EpicPlan{Actions: actions}, completedAt()); err != nil {
+	if err = s.CompleteTurn(
+		ctx,
+		taskRetryEpic,
+		turn.Seq,
+		PlannerTurnResult{Actions: actions},
+		completedAt(),
+	); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 }
@@ -89,7 +95,7 @@ func retrySplit() []SplitTask {
 }
 
 // retryTaskOf returns the stored task seq of taskRetryEpic, as the store reads it back.
-func retryTaskOf(t *testing.T, s *Store, seq int64) EpicTask {
+func retryTaskOf(t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	row, err := s.Epic(context.Background(), taskRetryEpic)
 	if err != nil {
@@ -101,7 +107,7 @@ func retryTaskOf(t *testing.T, s *Store, seq int64) EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", taskRetryEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // TestTaskParkScopedRetryTaskReleasesOnlyItsTask checks that a retry_task of a parked task clears that task's park and

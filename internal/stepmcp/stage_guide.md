@@ -39,20 +39,26 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - contract_draft stores a draft of a contract under an id, in the design named by design when one is given. A draft has no versions and is not a contract until contract_propose proposes it under the same id.
 - contract_propose stores the contract in the file at path as version 1, in state proposed. contract_revise stores the file at path as a new version of a stored contract, by id. Both read the file in the shape contract_propose reads: one JSON object in protobuf JSON field names, with an optional decisions array.
 - Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Check the draft against each one. Where the draft departs from a principle, change the draft, or put the departure to the owner as a decision of the contract, a D row. A steelman pass reads the contract's decisions, open and answered, each answered one with its answer and who gave it, and a departure with no decision recorded for it is a finding.
-- contract_revise revises a proposed contract only. A set aside contract is proposed again by contract_reopen first. An accepted contract that no epic holds is set aside with contract_set_aside and then reopened. Once an epic holds a contract's id, the contract is that epic's record: it is not set aside, and epic_close closes the epic to stop its work.
+- contract_revise revises a proposed contract only. Before Begin, contract_set_aside removes an unstarted proposal from consideration; it can be proposed again by contract_reopen. After Begin, use plan_decide instead of editing the staged contract.
 
-## Contract boundaries and build order
+## Director authority and delivery
 
-A contract promises one coherent, independently deliverable and verifiable outcome of any size. Keep the owner's summary short and picture-first: show the result, plain criteria and real decisions. Keep all the detail needed to build and verify it in the contract. No line, task or file count decides the boundary.
+For new work: one Design, one agreement with canonical Requirements, one Plan at a time. Propose the agreement, then save the Plan before asking the owner to begin. Keep the owner's summary short and picture-first. Show the result, acceptance criteria, real decisions, what each Change ships, which Changes can run together and why any must wait. Initial acceptance belongs to the owner. Have the owner begin the exact pair directly. Never manufacture assent, infer it from an event or create an execution outside the Plan.
 
-- Challenge gratuitous fragmentation. If the pieces only deliver or prove the result together, keep them in one contract. Separate contracts when each can ship and be verified on its own and there is a reason to deliver them separately.
-- The owner asks for "Creating epics in parallel with interfaces and structures first, and then everything fanning out afterwards" (2026-12-11). Apply this inside each epic too: shared interfaces and structures first, then tasks in parallel except for actual dependencies. Internal parallelism is not a reason to split a contract.
-- A design's contracts run as epics. Each starts from the default branch, so it can use another epic's work only after that release lands, including while its checks run again (verifying).
-- For a design with separate outcomes, list the interfaces its contracts share: wire messages, schemas, store tables, types and signatures. Name who defines each and who uses it. Avoid waiting on unrelated behavior: a shared interface can itself ship first when it is a useful, independently verifiable deliverable. Otherwise build it in the first tasks of the coherent outcome.
-- A contract that needs the earlier one's behavior, such as a test that depends on it, starts after the whole of it, and design_order's reason says which behavior it needs.
-- An edge is only for behavior the later contract needs. Record no chosen wait: not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, and not because two contracts change the same files, which integration merges. Contracts with no edge between them build at once. A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then.
-- design_order records each edge with its reason, and the steelman's discovery pass reads the edges. An edge whose reason is not a behavior the later contract needs is a finding there.
-- Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side, so the pass on a draft reads its edges, and a draft proposed under its id keeps them. An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped.
+- Use plan_get with exactly one of design, contract or change. Read part index for keys. With part requirement and key R2, read the exact claim, contribution and evidence; part change takes the Change id, part decision its 1-based number. For full details read part body, plan, ownerBody, pendingBody or pendingPlan. Follow offsets. Read part ownerBody separately. For the accepted Plan read part plan with plan set to acceptedPlan and no version. Never pair ownerVersion with acceptedPlan: the owner may have accepted a later Plan without accepting intervening agreement edits. When replacing a Plan, retain each unchanged Change by id alone, e.g. {"id":"repo/ui"}. Give full specifications for new or changed work. Omit removed ids. To inspect a past judgment, read part decision, then use its snapshot, version and plan with the desired requirement key. Omit snapshot to read live proof.
+- Use plan_decide with contract, version, plan (0 for the first) and pendingSeq from that read plus action and reason. Session determines authority. After a conflict reread first. Action plan saves a complete proposed graph, independently of the agreement version. Include changes with stable id, title, repository, host, base, target, optional workflow, reason, owns, contributes and after edges {change, reason}. Each specification is a contract-body JSON string matching that Change, with its own deliverable and evidence for exactly the assigned canonical IDs. Every Requirement has one owning Change and may have contributors. Keep shipped history; give corrective work a fresh id.
+- The owner wants “Creating epics in parallel with interfaces and structures first, and then everything fanning out afterwards” (2026-12-11). Make independent releases Changes. Build shared interfaces first; wait only on behavior the later Change actually needs. No waits for convenience, file overlap, merge conflicts or real data. Apply the same judgment inside each Change's task graph.
+- Owner (2026-12-12): “the Director and Orchestrator should have latitude to use their intelligence properly to accept, reject, or overall change the contract.” After begin, with pendingSeq zero, accept or reject implementation proposals and resolve routine fixes yourself. These decisions are attributed to you, never the owner. Use plan for an execution change or revise with a complete body JSON string and proposed graph to apply an equivalent agreement revision. Record the before and after, evidence, cumulative effect since the last owner baseline and why you judged it preserves the result. Never change an owner decision or weaken verification to match the build.
+- Involve the owner only if “the acceptance criteria or the contract itself are meaningfully changed or threatened” or implementation “would go wildly out of scope” (2026-12-12). Judge consequences, not field names. Use ask with the exact proposal, which stays pending. When the threat itself needs a decision before a replacement is known, ask with reason alone to preserve the existing scope. Put the accepted result beside the proposal, explain what waits, what accepting or rejecting does, cost and reversibility, then recommend and say why. Only an actual owner answer settles it with accept or reject, using pendingSeq without substituting a new proposal. Report what happens next in one line.
+- Judge the combined result at the released revisions, including interactions across Changes. Read every exact claim and its evidence; a set of shipments alone proves nothing. As the Design's working Director, use plan_decide action judge with the current snapshot and verdicts [{requirement, verdict, reason, runs}] for all Requirements. Cite applicable run IDs for holds or fails. Inapplicable runs are history only. Use undetermined when evidence cannot settle a claim. Gather missing proof or plan corrective work and judge the new result again.
+
+## Changes and dependencies
+
+Each Change ships one coherent, independently deliverable and verifiable outcome of any size. Challenge gratuitous fragmentation. No line, task or file count decides the boundary. Internal parallelism is not a reason to split a contract.
+
+- In the Plan, identify the interfaces the Changes share and who defines and uses them. Ship a shared interface first when it is independently useful and verifiable. Within a Change build shared interfaces and structures first, then tasks in parallel except for actual dependencies.
+- A draft never starts work. Independent Changes start together; a held Change waits for its predecessors to ship. The steelman checks each edge: a wait without a behavioral reason is a finding. Remove a needless edge by replacing the Plan with the corrected graph.
+- The Director or Orchestrator changes an unshipped Requirement's proof with plan_decide revise: supply the effective agreement body and a proposed Plan with the updated Change specification. A graph edit alone cannot rewrite authorized proof. Keep the assigned IDs and execution settings; use a new Change for replacement work. A planner question about proof goes to the Director: examine the proposed capture and the owner's baseline, decide, then answer the planner under the effective specification. Escalate a meaningful threat through ask.
 
 ## Approaches and choices
 
@@ -77,22 +83,22 @@ Rows write a proposed contract or a draft only, and keeps and strikes a proposed
 
 A design has one working conversation at a time: the conversation that created it, or, for a contract in no design, the conversation that proposed it. Only the working conversation writes the design and its contracts: approaches, choices, delegations, rows, keeps, strikes, revisions and proposals of a working copy.
 
-The owner can continue a design's stage in a new session, from serve. Continue starts that session in the working conversation's directory, with a prompt that names the design, its title, the conversation it continues and the design's log so far, and makes the new session the working conversation. From then on the new session writes the design and its contracts, and the session it replaced is refused, with a refusal that names the new working conversation. A conversation that Continue replaced has handed the design on: tell the owner, and leave the writing to the new session.
+The owner can continue a design's stage in a new session, from serve. Continue starts that session in the working conversation's directory, with a prompt that names the design, its title, the conversation it continues and how to read its log, and makes the new session the working conversation. From then on the new session writes the design and its contracts, and the session it replaced is refused, with a refusal that names the new working conversation. A conversation that Continue replaced has handed the design on: tell the owner, and leave the writing to the new session.
 
 ## The steelman
 
-design_steelman runs one steelman pass on one contract or draft of a design, named by contract; a design of one may leave it empty, and a design of more than one requires it. Passes have no budget: each call runs a pass, and a design may run as many as its work needs. Discovery and closure are decided per contract: a pass's discovery counts for the contract it tests alone.
+design_steelman runs one steelman pass on one contract or draft of a design, named by contract. Passes have no budget: each call runs a pass. Discovery and closure are decided per contract: a pass counts for the agreement it tests.
 
-- With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then its decisions already answered, each with its answer and who gave it; then a brief line for each other contract and draft, with its title, state and the first sentence of its intent; then the edges of the design's order that name the contract, the edges of drafts included. Any of the others may be printed whole at its newest version with `orrery contract get <id> --newest`. Its findings join the ledger open, beside the findings of any earlier discovery.
+- With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then its decisions already answered, each with its answer and who gave it. It can inspect the proposed Plan with plan_get. Its findings join the ledger open, beside the findings of any earlier discovery.
 - Otherwise the pass is the closure pass on the packet: the frozen ledger's items that name the contract or none, and a delta. The delta is required: what the revision changed since the last pass.
 
 A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again. Ids do not change once their pass returns.
 
 A closure freezes the items that joined before it. A closure's frozen ledger holds the items that name its contract or none, and freezes only those. An item that a later discovery adds stays open until a later closure judges it.
 
-No pass starts while another pass of the same contract is still running; design_stage shows it: its summary lists the running steps first, and part steps with open lists every one. Passes on other contracts may run beside it. The work can also go on without another pass: design_stage lists the open ledger items and reads each whole with part item, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
+No pass starts while another pass of the same contract is still running; design_stage shows it: its summary lists the running steps first, and part steps with open lists every one. If proceeding without a further pass, design_stage lists open items and reads each whole with part item; after closure design_dispose settles each open item as revised_after_closure or accepted_as_risk. Revise the agreement and Plan before presenting them to the owner.
 
-The packet names every repository the design's contracts and drafts are based in, with the checkout of it the pass reads, so a design that spans repositories is steelmanned with the code of each.
+The packet names every repository the design's contracts and drafts are based in, with the checkout the pass reads. Check the Plan for additional repositories and the proof required across them.
 
 ## Dispositions
 
@@ -114,33 +120,29 @@ Any other disposition is refused, and so is an item that already has one after t
 
 design_dispose takes revised with any disposition, before or after the freeze: the note of what was revised in the drafts for the item. It is optional, and it is stored with the disposition.
 
-## Accepting a contract
+## Begin the agreement and Plan
 
-contract_accept accepts a stored contract by id, with the owner's words, which are optional. It is refused when:
+Only the authenticated owner can Begin the exact agreement version and Plan revision. Show them together, including the effects of the first releases and any open risks. A stage answer, a quoted message or a model's recommendation cannot start work. Never supply accepting or an owner quote through plan_decide.
 
-- no contract holds the id;
-- the contract is not proposed;
-- a decision has no answer, and the refusal names the open decision ids;
-- origin's default branch cannot be fetched, so the base cannot be stored;
-- something is open for the contract and accepting does not name exactly what is open. The refusal lists everything open together, each with the tool that settles it:
-  - the contract has no counted discovery: no counted discovery pass read it. A discovery that has not returned, or returned BLOCKED, does not count, and a pass stored before passes counted per contract counts for every contract it read. design_steelman runs the discovery pass on it;
-  - a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
-  - a question that names the contract, or names no contract, is unanswered. design_answer answers it.
+Resolve unanswered contract decisions first. Use design_stage to check what is still open. The refusal lists everything open together, each with the tool that settles it:
 
-The owner accepts past what is open by naming the ids in accepting: each open ledger item id, each unanswered question as Q<n>, and discovery when the contract has no counted discovery. Only the owner names them, as owner_conversation with the owner's quote, or as the owner through serve or the CLI. A conversation that gives accepting is refused, and so is a caller that names no maker and gives accepting; the refusal says the owner names them, or that design_dispose and design_answer settle each first. An owner accept goes through when accepting names exactly what is open, and an id that is not open for the contract is refused, naming it. Each named item is recorded accepted_as_risk, each named question closed by the accept, and an absent discovery recorded on the contract's state, each with the owner's words and maker. design_stage and the contract's record show what was accepted open: in design_stage, part ledger marks such an item accepted open, and part questions marks such a question closed_by_accept. A refused accept, for any reason, records nothing: every item stays open and every question unanswered.
+- No counted discovery means no counted discovery pass read it. A pass still running or BLOCKED does not count; a pass stored before passes counted per contract counts for every contract it read. When there is no counted discovery, design_steelman runs the discovery pass.
+- For an open ledger item about the agreement or Design, design_dispose stores its disposition.
+- For an unanswered stage question, design_answer answers it.
 
-Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
+The owner accepts past what is open by naming the ids in accepting on the authenticated Begin request: exactly the open item ids, questions as Q<n>, and discovery if missing. Only the owner names them. Each named item is recorded accepted_as_risk, each named question closed_by_accept and missing discovery recorded on the agreement. design_stage and the contract's record show what was accepted open. A refused accept, for any reason, records nothing. Read the current pair again before presenting a changed proposal.
 
 ## Working the failure ledger
 
-The failure ledger holds the gate failures an epic did not cause, each as an item with a state: open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself: the Director or the owner starts it.
+The failure ledger records gate failures a Change did not cause, each as open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself.
 
 - failure_list reads the items, most recently changed first, and takes repository to read one repository's items, open to read only open items, and search to read only the items whose package, test, file, sign, kind or description holds its text. failure_get reads one item with its occurrences, oldest first.
-- For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done, verifying or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
-- Mark an item fixing with failure_set: give state fixing, epic naming the epic that fixes it, words, and the maker. The epic must exist, and only fixing names one.
-- When that epic releases, mark the item closed with failure_set. When the epic closes as superseded or abandoned, mark the item open again with failure_set, since nothing fixes it.
+- Check for a live Change covering the item before proposing work. When a separate outcome is needed, use the ordinary Design, agreement and Plan process above.
+- Once the Change exists, use failure_set with state fixing, the fixing Change id in the epic field, words and maker. Only fixing names a Change.
+- On release, mark the item closed with failure_set. If the Change closes as superseded or abandoned, mark the item open again.
+
 - Set an item aside only on the owner's word. failure_set refuses set_aside unless its maker is owner_conversation, with quote holding the owner's words, or conversation, with reason and with the design and delegation it rests on, where that delegation is one the design holds, stored by design_delegate. Without the owner's word, leave the item as it is and tell the owner.
-- When a failure the ledger already holds recurs, the engine reopens a closed item by itself, and an item that is fixing or set aside stays as it was. failure_set answers the item as moved, with its state, words, fixing epic and maker.
+- When a failure the ledger already holds recurs, the engine reopens a closed item by itself, and an item that is fixing or set aside stays as it was. failure_set answers the item as moved, with its state, words, fixing Change and maker.
 
 ## The contract's sections
 
@@ -160,7 +162,7 @@ A contract renders its sections in this order, its checks last:
 
 ## The Quality Bar
 
-The checks carry the Quality Bar, which is fixed for every epic. You do not write it: the engine writes its line into every contract's checks, verbatim, as the bar itself asks. A checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.
+The checks carry the Quality Bar, which is fixed for every Change. You do not write it: the engine writes its line into every contract's checks, verbatim, as the bar itself asks. A checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.
 
 ### The line the engine writes into every contract's checks
 

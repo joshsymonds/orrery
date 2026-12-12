@@ -53,7 +53,7 @@ const (
 // The advice a park question gives its retry choice: what retry does, why orrery recommends it, and how confident that
 // recommendation is.
 const (
-	parkRetryDoes  = "end the park and start a turn on the waiting triggers, as orrery epic retry does"
+	parkRetryDoes  = "end the park and start a turn on the waiting triggers, as orrery change retry does"
 	parkRetryWhy   = "no model judges a park; retry runs the epic again on its waiting triggers"
 	parkConfidence = "low"
 )

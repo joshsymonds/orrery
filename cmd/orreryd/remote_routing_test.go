@@ -976,17 +976,17 @@ func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string, f
 	t.Helper()
 	ctx := t.Context()
 	created := time.Unix(plannerWiringStamp, 0)
-	var requirements []store.EpicRequirement
+	var requirements []store.ChangeRequirement
 	var releaseSteps []store.EpicReleaseStep
 	var reqIDs []string
 	if full {
-		requirements = []store.EpicRequirement{{
+		requirements = []store.ChangeRequirement{{
 			ID: "R1", Text: "the build runs", Evidence: "routing test", Kind: "test", Item: routingItem(),
 		}}
 		releaseSteps = []store.EpicReleaseStep{{Step: routingReleaseStep, Target: "main", Undo: "none"}}
 		reqIDs = []string{"R1"}
 	}
-	if err := f.store.CreateEpic(ctx, store.EpicRow{
+	if err := f.store.CreateEpic(ctx, store.ChangeRow{
 		ID: epic, Repository: repo, Base: base, Host: host,
 		Title: "Route the epic", Approved: "approved text", Intent: "run the build on " + host,
 		Care: "severe", Approach: "one implementer", ReleaseThen: routingReleaseThen, Checks: "just check",
@@ -1058,12 +1058,12 @@ func routingItem() evidence.Item {
 // routingPlan is the planner's return for the epic's one task. Its deliverable names no keyword, since the gate carries the
 // step's trigger. Its requirements are reqs, and its evidence is judged. When complete is set, the plan's outcome is
 // complete, so the plan ends once its task builds, with no further planner turn.
-func routingPlan(reqs []string, complete bool) store.EpicPlan {
+func routingPlan(reqs []string, complete bool) store.PlannerTurnResult {
 	outcome := "the build runs"
 	if complete {
 		outcome = "complete"
 	}
-	return store.EpicPlan{
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title:  "Route the build",
 			Writer: routingImplementer, WriterReason: "One bounded change.",
@@ -1091,7 +1091,7 @@ func (f *routingFixture) answerPlanner(ctx context.Context) error {
 		if turn.State != "running" {
 			continue
 		}
-		plan := store.EpicPlan{Outline: "nothing more to plan", Outcome: "complete"}
+		plan := store.PlannerTurnResult{Outline: "nothing more to plan", Outcome: "complete"}
 		err = f.store.CompleteTurn(ctx, routingEpic, turn.Seq, plan, turn.Started)
 		if errors.Is(err, store.ErrTurnNotRunning) {
 			return nil

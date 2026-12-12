@@ -48,7 +48,7 @@ func TestEpicReadsItsTurnsTasksAndQuestions(t *testing.T) {
 		Outline: "Store, then read", Outcome: "work", Decisions: plannedTurn().Decisions,
 		Started: claimedAt(), Ended: completedAt(),
 	}}
-	want.Tasks = []EpicTask{
+	want.Tasks = []ChangeTask{
 		{
 			Seq: 1, Turn: 1, Title: "Write the store", Deliverable: "CompleteTurn stores the plan",
 			Files: []string{"a.go", "b.go"}, Requirements: []string{"R5", "R6"}, Gate: "check",
@@ -100,7 +100,7 @@ func TestPausedAndParkedEpicsReadTheirReasonsFromEpicAndEpics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Epics: %v", err)
 	}
-	listed := make(map[string]EpicRow, len(heads))
+	listed := make(map[string]ChangeRow, len(heads))
 	for _, head := range heads {
 		listed[head.ID] = head
 	}

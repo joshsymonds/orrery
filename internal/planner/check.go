@@ -49,7 +49,7 @@ const (
 // once in a Check, however many tasks and actions name it, and every one of them gets that answer (see askOnce): a
 // resolver reads the epic's host, and the plan's tasks mostly name the same gate and the same judge. Check does not
 // test whether an action's target is valid; the engine does that.
-func Check(ret Return, requirements []string, tasks []store.EpicTask, gate, judge func(name string) error) []string {
+func Check(ret Return, requirements []string, tasks []store.ChangeTask, gate, judge func(name string) error) []string {
 	gate, judge = askOnce(gate), askOnce(judge)
 	known := stringSet(requirements)
 	graph := newTaskGraph(ret, tasks)
@@ -97,13 +97,13 @@ func askOnce(resolve func(name string) error) func(name string) error {
 // conversation may change a conclusion or kind: the planner amends how a Requirement is shown, never what it claims or
 // what its kind checks. requirements are the epic's Requirements. An action that names no Requirement of the epic is
 // refused by Check, so it gets no line here.
-func checkAmendKeeps(ret Return, requirements []store.EpicRequirement) []string {
+func checkAmendKeeps(ret Return, requirements []store.ChangeRequirement) []string {
 	var refusals []string
 	for i, action := range ret.Actions {
 		if action.Kind != store.ActionAmendEvidence {
 			continue
 		}
-		j := slices.IndexFunc(requirements, func(requirement store.EpicRequirement) bool {
+		j := slices.IndexFunc(requirements, func(requirement store.ChangeRequirement) bool {
 			return requirement.ID == action.Requirement
 		})
 		if j < 0 {
@@ -668,7 +668,7 @@ func checkWaits(ret Return) []string {
 
 // checkWaitTasks returns the refusals of the task conditions of ret's waits, each named by its wait action and condition,
 // then the task and the reason (waitTaskReason). tasks are the epic's tasks.
-func checkWaitTasks(ret Return, tasks []store.EpicTask) []string {
+func checkWaitTasks(ret Return, tasks []store.ChangeTask) []string {
 	var refusals []string
 	for i, action := range ret.Actions {
 		if action.Kind != store.ActionWait {
@@ -690,8 +690,8 @@ func checkWaitTasks(ret Return, tasks []store.EpicTask) []string {
 
 // waitTaskReason returns the reason a wait condition that names task seq is refused: the epic holds no such task, or it
 // is failed, a gap or split. It returns "" when the task can be waited for. tasks are the epic's tasks.
-func waitTaskReason(tasks []store.EpicTask, seq int64) string {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func waitTaskReason(tasks []store.ChangeTask, seq int64) string {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		return reasonNoEpicTask
 	}
@@ -932,17 +932,17 @@ type taskGraph struct {
 	ret    Return
 	titles map[string][]int
 	reach  [][]bool
-	epic   map[string]store.EpicTask
+	epic   map[string]store.ChangeTask
 }
 
 // newTaskGraph returns the depends_on graph of ret over the epic's tasks. A title names a return task only when
 // exactly one task of the return has it, and a name that is a T<n> is an epic task's, never a title.
-func newTaskGraph(ret Return, tasks []store.EpicTask) taskGraph {
+func newTaskGraph(ret Return, tasks []store.ChangeTask) taskGraph {
 	graph := taskGraph{
 		ret:    ret,
 		titles: make(map[string][]int, len(ret.Tasks)),
 		reach:  make([][]bool, len(ret.Tasks)),
-		epic:   make(map[string]store.EpicTask, len(tasks)),
+		epic:   make(map[string]store.ChangeTask, len(tasks)),
 	}
 	for i, task := range ret.Tasks {
 		graph.titles[task.Title] = append(graph.titles[task.Title], i)

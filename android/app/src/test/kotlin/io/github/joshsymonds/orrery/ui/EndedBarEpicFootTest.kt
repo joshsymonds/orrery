@@ -58,10 +58,10 @@ class EndedBarEpicFootTest {
         const val STEER_ITEM = "Steer it from another conversation"
         const val ENDED_LEAD =
             "This conversation has ended, and $SLUG still runs. Continue it in a new conversation, which starts with " +
-                "the contract and the epic’s log, or move it to one that is running."
+                "the contract and the Change’s log, or move it to one that is running."
         const val UNSTEERED_LEAD =
             "No conversation steers $SLUG. Continue it in a new conversation, which starts with the contract and " +
-                "the epic’s log, or move it to one that is running."
+                "the Change’s log, or move it to one that is running."
     }
 
     @get:Rule

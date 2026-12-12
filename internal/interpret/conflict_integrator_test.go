@@ -471,7 +471,7 @@ func TestConflictIntegratorComposedTaskIsNotSentBack(t *testing.T) {
 func taskStatus(t *testing.T, s *store.Store, seq int64) string {
 	t.Helper()
 	tasks := epicOf(t, s).Tasks
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		t.Fatalf("no task %d", seq)
 	}

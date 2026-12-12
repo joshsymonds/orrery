@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/joshsymonds/orrery/internal/contracttext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -104,7 +105,7 @@ func (s *contractService) workingRevision(
 			fmt.Errorf("read version %d of contract %s: %w", newest.Version, id, err),
 		)
 	}
-	rows, sections := contractChanges(prev, &v1.ContractVersion{Contract: contract, Decisions: decisions})
+	rows, sections := contracttext.Changes(prev, &v1.ContractVersion{Contract: contract, Decisions: decisions})
 	version.Version = record.Version + 1
 	version.ChangedRows = rows
 	version.ChangedSections = sections

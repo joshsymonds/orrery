@@ -367,7 +367,7 @@ func nohostSeedGatherer(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := t.Context()
 	stamp := time.Unix(nohostStamp, 0)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID:          nohostEpic,
 		Repository:  nohostRepo,
 		Title:       "Synthetic epic",
@@ -380,7 +380,7 @@ func nohostSeedGatherer(t *testing.T, st *store.Store) {
 		Phase:       "accepted",
 		Created:     stamp,
 		Changed:     stamp,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the synthetic run", Evidence: "await test", Kind: "test"},
 		},
 	}); err != nil {

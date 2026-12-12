@@ -56,14 +56,14 @@ interface AnsweredLines {
 
 const answeredLines: Record<"landed" | "unanswered", AnsweredLines> = {
   landed: {
-    reading: "Sent. Reading the epic again…",
+    reading: "Sent. Reading the Change again…",
     rest: "",
-    unread: "Sent. The epic could not be read again.",
+    unread: "Sent. The Change could not be read again.",
   },
   unanswered: {
-    reading: "No answer came: it may have gone through. Reading the epic again…",
+    reading: "No answer came: it may have gone through. Reading the Change again…",
     rest: "No answer came: it may have gone through.",
-    unread: "No answer came: it may have gone through. The epic could not be read again.",
+    unread: "No answer came: it may have gone through. The Change could not be read again.",
   },
 };
 

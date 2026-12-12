@@ -157,7 +157,7 @@ func TestWaitChoiceHolds(t *testing.T) {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	turn := claimAttentionTurn(t, s)
-	cutover := store.EpicPlan{
+	cutover := store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{
 			cutoverQuestion("cutover-rollout", cutoverWaitsTimes),
 			cutoverQuestion("cutover-judge", cutoverWaitsTimes),

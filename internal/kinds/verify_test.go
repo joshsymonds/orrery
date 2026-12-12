@@ -274,8 +274,8 @@ func TestVerifyScopeOf(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
 	epic.Requirements = append(epic.Requirements,
-		store.EpicRequirement{ID: "R4", Text: "the round's task", Item: evidenceItem("the round holds")})
-	epic.Tasks = []store.EpicTask{batchTask(1, []string{"R1"}, nil), batchTask(2, nil, []string{"R4"})}
+		store.ChangeRequirement{ID: "R4", Text: "the round's task", Item: evidenceItem("the round holds")})
+	epic.Tasks = []store.ChangeTask{batchTask(1, []string{"R1"}, nil), batchTask(2, nil, []string{"R4"})}
 	run := batchNode(testRev, unverifiedOne, false).Run
 	batch := VerifyScopeOf(run, Rows{Epic: epic}, 0)
 	if want := (VerifyScope{
@@ -386,7 +386,7 @@ func TestIntegrateSkippedGates(t *testing.T) {
 func TestIntegrateRequirementFloor(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
-	epic.Tasks = []store.EpicTask{batchTask(1, []string{"R1"}, nil)}
+	epic.Tasks = []store.ChangeTask{batchTask(1, []string{"R1"}, nil)}
 	refused := verifiedOne(Verification{Step: "v", Requirements: []RequirementChoice{
 		{Requirement: "R1", Capture: false, Reason: "untouched"},
 	}})

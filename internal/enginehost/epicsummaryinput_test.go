@@ -22,7 +22,7 @@ const summaryContractEpic = "orrery-1a2b3c4/epic-contract"
 func createSummaryContractEpic(t *testing.T, st *store.Store, id string, created int64) {
 	t.Helper()
 	at := time.Unix(created, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Approved: "Approved marker line.",
 		Intent: "Synthetic intent.", Care: "Care marker text.", Approach: "Synthetic approach.",
 		Failures: []store.EpicFailure{
@@ -31,7 +31,7 @@ func createSummaryContractEpic(t *testing.T, st *store.Store, id string, created
 		Additions: []store.EpicAddition{
 			{Location: "R1", What: "Addition marker text.", Why: "Addition why marker.", Cost: "Addition cost marker."},
 		},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "Requirement marker text.", Evidence: "Evidence marker text.", Kind: "check"},
 		},
 		Premises: []store.EpicPremise{

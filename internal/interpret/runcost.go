@@ -12,7 +12,7 @@ import (
 
 // recordSlowdowns lists the slowdowns of epic at revision, the revision its review freezes at (slowdownsAt), and stores the
 // list for the review when it is not empty. A list that is empty stores nothing.
-func (r *Runner) recordSlowdowns(ctx context.Context, epic store.EpicRow, revision string) error {
+func (r *Runner) recordSlowdowns(ctx context.Context, epic store.ChangeRow, revision string) error {
 	slowdowns, err := r.slowdownsAt(ctx, epic, revision)
 	if err != nil {
 		return fmt.Errorf("slowdowns of epic %s at %s: %w", epic.ID, revision, err)
@@ -34,7 +34,7 @@ func (r *Runner) recordSlowdowns(ctx context.Context, epic store.EpicRow, revisi
 // has a recorded run is compared with its history and its base run (gateOf), and the gates are listed by runcost.List
 // over the epic's tasks and the floors its project file declares at its base (floorsOf). It returns none when no Done
 // gate check has a recorded run, and then reads no project file.
-func (r *Runner) slowdownsAt(ctx context.Context, epic store.EpicRow, revision string) ([]runcost.Slowdown, error) {
+func (r *Runner) slowdownsAt(ctx context.Context, epic store.ChangeRow, revision string) ([]runcost.Slowdown, error) {
 	doneGates, baseRun, err := r.doneGateChecks(ctx, epic.ID, revision)
 	if err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ func (r *Runner) slowdownsAt(ctx context.Context, epic store.EpicRow, revision s
 // gatesOf returns the gates of the Done gate checks among doneGates that passed and have a recorded run, in their
 // order. A check that failed or timed out is no candidate, so its run is never compared or listed.
 func (r *Runner) gatesOf(
-	ctx context.Context, epic store.EpicRow, doneGates, baseRun []store.NodeCheck,
+	ctx context.Context, epic store.ChangeRow, doneGates, baseRun []store.NodeCheck,
 ) ([]runcost.Gate, error) {
 	gates := make([]runcost.Gate, 0, len(doneGates))
 	for _, check := range doneGates {
@@ -78,7 +78,7 @@ func (r *Runner) gatesOf(
 // runs of its command in the epic's repository outside the epic on the run's machine, newest first, and its base run, the
 // run of the base cost check with the same argv when there is one. It returns false when the check has no recorded run.
 func (r *Runner) gateOf(
-	ctx context.Context, epic store.EpicRow, check store.NodeCheck, baseRun []store.NodeCheck,
+	ctx context.Context, epic store.ChangeRow, check store.NodeCheck, baseRun []store.NodeCheck,
 ) (runcost.Gate, bool, error) {
 	run, found, err := r.store.CheckRun(ctx, check.ID)
 	if err != nil {
@@ -127,7 +127,7 @@ func (r *Runner) baseRunOf(
 }
 
 // floorsOf returns the floors the project file of epic declares at its base, read through the host the epic lives on.
-func (r *Runner) floorsOf(ctx context.Context, epic store.EpicRow) (runcost.Floors, error) {
+func (r *Runner) floorsOf(ctx context.Context, epic store.ChangeRow) (runcost.Floors, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return runcost.Floors{}, err
@@ -141,7 +141,7 @@ func (r *Runner) floorsOf(ctx context.Context, epic store.EpicRow) (runcost.Floo
 
 // runCostTasks returns the tasks of an epic that have not failed, each with the files it touches and the files its
 // implementers declared beyond them, which runcost.List matches against each test's package.
-func runCostTasks(tasks []store.EpicTask) []runcost.Task {
+func runCostTasks(tasks []store.ChangeTask) []runcost.Task {
 	listed := make([]runcost.Task, 0, len(tasks))
 	for _, task := range tasks {
 		if task.Status == taskFailed {

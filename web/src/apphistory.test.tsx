@@ -183,10 +183,10 @@ function phaseEpic(): EpicsView {
   return epicsView([epic], new Map([[epic.id, detail]]));
 }
 
-// cardItems are the conversation items of a session whose epic_create call made the epic, and the call's result.
+// cardItems are the conversation items of a session whose change_create call made the epic, and the call's result.
 function cardItems(epic: string): object[] {
   return [
-    { kind: "tool", time: "100", tool: "epic_create", input: "demo-epic", id: "c1", epic },
+    { kind: "tool", time: "100", tool: "change_create", input: "demo-epic", id: "c1", epic },
     { kind: "result", time: "100", id: "c1", text: "created", error: false },
   ];
 }
@@ -417,7 +417,7 @@ test("HashRoute: a drill into the contract pushes its page, and the first cursor
 test("HashRoute: a drill into a phase output pushes its page, and the first cursor key after it pushes", (t) =>
   withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
-    await click(container, 'section.page[aria-label="epic"] path[data-task="T1"][data-phase="checking"]');
+    await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
     assert.deepEqual(reports.slice(1), [[`${firstAddress}/phase/T1/checking`, "push"]]);
     assert.deepEqual(await cursorModes(reports), cursorKeyModes);
   }));
@@ -425,9 +425,9 @@ test("HashRoute: a drill into a phase output pushes its page, and the first curs
 test("HashRoute: a drill into a worker session pushes its page, and the first cursor key after it pushes", (t) =>
   withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
-    await click(container, 'section.page[aria-label="epic"] path[data-task="T1"][data-phase="checking"]');
-    await click(container, 'section.page[aria-label="epic"] .phase-head .nm', "implement");
-    await click(container, 'section.page[aria-label="epic"] .phase-body .door', "Open the session›");
+    await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
+    await click(container, 'section.page[aria-label="Change"] .phase-head .nm', "implement");
+    await click(container, 'section.page[aria-label="Change"] .phase-body .door', "Open the session›");
     assert.deepEqual(reports.slice(2), [[`${firstAddress}/session/T1/checking/run1`, "push"]]);
     assert.deepEqual(await cursorModes(reports), cursorKeyModes);
   }));
@@ -455,7 +455,7 @@ test("HashRoute: the back caret of a contract pushes the epic page it returns to
     await openEpicLine(container, widgetsFirstKey);
     await click(container, ".epic-page .door.contract");
     const before = reports.length;
-    await click(container, 'section.page[aria-label="epic"] .title-row .back', "‹");
+    await click(container, 'section.page[aria-label="Change"] .title-row .back', "‹");
     assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
   }));
 
@@ -464,7 +464,7 @@ test("HashRoute: the epic crumb of a contract pushes the epic page", (t) =>
     await openEpicLine(container, widgetsFirstKey);
     await click(container, ".epic-page .door.contract");
     const before = reports.length;
-    await click(container, 'section.page[aria-label="epic"] .crumb', "first");
+    await click(container, 'section.page[aria-label="Change"] .crumb', "first");
     assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
   }));
 
@@ -523,7 +523,7 @@ test("HashRoute: an applied contract address lands its page and records nothing,
       width: narrowWidth,
     },
     async ({ container, reports }) => {
-      assert.equal(container.querySelector('section.page[aria-label="epic"] article.contract') !== null, true);
+      assert.equal(container.querySelector('section.page[aria-label="Change"] article.contract') !== null, true);
       assert.deepEqual(reports, [], "the applied page is not reported");
       await press("j");
       assert.deepEqual(reports, [["#/inbox/step/run1", "push"]]);

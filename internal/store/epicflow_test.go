@@ -159,7 +159,7 @@ func TestCurrentRunsMatchesEveryProofOfTheNamedTask(t *testing.T) {
 	primary := evidence.Item{Conclusion: "primary"}
 	second := evidence.Item{Conclusion: "second"}
 	third := evidence.Item{Conclusion: "third"}
-	epic := EpicRow{Tasks: []EpicTask{
+	epic := ChangeRow{Tasks: []ChangeTask{
 		{Seq: 1, Evidence: primary, AdditionalEvidence: []evidence.Item{second, third}},
 		{Seq: 2, Evidence: primary},
 	}}

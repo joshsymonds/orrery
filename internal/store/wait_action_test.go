@@ -141,7 +141,7 @@ func TestWaitActionHolds(t *testing.T) {
 		}
 		const tell = `Waiting for "main". Conditions: epic orrery-1a2b3c4/epic-waits-other; ` +
 			`ref main of /work/synthetic-repo, path docs/contract.md. Next check 2023-11-14T22:40:00Z, ` +
-			`deadline 2023-11-15T00:30:00Z. epic_retry wakes the planner at once.`
+			`deadline 2023-11-15T00:30:00Z. change_retry wakes the planner at once.`
 		if tells := waitTellsOf(t, s); !slices.Contains(tells, tell) {
 			t.Errorf("tells = %q, want one that says %q", tells, tell)
 		}

@@ -35,8 +35,8 @@ func claimSecondTurn(t *testing.T, s *Store) {
 }
 
 // callsPlan returns a plan with outcome and calls and nothing else.
-func callsPlan(outcome string, calls ...QuestionCallInput) EpicPlan {
-	return EpicPlan{Outline: "Go on with the store.", Outcome: outcome, QuestionCalls: calls}
+func callsPlan(outcome string, calls ...QuestionCallInput) PlannerTurnResult {
+	return PlannerTurnResult{Outline: "Go on with the store.", Outcome: outcome, QuestionCalls: calls}
 }
 
 // questionCallRows returns every row of epic_question_calls of claimEpic, as (question, turn, call, reason).
@@ -211,7 +211,7 @@ func TestCompleteTurnRefusesABadQuestionCallAndWritesNothing(t *testing.T) {
 	}
 	cases := []struct {
 		name string
-		plan EpicPlan
+		plan PlannerTurnResult
 		want string
 	}{
 		{"not Q<n>", callsPlan("wait", stands("1")), `question call 1: question "1" is not Q<n>`},

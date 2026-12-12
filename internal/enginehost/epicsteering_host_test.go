@@ -21,7 +21,7 @@ func ctlSteering(m *Manager) *EpicSteering {
 func TestEpicSteeringHostRemote(t *testing.T) {
 	t.Parallel()
 	m, path, stateA, stateB := newHostsManager(t, fakeClaudePath(t))
-	id, err := ctlSteering(m).Start(t.Context(), store.EpicRow{ID: "orrery-epic", Host: "b", Repository: t.TempDir()})
+	id, err := ctlSteering(m).Start(t.Context(), store.ChangeRow{ID: "orrery-epic", Host: "b", Repository: t.TempDir()})
 	if err != nil {
 		t.Fatalf("Start of an epic on b: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestEpicSteeringHostController(t *testing.T) {
 	m, path, stateA, stateB := newHostsManager(t, fakeClaudePath(t))
 	steering := ctlSteering(m)
 	for _, host := range []string{"ctl", ""} {
-		id, err := steering.Start(t.Context(), store.EpicRow{ID: "orrery-epic", Host: host, Repository: t.TempDir()})
+		id, err := steering.Start(t.Context(), store.ChangeRow{ID: "orrery-epic", Host: host, Repository: t.TempDir()})
 		if err != nil {
 			t.Fatalf("Start of an epic with host %q: %v", host, err)
 		}

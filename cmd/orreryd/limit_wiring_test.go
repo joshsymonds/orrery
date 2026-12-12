@@ -155,7 +155,7 @@ func TestSessionsHostTellsTheOwnerOfALimitItsResumeMetAgain(t *testing.T) {
 	ctx := t.Context()
 	st, getenv := openLimitStore(t)
 	created := time.Unix(limitWiringStamp, 0)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: limitWiringEpic, Repository: limitWiringRepo, Title: "Synthetic contract title", Phase: "accepted",
 		Created: created, Changed: created,
 	}); err != nil {
@@ -186,7 +186,7 @@ func TestSessionsHostTellsTheOwnerOfALimitItsResumeMetAgain(t *testing.T) {
 		t.Fatalf("desk notice: %v", err)
 	}
 	want := "usage limit on " + limitWiringAccount + " with no known reset: its last resume met it again with no " +
-		"reading showing the account usable, so waiting does not clear it; the epic's planner is paused; orrery epic resume " +
+		"reading showing the account usable, so waiting does not clear it; the epic's planner is paused; orrery change resume " +
 		limitWiringEpic + " resumes it once the account is usable"
 	if desk.Body != want {
 		t.Errorf("stuck limit notice body = %q, want %q", desk.Body, want)

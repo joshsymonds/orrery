@@ -123,7 +123,7 @@ class ReleaseVersionTest {
 
         val pills = contractPills(listed, null, HeldContract(feed, listOf(feed, office), releaseTag = "v0.47.0"), now)
 
-        assertEquals(listOf("accepted · v2 · its epic released v0.47.0"), pills.map { it.text })
+        assertEquals(listOf("accepted · v2 · its Change released v0.47.0"), pills.map { it.text })
     }
 
     @Test

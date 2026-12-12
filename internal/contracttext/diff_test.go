@@ -1,4 +1,4 @@
-package enginehost
+package contracttext
 
 import (
 	"slices"
@@ -54,12 +54,12 @@ func contractRecordVersion() *v1.ContractVersion {
 // sections.
 func TestContractRecordChangesIdentical(t *testing.T) {
 	t.Parallel()
-	rows, sections := contractChanges(contractRecordVersion(), contractRecordVersion())
+	rows, sections := Changes(contractRecordVersion(), contractRecordVersion())
 	if len(rows) != 0 {
-		t.Fatalf("contractChanges rows = %q, want none", rows)
+		t.Fatalf("Changes rows = %q, want none", rows)
 	}
 	if len(sections) != 0 {
-		t.Fatalf("contractChanges sections = %q, want none", sections)
+		t.Fatalf("Changes sections = %q, want none", sections)
 	}
 }
 
@@ -80,14 +80,14 @@ func TestContractRecordChangesRows(t *testing.T) {
 	next.Contract.Premises[0].IfWrong = "Merge on the amount, then the date."
 	next.Decisions[0].Answer = "id"
 
-	rows, sections := contractChanges(prev, next)
+	rows, sections := Changes(prev, next)
 	wantRows := []string{"F1", "R3", "P1", "P2", "P3", "D1"}
 	if !slices.Equal(rows, wantRows) {
-		t.Fatalf("contractChanges rows = %q, want %q", rows, wantRows)
+		t.Fatalf("Changes rows = %q, want %q", rows, wantRows)
 	}
 	wantSections := []string{"failures", "requirements", "premises", "decisions"}
 	if !slices.Equal(sections, wantSections) {
-		t.Fatalf("contractChanges sections = %q, want %q", sections, wantSections)
+		t.Fatalf("Changes sections = %q, want %q", sections, wantSections)
 	}
 }
 
@@ -99,13 +99,13 @@ func TestContractRecordChangesSectionsInFieldOrder(t *testing.T) {
 	next.Contract.Approach = "Pull the feed hourly and merge by transaction id."
 	next.Contract.Intent = "Keep the ledger in step with the bank feed, hourly."
 
-	rows, sections := contractChanges(contractRecordVersion(), next)
+	rows, sections := Changes(contractRecordVersion(), next)
 	if len(rows) != 0 {
-		t.Fatalf("contractChanges rows = %q, want none", rows)
+		t.Fatalf("Changes rows = %q, want none", rows)
 	}
 	want := []string{"intent", "approach"}
 	if !slices.Equal(sections, want) {
-		t.Fatalf("contractChanges sections = %q, want %q", sections, want)
+		t.Fatalf("Changes sections = %q, want %q", sections, want)
 	}
 }
 
@@ -115,9 +115,9 @@ func TestContractRecordChangesIDIsNeverASection(t *testing.T) {
 	next := contractRecordVersion()
 	next.Contract.Id = "lumen-3c9a1d2/ledger-sync-two"
 
-	rows, sections := contractChanges(contractRecordVersion(), next)
+	rows, sections := Changes(contractRecordVersion(), next)
 	if len(rows) != 0 || len(sections) != 0 {
-		t.Fatalf("contractChanges = rows %q, sections %q, want none", rows, sections)
+		t.Fatalf("Changes = rows %q, sections %q, want none", rows, sections)
 	}
 }
 
@@ -128,11 +128,11 @@ func TestContractRecordChangesDecisionAnswer(t *testing.T) {
 	next := contractRecordVersion()
 	next.Decisions[0].Answer = "amount"
 
-	rows, sections := contractChanges(contractRecordVersion(), next)
+	rows, sections := Changes(contractRecordVersion(), next)
 	if !slices.Equal(rows, []string{"D1"}) {
-		t.Fatalf("contractChanges rows = %q, want [D1]", rows)
+		t.Fatalf("Changes rows = %q, want [D1]", rows)
 	}
 	if !slices.Equal(sections, []string{"decisions"}) {
-		t.Fatalf("contractChanges sections = %q, want [decisions]", sections)
+		t.Fatalf("Changes sections = %q, want [decisions]", sections)
 	}
 }

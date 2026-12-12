@@ -70,9 +70,10 @@ SELECT sheet, region, epic FROM blueprint_region_epics WHERE design = ? ORDER BY
 DELETE FROM blueprint_pins WHERE design = ?;
 
 -- name: InsertBlueprintPin :exec
-INSERT INTO blueprint_pins (design, number, sheet, region, words, requirement, epic, moved_at_revision)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO blueprint_pins (design, number, sheet, region, words, requirement, epic, moved_at_revision,
+    contract, contract_version, plan_revision)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListBlueprintPins :many
-SELECT number, sheet, region, words, requirement, epic, moved_at_revision
+SELECT number, sheet, region, words, requirement, epic, moved_at_revision, contract, contract_version, plan_revision
 FROM blueprint_pins WHERE design = ? ORDER BY number;

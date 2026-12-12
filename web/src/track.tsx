@@ -6,7 +6,7 @@ import type { Stage } from "./recordwords";
 // current step, and each stage says its words. The track opens nothing, so its stages are not links.
 export function Track({ stages }: { stages: Stage[] }): JSX.Element {
   return (
-    <nav class="track" aria-label="where this epic is">
+    <nav class="track" aria-label="where this Change is">
       {stages.map((stage) => (
         <div
           key={stage.name}

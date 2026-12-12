@@ -13,7 +13,7 @@ func TestBaseCostFailuresCarryTheCheckModule(t *testing.T) {
 	t.Parallel()
 	const path = "cost"
 	rows := kinds.Rows{
-		Epic: store.EpicRow{ID: runEpic, DoneGates: []string{"lint"}},
+		Epic: store.ChangeRow{ID: runEpic, DoneGates: []string{"lint"}},
 		Checks: []store.NodeCheck{
 			{
 				ID: "cost-check-first", Path: path, State: store.NodeEnded, Exit: 1,

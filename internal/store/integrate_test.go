@@ -75,7 +75,7 @@ func requireIntegrateRun(t *testing.T, s *Store, path string, want NodeRun) {
 }
 
 // integrateEpicRow reads integrateEpic as the store reads it.
-func integrateEpicRow(t *testing.T, s *Store) EpicRow {
+func integrateEpicRow(t *testing.T, s *Store) ChangeRow {
 	t.Helper()
 	row, err := s.Epic(context.Background(), integrateEpic)
 	if err != nil {

@@ -45,7 +45,7 @@ func recordCaller(t *testing.T, s *store.Store, id, call string, at time.Time) {
 // createCallerEpic creates callerEpic steered by steerer, at callerStart. An empty steerer leaves the epic unsteered.
 func createCallerEpic(t *testing.T, s *store.Store, steerer string) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: callerEpic, Repository: "/work/engine", Title: "Caller epic", Phase: "accepted",
 		Created: callerStart(), Changed: callerStart(), Steerer: steerer,
 	}); err != nil {
@@ -96,7 +96,7 @@ func TestCallerEventStoreEpicSteererReturnsSteererRow(t *testing.T) {
 	addCallerEngines(t, s, "engine-1", "engine-2")
 	createCallerEpic(t, s, "engine-1")
 	// engine-2 creates the epic, and engine-1 steers it: the steerer is the row EpicSteerer returns.
-	recordCaller(t, s, "engine-2", "epic_create", callerLater())
+	recordCaller(t, s, "engine-2", "change_create", callerLater())
 
 	steerer, ok, err := s.EpicSteerer(ctx, callerEpic)
 	if err != nil {
@@ -115,7 +115,7 @@ func TestCallerEventStoreEpicSteererEmptyReadsFalse(t *testing.T) {
 	addCallerEngines(t, s, "engine-1")
 	createCallerEpic(t, s, "")
 	// engine-1 creates the epic, but no steerer is set, so the creator is not read as one.
-	recordCaller(t, s, "engine-1", "epic_create", callerStart())
+	recordCaller(t, s, "engine-1", "change_create", callerStart())
 
 	if steerer, ok, err := s.EpicSteerer(ctx, callerEpic); err != nil || ok {
 		t.Fatalf("EpicSteerer of an epic with no steerer = %+v, %v, %v, want no steerer", steerer, ok, err)

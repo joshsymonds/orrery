@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,13 +14,15 @@ import (
 )
 
 type outcomeQuery struct {
-	store, ledger, epic, task, requirement, profile string
+	store, ledger, design, contract, change, task, requirement, profile string
 }
 
 func (q *outcomeQuery) flags(flags *flag.FlagSet) {
 	flags.StringVar(&q.store, "store", "", "controller database file")
 	flags.StringVar(&q.ledger, "ledger", "", "ledger database file")
-	flags.StringVar(&q.epic, "epic", "", "epic id")
+	flags.StringVar(&q.design, "design", "", "design id")
+	flags.StringVar(&q.contract, "contract", "", "contract id")
+	flags.StringVar(&q.change, "change", "", "change id")
 	flags.StringVar(&q.task, "task", "", "task label, e.g. T1")
 	flags.StringVar(&q.requirement, "requirement", "", "requirement id claimed or contributed to")
 	flags.StringVar(&q.profile, "profile", "", "implementer agent that worked on a task")
@@ -94,10 +97,14 @@ type outcomeStep struct {
 	Costs   []outcomeCost `json:"costs"`
 }
 
-// An empty task holds the epic's own work. A row with several requirements or writers is a single
+// An empty task holds the change's own work. A row with several requirements or writers is a single
 // shared cost, even when the query selected just one of them.
 type outcomeRow struct {
-	Epic              string        `json:"epic"`
+	Design            string        `json:"design"`
+	Contract          string        `json:"contract"`
+	AuthorizedVersion int64         `json:"authorizedVersion"`
+	AuthorizedPlan    int64         `json:"authorizedPlan"`
+	Change            string        `json:"change"`
 	Phase             string        `json:"phase"`
 	ReleaseTag        string        `json:"releaseTag"`
 	Task              string        `json:"task"`
@@ -123,16 +130,45 @@ type outcomeRow struct {
 }
 
 type requirementOutcome struct {
-	Epic        string `json:"epic"`
+	Change      string `json:"change"`
 	Requirement string `json:"requirement"`
 	State       string `json:"state"`
 }
 
+type spendByID map[string]outcomeSpend
+
+func (groups spendByID) add(id string, cost outcomeSpend) {
+	if id == "" {
+		return
+	}
+	sum := groups[id]
+	sum.add(cost)
+	groups[id] = sum
+}
+
+func (groups spendByID) write(table *tabwriter.Writer, label string) {
+	if len(groups) == 0 {
+		return
+	}
+	fmt.Fprintln(table, "\n"+label+"\t"+outcomeColumns)
+	for _, id := range slices.Sorted(maps.Keys(groups)) {
+		sum := groups[id]
+		fmt.Fprintf(table, "%s\t%s\n", id, sum.cells())
+	}
+}
+
 type outcomeReport struct {
+	ByDesign     spendByID            `json:"byDesign"`
+	ByContract   spendByID            `json:"byContract"`
+	ByChange     spendByID            `json:"byChange"`
 	Scope        string               `json:"scope"`
 	Rows         []*outcomeRow        `json:"rows"`
 	Requirements []requirementOutcome `json:"requirements"`
 	Total        outcomeSpend         `json:"total"`
+}
+
+func (q *outcomeQuery) matchesParent(row *outcomeRow) bool {
+	return (q.design == "" || row.Design == q.design) && (q.contract == "" || row.Contract == q.contract)
 }
 
 func (q *outcomeQuery) matches(row *outcomeRow) bool {
@@ -170,32 +206,46 @@ func (r *outcomeReport) writeText(out io.Writer) error {
 		" commands within a step. A dash means absent or unknown.")
 	text.WriteString("\n")
 	table := tabwriter.NewWriter(&text, 0, 0, usageColumnGap, ' ', 0)
-	fmt.Fprintln(table, "EPIC\tPHASE\tTAG\tTASK\tSTATUS\tREQUIREMENTS\tPROFILES\tATTEMPTS\tREVIEWS\tFAILED\tFINDINGS"+
-		"\tCORRECTION ROUNDS\tRECOVERIES\tSPAN\tGATES\tRETRIES\tGATE USEC\tCPU\tUNKNOWN\tMISSING\t"+outcomeColumns)
+	fmt.Fprintln(
+		table,
+		"DESIGN\tCONTRACT\tVERSION\tPLAN\tCHANGE\tPHASE\tTAG\tTASK\tSTATUS\tREQUIREMENTS\tPROFILES\tATTEMPTS\tREVIEWS\tFAILED\tFINDINGS"+
+			"\tCORRECTION ROUNDS\tRECOVERIES\tSPAN\tGATES\tRETRIES\tGATE USEC\tCPU\tUNKNOWN\tMISSING\t"+outcomeColumns,
+	)
 	for _, row := range r.Rows {
 		span := "-"
 		if row.StepSpanSeconds != nil {
 			span = strconv.FormatInt(*row.StepSpanSeconds, 10)
 		}
+		fmt.Fprintf(
+			table,
+			"%s\t%s\t%d\t%d\t",
+			orNone(row.Design),
+			orNone(row.Contract),
+			row.AuthorizedVersion,
+			row.AuthorizedPlan,
+		)
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",
-			row.Epic, row.Phase, orNone(row.ReleaseTag), orNone(row.Task), orNone(row.Status),
+			row.Change, row.Phase, orNone(row.ReleaseTag), orNone(row.Task), orNone(row.Status),
 			orNone(strings.Join(row.Requirements, ",")), orNone(strings.Join(row.Profiles, ",")),
 			row.Attempts, row.Reviews, row.FailedReviews, row.Findings, row.CorrectionRounds,
 			row.Recoveries, span, row.Gates, row.GateRetries, row.GateRunUsec, row.GateCPUUsec,
 			row.UnmeasuredGates, row.MissingUsageSteps, row.Total.cells())
 	}
-	fmt.Fprintln(table, "\nEPIC\tTASK\tROLE\tAGENT\tMODEL\tEFFORT\t"+outcomeColumns)
+	fmt.Fprintln(table, "\nCHANGE\tTASK\tROLE\tAGENT\tMODEL\tEFFORT\t"+outcomeColumns)
 	for _, row := range r.Rows {
 		for _, cost := range row.Costs {
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Epic, orNone(row.Task), orNone(cost.Role),
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Change, orNone(row.Task), orNone(cost.Role),
 				orNone(cost.Agent), orNone(cost.Model), orNone(cost.Effort), cost.cells())
 		}
 	}
 	fmt.Fprintln(table, "total\t\t\t\t\t\t"+r.Total.cells())
+	r.ByDesign.write(table, "DESIGN")
+	r.ByContract.write(table, "CONTRACT")
+	r.ByChange.write(table, "CHANGE")
 	if len(r.Requirements) > 0 {
-		fmt.Fprintln(table, "\nEPIC\tREQUIREMENT\tEVIDENCE")
+		fmt.Fprintln(table, "\nCHANGE\tREQUIREMENT\tEVIDENCE")
 		for _, item := range r.Requirements {
-			fmt.Fprintf(table, "%s\t%s\t%s\n", item.Epic, item.Requirement, item.State)
+			fmt.Fprintf(table, "%s\t%s\t%s\n", item.Change, item.Requirement, item.State)
 		}
 	}
 	if err := table.Flush(); err != nil {

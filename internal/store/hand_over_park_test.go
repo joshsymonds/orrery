@@ -154,7 +154,7 @@ func TestHandOverPark(t *testing.T) {
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
 		parkChainNode(t, s, 1)
-		completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{
+		completePlannerTurn(t, s, PlannerTurnResult{Actions: []EpicActionInput{
 			retryEpicAction("the check runs again"),
 			handOverAction("the park is the owner's"),
 		}})

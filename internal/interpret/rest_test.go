@@ -313,7 +313,7 @@ func TestRestsAgreesWithDecide(t *testing.T) {
 			}), true},
 	}
 	for _, tc := range cases {
-		rows := kinds.Rows{Epic: store.EpicRow{ID: runEpic, Phase: tc.phase, Base: runBase}, Runs: tc.runs}
+		rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Phase: tc.phase, Base: runBase}, Runs: tc.runs}
 		if got := Rests(pinned.Workflow, rows, reg); got != tc.rests {
 			t.Errorf("%s: Rests = %v, want %v", tc.name, got, tc.rests)
 		}

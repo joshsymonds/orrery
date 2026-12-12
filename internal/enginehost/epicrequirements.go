@@ -37,7 +37,7 @@ func requirementClaims(epic *v1.StoredEpic, flow store.EpicFlow) {
 
 // requirementOwnership returns the T<seq> of the lowest-seq live task that claims the Requirement id, "" when none does,
 // and the T<seq> of each live task that contributes to it, in seq order.
-func requirementOwnership(id string, tasks []store.EpicTask) (string, []string) {
+func requirementOwnership(id string, tasks []store.ChangeTask) (string, []string) {
 	owner := ""
 	var contributors []string
 	for _, task := range tasks {

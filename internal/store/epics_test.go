@@ -21,8 +21,8 @@ func epicCreated() time.Time {
 // fullEpic returns a synthetic contract with every section at two or more rows. Its seed decisions carry a seq and
 // a time that CreateEpic must ignore: the seeds are numbered from 1 and dated at the epic's creation. Its phase time is
 // its creation, since CreateEpic stores the created time as the time the phase was set.
-func fullEpic(id string) EpicRow {
-	return EpicRow{
+func fullEpic(id string) ChangeRow {
+	return ChangeRow{
 		ID:          id,
 		Repository:  "/work/synthetic-repo",
 		Title:       "Synthetic epic",
@@ -44,7 +44,7 @@ func fullEpic(id string) EpicRow {
 			{Location: "R1", What: "Round-trip test", Why: "Proves order", Cost: "small"},
 			{Location: "F2", What: "Trigger guard", Why: "Append only", Cost: "small"},
 		},
-		Requirements: []EpicRequirement{
+		Requirements: []ChangeRequirement{
 			{ID: "R1", Text: "Stored as ordered rows", Evidence: "round-trip test", Kind: "check"},
 			{ID: "R3", Text: "Append once per client id", Evidence: "store tests", Kind: "review"},
 		},
@@ -89,7 +89,7 @@ func seededDecisions() []EpicDecision {
 }
 
 // headOnly returns row with every section and its decisions cleared, the shape Epics returns.
-func headOnly(row EpicRow) EpicRow {
+func headOnly(row ChangeRow) ChangeRow {
 	row.Failures, row.Additions, row.Requirements, row.Premises = nil, nil, nil, nil
 	row.Exclusions, row.Alternatives, row.ReleaseSteps, row.Decisions = nil, nil, nil, nil
 	row.Reviewers = nil
@@ -117,7 +117,7 @@ func openEpicStore(t *testing.T) *Store {
 	return s
 }
 
-func createEpic(t *testing.T, s *Store, row EpicRow) {
+func createEpic(t *testing.T, s *Store, row ChangeRow) {
 	t.Helper()
 	if err := s.CreateEpic(context.Background(), row); err != nil {
 		t.Fatalf("CreateEpic %s: %v", row.ID, err)
@@ -247,7 +247,7 @@ func TestEpicsListsEveryEpicByIDWithHeadFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Epics: %v", err)
 	}
-	want := []EpicRow{headOnly(alpha), headOnly(fullEpic(storeID))}
+	want := []ChangeRow{headOnly(alpha), headOnly(fullEpic(storeID))}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Epics = %+v, want %+v", got, want)
 	}

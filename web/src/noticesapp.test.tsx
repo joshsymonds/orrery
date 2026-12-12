@@ -297,7 +297,7 @@ function epicKeyOf(epic: Epic): string {
 // names where a card holds the epic (round 8, recordTitle). Empty when no page is drawn.
 function pageCrumb(root: HTMLElement): string {
   return (
-    root.querySelector('[aria-label="epic"] .crumb.here')?.textContent ??
+    root.querySelector('[aria-label="Change"] .crumb.here')?.textContent ??
     root.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
     ""
   );
@@ -305,7 +305,7 @@ function pageCrumb(root: HTMLElement): string {
 
 // pageButtons reads the labels of the buttons the epic page draws.
 function pageButtons(root: HTMLElement): string[] {
-  return [...root.querySelectorAll('[aria-label="epic"] button')].map((element) => element.textContent ?? "");
+  return [...root.querySelectorAll('[aria-label="Change"] button')].map((element) => element.textContent ?? "");
 }
 
 // withPage starts a page over a fake server in a fresh DOM, waits until its list, its cursor's pane stream and its
@@ -631,7 +631,7 @@ test("NoticeStack: a question notice opens its epic at its Now section, with the
       assert.equal(pageCrumb(root), asking.slug);
       assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor is not on the epic");
       assert.equal(
-        root.querySelector('[aria-label="epic"] section.now .ask .opts > .opt') !== null,
+        root.querySelector('[aria-label="Change"] section.now .ask .opts > .opt') !== null,
         true,
         "no Ask in the epic page",
       );
@@ -649,7 +649,7 @@ test("NoticeStack: a release-step notice opens its epic at its Now section, wher
       assert.deepEqual(scrolled, ["now"]);
       assert.equal(pageCrumb(root), stuck.slug);
       assert.equal(
-        root.querySelector('[aria-label="epic"] section.now .ask .opts > .opt .nm')?.textContent,
+        root.querySelector('[aria-label="Change"] section.now .ask .opts > .opt .nm')?.textContent,
         "Retry",
         "no Retry in the page",
       );

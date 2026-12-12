@@ -258,17 +258,17 @@ func syncWakePane(t *testing.T, st *store.Store, server, pane string) store.Epic
 	return store.EpicCaller{Server: server, Pane: pane}
 }
 
-// recordWakeCreator records session as the creator of the synthetic epic, by its epic_create call.
+// recordWakeCreator records session as the creator of the synthetic epic, by its change_create call.
 func recordWakeCreator(t *testing.T, st *store.Store, session string) {
 	t.Helper()
 	caller := store.EpicCaller{Session: session}
 	at := time.Unix(attentionWiringStamp, 0)
-	recorded, err := st.RecordEpicCall(t.Context(), attentionWiringEpic, caller, "epic_create", at)
+	recorded, err := st.RecordEpicCall(t.Context(), attentionWiringEpic, caller, "change_create", at)
 	if err != nil {
-		t.Fatalf("record epic_create of %s: %v", attentionWiringEpic, err)
+		t.Fatalf("record change_create of %s: %v", attentionWiringEpic, err)
 	}
 	if !recorded {
-		t.Fatalf("epic_create of %s was not recorded: no sessions row resolved for %s", attentionWiringEpic, session)
+		t.Fatalf("change_create of %s was not recorded: no sessions row resolved for %s", attentionWiringEpic, session)
 	}
 }
 

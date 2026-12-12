@@ -71,6 +71,8 @@ func draftRefusal(err error, id, design string) error {
 	switch {
 	case errors.As(err, &working):
 		return workingRefusal(working)
+	case errors.Is(err, store.ErrDesignAgreement):
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrContractExists):
 		return refuseEpic(connect.CodeAlreadyExists, fmt.Sprintf("id: %s is already held by a contract or an epic", id))
 	case errors.Is(err, store.ErrNoDesign):

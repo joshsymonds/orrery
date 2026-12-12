@@ -54,7 +54,7 @@ func waitDeadlineSetup(t *testing.T, st *store.Store, start time.Time) store.Wai
 func stoppedWaitSetup(t *testing.T, st *store.Store, start time.Time) store.Wait {
 	t.Helper()
 	ctx := t.Context()
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: duePassEpic, Repository: duePassRepo, Base: releaseTestBase, Title: "Synthetic due epic",
 		Intent: "Synthetic intent.", Care: "serious", Phase: "accepted", Created: start, Changed: start,
 		ReleaseSteps: releaseTestSteps(),
@@ -162,7 +162,13 @@ func claimedTriggerIDs(t *testing.T, st *store.Store, at time.Time) []string {
 	for _, trigger := range triggers {
 		ids = append(ids, trigger.ID)
 	}
-	if err = st.CompleteTurn(t.Context(), duePassEpic, turn.Seq, store.EpicPlan{Outcome: "wait"}, at); err != nil {
+	if err = st.CompleteTurn(
+		t.Context(),
+		duePassEpic,
+		turn.Seq,
+		store.PlannerTurnResult{Outcome: "wait"},
+		at,
+	); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)
 	}
 	return ids
@@ -476,7 +482,7 @@ func TestWaitDeadlineAsks(t *testing.T) {
 		st, _ := openStore(t)
 		start := time.Unix(duePassStamp, 0)
 		watched := duePassEpic + "-watched"
-		if err := st.CreateEpic(t.Context(), store.EpicRow{
+		if err := st.CreateEpic(t.Context(), store.ChangeRow{
 			ID: watched, Repository: duePassRepo, Title: "Synthetic watched epic", Intent: "Synthetic intent.",
 			Care: "serious", Phase: "accepted", Created: start, Changed: start,
 		}); err != nil {

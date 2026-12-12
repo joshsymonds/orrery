@@ -94,10 +94,10 @@ func verifyPrompt(facts verifyFacts) (string, error) {
 // verifyRequirementLines returns the Requirements as planner.RequirementItems gives them, each followed by
 // afterReleaseLine when its evidence item is marked read after release. Nothing is refused for it: the line only tells
 // the step what the mark means.
-func verifyRequirementLines(requirements []store.EpicRequirement) ([]string, error) {
+func verifyRequirementLines(requirements []store.ChangeRequirement) ([]string, error) {
 	lines := make([]string, 0, 5*len(requirements))
 	for _, requirement := range requirements {
-		items, err := planner.RequirementItems([]store.EpicRequirement{requirement})
+		items, err := planner.RequirementItems([]store.ChangeRequirement{requirement})
 		if err != nil {
 			return nil, fmt.Errorf("requirement %s: %w", requirement.ID, err)
 		}
@@ -122,7 +122,7 @@ func cappedLines(text string) []string {
 
 // verifyTaskLines returns each of tasks as `- T<n> <title>`, marked as the task the round merges when its seq is
 // merged, then its deliverable, the Requirements it claims and those it contributes to.
-func verifyTaskLines(tasks []store.EpicTask, merged int64) []string {
+func verifyTaskLines(tasks []store.ChangeTask, merged int64) []string {
 	lines := make([]string, 0, 4*len(tasks))
 	for _, task := range tasks {
 		head := fmt.Sprintf("- T%d %s", task.Seq, task.Title)

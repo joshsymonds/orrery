@@ -63,6 +63,41 @@ func TestCallerHeadersEverywhereSendsNoCallerHeader(t *testing.T) {
 	requireCallerHeaders(t, callEveryTool(t, envFrom(nil)), nil)
 }
 
+func TestPlanDecideCannotFallBackToOwnerOutsideASession(t *testing.T) {
+	t.Parallel()
+	fake := &toolFake{}
+	daemon := startToolDaemon(t, fake)
+	out := runToolCommand(t, envFrom(nil), daemon,
+		`{"contract":"a","action":"reject","version":1,"plan":1,"reason":"retain the current work"}`, "plan_decide")
+	if out.code != exitFailure || !strings.Contains(out.stderr, "session") || len(fake.take()) != 0 {
+		t.Fatalf("expected local refusal, got %+v", out)
+	}
+}
+
+func TestStepPlanToolsReachDeliveryWithTheRealCaller(t *testing.T) {
+	t.Parallel()
+	fake := &toolFake{}
+	daemon := startToolDaemon(t, fake)
+	getenv := envFrom(map[string]string{protocol.EnvSession: "step-11"})
+	cmd := startCallerRun(t, getenv, "--socket", daemon, "mcp", "--step")
+	cmd.send(mcpInitialize)
+	requireResult(t, cmd.receive(), 1)
+	cmd.send(mcpInitialized)
+	for i, tc := range []struct{ name, args, rpc string }{
+		{"plan_get", `{"change":"api"}`, "/orrery.v1.Delivery/Get"},
+		{"plan_decide", `{"contract":"a","action":"judge","version":2,"plan":4,"reason":"combined proof","snapshot":"tip","verdicts":[{"requirement":"R2","verdict":"holds","reason":"passes","runs":["proof"]}]}`, "/orrery.v1.Delivery/Decide"},
+	} {
+		callMCPTool(t, cmd, firstToolCallID+i, tc.name, json.RawMessage(tc.args))
+		calls := fake.take()
+		if len(calls) != 1 || calls[0].path != tc.rpc || calls[0].header.Get(protocol.HeaderSession) != "step-11" {
+			t.Fatalf("%s: got %+v, want one %s from step-11", tc.name, calls, tc.rpc)
+		}
+	}
+	if code := cmd.finish(); code != exitOK {
+		t.Fatalf("mcp --step exit = %d; stderr %q", code, cmd.stderr.String())
+	}
+}
+
 // stepStartArgs are the arguments of a read-only step_start in the workspace of a temporary repository.
 func stepStartArgs(t *testing.T) string {
 	t.Helper()

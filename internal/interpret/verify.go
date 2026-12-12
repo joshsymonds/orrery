@@ -55,7 +55,7 @@ func verifyTargetOf(act Action) (verifyTarget, error) {
 // verify carries out one ActVerify action of an integrate run, as the first of its items says: the start of the
 // verification step of the batch's candidate or of a task integrator round's merged commit, or the record of the choice
 // of a step that has ended.
-func (r *Runner) verify(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	target, err := verifyTargetOf(act)
 	if err != nil {
 		return err
@@ -76,7 +76,7 @@ func (r *Runner) verify(ctx context.Context, epic store.EpicRow, act Action, at 
 // again on the next pass.
 func (r *Runner) startVerify(
 	ctx context.Context,
-	epic store.EpicRow,
+	epic store.ChangeRow,
 	act Action,
 	target verifyTarget,
 	at time.Time,
@@ -102,7 +102,7 @@ func (r *Runner) startVerify(
 // its return is VerifySchema's. A role that does not resolve, facts that do not read and a prompt that cannot be built
 // fail the start.
 func (r *Runner) verifyStart(
-	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget,
+	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget,
 ) (enginehost.StepStart, error) {
 	role, err := roles.GetOr(r.getenv, roleVerify, roleJudge)
 	if err != nil {
@@ -128,7 +128,7 @@ func (r *Runner) verifyStart(
 // from the step's end and return with code's floors (kinds.SettleVerification), each Done gate's always-ness read as
 // its check resolves it (resolveDoneGates), within the scope of act's target (kinds.VerifyScopeOf).
 func (r *Runner) recordVerify(
-	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget, at time.Time,
 ) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
@@ -146,7 +146,7 @@ func (r *Runner) recordVerify(
 // recordFallback records the fallback choice of act's target, for why: every Done gate runs, and the Requirements its
 // scope's fallback holds are captured (kinds.FallbackVerification). No gate is resolved for it, since every one runs.
 func (r *Runner) recordFallback(
-	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget, why string, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget, why string, at time.Time,
 ) error {
 	done := make([]kinds.DoneGate, 0, len(epic.DoneGates))
 	for _, name := range epic.DoneGates {
@@ -160,7 +160,7 @@ func (r *Runner) recordFallback(
 // act's round, in one write that swaps the result the run held when act was decided (store.SwapIntegrateRunResult). A
 // result that has moved since writes nothing, and the next pass decides again on what the result holds then.
 func (r *Runner) storeVerification(
-	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget, chosen kinds.Verification, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget, chosen kinds.Verification, at time.Time,
 ) error {
 	updated, err := withVerification(act.Run.Result, target, chosen)
 	if err != nil {
@@ -205,7 +205,7 @@ type resolvedGate struct {
 
 // resolveDoneGates returns each Done gate of epic, in order, resolved as its check resolves it (resolveGatesOn), on the
 // epic's host.
-func (r *Runner) resolveDoneGates(ctx context.Context, epic store.EpicRow) []resolvedGate {
+func (r *Runner) resolveDoneGates(ctx context.Context, epic store.ChangeRow) []resolvedGate {
 	host, hostErr := r.hostOf(epic)
 	return resolveGatesOn(ctx, host, hostErr, epic)
 }
@@ -214,7 +214,7 @@ func (r *Runner) resolveDoneGates(ctx context.Context, epic store.EpicRow) []res
 // the epic's gates, else the project file its base commit holds, read on host, which hostErr says did not resolve when
 // it is set. A gate that does not resolve, every one when the host does not, and an agent gate, which a check does not
 // run, carry why.
-func resolveGatesOn(ctx context.Context, host hostexec.Host, hostErr error, epic store.EpicRow) []resolvedGate {
+func resolveGatesOn(ctx context.Context, host hostexec.Host, hostErr error, epic store.ChangeRow) []resolvedGate {
 	out := make([]resolvedGate, 0, len(epic.DoneGates))
 	for _, name := range epic.DoneGates {
 		if hostErr != nil {
@@ -257,11 +257,11 @@ type verifyFacts struct {
 	stat         string
 	paths        string
 	resolutions  []string
-	tasks        []store.EpicTask
+	tasks        []store.ChangeTask
 	merged       int64
 	gates        []resolvedGate
 	passed       []kinds.PassedGate
-	requirements []store.EpicRequirement
+	requirements []store.ChangeRequirement
 	scope        kinds.VerifyScope
 }
 
@@ -273,7 +273,7 @@ type verifyFacts struct {
 // composed has that round's merged commit as its candidate, so the round's passed checks ran on the same tree. A result
 // that does not decode, a round that is not recorded and a git read that fails are errors.
 func (r *Runner) verifyFacts(
-	ctx context.Context, epic store.EpicRow, act Action, target verifyTarget,
+	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget,
 ) (verifyFacts, error) {
 	var batch batchResult
 	if err := json.Unmarshal([]byte(act.Run.Result), &batch); err != nil {
@@ -318,7 +318,7 @@ func (r *Runner) verifyFacts(
 	}
 	for _, seq := range seqs {
 		if task, found := taskBySeq(epic.Tasks, seq); found && !slices.ContainsFunc(facts.tasks,
-			func(listed store.EpicTask) bool { return listed.Seq == seq }) {
+			func(listed store.ChangeTask) bool { return listed.Seq == seq }) {
 			facts.tasks = append(facts.tasks, task)
 		}
 	}
@@ -335,7 +335,7 @@ func (r *Runner) verifyFacts(
 
 // readChange fills facts with git's diff stat and name-status lines from its base to its head, read in the epic's
 // repository on its host.
-func (r *Runner) readChange(ctx context.Context, epic store.EpicRow, facts *verifyFacts) error {
+func (r *Runner) readChange(ctx context.Context, epic store.ChangeRow, facts *verifyFacts) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return err
@@ -356,7 +356,7 @@ func (r *Runner) readChange(ctx context.Context, epic store.EpicRow, facts *veri
 // candidate its step merged into conflicts at, read on the epic's host (taskConflicts), the integrator's account of
 // the merge, and each change it made outside the conflicts, read from its step's return.
 func (r *Runner) roundResolutions(
-	ctx context.Context, epic store.EpicRow, path string, rounds []store.IntegrateRound,
+	ctx context.Context, epic store.ChangeRow, path string, rounds []store.IntegrateRound,
 ) ([]string, error) {
 	if len(rounds) == 0 {
 		return nil, nil
@@ -390,7 +390,7 @@ func (r *Runner) roundResolutions(
 }
 
 // taskRevision returns the revision the build of the task seq of tasks holds, and "" when no task has seq.
-func taskRevision(tasks []store.EpicTask, seq int64) string {
+func taskRevision(tasks []store.ChangeTask, seq int64) string {
 	task, _ := taskBySeq(tasks, seq)
 	return task.Build.Revision
 }

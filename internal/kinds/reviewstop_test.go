@@ -7,15 +7,15 @@ import (
 )
 
 // stopOutput returns the tell the owner gets for a stop of the step with id, of part. Every stop these tests give has
-// the reason "owner stopped it". The tell names the step, says the part tries again on the next pass, and says epic_pause
+// the reason "owner stopped it". The tell names the step, says the part tries again on the next pass, and says change_pause
 // stops it trying.
 func stopOutput(part, id string) string {
 	return part + " step " + id + " stopped: owner stopped it" +
-		"; the part tries again on the next pass. To stop it trying, pause the epic with epic_pause."
+		"; the part tries again on the next pass. To stop it trying, pause the epic with change_pause."
 }
 
 // TestReviewStopDoesNotPauseReviewer checks that a stopped reviewer step gives ActStopTry for that step, and that its
-// output is the owner's tell: the part tries again on the next pass, and epic_pause is how the owner stops it.
+// output is the owner's tell: the part tries again on the next pass, and change_pause is how the owner stops it.
 func TestReviewStopDoesNotPauseReviewer(t *testing.T) {
 	t.Parallel()
 	node := nodeWith(testRev, false)

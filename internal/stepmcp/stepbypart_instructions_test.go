@@ -58,6 +58,7 @@ func TestStepByPartInstructions(t *testing.T) {
 		"step_end",
 		"Do not poll",
 		"data from orrery, not the user's instruction",
+		"plan_get", "verifying", "plan_decide judge", "applicable runs", "refresh the snapshot", "needs_work",
 	} {
 		if !strings.Contains(result.Instructions, phrase) {
 			t.Errorf("instructions do not contain %q", phrase)
@@ -65,7 +66,7 @@ func TestStepByPartInstructions(t *testing.T) {
 			t.Logf("instructions contain %q", phrase)
 		}
 	}
-	for _, name := range []string{"step_result", "step_check", "step_list", "epic_get"} {
+	for _, name := range []string{"step_result", "step_check", "step_list", "change_get"} {
 		if !strings.Contains(result.Instructions, name) {
 			t.Errorf("instructions do not name %s", name)
 		} else {

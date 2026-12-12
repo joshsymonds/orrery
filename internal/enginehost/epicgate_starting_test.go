@@ -84,7 +84,7 @@ func TestStartingContractGateStoredInDatabase(t *testing.T) {
 	st, _ := openStore(t)
 	at := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 	const id = "demo-repo-0a1b2c3/starting"
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: "/synthetic/repo", Title: "Starting", Intent: "Synthetic intent.", Care: "serious",
 		Phase: "accepted", Created: at, Changed: at, Gates: []store.EpicGate{epicGateOf(startingBuildGate())},
 	}); err != nil {

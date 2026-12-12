@@ -20,8 +20,8 @@ const ChoiceWait = "wait"
 const (
 	waitDeadlineWaitDoes     = "wait another %s from your answer, and resume its checks"
 	waitDeadlineCloseDoes    = "close the epic as abandoned"
-	waitDeadlineRetryStopped = "resume the stopped release, as orrery epic release does"
-	waitDeadlineRetryParked  = "end the park and start a turn on the waiting triggers, as orrery epic retry does"
+	waitDeadlineRetryStopped = "resume the stopped release, as orrery change release does"
+	waitDeadlineRetryParked  = "end the park and start a turn on the waiting triggers, as orrery change retry does"
 	waitDeadlineRetryNone    = "wake the planner to look at the epic and its wait again"
 )
 

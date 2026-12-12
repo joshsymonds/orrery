@@ -289,12 +289,12 @@ func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 }
 
 // TestNodeRelayRefusesSessionClaimOnOtherHost checks that a CLI call from agent b in a session that runs on host c
-// fails as permission_denied, and that the controller sees no call. `orrery epic get` sends the session as its
+// fails as permission_denied, and that the controller sees no call. `orrery change get` sends the session as its
 // Orrery-Session, which `orrery tool step_status` sends only when its environment names a session.
 func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, _, stderr := runNodeCLI(t, r.getenv(nodeSessionC), "epic", "get", epicTestID)
+	code, _, stderr := runNodeCLI(t, r.getenv(nodeSessionC), "change", "get", epicTestID)
 	if code == 0 {
 		t.Fatal("exit code = 0, want a refusal")
 	}

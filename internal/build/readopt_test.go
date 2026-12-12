@@ -22,7 +22,7 @@ import (
 // readoptEpic returns an epic whose repository is a new git repository under a new home, with epicGates as its gates,
 // and the getenv that reads that home. Project discovery and the machine pool file read HOME, so the repository sits
 // there and no test sets the process environment.
-func readoptEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, func(string) string) {
+func readoptEpic(t *testing.T, epicGates ...store.EpicGate) (store.ChangeRow, func(string) string) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -40,7 +40,7 @@ func readoptEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, func
 		}
 		return ""
 	}
-	epic := store.EpicRow{ID: "acme/epic", Repository: repo, Gates: epicGates, Base: buildHead(t, repo)}
+	epic := store.ChangeRow{ID: "acme/epic", Repository: repo, Gates: epicGates, Base: buildHead(t, repo)}
 	return epic, getenv
 }
 
@@ -85,12 +85,12 @@ func writeReadoptFile(t *testing.T, path, content string) {
 }
 
 // fakeEpics is an epic reader that returns the epics it holds and fails every other id.
-type fakeEpics map[string]store.EpicRow
+type fakeEpics map[string]store.ChangeRow
 
-func (f fakeEpics) Epic(_ context.Context, id string) (store.EpicRow, error) {
+func (f fakeEpics) Epic(_ context.Context, id string) (store.ChangeRow, error) {
 	epic, ok := f[id]
 	if !ok {
-		return store.EpicRow{}, fmt.Errorf("no epic %s", id)
+		return store.ChangeRow{}, fmt.Errorf("no epic %s", id)
 	}
 	return epic, nil
 }
@@ -217,7 +217,7 @@ func TestReadoptGateRebuildsReviewGateOfTaskStep(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			epic := store.EpicRow{ID: "acme/epic", Reviewers: []reviewers.Reviewer{tt.reviewer}}
+			epic := store.ChangeRow{ID: "acme/epic", Reviewers: []reviewers.Reviewer{tt.reviewer}}
 			row := store.StepRow{ID: "s1", Epic: epic.ID, Task: "T3", ReadOnly: true, GateName: tt.reviewer.Name}
 			gate, err := ReadoptGate(fakeEpics{epic.ID: epic})(context.Background(), row)
 			if err != nil {
@@ -237,7 +237,7 @@ func TestReadoptGateRebuildsReviewGateOfTaskStep(t *testing.T) {
 // the judge its task's evidence item names, and a row naming no task of its epic is an error.
 func TestReadoptGateRebuildsReproductionJudgeGate(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "acme/epic", Tasks: []store.EpicTask{
+	epic := store.ChangeRow{ID: "acme/epic", Tasks: []store.ChangeTask{
 		{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high"}},
 	}}
 	row := store.StepRow{ID: "s1", Epic: epic.ID, Task: "T3", ReadOnly: true, GateName: enginehost.ReproJudgeGateName}
@@ -256,7 +256,7 @@ func TestReadoptGateRebuildsReproductionJudgeGate(t *testing.T) {
 
 func TestReadoptGateIsNilForRowsThatRunNoTaskReviewGate(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "acme/epic", Reviewers: []reviewers.Reviewer{readoptReviewer()}}
+	epic := store.ChangeRow{ID: "acme/epic", Reviewers: []reviewers.Reviewer{readoptReviewer()}}
 	rows := map[string]store.StepRow{
 		"evidence judge": {
 			ID: "s2", Epic: epic.ID, Task: "evidence-0123456789abcdef0123456789abcdef", ReadOnly: true,
@@ -293,7 +293,7 @@ func TestReadoptGateErrorsForRowNamingNoTaskReviewer(t *testing.T) {
 	epicStage.Name = "conformance"
 	epicStage.Stage = []string{reviewers.StageEpic}
 	// The epic also holds a command gate named check: a row naming it is no reviewer, however the gate resolves.
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID:        "acme/epic",
 		Gates:     []store.EpicGate{readoptCommandGate("check")},
 		Reviewers: []reviewers.Reviewer{disabled, epicStage},

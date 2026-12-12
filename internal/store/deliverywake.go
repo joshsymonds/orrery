@@ -1,0 +1,258 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// The last shipment supplies a durable wake, never a verdict. The Director is
+// resolved when events are read, not when a Change is prepared or shipped.
+func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string, at time.Time) error {
+	peers, err := queries.ListDeliveryPeers(ctx, change)
+	if err != nil {
+		return fmt.Errorf("read delivery peers of %s: %w", change, err)
+	}
+	if len(peers) == 0 {
+		return nil
+	}
+	plan := peers[0]
+	next := sqlcgen.SetDeliveryAttentionParams{Contract: plan.Contract, State: PhaseVerifying,
+		Words: compositionBrief(plan.Contract, plan.Version, plan.Revision), At: at.Unix()}
+	for _, peer := range peers {
+		if !FinalPhase(peer.Phase) {
+			return nil
+		}
+		if !ShippedPhase(peer.Phase) {
+			next.State, next.Words = deliveryNeedsWork, closedBrief(plan.Contract)
+		}
+	}
+	return setDeliveryAttention(ctx, queries, next)
+}
+
+func closedBrief(contract string) string {
+	return fmt.Sprintf(
+		"Contract %s remains open: a Change closed without shipping. Read plan_get and the closure decision before planning corrective work. Respect any owner decision to stop.",
+		contract,
+	)
+}
+
+func setDeliveryAttention(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	next sqlcgen.SetDeliveryAttentionParams,
+) error {
+	if err := queries.SetDeliveryAttention(withEpicEvent(ctx), next); err != nil {
+		return fmt.Errorf("record attention for %s: %w", next.Contract, err)
+	}
+	return nil
+}
+
+// Only reevaluate completed deliveries, and only when this verdict participates
+// in the snapshot. Red runs, obsolete revisions and unrelated captures stay quiet.
+func deliveryProofEnded(ctx context.Context, db sqlcgen.DBTX, run string, at time.Time) error {
+	var contract string
+	err := db.QueryRowContext(ctx, `SELECT a.contract FROM delivery_proofs p JOIN delivery_attention a ON a.contract=p.contract
+ WHERE p.run=? AND a.state IN (?,?,?) LIMIT 1`, run, PhaseVerifying, deliveryNeedsWork, deliveryFulfilled).
+		Scan(&contract)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read delivery of proof %s: %w", run, err)
+	}
+	record, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		return err
+	}
+	if record.GetState() != PhaseVerifying {
+		return nil
+	}
+	for _, requirement := range record.GetRequirements() {
+		for _, proof := range requirement.GetEvidence() {
+			if proof.GetRun() == run && proof.GetApplicable() {
+				return updateDeliveryAttention(ctx, sqlcgen.New(db), record, at)
+			}
+		}
+	}
+	return nil
+}
+
+func compositionBrief(contract string, version, plan int64) string {
+	return fmt.Sprintf("Contract %s v%d, Plan %d: verify the combined delivered result. "+
+		"Read plan_get by contract, then each exact requirement, evidence and ownerBody. "+
+		"Check interactions across Changes and actual release revisions. Gather missing proof and refresh the snapshot. "+
+		"Use plan_decide judge with that snapshot, a reason and verdict per requirement citing applicable runs. "+
+		"A shipment alone proves no claim.", contract, version, plan)
+}
+
+func updateDeliveryAttention(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	record *v1.DeliveryRecord,
+	at time.Time,
+) error {
+	contract := record.GetContract()
+	next := sqlcgen.SetDeliveryAttentionParams{
+		Contract: contract,
+		State:    record.GetState(),
+		Snapshot: record.GetSnapshot(),
+		At:       at.Unix(),
+	}
+	decisions := record.GetDecisions()
+	last := decisions[len(decisions)-1]
+	switch next.State {
+	case deliveryNeedsWork:
+		if next.Snapshot == "" {
+			next.Words = closedBrief(contract)
+			break
+		}
+		next.Words = fmt.Sprintf(
+			"Contract %s remains open. Read plan_get for the verdicts. Repair evidence or plan a corrective Change with plan_decide. Keep shipped history. Owner 2026-12-12: involve me only if the agreement is meaningfully changed or threatened, or implementation goes wildly out of scope.",
+			contract,
+		)
+	case PhaseVerifying:
+		next.Words = compositionBrief(contract, record.GetVersion(), record.GetPlan().GetRevision())
+	case deliveryRunning:
+		if last.GetActor() == MakerOwner && (last.GetAction() == deliveryReject || last.GetAction() == deliveryAccept) {
+			next.Words = fmt.Sprintf(
+				"Contract %s proposal %sed: %s. Read plan_get and proceed under the effective agreement.",
+				contract,
+				last.GetAction(),
+				last.GetReason(),
+			)
+		}
+	}
+	return setDeliveryAttention(ctx, queries, next)
+}
+
+// Keep autonomous changes in the Design transcript. Only a real decision
+// request or the combined result needs an owner notice.
+func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, at time.Time) error {
+	decisions, changes := record.GetDecisions(), record.GetPlan().GetChanges()
+	if len(decisions) == 0 || len(changes) == 0 || record.GetState() == ContractProposed {
+		return nil
+	}
+	queries := sqlcgen.New(db)
+	if err := updateDeliveryAttention(ctx, queries, record, at); err != nil {
+		return err
+	}
+	last := decisions[len(decisions)-1]
+	id := changes[0].GetId()
+	contract := record.GetContract()
+	switch {
+	case last.GetAction() == deliveryAsk:
+		return insertTell(
+			ctx,
+			queries,
+			id,
+			fmt.Sprintf(
+				"Contract %s needs your decision: %s. Compare the proposal with your v%d agreement before answering.",
+				contract,
+				last.GetReason(),
+				record.GetOwnerVersion(),
+			),
+			at,
+		)
+	case record.GetState() == deliveryFulfilled && last.GetAction() == deliveryJudge:
+		return insertTell(
+			ctx,
+			queries,
+			id,
+			fmt.Sprintf(
+				"Contract %s v%d fulfilled (owner agreement v%d): %s",
+				contract,
+				record.GetVersion(),
+				record.GetOwnerVersion(),
+				record.GetJudgment(),
+			),
+			at,
+		)
+	case last.GetActor() != MakerOwner && len(decisions) > 1 && last.GetVersion() != decisions[len(decisions)-2].GetVersion():
+		return appendDesignLogLine(
+			ctx,
+			queries,
+			DesignLogLine{
+				Design:  record.GetDesign(),
+				At:      at.Unix(),
+				Maker:   LogMakerConversation,
+				Session: last.GetSession(),
+				What: fmt.Sprintf(
+					"%s revised %s to v%d (owner agreement v%d)",
+					last.GetActor(),
+					contract,
+					last.GetVersion(),
+					record.GetOwnerVersion(),
+				),
+				IDs:   last.GetChangedRows(),
+				Words: last.GetReason(),
+			},
+		)
+	default:
+		return nil
+	}
+}
+
+// The outbox holds current work only. A mark belongs to the recipient of that
+// generation, so a continued Design gets its outstanding judgment or hold
+// even if the old session saw the signal immediately before it stopped.
+func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEvent, error) {
+	rows, err := queries.ListDeliveryAttention(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list delivery attention: %w", err)
+	}
+	var events []DesignEvent
+	for _, row := range rows {
+		working, readErr := readDesignConversation(ctx, queries, row.Design)
+		if readErr != nil {
+			return nil, readErr
+		}
+		session, readErr := queries.GetSession(ctx, working)
+		if errors.Is(readErr, sql.ErrNoRows) {
+			continue
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("read delivery recipient: %w", readErr)
+		}
+		id := fmt.Sprintf("delivery:%s:%d", row.Contract, row.Generation)
+		ids := []string{row.Contract}
+		if row.Held != "" {
+			id += fmt.Sprintf(":%s:%x", row.Held, sha256.Sum256([]byte(row.Words)))
+			ids = append(ids, row.Held)
+		}
+		marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
+		if markErr != nil {
+			return nil, markErr
+		}
+		if !marked {
+			events = append(
+				events,
+				DesignEvent{
+					ID: id,
+					Recipient: CallerSession{
+						ID:     session.ID,
+						Kind:   session.Kind,
+						Server: session.Server,
+						Pane:   session.Pane,
+						State:  session.State,
+					},
+					Line: DesignLogLine{
+						Design: row.Design,
+						Maker:  LogMakerOrreryd,
+						What:   "delivery",
+						IDs:    ids,
+						Words:  row.Words,
+						At:     row.At,
+					},
+				},
+			)
+		}
+	}
+	return events, nil
+}

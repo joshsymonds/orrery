@@ -38,7 +38,7 @@ func TestRoleWriterAndEvidenceForOutcomesAndSplits(t *testing.T) {
 		"In a split, writer and writer_reason are fields of each descendant",
 		"evidence is the primary item object and additional_evidence is an array of objects",
 		"Closure evidence stands alone",
-		"Read the exact Requirement and its evidence with epic_get",
+		"Read the exact Requirement and its evidence with change_get",
 		"sources", "afterRelease", "numeric limit",
 	} {
 		assertRoleHasSentence(t, want)

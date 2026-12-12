@@ -92,7 +92,7 @@ func TestAttentionSendsOneNoticeForALimitWithNoResetTime(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, reset time unknown, and nothing resumes the epic: orrery epic resume resumes it"
+	want := "usage limit, reset time unknown, and nothing resumes the epic: orrery change resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -125,7 +125,7 @@ func TestAttentionSendsTheResetTimeOfALimitThatNamesOne(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
+	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery change resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -156,7 +156,7 @@ func blindRunnerLimit(t *testing.T, s *store.Store) {
 
 // TestAttentionTellsAStuckLimitOnce: a planner turn's limit with no reset whose probe row was resumed blind, with no
 // reading showing its account usable, comes back stuck on the next turn. The owner gets one notice for it that names
-// the account and orrery epic resume, and later passes, the next stuck row of the same limit among them, send none.
+// the account and orrery change resume, and later passes, the next stuck row of the same limit among them, send none.
 func TestAttentionTellsAStuckLimitOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -177,7 +177,7 @@ func TestAttentionTellsAStuckLimitOnce(t *testing.T) {
 		t.Fatalf("notices for the stuck limit = %d, want exactly one", len(router.notices))
 	}
 	want := "usage limit on acct-stuck-invented with no known reset: its last resume met it again with no reading " +
-		"showing the account usable, so waiting does not clear it; the epic's planner is paused; orrery epic resume " +
+		"showing the account usable, so waiting does not clear it; the epic's planner is paused; orrery change resume " +
 		runnerEpicID + " resumes it once the account is usable"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("stuck limit notice = %q, want %q", got, want)

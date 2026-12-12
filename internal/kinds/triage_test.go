@@ -69,13 +69,13 @@ func triageCheckCases(kind, gate string) []decideCase {
 		{
 			"failed check of a paused epic waits for its triage",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Checks: []store.NodeCheck{failed}},
+			Rows{Epic: store.ChangeRow{Paused: true}, Checks: []store.NodeCheck{failed}},
 			Action{Kind: ActNone},
 		},
 		{
 			"failed check of a parked epic waits for its triage",
 			node,
-			Rows{Epic: store.EpicRow{Parked: "waiting on the operator"}, Checks: []store.NodeCheck{failed}},
+			Rows{Epic: store.ChangeRow{Parked: "waiting on the operator"}, Checks: []store.NodeCheck{failed}},
 			Action{Kind: ActNone},
 		},
 		{
@@ -380,7 +380,11 @@ func TestTriageTriesAgainOnItsOwnFailure(t *testing.T) {
 		{
 			"the next try waits while the epic is paused",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{crashed}},
+			Rows{
+				Epic:   store.ChangeRow{Paused: true},
+				Checks: []store.NodeCheck{failed},
+				Steps:  []store.StepRow{crashed},
+			},
 			Action{Kind: ActNone},
 		},
 	}

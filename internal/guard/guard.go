@@ -77,7 +77,8 @@ func (r Refusal) String() string {
 
 const (
 	ruleCapture = "capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; " +
-		"if the capture itself must change, the planner changes that Requirement's evidence with amend_evidence"
+		"if the capture must change, the Director or Orchestrator revises planned proof through plan_decide; " +
+		"the planner uses amend_evidence only without a Plan"
 	ruleDeleted    = "guarded file deleted"
 	ruleNoRules    = "guarded file changed, and no rules read its language"
 	ruleUnreadable = "guarded file changed, and its rules cannot read it: "

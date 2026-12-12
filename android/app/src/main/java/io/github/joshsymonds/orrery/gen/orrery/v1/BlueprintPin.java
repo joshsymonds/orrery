@@ -25,6 +25,8 @@ public  final class BlueprintPin extends
     requirement_ = "";
     epic_ = "";
     seen_ = "";
+    contract_ = "";
+    currentChange_ = "";
   }
   public static final int NUMBER_FIELD_NUMBER = 1;
   private int number_;
@@ -269,7 +271,7 @@ public  final class BlueprintPin extends
   private java.lang.String requirement_;
   /**
    * <pre>
-   * The requirement the pin is one of, by its name.
+   * The stable requirement id in the Design Contract, never a list position.
    * </pre>
    *
    * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -281,7 +283,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The requirement the pin is one of, by its name.
+   * The stable requirement id in the Design Contract, never a list position.
    * </pre>
    *
    * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -294,7 +296,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The requirement the pin is one of, by its name.
+   * The stable requirement id in the Design Contract, never a list position.
    * </pre>
    *
    * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -308,7 +310,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The requirement the pin is one of, by its name.
+   * The stable requirement id in the Design Contract, never a list position.
    * </pre>
    *
    * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -319,7 +321,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The requirement the pin is one of, by its name.
+   * The stable requirement id in the Design Contract, never a list position.
    * </pre>
    *
    * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -336,7 +338,7 @@ public  final class BlueprintPin extends
   private java.lang.String epic_;
   /**
    * <pre>
-   * The epic the pin is judged for, by id.
+   * The original Change associated with the pin, preserved across Plan revisions.
    * </pre>
    *
    * <code>string epic = 6 [json_name = "epic"];</code>
@@ -348,7 +350,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The epic the pin is judged for, by id.
+   * The original Change associated with the pin, preserved across Plan revisions.
    * </pre>
    *
    * <code>string epic = 6 [json_name = "epic"];</code>
@@ -361,7 +363,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The epic the pin is judged for, by id.
+   * The original Change associated with the pin, preserved across Plan revisions.
    * </pre>
    *
    * <code>string epic = 6 [json_name = "epic"];</code>
@@ -375,7 +377,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The epic the pin is judged for, by id.
+   * The original Change associated with the pin, preserved across Plan revisions.
    * </pre>
    *
    * <code>string epic = 6 [json_name = "epic"];</code>
@@ -386,7 +388,7 @@ public  final class BlueprintPin extends
   }
   /**
    * <pre>
-   * The epic the pin is judged for, by id.
+   * The original Change associated with the pin, preserved across Plan revisions.
    * </pre>
    *
    * <code>string epic = 6 [json_name = "epic"];</code>
@@ -616,6 +618,216 @@ public  final class BlueprintPin extends
   private void clearOffered() {
 
     offered_ = false;
+  }
+
+  public static final int CONTRACT_FIELD_NUMBER = 12;
+  private java.lang.String contract_;
+  /**
+   * <pre>
+   * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+   * </pre>
+   *
+   * <code>string contract = 12 [json_name = "contract"];</code>
+   * @return The contract.
+   */
+  @java.lang.Override
+  public java.lang.String getContract() {
+    return contract_;
+  }
+  /**
+   * <pre>
+   * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+   * </pre>
+   *
+   * <code>string contract = 12 [json_name = "contract"];</code>
+   * @return The bytes for contract.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getContractBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(contract_);
+  }
+  /**
+   * <pre>
+   * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+   * </pre>
+   *
+   * <code>string contract = 12 [json_name = "contract"];</code>
+   * @param value The contract to set.
+   */
+  private void setContract(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    contract_ = value;
+  }
+  /**
+   * <pre>
+   * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+   * </pre>
+   *
+   * <code>string contract = 12 [json_name = "contract"];</code>
+   */
+  private void clearContract() {
+
+    contract_ = getDefaultInstance().getContract();
+  }
+  /**
+   * <pre>
+   * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+   * </pre>
+   *
+   * <code>string contract = 12 [json_name = "contract"];</code>
+   * @param value The bytes for contract to set.
+   */
+  private void setContractBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    contract_ = value.toStringUtf8();
+
+  }
+
+  public static final int CONTRACT_VERSION_FIELD_NUMBER = 13;
+  private long contractVersion_;
+  /**
+   * <pre>
+   * Agreement version when linked, or zero if unknown.
+   * </pre>
+   *
+   * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+   * @return The contractVersion.
+   */
+  @java.lang.Override
+  public long getContractVersion() {
+    return contractVersion_;
+  }
+  /**
+   * <pre>
+   * Agreement version when linked, or zero if unknown.
+   * </pre>
+   *
+   * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+   * @param value The contractVersion to set.
+   */
+  private void setContractVersion(long value) {
+    
+    contractVersion_ = value;
+  }
+  /**
+   * <pre>
+   * Agreement version when linked, or zero if unknown.
+   * </pre>
+   *
+   * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+   */
+  private void clearContractVersion() {
+
+    contractVersion_ = 0L;
+  }
+
+  public static final int PLAN_REVISION_FIELD_NUMBER = 14;
+  private long planRevision_;
+  /**
+   * <pre>
+   * Original Plan revision, or zero if the pin preceded the Plan.
+   * </pre>
+   *
+   * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+   * @return The planRevision.
+   */
+  @java.lang.Override
+  public long getPlanRevision() {
+    return planRevision_;
+  }
+  /**
+   * <pre>
+   * Original Plan revision, or zero if the pin preceded the Plan.
+   * </pre>
+   *
+   * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+   * @param value The planRevision to set.
+   */
+  private void setPlanRevision(long value) {
+    
+    planRevision_ = value;
+  }
+  /**
+   * <pre>
+   * Original Plan revision, or zero if the pin preceded the Plan.
+   * </pre>
+   *
+   * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+   */
+  private void clearPlanRevision() {
+
+    planRevision_ = 0L;
+  }
+
+  public static final int CURRENT_CHANGE_FIELD_NUMBER = 15;
+  private java.lang.String currentChange_;
+  /**
+   * <pre>
+   * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+   * </pre>
+   *
+   * <code>string current_change = 15 [json_name = "currentChange"];</code>
+   * @return The currentChange.
+   */
+  @java.lang.Override
+  public java.lang.String getCurrentChange() {
+    return currentChange_;
+  }
+  /**
+   * <pre>
+   * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+   * </pre>
+   *
+   * <code>string current_change = 15 [json_name = "currentChange"];</code>
+   * @return The bytes for currentChange.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCurrentChangeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(currentChange_);
+  }
+  /**
+   * <pre>
+   * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+   * </pre>
+   *
+   * <code>string current_change = 15 [json_name = "currentChange"];</code>
+   * @param value The currentChange to set.
+   */
+  private void setCurrentChange(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    currentChange_ = value;
+  }
+  /**
+   * <pre>
+   * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+   * </pre>
+   *
+   * <code>string current_change = 15 [json_name = "currentChange"];</code>
+   */
+  private void clearCurrentChange() {
+
+    currentChange_ = getDefaultInstance().getCurrentChange();
+  }
+  /**
+   * <pre>
+   * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+   * </pre>
+   *
+   * <code>string current_change = 15 [json_name = "currentChange"];</code>
+   * @param value The bytes for currentChange to set.
+   */
+  private void setCurrentChangeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    currentChange_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPin parseFrom(
@@ -968,7 +1180,7 @@ public  final class BlueprintPin extends
 
     /**
      * <pre>
-     * The requirement the pin is one of, by its name.
+     * The stable requirement id in the Design Contract, never a list position.
      * </pre>
      *
      * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -980,7 +1192,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The requirement the pin is one of, by its name.
+     * The stable requirement id in the Design Contract, never a list position.
      * </pre>
      *
      * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -993,7 +1205,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The requirement the pin is one of, by its name.
+     * The stable requirement id in the Design Contract, never a list position.
      * </pre>
      *
      * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -1008,7 +1220,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The requirement the pin is one of, by its name.
+     * The stable requirement id in the Design Contract, never a list position.
      * </pre>
      *
      * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -1021,7 +1233,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The requirement the pin is one of, by its name.
+     * The stable requirement id in the Design Contract, never a list position.
      * </pre>
      *
      * <code>string requirement = 5 [json_name = "requirement"];</code>
@@ -1037,7 +1249,7 @@ public  final class BlueprintPin extends
 
     /**
      * <pre>
-     * The epic the pin is judged for, by id.
+     * The original Change associated with the pin, preserved across Plan revisions.
      * </pre>
      *
      * <code>string epic = 6 [json_name = "epic"];</code>
@@ -1049,7 +1261,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The epic the pin is judged for, by id.
+     * The original Change associated with the pin, preserved across Plan revisions.
      * </pre>
      *
      * <code>string epic = 6 [json_name = "epic"];</code>
@@ -1062,7 +1274,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The epic the pin is judged for, by id.
+     * The original Change associated with the pin, preserved across Plan revisions.
      * </pre>
      *
      * <code>string epic = 6 [json_name = "epic"];</code>
@@ -1077,7 +1289,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The epic the pin is judged for, by id.
+     * The original Change associated with the pin, preserved across Plan revisions.
      * </pre>
      *
      * <code>string epic = 6 [json_name = "epic"];</code>
@@ -1090,7 +1302,7 @@ public  final class BlueprintPin extends
     }
     /**
      * <pre>
-     * The epic the pin is judged for, by id.
+     * The original Change associated with the pin, preserved across Plan revisions.
      * </pre>
      *
      * <code>string epic = 6 [json_name = "epic"];</code>
@@ -1333,6 +1545,224 @@ public  final class BlueprintPin extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+     * </pre>
+     *
+     * <code>string contract = 12 [json_name = "contract"];</code>
+     * @return The contract.
+     */
+    @java.lang.Override
+    public java.lang.String getContract() {
+      return instance.getContract();
+    }
+    /**
+     * <pre>
+     * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+     * </pre>
+     *
+     * <code>string contract = 12 [json_name = "contract"];</code>
+     * @return The bytes for contract.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getContractBytes() {
+      return instance.getContractBytes();
+    }
+    /**
+     * <pre>
+     * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+     * </pre>
+     *
+     * <code>string contract = 12 [json_name = "contract"];</code>
+     * @param value The contract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setContract(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setContract(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+     * </pre>
+     *
+     * <code>string contract = 12 [json_name = "contract"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearContract() {
+      copyOnWrite();
+      instance.clearContract();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Design Contract containing the requirement. Empty for an unlinked historical pin.
+     * </pre>
+     *
+     * <code>string contract = 12 [json_name = "contract"];</code>
+     * @param value The bytes for contract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setContractBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setContractBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Agreement version when linked, or zero if unknown.
+     * </pre>
+     *
+     * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+     * @return The contractVersion.
+     */
+    @java.lang.Override
+    public long getContractVersion() {
+      return instance.getContractVersion();
+    }
+    /**
+     * <pre>
+     * Agreement version when linked, or zero if unknown.
+     * </pre>
+     *
+     * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+     * @param value The contractVersion to set.
+     * @return This builder for chaining.
+     */
+    public Builder setContractVersion(long value) {
+      copyOnWrite();
+      instance.setContractVersion(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Agreement version when linked, or zero if unknown.
+     * </pre>
+     *
+     * <code>int64 contract_version = 13 [json_name = "contractVersion"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearContractVersion() {
+      copyOnWrite();
+      instance.clearContractVersion();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Original Plan revision, or zero if the pin preceded the Plan.
+     * </pre>
+     *
+     * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+     * @return The planRevision.
+     */
+    @java.lang.Override
+    public long getPlanRevision() {
+      return instance.getPlanRevision();
+    }
+    /**
+     * <pre>
+     * Original Plan revision, or zero if the pin preceded the Plan.
+     * </pre>
+     *
+     * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+     * @param value The planRevision to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlanRevision(long value) {
+      copyOnWrite();
+      instance.setPlanRevision(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Original Plan revision, or zero if the pin preceded the Plan.
+     * </pre>
+     *
+     * <code>int64 plan_revision = 14 [json_name = "planRevision"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlanRevision() {
+      copyOnWrite();
+      instance.clearPlanRevision();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+     * </pre>
+     *
+     * <code>string current_change = 15 [json_name = "currentChange"];</code>
+     * @return The currentChange.
+     */
+    @java.lang.Override
+    public java.lang.String getCurrentChange() {
+      return instance.getCurrentChange();
+    }
+    /**
+     * <pre>
+     * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+     * </pre>
+     *
+     * <code>string current_change = 15 [json_name = "currentChange"];</code>
+     * @return The bytes for currentChange.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCurrentChangeBytes() {
+      return instance.getCurrentChangeBytes();
+    }
+    /**
+     * <pre>
+     * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+     * </pre>
+     *
+     * <code>string current_change = 15 [json_name = "currentChange"];</code>
+     * @param value The currentChange to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCurrentChange(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCurrentChange(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+     * </pre>
+     *
+     * <code>string current_change = 15 [json_name = "currentChange"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCurrentChange() {
+      copyOnWrite();
+      instance.clearCurrentChange();
+      return this;
+    }
+    /**
+     * <pre>
+     * Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+     * </pre>
+     *
+     * <code>string current_change = 15 [json_name = "currentChange"];</code>
+     * @param value The bytes for currentChange to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCurrentChangeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCurrentChangeBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.BlueprintPin)
   }
   @java.lang.Override
@@ -1360,11 +1790,15 @@ public  final class BlueprintPin extends
             "seen_",
             "firstRevision_",
             "offered_",
+            "contract_",
+            "contractVersion_",
+            "planRevision_",
+            "currentChange_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u0004\u0002\u0208" +
+              "\u0000\u000f\u0000\u0000\u0001\u000f\u000f\u0000\u0000\u0000\u0001\u0004\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0004\b\u0007\t\u0208\n\u0004" +
-              "\u000b\u0007";
+              "\u000b\u0007\f\u0208\r\u0002\u000e\u0002\u000f\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

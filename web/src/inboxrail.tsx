@@ -175,8 +175,8 @@ function LineageButton({
       class={classes}
       data-held={mark.open ? "open" : undefined}
       data-move={mark.open ? move : undefined}
-      aria-label={`${mark.kind}: ${mark.name}`}
-      title={`${mark.kind}: ${mark.name}`}
+      aria-label={`${mark.kind === "epic" ? "Change" : mark.kind}: ${mark.name}`}
+      title={`${mark.kind === "epic" ? "Change" : mark.kind}: ${mark.name}`}
       onClick={() => onPress(mark.key)}
     >
       {mark.kind === "contract" ? <Icon name="doc" /> : <EpicMark detail={mark.detail ?? markDetailOf(undefined)} size={24} />}

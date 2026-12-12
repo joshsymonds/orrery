@@ -7,24 +7,24 @@ import (
 )
 
 // anyAttemptPending returns task 1 open, which task 2 waits for.
-func anyAttemptPending() store.EpicTask {
-	return store.EpicTask{Seq: 1, Turn: 1, Status: taskOpen}
+func anyAttemptPending() store.ChangeTask {
+	return store.ChangeTask{Seq: 1, Turn: 1, Status: taskOpen}
 }
 
 // anyAttemptTask returns task 2, open and naming task 1 in depends_on, built as build, with rungs as its tries.
-func anyAttemptTask(build store.TaskBuild, rungs ...store.TaskRung) store.EpicTask {
-	return store.EpicTask{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}, Build: build, Rungs: rungs}
+func anyAttemptTask(build store.TaskBuild, rungs ...store.TaskRung) store.ChangeTask {
+	return store.ChangeTask{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}, Build: build, Rungs: rungs}
 }
 
 // anyAttemptRows returns the rows of an epic with task and dependency. When integrated is true the dependency is done
 // and its batch composed it, and when it is false the dependency is still open.
-func anyAttemptRows(task store.EpicTask, dependency store.EpicTask, integrated bool) Rows {
+func anyAttemptRows(task store.ChangeTask, dependency store.ChangeTask, integrated bool) Rows {
 	if !integrated {
-		return rollingRows([]store.EpicTask{dependency, task}, nil)
+		return rollingRows([]store.ChangeTask{dependency, task}, nil)
 	}
 	dependency.Status, dependency.Batch = taskDone, rollingBatch
 	return rollingRows(
-		[]store.EpicTask{dependency, task},
+		[]store.ChangeTask{dependency, task},
 		[]store.NodeRun{rollingBatchRun(runEnded, rollingComposed)},
 	)
 }
@@ -154,7 +154,7 @@ func TestDependsOnAnyAttemptLostDependencyWakes(t *testing.T) {
 		{
 			"retry_task's try wakes the planner for a failed dependency",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskFailed},
 				anyAttemptTask(retried, retryRungs...),
 			}, nil),
@@ -163,7 +163,7 @@ func TestDependsOnAnyAttemptLostDependencyWakes(t *testing.T) {
 		{
 			"send_back's try wakes the planner for a dependency that ended as a gap",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskGap},
 				anyAttemptTask(sentBack, sentBackRungs...),
 			}, nil),

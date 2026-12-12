@@ -14,21 +14,21 @@ import (
 const latePath = "plan/L2/integrate"
 
 // waitingTask returns open task seq of turn 1 whose build waits on after.
-func waitingTask(seq int64, after string) store.EpicTask {
+func waitingTask(seq int64, after string) store.ChangeTask {
 	task := openTask(seq, 1)
 	task.Build = store.TaskBuild{Stage: build.StageImplement, Held: build.HeldWaiting, After: after}
 	return task
 }
 
 // claimed returns done task seq of turn 1 claimed by the batch at path.
-func claimed(seq int64, path string) store.EpicTask {
+func claimed(seq int64, path string) store.ChangeTask {
 	task := doneTask(seq, 1)
 	task.Batch = path
 	return task
 }
 
 // waited returns done task 2 of turn 1 that waited on after and no batch has claimed.
-func waited(after string) store.EpicTask {
+func waited(after string) store.ChangeTask {
 	task := doneTask(2, 1)
 	task.Build.After = after
 	return task
@@ -59,19 +59,19 @@ func TestDecideSettleWalkDoesNotWaitForAWaitingTask(t *testing.T) {
 	turns := []store.EpicTurn{turnAt(1, "work")}
 	child := running(childOf("plan/build/T2", 0, 2, 1, 2))
 	reg := integrateKinds(scripted{})
-	waitingRows := rowsOf(turns, []store.EpicTask{doneTask(1, 1), waitingTask(2, "1")}, runningPlan(0), child)
+	waitingRows := rowsOf(turns, []store.ChangeTask{doneTask(1, 1), waitingTask(2, "1")}, runningPlan(0), child)
 	if acts := Decide(flow, waitingRows, reg); !startsAt(acts, settleOfT1) {
 		t.Errorf("with T2 waiting on T1, Decide = %+v, want the integrate walk at %s started", acts, settleOfT1)
 	}
 	building := openTask(2, 1)
 	building.Build = store.TaskBuild{Stage: build.StageImplement, After: "1"}
-	buildingRows := rowsOf(turns, []store.EpicTask{doneTask(1, 1), building}, runningPlan(0), child)
+	buildingRows := rowsOf(turns, []store.ChangeTask{doneTask(1, 1), building}, runningPlan(0), child)
 	if acts := Decide(flow, buildingRows, reg); !startsAt(acts, settleOfT1) {
 		t.Errorf("with T2 building, Decide = %+v, want the integrate walk at %s started", acts, settleOfT1)
 	}
 	asked := openTask(2, 1)
 	asked.Build = store.TaskBuild{Stage: build.StageOrchestrate, Held: build.HeldAsked, Question: 4}
-	askedRows := rowsOf(turns, []store.EpicTask{doneTask(1, 1), asked}, runningPlan(0), child)
+	askedRows := rowsOf(turns, []store.ChangeTask{doneTask(1, 1), asked}, runningPlan(0), child)
 	if acts := Decide(flow, askedRows, reg); !startsAt(acts, settleOfT1) {
 		t.Errorf("with T2 waiting on the owner, Decide = %+v, want the integrate walk at %s started", acts, settleOfT1)
 	}
@@ -94,13 +94,13 @@ func TestDecideLateWalkIntegratesATaskAcceptedAfterTheLatestWalk(t *testing.T) {
 	}{
 		{
 			name: "a waited task accepted after the latest walk's batch starts a late walk",
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), waited("1")},
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), waited("1")},
 				runningPlan(0), integrated),
 			start: latePath,
 		},
 		{
 			name: "a late walk does not wait while another task builds",
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), waited("1"), openTask(3, 1)},
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), waited("1"), openTask(3, 1)},
 				runningPlan(0), integrated, running(childOf("plan/build/T3", 0, 3, 1, 3))),
 			start: latePath,
 		},
@@ -108,7 +108,7 @@ func TestDecideLateWalkIntegratesATaskAcceptedAfterTheLatestWalk(t *testing.T) {
 			name: "a walk does not wait for a task that itself waits, and runs at the settle point of its task",
 			rows: rowsOf(
 				completeTurns,
-				[]store.EpicTask{waitingTask(1, "2"), waited("3"), claimed(3, "plan/S3/integrate")},
+				[]store.ChangeTask{waitingTask(1, "2"), waited("3"), claimed(3, "plan/S3/integrate")},
 				runningPlan(0),
 				ended(startOf("plan/S3/integrate", "integrate", "integrate", 0), "passed"),
 				running(childOf("plan/build/T1", 0, 1, 1, 1)),
@@ -117,25 +117,25 @@ func TestDecideLateWalkIntegratesATaskAcceptedAfterTheLatestWalk(t *testing.T) {
 		},
 		{
 			name: "a done task no batch claims starts a late walk, whether or not it waited, and the plan waits",
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), doneTask(2, 1)},
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), doneTask(2, 1)},
 				runningPlan(0), integrated),
 			start: latePath,
 		},
 		{
 			name:  "a failed walk leaves its unclaimed task to a late walk, though its integrate node never ran",
 			nodes: checked,
-			rows: rowsOf(completeTurns, []store.EpicTask{doneTask(1, 1), waited("1")}, runningPlan(0),
+			rows: rowsOf(completeTurns, []store.ChangeTask{doneTask(1, 1), waited("1")}, runningPlan(0),
 				ended(startOf("plan/S2/check", "check", "gate", 0), "failed")),
 			start: "plan/L2/check",
 		},
 		{
 			name: "a running late walk keeps the plan from ending",
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), waited("1")},
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), waited("1")},
 				runningPlan(0), integrated, late),
 		},
 		{
 			name: "an ended late walk that claimed its task lets the plan end",
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), func() store.EpicTask {
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), func() store.ChangeTask {
 				task := waited("1")
 				task.Batch = latePath
 				return task
@@ -145,7 +145,7 @@ func TestDecideLateWalkIntegratesATaskAcceptedAfterTheLatestWalk(t *testing.T) {
 		{
 			name:  "an ended late walk that did not claim its task starts no other, and the plan waits for the planner",
 			nodes: checked,
-			rows: rowsOf(completeTurns, []store.EpicTask{claimed(1, batchPath), waited("1")},
+			rows: rowsOf(completeTurns, []store.ChangeTask{claimed(1, batchPath), waited("1")},
 				runningPlan(0), ended(startOf("plan/S2/check", "check", "gate", 0), "passed"), integrated,
 				ended(startOf("plan/L2/check", "check", "gate", 0), "failed")),
 		},
@@ -172,7 +172,7 @@ func TestDecideLateWalkIntegratesATaskAcceptedAfterTheLatestWalk(t *testing.T) {
 func TestDecideLateWalkRunsItsIntegrateNodeAsAnyWalkDoes(t *testing.T) {
 	t.Parallel()
 	late := attempted(running(startOf(latePath, "integrate", "integrate", 0)), 1)
-	rows := rowsOf([]store.EpicTurn{turnAt(1, "work")}, []store.EpicTask{claimed(1, batchPath), waited("1")},
+	rows := rowsOf([]store.EpicTurn{turnAt(1, "work")}, []store.ChangeTask{claimed(1, batchPath), waited("1")},
 		runningPlan(0), ended(batchRun("c1"), "passed"), late)
 	acts := Decide(workflow.Workflow{Name: "decide", Nodes: planWithChecks(batchNode())}, rows,
 		integrateKinds(scripted{0: {Kind: kinds.ActPrepare, Tasks: []int64{2}}}))
@@ -197,7 +197,7 @@ func TestDecideLateWalkHoldsANewerSettleWalkAndIsDecidedEveryPass(t *testing.T) 
 	running3 := attempted(running(startOf(late3, "integrate", "integrate", 0)), 1)
 	settled3 := ended(startOf("plan/S3/integrate", "integrate", "integrate", 0), "passed")
 	reg := integrateKinds(scripted{0: {Kind: kinds.ActPrepare, Tasks: []int64{3}}})
-	rows := rowsOf(turns, []store.EpicTask{claimed(2, "plan/S3/integrate"), three, seven}, runningPlan(0),
+	rows := rowsOf(turns, []store.ChangeTask{claimed(2, "plan/S3/integrate"), three, seven}, runningPlan(0),
 		settled3, running3)
 	acts := Decide(flow, rows, reg)
 	if startsAt(acts, "plan/S7/integrate") {
@@ -206,7 +206,7 @@ func TestDecideLateWalkHoldsANewerSettleWalkAndIsDecidedEveryPass(t *testing.T) 
 	if !slices.ContainsFunc(acts, func(act Action) bool { return act.Kind == ActWork && act.Path == late3 }) {
 		t.Errorf("L3 was not decided while S7 waits; actions %+v", acts)
 	}
-	rows = rowsOf(turns, []store.EpicTask{claimed(2, "plan/S3/integrate"), claimed(3, late3), seven}, runningPlan(0),
+	rows = rowsOf(turns, []store.ChangeTask{claimed(2, "plan/S3/integrate"), claimed(3, late3), seven}, runningPlan(0),
 		settled3, ended(running3, "passed"))
 	if acts := Decide(flow, rows, reg); !startsAt(acts, "plan/S7/integrate") {
 		t.Errorf("S7 did not start once L3 ended; actions %+v", acts)

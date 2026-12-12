@@ -17,7 +17,7 @@ func TestOrchestratorParkPlannerParkStartsATurnAndRoutesNoNotice(t *testing.T) {
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, claimAttentionTurn(t, s), store.EpicPlan{Outcome: "wait"},
+	if err := s.CompleteTurn(ctx, runnerEpicID, claimAttentionTurn(t, s), store.PlannerTurnResult{Outcome: "wait"},
 		claimedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

@@ -250,7 +250,7 @@ class ProjectPageScreenTest {
             awaitNode(hasTestTag(convoTag(paneKey("%1"))))
 
             composeRule.onNodeWithText("2 conversations").assertExists()
-            composeRule.onNodeWithText("1 epic").assertExists()
+            composeRule.onNodeWithText("1 Change").assertExists()
             composeRule.onNodeWithText("1 thing waits on you").assertExists()
             composeRule.onNodeWithText("last change 1m ago").assertExists()
         }

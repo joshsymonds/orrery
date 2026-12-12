@@ -262,9 +262,9 @@ func TestReadoptGateRebuildsReproductionJudgeGates(t *testing.T) {
 	run := store.NodeRun{ID: "int-run", Path: reproBuiltBatch, Kind: kindIntegrate, Attempt: 2}
 	r2 := evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high"}
 	epics := flows{runEpic: {
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			ID: runEpic,
-			Requirements: []store.EpicRequirement{
+			Requirements: []store.ChangeRequirement{
 				{ID: "R1", Item: evidence.Item{Kind: evidence.KindTest, Judge: "haiku-high"}}, {ID: "R2", Item: r2},
 			},
 			Amendments: []store.EvidenceAmendment{

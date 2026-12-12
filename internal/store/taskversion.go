@@ -68,7 +68,7 @@ type TaskVersion struct {
 
 // Checking returns the task's version in state checking, and false when it has none. A version that changes the
 // evidence is checking until its red run settles it.
-func (task EpicTask) Checking() (TaskVersion, bool) {
+func (task ChangeTask) Checking() (TaskVersion, bool) {
 	for _, version := range task.Versions {
 		if version.State == VersionChecking {
 			return version, true
@@ -82,7 +82,7 @@ func (task EpicTask) Checking() (TaskVersion, bool) {
 // version is in force for its red run alone, so the green run and the reproduction are held to the current item, the
 // one the implementer works to, until that red run settles the version. The engine starts a run under this item and
 // reads it back against it, so a run it started is never read as stale.
-func (task EpicTask) RunItem(phase string) evidence.Item {
+func (task ChangeTask) RunItem(phase string) evidence.Item {
 	if pos := task.Build.ProofPos; pos > 0 {
 		return task.AdditionalEvidence[pos-1]
 	}
@@ -94,7 +94,7 @@ func (task EpicTask) RunItem(phase string) evidence.Item {
 
 // Source returns the source of the task's current spec version: the source of its last applied version in Versions, and
 // SourcePlanner when none is applied. A checking or refused version does not count.
-func (task EpicTask) Source() string {
+func (task ChangeTask) Source() string {
 	source := SourcePlanner
 	for _, version := range task.Versions {
 		if version.State == VersionApplied {

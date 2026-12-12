@@ -207,7 +207,7 @@ func TestTakeMainPlannerActionIsCarriedOutAsTheVerbIs(t *testing.T) {
 	w := newTakeWorld(t)
 	stored := w.integrated()
 	origin := mergeOriginCommit(t, w.origin, "main.go")
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "take main", Outcome: "complete",
 		Actions: []store.EpicActionInput{{Kind: store.ActionTakeMain, Reason: "main holds the new gate script"}},
 	})
@@ -567,7 +567,7 @@ func TestTakeMainRequestOvertakenByReleaseEndsFailedSayingSo(t *testing.T) {
 func TestRestsNotWhileTakingMain(t *testing.T) {
 	t.Parallel()
 	flow, reg := integrateFlow(), New(Config{}).kinds
-	rows := kinds.Rows{Epic: store.EpicRow{ID: runEpic, Phase: runPhase}, Runs: []store.NodeRun{
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Phase: runPhase}, Runs: []store.NodeRun{
 		{Path: "plan", Node: "plan", Kind: kindPlan, State: store.NodeParked},
 	}}
 	if !Rests(flow, rows, reg) {

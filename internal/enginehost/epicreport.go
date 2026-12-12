@@ -23,8 +23,8 @@ const epicReportInstruction = "Explain in one short paragraph of plain prose why
 // EpicReportStore reads the epics that need a report, reads one of them, reads an epic's report inputs, and stores a
 // report. *store.Store satisfies it.
 type EpicReportStore interface {
-	UnreportedEpics(ctx context.Context) ([]store.EpicRow, error)
-	UnreportedEpic(ctx context.Context, id string) (store.EpicRow, bool, error)
+	UnreportedEpics(ctx context.Context) ([]store.ChangeRow, error)
+	UnreportedEpic(ctx context.Context, id string) (store.ChangeRow, bool, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	SetEpicReport(ctx context.Context, id string, report store.EpicReport) error
 }
@@ -152,7 +152,7 @@ func (e *EpicReports) wokenEpic(ctx context.Context, id string) {
 const endingSeparator = "\x00"
 
 // epicEnding returns the key of row's ending: its id and phase.
-func epicEnding(row store.EpicRow) string {
+func epicEnding(row store.ChangeRow) string {
 	return row.ID + endingSeparator + row.Phase
 }
 
@@ -201,8 +201,8 @@ func (e *EpicReports) report(ctx context.Context, id, ending string) {
 // requirementSplit returns the Requirements that shipped and those that did not, each in contract order. A Requirement
 // shipped when its evidence in runs reads green.
 func requirementSplit(
-	requirements []store.EpicRequirement, runs []store.EvidenceRun,
-) (shipped, notShipped []store.EpicRequirement) {
+	requirements []store.ChangeRequirement, runs []store.EvidenceRun,
+) (shipped, notShipped []store.ChangeRequirement) {
 	for _, requirement := range requirements {
 		if requirementState(requirement.ID, runs) == requirementGreen {
 			shipped = append(shipped, requirement)
@@ -214,7 +214,7 @@ func requirementSplit(
 }
 
 // requirementIDs returns the ids of requirements in order.
-func requirementIDs(requirements []store.EpicRequirement) []string {
+func requirementIDs(requirements []store.ChangeRequirement) []string {
 	ids := make([]string, 0, len(requirements))
 	for _, requirement := range requirements {
 		ids = append(ids, requirement.ID)
@@ -224,7 +224,7 @@ func requirementIDs(requirements []store.EpicRequirement) []string {
 
 // epicReportText renders the outcome of flow for the report call: its phase, the Requirements that shipped and those
 // that did not with their texts, the gaps of its ending, and the findings closed by decision when there are any.
-func epicReportText(flow store.EpicFlow, shipped, notShipped []store.EpicRequirement) string {
+func epicReportText(flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Outcome: %s\n", flow.Epic.Phase)
 	out.WriteString("Shipped:\n")

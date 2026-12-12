@@ -8,6 +8,7 @@ import {
   ownsNothingState,
   runningStepsOf,
 } from "./designrows";
+import { deliveryStage } from "./designwords";
 import { EpicRow } from "./epicrow";
 import { Icon, StateGlyph } from "./glyphs";
 import type { HeldMove, HeldThing } from "./held";
@@ -110,8 +111,11 @@ function DesignBlock({
   const held = node.key === open;
   const title = `Open the design ${node.design.title}`;
   const steps = runningStepsOf(node.design.id, node.record);
-  const asks = things.length === 0 ? "" : designAsks(node.design, node.record);
-  const state = things.length === 0 ? ownsNothingState(node.design, node.record, now) : [];
+  const delivery = deliveryStage(node.design.state);
+  const asks = !delivery && things.length === 0 ? "" : designAsks(node.design, node.record);
+  const state = delivery
+    ? (asks === "" ? [{ text: delivery.text, asks: false }] : [])
+    : things.length === 0 ? ownsNothingState(node.design, node.record, now) : [];
   return (
     <div class={held ? "design-block held" : "design-block"}>
       <div

@@ -22,9 +22,9 @@ func loopParkedAt() time.Time {
 }
 
 // loopEpicRow is the accepted epic with the given id that the loop write tests create.
-func loopEpicRow(id string) store.EpicRow {
+func loopEpicRow(id string) store.ChangeRow {
 	created := time.Unix(1700000000, 0)
-	return store.EpicRow{
+	return store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Base: "main", Title: "Synthetic epic",
 		Approved: "Approved sentence", Intent: "Store the loop writes", Care: "serious",
 		Approach: "One round per call", ReleaseThen: "Then line", Checks: "just check", Phase: "accepted",

@@ -20,6 +20,13 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "reader-head": { replacement: "TitleRow", epic: "F3" },
   // TitleParts draws a title's directory and line, with either alone, and a line that holds a link.
   "title-parts": { replacement: "TitleRow", epic: "F3" },
+  // Delivery links a Design and its Changes through one versioned agreement. The contract block and the
+  // requirement's evidence are the corresponding round-6 surfaces.
+  "change-agreement": { replacement: "ContractBlock", epic: "F4" },
+  "design-delivery": { replacement: "ContractBlock", epic: "F4" },
+  "delivery-work": { replacement: "ContractBlock", epic: "F4" },
+  "read-error": { replacement: "ContractBlock", epic: "F4" },
+  "run-log": { replacement: "EvidenceRun", epic: "F4" },
   // OutputTails draws a command's output tails: both, stdout only, stderr only.
   "output-tails": { replacement: "epic-evidence", epic: "F4" },
   // EpicWidget draws the reader's tool-call card: the live card of an epic a tool call created, under the conversation's tool call.

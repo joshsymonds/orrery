@@ -16,11 +16,11 @@ import (
 type EpicCaller struct{ Session, Server, Pane, Host string }
 
 // epicCreateCall is the call that creates an epic. The session that makes it is the epic's creator.
-const epicCreateCall = "epic_create"
+const epicCreateCall = "change_create"
 
 // RecordEpicCall records call, made at at, as the newest call of epic by the session that made it, in one write. The
 // caller resolves to its sessions row, and that session's row for epic takes the new call and time, so a later call by
-// the same session replaces the earlier one. A call of epic_create marks that session the epic's creator, and no later
+// the same session replaces the earlier one. A call of change_create marks that session the epic's creator, and no later
 // call clears the mark. It reports false and writes nothing when no row resolves.
 func (s *Store) RecordEpicCall(
 	ctx context.Context, epic string, caller EpicCaller, call string, at time.Time,

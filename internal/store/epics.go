@@ -64,10 +64,10 @@ func (e *QuestionOvertakenError) Decision() string {
 	return overtakenDecisionID(e.Seq)
 }
 
-// EpicRow is one epic: the head of an accepted contract and its ten ordered sections. Sections keep the order the
+// ChangeRow is one epic: the head of an accepted contract and its ten ordered sections. Sections keep the order the
 // contract gave them. Times are stored at whole seconds. Seen is the time of the epic's last SeeEpic mark, zero when
 // none is stored.
-type EpicRow struct {
+type ChangeRow struct {
 	ID          string
 	Repository  string
 	Base        string
@@ -114,7 +114,7 @@ type EpicRow struct {
 
 	Failures     []EpicFailure
 	Additions    []EpicAddition
-	Requirements []EpicRequirement
+	Requirements []ChangeRequirement
 	Gates        []EpicGate
 	DoneGates    []string
 	ReviewGates  []string
@@ -124,7 +124,7 @@ type EpicRow struct {
 	ReleaseSteps []EpicReleaseStep
 	Decisions    []EpicDecision
 	Turns        []EpicTurn
-	Tasks        []EpicTask
+	Tasks        []ChangeTask
 	Questions    []EpicQuestion
 	// OpenQuestions is how many of Questions are open.
 	OpenQuestions int64
@@ -135,6 +135,9 @@ type EpicRow struct {
 	// Amendments are the amendments of the evidence items of the epic's Requirements, in seq order.
 	Amendments []EvidenceAmendment
 }
+
+// DefaultWorkflowName is the workflow a Change pins when it names none.
+const DefaultWorkflowName = "epic"
 
 // EpicWorkflow is the workflow an epic pins: its name, the canonical text it was loaded as, the sha256 of that text,
 // and its nodes in preorder. A zero EpicWorkflow is an epic with no pinned workflow.
@@ -172,9 +175,9 @@ type EpicAddition struct {
 	Cost     string
 }
 
-// EpicRequirement is one thing that will be true when the epic is done, and the evidence item that shows it. The
+// ChangeRequirement is one thing that will be true when the epic is done, and the evidence item that shows it. The
 // item is the zero Item when the Requirement names none.
-type EpicRequirement struct {
+type ChangeRequirement struct {
 	ID       string
 	Text     string
 	Evidence string
@@ -260,7 +263,7 @@ type EpicDecision struct {
 
 // CreateEpic stores row as one write. It seeds row.Decisions as seq 1..n dated at row.Created, ignoring their Seq
 // and Time. An id already stored is ErrEpicExists and changes nothing.
-func (s *Store) CreateEpic(ctx context.Context, row EpicRow) error {
+func (s *Store) CreateEpic(ctx context.Context, row ChangeRow) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		return insertEpic(ctx, queries, row)
 	})
@@ -271,8 +274,12 @@ func (s *Store) CreateEpic(ctx context.Context, row EpicRow) error {
 // matches ErrNoContract or ErrContractState and stores nothing. An id an epic holds is ErrEpicExists, as CreateEpic
 // gives it. The same write reads the contracts the contract starts after: when one has no epic, or an epic not in
 // released, done or closed_shipped, the epic is stored in PhaseHeld rather than row's phase.
-func (s *Store) CreateContractEpic(ctx context.Context, row EpicRow, version int64) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+func (s *Store) CreateContractEpic(ctx context.Context, row ChangeRow, version int64) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if err := refusePlannedExecution(ctx, db, row.ID); err != nil {
+			return err
+		}
+		queries := sqlcgen.New(db)
 		listing, err := readContractListing(ctx, queries, row.ID)
 		if err != nil {
 			return err
@@ -301,7 +308,7 @@ func (s *Store) CreateContractEpic(ctx context.Context, row EpicRow, version int
 }
 
 // insertEpic stores row with queries, as CreateEpic stores it. An id already stored is ErrEpicExists.
-func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
+func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
 	stored, err := queries.CountEpic(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("count epic %s: %w", row.ID, err)
@@ -334,7 +341,7 @@ const (
 )
 
 // insertEpicSections stores the ordered sections of row and its seed decisions.
-func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
+func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
 	if err := insertInOrder(row.Failures, func(position int64, f EpicFailure) error {
 		return queries.InsertEpicFailure(ctx, sqlcgen.InsertEpicFailureParams{
 			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating,
@@ -350,7 +357,7 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	}); err != nil {
 		return fmt.Errorf("additions: %w", err)
 	}
-	if err := insertInOrder(row.Requirements, func(position int64, requirement EpicRequirement) error {
+	if err := insertInOrder(row.Requirements, func(position int64, requirement ChangeRequirement) error {
 		item, err := encodeItem(requirement.Item)
 		if err != nil {
 			return err
@@ -415,7 +422,7 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 }
 
 // insertWorkflowNodes stores the nodes of row's pinned workflow in preorder, positions counted from 0.
-func insertWorkflowNodes(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
+func insertWorkflowNodes(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
 	for i, node := range row.Workflow.Nodes {
 		if err := queries.InsertEpicWorkflowNode(ctx, sqlcgen.InsertEpicWorkflowNodeParams{
 			Epic: row.ID, Position: int64(i), ID: node.ID, Parent: node.Parent, Kind: node.Kind,
@@ -544,7 +551,7 @@ func encodeStrings(items []string) (string, error) {
 
 // Epic returns the stored epic with id, every section in order. It returns an error matching ErrNoEpic when no epic
 // has that id.
-func (s *Store) Epic(ctx context.Context, id string) (EpicRow, error) {
+func (s *Store) Epic(ctx context.Context, id string) (ChangeRow, error) {
 	return readEpic(ctx, sqlcgen.New(s.read), id)
 }
 
@@ -581,44 +588,44 @@ func (s *Store) AdoptHost(ctx context.Context, name string) error {
 
 // readEpic returns the stored epic with id as queries read it, every section in order. It returns an error matching
 // ErrNoEpic when no epic has that id.
-func readEpic(ctx context.Context, queries *sqlcgen.Queries, id string) (EpicRow, error) {
+func readEpic(ctx context.Context, queries *sqlcgen.Queries, id string) (ChangeRow, error) {
 	head, err := queries.GetEpic(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return EpicRow{}, fmt.Errorf("epic %s: %w", id, ErrNoEpic)
+		return ChangeRow{}, fmt.Errorf("epic %s: %w", id, ErrNoEpic)
 	}
 	if err != nil {
-		return EpicRow{}, fmt.Errorf("get epic %s: %w", id, err)
+		return ChangeRow{}, fmt.Errorf("get epic %s: %w", id, err)
 	}
 	return readEpicOf(ctx, queries, head)
 }
 
 // readEpicOf returns the stored epic whose head is head, every section in order, whether its steerer hears it, its pinned
 // workflow's nodes, its seen mark, its evidence amendments and its revision.
-func readEpicOf(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic) (EpicRow, error) {
+func readEpicOf(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic) (ChangeRow, error) {
 	row := epicHeadOf(head)
 	report, err := epicReportOf(head)
 	if err != nil {
-		return EpicRow{}, fmt.Errorf("read report of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read report of epic %s: %w", row.ID, err)
 	}
 	row.Report = report
 	if err = loadEpicSections(ctx, queries, &row); err != nil {
-		return EpicRow{}, fmt.Errorf("read sections of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read sections of epic %s: %w", row.ID, err)
 	}
 	row.OpenQuestions = countOpenQuestions(row.Questions)
 	if row.SteererHeard, err = steererHeard(ctx, queries, row.ID); err != nil {
-		return EpicRow{}, fmt.Errorf("read steerer of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read steerer of epic %s: %w", row.ID, err)
 	}
 	if err = loadEpicWorkflowNodes(ctx, queries, &row); err != nil {
-		return EpicRow{}, fmt.Errorf("read workflow of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read workflow of epic %s: %w", row.ID, err)
 	}
 	if err = loadEpicSeen(ctx, queries, &row); err != nil {
-		return EpicRow{}, fmt.Errorf("read seen of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read seen of epic %s: %w", row.ID, err)
 	}
 	if err = loadAmendments(ctx, queries, &row); err != nil {
-		return EpicRow{}, fmt.Errorf("read amendments of epic %s: %w", row.ID, err)
+		return ChangeRow{}, fmt.Errorf("read amendments of epic %s: %w", row.ID, err)
 	}
 	if row.Revision, err = epicRevisionOf(ctx, queries, row.ID); err != nil {
-		return EpicRow{}, err
+		return ChangeRow{}, err
 	}
 	return row, nil
 }
@@ -647,7 +654,7 @@ func epicRevisionOf(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 }
 
 // loadEpicWorkflowNodes fills the nodes of the workflow of row from the rows stored under row.ID, in position order.
-func loadEpicWorkflowNodes(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadEpicWorkflowNodes(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	nodes, err := queries.ListEpicWorkflowNodes(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list workflow nodes: %w", err)
@@ -679,7 +686,7 @@ func survivesOf(stored sql.NullInt64) *bool {
 }
 
 // loadEpicSections fills the ordered sections, decisions and planner sections of row from the rows stored under row.ID.
-func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	failures, err := queries.ListEpicFailures(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list failures: %w", err)
@@ -752,7 +759,7 @@ func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 }
 
 // loadGateSections fills the gates, done gates and review gates of row from the rows stored under row.ID.
-func loadGateSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadGateSections(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	gates, err := queries.ListEpicGates(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list gates: %w", err)
@@ -777,7 +784,7 @@ func loadGateSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 }
 
 // loadEpicReviewers fills the reviewers of row from the rows stored under row.ID, in position order.
-func loadEpicReviewers(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadEpicReviewers(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	stored, err := queries.ListEpicReviewers(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list reviewers: %w", err)
@@ -792,7 +799,7 @@ func loadEpicReviewers(ctx context.Context, queries *sqlcgen.Queries, row *EpicR
 // Epics returns every stored epic ordered by id, with its head fields, seen mark and pinned workflow only: the sections
 // and decisions are nil. The heads, every epic's workflow nodes and every seen mark are read in one read transaction,
 // three queries whatever the number of epics.
-func (s *Store) Epics(ctx context.Context) ([]EpicRow, error) {
+func (s *Store) Epics(ctx context.Context) ([]ChangeRow, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin epics read: %w", err)
@@ -808,7 +815,7 @@ func (s *Store) Epics(ctx context.Context) ([]EpicRow, error) {
 }
 
 // readEpics returns every stored epic as Epics does, read with queries.
-func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error) {
+func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]ChangeRow, error) {
 	heads, err := queries.ListEpics(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list epics: %w", err)
@@ -829,7 +836,7 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 	for _, mark := range seen {
 		seenAt[mark.Epic] = mark.At
 	}
-	rows := mapInOrder(heads, func(head sqlcgen.ListEpicsRow) EpicRow { return epicHeadOf(head.Epic) })
+	rows := mapInOrder(heads, func(head sqlcgen.ListEpicsRow) ChangeRow { return epicHeadOf(head.Epic) })
 	for i := range rows {
 		rows[i].Workflow.Nodes = byEpic[rows[i].ID]
 		rows[i].Revision = heads[i].Revision
@@ -844,12 +851,12 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
 // heard, pause and its source, park reason and class, release tag and open question count. Every other field is zero,
 // and no workflow node is read. The rows come from one query.
-func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
+func (s *Store) EpicListings(ctx context.Context) ([]ChangeRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
 
 // readEpicListings returns every stored epic as EpicListings does, read with queries.
-func readEpicListings(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error) {
+func readEpicListings(ctx context.Context, queries *sqlcgen.Queries) ([]ChangeRow, error) {
 	listed, err := queries.ListEpicListings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list epic listings: %w", err)
@@ -858,8 +865,8 @@ func readEpicListings(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow,
 }
 
 // epicListingOf returns the epic a listing row holds, with the fields EpicListings reads and no others.
-func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
-	row := EpicRow{
+func epicListingOf(listed sqlcgen.ListEpicListingsRow) ChangeRow {
+	row := ChangeRow{
 		ID:            listed.ID,
 		Repository:    listed.Repository,
 		Host:          listed.Host,
@@ -886,15 +893,15 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 
 // UnsummarizedEpics returns every stored epic whose summary is empty, ordered by id, each read as Epic reads it. A
 // stored epic with a summary is not returned.
-func (s *Store) UnsummarizedEpics(ctx context.Context) ([]EpicRow, error) {
+func (s *Store) UnsummarizedEpics(ctx context.Context) ([]ChangeRow, error) {
 	queries := sqlcgen.New(s.read)
 	heads, err := queries.ListUnsummarizedEpics(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list unsummarized epics: %w", err)
 	}
-	var rows []EpicRow
+	var rows []ChangeRow
 	for _, head := range heads {
-		var row EpicRow
+		var row ChangeRow
 		if row, err = readEpicOf(ctx, queries, head); err != nil {
 			return nil, err
 		}
@@ -1388,8 +1395,8 @@ func appendDecision(
 }
 
 // epicHeadOf returns the head fields of a stored epic, with its sections and decisions nil.
-func epicHeadOf(head sqlcgen.Epic) EpicRow {
-	return EpicRow{
+func epicHeadOf(head sqlcgen.Epic) ChangeRow {
+	return ChangeRow{
 		ID:           head.ID,
 		Repository:   head.Repository,
 		Base:         head.Base,
@@ -1466,12 +1473,12 @@ func convertInOrder[S, T any](items []S, convert func(S) (T, error)) ([]T, error
 }
 
 // requirementOf returns the Requirement a stored row holds, its item decoded.
-func requirementOf(stored sqlcgen.EpicRequirement) (EpicRequirement, error) {
+func requirementOf(stored sqlcgen.EpicRequirement) (ChangeRequirement, error) {
 	item, err := decodeItem(stored.Item)
 	if err != nil {
-		return EpicRequirement{}, fmt.Errorf("requirement %s item: %w", stored.ID, err)
+		return ChangeRequirement{}, fmt.Errorf("requirement %s item: %w", stored.ID, err)
 	}
-	return EpicRequirement{
+	return ChangeRequirement{
 		ID: stored.ID, Text: stored.Text, Evidence: stored.Evidence, Kind: stored.Kind, Item: item,
 	}, nil
 }

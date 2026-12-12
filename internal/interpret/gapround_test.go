@@ -32,8 +32,8 @@ func gapRoundFlow() workflow.Workflow {
 
 // gapRoundPlanned is the planner return that completes a turn with no task, which the test epic's plan and each of its
 // gap rounds take.
-func gapRoundPlanned() store.EpicPlan {
-	return store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
+func gapRoundPlanned() store.PlannerTurnResult {
+	return store.PlannerTurnResult{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 }
 
 // gapRoundRunner returns the runner the gap round tests pass over s. Its review kind waits for the review's freeze,
@@ -49,11 +49,11 @@ func gapRoundRunner(s *store.Store) *Runner {
 // gapRoundReachConclude passes the test epic until its conclusion decides. The plan takes one planner turn, completed
 // with planned, then the review runs, is frozen and ends with the gap verdict, and the conclusion decides on that gap.
 // It returns the runner, which the test keeps passing with.
-func gapRoundReachConclude(t *testing.T, s *store.Store, planned store.EpicPlan) *Runner {
+func gapRoundReachConclude(t *testing.T, s *store.Store, planned store.PlannerTurnResult) *Runner {
 	t.Helper()
 	ctx := context.Background()
 	runner := gapRoundRunner(s)
-	row := store.EpicRow{ID: runEpic}
+	row := store.ChangeRow{ID: runEpic}
 	runner.passFlow(ctx, row, gapRoundFlow())
 	completeTurn(t, s, planned)
 	runner.passFlow(ctx, row, gapRoundFlow())
@@ -120,7 +120,7 @@ func TestGapRoundUnmovedTurnGetsNoSecondRound(t *testing.T) {
 	runner := gapRoundReachConclude(t, s, gapRoundPlanned())
 
 	completeTurn(t, s, gapRoundPlanned())
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, gapRoundFlow())
 	turns, err := s.GapTurns(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
@@ -156,7 +156,7 @@ func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 	runner := gapRoundReachConclude(t, s, gapRoundPlanned())
 
 	completeTurn(t, s, gapRoundPlanned())
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, gapRoundFlow())
 	turns, err := s.GapTurns(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
@@ -166,7 +166,7 @@ func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 	}
 
 	kickEpic(ctx, t, s)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, gapRoundFlow())
 	if run := runAt(t, s, "conclude/G2/fix"); run.State != store.NodeRunning {
 		t.Fatalf("second gap round plan = %+v, want it running", run)
 	}
@@ -180,7 +180,7 @@ func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 
 	kickEpic(ctx, t, s)
 	completeTurn(t, s, gapRoundPlanned())
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, gapRoundFlow())
 	if run := runAt(t, s, "conclude/G3/fix"); run.State != store.NodeRunning {
 		t.Fatalf("third gap round plan = %+v, want it running", run)
 	}
@@ -189,7 +189,7 @@ func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 	plan := gapRoundPlanned()
 	plan.Unresolvable = []store.GapDeclaration{{Gap: gapRoundGap, Reason: declared, Recommended: store.ChoiceCorrect}}
 	completeTurn(t, s, plan)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, gapRoundFlow())
 	if phase := epicOf(t, s).Phase; phase != "ended_with_gaps" {
 		t.Errorf("epic phase = %q, want ended_with_gaps", phase)
 	}

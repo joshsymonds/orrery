@@ -18,7 +18,7 @@ func TestTaskLadderPlanEndsWithoutParkingOnGaps(t *testing.T) {
 	flow := append([]workflow.Node{baseEvidence("red")}, planWithChecks(batchNode())...)
 	red := ended(startOf("red", "red", "evidence", 0), "passed")
 	reg := integrateKinds(scripted{})
-	one := []store.EpicRequirement{itemRequirement("R1")}
+	one := []store.ChangeRequirement{itemRequirement("R1")}
 	// recaptured returns epicRows with orreryd's recapture of R1 at s1 applied, its green run judged fails.
 	recaptured := func(epicRows kinds.Rows) kinds.Rows {
 		epicRows.Evidence = append(epicRows.Evidence, recaptureFailed())
@@ -27,7 +27,7 @@ func TestTaskLadderPlanEndsWithoutParkingOnGaps(t *testing.T) {
 	// rows returns the rows of a plan that completes after turn 1, with stored base s1, and whose task 2 of turn 2 holds
 	// R1 with status.
 	rows := func(status string) kinds.Rows {
-		tasks := []store.EpicTask{
+		tasks := []store.ChangeTask{
 			doneTask(1, 1),
 			{Seq: 2, Turn: 2, Status: status, Requirements: []string{"R1"}},
 		}

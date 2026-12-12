@@ -37,7 +37,7 @@ func (f reviewCostStore) BaseCost(context.Context, string) ([]store.NodeCheck, e
 
 // reviewEpic is briefEpic with one more enabled task-stage reviewer, named name, that sets gate_output when gateOutput
 // is true, and whose only review gate it is.
-func reviewEpic(name string, gateOutput bool) store.EpicRow {
+func reviewEpic(name string, gateOutput bool) store.ChangeRow {
 	epic := briefEpic()
 	epic.ReviewGates = []string{name}
 	epic.Reviewers = append(epic.Reviewers, reviewers.Reviewer{

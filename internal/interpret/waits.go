@@ -98,8 +98,8 @@ type refKey struct {
 // origin. A read is due when a wait is judged for the first time, which covers its store and orreryd's start, when its
 // check count has moved since the read last made for it, and at a moment (refMoment). A wait with a condition that could
 // not be read is read no more (waitUnread).
-func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store.EpicRow, moment bool) {
-	rows := make(map[string]store.EpicRow, len(epics))
+func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store.ChangeRow, moment bool) {
+	rows := make(map[string]store.ChangeRow, len(epics))
 	for _, epic := range epics {
 		rows[epic.ID] = epic
 	}
@@ -132,7 +132,7 @@ func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store
 // (readRef), so each condition has one read under way at a time. A condition whose read is under way is due again once
 // that read ends: the pass forgets the wait's check count, so the next pass reads the condition again, and the read that
 // ends wakes the epic for that pass (readRef).
-func (r *Runner) startReads(ctx context.Context, epic store.EpicRow, wait store.Wait) {
+func (r *Runner) startReads(ctx context.Context, epic store.ChangeRow, wait store.Wait) {
 	due := false
 	for i, condition := range wait.Until {
 		if !isRefCondition(condition) {
@@ -158,7 +158,7 @@ func (r *Runner) startReads(ctx context.Context, epic store.EpicRow, wait store.
 // unreadable, is not read. A reading that holds the condition, or says it could not be read, wakes the planner when the
 // wait's last reading was neither. When the read ends, it wakes epic if the pass found the condition due again while the
 // read ran (see startReads).
-func (r *Runner) readRef(ctx context.Context, epic store.EpicRow, seq int64, i int, condition store.WaitCondition) {
+func (r *Runner) readRef(ctx context.Context, epic store.ChangeRow, seq int64, i int, condition store.WaitCondition) {
 	read := refRead{epic: epic.ID, seq: seq, i: i}
 	defer func() {
 		if r.refLocks.endRead(read) {
@@ -251,7 +251,7 @@ func (r *Runner) taskIntegrated(ctx context.Context, epic string, seq int64) (bo
 	if err != nil {
 		return false, fmt.Errorf("read epic %s: %w", epic, err)
 	}
-	i := slices.IndexFunc(flow.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	i := slices.IndexFunc(flow.Epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		return false, nil
 	}

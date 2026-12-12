@@ -742,6 +742,9 @@ message DesignsDisposeResponse {
 message DesignsBeginRequest {
   // The design's id, as List gave it.
   string id = 1;
+  // Begin exactly the agreement and delivery graph the owner saw.
+  int64 version = 2;
+  int64 plan = 3;
 }
 
 // DesignsBeginResponse names the epics Begin started.

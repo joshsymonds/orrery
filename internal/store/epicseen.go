@@ -26,7 +26,7 @@ func (s *Store) SeeEpic(ctx context.Context, epic string, at time.Time) error {
 
 // loadEpicSeen fills the seen mark of row from the row stored under row.ID. Row keeps a zero Seen when no mark is
 // stored.
-func loadEpicSeen(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadEpicSeen(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	at, err := queries.GetEpicSeen(ctx, row.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

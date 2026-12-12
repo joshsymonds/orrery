@@ -221,6 +221,8 @@ type Config struct {
 	// StageCommands is orreryd's Stage client, which Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
+	// DeliveryCommands forwards Delivery and Designs.Begin as the owner, or nil for unavailable.
+	DeliveryCommands orreryv1connect.DeliveryClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -287,7 +289,7 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
-	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
+	epicsPath, evidencePath, contractsPath, designsPath, deliveryPath := registerEpicServices(mux, cfg, now)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
@@ -317,7 +319,7 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -342,12 +344,16 @@ func New(cfg Config) (http.Handler, error) {
 	}), nil
 }
 
-// registerEpicServices mounts the Epics service, the Evidence service, the Contracts service and the Designs service on
+// registerEpicServices mounts Epics, Evidence, Contracts, Designs and Delivery on
 // mux, all over the steps, epic store, epic commands, evidence client, contract commands and store reader of cfg, and
 // returns their paths. The Epics service also lists the sessions of cfg's store reader, and dates each listed epic's
 // archive rule from now. The Contracts service reads each accepted contract's work from cfg's epic store and evidence
 // client. The Contracts service and the Designs service forward their stage calls to cfg's stage commands.
-func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) (string, string, string, string) {
+func registerEpicServices(
+	mux *http.ServeMux,
+	cfg Config,
+	now func() time.Time,
+) (string, string, string, string, string) {
 	epicsPath, epicsService := newEpicsHandler(
 		cfg.Steps, cfg.EpicStore, cfg.EpicCommands, cfg.Evidence, cfg.Sessions, cfg.ControlTimeout, now,
 		rpcretry.SystemClock{}, cfg.HandlerOptions...,
@@ -360,11 +366,14 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 		rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(contractsPath, contractsService)
+	delivery := deliveryServer{client: cfg.DeliveryCommands, timeout: cfg.ControlTimeout}
+	deliveryPath, deliveryHandler := orreryv1connect.NewDeliveryHandler(delivery, cfg.HandlerOptions...)
+	mux.Handle(deliveryPath, deliveryHandler)
 	designsPath, designsService := newDesignsHandler(
-		cfg.Sessions, cfg.StageCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+		cfg.Sessions, cfg.StageCommands, delivery, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(designsPath, designsService)
-	return epicsPath, evidencePath, contractsPath, designsPath
+	return epicsPath, evidencePath, contractsPath, designsPath, deliveryPath
 }
 
 // registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the

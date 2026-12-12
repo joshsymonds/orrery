@@ -316,7 +316,7 @@ func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.E
 
 // markProjectReleaseSteps sets the source of row's release steps to the project file when applied is true, because
 // applyProjectRelease took them from that file. Otherwise the steps keep the contract source epicRowOf gave them.
-func markProjectReleaseSteps(row *store.EpicRow, applied bool) {
+func markProjectReleaseSteps(row *store.ChangeRow, applied bool) {
 	if !applied {
 		return
 	}

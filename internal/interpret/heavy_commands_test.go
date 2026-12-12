@@ -47,6 +47,6 @@ func TestHeavyCommandsThroughOrreryReleaseStep(t *testing.T) {
 		Target: "github.com/example/widget, branch main",
 		Undo:   "Push a revert of the change to main.",
 	}
-	prompt := releaseStepPrompt(step, "0123abcd", store.EpicRow{ReleaseThen: "Origin main holds the change."})
+	prompt := releaseStepPrompt(step, "0123abcd", store.ChangeRow{ReleaseThen: "Origin main holds the change."})
 	requireHeavyCommandsText(t, "release step prompt", prompt)
 }

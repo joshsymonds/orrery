@@ -45,24 +45,24 @@ func batchNode(revision, result string, refsChecked bool) Node {
 // integrateEpic returns an epic at base-1 stored at base-1, with the Done gates just check and just lint, the
 // Requirements R1 and R2 that name evidence items, and R3 that names none. Its task T1, the one composedOne composes,
 // claims R1 and contributes to R2, so a batch of it captures both.
-func integrateEpic() store.EpicRow {
-	return store.EpicRow{
+func integrateEpic() store.ChangeRow {
+	return store.ChangeRow{
 		Base:       "base-1",
 		StoredBase: "base-1",
 		DoneGates:  []string{"just check", "just lint"},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 			{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")},
 			{ID: "R3", Text: "the docs read well"},
 		},
-		Tasks: []store.EpicTask{batchTask(1, []string{"R1"}, []string{"R2"})},
+		Tasks: []store.ChangeTask{batchTask(1, []string{"R1"}, []string{"R2"})},
 	}
 }
 
 // batchTask returns the done task seq that the integrate run at batchPath claimed, claiming requirements and
 // contributing to contributes.
-func batchTask(seq int64, requirements, contributes []string) store.EpicTask {
-	return store.EpicTask{
+func batchTask(seq int64, requirements, contributes []string) store.ChangeTask {
+	return store.ChangeTask{
 		Seq: seq, Status: taskDone, Batch: batchPath, Requirements: requirements, Contributes: contributes,
 	}
 }
@@ -122,19 +122,19 @@ func gatesPassed() []store.NodeCheck {
 
 func TestIntegratePrepare(t *testing.T) {
 	t.Parallel()
-	claimedElsewhere := store.EpicTask{Seq: 1, Status: taskDone, Batch: "plan/S2/integrate"}
+	claimedElsewhere := store.ChangeTask{Seq: 1, Status: taskDone, Batch: "plan/S2/integrate"}
 	cases := []decideCase{
 		{
 			"paused epic gives none",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Paused: true, Tasks: []store.EpicTask{{Seq: 1, Status: taskDone}}}},
+			Rows{Epic: store.ChangeRow{Paused: true, Tasks: []store.ChangeTask{{Seq: 1, Status: taskDone}}}},
 			Action{Kind: ActNone},
 		},
 		{
 			"parked epic gives none",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{
-				Parked: "waiting on the operator", Tasks: []store.EpicTask{{Seq: 1, Status: taskDone}},
+			Rows{Epic: store.ChangeRow{
+				Parked: "waiting on the operator", Tasks: []store.ChangeTask{{Seq: 1, Status: taskDone}},
 			}},
 			Action{Kind: ActNone},
 		},
@@ -143,13 +143,13 @@ func TestIntegratePrepare(t *testing.T) {
 		{
 			"open task is not accepted",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Tasks: []store.EpicTask{{Seq: 1, Status: taskOpen}}}},
+			Rows{Epic: store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}},
 			Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no accepted task to integrate"},
 		},
 		{
 			"accepted tasks prepare in seq order",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Tasks: []store.EpicTask{
+			Rows{Epic: store.ChangeRow{Tasks: []store.ChangeTask{
 				{Seq: 3, Status: taskDone}, {Seq: 1, Status: taskDone}, {Seq: 2, Status: taskOpen},
 			}}},
 			Action{Kind: ActPrepare, Tasks: []int64{1, 3}},
@@ -157,7 +157,7 @@ func TestIntegratePrepare(t *testing.T) {
 		{
 			"tasks the run claimed are its batch, not the unclaimed accepted ones",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Tasks: []store.EpicTask{
+			Rows{Epic: store.ChangeRow{Tasks: []store.ChangeTask{
 				{Seq: 1, Status: taskDone, Batch: batchPath}, {Seq: 2, Status: taskDone},
 			}}},
 			Action{Kind: ActPrepare, Tasks: []int64{1}},
@@ -165,7 +165,7 @@ func TestIntegratePrepare(t *testing.T) {
 		{
 			"claimed tasks prepare in seq order",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Tasks: []store.EpicTask{
+			Rows{Epic: store.ChangeRow{Tasks: []store.ChangeTask{
 				{Seq: 4, Status: taskDone, Batch: batchPath}, {Seq: 2, Status: taskDone, Batch: batchPath},
 			}}},
 			Action{Kind: ActPrepare, Tasks: []int64{2, 4}},
@@ -173,7 +173,7 @@ func TestIntegratePrepare(t *testing.T) {
 		{
 			"tasks another run claimed are not accepted",
 			batchNode("", "", false),
-			Rows{Epic: store.EpicRow{Tasks: []store.EpicTask{claimedElsewhere}}},
+			Rows{Epic: store.ChangeRow{Tasks: []store.ChangeTask{claimedElsewhere}}},
 			Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no accepted task to integrate"},
 		},
 	}
@@ -542,9 +542,9 @@ func TestUnbuilt(t *testing.T) {
 			State: runEnded, Verdict: evidence.VerdictHolds, Passed: true,
 		}
 	}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	r2 := store.EpicRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
-	bare := store.EpicRequirement{ID: "R3", Text: "the docs read well"}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r2 := store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
+	bare := store.ChangeRequirement{ID: "R3", Text: "the docs read well"}
 	cases := []struct {
 		name string
 		rows Rows
@@ -554,10 +554,10 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"red at base and green at the stored base is built",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base:         "base-1",
 					StoredBase:   "base-1",
-					Requirements: []store.EpicRequirement{r1},
+					Requirements: []store.ChangeRequirement{r1},
 				},
 				Runs:     []store.NodeRun{redRun, integrated},
 				Evidence: []store.EvidenceRun{red("R1", true), green("R1")},
@@ -567,17 +567,21 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"requirement that names no item is named",
 			Rows{
-				Epic: store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{bare}},
+				Epic: store.ChangeRow{
+					Base:         "base-1",
+					StoredBase:   "base-1",
+					Requirements: []store.ChangeRequirement{bare},
+				},
 			},
 			[]string{"R3 names no evidence item"},
 		},
 		{
 			"green at the stored base without a red at the base is built",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base:         "base-1",
 					StoredBase:   "base-1",
-					Requirements: []store.EpicRequirement{r1},
+					Requirements: []store.ChangeRequirement{r1},
 				},
 				Runs:     []store.NodeRun{redRun, integrated},
 				Evidence: []store.EvidenceRun{green("R1")},
@@ -586,16 +590,22 @@ func TestUnbuilt(t *testing.T) {
 		},
 		{
 			"requirement with no red at the base and no green is named for its green",
-			Rows{Epic: store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}}},
+			Rows{
+				Epic: store.ChangeRow{
+					Base:         "base-1",
+					StoredBase:   "base-1",
+					Requirements: []store.ChangeRequirement{r1},
+				},
+			},
 			[]string{"R1 is not green at the stored base base-1"},
 		},
 		{
 			"red that did not pass does not count toward green",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base:         "base-1",
 					StoredBase:   "base-1",
-					Requirements: []store.EpicRequirement{r1},
+					Requirements: []store.ChangeRequirement{r1},
 				},
 				Runs:     []store.NodeRun{redRun},
 				Evidence: []store.EvidenceRun{red("R1", false)},
@@ -605,7 +615,11 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"red in an evidence run that failed does not count toward green",
 			Rows{
-				Epic: store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{
+					Base:         "base-1",
+					StoredBase:   "base-1",
+					Requirements: []store.ChangeRequirement{r1},
+				},
 				Runs: []store.NodeRun{{
 					ID: "red-run", Kind: "evidence", Outcome: outcomeFailed, Attempt: 1,
 				}},
@@ -616,7 +630,11 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"red at another revision does not count toward green",
 			Rows{
-				Epic: store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{
+					Base:         "base-1",
+					StoredBase:   "base-1",
+					Requirements: []store.ChangeRequirement{r1},
+				},
 				Runs: []store.NodeRun{redRun},
 				Evidence: []store.EvidenceRun{{
 					ID: store.NodeWorkID("red-run", 1, "R1"), Phase: evidence.PhaseRed, Revision: "base-0",
@@ -628,10 +646,10 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"red without green at the stored base is named",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base:         "base-1",
 					StoredBase:   "base-1",
-					Requirements: []store.EpicRequirement{r1},
+					Requirements: []store.ChangeRequirement{r1},
 				},
 				Runs:     []store.NodeRun{redRun},
 				Evidence: []store.EvidenceRun{red("R1", true)},
@@ -641,9 +659,9 @@ func TestUnbuilt(t *testing.T) {
 		{
 			"each Requirement not green at the stored base gets its own line in contract order",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base: "base-1", StoredBase: "base-1",
-					Requirements: []store.EpicRequirement{r1, bare, r2},
+					Requirements: []store.ChangeRequirement{r1, bare, r2},
 				},
 				Runs:     []store.NodeRun{redRun},
 				Evidence: []store.EvidenceRun{red("R2", true)},
@@ -680,19 +698,19 @@ func TestMetAtBase(t *testing.T) {
 			Verdict: evidence.VerdictFails, Passed: true,
 		}
 	}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	r2 := store.EpicRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
-	bare := store.EpicRequirement{ID: "R3", Text: "the docs read well"}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r2 := store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
+	bare := store.ChangeRequirement{ID: "R3", Text: "the docs read well"}
 	cases := []struct {
 		name string
 		rows Rows
 		want []string
 	}{
-		{"no red run is not met", Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}}}, nil},
+		{"no red run is not met", Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}}}, nil},
 		{
 			"red run whose verdict holds is met",
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{holds("R1")},
 			},
 			[]string{"R1"},
@@ -700,7 +718,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"red run whose verdict fails is not met",
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{{
 					ID: workID("R1"), Phase: evidence.PhaseRed, State: runEnded, Verdict: evidence.VerdictFails,
 				}},
@@ -710,7 +728,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"green run whose verdict holds is not a red run",
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{{
 					ID: workID("R1"), Phase: evidence.PhaseGreen, State: runEnded, Verdict: evidence.VerdictHolds,
 				}},
@@ -720,7 +738,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"red run of another attempt is not met",
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{{
 					ID: store.NodeWorkID(testRunID, 2, "R1"), Phase: evidence.PhaseRed, State: runEnded,
 					Verdict: evidence.VerdictHolds,
@@ -731,7 +749,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"met Requirements come in contract order",
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1, bare, r2}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1, bare, r2}},
 				Evidence: []store.EvidenceRun{holds("R2"), holds("R1")},
 			},
 			[]string{"R1", "R2"},
@@ -739,7 +757,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"Requirement that names no item is never met",
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{bare}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{bare}},
 				Evidence: []store.EvidenceRun{holds("R3")},
 			},
 			nil,
@@ -747,7 +765,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"met Requirement beside a passed red is met",
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{holds("R1"), passed("R2")},
 			},
 			[]string{"R1"},
@@ -755,7 +773,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"met Requirement beside a red that gave no verdict is not met, so the node fails as it did",
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{holds("R1"), {
 					ID: workID("R2"), Phase: evidence.PhaseRed, State: runEnded,
 				}},
@@ -765,7 +783,7 @@ func TestMetAtBase(t *testing.T) {
 		{
 			"met Requirement beside a Requirement with no red run is not met",
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{holds("R1")},
 			},
 			nil,
@@ -788,7 +806,7 @@ func TestMetAtBase(t *testing.T) {
 func TestIntegrateCapturesOnlyTheRequirementsItsBatchTouched(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
-	epic.Tasks = []store.EpicTask{
+	epic.Tasks = []store.ChangeTask{
 		batchTask(1, []string{"R2"}, nil),
 		{Seq: 2, Status: taskDone, Batch: "plan/S0/integrate", Requirements: []string{"R1"}},
 	}

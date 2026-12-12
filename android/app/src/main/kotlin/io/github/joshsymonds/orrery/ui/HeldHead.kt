@@ -59,7 +59,8 @@ private fun dotOfNode(node: NodeTone): DotTone = when (node) {
 
 /** The dots of a design's face: one per contract, in position order, each in its contract's tone as listed. */
 internal fun designDots(design: DesignRow): List<DotTone> =
-    design.contracts.sortedBy { it.position }.map { dotOfNode(standOf(it, design.contracts).key.node) }
+    deliveryStatus(design.state)?.let { listOf(it.dot) }
+        ?: design.contracts.sortedBy { it.position }.map { dotOfNode(standOf(it, design.contracts).key.node) }
 
 /** The tone a contract's doc takes in its work link: attention while proposed, ok once accepted, aside once set aside. */
 internal fun contractFaceTone(contract: ContractRow): ContractTone = when (contract.state) {
@@ -120,7 +121,7 @@ internal fun contractPills(contract: ContractRow, get: ContractRecordRow?, held:
         val epic = if (stand.key == StandKey.ACCEPTED) {
             emptyList()
         } else {
-            listOf("its epic ${if (stand.key in movingStands) "is " else ""}${stand.words}")
+            listOf("its Change ${if (stand.key in movingStands) "is " else ""}${stand.words}")
         }
         val words = listOf(if (acceptedForYou(get)) "accepted for you" else "accepted") + version + epic
         return listOf(HeldPill(words.joinToString(" · "), WordTone.OK))
@@ -270,6 +271,7 @@ internal fun designPills(
     conversationEnded: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<HeldPill> {
+    deliveryStatus(design.state)?.let { return listOf(it.pill) }
     val delegated = if (record != null && record.delegations.isNotEmpty() && acceptedByConversation(record).isEmpty()) {
         listOf(HeldPill("decisions delegated", WordTone.ENGINE))
     } else {

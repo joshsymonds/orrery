@@ -120,7 +120,7 @@ func TestReleaseRepreparesCandidateOriginMainIsNotIn(t *testing.T) {
 // prepare that names origin's commit hands the merge to the release integrator under the candidate's generation.
 func TestReleaseRepreparedCandidateIsRecordedWithoutGates(t *testing.T) {
 	t.Parallel()
-	gated := store.EpicRow{ID: releaseEpicID, Phase: store.PhaseReleasing, DoneGates: []string{"lint"}}
+	gated := store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseReleasing, DoneGates: []string{"lint"}}
 	replacedEarlier := []store.ReleaseRun{candidateRun(1, "cand-1"), staleRun(2, "cand-1")}
 	replacedHere := []store.ReleaseRun{candidateRun(2, "cand-1"), staleRun(2, "cand-1")}
 	cases := []decideCase{

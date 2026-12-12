@@ -66,9 +66,9 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Handler runs when the connected client calls the tool.
 	Handler ToolHandler
-	// Step reports whether the step server serves the tool: the step tools, epic_get, the evidence tools a step reads,
+	// Step reports whether the step server serves the tool: the step tools, change_get, the evidence tools a step reads,
 	// the machine reads machine_now, machine_history and command_metrics, and the failure reads failure_list and
-	// failure_get.
+	// failure_get, plus plan_get and the session-authorized plan_decide.
 	Step bool
 }
 
@@ -160,10 +160,10 @@ func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mc
 func mutatingTool(name string) bool {
 	switch name {
 	case "step_start", "step_stop", "step_resume",
-		"epic_create", "epic_answer", "epic_pause", "epic_resume", "epic_stop", "epic_retry", "epic_kick", "epic_release",
-		"epic_close", "epic_amend", "epic_escalate", "epic_steer", "epic_take_main",
-		"contract_propose", "contract_draft", "contract_revise", "contract_accept", "contract_set_aside",
-		"contract_reopen", "failure_set",
+		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release",
+		"change_close", "change_amend", "change_escalate", "change_steer", "change_take_main",
+		"contract_propose", "contract_draft", "contract_revise", contractAcceptTool, "contract_set_aside",
+		"contract_reopen", "failure_set", "plan_decide",
 		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",
 		"design_ask", "design_answer", "design_reply",
 		"design_dispose", "design_steelman", "evidence_run", "evidence_leave":

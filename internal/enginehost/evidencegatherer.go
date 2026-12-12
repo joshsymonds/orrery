@@ -62,7 +62,7 @@ const gathererIDLen = 32
 // GathererStore is the store a gatherer records its steps in, takes its briefs with, and reads the earlier judged runs
 // of each brief's item and their captures from. *store.Store satisfies it.
 type GathererStore interface {
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	OpenBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 	EpicsWithWaitingBriefs(ctx context.Context) ([]string, error)
 	StartEvidenceGatherer(ctx context.Context, epic, step string, at time.Time) (store.EvidenceGatherer, error)
@@ -438,18 +438,18 @@ func gathererStepID(epic string, seq int64) string {
 // awaitResume returns epic's row once the epic is not paused. While it is paused, it reads the epic again each
 // evidencePauseRecheck, as a judge's awaitResume does, so a gatherer starts once the epic is resumed. It returns an
 // error when the epic cannot be read, or when ctx ends first.
-func (g *Gatherers) awaitResume(ctx context.Context, epic string) (store.EpicRow, error) {
+func (g *Gatherers) awaitResume(ctx context.Context, epic string) (store.ChangeRow, error) {
 	for {
 		row, err := g.cfg.Store.Epic(ctx, epic)
 		if err != nil {
-			return store.EpicRow{}, fmt.Errorf("epic %s: %w", epic, err)
+			return store.ChangeRow{}, fmt.Errorf("epic %s: %w", epic, err)
 		}
 		if !row.Paused {
 			return row, nil
 		}
 		select {
 		case <-ctx.Done():
-			return store.EpicRow{}, fmt.Errorf("wait for epic %s to resume: %w", epic, ctx.Err())
+			return store.ChangeRow{}, fmt.Errorf("wait for epic %s to resume: %w", epic, ctx.Err())
 		case <-g.cfg.After(evidencePauseRecheck):
 		}
 	}
@@ -748,7 +748,7 @@ func gathererEndText(row store.StepRow) string {
 // run alone, with the judged runs of the epic of row and shown, the commits whose captures the gatherer was already
 // shown, then the runners the project names at the epic's base, with their states.
 func (g *Gatherers) briefText(
-	ctx context.Context, row store.EpicRow, run store.EvidenceRun, shown map[string]bool,
+	ctx context.Context, row store.ChangeRow, run store.EvidenceRun, shown map[string]bool,
 ) (string, error) {
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
@@ -773,7 +773,7 @@ func (g *Gatherers) briefText(
 // (see recordName), and the state each runner that names a state argv gives (see runnerStates). The state argvs run in the
 // epic's worktree, which is on the host the epic is stored on, so they run there.
 func (g *Gatherers) runnersAt(
-	ctx context.Context, row store.EpicRow, field string,
+	ctx context.Context, row store.ChangeRow, field string,
 ) ([]ProjectRunner, map[string]string, error) {
 	_, host, err := hostOfRecord(ctx, g.cfg.Store, g.cfg.Hosts, row.ID, field)
 	if err != nil {
@@ -796,7 +796,7 @@ func (g *Gatherers) runnersAt(
 // lists them, then the block of each brief at it (briefBlock), indented under it, and an empty line. Then come the earlier judged runs of
 // each item of runs, among judged, once per item however many briefs are of it (judgedRunLines).
 func (g *Gatherers) briefLines(
-	ctx context.Context, row store.EpicRow, runs, judged []store.EvidenceRun, shown map[string]bool,
+	ctx context.Context, row store.ChangeRow, runs, judged []store.EvidenceRun, shown map[string]bool,
 ) ([]string, error) {
 	var commits, items []string
 	byCommit := map[string][]store.EvidenceRun{}
@@ -839,7 +839,7 @@ func (g *Gatherers) briefLines(
 // are now. Otherwise a heading line comes first, then each line renderCaptureLines gives, oldest first, or a line that
 // there is none.
 func (g *Gatherers) commitCaptureLines(
-	ctx context.Context, row store.EpicRow, commit string, shown bool,
+	ctx context.Context, row store.ChangeRow, commit string, shown bool,
 ) ([]string, error) {
 	if shown {
 		return []string{"  captures at " + commit + ": listed earlier in this conversation; " +
@@ -952,7 +952,7 @@ func (g *Gatherers) earlierJudged(
 // commit as briefLines gives them, the warden's asks, and the runners the project names at the epic's base, with their
 // states (see runnersAt).
 func (g *Gatherers) prompt(
-	ctx context.Context, row store.EpicRow, open []store.EvidenceRun, asks []gathererAsk,
+	ctx context.Context, row store.ChangeRow, open []store.EvidenceRun, asks []gathererAsk,
 ) (string, error) {
 	runners, states, err := g.runnersAt(ctx, row, "")
 	if err != nil {

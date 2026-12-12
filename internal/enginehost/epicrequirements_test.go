@@ -12,8 +12,8 @@ import (
 
 // requirementClaimTask returns a synthetic task with seq, status, the Requirements it claims and the Requirements it
 // contributes to.
-func requirementClaimTask(seq int64, status string, claims, contributes []string) store.EpicTask {
-	return store.EpicTask{Seq: seq, Status: status, Requirements: claims, Contributes: contributes}
+func requirementClaimTask(seq int64, status string, claims, contributes []string) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Status: status, Requirements: claims, Contributes: contributes}
 }
 
 // requirementClaimRun returns a synthetic evidence run of the item, in phase, that passed or failed.
@@ -26,7 +26,7 @@ func TestRequirementClaims(t *testing.T) {
 	const live, failed = "pending", "failed"
 	cases := []struct {
 		name         string
-		tasks        []store.EpicTask
+		tasks        []store.ChangeTask
 		evidence     []store.EvidenceRun
 		owner        string
 		contributors []string
@@ -34,12 +34,12 @@ func TestRequirementClaims(t *testing.T) {
 	}{
 		{
 			name:  "no task claims R1",
-			tasks: []store.EpicTask{requirementClaimTask(1, live, []string{"R2"}, nil)},
+			tasks: []store.ChangeTask{requirementClaimTask(1, live, []string{"R2"}, nil)},
 			state: "pending",
 		},
 		{
 			name: "a failed claim is skipped for a later live claim",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				requirementClaimTask(1, failed, []string{"R1"}, nil),
 				requirementClaimTask(2, live, []string{"R1"}, nil),
 			},
@@ -48,7 +48,7 @@ func TestRequirementClaims(t *testing.T) {
 		},
 		{
 			name: "the lowest-seq live claim owns",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				requirementClaimTask(3, live, []string{"R1"}, nil),
 				requirementClaimTask(4, live, []string{"R1"}, nil),
 			},
@@ -57,7 +57,7 @@ func TestRequirementClaims(t *testing.T) {
 		},
 		{
 			name: "contributors in seq order without failed ones",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				requirementClaimTask(1, live, nil, []string{"R1"}),
 				requirementClaimTask(2, failed, nil, []string{"R1"}),
 				requirementClaimTask(3, live, nil, []string{"R1"}),
@@ -68,7 +68,7 @@ func TestRequirementClaims(t *testing.T) {
 		},
 		{
 			name: "a live claim owns and a live contribution is a contributor",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				requirementClaimTask(1, live, nil, []string{"R1"}),
 				requirementClaimTask(2, live, []string{"R1"}, nil),
 			},
@@ -125,7 +125,7 @@ func TestRequirementClaims(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			epic := &v1.StoredEpic{Contract: &v1.EpicContract{Requirements: []*v1.EpicRequirement{{Id: "R1"}}}}
-			flow := store.EpicFlow{Epic: store.EpicRow{Tasks: tc.tasks}, Evidence: tc.evidence}
+			flow := store.EpicFlow{Epic: store.ChangeRow{Tasks: tc.tasks}, Evidence: tc.evidence}
 			requirementClaims(epic, flow)
 			got := epic.GetContract().GetRequirements()[0]
 			if got.GetOwner() != tc.owner {

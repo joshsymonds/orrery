@@ -39,8 +39,8 @@ func strandedRead(t *testing.T, repo, base, candidate, composed string) ([]int64
 	t.Helper()
 	dependent := openTask(2, 1)
 	dependent.DependsOn = []int64{1}
-	tasks := []store.EpicTask{claimed(1, rollingBatchPath), dependent}
-	epic := store.EpicRow{ID: runEpic, Repository: repo, Candidate: candidate, Tasks: tasks}
+	tasks := []store.ChangeTask{claimed(1, rollingBatchPath), dependent}
+	epic := store.ChangeRow{ID: runEpic, Repository: repo, Candidate: candidate, Tasks: tasks}
 	result := fmt.Sprintf(
 		`{"base":"%s","candidate":"%s","composed":[{"task":1,"commit":"%s"}],"leftOut":[]}`, base, composed, composed,
 	)

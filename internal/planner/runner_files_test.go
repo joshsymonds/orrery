@@ -21,9 +21,9 @@ func filesTaskJSON(title, file string) string {
 // epic task passes, since the check no longer holds a file to the epic task that owns it.
 func TestReturnCheckAcceptsFilesOfTasksOfEveryStatus(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
-		Requirements: []store.EpicRequirement{{ID: "R1"}},
-		Tasks: []store.EpicTask{
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1"}},
+		Tasks: []store.ChangeTask{
 			{Seq: 1, Title: "open", Files: []string{"internal/a.go"}, Status: "open"},
 			{Seq: 2, Title: "done", Files: []string{"internal/b.go"}, Status: "done"},
 			{Seq: 3, Title: "failed", Files: []string{"internal/c.go"}, Status: "failed"},

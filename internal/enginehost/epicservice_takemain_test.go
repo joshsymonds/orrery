@@ -112,7 +112,7 @@ func TestEpicTakeMainRefusals(t *testing.T) {
 	}
 }
 
-// TestEpicTakeMainIsRecordedAsEpicTakeMain: the call records under the name of its tool, epic_take_main.
+// TestEpicTakeMainIsRecordedAsEpicTakeMain: the call records under the name of its tool, change_take_main.
 func TestEpicTakeMainIsRecordedAsEpicTakeMain(t *testing.T) {
 	t.Parallel()
 	rec := &fakeEpicRecorder{}
@@ -125,7 +125,7 @@ func TestEpicTakeMainIsRecordedAsEpicTakeMain(t *testing.T) {
 		t.Fatalf("TakeMainEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_take_main",
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_take_main",
 		at: epicCallAt(),
 	})
 }

@@ -66,13 +66,13 @@ func checkCases() []decideCase {
 		{
 			"paused epic without a revision gives none",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Paused: true}},
+			Rows{Epic: store.ChangeRow{Paused: true}},
 			Action{Kind: ActNone},
 		},
 		{
 			"parked epic without a revision gives none",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Parked: "waiting on the operator"}},
+			Rows{Epic: store.ChangeRow{Parked: "waiting on the operator"}},
 			Action{Kind: ActNone},
 		},
 		{"no revision gives prepare", nodeWith("", false), Rows{}, Action{Kind: ActPrepare}},
@@ -168,14 +168,14 @@ func evidenceRun(part, phase string, passed bool) store.EvidenceRun {
 
 func TestEvidenceDecide(t *testing.T) {
 	t.Parallel()
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	r2 := store.EpicRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
-	bare := store.EpicRequirement{ID: "R3", Text: "the docs read well"}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r2 := store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
+	bare := store.ChangeRequirement{ID: "R3", Text: "the docs read well"}
 	cases := []decideCase{
 		{
 			"no requirement names an item ends passed with the note",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{bare}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{bare}}},
 			Action{Kind: ActEnd, Outcome: "passed", Output: "no Requirement names an evidence item"},
 		},
 		{
@@ -187,32 +187,32 @@ func TestEvidenceDecide(t *testing.T) {
 		{
 			"paused epic without a revision gives none",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Paused: true, Requirements: []store.EpicRequirement{r1}}},
+			Rows{Epic: store.ChangeRow{Paused: true, Requirements: []store.ChangeRequirement{r1}}},
 			Action{Kind: ActNone},
 		},
 		{
 			"requirement with an item and no revision gives prepare",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}}},
 			Action{Kind: ActPrepare},
 		},
 		{
 			"missing run starts with its id and item",
 			nodeWith(testRev, false),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}}},
 			Action{Kind: ActStart, IDs: []string{workID("R1")}, Items: []string{"R1"}},
 		},
 		{
 			"missing runs start in contract order",
 			nodeWith(testRev, false),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{r2, bare, r1}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r2, bare, r1}}},
 			Action{Kind: ActStart, IDs: []string{workID("R2"), workID("R1")}, Items: []string{"R2", "R1"}},
 		},
 		{
 			"only the missing run starts when another exists",
 			nodeWith(testRev, false),
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{evidenceRun("R1", "red", true)},
 			},
 			Action{Kind: ActStart, IDs: []string{workID("R2")}, Items: []string{"R2"}},
@@ -221,7 +221,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"run of another attempt does not count",
 			nodeWith(testRev, false),
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{{
 					ID: store.NodeWorkID(testRunID, 2, "R1"), Item: "R1", State: "ended", Passed: true,
 				}},
@@ -232,7 +232,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"run not ended gives none",
 			nodeWith(testRev, false),
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{{
 					ID: workID("R1"), Item: "R1", State: "capturing",
 				}},
@@ -243,7 +243,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"ended runs with refs not checked give refs",
 			nodeWith(testRev, false),
 			Rows{
-				Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+				Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 				Evidence: []store.EvidenceRun{evidenceRun("R1", "red", true)},
 			},
 			Action{Kind: ActRefs},
@@ -252,7 +252,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"every run passed ends passed with a line per Requirement",
 			nodeWith(testRev, true),
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1, bare, r2}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1, bare, r2}},
 				Evidence: []store.EvidenceRun{
 					evidenceRun("R1", "red", true),
 					evidenceRun("R2", "green", true),
@@ -264,7 +264,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"a run that did not pass ends failed with its line",
 			nodeWith(testRev, true),
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{
 					evidenceRun("R1", "red", true),
 					evidenceRun("R2", "green", false),
@@ -276,7 +276,7 @@ func TestEvidenceDecide(t *testing.T) {
 			"a brief its gatherer left and an undetermined run end failed with the note and the judge's reason",
 			nodeWith(testRev, true),
 			Rows{
-				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1, r2}},
 				Evidence: []store.EvidenceRun{
 					{
 						ID: workID("R1"), Item: "R1", Phase: "green", State: "ended",
@@ -365,7 +365,7 @@ func TestAgentDecide(t *testing.T) {
 		{
 			"paused epic without a revision gives none",
 			nodeWith("", false),
-			Rows{Epic: store.EpicRow{Paused: true}},
+			Rows{Epic: store.ChangeRow{Paused: true}},
 			Action{Kind: ActNone},
 		},
 		{"no revision gives prepare", nodeWith("", false), Rows{}, Action{Kind: ActPrepare}},

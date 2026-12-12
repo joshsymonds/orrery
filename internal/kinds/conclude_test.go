@@ -20,7 +20,7 @@ const concludeDeclared = "the planner cannot resolve it"
 
 // concludeRows returns the rows of a conclude run over review, of the test epic.
 func concludeRows(review store.Review) Rows {
-	return Rows{Epic: store.EpicRow{ID: concludeEpicID, StoredBase: concludeBase}, Review: review}
+	return Rows{Epic: store.ChangeRow{ID: concludeEpicID, StoredBase: concludeBase}, Review: review}
 }
 
 // declare returns rows whose latest turn declares each gap of keys unresolvable, recommending correct.

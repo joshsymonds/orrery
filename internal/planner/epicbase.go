@@ -53,7 +53,7 @@ func (r *Runner) moveEpicBase(ctx context.Context, epic string) originRead {
 }
 
 // moveBaseTo moves the base of row, an epic with no task and no branch, to the commit origin read, as moveEpicBase says.
-func (r *Runner) moveBaseTo(ctx context.Context, row store.EpicRow, origin originRead) {
+func (r *Runner) moveBaseTo(ctx context.Context, row store.ChangeRow, origin originRead) {
 	epic, base, commit := row.ID, row.Base, origin.commit
 	if origin.err != nil {
 		r.tellEpic(ctx, epic, fmt.Sprintf("base stays at %s: %v", base, origin.err))
@@ -89,7 +89,7 @@ func (r *Runner) moveBaseTo(ctx context.Context, row store.EpicRow, origin origi
 // default branch: how many commits the branch is past the epic's base, counted in the epic's repository, or that the
 // branch was not read or the commits not counted, with why. Then, when taking is set, that a take main asked for has not
 // ended. It returns no line when nothing was read and no take main is under way.
-func originLines(ctx context.Context, row store.EpicRow, origin originRead, taking bool) []string {
+func originLines(ctx context.Context, row store.ChangeRow, origin originRead, taking bool) []string {
 	var lines []string
 	if origin.read {
 		lines = append(lines, originPastLine(ctx, row, origin))
@@ -102,7 +102,7 @@ func originLines(ctx context.Context, row store.EpicRow, origin originRead, taki
 }
 
 // originPastLine says how many commits origin's default branch, as origin read it, is past the base of row.
-func originPastLine(ctx context.Context, row store.EpicRow, origin originRead) string {
+func originPastLine(ctx context.Context, row store.ChangeRow, origin originRead) string {
 	if origin.err != nil {
 		return fmt.Sprintf("How far origin's default branch is past the epic's base %s is not known: %v.", row.Base,
 			origin.err)

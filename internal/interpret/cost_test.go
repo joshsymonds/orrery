@@ -26,7 +26,7 @@ func createCostEpic(t *testing.T, s *store.Store, repo, base string, revs []revi
 	if err != nil {
 		t.Fatalf("Load nodes: %v", err)
 	}
-	if err = s.CreateEpic(context.Background(), store.EpicRow{
+	if err = s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Measure the cost", Phase: runPhase, Created: runClock(),
 		Changed: runClock(), DoneGates: []string{"tests", "lint"}, Reviewers: revs,
 		Gates: []store.EpicGate{

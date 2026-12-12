@@ -77,7 +77,7 @@ func plannedTaskStore(t *testing.T) *Store {
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	turn := claimTurnOf(t, s)
-	plan := EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}}
+	plan := PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store")}}
 	if err := s.CompleteTurn(ctx, claimEpic, turn.Seq, plan, completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

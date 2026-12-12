@@ -54,7 +54,7 @@ func newScopedFixture(t *testing.T) *passFixture {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: setup.epic.Repository, Base: setup.base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
 	}); err != nil {
@@ -111,7 +111,7 @@ func scopedImplementing(t *testing.T) *passFixture {
 }
 
 // scopedTask returns task seq of the fixture's stored epic, and fails the test when the epic has no such task.
-func scopedTask(t *testing.T, f *passFixture, seq int64) store.EpicTask {
+func scopedTask(t *testing.T, f *passFixture, seq int64) store.ChangeTask {
 	t.Helper()
 	task, found := taskOf(f.epic(), seq)
 	if !found {

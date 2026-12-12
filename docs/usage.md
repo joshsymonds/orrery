@@ -1,6 +1,6 @@
 # Usage ledger
 
-This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes the ledger. The limits epic's probes write limit readings through the gateway. The accounts-pins epic's resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android epics consume the account and directory reads of section 6.
+This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes the ledger. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android clients consume the account and directory reads of section 6.
 
 The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql) and [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
@@ -89,7 +89,7 @@ Migration [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_cost
 
 The migration specifies that the four sum to `list_cost_nano_usd`, and that each is NULL where the request has no list cost. `Finish` stores the four as it is given them (section 2). A NULL kind is a cost the ledger does not know.
 
-**The unknown rule for totals.** A session total (section 5) and an epic total each carry the four kinds. For each kind, the total's value is the sum of that kind's column over the total's finalized requests, when every one of them has a non-NULL value for the kind. When any finalized request of the total is NULL for the kind, the total's value for that kind is NULL: the total is unknown for that kind, and no partial sum is given. An in-flight request is not counted, so it does not make its total unknown.
+**The unknown rule for totals.** A session total (section 5) and a change total each carry the four kinds. For each kind, the total's value is the sum of that kind's column over the total's finalized requests, when every one of them has a non-NULL value for the kind. When any finalized request of the total is NULL for the kind, the total's value for that kind is NULL: the total is unknown for that kind, and no partial sum is given. An in-flight request is not counted, so it does not make its total unknown.
 
 This rule differs from the billed and list cost sums, which skip NULL rows and read 0 when no cost is known. A per-kind sum never skips a row.
 
@@ -103,7 +103,7 @@ This rule differs from the billed and list cost sums, which skip NULL rows and r
 4. A sigv4 request's billed cost is the rate card's price of the Claude model the answer names, as `resolved_model` holds it. It is the rate card's price, not AWS's charge. A model the card does not name stays unknown, and the billed cost is NULL.
 5. Anything else, such as a metered inject seat whose answer reported no cost, is unknown.
 
-Rule 4 is the change this epic makes. Before it, a sigv4 request's billed cost was unknown. Its list cost is set the same way from the same rate card, so a sigv4 request whose model the card names has equal billed and list costs.
+Before rule 4, a sigv4 request’s billed cost was unknown. Its list cost is set the same way from the same rate card, so a sigv4 request whose model the card names has equal billed and list costs.
 
 ### 2.3 Seat keys
 
@@ -186,9 +186,9 @@ Orrery sessions are the only sessions that the ledger joins. Each pane, headless
 
 `SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.4 states for every read here.
 
-**Epic totals.** `EpicTotals` answers the same totals for many sessions in one read. Its input is a list of Claude sessions, and its result is a map keyed by Claude session, holding for each one the totals `SessionTotals` gives. A Claude session with no finalized request has no entry. Empty ids are skipped and a duplicate id is read once. An empty list, or an absent ledger, reads nothing and returns nil. The read is one query, [`EpicTotalsQuery`](../internal/ledger/read_epic.go), with one `?` for each id in its `IN` list. It finds the rows through the same `requests_claude_session` index as `SessionTotals`. Its rows are grouped by Claude session, resolved model and agent type. Each total carries the per-kind list costs of section 2.1, under the same unknown rule.
+**Change totals.** `EpicTotals` answers the same totals for many sessions in one read. Its input is a list of Claude sessions, and its result is a map keyed by Claude session, holding for each one the totals `SessionTotals` gives. A Claude session with no finalized request has no entry. Empty ids are skipped and a duplicate id is read once. An empty list, or an absent ledger, reads nothing and returns nil. The read is one query, [`EpicTotalsQuery`](../internal/ledger/read_epic.go), with one `?` for each id in its `IN` list. It finds the rows through the same `requests_claude_session` index as `SessionTotals`. Its rows are grouped by Claude session, resolved model and agent type. Each total carries the per-kind list costs of section 2.1, under the same unknown rule.
 
-The Usage API's `EpicTotals` answers an epic's sessions with it. [`EpicUsageSessions`](../internal/store/epicusage.go) in `orrery.db` lists the epic's sessions: its step sessions, and its steerer marked shared. A record epic has no steerer row, so its shared sessions are the distinct callers of its steps. Each listed session's Claude session then gets one `EpicTotals` read. Each session with at least one total is answered once, ordered by session id, with its `Shared` flag. A session with no Claude session, and a session no request names, is left out. The listing never reads `epic_sessions`, so a session linked to the epic only by an `epic_sessions` row, such as one whose only link is an `epic_get` read, is left out too.
+The Usage API's `EpicTotals` answers a change's sessions with it. [`EpicUsageSessions`](../internal/store/epicusage.go) in `orrery.db` lists the change's sessions: its step sessions, and its steerer marked shared. A record change has no steerer row, so its shared sessions are the distinct callers of its steps. Each listed session's Claude session then gets one `EpicTotals` read. Each session with at least one total is answered once, ordered by session id, with its `Shared` flag. A session with no Claude session, and a session no request names, is left out. The listing never reads `epic_sessions`, so a session linked to the change only by an `epic_sessions` row, such as one whose only link is an `change_get` read, is left out too.
 
 The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which reads any kind of session. The kinds are pane, headless and step sessions, so a step session has its totals by id, the same as the others.
 
@@ -247,13 +247,13 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row, from `Start` and `Finish` (section 2), with its directory, pin and reason (section 4.1) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android epics, through those reads; `orrery usage`, through `ModelSessionTotals` |
+| The request row, from `Start` and `Finish` (section 2), with its directory, pin and reason (section 4.1) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
 | `request_claims` (section 2) | gateway, in `Finish` | none outside the ledger, which reads it to write readings |
-| `limit_readings` (section 3) | gateway, in `Finish`. The limits epic's probes write their readings through the same path, so section 3 applies to a probe's answer too. | the inbox band, through `Readings`; the accounts-pins resolver, for headroom and limited claims |
+| `limit_readings` (section 3) | gateway, in `Finish`. The limits probes write their readings through the same path, so section 3 applies to a probe's answer too. | the inbox band, through `Readings`; the accounts-pins resolver, for headroom and limited claims |
 | `limit_claim_models` (section 3) | gateway, in `Finish` | gateway, for the drop in step 3 |
 | `seat_keys` (section 2.3) | gateway, each time it reads an inject seat's key | serve, through the ledger's reader, for a billed account's fingerprint |
 
-The Usage API is the one the `Reader` comment names for spend. The accounts-pins epic's reads are its account and directory views, and the round 9 web and Android epics consume them.
+The Usage API is the one the `Reader` comment names for spend. The accounts-pins reads are its account and directory views, and the round 9 web and Android clients consume them.
 
 ## 8. Out of scope
 

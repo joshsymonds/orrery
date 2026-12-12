@@ -44,7 +44,7 @@ func waitRoleHeld() Held {
 }
 
 // waitRolePrompt returns the prompt of turn of epic woken by triggers, holding held, and fails the test if it errs.
-func waitRolePrompt(t *testing.T, epic store.EpicRow, triggers []store.EpicTrigger, held Held) string {
+func waitRolePrompt(t *testing.T, epic store.ChangeRow, triggers []store.EpicTrigger, held Held) string {
 	t.Helper()
 	prompt, err := Prompt(epic, 3, triggers, nil, nil, held, store.ParkHistory{})
 	if err != nil {
@@ -72,7 +72,7 @@ func TestWaitRoleText(t *testing.T) {
 		waitRoleAsserts(t, role,
 			`wait {"for": "<the words it waits for>", "until": [<conditions>], `+
 				`"check": "<a Go duration>", "max": "<a Go duration>"}`,
-			"A wait holds the epic to conditions the engine reads",
+			"A wait holds the Change to conditions the engine reads",
 			"You declare one with the wait action, or with a choice to wait.",
 			"you choose other values when the case calls for it",
 		)
@@ -87,16 +87,16 @@ func TestWaitRoleText(t *testing.T) {
 	t.Run("role_gives_conditions", func(t *testing.T) {
 		t.Parallel()
 		waitRoleAsserts(t, role,
-			`{"epic": "<epic id>"}, which holds once that epic reaches an end phase `+
+			`{"epic": "<Change id>"}, which holds once that Change reaches an end phase `+
 				`(released, done, ended_with_gaps or closed)`,
 			`{"repository": "<absolute path>", "ref": "<origin ref>", "contains": "<commit id>"}, `+
 				`which holds when the ref's commit contains that commit`,
 			`{"repository", "ref", "path"}, which holds when the ref's tree has the path`,
 			`{"repository", "ref", "path", "text"}, which holds when that path is a file with the text in it`,
-			"A condition never names the epic the wait holds.",
-			"An epic condition is judged on every wake of the engine.",
+			"A condition never names the Change the wait holds.",
+			"A Change condition is judged on every wake of the engine.",
 			"A ref condition is read when the wait is stored, at each check, after a release step passes, "+
-				"when an epic reaches an end phase, and at orrery's start,",
+				"when a Change reaches an end phase, and at orrery's start,",
 			"so a ref moved outside any orrery release is seen at the wait's next check.",
 		)
 	})
@@ -127,7 +127,7 @@ func TestWaitRoleText(t *testing.T) {
 			"Every other choice is one your next turn carries out with an action, "+
 				"never one that asks the answerer to act elsewhere,",
 			"its choice to resume declares releases, so its answer resumes the release, which runs the judge again.",
-			"waits, the wait a choice to wait holds the epic to,",
+			"waits, the wait a choice to wait holds the Change to,",
 			"releases, true on a choice to resume a release its judge stopped and false on every other choice;",
 		)
 	})

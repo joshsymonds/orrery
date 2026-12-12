@@ -329,7 +329,7 @@ func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 		{name: "no tool named"},
 		{name: "unknown name", args: []string{"no_such_tool"}, stdin: "{}"},
 		{name: "unknown name with help", args: []string{"no_such_tool", "--help"}},
-		{name: "extra argument", args: []string{"epic_list", "extra"}, stdin: "{}"},
+		{name: "extra argument", args: []string{"change_list", "extra"}, stdin: "{}"},
 		{name: "array stdin", args: []string{"step_check"}, stdin: `[1,2]`},
 		{name: "string stdin", args: []string{"step_check"}, stdin: `"text"`},
 		{name: "number stdin", args: []string{"step_check"}, stdin: "42"},
@@ -354,7 +354,7 @@ func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 }
 
 // TestToolEntryEmptyStdinIsAnEmptyObject checks that empty stdin reaches a handler as {}: step_status, which needs an
-// id, answers the same as it does for {} and makes no RPC; and epic_list, which takes no argument, makes the same RPC
+// id, answers the same as it does for {} and makes no RPC; and change_list, which takes no argument, makes the same RPC
 // for empty stdin as for {}.
 func TestToolEntryEmptyStdinIsAnEmptyObject(t *testing.T) {
 	t.Parallel()
@@ -375,12 +375,12 @@ func TestToolEntryEmptyStdinIsAnEmptyObject(t *testing.T) {
 		t.Fatalf("step_status made RPCs %q, want none", rpcKeys(rpcs))
 	}
 
-	withEmpty := runToolCommand(t, envFrom(nil), daemon, "", "epic_list")
+	withEmpty := runToolCommand(t, envFrom(nil), daemon, "", "change_list")
 	emptyRPCs := rpcKeys(fake.take())
-	withBraces := runToolCommand(t, envFrom(nil), daemon, "{}", "epic_list")
+	withBraces := runToolCommand(t, envFrom(nil), daemon, "{}", "change_list")
 	bracesRPCs := rpcKeys(fake.take())
 	if withEmpty != withBraces || !slices.Equal(emptyRPCs, bracesRPCs) || len(emptyRPCs) != 1 {
-		t.Fatalf("epic_list with empty stdin ran %+v with RPCs %q, with {} %+v with RPCs %q",
+		t.Fatalf("change_list with empty stdin ran %+v with RPCs %q, with {} %+v with RPCs %q",
 			withEmpty, emptyRPCs, withBraces, bracesRPCs)
 	}
 }

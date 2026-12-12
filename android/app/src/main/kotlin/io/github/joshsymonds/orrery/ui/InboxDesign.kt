@@ -63,8 +63,13 @@ internal fun DesignBlockItem(
 ) {
     val design = block.design
     val owns = block.kids.isNotEmpty() || design.drafts.isNotEmpty()
-    val asks = if (owns) designAsks(design, block.record) else ""
-    val state = if (owns) emptyList() else ownsNothingState(design, block.record, now)
+    val status = deliveryStatus(design.state)
+    val asks = if (owns || status != null) designAsks(design, block.record) else ""
+    val state = when {
+        status != null && asks.isEmpty() -> listOf(StatePart(status.pill.text, asks = false))
+        owns || status != null -> emptyList()
+        else -> ownsNothingState(design, block.record, now)
+    }
     val steps = runningStepsOf(design.id, block.record)
     Column(
         modifier = modifier

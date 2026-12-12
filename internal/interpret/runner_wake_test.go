@@ -91,7 +91,7 @@ func newFlowWakeRig(t *testing.T, s *store.Store) *flowWakeRig {
 // flowWakeCreate stores the epic id in the repository the wake tests share, at the built-in epic, in runPhase.
 func flowWakeCreate(t *testing.T, s *store.Store, id string) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: id, Repository: runRepo, Base: runBase, Title: "Wake " + id, Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: builtinPin(t),
 	}); err != nil {

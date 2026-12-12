@@ -197,7 +197,7 @@ func TestKnownFailuresSlice_LaterTurnListsOnlyReported(t *testing.T) {
 func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"The Known failures section lists whole the open items of the ledger this epic reported, each by its item id,",
+		"The Known failures section lists whole the open items of the ledger this Change reported, each by its item id,",
 		"A listed failure that the tasks' gates or captures will run through is a task of its own, " +
 			"planned first with no depends_on, so it starts before the other tasks meet it",
 		"Its evidence shows the fix, not a lucky pass",

@@ -1,12 +1,71 @@
 package store
 
-import "fmt"
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// Decisions, final shipments and renewed proof update this projection in
+// their own write. An inbox read never has to load historical proof or Plans.
+const deliveryStates = `SELECT a.design, t.state FROM delivery_agreements AS a
+ JOIN delivery_attention AS t ON t.contract=a.contract`
+
+func designWithDelivery(ctx context.Context, db sqlcgen.DBTX, id string) (DesignRecord, error) {
+	record, err := readDesign(ctx, sqlcgen.New(db), id)
+	if err != nil {
+		return DesignRecord{}, err
+	}
+	var design string
+	err = db.QueryRowContext(ctx, deliveryStates+` WHERE a.design=?`, id).Scan(&design, &record.DeliveryState)
+	if errors.Is(err, sql.ErrNoRows) {
+		return record, nil
+	}
+	if err != nil {
+		return DesignRecord{}, fmt.Errorf("read delivery state of %s: %w", id, err)
+	}
+	record.State = DesignState(record)
+	return record, nil
+}
+
+func designsWithDelivery(ctx context.Context, db sqlcgen.DBTX) (records []DesignRecord, err error) {
+	records, err = readDesigns(ctx, sqlcgen.New(db))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, deliveryStates)
+	if err != nil {
+		return nil, fmt.Errorf("list delivery states: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	byDesign := make(map[string]string)
+	for rows.Next() {
+		var design, state string
+		if err = rows.Scan(&design, &state); err != nil {
+			return nil, fmt.Errorf("read delivery state: %w", err)
+		}
+		byDesign[design] = state
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan delivery states: %w", err)
+	}
+	for i := range records {
+		if state := byDesign[records[i].ID]; state != "" {
+			records[i].DeliveryState = state
+			records[i].State = state
+		}
+	}
+	return records, nil
+}
 
 // releasedPhrase is the phrase DesignState returns for a design whose every open contract has shipped.
 const releasedPhrase = "released"
 
 // DesignState returns the phrase that says what state the design record is in, as its contracts and their epics show
-// it. It is a pure function of the record's contracts: each contract's State and EpicPhase, and the After lists for the
+// it. A delivery agreement supplies its current proof state. Earlier records use their contracts: each contract's State and EpicPhase, and the After lists for the
 // held rule. It returns the first of these phrases that applies, in this order:
 //
 //   - "no contracts yet": the design has no contracts.
@@ -22,6 +81,9 @@ const releasedPhrase = "released"
 // N is the contracts not set aside, A the accepted ones among them, R the epics released, done or closed shipped, H the
 // held epics and E the contracts with an epic.
 func DesignState(record DesignRecord) string {
+	if record.DeliveryState != "" {
+		return record.DeliveryState
+	}
 	if len(record.Contracts) == 0 {
 		return "no contracts yet"
 	}

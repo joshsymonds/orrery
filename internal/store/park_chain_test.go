@@ -49,7 +49,7 @@ func retryEpicAction(reason string) EpicActionInput {
 // answerPark completes the next planner turn of claimEpic with actions and carries them out.
 func answerPark(t *testing.T, s *Store, actions ...EpicActionInput) {
 	t.Helper()
-	completePlannerTurn(t, s, EpicPlan{Actions: actions})
+	completePlannerTurn(t, s, PlannerTurnResult{Actions: actions})
 	carryOutPending(t, s)
 }
 

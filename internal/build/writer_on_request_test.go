@@ -50,7 +50,7 @@ func TestWriterOnRequestOrchestratorStartsAnOrchestratorTry(t *testing.T) {
 		t.Fatalf("last start %s under %q, want try 2 under the selected writer %q", start.ID, start.Agent,
 			recoveryProfile)
 	}
-	if want := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}); start.Workspace != want {
+	if want := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}); start.Workspace != want {
 		t.Errorf("start Workspace = %s, want the task's implement worktree %s, its work kept", start.Workspace, want)
 	}
 }

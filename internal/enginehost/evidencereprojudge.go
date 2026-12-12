@@ -34,7 +34,7 @@ func ReproJudgeGate(agent string) gates.Gate {
 // none is kept. Repro is the reproduction: the item's capture run at Base with the test files of Commit laid over it.
 // DiffStat is git's diff stat from Base to Commit.
 type ReproJudgeInput struct {
-	Tasks      []store.EpicTask
+	Tasks      []store.ChangeTask
 	Conclusion string
 	Red        *store.EvidenceRun
 	Repro      store.NodeCheck

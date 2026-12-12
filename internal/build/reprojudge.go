@@ -110,7 +110,7 @@ func reproJudgeRefused(view View, err error) Action {
 // revision, read now on the epic's host. A view with no reproduction, a diff that errs and a prompt that cannot be built
 // fail the start.
 func (r *Runner) reproJudgeStart(
-	ctx context.Context, epic store.EpicRow, view View, id string,
+	ctx context.Context, epic store.ChangeRow, view View, id string,
 ) (enginehost.StepStart, error) {
 	task := view.Task
 	if view.Repro == nil {
@@ -127,7 +127,7 @@ func (r *Runner) reproJudgeStart(
 	}
 	item := task.RunItem(StageGreen)
 	prompt, err := enginehost.ReproJudgePrompt(enginehost.ReproJudgeInput{
-		Tasks: []store.EpicTask{task}, Conclusion: item.Conclusion, Red: task.ProofRed(), Repro: *view.Repro,
+		Tasks: []store.ChangeTask{task}, Conclusion: item.Conclusion, Red: task.ProofRed(), Repro: *view.Repro,
 		Base: base, Commit: revision, DiffStat: stat,
 	})
 	if err != nil {
@@ -150,7 +150,7 @@ func (r *Runner) reproJudgeStart(
 
 // readRepro sets the reproduction check of a test item's green unit in view, when it is stored, with the judge steps of
 // that reproduction (reproJudgesOf).
-func (r *Runner) readRepro(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
+func (r *Runner) readRepro(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	repro, found, err := r.reproOf(ctx, epic, task)
 	if err != nil || !found {
 		return err
@@ -164,7 +164,7 @@ func (r *Runner) readRepro(ctx context.Context, epic store.EpicRow, task store.E
 // under its derived id at the build's attempt and rerun, up to the first not started, however many started before it.
 // A reproduction that did not exit 0 without timing out has no judge, so none are read for it.
 func (r *Runner) reproJudgesOf(
-	ctx context.Context, epic store.EpicRow, task store.EpicTask, repro store.NodeCheck,
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, repro store.NodeCheck,
 ) ([]store.StepRow, error) {
 	if !store.PassedOnBase(repro) {
 		return nil, nil

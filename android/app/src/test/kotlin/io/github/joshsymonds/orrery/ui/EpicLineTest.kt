@@ -171,6 +171,6 @@ class EpicLineTest {
 
     @Test
     fun aNullDetailReadsEpicUnavailableWithTheRestEmpty() {
-        assertEquals(EpicLine(count = "epic unavailable", state = "", blocker = ""), epicLineOf(null, now))
+        assertEquals(EpicLine(count = "Change unavailable", state = "", blocker = ""), epicLineOf(null, now))
     }
 }

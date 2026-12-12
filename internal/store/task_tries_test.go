@@ -41,7 +41,7 @@ func triesStore(t *testing.T, build TaskBuild) *Store {
 }
 
 // triesTask returns task 1 of triesEpic as the store reads it back.
-func triesTask(t *testing.T, s *Store) EpicTask {
+func triesTask(t *testing.T, s *Store) ChangeTask {
 	t.Helper()
 	return closeRow(t, s, triesEpic).Tasks[0]
 }

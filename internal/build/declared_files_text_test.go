@@ -15,7 +15,7 @@ import (
 const declaredFileItem = "internal/enginehost/record.go: the gate reads the record it changes"
 
 // declaredFileTask is briefTask with one file its implementer declared beyond its owned files.
-func declaredFileTask() store.EpicTask {
+func declaredFileTask() store.ChangeTask {
 	task := briefTask()
 	task.DeclaredFiles = []store.DeclaredFile{
 		{Path: "internal/enginehost/record.go", Reason: "the gate reads the record it changes"},

@@ -14,9 +14,9 @@ func TestSendBackEarlierTurnPlanShowsTheReopenedTask(t *testing.T) {
 	t.Parallel()
 	fix := store.NodeRun{Path: "correct@1/fix", Node: "fix", Kind: kindPlan, State: store.NodeRunning, Mark: 1}
 	flow := store.EpicFlow{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			Turns: []store.EpicTurn{{Seq: 1}, {Seq: 2}},
-			Tasks: []store.EpicTask{
+			Tasks: []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "open", Generation: 1},
 				{Seq: 2, Turn: 1, Status: "done"},
 			},

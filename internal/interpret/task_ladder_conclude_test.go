@@ -32,7 +32,7 @@ func ladderConcludePlannedWith(t *testing.T, actions []store.EpicActionInput) *s
 	createRunEpic(t, s, store.EpicWorkflow{})
 	task := runTask("gapped", "internal/interpret/runner.go")
 	task.Requirements = []string{"R1", "R2"}
-	completeTurn(t, s, store.EpicPlan{
+	completeTurn(t, s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{task}, Outline: "one task", Outcome: "complete",
 		Actions: actions,
 	})
@@ -85,10 +85,10 @@ func ladderConcludeFinish(t *testing.T, s *store.Store) {
 	runner := runnerReviewRunner(s, runnerReviewers{}, s)
 	runner.kinds[reviewNodeKind] = runnerWaitsForFreeze(ladderConcludeReview())
 	flow := runnerFlow(reviewNodeKind, concludeNodeKind)
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+	runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 	runnerFreezeReview(t, s)
 	for range ladderConcludePasses {
-		runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
+		runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow)
 		if ladderConcludeEnded(t, s) {
 			return
 		}

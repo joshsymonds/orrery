@@ -336,12 +336,12 @@ test("PhoneHead: an epic this conversation created but another steers is not ask
   const detail = create(EpicsGetResponseSchema, {
     epic: steered,
     questions: [{ id: "Q-rota-export", text: "Which tide table?" }],
-    sessions: [{ id: "orr-api", pane: "", label: "api", call: "epic_create", at: 900n, creator: true }],
+    sessions: [{ id: "orr-api", pane: "", label: "api", call: "change_create", at: 900n, creator: true }],
   });
   const epics = epicsView([steered], new Map([[steered.id, detail]]));
   const rows = [row({ key: "api", label: "api", archiveKind: "session", archiveId: "orr-api" })];
   const created = [
-    { kind: "tool", time: "100", tool: "epic_create", input: "rota-export", id: "c1", epic: steered.id },
+    { kind: "tool", time: "100", tool: "change_create", input: "rota-export", id: "c1", epic: steered.id },
     { kind: "result", time: "100", id: "c1", text: "created", error: false },
   ];
   return withHead(t.signal, { width: phoneWidth, rows, epics }, async ({ container, transport }) => {

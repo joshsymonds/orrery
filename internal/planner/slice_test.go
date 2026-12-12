@@ -159,9 +159,9 @@ func (emptyWriters) Writers() (roles.File, error) { return roles.File{}, nil }
 
 func TestMissingWriterCatalogCannotDisableValidation(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
-		Requirements: []store.EpicRequirement{{ID: "R1"}},
-		Tasks:        []store.EpicTask{{Seq: 1, Title: "old task"}},
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1"}},
+		Tasks:        []store.ChangeTask{{Seq: 1, Title: "old task"}},
 	}
 	check := returnCheck(t.Context(), epic, store.Review{}, emptyWriters{}, false, nil)
 	if got := check(t.Context(), json.RawMessage(validPlan)); len(got) != 1 || !strings.Contains(got[0], "writer") {

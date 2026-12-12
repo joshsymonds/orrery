@@ -23,8 +23,8 @@ import (
 // Store is the store a Runner reads an epic's rows through and writes its node runs, loops, parks and check node work
 // through. *store.Store satisfies it.
 type Store interface {
-	Epics(ctx context.Context) ([]store.EpicRow, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epics(ctx context.Context) ([]store.ChangeRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	PlanStates(ctx context.Context) ([]store.EpicPlanState, error)
 	EpicHistory(ctx context.Context, id string) (store.EpicHistory, error)
 	OpenNodeRunStates(ctx context.Context) (map[string][]store.NodeRun, error)
@@ -128,7 +128,8 @@ type Store interface {
 	CheckRun(ctx context.Context, check string) (store.RecordedRun, bool, error)
 	SetReviewSlowdowns(ctx context.Context, epic, revision, slowdowns string) error
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
-	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
+	StartHeldEpic(ctx context.Context, read store.HeldEpic, base, why string, at time.Time) error
+	TellDeliveryHold(ctx context.Context, read store.HeldEpic, text string, at time.Time) error
 	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
 	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
@@ -218,9 +219,9 @@ type Builder interface {
 // verifier at a revision of the epic's repository. Start's doneGates are the checks of the Done gates that ran at
 // revision, and its baseRun the epic's cost checks at its base: the gate output a reviewer that sets gate_output is given.
 type Reviewers interface {
-	Epic(epic store.EpicRow) []kinds.Reviewer
+	Epic(epic store.ChangeRow) []kinds.Reviewer
 	Start(
-		ctx context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
+		ctx context.Context, epic store.ChangeRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 	) (enginehost.StepStart, error)
 }
 
@@ -407,7 +408,7 @@ func New(cfg Config) *Runner {
 
 // hostOf returns the Host epic lives on, which the Runner's hosts resolves by the epic's Host. A name that resolves to
 // no Host is an error that names the epic.
-func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
+func (r *Runner) hostOf(epic store.ChangeRow) (hostexec.Host, error) {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return nil, fmt.Errorf("host of epic %s: %w", epic.ID, err)
@@ -418,7 +419,7 @@ func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
 // hostFor returns the Host the work of a release step of epic runs on: the controller's own host when controller is
 // set, which is the host of a step that does the controller's work (releasestep.OnController), and the epic's host
 // otherwise (hostOf). A controller name that hosts does not resolve is an error.
-func (r *Runner) hostFor(epic store.EpicRow, controller bool) (hostexec.Host, error) {
+func (r *Runner) hostFor(epic store.ChangeRow, controller bool) (hostexec.Host, error) {
 	if !controller {
 		return r.hostOf(epic)
 	}
@@ -531,17 +532,17 @@ func (r *Runner) Pass(ctx context.Context) {
 
 // openWoken returns the epics woken names that are open, in the order woken gives them. An id that names no epic, or a
 // closed one, is skipped, and a list that fails is logged and returns none.
-func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow {
+func (r *Runner) openWoken(ctx context.Context, woken []string) []store.ChangeRow {
 	epics, err := r.store.Epics(ctx)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "list epics", "err", err)
 		return nil
 	}
-	byID := make(map[string]store.EpicRow, len(epics))
+	byID := make(map[string]store.ChangeRow, len(epics))
 	for _, epic := range epics {
 		byID[epic.ID] = epic
 	}
-	open := make([]store.EpicRow, 0, len(woken))
+	open := make([]store.ChangeRow, 0, len(woken))
 	for _, id := range woken {
 		if epic, ok := byID[id]; ok && !store.IsClosedPhase(epic.Phase) {
 			open = append(open, epic)
@@ -578,7 +579,7 @@ func (r *Runner) readRests(ctx context.Context) restRead {
 // resting reports whether epic, whose workflow is flow, is at rest by its open node runs (Rests). An epic with a
 // request to take origin's default branch that is not settled is not at rest: the request starts its run at the epic's
 // next quiet point, which the rows of a rest do not show.
-func (read restRead) resting(epic store.EpicRow, flow workflow.Workflow, reg map[string]kinds.Kind) bool {
+func (read restRead) resting(epic store.ChangeRow, flow workflow.Workflow, reg map[string]kinds.Kind) bool {
 	return read.known && !read.taking[epic.ID] &&
 		Rests(flow, kinds.Rows{Epic: epic, Runs: read.states[epic.ID]}, reg)
 }
@@ -593,7 +594,7 @@ func (read restRead) resting(epic store.EpicRow, flow workflow.Workflow, reg map
 // (hostexec.WithPass), so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been
 // passed, each epic that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk
 // last decided on and the revision the pass left it at.
-func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
+func (r *Runner) passEpics(ctx context.Context, epics []store.ChangeRow) {
 	ctx = hostexec.WithPass(ctx)
 	r.passHeld(ctx)
 	r.passWaits(ctx)
@@ -680,7 +681,7 @@ func (r *Runner) taskParkWakes(ctx context.Context) map[string]bool {
 
 // parkUnloaded parks epic as an orchestrator park with the reason its flow did not load, unless it is parked already, so
 // a broken pinned text parks its epic once.
-func (r *Runner) parkUnloaded(ctx context.Context, epic store.EpicRow, cause error) {
+func (r *Runner) parkUnloaded(ctx context.Context, epic store.ChangeRow, cause error) {
 	if epic.Parked != "" {
 		return
 	}
@@ -693,7 +694,7 @@ func (r *Runner) parkUnloaded(ctx context.Context, epic store.EpicRow, cause err
 }
 
 // passFlow reports whether the flow walk of epic gave its plan run its turn (see walkFlow).
-func (r *Runner) passFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) bool {
+func (r *Runner) passFlow(ctx context.Context, epic store.ChangeRow, flow workflow.Workflow) bool {
 	return r.walkFlow(ctx, epic, flow).planTurn
 }
 
@@ -718,7 +719,7 @@ type flowWalk struct {
 // epic unchanged starts nothing, so its walk counts as started nothing and the stall check judges the epic (see
 // repeatedTriageStart). The walk also returns the rows its last decision read, so the stall check judges the epic on the
 // rows the walk left it as it was on, as well as on the rows it reads itself.
-func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) flowWalk {
+func (r *Runner) walkFlow(ctx context.Context, epic store.ChangeRow, flow workflow.Workflow) flowWalk {
 	var done flowWalk
 	for range maxSteps {
 		read, acts, decided, err := r.decide(ctx, epic.ID, flow)
@@ -931,8 +932,8 @@ func strandedKey(read store.EpicFlow) (string, error) {
 // awaitsDependencies reports whether one of tasks is open, has not started and depends on other tasks. A build of such
 // a task waits on them, and reads the stranded tasks of its epic (kinds.Rows.Stranded) and the lost-dependency triggers
 // it holds (kinds.Rows.Woken).
-func awaitsDependencies(tasks []store.EpicTask) bool {
-	return slices.ContainsFunc(tasks, func(task store.EpicTask) bool {
+func awaitsDependencies(tasks []store.ChangeTask) bool {
+	return slices.ContainsFunc(tasks, func(task store.ChangeTask) bool {
 		return task.Status == taskOpen && task.Build.Stage == "" && task.Build.Attempt == 0 && len(task.DependsOn) > 0
 	})
 }
@@ -962,7 +963,7 @@ func firstStructural(acts []Action) (Action, bool) {
 
 // carry writes one structural action of epic to the store at the runner's clock. Its work is carried out on the epic as
 // the action was decided.
-func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) carry(ctx context.Context, epic store.ChangeRow, act Action) error {
 	at := r.now()
 	var err error
 	switch act.Kind {
@@ -1002,7 +1003,7 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 // carryEnd writes the end act names of epic at at, in the form it takes: a plan that built the epic, an end that wakes
 // the planner, an end that tells the owner, or a plain end. Once the end is written, the failures act carries are
 // recorded in the ledger, best-effort (recordFailures); a write that fails returns its error and records nothing.
-func (r *Runner) carryEnd(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) carryEnd(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	var err error
 	switch {
 	case act.Built:
@@ -1136,7 +1137,7 @@ func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action
 // loadFlow returns the flow epic runs. An epic with no pinned text runs the built-in epic. Any other epic runs its
 // pinned text, which must hash to its pinned sha256 and parse and check. A failure is an error that names the
 // workflow.
-func loadFlow(epic store.EpicRow) (workflow.Workflow, error) {
+func loadFlow(epic store.ChangeRow) (workflow.Workflow, error) {
 	pin := epic.Workflow
 	if pin.Text == "" {
 		built, err := workflow.Load(builtinEpic, noRepoFile)

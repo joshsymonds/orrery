@@ -1440,19 +1440,18 @@ func startSessions(
 			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
 			hostLoadOf(remotes), rootListers(remotes), logger,
 		)
-		steps := host.newSteps(
+		host.steps = host.newSteps(
 			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
 			logger,
 		)
-		host.steps = steps
-		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
+		stageService := host.wireStage(st, host.steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st, opts.clientParts)
 		commands, stepCommands = host.manager, host.steps
 		// The park questions an earlier release opened are closed and their parks handed on before any pass begins, so
 		// each park is answered as a fresh one is, and the start logs how many it closed.
 		rehomeParkQuestionsAtStart(ctx, st, opts.rehomeNow, logger)
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.runs = st,
-			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
+			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, stageService),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
@@ -1488,6 +1487,7 @@ func startSessions(
 		commands, stepCommands, evidence, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
+	cfg.Delivery = st
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
@@ -1744,12 +1744,12 @@ func epicSteering(
 }
 
 // contractsOf returns the contracts st serves, stamped with the process clock. Their origin is fetched on the
-// controller's host, which hosts resolves hostName to. An accept first asks acceptCheck of the contract.
-func contractsOf(
-	st *store.Store, hosts hostexec.Hosts, hostName string,
-	acceptCheck func(context.Context, string, []string) (store.AcceptedOpen, error),
-) *enginehost.Contracts {
-	return &enginehost.Contracts{Store: st, Now: time.Now, Hosts: hosts, Host: hostName, AcceptCheck: acceptCheck}
+// controller's host, which hosts resolves hostName to. The same stage lists and checks the open items at Begin.
+func contractsOf(st *store.Store, hosts hostexec.Hosts, hostName string, service *stage.Service) *enginehost.Contracts {
+	return &enginehost.Contracts{
+		Store: st, Now: time.Now, Hosts: hosts, Host: hostName,
+		AcceptCheck: service.AcceptCheck, AcceptOpenItems: service.AcceptOpenItems,
+	}
 }
 
 // serveOpts returns the handler options the session socket serves with: opts.metricsHandlers, and with st open, the
@@ -2586,7 +2586,7 @@ func sweepStepWorktrees(ctx context.Context, sweeper worktreeSweeper, host strin
 }
 
 // epicsOnHost returns the ids of epics whose stored host is name, in their order.
-func epicsOnHost(epics []store.EpicRow, name string) []string {
+func epicsOnHost(epics []store.ChangeRow, name string) []string {
 	var ids []string
 	for _, epic := range epics {
 		if epic.Host == name {
@@ -2678,21 +2678,21 @@ func (r *wardenWakeRelay) set(ctx context.Context, warden *enginehost.Warden) {
 	r.pending = nil
 }
 
-// wireStage sets the Stage service of h to the service over st, steps and sessions, which reads getenv, and returns the
-// service's AcceptCheck, which an accept of a contract asks before it accepts the contract. sessions starts the session
+// wireStage sets and returns the Stage service over st, steps and sessions, which reads getenv. The service supplies
+// the open-item list and acceptance check for delivery. sessions starts the session
 // that continues a design's conversation. hosts resolves the host names a design runs its steps on, controller is the
 // name of the controller's host, and remotes holds each remote host, whose roots hold the checkouts a design's steps run
 // in.
 func (h *sessionHost) wireStage(
 	st *store.Store, steps *enginehost.Steps, sessions stage.SessionStarter, getenv func(string) string,
 	hosts hostexec.Hosts, controller string, remotes map[string]*fleethost.Host,
-) func(context.Context, string, []string) (store.AcceptedOpen, error) {
+) *stage.Service {
 	service := stage.NewService(stage.Config{
 		Store: st, Steps: steps, Sessions: sessions, Now: time.Now, Getenv: getenv,
 		Hosts: hosts, Controller: controller, Roots: rootListers(remotes),
 	})
 	h.stage = service
-	return service.AcceptCheck
+	return service
 }
 
 // wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook

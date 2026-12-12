@@ -44,7 +44,7 @@ func TestNodeChecksCleanupFailureLeavesAPassingCheckPassed(t *testing.T) {
 	head := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: nodeCheckEpic, Repository: repo, Title: "Synthetic check epic.", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

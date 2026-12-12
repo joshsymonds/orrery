@@ -520,8 +520,8 @@ func settlePrefix(path string, seq int64) string {
 // unclaimedTask returns the done task of the plan run with the highest seq that no batch claims (kinds.PlanTask), and
 // whether there is one. A task that a send_back reopened has no claim, and neither has a task done since the last batch
 // claimed its tasks.
-func (p pass) unclaimedTask(run store.NodeRun) (store.EpicTask, bool) {
-	var found store.EpicTask
+func (p pass) unclaimedTask(run store.NodeRun) (store.ChangeTask, bool) {
+	var found store.ChangeTask
 	ok := false
 	for _, task := range p.rows.Epic.Tasks {
 		if kinds.PlanTask(task, run, p.rows.Runs) && task.Status == taskDone && task.Batch == "" &&
@@ -645,14 +645,14 @@ func (p pass) batch(run store.NodeRun, act kinds.Action) Action {
 // leavesWork reports whether a passed integrate run at run's path leaves work behind: a task of the epic is open, or
 // unintegrated (see unintegrated). A task that ended as a gap or failed leaves nothing behind.
 func (p pass) leavesWork(run store.NodeRun) bool {
-	return slices.ContainsFunc(p.rows.Epic.Tasks, func(task store.EpicTask) bool {
+	return slices.ContainsFunc(p.rows.Epic.Tasks, func(task store.ChangeTask) bool {
 		return task.Status == taskOpen || unintegrated(task, run)
 	})
 }
 
 // unintegrated reports whether task is done and not integrated once the integrate run at run's path passes: no batch
 // claims it, or run claims it and run's result does not compose it.
-func unintegrated(task store.EpicTask, run store.NodeRun) bool {
+func unintegrated(task store.ChangeTask, run store.NodeRun) bool {
 	if task.Status != taskDone {
 		return false
 	}
@@ -764,7 +764,7 @@ func (p pass) planned(prefix string, body []workflow.Node) bool {
 		if node.Kind != kindPlan || !ran {
 			continue
 		}
-		if slices.ContainsFunc(p.rows.Epic.Tasks, func(task store.EpicTask) bool {
+		if slices.ContainsFunc(p.rows.Epic.Tasks, func(task store.ChangeTask) bool {
 			return kinds.PlanTask(task, run, p.rows.Runs)
 		}) {
 			return true
@@ -844,7 +844,7 @@ func (p pass) startTasks(run store.NodeRun, build workflow.Node, prefix string) 
 
 // causeOf returns the cause a child run of task carries: the task's turn and its 1-based position among the tasks of
 // that turn in seq order.
-func (p pass) causeOf(task store.EpicTask) string {
+func (p pass) causeOf(task store.ChangeTask) string {
 	var earlier int64
 	for _, other := range p.rows.Epic.Tasks {
 		if other.Turn == task.Turn && other.Seq < task.Seq {

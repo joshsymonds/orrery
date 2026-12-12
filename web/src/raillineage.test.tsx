@@ -158,7 +158,7 @@ test("RailLineage: a project's design shows its mark, then one mark per contract
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([tileOf(oneDesign)], [])} />);
     assert.deepEqual(stacksOf(container), [
-      ["design: Tide alerts", "contract: beta", "epic: alpha"],
+      ["design: Tide alerts", "contract: beta", "Change: alpha"],
     ]);
     const design = one(container, ".ldesign");
     assert.ok(design.firstElementChild?.classList.contains("lmark"), "the design's mark heads its pill");
@@ -172,7 +172,7 @@ test("RailLineage: two designs of a project make two stacks, each with its own m
     assert.equal(container.querySelectorAll(".rail-lineage").length, 1, "one lineage block for the project");
     assert.deepEqual(stacksOf(container), [
       ["design: Tide alerts", "contract: beta"],
-      ["design: Harbour feed", "epic: ingest", "epic: publish"],
+      ["design: Harbour feed", "Change: ingest", "Change: publish"],
     ]);
   });
 });
@@ -199,7 +199,7 @@ test("RailLineage: the open epic's mark has class open, and the open class's gro
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([tileOf(openEpic)], [])} />);
     const open = Array.from(container.querySelectorAll(".lmark.open")).map((mark) => mark.getAttribute("aria-label"));
-    assert.deepEqual(open, ["epic: alpha"], "only the open epic's mark is open");
+    assert.deepEqual(open, ["Change: alpha"], "only the open epic's mark is open");
     assert.equal(styleDeclaration(".lmark.open", "background"), "var(--open)", "the open mark's ground is the open colour");
     assert.equal(styleDeclaration(".rail-lineage", "--open"), "var(--o-ground-open)", "the open colour is the open ground token");
     assert.equal(
@@ -214,7 +214,7 @@ test("RailLineage: a press on a child mark calls onLineage with its key", async 
   const presses: string[] = [];
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([tileOf(oneDesign)], presses)} />);
-    one(container, 'button[aria-label="epic: alpha"]').click();
+    one(container, 'button[aria-label="Change: alpha"]').click();
   });
   assert.deepEqual(presses, ["lineage:epic:tide/alpha"]);
 });
@@ -371,10 +371,10 @@ const tabbed: LineageConvo[] = [
 test("RailLineage: an epic's mark is its rim, an ended one's quiet in ink-4, and a contract's its document", async () => {
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([tileOf(tabbed)], [])} />);
-    const alpha = one(container, '.lmark[aria-label="epic: alpha"]');
+    const alpha = one(container, '.lmark[aria-label="Change: alpha"]');
     assert.ok(alpha.querySelector(".epicmark") !== null, "the epic's mark is its rim");
     assertNone(alpha.querySelector(".icon"), "no pools icon stands for an epic");
-    assert.ok(one(container, '.lmark[aria-label="epic: gamma"]').classList.contains("ended"));
+    assert.ok(one(container, '.lmark[aria-label="Change: gamma"]').classList.contains("ended"));
     assert.equal(styleDeclaration(".lmark.ended", "color"), "var(--o-ink-4)", "an ended epic's mark is in ink-4");
     assert.ok(one(container, '.lmark[aria-label="contract: beta"]').querySelector(".icon") !== null, "a contract is its document");
   });
@@ -412,7 +412,7 @@ test("RailLineage: the tab is on the bracket's ground to the rail's edge, and ma
       "after the conversation's mark come its running things",
     );
     assert.deepEqual(stacksOf(container), [
-      ["design: Tide alerts", "running: scout · Who is on shift?", "epic: alpha", "epic: gamma", "contract: beta"],
+      ["design: Tide alerts", "running: scout · Who is on shift?", "Change: alpha", "Change: gamma", "contract: beta"],
     ]);
     const open = one(container, '.lmark.lrun[aria-label="running: Explore · Find every caller"]');
     assert.equal(open.getAttribute("data-held"), "open", "the open running thing's mark is the neck");

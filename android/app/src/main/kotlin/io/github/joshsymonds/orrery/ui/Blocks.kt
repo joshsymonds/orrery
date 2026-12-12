@@ -239,7 +239,7 @@ internal fun EpicEventBlock(
         tone = tone,
         icon = icon,
         lead = mark?.let { held -> { EpicMark(epic, held, OrreryTokens.Size.icon) } },
-        label = "EPIC",
+        label = "CHANGE",
         time = time,
         end = {
             val open = onOpen
@@ -248,7 +248,7 @@ internal fun EpicEventBlock(
                     Modifier
                 } else {
                     Modifier
-                        .semantics { contentDescription = "Open the epic $slug" }
+                        .semantics { contentDescription = "Open the Change $slug" }
                         .clickable(onClick = open)
                 },
             ) {

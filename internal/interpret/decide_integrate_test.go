@@ -57,8 +57,8 @@ func baseEvidence(id string) workflow.Node {
 }
 
 // itemRequirement returns a Requirement that names an evidence item.
-func itemRequirement(id string) store.EpicRequirement {
-	return store.EpicRequirement{ID: id, Item: evidence.Item{Conclusion: id + " holds"}}
+func itemRequirement(id string) store.ChangeRequirement {
+	return store.ChangeRequirement{ID: id, Item: evidence.Item{Conclusion: id + " holds"}}
 }
 
 // redRun returns the red evidence run of Requirement id of node run at its attempt, at the epic's base main, with
@@ -111,7 +111,7 @@ func recapturing(rows kinds.Rows, amendments ...store.EvidenceAmendment) kinds.R
 }
 
 // withEvidence returns rows with requirements and the evidence runs.
-func withEvidence(rows kinds.Rows, requirements []store.EpicRequirement, runs ...store.EvidenceRun) kinds.Rows {
+func withEvidence(rows kinds.Rows, requirements []store.ChangeRequirement, runs ...store.EvidenceRun) kinds.Rows {
 	rows.Epic.Requirements = requirements
 	rows.Evidence = runs
 	return rows
@@ -120,7 +120,7 @@ func withEvidence(rows kinds.Rows, requirements []store.EpicRequirement, runs ..
 func TestDecideBatchActions(t *testing.T) {
 	t.Parallel()
 	oneTurn := []store.EpicTurn{turnAt(1, "work")}
-	tasks := []store.EpicTask{doneTask(1, 1), doneTask(2, 1)}
+	tasks := []store.ChangeTask{doneTask(1, 1), doneTask(2, 1)}
 	batch := batchNode()
 	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
 	decideCases(t, []decideCase{
@@ -204,7 +204,7 @@ func TestDecideBatchActions(t *testing.T) {
 func TestDecideBatchHoldsFanOut(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work"), turnAt(2, "work")}
-	tasks := []store.EpicTask{claimed(1, batchPath), claimed(2, batchPath), openTask(3, 2)}
+	tasks := []store.ChangeTask{claimed(1, batchPath), claimed(2, batchPath), openTask(3, 2)}
 	batch := batchNode()
 	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
 	started := Action{Kind: ActStart, Runs: []store.NodeRun{childOf("plan/build/T3", 0, 3, 2, 1)}}
@@ -236,19 +236,19 @@ func TestDecideBatchHoldsFanOut(t *testing.T) {
 func TestDecideBatchPlanEnds(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")}
-	tasks := []store.EpicTask{doneTask(1, 1), doneTask(2, 2)}
+	tasks := []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)}
 	// batched holds the tasks the batch at batchPath claimed, as its prepare did: T2 is in it, and the batch passed.
 	integrated := doneTask(2, 2)
 	integrated.Batch = batchPath
-	batched := []store.EpicTask{doneTask(1, 1), integrated}
+	batched := []store.ChangeTask{doneTask(1, 1), integrated}
 	flow := append([]workflow.Node{baseEvidence("red")}, planWithChecks(batchNode())...)
 	red := ended(startOf("red", "red", "evidence", 0), "passed")
 	reg := integrateKinds(scripted{})
-	one := []store.EpicRequirement{itemRequirement("R1")}
+	one := []store.ChangeRequirement{itemRequirement("R1")}
 	// complete returns the rows of a plan that completes after turn 1, with stored base s1, the Requirements, the
 	// evidence runs and the node runs given after the red run.
 	complete := func(
-		requirements []store.EpicRequirement, evidenceRuns []store.EvidenceRun, runs ...store.NodeRun,
+		requirements []store.ChangeRequirement, evidenceRuns []store.EvidenceRun, runs ...store.NodeRun,
 	) kinds.Rows {
 		rows := rowsOf(turns, batched, append([]store.NodeRun{runningPlan(1), red}, runs...)...)
 		rows.Epic.StoredBase = "s1"
@@ -310,7 +310,7 @@ func TestDecideBatchPlanEnds(t *testing.T) {
 		{
 			name: "unbuilt Requirements are joined in contract order",
 			flow: flow,
-			rows: recapturing(complete([]store.EpicRequirement{itemRequirement("R1"), {ID: "R2"}},
+			rows: recapturing(complete([]store.ChangeRequirement{itemRequirement("R1"), {ID: "R2"}},
 				[]store.EvidenceRun{recaptureFailed()}, ended(batchRun("s1"), "passed"),
 			), recaptureOfR1(store.AmendmentApplied)),
 			reg: reg,
@@ -340,8 +340,8 @@ func TestDecideEvidenceRedContinuesWithATell(t *testing.T) {
 	reg := map[string]kinds.Kind{
 		"evidence": scripted{0: {Kind: kinds.ActEnd, Outcome: "failed", Output: "R1 red: failed"}},
 	}
-	one := []store.EpicRequirement{itemRequirement("R1")}
-	two := []store.EpicRequirement{itemRequirement("R1"), itemRequirement("R2")}
+	one := []store.ChangeRequirement{itemRequirement("R1")}
+	two := []store.ChangeRequirement{itemRequirement("R1"), itemRequirement("R2")}
 	const oneTell = "workflow node red: R1 met at the epic's base main, recorded as met there, and the epic goes on"
 	const twoTell = "workflow node red: R1, R2 met at the epic's base main, recorded as met there, and the epic goes on"
 	decideCases(t, []decideCase{
@@ -460,7 +460,7 @@ func TestRunnerCarriesBatchActions(t *testing.T) {
 	t.Parallel()
 	recorded := &carryLog{}
 	runner := New(Config{Store: recorded})
-	epic := store.EpicRow{ID: decideEpic}
+	epic := store.ChangeRow{ID: decideEpic}
 	passed := batchTrigger("passed", "R1 green")
 	unbuilt := unbuiltTrigger("epic not built: R1 names no evidence item")
 	acts := []Action{

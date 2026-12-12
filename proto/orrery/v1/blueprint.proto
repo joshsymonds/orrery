@@ -454,10 +454,10 @@ message BlueprintPin {
   // The words the pin says, which must be true.
   string words = 4;
 
-  // The requirement the pin is one of, by its name.
+  // The stable requirement id in the Design Contract, never a list position.
   string requirement = 5;
 
-  // The epic the pin is judged for, by id.
+  // The original Change associated with the pin, preserved across Plan revisions.
   string epic = 6;
 
   // The revision the pin moved at, or 0 when it has not moved since it was first drawn.
@@ -474,6 +474,18 @@ message BlueprintPin {
 
   // Whether the pin is one an accepted offer added.
   bool offered = 11;
+
+  // The Design Contract containing the requirement. Empty for an unlinked historical pin.
+  string contract = 12;
+
+  // Agreement version when linked, or zero if unknown.
+  int64 contract_version = 13;
+
+  // Original Plan revision, or zero if the pin preceded the Plan.
+  int64 plan_revision = 14;
+
+  // Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+  string current_change = 15;
 }
 
 // Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.

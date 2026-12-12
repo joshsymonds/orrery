@@ -164,7 +164,7 @@ func runLine(run *v1.ProcessRun) string {
 		orDash(run.GetMachine()),
 	}
 	if run.GetEpic() != "" {
-		fields = append(fields, "epic="+run.GetEpic())
+		fields = append(fields, "change="+run.GetEpic())
 	}
 	if run.GetTask() != "" {
 		fields = append(fields, "task="+run.GetTask())
@@ -198,7 +198,7 @@ func writeRun(stdout io.Writer, run *v1.ProcessRun, tests []*v1.ProcessRunTest) 
 	fmt.Fprintf(&text, "run %d\n", run.GetId())
 	fmt.Fprintf(&text, "kind %s\n", orDash(run.GetKind()))
 	fmt.Fprintf(&text, "repository %s\n", orDash(run.GetRepository()))
-	fmt.Fprintf(&text, "epic %s\n", orDash(run.GetEpic()))
+	fmt.Fprintf(&text, "change %s\n", orDash(run.GetEpic()))
 	fmt.Fprintf(&text, "task %s\n", orDash(run.GetTask()))
 	fmt.Fprintf(&text, "step %s\n", orDash(run.GetStep()))
 	fmt.Fprintf(&text, "gate %s\n", orDash(run.GetGate()))

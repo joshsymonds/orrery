@@ -31,14 +31,14 @@ func TestDecideGreenReproduction(t *testing.T) {
 	secondAttempt := store.TaskBuild{
 		Stage: StageGreen, Base: reproBase, Attempt: 2, Rerun: 2, Revision: reproRevision, RedRun: "red-run",
 	}
-	reproTask := store.EpicTask{Seq: 3, Build: build, Evidence: reproTestItem}
+	reproTask := store.ChangeTask{Seq: 3, Build: build, Evidence: reproTestItem}
 	ended := func(exit int, timedOut bool, notRun string) *store.NodeCheck {
 		return &store.NodeCheck{
 			ID: RunID(decideEpic, reproTask, unitRepro, 1, 2), State: store.NodeEnded,
 			Exit: exit, TimedOut: timedOut, NotRun: notRun,
 		}
 	}
-	startGreenOf := func(task store.EpicTask) Action {
+	startGreenOf := func(task store.ChangeTask) Action {
 		return Action{
 			Kind:     ActStartRun,
 			Phase:    StageGreen,
@@ -47,8 +47,8 @@ func TestDecideGreenReproduction(t *testing.T) {
 		}
 	}
 	startGreen := startGreenOf(reproTask)
-	captureTask := store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindCapture}}
-	kindlessTask := store.EpicTask{Seq: 3, Build: build}
+	captureTask := store.ChangeTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindCapture}}
+	kindlessTask := store.ChangeTask{Seq: 3, Build: build}
 	tests := []struct {
 		name string
 		view View
@@ -104,7 +104,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			name: "reproduction not run on the second attempt is a note",
 			view: View{
 				Epic: decideEpic, Repro: ended(0, false, "no workdir"),
-				Task: store.EpicTask{Seq: 3, Evidence: reproTestItem, Build: secondAttempt},
+				Task: store.ChangeTask{Seq: 3, Evidence: reproTestItem, Build: secondAttempt},
 			},
 			want: Action{
 				Kind: ActMove, Next: secondAttempt,
@@ -123,7 +123,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			name: "reproduction exit 0 on the second attempt starts the judge of that attempt",
 			view: View{
 				Epic: decideEpic, Repro: ended(0, false, ""),
-				Task: store.EpicTask{Seq: 3, Evidence: reproTestItem, Build: secondAttempt},
+				Task: store.ChangeTask{Seq: 3, Evidence: reproTestItem, Build: secondAttempt},
 			},
 			want: Action{Kind: ActStartStep, Unit: unitReproJudge, ID: reproJudgeID(decideEpic, 3, secondAttempt, 0)},
 		},
@@ -187,7 +187,7 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 	build := store.TaskBuild{
 		Stage: StageGreen, Base: reproBase, Attempt: 1, Rerun: 2, Revision: reproRevision, RedRun: "red-run",
 	}
-	task := store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindTest}}
+	task := store.ChangeTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindTest}}
 	repro := &store.NodeCheck{ID: RunID(decideEpic, task, unitRepro, 1, 2), State: store.NodeEnded}
 	first, second := reproJudgeID(decideEpic, 3, build, 0), reproJudgeID(decideEpic, 3, build, 1)
 	third, fourth := reproJudgeID(decideEpic, 3, build, 2), reproJudgeID(decideEpic, 3, build, 3)

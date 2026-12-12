@@ -18,6 +18,7 @@ import io.github.joshsymonds.orrery.api.ContractVersionRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,6 +51,7 @@ fun ContractScreen(
     onOpenEpic: ((String) -> Unit)? = null,
     onOpenContract: ((String) -> Unit)? = null,
     onOpenWriter: ((String) -> Unit)? = null,
+    onOpenDesign: ((String) -> Unit)? = null,
     writerOf: (String) -> String? = { null },
     row: String? = null,
 ) {
@@ -84,6 +86,7 @@ fun ContractScreen(
                 onOpenEpic = onOpenEpic,
                 onOpenWriter = onOpenWriter,
                 onOpenContract = onOpenContract,
+                openDesignById = onOpenDesign,
             ),
             // A question's thread, with its messages from the design's log; this screen is outside any conversation, so
             // the thread links to none.
@@ -92,7 +95,7 @@ fun ContractScreen(
             },
             modifier = Modifier.weight(1f),
             stamp = load,
-            missing = { EpicContract(client, epicId, onOpenEpic) },
+            missing = { EpicContract(client, epicId, onOpenEpic, onOpenContract) },
             reveal = row,
         )
     }
@@ -114,10 +117,15 @@ private sealed interface EpicContractRead {
  * version accepted when the epic was stored, and no bar, since nothing can be done to it.
  */
 @Composable
-private fun EpicContract(client: OrreryClient, epicId: String, onOpenEpic: ((String) -> Unit)?) {
+private fun EpicContract(client: OrreryClient, epicId: String, onOpenEpic: ((String) -> Unit)?, onOpenContract: ((String) -> Unit)?) {
     var read by remember(epicId) { mutableStateOf<EpicContractRead>(EpicContractRead.Loading) }
     LaunchedEffect(epicId) {
         read = try {
+            val parent = withContext(Dispatchers.IO) { client.delivery(DeliveryGetRequest.newBuilder().setChange(epicId).build()) }
+            if (parent != null && parent.contract != epicId && onOpenContract != null) {
+                onOpenContract(parent.contract)
+                return@LaunchedEffect
+            }
             withContext(Dispatchers.IO) { client.epic(epicId) }?.let { EpicContractRead.Read(it) } ?: EpicContractRead.Missing
         } catch (_: IOException) {
             EpicContractRead.Failed
@@ -126,12 +134,12 @@ private fun EpicContract(client: OrreryClient, epicId: String, onOpenEpic: ((Str
     val note = Modifier.padding(OrreryTokens.Space.sixteen)
     when (val current = read) {
         EpicContractRead.Loading -> InlineNote(READING_CONTRACT, NoteTone.Quiet, note)
-        EpicContractRead.Missing -> InlineNote("epic not found", NoteTone.Quiet, note)
+        EpicContractRead.Missing -> InlineNote("Change not found", NoteTone.Quiet, note)
         EpicContractRead.Failed -> InlineNote(CONTRACT_UNAVAILABLE, NoteTone.Error, note, icon = true)
         is EpicContractRead.Read -> {
             val record = epicRecordOf(current.detail)
             if (record == null) {
-                InlineNote("this epic has no contract", NoteTone.Quiet, note)
+                InlineNote("this Change has no contract", NoteTone.Quiet, note)
             } else {
                 val view = contractViewOf(ContractInput(record = record, live = false, hasEpic = true, epic = current.detail))
                 val accepted = record.versions.single().time

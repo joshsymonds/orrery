@@ -77,7 +77,7 @@ func TestRerunReviewGivesGapWhenACostlyEndRepeats(t *testing.T) {
 
 func TestRerunReviewEndsFailedForReviewerNotEnabled(t *testing.T) {
 	t.Parallel()
-	rows := Rows{Epic: store.EpicRow{ID: "epic-1"}, Reviewers: []Reviewer{{Name: "floor", Verify: true}}}
+	rows := Rows{Epic: store.ChangeRow{ID: "epic-1"}, Reviewers: []Reviewer{{Name: "floor", Verify: true}}}
 	rerunDecided(t, nodeWith(testRev, false).Run, rows, Action{
 		Kind: ActEnd, Outcome: outcomeFailed, Output: "reviewer test_parsimony is not enabled for epic epic-1",
 	})

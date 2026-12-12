@@ -20,7 +20,7 @@ func lintArgvAtBase() []string {
 }
 
 // projectGatesAtBaseEpic returns an epic whose repository's base commit holds lintProject, with the base set.
-func projectGatesAtBaseEpic(t *testing.T) store.EpicRow {
+func projectGatesAtBaseEpic(t *testing.T) store.ChangeRow {
 	t.Helper()
 	epic, _ := readoptEpic(t)
 	epic.Base = readoptCommit(t, epic.Repository, lintProject)
@@ -29,15 +29,15 @@ func projectGatesAtBaseEpic(t *testing.T) store.EpicRow {
 
 func TestProjectGatesAtBaseResolveGateReadsBase(t *testing.T) {
 	t.Parallel()
-	path := func(epic store.EpicRow) string {
+	path := func(epic store.ChangeRow) string {
 		return filepath.Join(epic.Repository, ".orrery", "project.toml")
 	}
 	for _, tc := range []struct {
 		label string
 		// change leaves the working tree without lint, by a branch or by an edit.
-		change func(t *testing.T, epic store.EpicRow)
+		change func(t *testing.T, epic store.ChangeRow)
 	}{
-		{"the branch removes the project file", func(t *testing.T, epic store.EpicRow) {
+		{"the branch removes the project file", func(t *testing.T, epic store.ChangeRow) {
 			t.Helper()
 			buildRun(t, epic.Repository, "switch", "-q", "-c", "without-lint")
 			if err := os.Remove(path(epic)); err != nil {
@@ -45,16 +45,16 @@ func TestProjectGatesAtBaseResolveGateReadsBase(t *testing.T) {
 			}
 			readoptCommit(t, epic.Repository, "")
 		}},
-		{"the branch removes the gate", func(t *testing.T, epic store.EpicRow) {
+		{"the branch removes the gate", func(t *testing.T, epic store.ChangeRow) {
 			t.Helper()
 			buildRun(t, epic.Repository, "switch", "-q", "-c", "without-lint")
 			readoptCommit(t, epic.Repository, "[gates]\n[gates.other]\nargv = [\"/opt/tools/other\"]\nlimit = 5\n")
 		}},
-		{"the edit changes the argv", func(t *testing.T, epic store.EpicRow) {
+		{"the edit changes the argv", func(t *testing.T, epic store.ChangeRow) {
 			t.Helper()
 			writeReadoptFile(t, path(epic), "[gates]\n[gates.lint]\nargv = [\"/opt/tools/edited\"]\nlimit = 60\n")
 		}},
-		{"the edit drops the gate", func(t *testing.T, epic store.EpicRow) {
+		{"the edit drops the gate", func(t *testing.T, epic store.ChangeRow) {
 			t.Helper()
 			writeReadoptFile(t, path(epic), "[gates]\n[gates.other]\nargv = [\"/opt/tools/other\"]\nlimit = 5\n")
 		}},

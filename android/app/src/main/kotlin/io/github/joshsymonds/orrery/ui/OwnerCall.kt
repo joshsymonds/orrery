@@ -94,11 +94,11 @@ class OwnerCall {
             }
             CallOutcome.Landed -> {
                 restLine = ""
-                readAgain("Sent. Reading the epic again…", reread)
+                readAgain("Sent. Reading the Change again…", reread)
             }
             CallOutcome.Unanswered -> {
                 restLine = "No answer came: it may have gone through."
-                readAgain("No answer came: it may have gone through. Reading the epic again…", reread)
+                readAgain("No answer came: it may have gone through. Reading the Change again…", reread)
             }
         }
     }

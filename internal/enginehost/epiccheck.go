@@ -12,6 +12,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // epicIDMaxBytes caps the length of a contract's id.
@@ -320,7 +321,7 @@ func checkEpicRequirementItem(i int, requirement *v1.EpicRequirement) error {
 	if item == nil {
 		return &epicFieldError{field: epicRowField("requirements", i, "item"), reason: epicReasonMissing}
 	}
-	if lines := evidence.Check(evidenceItemOf(item)); len(lines) > 0 {
+	if lines := evidence.Check(store.EvidenceItemOf(item)); len(lines) > 0 {
 		// Each line is "<field>: <reason>", and its field is named under the item.
 		field, reason, _ := strings.Cut(lines[0], ": ")
 		return &epicFieldError{field: epicRowField("requirements", i, "item") + "." + field, reason: reason}
@@ -332,34 +333,6 @@ func checkEpicRequirementItem(i int, requirement *v1.EpicRequirement) error {
 		return &epicFieldError{field: epicRowField("requirements", i, "kind"), reason: epicReasonBesideItem}
 	}
 	return nil
-}
-
-// evidenceItemOf returns the evidence.Item an EvidenceItem message carries.
-func evidenceItemOf(item *v1.EvidenceItem) evidence.Item {
-	return evidence.Item{
-		Capture:      item.GetCapture(),
-		Limit:        item.GetLimit(),
-		Artifacts:    item.GetArtifacts(),
-		Supplied:     item.GetSupplied(),
-		Conclusion:   item.GetConclusion(),
-		Judge:        item.GetJudge(),
-		Kind:         evidence.Kind(item.GetKind()),
-		Tests:        item.GetTests(),
-		Sources:      evidenceSourcesOf(item.GetSources()),
-		AfterRelease: item.GetAfterRelease(),
-	}
-}
-
-// evidenceSourcesOf returns the evidence.Source each EvidenceSource message carries, in order; nil when there are none.
-func evidenceSourcesOf(sources []*v1.EvidenceSource) []evidence.Source {
-	if len(sources) == 0 {
-		return nil
-	}
-	out := make([]evidence.Source, 0, len(sources))
-	for _, source := range sources {
-		out = append(out, evidence.Source{Path: source.GetPath(), Commit: source.GetCommit()})
-	}
-	return out
 }
 
 // checkEpicPremises refuses a premise whose id is not P<n> or repeats one.

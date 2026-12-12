@@ -110,7 +110,7 @@ export function Inbox({
           <button
             type="button"
             class="btn quiet icon-only"
-            aria-label="Search sessions and epics"
+            aria-label="Search sessions and Changes"
             onClick={() => onSearch("")}
           >
             <Icon name="search" />
@@ -180,8 +180,8 @@ export function Inbox({
             <input
               ref={searchRef}
               value={search}
-              placeholder="Search sessions and epics"
-              aria-label="Search sessions and epics"
+              placeholder="Search sessions and Changes"
+              aria-label="Search sessions and Changes"
               onInput={(event) => onSearch(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -336,7 +336,7 @@ function Body({
       return (
         <div class="blank">
           <span class="t-body">Nothing matches “{words}”.</span>
-          <span>Search looks at titles, directories, hosts, states, and the names of epics and contracts.</span>
+          <span>Search looks at titles, directories, hosts, states, and the names of Changes and contracts.</span>
         </div>
       );
     }

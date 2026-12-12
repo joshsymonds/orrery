@@ -10,7 +10,7 @@ import (
 // them: the second task depends on an open epic task that is not the first.
 func TestSharedFilesAcceptedUnorderedTasks(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{epicTask(1, taskOpen, "internal/store/epics.go")}
+	tasks := []store.ChangeTask{epicTask(1, taskOpen, "internal/store/epics.go")}
 	ret := Return{Tasks: []Task{
 		validTask("A", "internal/a.go"),
 		dependent("B", "internal/a.go", "T1"),

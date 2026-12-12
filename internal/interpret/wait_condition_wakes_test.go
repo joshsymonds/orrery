@@ -183,7 +183,7 @@ type refsHeld struct {
 }
 
 // Read marks the read as entered, waits for the release, and reports that the condition holds.
-func (h refsHeld) Read(context.Context, store.EpicRow, store.WaitCondition) (RefSight, error) {
+func (h refsHeld) Read(context.Context, store.ChangeRow, store.WaitCondition) (RefSight, error) {
 	h.entered <- struct{}{}
 	<-h.release
 	return RefSight{Holds: true, Detail: "refs/heads/main at x contains y"}, nil
@@ -209,7 +209,7 @@ func refsOpenStore(t *testing.T) (*store.Store, string) {
 // refsCreate stores epic on refsHost at runPhase, with the built-in workflow.
 func refsCreate(t *testing.T, s *store.Store, epic string) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: epic, Repository: runRepo, Base: runBase, Title: "Refs " + epic, Phase: runPhase, Host: refsHost,
 		Created: runClock(), Changed: runClock(), Workflow: builtinPin(t),
 	}); err != nil {

@@ -71,7 +71,6 @@ var liveEpics = map[string]string{
 	orreryv1connect.BlueprintsCommentProcedure:      "magnum-contract-stage",
 	orreryv1connect.BlueprintsResolveStrayProcedure: "magnum-diff-judge",
 	orreryv1connect.BlueprintsOfferProcedure:        "magnum-contract-stage",
-	orreryv1connect.DesignsBeginProcedure:           "magnum-contract-stage",
 	orreryv1connect.UsageFieldTotalsProcedure:       "magnum-server",
 }
 
@@ -348,7 +347,7 @@ func (g guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // TestMagnumFixturesLiveServeUnimplemented builds serve as internal/server's tests do, with a fake clock, and checks that
-// each new call answers unimplemented, naming the stage 2 epic that fills it in. The fixture server is not mounted there.
+// each stub names its stage 2 epic and Begin requires delivery. The fixture server is not mounted there.
 func TestMagnumFixturesLiveServeUnimplemented(t *testing.T) {
 	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-magnum-fixtures"})
 	if err != nil {
@@ -374,11 +373,19 @@ func TestMagnumFixturesLiveServeUnimplemented(t *testing.T) {
 	for _, method := range newRPCs(t) {
 		t.Run(callName(method), func(t *testing.T) {
 			procedure := procedureOf(method)
+			_, err := callEmpty(t.Context(), httpClient, live.URL, method)
+			if procedure == orreryv1connect.DesignsBeginProcedure {
+				var refusal *connect.Error
+				if !errors.As(err, &refusal) || refusal.Code() != connect.CodeUnavailable ||
+					refusal.Message() != "delivery service unavailable" {
+					t.Fatalf("Begin: %v, want unavailable naming the missing delivery service", err)
+				}
+				return
+			}
 			epic, ok := liveEpics[procedure]
 			if !ok {
 				t.Fatalf("no stage 2 epic is named for %s", procedure)
 			}
-			_, err := callEmpty(t.Context(), httpClient, live.URL, method)
 			assertUnimplemented(t, err, epic)
 		})
 	}

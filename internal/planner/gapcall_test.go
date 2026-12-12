@@ -18,7 +18,7 @@ func gapCallTrigger(id, key string) store.EpicTrigger {
 // woke.
 func gapCallRefusals(raw string, triggers []store.EpicTrigger) []string {
 	check := returnCheck(
-		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, false, givenGaps(triggers),
+		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, false, givenGaps(triggers),
 	)
 	return check(context.Background(), json.RawMessage(raw))
 }
@@ -106,7 +106,7 @@ func TestAnyGapTurnMayRerunReviewer(t *testing.T) {
 	t.Parallel()
 	triggers := []store.EpicTrigger{gapCallTrigger("gap:x", "reviewer:test_parsimony")}
 	check := returnCheck(
-		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, true, givenGaps(triggers),
+		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, true, givenGaps(triggers),
 	)
 	checkLines(t, check(t.Context(), json.RawMessage(rerunOfTestParsimonyRaw)))
 }

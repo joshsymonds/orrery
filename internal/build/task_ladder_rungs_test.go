@@ -31,7 +31,7 @@ func ladderRungTasks(file string) []store.EpicTaskInput {
 }
 
 // ladderRungTurn claims a planner turn on the epic of f, and completes it with plan.
-func ladderRungTurn(t *testing.T, f *passFixture, plan store.EpicPlan) {
+func ladderRungTurn(t *testing.T, f *passFixture, plan store.PlannerTurnResult) {
 	t.Helper()
 	turn, err := f.store.ClaimTurn(f.ctx, passEpic, passClock())
 	if err != nil {
@@ -114,7 +114,7 @@ func ladderRungCarryApproach(t *testing.T, f *passFixture) {
 // and removes remove, and carries that action out. The turn plans no task.
 func ladderRungRecarve(t *testing.T, f *passFixture, files, remove []string) {
 	t.Helper()
-	ladderRungTurn(t, f, store.EpicPlan{
+	ladderRungTurn(t, f, store.PlannerTurnResult{
 		Outline: "The change of approach", Outcome: "work",
 		Actions: []store.EpicActionInput{
 			ladderRungApproach(files, remove), {Kind: store.ActionRetryEpic, Reason: ladderRungReason},
@@ -224,7 +224,7 @@ func TestLadderRungRecarveGrantsAHeldFile(t *testing.T) {
 			t.Parallel()
 			f := newPassFixture(t)
 			ladderRungToRecarve(t, f)
-			ladderRungTurn(t, f, store.EpicPlan{
+			ladderRungTurn(t, f, store.PlannerTurnResult{
 				Tasks: ladderRungTasks(ladderRungFile), Outcome: "work",
 				Actions: []store.EpicActionInput{ladderRungApproach([]string{ladderRungFile}, nil)},
 			})

@@ -167,7 +167,7 @@ function fakeServe(): FakeServe {
     seq: 1n,
     reset: true,
     items: cardIds.flatMap((id, index) => [
-      { kind: "tool", time: 100n, tool: "epic_create", input: id, id: `c${index}`, epic: id },
+      { kind: "tool", time: 100n, tool: "change_create", input: id, id: `c${index}`, epic: id },
       { kind: "result", time: 100n, id: `c${index}`, text: "created" },
     ]),
     state: { session: { id: agentId, dir: "/work/agent", label: "agent", state: "working", changed: 100n } },

@@ -40,7 +40,7 @@ func TestSteererFirstParkOfEachQuestionClass(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			s := openRunnerStore(t)
-			plannedCallerEpic(t, s, "steerer", store.EpicPlan{Outcome: "wait"})
+			plannedCallerEpic(t, s, "steerer", store.PlannerTurnResult{Outcome: "wait"})
 			addCallerEngine(t, s, "steerer", store.KindEngine)
 			reason := steererFirstReason(class)
 			if err := s.ParkEpic(ctx, runnerEpicID, class, reason, claimedAt()); err != nil {

@@ -14,7 +14,7 @@ import (
 // epic's base with the test files of the Requirement's test item taken from the run's candidate, pinned under the repro
 // ref of its work. The item's capture runs at that overlay as a check under the work id, so its exit is what red is
 // compared with.
-func (r *Runner) repro(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) repro(ctx context.Context, epic store.ChangeRow, act Action) error {
 	if r.checks == nil {
 		return missingService("checks")
 	}
@@ -46,12 +46,12 @@ func (r *Runner) repro(ctx context.Context, epic store.EpicRow, act Action) erro
 }
 
 // requirementOf returns the Requirement of epic named id. A Requirement the epic does not hold is an error.
-func requirementOf(epic store.EpicRow, id string) (store.EpicRequirement, error) {
-	i := slices.IndexFunc(epic.Requirements, func(requirement store.EpicRequirement) bool {
+func requirementOf(epic store.ChangeRow, id string) (store.ChangeRequirement, error) {
+	i := slices.IndexFunc(epic.Requirements, func(requirement store.ChangeRequirement) bool {
 		return requirement.ID == id
 	})
 	if i < 0 {
-		return store.EpicRequirement{}, fmt.Errorf("requirement %s of epic %s is not stored", id, epic.ID)
+		return store.ChangeRequirement{}, fmt.Errorf("requirement %s of epic %s is not stored", id, epic.ID)
 	}
 	return epic.Requirements[i], nil
 }

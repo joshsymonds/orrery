@@ -8,14 +8,22 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// epicPartForm is the form a usage error of `orrery epic get` names.
-const epicPartForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] " +
+// epicPartForm is the form a usage error of `orrery change get` names.
+const epicPartForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--requirement ID] [--amendment A<n>] [--offset N] " +
 	"[--limit N]"
 
 // newEpicPartFake returns a recordingEpics whose epic has two of each item a part reads, each named by its text, so
 // that a read's output names the item or page it returned.
 func newEpicPartFake() *recordingEpics {
 	fake := newRecordingEpics()
+	fake.epic.Contract.Requirements = []*v1.EpicRequirement{
+		{Id: "R1", Text: "Keep passwords"},
+		{Id: "R9", Text: "Keep passkeys", Item: &v1.EvidenceItem{Conclusion: "Successful login"}},
+	}
+	fake.epic.Amendments = []*v1.EpicAmendment{
+		{Seq: 1, Requirement: "R1", Refusal: "Different requirement"},
+		{Seq: 7, Requirement: "R9", Refusal: "Original evidence still valid"},
+	}
 	fake.epic.Tasks = []*v1.EpicTask{
 		{Id: "T1", Status: "todo", Title: "Ship login"},
 		{Id: "T2", Status: "todo", Title: "Write tests"},
@@ -35,7 +43,7 @@ func newEpicPartFake() *recordingEpics {
 	return fake
 }
 
-// TestEpicPartFlagsReadThroughEpicGet checks that each flag of `orrery epic get` reaches epic_get as its argument: the
+// TestEpicPartFlagsReadThroughEpicGet checks that each flag of `orrery change get` reaches change_get as its argument: the
 // part, item and page it names are the ones read, and the output shows the read and nothing it leaves out.
 func TestEpicPartFlagsReadThroughEpicGet(t *testing.T) {
 	t.Parallel()
@@ -70,6 +78,18 @@ func TestEpicPartFlagsReadThroughEpicGet(t *testing.T) {
 			notWant: []string{"plan the login"},
 		},
 		{
+			name:    "requirement",
+			args:    []string{"get", epicTestID, "--part", "requirement", "--requirement", "R9"},
+			want:    []string{"Keep passkeys", "Successful login"},
+			notWant: []string{"Keep passwords"},
+		},
+		{
+			name:    "amendment",
+			args:    []string{"get", epicTestID, "--part", "amendment", "--amendment", "A7"},
+			want:    []string{"R9", "Original evidence still valid"},
+			notWant: []string{"Different requirement"},
+		},
+		{
 			name:    "offset",
 			args:    []string{"get", epicTestID, "--part", "tasks", "--offset", "1"},
 			want:    []string{"tasks: 1 of 2 from offset 1", "Write tests"},
@@ -86,7 +106,7 @@ func TestEpicPartFlagsReadThroughEpicGet(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := newEpicPartFake()
-			stdout, stderr, err := runEpicCommand(t, fake, nil, tc.args...)
+			stdout, stderr, err := runEpicCommand(t, fake, tc.args...)
 			if err != nil {
 				t.Fatalf("epicCommand(%v) = %v, want nil", tc.args, err)
 			}
@@ -107,13 +127,13 @@ func TestEpicPartFlagsReadThroughEpicGet(t *testing.T) {
 	}
 }
 
-// TestEpicPartGetAloneSendsOnlyTheID checks that `get ID` with no flag reads the epic's summary: epic_get reads the
+// TestEpicPartGetAloneSendsOnlyTheID checks that `get ID` with no flag reads the change's summary: change_get reads the
 // epic the id names, and nothing else reaches it, so the summary is printed and no refusal is given.
 func TestEpicPartGetAloneSendsOnlyTheID(t *testing.T) {
 	t.Parallel()
 	fake := newEpicPartFake()
 
-	stdout, stderr, err := runEpicCommand(t, fake, nil, "get", epicTestID)
+	stdout, stderr, err := runEpicCommand(t, fake, "get", epicTestID)
 	if err != nil {
 		t.Fatalf("epicCommand(get) = %v, want nil", err)
 	}
@@ -131,12 +151,12 @@ func TestEpicPartGetAloneSendsOnlyTheID(t *testing.T) {
 	if got := req.GetId(); got != epicTestID {
 		t.Fatalf("request id = %q, want %q", got, epicTestID)
 	}
-	if want := "epic " + epicTestID + ": Login\n"; !strings.HasPrefix(stdout, want) {
+	if want := "change " + epicTestID + ": Login\n"; !strings.HasPrefix(stdout, want) {
 		t.Errorf("stdout does not start with the summary %q:\n%s", want, stdout)
 	}
 }
 
-// TestEpicPartRefusesABadForm checks that a form of `orrery epic get` naming no ID, naming a flag as the ID, leaving a
+// TestEpicPartRefusesABadForm checks that a form of `orrery change get` naming no ID, naming a flag as the ID, leaving a
 // positional argument, or giving an --offset or --limit that is not an integer is a usage error naming the form, and
 // calls no tool.
 func TestEpicPartRefusesABadForm(t *testing.T) {
@@ -158,7 +178,7 @@ func TestEpicPartRefusesABadForm(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			fake := newEpicPartFake()
-			stdout, _, err := runEpicCommand(t, fake, nil, args...)
+			stdout, _, err := runEpicCommand(t, fake, args...)
 			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("epicCommand(%v) = %v, want a usage error", args, err)
 			}
@@ -175,8 +195,8 @@ func TestEpicPartRefusesABadForm(t *testing.T) {
 	}
 }
 
-// TestEpicPartLeavesOtherRefusalsToEpicGet checks that a form the CLI accepts, which epic_get refuses, returns
-// epic_get's refusal rather than a usage error, and reads nothing.
+// TestEpicPartLeavesOtherRefusalsToEpicGet checks that a form the CLI accepts, which change_get refuses, returns
+// change_get's refusal rather than a usage error, and reads nothing.
 func TestEpicPartLeavesOtherRefusalsToEpicGet(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -201,12 +221,12 @@ func TestEpicPartLeavesOtherRefusalsToEpicGet(t *testing.T) {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			t.Parallel()
 			fake := newEpicPartFake()
-			stdout, _, err := runEpicCommand(t, fake, nil, tc.args...)
+			stdout, _, err := runEpicCommand(t, fake, tc.args...)
 			if err == nil {
-				t.Fatalf("epicCommand(%v) = nil, want epic_get's refusal", tc.args)
+				t.Fatalf("epicCommand(%v) = nil, want change_get's refusal", tc.args)
 			}
 			if _, ok := errors.AsType[usageError](err); ok {
-				t.Errorf("epicCommand(%v) error %q is a usage error, want epic_get's refusal", tc.args, err)
+				t.Errorf("epicCommand(%v) error %q is a usage error, want change_get's refusal", tc.args, err)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("epicCommand(%v) error %q does not carry %q", tc.args, err, tc.want)

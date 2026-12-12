@@ -6,7 +6,7 @@ import (
 
 // hasApproach reports whether task has a change of approach the planner wrote that stands, in any state: one a send_back
 // since has not reopened the task's ladder from before (store.ApproachStands).
-func hasApproach(task store.EpicTask) bool {
+func hasApproach(task store.ChangeTask) bool {
 	return store.ApproachStands(task.Versions)
 }
 

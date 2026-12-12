@@ -362,7 +362,7 @@ class EpicScreenTest {
         FakeOrreryServer().use { server ->
             setScreen(server)
 
-            awaitText("epic not found")
+            awaitText("Change not found")
             assertEquals(0, countNodes(hasText("Retry")))
         }
     }
@@ -520,7 +520,7 @@ class EpicScreenTest {
             awaitReload(server, reloads)
             composeRule.awaitUntil("the epic reads as not live") { countNodes(hasTestTag("epic-more")) == 0 }
 
-            assertEquals(0, countNodes(hasText("epic not found")))
+            assertEquals(0, countNodes(hasText("Change not found")))
             assertEquals(1, countNodes(hasTestTag("epic-section:now")))
 
             composeRule.mainClock.autoAdvance = false

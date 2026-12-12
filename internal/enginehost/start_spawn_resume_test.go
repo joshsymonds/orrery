@@ -149,7 +149,7 @@ func (rig *startSpawnRig) endTake(t *testing.T) {
 func startSpawnEpic(t *testing.T, st *store.Store, id string) {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: startSpawnRepo, Base: startSpawnBase, Host: startSpawnHost, Title: "Start spawn epic",
 		Intent: "Synthetic intent.", Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

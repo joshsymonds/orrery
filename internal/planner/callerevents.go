@@ -18,7 +18,7 @@ type EpicCallerStore interface {
 	ContractEvents(ctx context.Context) ([]store.ContractEvent, error)
 	DesignEvents(ctx context.Context) ([]store.DesignEvent, error)
 	Attention(ctx context.Context) ([]store.EpicAttention, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	EpicSteerer(ctx context.Context, epic string) (store.CallerSession, bool, error)
 	CallerEventMarked(ctx context.Context, event, session string) (bool, error)
 	UndeliveredTells(ctx context.Context) ([]store.SteererTell, error)
@@ -138,6 +138,9 @@ func (e *EpicCallerEvents) sendDesign(ctx context.Context, event store.DesignEve
 // line touched when it touched any. Its words follow, cut to decisionTextRunes, when the line gave any. A line the owner
 // said in a question's thread adds the lines that tell the conversation how to answer it (see saidLines).
 func designBody(line store.DesignLogLine) string {
+	if line.Maker == store.LogMakerOrreryd && line.What == "delivery" {
+		return fmt.Sprintf("Design %s: %s", line.Design, cutRunes(line.Words, decisionTextRunes))
+	}
 	first := fmt.Sprintf("Design %s: the owner %s", line.Design, line.What)
 	if len(line.IDs) > 0 {
 		first += ", ids " + strings.Join(line.IDs, ", ")
@@ -170,7 +173,7 @@ func saidLines(line store.DesignLogLine) []string {
 
 // contractBody returns the body of a contract event. Its first line names the contract, its title, who made the change
 // and what it did at its version. Its words follow, cut to decisionTextRunes, when the change gave any. An accept's last
-// line says that epic_create makes its epic.
+// line says that plan_get shows its delivery Plan.
 func contractBody(event store.ContractEvent) string {
 	who := "the owner"
 	if event.Session != "" {
@@ -182,7 +185,7 @@ func contractBody(event store.ContractEvent) string {
 		lines = append(lines, "words: "+cutRunes(event.Words, decisionTextRunes))
 	}
 	if event.State == store.ContractAccepted {
-		lines = append(lines, "epic_create with its id and a base makes its epic.")
+		lines = append(lines, "plan_get with its contract id shows the authorized Changes and any remaining work.")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -409,7 +412,7 @@ const (
 	parkedLineRunes   = 300
 	decisionTextRunes = 600
 	cutEllipsis       = "…"
-	epicReportLine    = "epic_get with part report reads its report."
+	epicReportLine    = "change_get with part report reads its report."
 )
 
 // eventLayout lays out a question or park event body. Its lines are the lines lead returns, then the choice lines in
@@ -425,12 +428,12 @@ type eventLayout struct {
 
 // questionEventOf returns the kind and body of the event of open question of entry. A park question's body is the
 // park's body, and any other question's body is its head, its choices and its recommendation. Both are bounded (see
-// boundedEventBody), and both say that epic_get with part question reads the question whole and that epic_answer
+// boundedEventBody), and both say that change_get with part question reads the question whole and that change_answer
 // answers it.
 func questionEventOf(entry store.EpicAttention, question store.EpicQuestion) (string, string) {
 	last := fmt.Sprintf(
-		"epic_get with part question and question Q%d reads it whole; epic_answer answers it, "+
-			"and epic_escalate takes it to the owner.",
+		"change_get with part question and question Q%d reads it whole; change_answer answers it, "+
+			"and change_escalate takes it to the owner.",
 		question.Seq,
 	)
 	if question.Label == store.ParkLabel {
@@ -581,7 +584,7 @@ func cutBytes(text string, limit int) string {
 }
 
 // phaseEventBody returns the body of the event of entry's phase: the epic line with its phase, then the line that says
-// epic_get with part report reads its report.
+// change_get with part report reads its report.
 func phaseEventBody(entry store.EpicAttention) string {
 	return fmt.Sprintf("%s is %s.\n%s", epicHeading(entry), entry.Phase, epicReportLine)
 }

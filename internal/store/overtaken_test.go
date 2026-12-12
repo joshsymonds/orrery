@@ -305,7 +305,7 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 
 	const base = "0123456789abcdef0123456789abcdef01234567"
 	at := overtakenAt()
-	if err := s.StartHeldEpic(ctx, claimEpic, base, "once its last predecessor shipped", at); err != nil {
+	if err := s.StartHeldEpic(ctx, HeldEpic{ID: claimEpic}, base, "once its last predecessor shipped", at); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}
 
@@ -347,7 +347,11 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 	}
 
 	if err := s.StartHeldEpic(
-		ctx, claimEpic, "0123456789abcdef0123456789abcdef01234567", "as the answer start to Q1 chose", overtakenAt(),
+		ctx,
+		HeldEpic{ID: claimEpic},
+		"0123456789abcdef0123456789abcdef01234567",
+		"as the answer start to Q1 chose",
+		overtakenAt(),
 	); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}

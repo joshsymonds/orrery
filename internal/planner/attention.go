@@ -365,7 +365,7 @@ func stuckLimitBody(epic string, row store.DueResume) string {
 	if account == "" {
 		account = "an unknown account"
 	}
-	held := fmt.Sprintf("the epic's planner is paused; orrery epic resume %s resumes it", epic)
+	held := fmt.Sprintf("the epic's planner is paused; orrery change resume %s resumes it", epic)
 	if row.Kind == "step" {
 		held = fmt.Sprintf("step %s is held; step_resume with {\"id\":\"%s\"} resumes it, as the MCP tool or as "+
 			"orrery tool step_resume with that JSON on stdin", row.Target, row.Target)
@@ -505,10 +505,10 @@ func bodyOf(need attentionNeed, entry store.EpicAttention) string {
 		return parkBody(entry.Parked, openParkQuestion(entry))
 	case needLimit:
 		if entry.Latest.Resets.IsZero() {
-			return "usage limit, reset time unknown, and nothing resumes the epic: orrery epic resume resumes it"
+			return "usage limit, reset time unknown, and nothing resumes the epic: orrery change resume resumes it"
 		}
 		return "usage limit, resets " + entry.Latest.Resets.UTC().Format(time.RFC3339) +
-			", and nothing resumes the epic: orrery epic resume resumes it"
+			", and nothing resumes the epic: orrery change resume resumes it"
 	default:
 		lines := make([]string, 0, len(entry.Open))
 		for _, question := range entry.Open {

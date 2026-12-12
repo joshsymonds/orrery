@@ -20,7 +20,7 @@ func TestCallerEventSteererEventsReachTheSteererOnly(t *testing.T) {
 			plannedCallerEpic(t, s, "steerer", c.plan)
 			addCallerEngine(t, s, "steerer", store.KindEngine)
 			addCallerEngine(t, s, "creator", store.KindEngine)
-			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 			if err := c.reach(ctx, s); err != nil {
 				t.Fatalf("reach %s: %v", c.name, err)
 			}
@@ -43,7 +43,7 @@ func TestCallerEventSteererEventsAbsentRowSendsNothing(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "steerer", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 
 	passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, noDeliver(t), noWake(t))))
 

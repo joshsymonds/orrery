@@ -21,15 +21,15 @@ type EpicReport struct {
 // UnreportedEpics returns the epics that need a report, ordered by id, each read as Epic reads it. An epic needs one
 // when its phase is released, done or ended_with_gaps, or is a closed phase its planner closed, and its stored report is
 // for another phase. An epic the owner closed needs none.
-func (s *Store) UnreportedEpics(ctx context.Context) ([]EpicRow, error) {
+func (s *Store) UnreportedEpics(ctx context.Context) ([]ChangeRow, error) {
 	queries := sqlcgen.New(s.read)
 	heads, err := queries.ListUnreportedEpics(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list unreported epics: %w", err)
 	}
-	var rows []EpicRow
+	var rows []ChangeRow
 	for _, head := range heads {
-		var row EpicRow
+		var row ChangeRow
 		if row, err = readEpicOf(ctx, queries, head); err != nil {
 			return nil, err
 		}
@@ -40,18 +40,18 @@ func (s *Store) UnreportedEpics(ctx context.Context) ([]EpicRow, error) {
 
 // UnreportedEpic returns the epic with id, read as Epic reads it, and whether UnreportedEpics lists it. An epic that is
 // not listed, or not stored, is false with no error.
-func (s *Store) UnreportedEpic(ctx context.Context, id string) (EpicRow, bool, error) {
+func (s *Store) UnreportedEpic(ctx context.Context, id string) (ChangeRow, bool, error) {
 	queries := sqlcgen.New(s.read)
 	head, err := queries.GetUnreportedEpic(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return EpicRow{}, false, nil
+		return ChangeRow{}, false, nil
 	}
 	if err != nil {
-		return EpicRow{}, false, fmt.Errorf("get unreported epic %s: %w", id, err)
+		return ChangeRow{}, false, fmt.Errorf("get unreported epic %s: %w", id, err)
 	}
 	row, err := readEpicOf(ctx, queries, head)
 	if err != nil {
-		return EpicRow{}, false, err
+		return ChangeRow{}, false, err
 	}
 	return row, true, nil
 }

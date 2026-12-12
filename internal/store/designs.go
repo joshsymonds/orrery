@@ -63,6 +63,8 @@ type Design struct {
 	ID, Title, Conversation, Host string
 	Created                       time.Time
 	Idea                          DesignIdea
+	// Delivery reserves one agreement slot when the controller creates the Design.
+	Delivery bool
 }
 
 // DesignEdgeReason is one contract a contract starts after, with the reason it starts after it, "" when none is given.
@@ -95,10 +97,11 @@ type DesignDraft struct {
 // contracts and drafts, so the After of a contract and of a draft may each name either.
 type DesignRecord struct {
 	Design
-	OfOne     bool
-	State     string
-	Contracts []DesignContract
-	Drafts    []DesignDraft
+	DeliveryState string
+	OfOne         bool
+	State         string
+	Contracts     []DesignContract
+	Drafts        []DesignDraft
 }
 
 // HeldPredecessor is a contract that a held epic starts after: its id, its newest state and when that state was
@@ -124,13 +127,18 @@ type HeldEpic struct {
 	ID, Repository, Host string
 	Predecessors         []HeldPredecessor
 	Question             HeldQuestion
+	// Plan is the revision that owns this hold, zero for a contract-order hold.
+	Plan   int64
+	Paused bool
+	Told   string
 }
 
 // CreateDesign stores the design as a new design. It stores the design's ID, Title, Conversation, Host, Created and
 // Idea, and returns an error that matches ErrDesignExists, and stores nothing, when a design or a contract already has
 // the design's ID.
 func (s *Store) CreateDesign(ctx context.Context, design Design) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		held, err := designIDHeld(ctx, queries, design.ID)
 		if err != nil {
 			return err
@@ -148,6 +156,11 @@ func (s *Store) CreateDesign(ctx context.Context, design Design) error {
 			IdeaAt: ideaUnix(design.Idea.At),
 		}); err != nil {
 			return fmt.Errorf("insert design %s: %w", design.ID, err)
+		}
+		if design.Delivery {
+			if _, err = db.ExecContext(ctx, `INSERT INTO delivery_designs (design) VALUES (?)`, design.ID); err != nil {
+				return fmt.Errorf("register delivery design %s: %w", design.ID, err)
+			}
 		}
 		return nil
 	})
@@ -225,7 +238,7 @@ func (s *Store) Design(ctx context.Context, id string) (DesignRecord, error) {
 	if err != nil {
 		return DesignRecord{}, fmt.Errorf("begin design read: %w", err)
 	}
-	record, err := readDesign(ctx, sqlcgen.New(tx), id)
+	record, err := designWithDelivery(ctx, tx, id)
 	if err != nil {
 		return DesignRecord{}, errors.Join(err, tx.Rollback())
 	}
@@ -242,7 +255,7 @@ func (s *Store) Designs(ctx context.Context) ([]DesignRecord, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin designs read: %w", err)
 	}
-	records, err := readDesigns(ctx, sqlcgen.New(tx))
+	records, err := designsWithDelivery(ctx, tx)
 	if err != nil {
 		return nil, errors.Join(err, tx.Rollback())
 	}
@@ -255,9 +268,9 @@ func (s *Store) Designs(ctx context.Context) ([]DesignRecord, error) {
 // Design returns the design with the given id as Store.Design does, read through the Reader.
 func (r *Reader) Design(ctx context.Context, id string) (DesignRecord, error) {
 	var record DesignRecord
-	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+	err := r.readEngineDB(ctx, func(db sqlcgen.DBTX) error {
 		var readErr error
-		record, readErr = readDesign(ctx, queries, id)
+		record, readErr = designWithDelivery(ctx, db, id)
 		return readErr
 	})
 	return record, err
@@ -266,9 +279,9 @@ func (r *Reader) Design(ctx context.Context, id string) (DesignRecord, error) {
 // Designs returns every design as Store.Designs does, read through the Reader.
 func (r *Reader) Designs(ctx context.Context) ([]DesignRecord, error) {
 	var records []DesignRecord
-	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+	err := r.readEngineDB(ctx, func(db sqlcgen.DBTX) error {
 		var readErr error
-		records, readErr = readDesigns(ctx, queries)
+		records, readErr = designsWithDelivery(ctx, db)
 		return readErr
 	})
 	return records, err
@@ -279,7 +292,8 @@ func (r *Reader) Designs(ctx context.Context) ([]DesignRecord, error) {
 // the starts-after edges the draft had in the design, on either side; edges the draft had in another design are deleted
 // in the same write. It returns an error that matches ErrNoDesign when no design has the design id, a
 // *WorkingConversationError when the proposal's writer is not the design's working conversation, and the error
-// ProposeContract returns when it returns one. It stores nothing on an error.
+// ProposeContract returns when it returns one. An agreement proposal or a Design already bound to a Plan refuses
+// a sibling with ErrDesignAgreement. It stores nothing on an error.
 func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string, proposal ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
@@ -298,7 +312,7 @@ func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string
 		if err = queries.InsertDesignContract(ctx, sqlcgen.InsertDesignContractParams{
 			Contract: id, Design: designID, Position: highest + 1, Added: proposal.At,
 		}); err != nil {
-			return fmt.Errorf("add contract %s to design %s: %w", id, designID, err)
+			return fmt.Errorf("add contract %s to design %s: %w", id, designID, agreementWriteError(err))
 		}
 		return nil
 	})
@@ -768,7 +782,7 @@ func (s *Store) HeldEpics(ctx context.Context) ([]HeldEpic, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin held epics read: %w", err)
 	}
-	held, err := readHeldEpics(ctx, sqlcgen.New(tx))
+	held, err := readHeldEpics(ctx, tx)
 	if err != nil {
 		return nil, errors.Join(err, tx.Rollback())
 	}
@@ -778,23 +792,29 @@ func (s *Store) HeldEpics(ctx context.Context) ([]HeldEpic, error) {
 	return held, nil
 }
 
-// readHeldEpics returns every held epic with its predecessors, read with queries.
-func readHeldEpics(ctx context.Context, queries *sqlcgen.Queries) ([]HeldEpic, error) {
+// readHeldEpics reads a snapshot of each hold and its live predecessors.
+func readHeldEpics(ctx context.Context, db sqlcgen.DBTX) ([]HeldEpic, error) {
+	queries := sqlcgen.New(db)
 	rows, err := queries.ListHeldEpics(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list held epics: %w", err)
 	}
 	held := make([]HeldEpic, 0, len(rows))
 	for _, row := range rows {
+		epic := HeldEpic{ID: row.ID, Repository: row.Repository, Host: row.Host}
+		if holdErr := readDeliveryHold(ctx, db, &epic); holdErr != nil {
+			return nil, holdErr
+		}
+		if epic.Plan != 0 {
+			held = append(held, epic)
+			continue
+		}
 		predecessors, listErr := queries.ListPredecessorStates(ctx, row.ID)
 		if listErr != nil {
 			return nil, fmt.Errorf("list predecessors of held epic %s: %w", row.ID, listErr)
 		}
-		epic := HeldEpic{
-			ID: row.ID, Repository: row.Repository, Host: row.Host,
-			Question: HeldQuestion{
-				Seq: row.Question, Text: row.QuestionText, State: row.QuestionState, Choice: row.Answer,
-			},
+		epic.Question = HeldQuestion{
+			Seq: row.Question, Text: row.QuestionText, State: row.QuestionState, Choice: row.Answer,
 		}
 		for _, predecessor := range predecessors {
 			held := HeldPredecessor{
@@ -814,14 +834,19 @@ func readHeldEpics(ctx context.Context, queries *sqlcgen.Queries) ([]HeldEpic, e
 // heldStartDecision is the id of the decision StartHeldEpic appends to a held epic it starts.
 const heldStartDecision = "held-start"
 
-// StartHeldEpic starts the held epic id at base, at at, in one write: its base and stored base become base, its phase
+// StartHeldEpic starts read.ID only if its Plan matches the pre-fetch snapshot, all prerequisites still ship,
+// and no pause intervenes. In one write its base and stored base become base, its phase
 // becomes accepted at at, and orreryd appends a decision, held-start, whose text names base as origin's default branch,
 // the commit the epic starts from, and why, the reason it starts, such as its last predecessor shipping or a start
 // answer. A held question still open is overtaken in the same write, after held-start (overtakeQuestion): an answer of
 // start would have closed it, so the epic starts without its answer. It returns an error that matches ErrNoEpic when no
 // epic has the id, and ErrNotHeld when the epic is not held. It stores nothing on an error.
-func (s *Store) StartHeldEpic(ctx context.Context, id, base, why string, at time.Time) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+func (s *Store) StartHeldEpic(ctx context.Context, read HeldEpic, base, why string, at time.Time) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if err := checkDeliveryStart(ctx, db, read); err != nil {
+			return err
+		}
+		id, queries := read.ID, sqlcgen.New(db)
 		started, err := queries.StartHeldEpic(ctx, sqlcgen.StartHeldEpicParams{Base: base, At: at.Unix(), ID: id})
 		if err != nil {
 			return fmt.Errorf("start held epic %s: %w", id, err)

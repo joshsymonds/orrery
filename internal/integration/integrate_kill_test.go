@@ -92,7 +92,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 		t.Fatalf("open store: %v", err)
 	}
 	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID:          buildRigEpic,
 		Repository:  r.repo,
 		Base:        r.base,
@@ -109,7 +109,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 		Workflow:    integrateKillPin(t),
 		Gates:       []store.EpicGate{gate},
 		DoneGates:   []string{gate.Name},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
 		},
 		Exclusions: []string{buildRigExclusion},
@@ -120,7 +120,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 	if _, err = st.ClaimTurn(ctx, buildRigEpic, created); err != nil {
 		t.Fatalf("claim turn: %v", err)
 	}
-	if err = st.CompleteTurn(ctx, buildRigEpic, 1, store.EpicPlan{
+	if err = st.CompleteTurn(ctx, buildRigEpic, 1, store.PlannerTurnResult{
 		Outline: "one accepted task",
 		Outcome: "complete",
 		Tasks: []store.EpicTaskInput{{

@@ -18,8 +18,8 @@ func completedAt() time.Time {
 
 // plannedTurn is a valid planner return: two decisions, two tasks of two files and two Requirements each, one
 // question, and the outline and outcome of a turn that works.
-func plannedTurn() EpicPlan {
-	return EpicPlan{
+func plannedTurn() PlannerTurnResult {
+	return PlannerTurnResult{
 		Decisions: []string{"Store the plan in rows", "Keep decisions append only"},
 		Tasks: []EpicTaskInput{
 			{
@@ -163,7 +163,7 @@ func TestSecondCompleteTurnContinuesTaskAndQuestionSeqs(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, id, claimedAt().Add(time.Minute)); err != nil {
 		t.Fatalf("second ClaimTurn: %v", err)
 	}
-	later := EpicPlan{
+	later := PlannerTurnResult{
 		Tasks: []EpicTaskInput{{
 			Title: "Third task", Deliverable: "Seq continues", Files: []string{"e.go"}, Requirements: []string{"R9"},
 			Gate: "check", Evidence: evidence.Item{

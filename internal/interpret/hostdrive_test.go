@@ -239,7 +239,7 @@ func (r *Runner) passSettled(ctx context.Context) {
 }
 
 // passFlowSettled runs passFlow on epic's flow until one pass woke no epic: see settle.
-func (r *Runner) passFlowSettled(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) {
+func (r *Runner) passFlowSettled(ctx context.Context, epic store.ChangeRow, flow workflow.Workflow) {
 	r.settle(func() { r.passFlow(ctx, epic, flow) })
 }
 
@@ -273,7 +273,7 @@ func createDriveEpic(t *testing.T, s *store.Store, id, host, repo, base string) 
 	if err != nil {
 		t.Fatalf("Load nodes: %v", err)
 	}
-	if err = s.CreateEpic(context.Background(), store.EpicRow{
+	if err = s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: id, Host: host, Repository: repo, Base: base, Title: "Drive the gate", Phase: runPhase, Created: runClock(),
 		Changed: runClock(), Gates: nodeGates(),
 		Workflow: store.EpicWorkflow{

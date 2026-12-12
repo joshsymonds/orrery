@@ -378,7 +378,7 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 }
 
 // sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without
-// error, the controller has stored result: the follow of a write Work is told the write is settled, and the Work's
+// error, the controller has stored result: the follow of a successful write is told the write is settled, and the Work's
 // started and done files are removed, and then cfg.RecordsRemoved, when it is set, is called with id. Every path that
 // settles a write comes through here, so runs has the write's follow mark raised before its holder forgets the write
 // (see settleRecordedWrite).
@@ -386,8 +386,13 @@ func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, re
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err
 	}
-	if err := settleRecordedWrite(cfg, runs, id); err != nil {
-		return err
+	// A failed Work item is complete, but its write was never acknowledged.
+	// In particular a write sent before Follow attaches comes back under a
+	// new Work id with the same write id. It must still reach the holder.
+	if result.GetOk() {
+		if err := settleRecordedWrite(cfg, runs, id); err != nil {
+			return err
+		}
 	}
 	if err := removeRecords(cfg.StateDir, id); err != nil {
 		return err

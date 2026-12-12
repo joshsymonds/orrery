@@ -10021,6 +10021,105 @@ func (q *Queries) ListCronJobs(ctx context.Context) ([]CronJob, error) {
 	return items, nil
 }
 
+const listDeliveryAttention = `-- name: ListDeliveryAttention :many
+SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held
+FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
+WHERE d.words<>''
+UNION ALL
+SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic
+FROM delivery_holds h JOIN epics e ON e.id=h.epic
+JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
+JOIN delivery_agreements a ON a.contract=c.contract
+JOIN delivery_attention d ON d.contract=c.contract
+WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
+    AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+ORDER BY 5, 1, 6
+`
+
+type ListDeliveryAttentionRow struct {
+	Design     string
+	Contract   string
+	Generation int64
+	Words      string
+	At         int64
+	Held       string
+}
+
+func (q *Queries) ListDeliveryAttention(ctx context.Context) ([]ListDeliveryAttentionRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeliveryAttention)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeliveryAttentionRow
+	for rows.Next() {
+		var i ListDeliveryAttentionRow
+		if err := rows.Scan(
+			&i.Design,
+			&i.Contract,
+			&i.Generation,
+			&i.Words,
+			&i.At,
+			&i.Held,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeliveryPeers = `-- name: ListDeliveryPeers :many
+SELECT member.contract, member.revision, member.version, CAST(COALESCE(execution.phase, '') AS TEXT) AS phase
+FROM delivery_changes AS completed
+JOIN delivery_changes AS member ON member.contract = completed.contract AND member.revision = completed.revision
+LEFT JOIN epics AS execution ON execution.id = member.change_id
+WHERE completed.change_id = ?
+  AND completed.revision = (SELECT MAX(p.revision) FROM delivery_plans AS p WHERE p.contract = completed.contract)
+  AND (SELECT d.action FROM delivery_decisions AS d WHERE d.contract = completed.contract ORDER BY d.seq DESC LIMIT 1) <> 'ask'
+`
+
+type ListDeliveryPeersRow struct {
+	Contract string
+	Revision int64
+	Version  int64
+	Phase    string
+}
+
+func (q *Queries) ListDeliveryPeers(ctx context.Context, changeID string) ([]ListDeliveryPeersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeliveryPeers, changeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeliveryPeersRow
+	for rows.Next() {
+		var i ListDeliveryPeersRow
+		if err := rows.Scan(
+			&i.Contract,
+			&i.Revision,
+			&i.Version,
+			&i.Phase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDesignApproachChoices = `-- name: ListDesignApproachChoices :many
 SELECT design, seq, approach, words, maker, quote, maker_reason, delegation, session, at FROM design_approach_choices WHERE design = ? ORDER BY seq
 `
@@ -21484,6 +21583,34 @@ type SetCronJobFiredParams struct {
 
 func (q *Queries) SetCronJobFired(ctx context.Context, arg SetCronJobFiredParams) error {
 	_, err := q.db.ExecContext(ctx, setCronJobFired, arg.LastFireAt, arg.JobID)
+	return err
+}
+
+const setDeliveryAttention = `-- name: SetDeliveryAttention :exec
+INSERT INTO delivery_attention (contract, generation, state, snapshot, words, at)
+VALUES (?, 1, ?, ?, ?, ?)
+ON CONFLICT(contract) DO UPDATE SET generation=delivery_attention.generation+1,
+    state=excluded.state, snapshot=excluded.snapshot, words=excluded.words, at=excluded.at
+WHERE delivery_attention.state<>excluded.state OR delivery_attention.snapshot<>excluded.snapshot
+    OR delivery_attention.words<>excluded.words
+`
+
+type SetDeliveryAttentionParams struct {
+	Contract string
+	State    string
+	Snapshot string
+	Words    string
+	At       int64
+}
+
+func (q *Queries) SetDeliveryAttention(ctx context.Context, arg SetDeliveryAttentionParams) error {
+	_, err := q.db.ExecContext(ctx, setDeliveryAttention,
+		arg.Contract,
+		arg.State,
+		arg.Snapshot,
+		arg.Words,
+		arg.At,
+	)
 	return err
 }
 

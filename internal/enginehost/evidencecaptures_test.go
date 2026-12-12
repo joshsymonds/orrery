@@ -241,7 +241,7 @@ func captureTestRepo(t *testing.T) (string, string) {
 func captureTestSeed(t *testing.T, st captureTestStore, repo, base string, limits ...int64) []string {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: captureTestEpic, Repository: repo, Base: base, Title: "Synthetic capture epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

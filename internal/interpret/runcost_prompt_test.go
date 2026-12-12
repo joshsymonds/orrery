@@ -41,14 +41,14 @@ func costPromptLines(n, size int) []string {
 // costPromptFixture seeds the test epic as costReviewerSetup does, with a candidate that changes costPromptTasks files
 // in package p, and with a task for each file, so the gate and TestSlow in package p both name every task. Each file's
 // change is about size bytes long, in all. It returns the store, the epic as the store holds it, and the candidate.
-func costPromptFixture(t *testing.T, size int) (*store.Store, store.EpicRow, string) {
+func costPromptFixture(t *testing.T, size int) (*store.Store, store.ChangeRow, string) {
 	t.Helper()
 	s, path := openNodeStore(t)
 	repo, base, _ := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
-	tasks := make([]store.EpicTask, 0, costPromptTasks)
+	tasks := make([]store.ChangeTask, 0, costPromptTasks)
 	for n := 1; n <= costPromptTasks; n++ {
 		nodeWrite(t, repo, costPromptFile(n), strings.Join(costPromptLines(n, size/costPromptTasks), "\n")+"\n")
-		tasks = append(tasks, store.EpicTask{
+		tasks = append(tasks, store.ChangeTask{
 			Seq: int64(n), Title: costPromptTitle(n), Files: []string{costPromptFile(n)},
 		})
 	}

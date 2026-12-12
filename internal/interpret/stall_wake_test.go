@@ -110,7 +110,7 @@ func newStallRig(t *testing.T, configure ...func(*Config)) stallRig {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("running turns after the first pass = %v, %v; want the first turn", turns, err)
 	}
-	wait := store.EpicPlan{Outcome: "wait", Outline: "wait"}
+	wait := store.PlannerTurnResult{Outcome: "wait", Outline: "wait"}
 	if err = s.CompleteTurn(ctx, runEpic, turns[0].Seq, wait, runClock()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
@@ -121,7 +121,7 @@ func newStallRig(t *testing.T, configure ...func(*Config)) stallRig {
 // stallOpenTask gives the test epic an open task, T1. A task of turn 0 is at or below the plan run's mark of 0, so the
 // plan starts no build for it, and the task stays open with nothing running for it.
 func stallOpenTask(flow *store.EpicFlow) {
-	flow.Epic.Tasks = []store.EpicTask{{
+	flow.Epic.Tasks = []store.ChangeTask{{
 		Seq: 1, Title: "Parse the flag", Status: taskOpen, Build: store.TaskBuild{Stage: "implement"},
 	}}
 }
@@ -280,7 +280,7 @@ func TestEpicStallWakesNoSecondStallWhileTheFirstIsPending(t *testing.T) {
 // stallBuildTask gives the test epic an open task, T1, of turn 1, which its plan run builds: the plan starts a build run
 // for it, and the pass hands that run to the builder.
 func stallBuildTask(flow *store.EpicFlow) {
-	flow.Epic.Tasks = []store.EpicTask{{
+	flow.Epic.Tasks = []store.ChangeTask{{
 		Seq: 1, Turn: 1, Title: "Parse the flag", Status: taskOpen, Build: store.TaskBuild{Stage: "implement"},
 	}}
 }

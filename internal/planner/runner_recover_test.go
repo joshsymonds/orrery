@@ -142,7 +142,7 @@ func TestRecoveryStartsStepOfTurnWithNoStepAndSettlesItByItsDoneEnd(t *testing.T
 	if len(epic.Turns) != 1 {
 		t.Errorf("turns = %d, want 1: the done end settles turn 1 and claims no second turn", len(epic.Turns))
 	}
-	wantTasks := []store.EpicTask{{
+	wantTasks := []store.ChangeTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
 		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",
@@ -260,7 +260,7 @@ func TestRecoveryCompletesTurnWhoseStepEndedDoneWithValidReturn(t *testing.T) {
 		t.Errorf("steps started = %d, want 0: a completed turn is not rerun", n)
 	}
 	epic := epicOf(t, s)
-	wantTasks := []store.EpicTask{{
+	wantTasks := []store.ChangeTask{{
 		Seq: 1, Turn: 1, Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},
 		Requirements: []string{"R1"}, Gate: "check", Evidence: runnerEvidenceItem(), Status: "open", Version: 1,
 		Writer: "feature", WriterReason: "Shared work", PlannedWriter: "feature", PlannedWriterReason: "Shared work",

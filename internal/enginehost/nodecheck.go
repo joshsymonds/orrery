@@ -27,7 +27,7 @@ var errNodeChecksClosed = errors.New("node checks runner is closed")
 // the node runs of an epic, which name the task a check at a node run's path runs for.
 type NodeCheckStore interface {
 	GateCostLedger
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	AddNodeCheck(ctx context.Context, check store.NodeCheck, at time.Time) error

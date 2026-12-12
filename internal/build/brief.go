@@ -73,7 +73,7 @@ type PreviousAttempt struct {
 // Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
 // previous attempt: a first attempt, or one whose task has no earlier implementer step.
 func Brief(
-	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
+	epic store.ChangeRow, task store.ChangeTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
 	failure string,
 ) string {
 	return BriefAfter(epic, task, gate, red, redLog, redStderr, failure, PreviousAttempt{})
@@ -98,7 +98,7 @@ func Brief(
 // its logs), its evidence is the closure lines of evidenceLines, and it leaves out the standing rule on an Evidence
 // clause and the closing line on the Capture, since the round's closure check settles it, not an evidence judge.
 func BriefAfter(
-	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
+	epic store.ChangeRow, task store.ChangeTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
 	failure string, previous PreviousAttempt,
 ) string {
 	closure := task.Evidence.Kind == evidence.KindClosure
@@ -274,7 +274,7 @@ func orNone(text string) string {
 // task: <failure>`, then, when the try the task is on stored failure as its cause and names the step the failure came
 // from, the line that names the step and the commands that read its checks whole. A failure the try cut keeps its head,
 // the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
-func previousTryLines(task store.EpicTask, failure string) []string {
+func previousTryLines(task store.ChangeTask, failure string) []string {
 	note := "From your previous try on this task: " + failure
 	step := failureStep(task, failure)
 	if step == "" {
@@ -303,7 +303,7 @@ func previousAttemptLines(previous PreviousAttempt) []string {
 
 // failureStep returns the step the try the task is on names, when that try's cause is failure: the step whose failure
 // ended the try before it. It returns "" when no such try names a step, as for a failure no try stored.
-func failureStep(task store.EpicTask, failure string) string {
+func failureStep(task store.ChangeTask, failure string) string {
 	try := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
 		if stored.Rung == try && stored.Cause == failure {
@@ -360,7 +360,7 @@ const plainShellChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
 // gate check the implementer's commit passed, which is the zero check when the task has none, as the candidate, and
 // baseRuns, the epic's base run, as the base.
 func ReviewPrompt(
-	epic store.EpicRow, task store.EpicTask, reviewer, base, revision string, gate store.StepCheck,
+	epic store.ChangeRow, task store.ChangeTask, reviewer, base, revision string, gate store.StepCheck,
 	baseRuns []reviewers.GateRun, facts ...string,
 ) string {
 	change := fmt.Sprintf(
@@ -398,7 +398,7 @@ func ReviewPrompt(
 }
 
 // reviewerGateOutput reports whether the first task-stage reviewer of epic named reviewer sets gate_output.
-func reviewerGateOutput(epic store.EpicRow, reviewer string) bool {
+func reviewerGateOutput(epic store.ChangeRow, reviewer string) bool {
 	for _, rev := range reviewers.ForStage(epic.Reviewers, reviewers.StageTask) {
 		if rev.Name == reviewer {
 			return rev.GateOutput
@@ -423,7 +423,7 @@ const floorProvenHeading = "Already proven by the build's runs; judge what they 
 // floorProvenLines returns the floor reviewer's prompt's Already proven section: the task's gate, when the
 // implementer's commit passed it (gate, the passed gate check), and the task's red run at the base and green run at the
 // revision, each once it has ended, with its exit, verdict and judge's reason. A task with none of them has no lines.
-func floorProvenLines(task store.EpicTask, gate store.StepCheck) []string {
+func floorProvenLines(task store.ChangeTask, gate store.StepCheck) []string {
 	var items []string
 	if gate.Name != "" && gate.OK {
 		items = append(items, fmt.Sprintf("the task's gate %s passed on the implementer's commit in round %d",
@@ -480,7 +480,7 @@ const EpicDeclaredHeading = "Gate-needed changes the epic's tasks declared (each
 
 // EpicGateChangeItems returns the gate-needed changes each task of tasks that has not failed declared, as
 // `T<seq> <path>: <reason>`, in task order and then in declared order.
-func EpicGateChangeItems(tasks []store.EpicTask) []string {
+func EpicGateChangeItems(tasks []store.ChangeTask) []string {
 	var items []string
 	for _, task := range tasks {
 		if task.Status == taskFailed {
@@ -535,7 +535,7 @@ func extraProofName(index int) string {
 
 // extraProofLines gives the writer and orchestrator each additional obligation and its own results. Logs remain on
 // the named runs rather than multiplying the primary red log excerpt by the size of the slice.
-func extraProofLines(task store.EpicTask) []string {
+func extraProofLines(task store.ChangeTask) []string {
 	if len(task.AdditionalEvidence) == 0 {
 		return nil
 	}
@@ -591,7 +591,7 @@ const reviewEvidenceHeading = "Evidence (the task's own evidence and the conclus
 // closure task changes only tests)`.
 // The reviewer judges the task's change and its tests as a whole, so the contract's evidence for each Requirement the
 // task claims is not listed.
-func reviewEvidenceLines(task store.EpicTask) []string {
+func reviewEvidenceLines(task store.ChangeTask) []string {
 	var items []string
 	label := taskLabel(task.Seq)
 	if line, ok := reviewEvidenceLine(label, task.Evidence); ok {
@@ -622,10 +622,10 @@ func reviewEvidenceLine(id string, item evidence.Item) (string, bool) {
 
 // requirementLines renders the Requirements named by ids, in ids order, that epic declares. An id the epic does not
 // declare renders nothing.
-func requirementLines(declared []store.EpicRequirement, ids []string) []string {
+func requirementLines(declared []store.ChangeRequirement, ids []string) []string {
 	var items []string
 	for _, id := range ids {
-		i := slices.IndexFunc(declared, func(r store.EpicRequirement) bool { return r.ID == id })
+		i := slices.IndexFunc(declared, func(r store.ChangeRequirement) bool { return r.ID == id })
 		if i >= 0 {
 			items = append(items, id+": "+declared[i].Text)
 		}

@@ -84,7 +84,7 @@ func TestReleaseStepRunID(t *testing.T) {
 	}
 
 	flow := EpicFlow{
-		Epic: EpicRow{ReleaseSteps: []EpicReleaseStep{{
+		Epic: ChangeRow{ReleaseSteps: []EpicReleaseStep{{
 			Step: "push main", Target: "origin", Undo: "revert", Kind: releasestep.KindPushMain,
 			Params: releasestep.Params{Branch: "main"},
 		}}},

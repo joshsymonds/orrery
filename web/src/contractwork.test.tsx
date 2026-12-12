@@ -221,7 +221,7 @@ test("ContractWork: the epic's door draws its rim large, its name, pill and sent
       assert.equal(textOf(head, ".pill"), "building · 16 min");
       assert.equal(head.querySelector(".pill")?.getAttribute("data-tone"), "live");
       assert.equal(textOf(head, ".ws"), "One requirement is proven, two are being worked on, and one has not started.");
-      assert.equal(textOf(head, ".end"), "open the epic");
+      assert.equal(textOf(head, ".end"), "open the Change");
       head.click();
       assert.equal(opened, 1);
     },
@@ -233,7 +233,7 @@ test("ContractWork: a door with nothing to open says nothing of opening, and no 
     const head = container.querySelector<HTMLButtonElement>("button.workhead");
     assert.ok(head !== null);
     assert.equal(head.disabled, true);
-    assertNone(head.querySelector(".end"), "no open the epic");
+    assertNone(head.querySelector(".end"), "no open the Change");
   });
   await withWork(<ContractWork work={requirements} epic={null} />, (container) => {
     assertNone(container.querySelector(".workhead"), "no epic, no door");

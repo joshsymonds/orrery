@@ -85,6 +85,6 @@ func TestEpicCallRecordRefusedBusyIsTriedAgainBeforeTheCallAnswers(t *testing.T)
 		t.Fatalf("GetEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_get", at: epicCallAt(),
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_get", at: epicCallAt(),
 	})
 }

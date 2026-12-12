@@ -43,6 +43,7 @@ internal fun DesignScreen(
         val note = Modifier.padding(OrreryTokens.Space.sixteen)
         when (val load = stages.loadOf(designId)) {
             is DesignLoad.Loaded -> DesignPage(
+                client = client,
                 record = load.record,
                 now = now(),
                 thread = { question -> DesignQuestionThread(stages, load.record, question, onOther = null, answerPlace = AnswerPlace.DESIGN) },

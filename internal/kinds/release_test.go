@@ -48,8 +48,8 @@ func releaseStep(text, undo string) store.EpicReleaseStep {
 }
 
 // releasingEpic returns an epic releasing with steps.
-func releasingEpic(steps ...store.EpicReleaseStep) store.EpicRow {
-	return store.EpicRow{ID: releaseEpicID, Phase: store.PhaseReleasing, ReleaseSteps: steps}
+func releasingEpic(steps ...store.EpicReleaseStep) store.ChangeRow {
+	return store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseReleasing, ReleaseSteps: steps}
 }
 
 // candidateRun returns a candidate run of attempt that passed, at head.
@@ -71,25 +71,25 @@ func TestReleasePhases(t *testing.T) {
 		{
 			"released epic ends passed",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: phaseReleased}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: phaseReleased}},
 			Action{Kind: ActEnd, Outcome: outcomePassed},
 		},
 		{
 			"done epic ends passed",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: phaseDone}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: phaseDone}},
 			Action{Kind: ActEnd, Outcome: outcomePassed},
 		},
 		{
 			"clean epic with no release steps ends done with no gaps",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseClean}, Review: releaseFrozen()},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseClean}, Review: releaseFrozen()},
 			Action{Kind: ActEnding, Outcome: outcomeDone, Output: EndingBody(phaseDone, nil, nil)},
 		},
 		{
 			"clean epic with no release steps ends done naming the gap its review holds",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseClean}, Review: releaseGapped()},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseClean}, Review: releaseGapped()},
 			Action{
 				Kind:    ActEnding,
 				Outcome: outcomeDone,
@@ -103,19 +103,19 @@ func TestReleasePhases(t *testing.T) {
 		{
 			"clean epic with release steps begins its release at once",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseClean, ReleaseSteps: steps}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseClean, ReleaseSteps: steps}},
 			Action{Kind: ActBegin},
 		},
 		{
 			"stopped epic gives none",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseStopped, ReleaseSteps: steps}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseStopped, ReleaseSteps: steps}},
 			Action{Kind: ActNone},
 		},
 		{
 			"accepted epic gives none",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: "accepted", ReleaseSteps: steps}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: "accepted", ReleaseSteps: steps}},
 			Action{Kind: ActNone},
 		},
 	}
@@ -132,7 +132,7 @@ func TestReleaseIdlePhases(t *testing.T) {
 	run := releaseNode(1, "", "")
 	busy := func(phase string) Rows {
 		return Rows{
-			Epic: store.EpicRow{ID: releaseEpicID, Phase: phase, ReleaseSteps: steps},
+			Epic: store.ChangeRow{ID: releaseEpicID, Phase: phase, ReleaseSteps: steps},
 			Releases: []store.ReleaseRun{
 				{Part: store.ReleasePartReplan, Attempt: run.Run.Attempt, Reason: "the candidate needs a change"},
 			},
@@ -167,8 +167,8 @@ func TestReleaseIdlePhases(t *testing.T) {
 func TestReleaseCandidate(t *testing.T) {
 	t.Parallel()
 	steps := []store.EpicReleaseStep{releaseStep("tag the release", "rollback")}
-	gated := func(gates ...string) store.EpicRow {
-		return store.EpicRow{ID: releaseEpicID, Phase: store.PhaseReleasing, DoneGates: gates}
+	gated := func(gates ...string) store.ChangeRow {
+		return store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseReleasing, DoneGates: gates}
 	}
 	cases := []decideCase{
 		{
@@ -207,13 +207,13 @@ func TestReleaseCandidate(t *testing.T) {
 		{
 			"paused epic without a revision gives none",
 			releaseNode(1, "", ""),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseReleasing, Paused: true}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseReleasing, Paused: true}},
 			Action{Kind: ActNone},
 		},
 		{
 			"paused epic with a result error gives none",
 			releaseNode(1, "", `{"error":"fetch failed"}`),
-			Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: store.PhaseReleasing, Paused: true}},
+			Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseReleasing, Paused: true}},
 			Action{Kind: ActNone},
 		},
 		{
@@ -620,13 +620,13 @@ func TestReleaseJudge(t *testing.T) {
 }
 
 // releasingEpicPaused returns epic paused.
-func releasingEpicPaused(epic store.EpicRow) store.EpicRow {
+func releasingEpicPaused(epic store.ChangeRow) store.ChangeRow {
 	epic.Paused = true
 	return epic
 }
 
 // releaseReviewed returns a releasing epic with steps and the default release reviewer, enabled or not as enabled says.
-func releaseReviewed(enabled bool, steps ...store.EpicReleaseStep) store.EpicRow {
+func releaseReviewed(enabled bool, steps ...store.EpicReleaseStep) store.ChangeRow {
 	epic := releasingEpic(steps...)
 	epic.Reviewers = []reviewers.Reviewer{{
 		Name: "release", Enabled: enabled, Stage: []string{reviewers.StageRelease},

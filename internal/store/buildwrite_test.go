@@ -30,8 +30,8 @@ func openBuildOf() store.TaskBuild {
 }
 
 // buildEpicRow is the accepted epic the build write tests plan a task of.
-func buildEpicRow(created time.Time) store.EpicRow {
-	return store.EpicRow{
+func buildEpicRow(created time.Time) store.ChangeRow {
+	return store.ChangeRow{
 		ID: buildEpic, Repository: "/work/synthetic-repo", Base: "main", Title: "Synthetic epic",
 		Approved: "Approved sentence", Intent: "Store the build writes", Care: "serious",
 		Approach: "Compare and set", ReleaseThen: "Then line", Checks: "just check", Phase: "accepted",
@@ -40,8 +40,8 @@ func buildEpicRow(created time.Time) store.EpicRow {
 }
 
 // buildPlan is a valid planner return of one task that the build write tests start from.
-func buildPlan() store.EpicPlan {
-	return store.EpicPlan{
+func buildPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Decisions: []string{"Each build end is one write"},
 		Tasks: []store.EpicTaskInput{{
 			Title: "Write the build ends", Deliverable: "Each end is one write", Files: []string{"a.go"},
@@ -106,7 +106,7 @@ func tellBuildEpic(ctx context.Context, t *testing.T, s *store.Store, text strin
 }
 
 // buildTaskOf returns task 1 of buildEpic as the store reads it.
-func buildTaskOf(ctx context.Context, t *testing.T, s *store.Store) store.EpicTask {
+func buildTaskOf(ctx context.Context, t *testing.T, s *store.Store) store.ChangeTask {
 	t.Helper()
 	row := epicOf(ctx, t, s)
 	for _, task := range row.Tasks {
@@ -115,11 +115,11 @@ func buildTaskOf(ctx context.Context, t *testing.T, s *store.Store) store.EpicTa
 		}
 	}
 	t.Fatalf("epic %s has no task 1", buildEpic)
-	return store.EpicTask{}
+	return store.ChangeTask{}
 }
 
 // epicOf returns buildEpic as the store reads it.
-func epicOf(ctx context.Context, t *testing.T, s *store.Store) store.EpicRow {
+func epicOf(ctx context.Context, t *testing.T, s *store.Store) store.ChangeRow {
 	t.Helper()
 	row, err := s.Epic(ctx, buildEpic)
 	if err != nil {

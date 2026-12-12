@@ -37,6 +37,8 @@ export interface AsideForm {
 
 export interface ContractFootProps {
   state: FootState;
+  plan?: bigint;
+  waitingForPlan?: boolean;
   // error is a refusal or note the last press drew, shown in the bar with a warn icon.
   error?: string;
   // aside is the set-aside form while it is open.
@@ -91,26 +93,31 @@ export function ContractFoot(props: ContractFootProps): JSX.Element {
       Set aside…
     </button>
   );
+  const acceptLabel = (version: bigint) =>
+    props.plan === undefined ? `Accept v${version}` : `Accept v${version} and start Plan ${props.plan}`;
   const accept = (version: bigint | undefined) =>
     onAccept !== undefined && (
       <button
         type="button"
         class="btn primary"
-        disabled={version === undefined}
+        disabled={version === undefined || props.waitingForPlan}
         onClick={() => {
-          if (version !== undefined) {
+          if (version !== undefined && !props.waitingForPlan) {
             onAccept();
           }
         }}
       >
-        {version === undefined ? "Accept" : `Accept v${version}`}
+        {version === undefined || props.waitingForPlan ? "Accept" : acceptLabel(version)}
       </button>
     );
   // The bar's error shows in the sheet instead while the phone's set-aside sheet is open over it.
   const barError = aside === undefined ? error : undefined;
+  // Waiting for a Plan supersedes the ready note only. The ended-conversation note still
+  // explains why the owner cannot edit the agreement here.
+  const waiting = props.waitingForPlan && state.kind === "ready";
   const bar = (note: JSX.Element | null, end: JSX.Element) => (
     <div class="cmdbar acceptbar">
-      {barError === undefined || barError === "" ? note : <Note text={barError} tone="error" />}
+      {barError ? <Note text={barError} tone="error" /> : waiting ? <Note text="Waiting for a Plan before acceptance." /> : note}
       <span class="end">{end}</span>
     </div>
   );
@@ -193,7 +200,7 @@ export function ContractFoot(props: ContractFootProps): JSX.Element {
           {talk}
           {onAccept !== undefined && (
             <button type="button" class="btn primary" disabled>
-              {`Accept v${state.version}`}
+              {acceptLabel(state.version)}
             </button>
           )}
         </>,
@@ -221,7 +228,7 @@ export function ContractFoot(props: ContractFootProps): JSX.Element {
             <>
               <p class="inote ok">
                 <Icon name="check" />
-                <span>{`Accepted, and frozen at v${state.version}${via === "" ? "" : `, in ${via}`}.`}</span>
+                <span>{`${props.plan ? "Agreement" : "Accepted, and frozen at"} v${state.version}${via === "" ? "" : `, in ${via}`}.`}</span>
               </p>
               {state.by !== undefined && (
                 <span class="bar-by">
@@ -233,7 +240,7 @@ export function ContractFoot(props: ContractFootProps): JSX.Element {
               {state.epic && onOpenEpic !== undefined && (
                 <button type="button" class="btn" onClick={() => onOpenEpic()}>
                   <Icon name="pools" />
-                  Open its epic
+                  Open its Change
                 </button>
               )}
               {!state.epic && setAside}

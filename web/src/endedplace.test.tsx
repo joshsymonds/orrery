@@ -318,7 +318,7 @@ test("EndedBar: at the desk, an epic whose steering names no listed session draw
     assert.ok(middle !== null, "the middle section is drawn");
     assert.equal(middle.querySelector(".ended-lead")?.textContent, endedLead("rota"), "the bar's lead says the conversation ended");
     assert.ok(continueButton(middle) !== null, "the bar's Continue button is drawn");
-    assert.equal(container.textContent?.includes("No conversation steers this epic."), false, "the no-conversation line is not drawn");
+    assert.equal(container.textContent?.includes("No conversation steers this Change."), false, "the no-conversation line is not drawn");
   }));
 
 test("EndedBar: at 412, an epic whose steering names no listed session draws the bar in the narrow foot, with the conversation-ended lead", (t) =>
@@ -353,7 +353,7 @@ test("EndedBar: an ended epic with no steerer draws the no-conversation line and
     const middle = noConversation(container);
     assert.ok(middle !== null, "the middle section is drawn");
     assert.equal(
-      middle.textContent?.includes("No conversation steers this epic."),
+      middle.textContent?.includes("No conversation steers this Change."),
       true,
       "the no-conversation line is drawn",
     );

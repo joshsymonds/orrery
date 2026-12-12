@@ -10,11 +10,11 @@ import (
 )
 
 // epicCreateSource names the contract's layer in the errors its reviewers raise.
-const epicCreateSource = "epic_create"
+const epicCreateSource = "change_create"
 
 // epicReviewers returns the reviewers an epic runs. It merges three layers by name: orrery's defaults, the repository's
 // project file, then the contract's reviewers. It then generates the contract's assertions from its exclusions. An
-// entry no layer can hold is refused with a *reviewers.Error naming its file or epic_create, its index and its key.
+// entry no layer can hold is refused with a *reviewers.Error naming its file or change_create, its index and its key.
 // getenv reads the environment for the machine's pool file, as checkEpicGateRefs does. The repository's project file is
 // read through host.
 func epicReviewers(

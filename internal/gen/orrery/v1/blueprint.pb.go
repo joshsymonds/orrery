@@ -1310,9 +1310,9 @@ type BlueprintPin struct {
 	Region string `protobuf:"bytes,3,opt,name=region,proto3" json:"region,omitempty"`
 	// The words the pin says, which must be true.
 	Words string `protobuf:"bytes,4,opt,name=words,proto3" json:"words,omitempty"`
-	// The requirement the pin is one of, by its name.
+	// The stable requirement id in the Design Contract, never a list position.
 	Requirement string `protobuf:"bytes,5,opt,name=requirement,proto3" json:"requirement,omitempty"`
-	// The epic the pin is judged for, by id.
+	// The original Change associated with the pin, preserved across Plan revisions.
 	Epic string `protobuf:"bytes,6,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The revision the pin moved at, or 0 when it has not moved since it was first drawn.
 	MovedAtRevision int32 `protobuf:"varint,7,opt,name=moved_at_revision,json=movedAtRevision,proto3" json:"moved_at_revision,omitempty"`
@@ -1323,7 +1323,15 @@ type BlueprintPin struct {
 	// The revision the pin was first drawn at, from 1.
 	FirstRevision int32 `protobuf:"varint,10,opt,name=first_revision,json=firstRevision,proto3" json:"first_revision,omitempty"`
 	// Whether the pin is one an accepted offer added.
-	Offered       bool `protobuf:"varint,11,opt,name=offered,proto3" json:"offered,omitempty"`
+	Offered bool `protobuf:"varint,11,opt,name=offered,proto3" json:"offered,omitempty"`
+	// The Design Contract containing the requirement. Empty for an unlinked historical pin.
+	Contract string `protobuf:"bytes,12,opt,name=contract,proto3" json:"contract,omitempty"`
+	// Agreement version when linked, or zero if unknown.
+	ContractVersion int64 `protobuf:"varint,13,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
+	// Original Plan revision, or zero if the pin preceded the Plan.
+	PlanRevision int64 `protobuf:"varint,14,opt,name=plan_revision,json=planRevision,proto3" json:"plan_revision,omitempty"`
+	// Current Plan owner of the requirement. Computed on read; empty without an applicable assignment.
+	CurrentChange string `protobuf:"bytes,15,opt,name=current_change,json=currentChange,proto3" json:"current_change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1433,6 +1441,34 @@ func (x *BlueprintPin) GetOffered() bool {
 		return x.Offered
 	}
 	return false
+}
+
+func (x *BlueprintPin) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *BlueprintPin) GetContractVersion() int64 {
+	if x != nil {
+		return x.ContractVersion
+	}
+	return 0
+}
+
+func (x *BlueprintPin) GetPlanRevision() int64 {
+	if x != nil {
+		return x.PlanRevision
+	}
+	return 0
+}
+
+func (x *BlueprintPin) GetCurrentChange() string {
+	if x != nil {
+		return x.CurrentChange
+	}
+	return ""
 }
 
 // Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.
@@ -2979,7 +3015,7 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x05width\x18\x04 \x01(\x01R\x05width\x12\x16\n" +
 	"\x06height\x18\x05 \x01(\x01R\x06height\x12\x14\n" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12%\n" +
-	"\x0efirst_revision\x18\a \x01(\x05R\rfirstRevision\"\xb7\x02\n" +
+	"\x0efirst_revision\x18\a \x01(\x05R\rfirstRevision\"\xca\x03\n" +
 	"\fBlueprintPin\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x14\n" +
 	"\x05sheet\x18\x02 \x01(\tR\x05sheet\x12\x16\n" +
@@ -2992,7 +3028,11 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x04seen\x18\t \x01(\tR\x04seen\x12%\n" +
 	"\x0efirst_revision\x18\n" +
 	" \x01(\x05R\rfirstRevision\x12\x18\n" +
-	"\aoffered\x18\v \x01(\bR\aoffered\"\x9f\x01\n" +
+	"\aoffered\x18\v \x01(\bR\aoffered\x12\x1a\n" +
+	"\bcontract\x18\f \x01(\tR\bcontract\x12)\n" +
+	"\x10contract_version\x18\r \x01(\x03R\x0fcontractVersion\x12#\n" +
+	"\rplan_revision\x18\x0e \x01(\x03R\fplanRevision\x12%\n" +
+	"\x0ecurrent_change\x18\x0f \x01(\tR\rcurrentChange\"\x9f\x01\n" +
 	"\aCapture\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.orrery.v1.CaptureKindR\x04kind\x12\x12\n" +

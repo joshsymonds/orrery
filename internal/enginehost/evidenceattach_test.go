@@ -40,7 +40,7 @@ func evidenceAttachNew(t *testing.T, st *store.Store, steps EvidenceSteps) *Evid
 func evidenceAttachAddEpic(t *testing.T, st *store.Store, id, repo, base string) {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: repo, Base: base, Title: "Synthetic attach epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

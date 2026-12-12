@@ -13,6 +13,7 @@ import { ago } from "./dockwords";
 import {
   clockOf,
   contractsNoteOf,
+  deliveryStage,
   type DesignFacts,
   firstLine,
   logLineWordsOf,
@@ -707,6 +708,7 @@ export interface DesignPageProps {
   onRetry?: () => void;
   // contractGets are each contract's Contracts.Get answer, by its id, which say what each leaves the owner.
   contractGets?: ReadonlyMap<string, ContractsGetResponse>;
+  delivery?: ComponentChildren;
   // conversation is the conversation that works the design, which the lede's door opens.
   conversation?: DesignConversation;
   // onContinue continues the design in a new conversation once its conversation has ended, as Designs.Continue does. It
@@ -932,15 +934,18 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
       {(design.contracts.length > 0 || design.drafts.length > 0) && (
         <section class="design-contracts" aria-label="Contracts" id="contracts">
           <SectionHead
-            name={design.contracts.some((contract) => contract.epic !== "") ? "Contracts and their epics" : "Contracts"}
+            name={design.contracts.some((contract) => contract.epic !== "") ? "Contracts and their Changes" : "Contracts"}
             icon="doc"
             hue="4"
-            note={contractsNoteWords(design, contractGets)}
+            note={deliveryStage(design.state)?.text ?? contractsNoteWords(design, contractGets)}
           />
+          {props.delivery}
           <DesignCard design={design} onOpenContract={onOpenContract} gets={contractGets} now={now} {...props.card} />
-          <p class="inote">
-            <span>The Director set this division and this order. To change either, say so in the conversation.</span>
-          </p>
+          {!deliveryStage(design.state) && (
+            <p class="inote">
+              <span>The Director set this division and this order. To change either, say so in the conversation.</span>
+            </p>
+          )}
         </section>
       )}
       {get.stage !== undefined && (

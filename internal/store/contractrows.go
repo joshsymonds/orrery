@@ -162,7 +162,7 @@ func writeDraftRow(
 		Decisions: decisions, Words: change.Words, Writer: change.Session,
 		Created: draft.Created.Unix(), Updated: change.At,
 	}); err != nil {
-		return ContractRowWrite{}, "", fmt.Errorf("store draft %s: %w", change.Contract, err)
+		return ContractRowWrite{}, "", fmt.Errorf("store draft %s: %w", change.Contract, agreementWriteError(err))
 	}
 	write, err := insertEditedRowWrite(ctx, queries, change, next, 0)
 	if err != nil {

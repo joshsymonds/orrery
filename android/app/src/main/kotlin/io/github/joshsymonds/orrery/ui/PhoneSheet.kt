@@ -808,6 +808,7 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
             val endedAt = record.pane?.takeIf { record.ended }?.endedAt?.coerceAtLeast(0L)
             val reveal = stages.revealed?.takeIf { it.design == link.id }
             DesignPage(
+                client = record.client,
                 record = load.record,
                 now = record.now,
                 thread = { question ->

@@ -96,8 +96,8 @@ func shapedQuestion(label, text string) store.EpicQuestionInput {
 }
 
 // askingTurn returns a turn of the runner epic that asks two questions and succeeds.
-func askingTurn() store.EpicPlan {
-	return store.EpicPlan{
+func askingTurn() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{
 			shapedQuestion("which-store", "which store?"),
 			shapedQuestion("which-tick", "which tick?"),
@@ -172,7 +172,7 @@ func parkRunnerAsQuestion(t *testing.T, s *store.Store) {
 // question's head and its retry advice, then the reason. The park holds no plan run and no planner park, so its
 // question offers no other.
 const creditParkBody = `Q1 park:
-  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
+  retry: end the park and start a turn on the waiting triggers, as orrery change retry does
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: credit ran out`
 
@@ -219,7 +219,7 @@ func TestAttentionSendsTheResetTimeOfAUsageLimit(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
+	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery change resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -231,7 +231,7 @@ func TestAttentionClearsTheNoticeOnceTheLastQuestionIsAnswered(t *testing.T) {
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	turn := claimAttentionTurn(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-store", "which store?")}, Outcome: "wait",
 	}, claimedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
@@ -268,7 +268,13 @@ func TestAttentionMarksATurnWithNoQuestionsToldWithoutTellingTheOwner(t *testing
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	turn := claimAttentionTurn(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.EpicPlan{Outcome: "work"}, claimedAt()); err != nil {
+	if err := s.CompleteTurn(
+		ctx,
+		runnerEpicID,
+		turn,
+		store.PlannerTurnResult{Outcome: "work"},
+		claimedAt(),
+	); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	router := &fakeAttentionRouter{}

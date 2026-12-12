@@ -15,7 +15,7 @@ import (
 const epicReportID = "orrery-5d6e7f8/epic-report"
 
 // endedEpic returns the synthetic epic fullEpic makes for id, in phase.
-func endedEpic(id, phase string) EpicRow {
+func endedEpic(id, phase string) ChangeRow {
 	row := fullEpic(id)
 	row.Phase = phase
 	return row

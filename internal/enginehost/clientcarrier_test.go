@@ -558,7 +558,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 			"answer session "+session+": session: no open request with that id", false)
 	})
 
-	t.Run("epic_answer", func(t *testing.T) {
+	t.Run("change_answer", func(t *testing.T) {
 		t.Parallel()
 		rig := newCarrierRig(t, true)
 		rig.openTake(t, testHostName)

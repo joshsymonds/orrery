@@ -83,7 +83,7 @@ func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
 // wiring test does.
 func createFlowWiringEpic(t *testing.T, st *store.Store, id, repo, base string, created time.Time) {
 	t.Helper()
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:          id,
 		Repository:  repo,
 		Base:        base,
@@ -97,7 +97,7 @@ func createFlowWiringEpic(t *testing.T, st *store.Store, id, repo, base string, 
 		Phase:       "accepted",
 		Created:     created,
 		Changed:     created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {

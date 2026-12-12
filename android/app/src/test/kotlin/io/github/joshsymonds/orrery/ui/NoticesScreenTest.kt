@@ -77,7 +77,7 @@ class NoticesScreenTest {
         const val SIXTY_SECONDS = 60_000L
         const val ALERT_PREFERENCES = "orrery-alerts"
         const val NO_NOTICES = "No notices."
-        const val NOTHING_COLLECTS = "Questions, endings and failures from sessions and epics you are not looking at collect here."
+        const val NOTHING_COLLECTS = "Questions, endings and failures from sessions and Changes you are not looking at collect here."
         const val FAILED = "The notices could not be read."
     }
 

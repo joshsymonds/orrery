@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TALK_LABEL = "Talk to the session that steers it"
-private const val NO_STEERER = "No conversation steers this epic"
+private const val NO_STEERER = "No conversation steers this Change"
 private const val STEER_ITEM = "Steer it from another conversation"
 
 /** Which sheet the foot has open: the commands, the confirm for Stop, or the steering menu. */

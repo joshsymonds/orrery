@@ -41,7 +41,7 @@ func moveTellsOf(ctx context.Context, t *testing.T, s *Store) []string {
 
 // storedBuildAndTellsOf returns claimEpic as the store reads it and the texts of its tells, so a test can compare the
 // store before and after a write.
-func storedBuildAndTellsOf(ctx context.Context, t *testing.T, s *Store) (EpicRow, []string) {
+func storedBuildAndTellsOf(ctx context.Context, t *testing.T, s *Store) (ChangeRow, []string) {
 	t.Helper()
 	row, err := s.Epic(ctx, claimEpic)
 	if err != nil {

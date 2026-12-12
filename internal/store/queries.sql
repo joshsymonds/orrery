@@ -1388,6 +1388,37 @@ DELETE FROM epic_task_refused WHERE epic = ? AND task = ? AND path = ?;
 -- name: ListEpicTaskRefused :many
 SELECT * FROM epic_task_refused WHERE epic = ? ORDER BY task, created, path;
 
+-- name: SetDeliveryAttention :exec
+INSERT INTO delivery_attention (contract, generation, state, snapshot, words, at)
+VALUES (?, 1, ?, ?, ?, ?)
+ON CONFLICT(contract) DO UPDATE SET generation=delivery_attention.generation+1,
+    state=excluded.state, snapshot=excluded.snapshot, words=excluded.words, at=excluded.at
+WHERE delivery_attention.state<>excluded.state OR delivery_attention.snapshot<>excluded.snapshot
+    OR delivery_attention.words<>excluded.words;
+
+-- name: ListDeliveryAttention :many
+SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held
+FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
+WHERE d.words<>''
+UNION ALL
+SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic
+FROM delivery_holds h JOIN epics e ON e.id=h.epic
+JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
+JOIN delivery_agreements a ON a.contract=c.contract
+JOIN delivery_attention d ON d.contract=c.contract
+WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
+    AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+ORDER BY 5, 1, 6;
+
+-- name: ListDeliveryPeers :many
+SELECT member.contract, member.revision, member.version, CAST(COALESCE(execution.phase, '') AS TEXT) AS phase
+FROM delivery_changes AS completed
+JOIN delivery_changes AS member ON member.contract = completed.contract AND member.revision = completed.revision
+LEFT JOIN epics AS execution ON execution.id = member.change_id
+WHERE completed.change_id = ?
+  AND completed.revision = (SELECT MAX(p.revision) FROM delivery_plans AS p WHERE p.contract = completed.contract)
+  AND (SELECT d.action FROM delivery_decisions AS d WHERE d.contract = completed.contract ORDER BY d.seq DESC LIMIT 1) <> 'ask';
+
 -- name: MaxEpicTellSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_tells WHERE epic = ?;
 

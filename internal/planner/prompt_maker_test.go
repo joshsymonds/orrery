@@ -8,7 +8,7 @@ import (
 )
 
 // onlyDecisionLine returns the one line DecisionLines renders for epic, and fails the test for any other count.
-func onlyDecisionLine(t *testing.T, epic store.EpicRow) string {
+func onlyDecisionLine(t *testing.T, epic store.ChangeRow) string {
 	t.Helper()
 	lines := DecisionLines(epic)
 	if len(lines) != 1 {
@@ -24,7 +24,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	t.Parallel()
 	t.Run("owner", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Decisions: []store.EpicDecision{
+		epic := store.ChangeRow{Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D1", Text: "keep the store", Maker: store.Maker{By: store.MakerOwner}},
 		}}
 		if got, want := onlyDecisionLine(t, epic), "- D1 (by owner): keep the store"; got != want {
@@ -33,7 +33,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	})
 	t.Run("conversation_with_session", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Decisions: []store.EpicDecision{
+		epic := store.ChangeRow{Decisions: []store.EpicDecision{
 			{
 				Seq: 1, ID: "D2", Text: "cache briefly",
 				Maker: store.Maker{By: store.MakerConversation, Session: "sess-3"},
@@ -45,7 +45,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	})
 	t.Run("orreryd", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Decisions: []store.EpicDecision{
+		epic := store.ChangeRow{Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D3", Text: "step ended", Maker: store.Maker{By: store.MakerOrreryd}},
 		}}
 		if got, want := onlyDecisionLine(t, epic), "- D3 (by orreryd): step ended"; got != want {
@@ -54,7 +54,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	})
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Decisions: []store.EpicDecision{
+		epic := store.ChangeRow{Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D4", Text: "stored before makers"},
 		}}
 		if got, want := onlyDecisionLine(t, epic), "- D4 (by unknown): stored before makers"; got != want {
@@ -63,7 +63,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	})
 	t.Run("answer_with_choice", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{
+		epic := store.ChangeRow{
 			Questions: []store.EpicQuestion{{Seq: 1, Text: "which store?", State: "answered", Choice: "sqlite"}},
 			Decisions: []store.EpicDecision{{
 				Seq: 2, ID: "ans-2", Text: "use sqlite", Question: 1,
@@ -77,7 +77,7 @@ func TestDecisionMakerPrompt(t *testing.T) {
 	})
 	t.Run("new_note", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{
+		epic := store.ChangeRow{
 			ID: "epic-5",
 			Decisions: []store.EpicDecision{
 				{Seq: 1, ID: "D1", Text: "seed one", Maker: store.Maker{By: store.MakerOwner}},

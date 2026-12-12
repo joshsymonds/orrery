@@ -25,6 +25,9 @@ import {
   steelmanNoteOf,
   steelmanReturnOf,
 } from "./designwords";
+import { designAsks, designNowSentence, designStateWords } from "./designrows";
+import { designPills } from "./heldhead";
+import { designWaits } from "./tree";
 import { at } from "./fixtures/clock";
 import {
   acceptedAll,
@@ -426,4 +429,27 @@ test("DesignWords: a scout's and a steelman's returns are read from their report
   assert.equal(returned?.verdict, "STILL_OPEN");
   assert.deepEqual(returned?.ledger, [{ id: "S3", word: "not_satisfied", note: "n" }]);
   assert.equal(steelmanReturnOf("[]"), null);
+});
+
+
+test("Delivery: the Design's combined state outranks the shipment of its individual Changes", () => {
+  const released = designOf(acceptedAll(["released", "done", "released", "closed_shipped"]));
+  for (const [state, words, tone] of [
+    ["active", "active", "live"],
+    ["awaiting_owner", "waiting for your decision", "attention"],
+    ["verifying", "verifying", "live"],
+    ["needs_work", "needs work", "bad"],
+    ["fulfilled", "fulfilled", "ok"],
+  ] as const) {
+    const design = { ...released, state };
+    const record = recordOf(design);
+    const facts = factsOf(design, record);
+    assert.equal(designStateWords(design, record, now), words);
+    assert.deepEqual(designPills(design, record, now, false), [{ text: words, tone }]);
+    assert.equal(stageWordsOf(facts, "done").Proposed, words);
+    assert.equal(nowSentenceOf(facts, "done", null), designNowSentence(design, record));
+    assert.doesNotMatch(nowSentenceOf(facts, "done", null), /Every contract of this design has released/);
+    assert.equal(designWaits({ kind: "design", key: design.id, design, hung: [] }), state === "awaiting_owner");
+    assert.equal(designAsks(design, record) !== "", state === "awaiting_owner");
+  }
 });

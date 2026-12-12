@@ -28,7 +28,7 @@ func repairReturn(declared string) string {
 // repairView returns the view of task 3, owning a.go, at orchestrate on an implementer step that ended needs_context
 // declaring the files declared lists, with decisions made, whose orchestrator step is step.
 func repairView(decisions int64, declared string, step *store.StepRow) View {
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: orchBuild(decisions)}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: orchBuild(decisions)}
 	return View{
 		Epic: decideEpic, Task: task, Step: step, Peers: []Peer{{Task: task, State: Pending}},
 		Returned: &store.StepRow{

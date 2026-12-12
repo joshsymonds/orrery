@@ -6,7 +6,7 @@ import type { Design } from "./gen/orrery/v1/designs_pb";
 import { type Epic, EpicSchema, type EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 
 // The fixed message shown when Epics.List fails. It never carries server text.
-const epicsUnavailable = "epics unavailable";
+const epicsUnavailable = "Changes unavailable";
 
 // A held detail with the Epics.List message it was fetched against. A later load asks for the epic again only when that
 // listed message has changed, or when the load's refetch names the epic.

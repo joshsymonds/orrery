@@ -25,7 +25,7 @@ type Node struct {
 // rulings, the rulings of the judges of its reproductions that ran and exited 0 without timing out, and its gate
 // triages, the verdict a triage step gave on each gate check that ran and failed.
 type Rows struct {
-	Epic     store.EpicRow
+	Epic     store.ChangeRow
 	Runs     []store.NodeRun
 	Checks   []store.NodeCheck
 	Evidence []store.EvidenceRun
@@ -236,7 +236,7 @@ func amendmentUnderWay(amended store.EvidenceAmendment) bool {
 }
 
 // anyTaskOpen reports whether any of tasks is open.
-func anyTaskOpen(tasks []store.EpicTask) bool {
+func anyTaskOpen(tasks []store.ChangeTask) bool {
 	for i := range tasks {
 		if tasks[i].Status == taskOpen {
 			return true
@@ -269,13 +269,13 @@ func (Build) Decide(node Node, rows Rows) Action {
 }
 
 // openTask returns the task with seq among tasks, and whether it is open.
-func openTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
+func openTask(tasks []store.ChangeTask, seq int64) (store.ChangeTask, bool) {
 	for i := range tasks {
 		if tasks[i].Seq == seq && tasks[i].Status == taskOpen {
 			return tasks[i], true
 		}
 	}
-	return store.EpicTask{}, false
+	return store.ChangeTask{}, false
 }
 
 // tryAwaitsStart reports whether the try task's build is on waits for its depends_on before its first unit starts. A
@@ -285,7 +285,7 @@ func openTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
 // a change of approach stores its try as kind approach, and a try whose row is moved by fail_task is the climb. A try
 // with no row runs as it did. Every other try, including one a send_back, a retry_task or a unit or a finding started,
 // waits, so no list of causes is kept here.
-func tryAwaitsStart(task store.EpicTask) bool {
+func tryAwaitsStart(task store.ChangeTask) bool {
 	build := task.Build
 	if build.Step != "" || build.Refs != "" || build.Revision != "" || build.Rerun > 0 {
 		return false
@@ -309,7 +309,7 @@ const LostTriggerPrefix = "lost:"
 // hold yet (Rows.Woken), it returns the wake of the trigger LostTrigger gives, and none once each lost dependency's
 // trigger is held, or on an epic in an ended phase, which takes no trigger. It returns none with waiting true while a
 // dependency is pending, and waiting false when every dependency is integrated.
-func awaitDependencies(task store.EpicTask, rows Rows) (Action, bool) {
+func awaitDependencies(task store.ChangeTask, rows Rows) (Action, bool) {
 	pending := false
 	for _, seq := range task.DependsOn {
 		lost, integrated := dependencyState(seq, rows)
@@ -331,7 +331,7 @@ func awaitDependencies(task store.EpicTask, rows Rows) (Action, bool) {
 // lost for why. The cause is `T<n> lost dependency T<m>: <why>`. The id is LostTriggerPrefix and a hash of the epic, the
 // task and its generation, the cause and dep's generation, so the same loss wakes the planner once, and a loss after
 // either task was reopened, or for another reason, wakes it again.
-func LostTrigger(epic string, task, dep store.EpicTask, why string) (string, string) {
+func LostTrigger(epic string, task, dep store.ChangeTask, why string) (string, string) {
 	cause := fmt.Sprintf("T%d lost dependency T%d: %s", task.Seq, dep.Seq, why)
 	id := store.NodeRunID(
 		epic,
@@ -343,10 +343,10 @@ func LostTrigger(epic string, task, dep store.EpicTask, why string) (string, str
 }
 
 // dependencyOf returns the task with seq among the epic's tasks, and a task of that seq alone when there is none.
-func dependencyOf(seq int64, rows Rows) store.EpicTask {
-	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func dependencyOf(seq int64, rows Rows) store.ChangeTask {
+	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
-		return store.EpicTask{Seq: seq}
+		return store.ChangeTask{Seq: seq}
 	}
 	return rows.Epic.Tasks[i]
 }
@@ -357,7 +357,7 @@ func dependencyOf(seq int64, rows Rows) store.EpicTask {
 // integrated reports whether an ended integrate run composed it and no failed batch left it stranded. Neither means it
 // is pending, as a task its batch left out is: the batch's end sends it back, and it builds again.
 func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
-	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		return "", false
 	}

@@ -316,7 +316,8 @@ func TestDesignHeldEpicFailingStartToldOncePerFailure(t *testing.T) {
 	}
 	fire()
 	told := heldStartTells(t, s)
-	if len(told) != 1 || !strings.Contains(told[0], "gone.git' not found") || !strings.Contains(told[0], "epic_close") {
+	if len(told) != 1 || !strings.Contains(told[0], "gone.git' not found") ||
+		!strings.Contains(told[0], "change_close") {
 		t.Fatalf("tells after the same failure again = %q, want one naming the error and what fixes it", told)
 	}
 	fire()

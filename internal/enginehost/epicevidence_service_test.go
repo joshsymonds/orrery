@@ -108,7 +108,7 @@ func TestEpicGetLegacyRequirementReadsNilItem(t *testing.T) {
 	st := epicTestStore(t)
 	client := newEpicsClient(t, startEpicServer(t, st))
 	legacy := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:      epicServiceID,
 		Title:   "Legacy epic",
 		Intent:  "Synthetic intent.",
@@ -116,7 +116,7 @@ func TestEpicGetLegacyRequirementReadsNilItem(t *testing.T) {
 		Phase:   "accepted",
 		Created: legacy,
 		Changed: legacy,
-		Requirements: []store.EpicRequirement{{
+		Requirements: []store.ChangeRequirement{{
 			ID: "R1", Text: "Synthetic legacy requirement.", Evidence: "Synthetic legacy evidence.", Kind: "test",
 		}},
 	}); err != nil {

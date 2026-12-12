@@ -55,7 +55,7 @@ func anyTryRunningFixture(t *testing.T) *passFixture {
 // carries that action out while the task's unit runs.
 func anyTryChangeWhileRunning(t *testing.T, f *passFixture, item evidence.Item) {
 	t.Helper()
-	ladderRungTurn(t, f, store.EpicPlan{
+	ladderRungTurn(t, f, store.PlannerTurnResult{
 		Outline: "The change of approach", Outcome: "work",
 		Actions: []store.EpicActionInput{{
 			Kind: store.ActionChangeApproach, Task: 1, Deliverable: anyTryDeliverable, Item: item, Reason: anyTryReason,

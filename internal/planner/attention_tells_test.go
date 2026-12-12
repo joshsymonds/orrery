@@ -39,7 +39,7 @@ func plannedRunnerTasks() []store.EpicTaskInput {
 func endWorkTurn(t *testing.T, s *store.Store, ended time.Time) {
 	t.Helper()
 	turn := claimAttentionTurn(t, s)
-	plan := store.EpicPlan{Outcome: "work", Tasks: plannedRunnerTasks()}
+	plan := store.PlannerTurnResult{Outcome: "work", Tasks: plannedRunnerTasks()}
 	if err := s.CompleteTurn(context.Background(), runnerEpicID, turn, plan, ended); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestAttentionClearsTheNoticeOnceATurnEndsAfterTheLatestTell(t *testing.T) {
 	// The tell needs a planned task, which only a turn that has ended plans. That earlier turn asks a question, and the
 	// answer makes the turn that ends after the tell claimable.
 	turn := claimAttentionTurn(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-store", "which store?")},
 		Tasks:     plannedRunnerTasks(),
 		Outcome:   "work",
@@ -213,7 +213,7 @@ func TestAttentionRoutesATellAgainWhenMarkingItToldFails(t *testing.T) {
 // parkTellBody is the body of the notice of a park's tell for credit ran out: the park question's head and its retry
 // advice, then the tell's text as the reason. The runner epic holds no plan run, so the question offers no other.
 const parkTellBody = `Q1 park:
-  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
+  retry: end the park and start a turn on the waiting triggers, as orrery change retry does
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: credit ran out`
 

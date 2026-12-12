@@ -32,7 +32,7 @@ type nodeEpics struct {
 }
 
 // EpicListings answers that no epic exists.
-func (nodeEpics) EpicListings(context.Context) ([]store.EpicRow, error) {
+func (nodeEpics) EpicListings(context.Context) ([]store.ChangeRow, error) {
 	return nil, nil
 }
 
@@ -176,13 +176,13 @@ func TestNodeForwardStepArrivesAsHostB(t *testing.T) {
 	requireForwardCalls(t, calls, nodeCall{procedure: stepStatusProcedure, host: "b"})
 }
 
-// TestNodeForwardEpicArrivesAsHostB checks that `orrery epic list` run on agent b reaches the controller's relay
+// TestNodeForwardEpicArrivesAsHostB checks that `orrery change list` run on agent b reaches the controller's relay
 // through sessions.sock, and arrives as host b.
 func TestNodeForwardEpicArrivesAsHostB(t *testing.T) {
 	t.Parallel()
 	relayAddr, calls := startNodeForwardController(t)
 	daemonSocket := startNodeForwardAgent(t, relayAddr)
-	code, _, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "epic", "list")
+	code, _, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "change", "list")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}

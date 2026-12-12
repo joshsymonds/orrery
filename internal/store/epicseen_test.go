@@ -34,7 +34,7 @@ func openSeenStore(t *testing.T) *store.Store {
 		}
 	})
 	created := time.Unix(1700000000, 0)
-	for _, row := range []store.EpicRow{
+	for _, row := range []store.ChangeRow{
 		{ID: seenEpic, Phase: "released"},
 		{ID: seenBuilding, Phase: "accepted"},
 	} {

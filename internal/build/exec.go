@@ -16,7 +16,7 @@ import (
 // its escalation holds (EndStep) ends it first, with Steps.EndEscalated, and an end that fails is logged and reports
 // false, so nothing is stored and the task waits for the next pass. An ActBackoff changes nothing and arms the wake of
 // the epic for when its wait ends (wakeAfter).
-func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) execute(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	if action.EndStep != "" && !r.endEscalated(ctx, epic, view, action.EndStep) {
 		return false
 	}
@@ -28,7 +28,7 @@ func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, act
 
 // endEscalated ends the step its escalation holds, step, with Steps.EndEscalated, before the decision on it is carried
 // out. A failed end is logged and reports false, so the decision is not carried out and the task waits for the next pass.
-func (r *Runner) endEscalated(ctx context.Context, epic store.EpicRow, view View, step string) bool {
+func (r *Runner) endEscalated(ctx context.Context, epic store.ChangeRow, view View, step string) bool {
 	if err := r.steps.EndEscalated(ctx, step); err != nil {
 		r.report(ctx, epic.ID, view.Task.Seq, "end escalated step", err)
 		return false
@@ -38,7 +38,7 @@ func (r *Runner) endEscalated(ctx context.Context, epic store.EpicRow, view View
 
 // carryOut carries out action for the task of view in epic, which execute has already ended the escalated step of, if it
 // names one, and reports whether the store or a start changed, as execute does.
-func (r *Runner) carryOut(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) carryOut(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	switch action.Kind {
 	case ActBackoff:
 		r.wakeAfter(epic.ID, view.Task.Seq, action.Wait)
@@ -77,7 +77,7 @@ func (r *Runner) carryOut(ctx context.Context, epic store.EpicRow, view View, ac
 // record carries out an action that is one store write of the task's build: a move, a move that wakes the planner, a
 // free rerun after a fault, a settle of a checking version, a pause, a park, a review or a finding. Any other action
 // does nothing and reports false.
-func (r *Runner) record(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) record(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	switch action.Kind {
 	case ActFault:
@@ -115,7 +115,7 @@ func (r *Runner) record(ctx context.Context, epic store.EpicRow, view View, acti
 
 // snapshotRefs stores the refs snapshot the implementer's step is checked against, with the tell snapshotOf gives when
 // origin's default branch could not be read, in the same write.
-func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View) bool {
+func (r *Runner) snapshotRefs(ctx context.Context, epic store.ChangeRow, view View) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -141,7 +141,7 @@ func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View
 // moves that do not park. Each such tell is for no one (store.TellNone): it is kept in the epic's tells and routed to
 // no surface. A move that parks stores the build and parks the epic with the reason, and the other tells ride that
 // park.
-func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) checkRefs(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	moves := make([]store.Tell, 0, len(action.Tells))
 	for _, text := range action.Tells {
@@ -161,7 +161,7 @@ func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, view View, a
 // startRun starts the evidence run action names. A run of a unit past its first run, as a planner's retry_epic of a
 // held build reruns it, is started retried, so its judge rules afresh rather than an earlier run's verdict standing for
 // it. A run the evidence refuses started nothing, and is handled as startFault decides.
-func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) startRun(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	// All proofs share a task label. Request a fresh ruling even if another proof used identical inputs.
 	fresh := view.Task.Build.Rerun > 0 || len(view.Task.AdditionalEvidence) > 0
@@ -179,7 +179,7 @@ func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, ac
 // build releases once the epic's park is retried. A reproduction judge that does not start is a note, and the green
 // run starts once it is kept (reproJudgeRefused). Any other start error started nothing, and is handled as startFault
 // decides.
-func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) startUnit(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	id, err := r.startStep(ctx, epic, view, action)
 	var roleErr RoleError
@@ -213,7 +213,7 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 // instead: the build holds parked and the epic parks with a reason that names those tries. An action with a Park hands
 // the task to the planner in the same write too. A decision's record is written in the same write, and counts one more
 // decision on the build, as every decision does.
-func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) fail(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
 	to := from
@@ -261,7 +261,7 @@ func endedBuild(from store.TaskBuild, cause string) store.TaskBuild {
 // unitFailureKind names, and the park reason of the earlier tries of the task it repeats at the same tree (repeatPark),
 // "" when it repeats none. A failure with no kind of facts is unsigned, so no try repeats it.
 func (r *Runner) sign(
-	ctx context.Context, epic store.EpicRow, view View, action Action, move store.RungMove,
+	ctx context.Context, epic store.ChangeRow, view View, action Action, move store.RungMove,
 ) (store.RungMove, string, error) {
 	facts, signed, err := r.unitFacts(ctx, view, action)
 	if err != nil || !signed {
@@ -308,7 +308,7 @@ func (r *Runner) runLog(ctx context.Context, run store.EvidenceRun) (string, err
 // repeatPark returns the park reason of the failure move ends when an earlier try of view's task, in its current
 // generation, failed with the same signature at the same tree, and "" when none did. The reason names each such try by
 // its number, its step and its cause, and says the failure repeats them at that tree, so the planner decides.
-func (r *Runner) repeatPark(ctx context.Context, epic store.EpicRow, view View, move store.RungMove) (string, error) {
+func (r *Runner) repeatPark(ctx context.Context, epic store.ChangeRow, view View, move store.RungMove) (string, error) {
 	seq, rung := view.Task.Seq, store.RungOf(view.Task.Build)
 	var earlier []store.TaskRung
 	for _, try := range view.Task.Rungs {
@@ -354,7 +354,7 @@ func tryTree(view View, from store.TaskBuild) string {
 // tries again. A task whose try is still open is a request, which the orchestrator's writer hands on: that try ends
 // first, in its own write (EndTry), as a unit's failure with action's Reason as its cause, and the orchestrator's try
 // starts from the build it leaves. A try that ended is started as it is.
-func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) nextTry(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	next, note, carried := r.carry(ctx, epic, view, action.Next)
 	if !carried {
@@ -402,7 +402,7 @@ func withCarryNote(version store.TaskVersionInput, deliverable, note string) sto
 // note, and true. A keep that fails is reported, and carry returns false, so nothing is written and the next pass tries
 // again.
 func (r *Runner) carry(
-	ctx context.Context, epic store.EpicRow, view View, next store.TaskBuild,
+	ctx context.Context, epic store.ChangeRow, view View, next store.TaskBuild,
 ) (store.TaskBuild, string, bool) {
 	seq, from := view.Task.Seq, view.Task.Build
 	newBase := epic.Candidate
@@ -439,7 +439,7 @@ func (r *Runner) carry(
 
 // grant gives the task the files action names and stores action's build, which runs its implementer again in the same
 // worktree.
-func (r *Runner) grant(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) grant(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	err := r.store.GrantTaskFiles(ctx, epic.ID, seq, view.Task.Build, action.Next, store.TaskVersionInput{
 		Source: store.SourceGrant, Step: view.Task.Build.Step, Reason: action.Next.Failure, Files: action.NeedsFiles,
@@ -450,7 +450,7 @@ func (r *Runner) grant(ctx context.Context, epic store.EpicRow, view View, actio
 // decide carries out an orchestrator's rerun, grant or re-brief: in one write the task's version, action's Version, is
 // stored with the files it adds and removes, its build moves to action's, and the decision is recorded
 // (store.Store.RerunTask).
-func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) decide(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	err := r.store.RerunTask(
 		ctx, epic.ID, seq, view.Task.Build, action.Next, action.Version, *action.Decision, r.now(),
@@ -463,7 +463,7 @@ func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, acti
 // then the build is stored back on implement under the same step and rerun, with the decision recorded
 // (store.Store.RerunTask). The ruling changes no spec, so the store stores no version. A nudge the engine refuses is
 // logged and stores nothing, so the task waits for the next pass.
-func (r *Runner) resumeEscalated(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) resumeEscalated(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	if action.StepHeld {
 		if err := r.steps.ResumeEscalated(ctx, action.ID, action.Reason); err != nil {
@@ -481,7 +481,7 @@ func (r *Runner) resumeEscalated(ctx context.Context, epic store.EpicRow, view V
 // records the decision, in one write (store.Store.AskTask). A question the store refuses decides nothing: the
 // orchestrator runs again, or the task parks for the planner when the refusal repeats, with the refusal as what it
 // was refused for (orchestratorRerun), and no try is ended.
-func (r *Runner) ask(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) ask(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	err := r.store.AskTask(
 		ctx, epic.ID, seq, view.Task.Build, action.Next, *action.Question, action.Reason, *action.Decision, r.now(),
@@ -502,7 +502,7 @@ const askRefusedClass = "ask: the store refused the question"
 // that holds the work merged into the revision (MoveTaskWorktree, WipRef), then stores action's build. A merge git
 // refuses ends the try through fail, with `T<seq> could not move onto the new base <base>: <error>` as its failure, and
 // the orchestrator decides the next try, which carries the work onto its base (nextTry).
-func (r *Runner) resume(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) resume(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	path := ImplementWorktree(r.stateDir, epic.ID, view.Task)
 	host, err := r.hostOf(epic)
@@ -517,7 +517,7 @@ func (r *Runner) resume(ctx context.Context, epic store.EpicRow, view View, acti
 }
 
 // accept pins the task's revision under refs/orrery, accepts the task with its review, then removes its worktrees.
-func (r *Runner) accept(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) accept(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	ref := refsOrreryPrefix + Slug(epic.ID) + "/" + taskLabel(seq)
 	host, err := r.hostOf(epic)
@@ -561,7 +561,7 @@ func (r *Runner) wakeAfter(epic string, seq int64, wait time.Duration) {
 
 // removeWorktrees removes the worktrees of task seq. The task's state is stored before this runs, so a failure is
 // logged and the task stays as it is.
-func (r *Runner) removeWorktrees(ctx context.Context, epic store.EpicRow, seq int64) {
+func (r *Runner) removeWorktrees(ctx context.Context, epic store.ChangeRow, seq int64) {
 	host, err := r.hostOf(epic)
 	if err == nil {
 		err = r.git.RemoveWorktrees(ctx, host, epic.Repository, TaskDir(r.stateDir, epic.ID, seq))

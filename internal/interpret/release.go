@@ -20,7 +20,7 @@ import (
 // release reviewer or of the judge, or the replan that sends the release back to planning and the resume once that
 // plan has ended, the start of an after-release check (startAfterRelease), and the move of the epic to verifying for an
 // after-release check its judge ruled cannot be told yet (verifyRelease).
-func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) release(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
 		return r.prepareRelease(ctx, epic, act)
@@ -53,7 +53,7 @@ func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at
 
 // recordRelease records the run act names: the candidate, the judge, the release integrator's round, a release
 // reviewer's review, an after-release check (recordAfterRelease), or else a release step, which its label names.
-func (r *Runner) recordRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if len(act.Items) == 0 {
 		return releaseRefused(act)
 	}
@@ -82,7 +82,7 @@ const releaseStoppedEnd = "stopped"
 
 // startReleaseWork starts the work act names as a release step: a release reviewer's review when act's first item names
 // one, and the release step otherwise.
-func (r *Runner) startReleaseWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startReleaseWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if len(act.Items) > 0 && act.Items[0] == store.ReleasePartReview {
 		return r.startReleaseReview(ctx, epic, act, at)
 	}
@@ -112,7 +112,7 @@ func releaseReviewOf(act Action, at time.Time) (store.ReleaseRun, error) {
 // the change from the candidate it last read to this one (rereviewText). Any other reviewer reads the plain prompt. A
 // reviewer or start refused for good records the review failed at once, and the release stops at it on its next
 // decision.
-func (r *Runner) startReleaseReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startReleaseReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	run, err := releaseReviewOf(act, at)
 	if err != nil {
 		return err
@@ -158,7 +158,12 @@ func (r *Runner) startReleaseReview(ctx context.Context, epic store.EpicRow, act
 // main into the epic's branch, that is origin's commit the merge took in, so the change from it to the candidate is the
 // epic's own delta as it lands on main, without the changes origin's main made since the epic's base. A candidate that is
 // the epic's branch tip, which already held origin's main, starts from that commit of origin's the same way.
-func releaseReviewBase(ctx context.Context, host hostexec.Host, epic store.EpicRow, candidate string) (string, error) {
+func releaseReviewBase(
+	ctx context.Context,
+	host hostexec.Host,
+	epic store.ChangeRow,
+	candidate string,
+) (string, error) {
 	out, err := gitOutput(ctx, host, epic.Repository, "merge-base", candidate, releaseRef(epic, "origin"))
 	if err != nil {
 		return "", fmt.Errorf("merge base of candidate %s and origin's main: %w", candidate, err)
@@ -167,7 +172,7 @@ func releaseReviewBase(ctx context.Context, host hostexec.Host, epic store.EpicR
 }
 
 // failReleaseReview records run, a release review that never started, as failed with the reason it did not start.
-func (r *Runner) failReleaseReview(ctx context.Context, epic store.EpicRow, run store.ReleaseRun, cause error) error {
+func (r *Runner) failReleaseReview(ctx context.Context, epic store.ChangeRow, run store.ReleaseRun, cause error) error {
 	run.Reason = "the reviewer did not start: " + cause.Error()
 	if err := r.store.RecordRelease(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record release reviewer %s of epic %s: %w", run.Step, epic.ID, err)
@@ -177,7 +182,7 @@ func (r *Runner) failReleaseReview(ctx context.Context, epic store.EpicRow, run 
 
 // recordReleaseReview records the release reviewer act names once its step's end is stored. Its review is recorded failed
 // with its reason when releaseReviewVerdict refuses the candidate, and otherwise passed, with the reason its end gives.
-func (r *Runner) recordReleaseReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordReleaseReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	run, err := releaseReviewOf(act, at)
 	if err != nil {
 		return err
@@ -209,7 +214,7 @@ func releaseReviewVerdict(row store.StepRow) (bool, string) {
 }
 
 // beginRelease moves the clean epic to releasing, so its release runs at once.
-func (r *Runner) beginRelease(ctx context.Context, epic store.EpicRow, at time.Time) error {
+func (r *Runner) beginRelease(ctx context.Context, epic store.ChangeRow, at time.Time) error {
 	if err := r.store.StartRelease(ctx, epic.ID, at); err != nil {
 		return fmt.Errorf("begin release of epic %s: %w", epic.ID, err)
 	}
@@ -218,7 +223,7 @@ func (r *Runner) beginRelease(ctx context.Context, epic store.EpicRow, at time.T
 
 // stopRelease stops the release at the run of act, with the action's output as its reason. The run's release
 // integrator worktree, when it has one, is removed first, so a stop never leaves it behind.
-func (r *Runner) stopRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) stopRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if err := r.removeIntegrator(ctx, epic, act.Run); err != nil {
 		return err
 	}
@@ -232,7 +237,7 @@ func (r *Runner) stopRelease(ctx context.Context, epic store.EpicRow, act Action
 // with no Ending configured is an error. An ending to released or done first lands the epic at at. The landing is
 // stored once, so an earlier release's landing stays. It is written before the phase, so when a pass stops between the
 // two writes, the next pass decides the same ending again and lands the epic then.
-func (r *Runner) endEpic(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if r.ending == nil {
 		return errors.New("no Ending configured")
 	}
@@ -255,7 +260,7 @@ func (r *Runner) endEpic(ctx context.Context, epic store.EpicRow, act Action, at
 // when it has one, is removed first: the merge it holds is pinned. An epic that takes the project file's steps reads
 // them at the candidate first, so the release runs the steps its candidate holds (takeProjectSteps). A candidate whose
 // file refuses is not recorded, and stops the release.
-func (r *Runner) recordCandidate(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	result, err := kinds.ParseReleaseResult(act.Run.Result)
 	if err != nil {
 		return fmt.Errorf("read result of node %s: %w", act.Path, err)
@@ -286,7 +291,7 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.EpicRow, act Ac
 // false. A check that cannot be made, once a transient transport failure of git has been retried (remoteOutput), stops
 // the release with its error, and returns false.
 func (r *Runner) verifyCandidate(
-	ctx context.Context, epic store.EpicRow, act Action, head string, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, head string, at time.Time,
 ) (bool, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {

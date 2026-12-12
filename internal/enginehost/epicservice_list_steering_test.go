@@ -144,7 +144,7 @@ func TestEpicListSteeringEpicWithNoSteererListsEmpty(t *testing.T) {
 	ctx := t.Context()
 	st := epicTestStore(t)
 	const repo = "/work/synthetic-repo"
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: epicServiceID, Repository: repo, Title: "Steering", Phase: "accepted",
 		Approved: "Synthetic approval.", Intent: "Synthetic intent.", Care: "serious", Approach: "Synthetic approach.",
 		Checks:  "just check",

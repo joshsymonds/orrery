@@ -26,7 +26,7 @@ func endTurnOfClaimEpic(t *testing.T, s *Store) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := EpicPlan{Outcome: "work", Tasks: []EpicTaskInput{{
+	plan := PlannerTurnResult{Outcome: "work", Tasks: []EpicTaskInput{{
 		Title: "Write the tell", Deliverable: "the tell lands", Files: []string{"a.go"},
 		Requirements: []string{"R1"}, Gate: "check",
 		Evidence: evidence.Item{

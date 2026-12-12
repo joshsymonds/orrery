@@ -159,7 +159,7 @@ func TestCheckQuestionCallsRefusesEachBadCall(t *testing.T) {
 // line that names it, and the same return calling Q1 passes.
 func TestReturnCheckSendsBackAReturnThatForgetsAnOpenQuestion(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Phase: "accepted", Questions: []store.EpicQuestion{
+	epic := store.ChangeRow{Phase: "accepted", Questions: []store.EpicQuestion{
 		{Seq: 1, Turn: 1, State: store.QuestionOpen, Label: "keep-old-tasks"},
 	}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
@@ -210,7 +210,7 @@ func TestRoleTellsThePlannerToCallEachOpenQuestionEachTurn(t *testing.T) {
 		`question_calls: a JSON array written as a string, like args, of your calls on the questions still open; "" ` +
 			`when none is open.`,
 		"Each turn, call every open question a planner turn asked",
-		"call, stands when the question still waits on its answer, or overtaken when the epic has gone on without it",
+		"call, stands when the question still waits on its answer, or overtaken when the Change has gone on without it",
 		"A question this return replaces with a new one needs no call.",
 		"An overtaken call closes the question in this turn's write",
 		"A question answered while this turn ran keeps its answer, whatever you call it",

@@ -26,9 +26,9 @@ func conflictLeftOut() string {
 
 // conflictEpic returns integrateEpic with tasks 1 to 3, each built on its own revision, and tasks 1 and 2 claimed by the
 // batch.
-func conflictEpic() store.EpicRow {
+func conflictEpic() store.ChangeRow {
 	epic := integrateEpic()
-	epic.Tasks = []store.EpicTask{
+	epic.Tasks = []store.ChangeTask{
 		{Seq: 1, Status: taskDone, Batch: batchPath, Build: store.TaskBuild{Revision: "rev-1"}},
 		{Seq: 2, Status: taskDone, Batch: batchPath, Build: store.TaskBuild{Revision: "rev-2"}},
 		{Seq: 3, Status: taskDone, Build: store.TaskBuild{Revision: "rev-3"}},
@@ -130,7 +130,7 @@ func TestConflictIntegratorStartsRoundOneAtTheCandidate(t *testing.T) {
 }
 
 // pausedConflictEpic returns conflictEpic paused.
-func pausedConflictEpic() store.EpicRow {
+func pausedConflictEpic() store.ChangeRow {
 	epic := conflictEpic()
 	epic.Paused = true
 	return epic

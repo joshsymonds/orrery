@@ -443,12 +443,13 @@ func readBlueprintStrays(ctx context.Context, queries *sqlcgen.Queries, design s
 // agree with one another. A design with nothing stored has an empty record of its own.
 func (s *Store) BlueprintRecord(ctx context.Context, design string) (*orreryv1.BlueprintRecord, error) {
 	record := &orreryv1.BlueprintRecord{Design: design}
-	err := readEngineTx(ctx, s.read.DB, func(queries *sqlcgen.Queries) error {
+	err := readEngineDBTx(ctx, s.read.DB, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		var readErr error
 		if record.Sheets, readErr = readBlueprintSheets(ctx, queries, design); readErr != nil {
 			return readErr
 		}
-		if record.Pins, readErr = readBlueprintPins(ctx, queries, design); readErr != nil {
+		if record.Pins, readErr = readBlueprintPins(ctx, db, design); readErr != nil {
 			return readErr
 		}
 		if record.Captures, readErr = readBlueprintCaptures(ctx, queries, design); readErr != nil {

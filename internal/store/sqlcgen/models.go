@@ -198,6 +198,9 @@ type BlueprintPin struct {
 	Requirement     string
 	Epic            string
 	MovedAtRevision int64
+	Contract        string
+	ContractVersion int64
+	PlanRevision    int64
 }
 
 type BlueprintRegion struct {
@@ -452,6 +455,87 @@ type CronJob struct {
 	Recurring  int64
 	CreatedAt  int64
 	LastFireAt int64
+}
+
+type DeliveryAgreement struct {
+	Design   string
+	Contract string
+}
+
+type DeliveryAttention struct {
+	Contract   string
+	Generation int64
+	State      string
+	Snapshot   string
+	Words      string
+	At         int64
+}
+
+type DeliveryChange struct {
+	ChangeID          string
+	Contract          string
+	Revision          int64
+	Version           int64
+	Number            int64
+	ColourIndex       int64
+	AuthorizedVersion int64
+	AuthorizedPlan    int64
+}
+
+type DeliveryDecision struct {
+	Contract    string
+	Seq         int64
+	Action      string
+	Version     int64
+	Plan        int64
+	Actor       string
+	Session     string
+	At          int64
+	Reason      string
+	Quote       string
+	PendingBody string
+	PendingPlan string
+	Snapshot    string
+}
+
+type DeliveryDesign struct {
+	Design string
+}
+
+type DeliveryHold struct {
+	Epic         string
+	Revision     int64
+	Predecessors string
+	Told         string
+	ToldAt       int64
+	Generation   int64
+}
+
+type DeliveryJudgment struct {
+	Contract string
+	Version  int64
+	Plan     int64
+	Snapshot string
+	Body     string
+	At       int64
+}
+
+type DeliveryPlan struct {
+	Contract string
+	Revision int64
+	Version  int64
+	Body     string
+}
+
+type DeliveryProof struct {
+	Run         string
+	Contract    string
+	Version     int64
+	Plan        int64
+	ChangeID    string
+	Task        int64
+	Requirement string
+	Target      string
 }
 
 type Design struct {

@@ -16,12 +16,12 @@ import (
 
 // rvEpic is an epic in the repository /repo/epic-x, with two Requirements and two Must Not Ship entries, and the
 // reviewers given.
-func rvEpic(reviewerList ...reviewers.Reviewer) store.EpicRow {
-	return store.EpicRow{
+func rvEpic(reviewerList ...reviewers.Reviewer) store.ChangeRow {
+	return store.ChangeRow{
 		ID:         "repo/epic-x",
 		Title:      "Review the epic",
 		Repository: "/repo/epic-x",
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "one"},
 			{ID: "R2", Text: "two"},
 		},
@@ -226,7 +226,7 @@ func TestEpicReviewersStartPromptPrintsNoneForEmptyRequirementsAndMustNotShip(t 
 func TestEpicReviewersStartPromptListsTheGateChangesItsTasksDeclared(t *testing.T) {
 	t.Parallel()
 	epic := rvEpic(rvModel())
-	epic.Tasks = []store.EpicTask{
+	epic.Tasks = []store.ChangeTask{
 		{Seq: 18, Status: "failed", GateChanges: []store.GateChange{{Path: "web/src/app.tsx", Reason: "never shown"}}},
 		{Seq: 19, Status: "done", GateChanges: []store.GateChange{
 			{Path: "web/src/app.test.tsx", Reason: "the epic's integrate failed on this test's History race"},

@@ -16,10 +16,10 @@ const versionedDeliverable = "the version's deliverable"
 
 // versionedTask is task T3 at version 2: the planner's version 1 Deliverable, overlaid by applied version 2, which
 // changes the Deliverable. Its prompts show version 2's Deliverable, as the store's read overlays set it.
-func versionedTask() store.EpicTask {
+func versionedTask() store.ChangeTask {
 	created := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	deliverable := versionedDeliverable
-	return store.EpicTask{
+	return store.ChangeTask{
 		Seq:          3,
 		Title:        "Versioned task",
 		Deliverable:  versionedDeliverable,
@@ -42,7 +42,7 @@ func versionedTask() store.EpicTask {
 
 // assertVersionLinesBeforeDeliverable checks that prompt holds the lines of taskspec.Lines(task) consecutively, right
 // before its Deliverable line, and the sentence saying version 2 governs.
-func assertVersionLinesBeforeDeliverable(t *testing.T, prompt string, task store.EpicTask) {
+func assertVersionLinesBeforeDeliverable(t *testing.T, prompt string, task store.ChangeTask) {
 	t.Helper()
 	spec := taskspec.Lines(task)
 	if len(spec) == 0 {

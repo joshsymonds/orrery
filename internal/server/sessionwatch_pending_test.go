@@ -34,7 +34,7 @@ func addCardEvents(t *testing.T, s *store.Store) {
 	t.Helper()
 	addEngine(t, s)
 	at := time.Unix(eventAt, 0)
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: cardEpic, Repository: "/work/card", Title: "Card epic", Phase: "released", Created: at, Changed: at,
 		Steerer: eventEngine,
 	}
@@ -42,7 +42,7 @@ func addCardEvents(t *testing.T, s *store.Store) {
 		t.Fatalf("CreateEpic: %v", err)
 	}
 	recorded, err := s.RecordEpicCall(
-		t.Context(), cardEpic, store.EpicCaller{Session: eventEngine}, "epic_create", at,
+		t.Context(), cardEpic, store.EpicCaller{Session: eventEngine}, "change_create", at,
 	)
 	if err != nil || !recorded {
 		t.Fatalf("RecordEpicCall = %v, %v, want true, nil", recorded, err)

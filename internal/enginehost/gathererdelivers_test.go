@@ -183,7 +183,7 @@ const gathererDeliversBarText = "These briefs you hold have no capture: none you
 // its commit is shown: the brief's lines, with the earlier judged runs of its item. The brief block that
 // TestBypassFormsGoneInGathererText reads is this text.
 func (g *Gatherers) block(
-	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
+	ctx context.Context, row store.ChangeRow, run store.EvidenceRun, judged []store.EvidenceRun,
 ) (string, error) {
 	lines, err := g.briefLines(ctx, row, []store.EvidenceRun{run}, judged, map[string]bool{})
 	if err != nil {

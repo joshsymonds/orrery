@@ -3049,7 +3049,10 @@ func (x *DesignsDisposeResponse) GetItem() *DesignLedgerItem {
 type DesignsBeginRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The design's id, as List gave it.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Begin exactly the agreement and delivery graph the owner saw.
+	Version       int64 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Plan          int64 `protobuf:"varint,3,opt,name=plan,proto3" json:"plan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3089,6 +3092,20 @@ func (x *DesignsBeginRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *DesignsBeginRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *DesignsBeginRequest) GetPlan() int64 {
+	if x != nil {
+		return x.Plan
+	}
+	return 0
 }
 
 // DesignsBeginResponse names the epics Begin started.
@@ -3397,9 +3414,11 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x1a\n" +
 	"\bboundary\x18\x05 \x01(\tR\bboundary\"I\n" +
 	"\x16DesignsDisposeResponse\x12/\n" +
-	"\x04item\x18\x01 \x01(\v2\x1b.orrery.v1.DesignLedgerItemR\x04item\"%\n" +
+	"\x04item\x18\x01 \x01(\v2\x1b.orrery.v1.DesignLedgerItemR\x04item\"S\n" +
 	"\x13DesignsBeginRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\",\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
+	"\x04plan\x18\x03 \x01(\x03R\x04plan\",\n" +
 	"\x14DesignsBeginResponse\x12\x14\n" +
 	"\x05epics\x18\x01 \x03(\tR\x05epics2\x81\x03\n" +
 	"\aDesigns\x12E\n" +

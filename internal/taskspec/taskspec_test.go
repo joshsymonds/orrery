@@ -11,7 +11,7 @@ import (
 func TestTaskVersionRenderNothingForThePlannersVersion(t *testing.T) {
 	t.Parallel()
 	for _, version := range []int64{0, 1} {
-		task := store.EpicTask{Seq: 2, Version: version}
+		task := store.ChangeTask{Seq: 2, Version: version}
 		if got := Lines(task); got != nil {
 			t.Errorf("Lines at version %d = %q, want nil", version, got)
 		}
@@ -23,7 +23,7 @@ func TestTaskVersionRenderNamesTheCurrentVersionAndSaysItGoverns(t *testing.T) {
 	created := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	deliverable := "the renderer names the version"
 	files := []string{"internal/taskspec/taskspec.go", "internal/build/brief.go"}
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq:     5,
 		Version: 3,
 		Versions: []store.TaskVersion{

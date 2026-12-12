@@ -19,10 +19,12 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 		{"gateway", "-help"},
 		{"routes", "--help"},
 		{"routes", "import", "--help"},
-		{"epic", "--help"},
-		{"epic", "get", "--help"},
-		{"epic", "get", "some-epic", "--help"},
-		{"epic", "answer", "some-epic", "-h"},
+		{"plan", "get", "--help"},
+		{"plan", "decide", "--help"},
+		{"change", "--help"},
+		{"change", "get", "--help"},
+		{"change", "get", "some-epic", "--help"},
+		{"change", "answer", "some-epic", "-h"},
 		{"session", "say", "--help"},
 		{"run", "--help"},
 		{"events", "--help"},
@@ -74,7 +76,7 @@ func TestUsageTextListsLocalAndRemoteUsage(t *testing.T) {
 	t.Parallel()
 	for _, form := range []string{
 		"usage --url URL [--days N] [--json]",
-		"usage --local [--epic ID] [--task T1] [--requirement ID] [--profile NAME] " +
+		"usage --local [--design ID] [--contract ID] [--change ID] [--task T1] [--requirement ID] [--profile NAME]\n      " +
 			"[--store PATH] [--ledger PATH] [--json]",
 	} {
 		if !strings.Contains(usageText, "\n  "+form+" ") && !strings.Contains(usageText, "\n  "+form+"\n") {

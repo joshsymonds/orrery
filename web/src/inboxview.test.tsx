@@ -120,7 +120,7 @@ test("InboxTree Inbox: the head draws the mark, orrery, a search control and New
     assert.ok(head !== null, "the inbox draws no head");
     assert.ok(head.querySelector("svg.mark") !== null, "the head draws no Orrery mark");
     assert.equal(textOf(container, ".inbox-head .name"), "orrery");
-    assert.ok(head.querySelector('button[aria-label="Search sessions and epics"]') !== null, "the head has no search control");
+    assert.ok(head.querySelector('button[aria-label="Search sessions and Changes"]') !== null, "the head has no search control");
     assert.equal(buttonNamed(head, "New").textContent?.trim(), "New");
     assertNone(head.querySelector(".is-attention, .bell"), "the head draws a bell");
   }));
@@ -170,14 +170,14 @@ test("InboxTree Inbox: the search control opens search with an empty field, and 
   const opened: Array<string | null> = [];
   await withInbox({ search: null, onSearch: (text) => { opened.push(text); } }, (container) => {
     assertNone(container.querySelector(".inbox-search"), "the inbox draws a search field while search is closed");
-    container.querySelector<HTMLButtonElement>('button[aria-label="Search sessions and epics"]')?.click();
+    container.querySelector<HTMLButtonElement>('button[aria-label="Search sessions and Changes"]')?.click();
   });
   assert.deepEqual(opened, [""], "the search control does not open search with an empty text");
 
   await withInbox({ search: "" }, (container) => {
     const field = container.querySelector<HTMLInputElement>(".inbox-search input");
     assert.ok(field !== null, "an open search draws no field");
-    assert.equal(field.getAttribute("placeholder"), "Search sessions and epics");
+    assert.equal(field.getAttribute("placeholder"), "Search sessions and Changes");
   });
 });
 
@@ -260,7 +260,7 @@ test("InboxTree Inbox: a search with no project names the words searched", () =>
       "a search with no match does not name its words",
     );
     assert.ok(
-      textOf(container, ".inbox-rows .blank").includes("titles, directories, hosts, states, and the names of epics and contracts"),
+      textOf(container, ".inbox-rows .blank").includes("titles, directories, hosts, states, and the names of Changes and contracts"),
       "a search with no match does not say what search looks at",
     );
   }));

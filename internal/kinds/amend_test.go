@@ -22,9 +22,9 @@ func amendedRows(
 		Attempt:  1,
 	}
 	return Rows{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			Base: "base-1", StoredBase: "stored-2",
-			Requirements: []store.EpicRequirement{{ID: "R1", Text: "the suite passes", Item: item}},
+			Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the suite passes", Item: item}},
 			Amendments:   amendments,
 		},
 		Runs:     []store.NodeRun{integrated},

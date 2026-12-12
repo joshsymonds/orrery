@@ -96,13 +96,13 @@ func TestCallerInterceptorStampsEpicCallsWithTheirSession(t *testing.T) {
 			)
 
 			result, err := epicTableForTest(t, client).Call(
-				context.Background(), "epic_get", json.RawMessage(`{"id":"`+testEpicID+`"}`),
+				context.Background(), "change_get", json.RawMessage(`{"id":"`+testEpicID+`"}`),
 			)
 			if err != nil {
-				t.Fatalf("Table.Call(epic_get) returned error: %v", err)
+				t.Fatalf("Table.Call(change_get) returned error: %v", err)
 			}
 			if result.IsError {
-				t.Fatalf("Table.Call(epic_get) = %+v, want a result without error", result)
+				t.Fatalf("Table.Call(change_get) = %+v, want a result without error", result)
 			}
 			header := svc.recordedHeader()
 			if header == nil {

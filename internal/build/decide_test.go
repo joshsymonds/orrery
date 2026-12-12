@@ -60,27 +60,27 @@ func TestDecideHeld(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "stopped and running is released with a rerun",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: stopped}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: stopped}},
 			want: Action{Kind: ActMove, Next: released},
 		},
 		{
 			name: "stopped and paused waits",
-			view: View{Epic: decideEpic, Paused: true, Task: store.EpicTask{Seq: 3, Build: stopped}},
+			view: View{Epic: decideEpic, Paused: true, Task: store.ChangeTask{Seq: 3, Build: stopped}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "stopped and parked waits",
-			view: View{Epic: decideEpic, Parked: true, Task: store.EpicTask{Seq: 3, Build: stopped}},
+			view: View{Epic: decideEpic, Parked: true, Task: store.ChangeTask{Seq: 3, Build: stopped}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "parked and unparked is released with a rerun, no no verdicts and no decisions carried out",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: parked}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: parked}},
 			want: Action{Kind: ActMove, Next: unparked},
 		},
 		{
 			name: "parked and parked waits",
-			view: View{Epic: decideEpic, Parked: true, Task: store.EpicTask{Seq: 3, Build: parked}},
+			view: View{Epic: decideEpic, Parked: true, Task: store.ChangeTask{Seq: 3, Build: parked}},
 			want: Action{Kind: ActNone},
 		},
 	})
@@ -91,13 +91,13 @@ func TestDecideFresh(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "a fresh task with a branch starts at red on the branch",
-			view: View{Epic: decideEpic, Branch: decideBranch, Task: store.EpicTask{Seq: 3}},
+			view: View{Epic: decideEpic, Branch: decideBranch, Task: store.ChangeTask{Seq: 3}},
 			want: Action{Kind: ActMove, Next: store.TaskBuild{Stage: StageRed, Base: decideBranch}},
 		},
 		{
 			name: "a fresh task with a candidate starts at red on the candidate",
 			view: View{
-				Epic: decideEpic, Branch: decideBranch, Candidate: decideCandidate, Task: store.EpicTask{Seq: 3},
+				Epic: decideEpic, Branch: decideBranch, Candidate: decideCandidate, Task: store.ChangeTask{Seq: 3},
 			},
 			want: Action{Kind: ActMove, Next: store.TaskBuild{Stage: StageRed, Base: decideCandidate}},
 		},
@@ -105,7 +105,7 @@ func TestDecideFresh(t *testing.T) {
 			name: "a task a fail_task climbed before it started starts at red on its rung and the branch",
 			view: View{
 				Epic: decideEpic, Branch: decideBranch,
-				Task: store.EpicTask{Seq: 3, Build: store.ClimbedBuild(store.TaskBuild{}, 2, "lost T1")},
+				Task: store.ChangeTask{Seq: 3, Build: store.ClimbedBuild(store.TaskBuild{}, 2, "lost T1")},
 			},
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
 				Stage: StageRed, Attempt: 2, Base: decideBranch, Failure: "lost T1",
@@ -113,17 +113,17 @@ func TestDecideFresh(t *testing.T) {
 		},
 		{
 			name: "a fresh task with no branch waits",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "a fresh task while paused waits",
-			view: View{Epic: decideEpic, Paused: true, Branch: decideBranch, Task: store.EpicTask{Seq: 3}},
+			view: View{Epic: decideEpic, Paused: true, Branch: decideBranch, Task: store.ChangeTask{Seq: 3}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "a fresh task while parked waits",
-			view: View{Epic: decideEpic, Parked: true, Branch: decideBranch, Task: store.EpicTask{Seq: 3}},
+			view: View{Epic: decideEpic, Parked: true, Branch: decideBranch, Task: store.ChangeTask{Seq: 3}},
 			want: Action{Kind: ActNone},
 		},
 	})
@@ -133,8 +133,8 @@ func TestDecideFresh(t *testing.T) {
 // at it.
 func TestViewCandidate(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: decideEpic, Candidate: decideCandidate}
-	view, err := New(Config{}).view(context.Background(), epic, store.EpicTask{Seq: 3}, decideBranch)
+	epic := store.ChangeRow{ID: decideEpic, Candidate: decideCandidate}
+	view, err := New(Config{}).view(context.Background(), epic, store.ChangeTask{Seq: 3}, decideBranch)
 	if err != nil {
 		t.Fatalf("view: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestDecideRed(t *testing.T) {
 			JudgeReason: "judge wrote nothing",
 		}
 	}
-	redView := View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: red}}
+	redView := View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: red}}
 	earlierKey := runNoVerdictKey(redView, silentRun("red-run-1", 1))
 	noVerdictOnce := red
 	noVerdictOnce.Rerun = 2
@@ -181,22 +181,27 @@ func TestDecideRed(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "no run starts red at the base",
-			view: View{Epic: decideEpic, Branch: decideBranch, Task: store.EpicTask{Seq: 3, Build: red}},
+			view: View{Epic: decideEpic, Branch: decideBranch, Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{
 				Kind: ActStartRun, Phase: StageRed, Revision: decideBranch,
-				ID: RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0, 1),
+				ID: RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0, 1),
 			},
 		},
 		{
 			name: "no run while paused waits",
-			view: View{Epic: decideEpic, Branch: decideBranch, Paused: true, Task: store.EpicTask{Seq: 3, Build: red}},
+			view: View{
+				Epic:   decideEpic,
+				Branch: decideBranch,
+				Paused: true,
+				Task:   store.ChangeTask{Seq: 3, Build: red},
+			},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "run not ended waits",
 			view: View{
 				Epic: decideEpic, Run: &store.EvidenceRun{ID: "red-run"},
-				Task: store.EpicTask{Seq: 3, Build: red},
+				Task: store.ChangeTask{Seq: 3, Build: red},
 			},
 			want: Action{Kind: ActNone},
 		},
@@ -204,7 +209,7 @@ func TestDecideRed(t *testing.T) {
 			name: "run not captured is a note and red moves on",
 			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
 				ID: "red-run", Ended: ended, NotCaptured: "no log",
-			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			}, Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{
 				Kind: ActMove, Next: passed,
 				Notes: []string{"T3 red: not captured: no log"}, Tells: []string{"T3 red: not captured: no log"},
@@ -212,7 +217,7 @@ func TestDecideRed(t *testing.T) {
 		},
 		{
 			name: "a first no verdict reruns red with its key",
-			view: View{Epic: decideEpic, Run: silentRun("red-run", 1), Task: store.EpicTask{Seq: 3, Build: red}},
+			view: View{Epic: decideEpic, Run: silentRun("red-run", 1), Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{Kind: ActMove, Next: noVerdictOnce},
 		},
 		{
@@ -220,7 +225,7 @@ func TestDecideRed(t *testing.T) {
 			view: View{
 				Epic: decideEpic,
 				Run:  silentRun("red-run", 0),
-				Task: store.EpicTask{Seq: 3, Build: withVerdict},
+				Task: store.ChangeTask{Seq: 3, Build: withVerdict},
 			},
 			want: Action{Kind: ActMove, Next: newCapture},
 		},
@@ -229,7 +234,7 @@ func TestDecideRed(t *testing.T) {
 			view: View{
 				Epic: decideEpic,
 				Run:  silentRun("red-run", 1),
-				Task: store.EpicTask{Seq: 3, Build: withVerdict},
+				Task: store.ChangeTask{Seq: 3, Build: withVerdict},
 			},
 			want: Action{
 				Kind: ActMove, Next: passed, Notes: []string{repeated}, Tells: []string{repeated},
@@ -239,7 +244,7 @@ func TestDecideRed(t *testing.T) {
 			name: "passed red moves to implement with the red run",
 			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
 				ID: "red-run", Ended: ended, Verdict: "fails", Passed: true,
-			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			}, Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{Kind: ActMove, Next: passed},
 		},
 		{
@@ -247,7 +252,7 @@ func TestDecideRed(t *testing.T) {
 			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
 				ID: "red-run", Ended: ended, Verdict: evidence.VerdictUndetermined,
 				JudgeReason: "the log shows no test; missing evidence: the output of TestMarker",
-			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			}, Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{
 				Kind: ActMove, Next: passed,
 				Notes: []string{"T3 red: the judge could not tell whether the conclusion holds at the base: " +
@@ -260,7 +265,7 @@ func TestDecideRed(t *testing.T) {
 			name: "red whose conclusion holds at the base is a note and red moves on",
 			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
 				ID: "red-run", Ended: ended, Verdict: "holds",
-			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			}, Task: store.ChangeTask{Seq: 3, Build: red}},
 			want: Action{
 				Kind: ActMove, Next: passed,
 				Notes: []string{"T3 red: the conclusion holds at the base (exit 0)"},
@@ -297,7 +302,7 @@ func TestDecideImplement(t *testing.T) {
 	stepID := StepID(decideEpic, 3, StageImplement, 1, 1, 0, 0)
 	unreadable := View{
 		Epic: decideEpic, Step: implementStep("done", "", "not json", ""),
-		Task: store.EpicTask{Seq: 3, Build: unverdicted},
+		Task: store.ChangeTask{Seq: 3, Build: unverdicted},
 	}
 	const doneCommit = `{"status":"done","summary":"built it","commit":"abc123"}`
 	const doneNoCommit = `{"status":"done","summary":"built it"}`
@@ -305,24 +310,24 @@ func TestDecideImplement(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "no step while paused waits",
-			view: View{Epic: decideEpic, Paused: true, Task: store.EpicTask{Seq: 3, Build: implement}},
+			view: View{Epic: decideEpic, Paused: true, Task: store.ChangeTask{Seq: 3, Build: implement}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "no step without refs takes the refs snapshot",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: implement}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: implement}},
 			want: Action{Kind: ActSnapshot},
 		},
 		{
 			name: "no step with refs starts the implementer",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: snapped}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: snapped}},
 			want: Action{Kind: ActStartStep, Unit: StageImplement, ID: stepID},
 		},
 		{
 			name: "open step waits",
 			view: View{
 				Epic: decideEpic, Step: implementStep("", "", "", ""),
-				Task: store.EpicTask{Seq: 3, Build: snapped},
+				Task: store.ChangeTask{Seq: 3, Build: snapped},
 			},
 			want: Action{Kind: ActNone},
 		},
@@ -331,7 +336,7 @@ func TestDecideImplement(t *testing.T) {
 			view: View{
 				Epic: decideEpic, Step: implementStep("done", "", doneCommit, ""),
 				RefMoves: []RefMove{{Ref: "refs/heads/main", From: "old", To: "new", Parks: true}},
-				Task:     store.EpicTask{Seq: 3, Build: snapped},
+				Task:     store.ChangeTask{Seq: 3, Build: snapped},
 			},
 			want: Action{Kind: ActRefs, Next: implement, Reason: parkingMove},
 		},
@@ -340,7 +345,7 @@ func TestDecideImplement(t *testing.T) {
 			view: View{
 				Epic: decideEpic, Step: implementStep("done", "", doneCommit, ""),
 				RefMoves: []RefMove{{Ref: "refs/remotes/origin/main", From: "old", To: "new"}},
-				Task:     store.EpicTask{Seq: 3, Build: snapped},
+				Task:     store.ChangeTask{Seq: 3, Build: snapped},
 			},
 			want: Action{
 				Kind: ActRefs, Next: implement,
@@ -356,7 +361,7 @@ func TestDecideImplement(t *testing.T) {
 					{Ref: "refs/remotes/origin/main", From: "a", To: "b"},
 					{Ref: "refs/heads/other", From: "c", To: "d", Parks: true},
 				},
-				Task: store.EpicTask{Seq: 3, Build: snapped},
+				Task: store.ChangeTask{Seq: 3, Build: snapped},
 			},
 			want: Action{
 				Kind: ActRefs, Next: implement, Reason: parkingMove,
@@ -367,7 +372,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "ended with no ref moves clears the refs",
 			view: View{
 				Epic: decideEpic, Step: implementStep("done", "", doneCommit, ""),
-				Task: store.EpicTask{Seq: 3, Build: snapped},
+				Task: store.ChangeTask{Seq: 3, Build: snapped},
 			},
 			want: Action{Kind: ActRefs, Next: implement},
 		},
@@ -375,7 +380,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "done with a commit guards the commit before green at the commit",
 			view: View{
 				Epic: decideEpic, Head: "head-sha", Step: implementStep("done", "", doneCommit, ""),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActGuard, Next: store.TaskBuild{
 				Stage: StageGreen, Base: decideBranch, Attempt: 1, RedRun: "red-run", Revision: "abc123",
@@ -385,7 +390,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "done without a commit guards the head before green at the head",
 			view: View{
 				Epic: decideEpic, Head: "head-sha", Step: implementStep("done", "", doneNoCommit, ""),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActGuard, Next: store.TaskBuild{
 				Stage: StageGreen, Base: decideBranch, Attempt: 1, RedRun: "red-run", Revision: "head-sha",
@@ -406,7 +411,7 @@ func TestDecideImplement(t *testing.T) {
 				Step: implementStep(
 					"returned", "needs_context", `{"status":"needs_context","summary":"the spec is short"}`, "",
 				),
-				Task: store.EpicTask{Seq: 3, Build: decidedThrice},
+				Task: store.ChangeTask{Seq: 3, Build: decidedThrice},
 			},
 			want: Action{Kind: ActMove, Next: orchestratingAgain},
 		},
@@ -417,7 +422,7 @@ func TestDecideImplement(t *testing.T) {
 				Step: implementStep(
 					"returned", "needs_context", `{"status":"needs_context","summary":"the spec is short"}`, "",
 				),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActMove, Next: orchestrating},
 		},
@@ -426,7 +431,7 @@ func TestDecideImplement(t *testing.T) {
 			view: View{
 				Epic: decideEpic,
 				Step: implementStep("stopped", "", "", ""),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActPause, Next: store.TaskBuild{
 				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
@@ -437,7 +442,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "engine restart reruns the implementer",
 			view: View{
 				Epic: decideEpic, Step: implementStep("engine_restarted", "", "", ""),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: restartedRerun(store.TaskBuild{
 				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, Step: "impl-step",
@@ -448,7 +453,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "checks failed on the first attempt moves to a second",
 			view: View{
 				Epic: decideEpic, Step: implementStep("checks_failed", "", "", "gate: lint failed"),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActFail, Reason: "checks_failed: gate: lint failed"},
 		},
@@ -456,7 +461,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "checks failed on the second attempt fails",
 			view: View{
 				Epic: decideEpic, Step: implementStep("checks_failed", "", "", "gate: lint failed"),
-				Task: store.EpicTask{Seq: 3, Build: secondAttempt},
+				Task: store.ChangeTask{Seq: 3, Build: secondAttempt},
 			},
 			want: Action{Kind: ActFail, Reason: "checks_failed: gate: lint failed"},
 		},
@@ -464,7 +469,7 @@ func TestDecideImplement(t *testing.T) {
 			name: "overtime on the first attempt moves to a second",
 			view: View{
 				Epic: decideEpic, Step: implementStep("overtime", "", "", "wall time limit reached"),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActFail, Reason: "overtime: wall time limit reached"},
 		},
@@ -476,14 +481,14 @@ func TestDecideStages(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "green with no run starts green at the revision",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 				Stage: StageGreen, Base: decideBranch, Attempt: 1, Revision: "rev",
 			}}},
 			want: Action{
 				Kind:     ActStartRun,
 				Phase:    StageGreen,
 				Revision: "rev",
-				ID:       RunID(decideEpic, store.EpicTask{Seq: 3}, StageGreen, 1, 0),
+				ID:       RunID(decideEpic, store.ChangeTask{Seq: 3}, StageGreen, 1, 0),
 			},
 		},
 		{
@@ -491,7 +496,7 @@ func TestDecideStages(t *testing.T) {
 			view: View{
 				Epic:        decideEpic,
 				ReviewGates: []string{"lint"},
-				Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+				Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 					Stage: StageReview, Base: decideBranch, Attempt: 1, Revision: "rev",
 				}},
 			},
@@ -499,7 +504,7 @@ func TestDecideStages(t *testing.T) {
 		},
 		{
 			name: "verify with no step starts the first finding's verifier",
-			view: View{Epic: decideEpic, Task: store.EpicTask{
+			view: View{Epic: decideEpic, Task: store.ChangeTask{
 				Seq: 3,
 				Build: store.TaskBuild{
 					Stage: StageVerify, Base: decideBranch, Attempt: 1, Revision: "rev", GreenRun: "green-run",

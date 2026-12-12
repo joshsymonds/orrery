@@ -13,8 +13,8 @@ var (
 )
 
 // planRows returns the rows of an epic with turns, tasks and pending triggers.
-func planRows(turns []store.EpicTurn, tasks []store.EpicTask, pending int) Rows {
-	return Rows{Epic: store.EpicRow{Turns: turns, Tasks: tasks}, Pending: pending}
+func planRows(turns []store.EpicTurn, tasks []store.ChangeTask, pending int) Rows {
+	return Rows{Epic: store.ChangeRow{Turns: turns, Tasks: tasks}, Pending: pending}
 }
 
 // withActions returns rows with actions planner actions pending.
@@ -30,7 +30,7 @@ func planNode(mark int64) Node {
 
 func TestPlanDecide(t *testing.T) {
 	t.Parallel()
-	done := []store.EpicTask{{Seq: 1, Status: "done"}}
+	done := []store.ChangeTask{{Seq: 1, Status: "done"}}
 	cases := []struct {
 		name string
 		node Node
@@ -109,7 +109,7 @@ func TestPlanDecide(t *testing.T) {
 			planNode(2),
 			planRows(
 				[]store.EpicTurn{{Seq: 3, State: "succeeded", Outcome: "complete"}},
-				[]store.EpicTask{{Seq: 4, Status: "open"}},
+				[]store.ChangeTask{{Seq: 4, Status: "open"}},
 				0,
 			),
 			Action{Kind: ActRun},
@@ -119,7 +119,7 @@ func TestPlanDecide(t *testing.T) {
 			planNode(2),
 			planRows(
 				[]store.EpicTurn{{Seq: 3, State: "succeeded", Outcome: "complete"}},
-				[]store.EpicTask{{Seq: 1, Turn: 1, Status: "open"}},
+				[]store.ChangeTask{{Seq: 1, Turn: 1, Status: "open"}},
 				0,
 			),
 			Action{Kind: ActRun},
@@ -149,14 +149,14 @@ func TestPlanDecide(t *testing.T) {
 }
 
 // buildRows returns the rows of an epic with base, phase and tasks.
-func buildRows(base, phase string, tasks []store.EpicTask) Rows {
-	return Rows{Epic: store.EpicRow{Base: base, Phase: phase, Tasks: tasks}}
+func buildRows(base, phase string, tasks []store.ChangeTask) Rows {
+	return Rows{Epic: store.ChangeRow{Base: base, Phase: phase, Tasks: tasks}}
 }
 
 func TestBuildDecide(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{Kind: "build", Task: 2}}
-	open := []store.EpicTask{{Seq: 2, Status: "open"}}
+	open := []store.ChangeTask{{Seq: 2, Status: "open"}}
 	cases := []struct {
 		name string
 		node Node
@@ -166,37 +166,37 @@ func TestBuildDecide(t *testing.T) {
 		{
 			"absent task ends with no outcome",
 			node,
-			buildRows("main", "accepted", []store.EpicTask{{Seq: 1, Status: "open"}}),
+			buildRows("main", "accepted", []store.ChangeTask{{Seq: 1, Status: "open"}}),
 			Action{Kind: ActEnd},
 		},
 		{
 			"done task ends with no outcome",
 			node,
-			buildRows("main", "accepted", []store.EpicTask{{Seq: 2, Status: "done"}}),
+			buildRows("main", "accepted", []store.ChangeTask{{Seq: 2, Status: "done"}}),
 			Action{Kind: ActEnd},
 		},
 		{
 			"failed task ends with no outcome",
 			node,
-			buildRows("main", "accepted", []store.EpicTask{{Seq: 2, Status: "failed"}}),
+			buildRows("main", "accepted", []store.ChangeTask{{Seq: 2, Status: "failed"}}),
 			Action{Kind: ActEnd},
 		},
 		{
 			"done task on correcting epic ends with no outcome",
 			node,
-			buildRows("main", "correcting", []store.EpicTask{{Seq: 2, Status: "done"}}),
+			buildRows("main", "correcting", []store.ChangeTask{{Seq: 2, Status: "done"}}),
 			Action{Kind: ActEnd},
 		},
 		{
 			"open run task runs beside another open task",
 			node,
-			buildRows("main", "accepted", []store.EpicTask{{Seq: 1, Status: "open"}, {Seq: 2, Status: "open"}}),
+			buildRows("main", "accepted", []store.ChangeTask{{Seq: 1, Status: "open"}, {Seq: 2, Status: "open"}}),
 			Action{Kind: ActRun},
 		},
 		{
 			"done run task ends even when another task is open",
 			node,
-			buildRows("main", "accepted", []store.EpicTask{{Seq: 1, Status: "open"}, {Seq: 2, Status: "done"}}),
+			buildRows("main", "accepted", []store.ChangeTask{{Seq: 1, Status: "open"}, {Seq: 2, Status: "done"}}),
 			Action{Kind: ActEnd},
 		},
 		{

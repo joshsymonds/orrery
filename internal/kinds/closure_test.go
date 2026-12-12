@@ -34,7 +34,7 @@ func closureNode(revision string) Node {
 // are above closureFixMark, the mark of the fix plan of closureRound.
 func closureRows(review store.Review, steps ...store.StepRow) Rows {
 	return Rows{
-		Epic: store.EpicRow{Tasks: []store.EpicTask{
+		Epic: store.ChangeRow{Tasks: []store.ChangeTask{
 			{Seq: 1, Turn: 3}, {Seq: 2, Turn: 5}, {Seq: 3, Turn: 6},
 		}},
 		Runs:   []store.NodeRun{{Path: closureFixPath, Kind: "plan", Round: closureRound, Mark: closureFixMark}},
@@ -83,13 +83,13 @@ func TestClosurePrepare(t *testing.T) {
 		{
 			"unrevised run on a paused epic gives none",
 			unrevised,
-			Rows{Epic: store.EpicRow{Paused: true}, Review: open},
+			Rows{Epic: store.ChangeRow{Paused: true}, Review: open},
 			Action{Kind: ActNone},
 		},
 		{
 			"unrevised run on a parked epic gives none",
 			unrevised,
-			Rows{Epic: store.EpicRow{Parked: "budget"}, Review: open},
+			Rows{Epic: store.ChangeRow{Parked: "budget"}, Review: open},
 			Action{Kind: ActNone},
 		},
 	})
@@ -132,13 +132,13 @@ func TestClosureStarts(t *testing.T) {
 		{
 			"starts give none on a paused epic",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Review: both},
+			Rows{Epic: store.ChangeRow{Paused: true}, Review: both},
 			Action{Kind: ActNone},
 		},
 		{
 			"starts give none on a parked epic",
 			node,
-			Rows{Epic: store.EpicRow{Parked: "budget"}, Review: both},
+			Rows{Epic: store.ChangeRow{Parked: "budget"}, Review: both},
 			Action{Kind: ActNone},
 		},
 	})
@@ -190,7 +190,7 @@ func TestClosureHolds(t *testing.T) {
 		{
 			"a hold is kept on a paused epic",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Review: one, Steps: []store.StepRow{stopped}},
+			Rows{Epic: store.ChangeRow{Paused: true}, Review: one, Steps: []store.StepRow{stopped}},
 			hold,
 		},
 	})

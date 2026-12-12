@@ -196,7 +196,7 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 		"A further try of a spent line is your judgment",
 		"Ask the owner a catastrophe question only to give up on the change or to change its scope",
 		"So a deliverable never forbids such a change.",
-		"its implementer declares its changes as gate-needed, and the epic's conformance review reads that " +
+		"its implementer declares its changes as gate-needed, and the Change's conformance review reads that " +
 			"declaration.",
 	} {
 		if !strings.Contains(role, want) {
@@ -209,17 +209,24 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 }
 
 // TestRoleMakesReconcilingWithOriginThePlannersJob: the role text tells the planner that a conflict with origin's main,
-// or origin's changes breaking the epic, is the planner's to reconcile by a task or an evidence amendment, and that it
+// or origin's changes breaking the Change, is the planner's to reconcile by a task or an evidence amendment, and that it
 // asks only when reconciling would drop content from a Requirement.
 func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"When a merge with origin's default branch conflicts, or origin's changes break the epic's tasks, gates or " +
+		"When a merge with origin's default branch conflicts, or origin's changes break the Change's tasks, gates or " +
 			"evidence, " +
 			"reconciling is your job, not the owner's",
-		"plan a task that reconciles the epic with origin's default branch",
-		"or return amend_evidence when a Requirement's evidence item no longer runs as written on the new base",
-		"Ask only when reconciling would drop content from a Requirement",
+		"plan a task that reconciles the Change with origin's default branch",
+		"When a Requirement's evidence no longer runs on the new base, use the proof route below",
+		"If reconciling would drop content from a Requirement, flag the threat to the Director",
+		"For a planned Change, never return amend_evidence",
+		"Read the exact canonical claim and proof with plan_get",
+		"return a question to the steering Director",
+		"plan_decide revise",
+		"Only on older work without a Plan",
+		"Never call plan_decide as planner",
+		"meaningfully changed or threatened",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
@@ -227,13 +234,13 @@ func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
 	}
 }
 
-// TestRoleInterfaceWave asserts that the prompt tells the planner to return the epic's interfaces and stubs as design
+// TestRoleInterfaceWave asserts that the prompt tells the planner to return the Change's interfaces and stubs as design
 // tasks, and that a plan with no interfaces returns no design task and says why in a decision.
 func TestRoleInterfaceWave(t *testing.T) {
 	t.Parallel()
 	prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers())
 	for _, want := range []string{
-		"Return the epic's interfaces and stubs as design tasks",
+		"Return the Change's interfaces and stubs as design tasks",
 		"A plan with no interfaces returns no design task, and says why in a decision.",
 	} {
 		if !strings.Contains(prompt, want) {

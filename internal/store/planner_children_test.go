@@ -72,7 +72,7 @@ func planAndBuild() store.EpicWorkflow {
 func createChildEpic(t *testing.T, s *store.Store, workflow store.EpicWorkflow) {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	row := store.EpicRow{
+	row := store.ChangeRow{
 		ID: childEpic, Repository: "/work/synthetic-repo", Base: "main", Title: "Synthetic epic",
 		Approved: "Approved sentence", Intent: "Store the build children", Care: "serious",
 		Approach: "Compare and set", ReleaseThen: "Then line", Checks: "just check", Phase: "accepted",
@@ -84,8 +84,8 @@ func createChildEpic(t *testing.T, s *store.Store, workflow store.EpicWorkflow) 
 }
 
 // childPlan is a valid planner return of tasks tasks, each with a file, a Requirement and a gate.
-func childPlan(tasks int) store.EpicPlan {
-	plan := store.EpicPlan{Outline: "Plan the tasks", Outcome: "work"}
+func childPlan(tasks int) store.PlannerTurnResult {
+	plan := store.PlannerTurnResult{Outline: "Plan the tasks", Outcome: "work"}
 	for i := range tasks {
 		plan.Tasks = append(plan.Tasks, store.EpicTaskInput{
 			Title: fmt.Sprintf("Task %d", i+1), Deliverable: "Deliverable", Files: []string{"a.go"},
@@ -110,7 +110,7 @@ func startPlanRun(t *testing.T, s *store.Store, path string, round int64) store.
 }
 
 // completeChildTurn claims the next turn of childEpic and completes it with plan.
-func completeChildTurn(t *testing.T, s *store.Store, plan store.EpicPlan) {
+func completeChildTurn(t *testing.T, s *store.Store, plan store.PlannerTurnResult) {
 	t.Helper()
 	ctx := context.Background()
 	turn, err := s.ClaimTurn(ctx, childEpic, childClaimedAt())

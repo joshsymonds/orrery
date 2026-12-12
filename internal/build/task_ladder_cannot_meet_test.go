@@ -32,7 +32,7 @@ func ladderCannotMeetView(t *testing.T, attempt, decisions int64) View {
 // blank failure, or with a version, after_tasks or question, is refused with its exact line.
 func TestTaskLadderCannotMeetShape(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	cases := []struct {
 		name   string

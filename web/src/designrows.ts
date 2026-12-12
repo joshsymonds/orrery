@@ -1,5 +1,5 @@
 import { contractSlug } from "./contracts";
-import { listWords, openQuestionsOf, plural } from "./designwords";
+import { deliveryStage, listWords, openQuestionsOf, plural } from "./designwords";
 import { ago } from "./dockwords";
 import type { Design, DesignContract, DesignQuestion, DesignsGetResponse, DesignStep } from "./gen/orrery/v1/designs_pb";
 import { releasedWordsOf } from "./recordwords";
@@ -124,6 +124,8 @@ function contractsAsk(contracts: readonly DesignContract[]): string {
 // designAsks is what a design that owns contracts or epics asks of the owner, under its summary: its open questions, then
 // what its proposed contracts ask, joined by middots. It is "" when it asks nothing.
 export function designAsks(design: Design, record: DesignsGetResponse | undefined): string {
+  const delivery = deliveryStage(design.state);
+  if (delivery) return delivery.tone === "attention" ? delivery.text : "";
   const questions = recordQuestionsOf(record).length;
   return [questions === 0 ? "" : `${plural(questions, "question")} open`, contractsAsk(design.contracts)]
     .filter((part) => part !== "")
@@ -243,6 +245,8 @@ function byPosition(design: Design): DesignContract[] {
 // with contracts all proposed, "4 contracts proposed"; otherwise how many of its contracts are released, building, ended
 // with gaps, waiting, accepted, proposed and set aside, each count that is not zero, in that order.
 export function designStateWords(design: Design, record: DesignsGetResponse | undefined, now: number): string {
+  const delivery = deliveryStage(design.state);
+  if (delivery) return delivery.text;
   if (design.contracts.length === 0) {
     return ownsNothingState(design, record, now)
       .map((part) => part.text)
@@ -276,6 +280,8 @@ export function designStateWords(design: Design, record: DesignsGetResponse | un
 // waits for, and, while some are proposed, that nothing is built until one is accepted. A design that owns nothing and runs
 // nothing says nothing.
 export function designNowSentence(design: Design, record: DesignsGetResponse | undefined): string {
+  const delivery = deliveryStage(design.state);
+  if (delivery) return delivery.sentence;
   const clauses: string[] = [];
   const running = runningStepsOf(design.id, record);
   const scouts = running.filter((step) => step.who === "scout").length;

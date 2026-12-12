@@ -34,9 +34,9 @@ func withRoles(t *testing.T, environ []string, names ...string) []string {
 // judge, from the return check of an epic with that gate, resolved under environ.
 func roleNamesReturn(t *testing.T, environ []string, judge string) []string {
 	t.Helper()
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID:           "orrery-1234567/demo",
-		Requirements: []store.EpicRequirement{{ID: "R1"}},
+		Requirements: []store.ChangeRequirement{{ID: "R1"}},
 		Gates:        []store.EpicGate{commandGate()},
 	}
 	check := returnCheck(context.Background(), epic, store.Review{}, NewResolver(environ, nil), false, nil)
@@ -46,7 +46,7 @@ func roleNamesReturn(t *testing.T, environ []string, judge string) []string {
 func TestRoleNamesJudgeNamingADefinedRolePasses(t *testing.T) {
 	t.Parallel()
 	environ := withRoles(t, nil, "implementer")
-	if err := NewResolver(environ, nil).Judge(t.Context(), store.EpicRow{}, "implementer"); err != nil {
+	if err := NewResolver(environ, nil).Judge(t.Context(), store.ChangeRow{}, "implementer"); err != nil {
 		t.Fatalf("Judge(implementer) = %v, want nil", err)
 	}
 }
@@ -61,9 +61,9 @@ func TestRoleNamesReturnCheckPassesAJudgeNamingADefinedRole(t *testing.T) {
 
 func TestRoleNamesReturnCheckResolvesWriterAndJudgeOfSplitDescendants(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID:           "orrery-1234567/demo",
-		Requirements: []store.EpicRequirement{{ID: "R1"}, {ID: "R2"}},
+		Requirements: []store.ChangeRequirement{{ID: "R1"}, {ID: "R2"}},
 		Gates:        []store.EpicGate{commandGate()},
 	}
 	resolve := NewResolver(withRoles(t, nil, "reviewer"), nil)
@@ -90,7 +90,7 @@ func TestRoleNamesReturnCheckResolvesWriterAndJudgeOfSplitDescendants(t *testing
 func TestRoleNamesJudgeNamingNoRoleIsRefusedListingTheDefinedRoles(t *testing.T) {
 	t.Parallel()
 	environ := withRoles(t, nil, "implementer", "reviewer")
-	err := NewResolver(environ, nil).Judge(t.Context(), store.EpicRow{}, "nobody")
+	err := NewResolver(environ, nil).Judge(t.Context(), store.ChangeRow{}, "nobody")
 	if !errors.Is(err, roles.ErrNoRole) {
 		t.Fatalf("Judge(nobody) = %v, want an error wrapping roles.ErrNoRole", err)
 	}
@@ -117,7 +117,7 @@ func TestRoleNamesJudgeReadsNothingOnTheEpicsHost(t *testing.T) {
 	environ := withRoles(t, nil, "implementer")
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
 	resolve := NewResolver(environ, hostexec.Map{"remote": recorder})
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Host: "remote"}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Host: "remote"}
 	if err := resolve.Judge(t.Context(), epic, "implementer"); err != nil {
 		t.Fatalf("Judge(implementer) = %v, want nil", err)
 	}

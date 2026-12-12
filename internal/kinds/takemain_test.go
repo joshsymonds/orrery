@@ -31,7 +31,7 @@ const (
 // starts its resolver step, waits for it while it runs, and records it once it has ended.
 func TestTakeMainDecidesARunWithNoMergeCommit(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "epic-take", Phase: "building", StoredBase: "base-1"}
+	epic := store.ChangeRow{ID: "epic-take", Phase: "building", StoredBase: "base-1"}
 	paused, releasing := epic, epic
 	paused.Paused = true
 	releasing.Phase = store.PhaseReleasing

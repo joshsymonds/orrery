@@ -62,7 +62,7 @@ func repeatFail(f *passFixture, attempt int64, output, reason string) int {
 // repeatCommit commits a change to task 1's implement worktree, so that its HEAD holds a tree it did not hold before.
 func repeatCommit(f *passFixture) {
 	f.t.Helper()
-	dir := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	dir := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	if err := os.WriteFile(filepath.Join(dir, "invented.txt"), []byte("an invented change\n"), 0o600); err != nil {
 		f.t.Fatalf("write change: %v", err)
 	}
@@ -73,7 +73,7 @@ func repeatCommit(f *passFixture) {
 // repeatReset resets task 1's implement worktree to the base, so its HEAD holds the tree the first try ran against.
 func repeatReset(f *passFixture) {
 	f.t.Helper()
-	buildRun(f.t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "reset", "-q", "--hard", f.base)
+	buildRun(f.t, ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), "reset", "-q", "--hard", f.base)
 }
 
 // repeatTurnOf returns the derived id of task 1's orchestrate step on the build's current try: the turn that decides a

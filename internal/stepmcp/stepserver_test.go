@@ -9,15 +9,15 @@ import (
 	"testing"
 )
 
-// stepToolsListFixture is the tools array of the step server's tools/list reply: the nineteen step tools, each with the
+// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-one step tools, each with the
 // Director's description and input schema.
 const stepToolsListFixture = "testdata/step_tools_list.json"
 
-// stepToolNames returns the nineteen tools a step session is served, in name order.
+// stepToolNames returns the twenty-one tools a step session is served, in name order.
 func stepToolNames() []string {
 	return []string{
+		"change_get",
 		"command_metrics",
-		"epic_get",
 		"evidence_attach",
 		"evidence_capture",
 		"evidence_captures",
@@ -28,6 +28,8 @@ func stepToolNames() []string {
 		"failure_list",
 		"machine_history",
 		"machine_now",
+		"plan_decide",
+		"plan_get",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -77,8 +79,8 @@ func sortedToolNames(tools []listedTool) []string {
 	return names
 }
 
-// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the nineteen step
-// tools, that the committed fixture names the same nineteen, and that each served tool has the fixture's description
+// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-one step
+// tools, that the committed fixture names the same twenty-one, and that each served tool has the fixture's description
 // and input schema.
 func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	t.Parallel()
@@ -190,8 +192,8 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"step_start", "evidence_capture", "step_status", "step_result", "step_check", "step_list", "epic_get",
-		"evidence_get", "evidence_list",
+		"step_start", "evidence_capture", "step_status", "step_result", "step_check", "step_list", "change_get",
+		"evidence_get", "evidence_list", "plan_get", "plan_decide",
 	} {
 		if !strings.Contains(step, name) {
 			t.Errorf("step instructions do not name %s", name)

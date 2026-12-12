@@ -17,7 +17,7 @@ func TestEpicTaskContributesReadBackInOrder(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, id, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := EpicPlan{
+	plan := PlannerTurnResult{
 		Tasks: []EpicTaskInput{
 			{
 				Title: "Contribute in order", Deliverable: "contributions keep their order",

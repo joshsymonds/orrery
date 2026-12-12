@@ -15,7 +15,7 @@ func TestDecideClosureEvidenceKind(t *testing.T) {
 	closure := evidence.Item{Kind: evidence.KindClosure, Conclusion: "the round's closure holds"}
 	t.Run("a closure-kind task in a correction round runs no red and no green", func(t *testing.T) {
 		t.Parallel()
-		fresh := View{Epic: decideEpic, Branch: decideBranch, Task: store.EpicTask{Seq: 3, Evidence: closure}}
+		fresh := View{Epic: decideEpic, Branch: decideBranch, Task: store.ChangeTask{Seq: 3, Evidence: closure}}
 		wantFresh := Action{
 			Kind: ActMove, Next: store.TaskBuild{Stage: StageImplement, Attempt: 1, Base: decideBranch},
 		}
@@ -25,7 +25,7 @@ func TestDecideClosureEvidenceKind(t *testing.T) {
 
 		implement := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Step: "impl-step"}
 		done := View{
-			Epic: decideEpic, Task: store.EpicTask{Seq: 3, Evidence: closure, Build: implement},
+			Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Evidence: closure, Build: implement},
 			Step: &store.StepRow{
 				ID: "impl-step", End: endDone, Result: `{"status":"done","summary":"built it","commit":"abc123"}`,
 			},
@@ -45,7 +45,7 @@ func TestDecideClosureEvidenceKind(t *testing.T) {
 			Stage: StageImplement, Base: decideBranch, Attempt: 1, Step: "impl-step", GatePos: 2, FindingPos: 3,
 		}
 		done := View{
-			Epic: decideEpic, Task: store.EpicTask{Seq: 3, Evidence: closure, Build: implement},
+			Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Evidence: closure, Build: implement},
 			Step: &store.StepRow{
 				ID: "impl-step", End: endDone, Result: `{"status":"done","summary":"built it","commit":"abc123"}`,
 			},
@@ -56,7 +56,7 @@ func TestDecideClosureEvidenceKind(t *testing.T) {
 			t.Fatalf("guard decision = %+v, want %+v", guard, want)
 		}
 
-		atReview := View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Evidence: closure, Build: guard.Next}}
+		atReview := View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Evidence: closure, Build: guard.Next}}
 		wantAccept := Action{Kind: ActAccept, Next: reviewed, Reason: ReviewUnreviewed}
 		if got := Decide(atReview); !reflect.DeepEqual(got, wantAccept) {
 			t.Fatalf("review decision = %+v, want %+v", got, wantAccept)

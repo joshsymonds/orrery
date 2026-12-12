@@ -102,11 +102,11 @@ func resumeReleaseByPlanner(ctx context.Context, queries *sqlcgen.Queries, epic 
 
 // judgeVerdictRefusal is the format of the refusal of a planner's resume_release of a release whose judge stopped it
 // with a verdict, and its one verb takes the epic's id. It names the planner's way on: a cannot-proceed question to the
-// steerer, whose resume is the steerer's own epic_release.
+// steerer, whose resume is the steerer's own change_release.
 const judgeVerdictRefusal = "epic %s: its release judge found the release short of its postconditions, and the " +
 	"planner does not overrule the judge of its own epic; ask the steerer a cannot-proceed question that names each " +
 	"gap the judge listed with your reading of it, and whose choice to resume says the steerer resumes the release " +
-	"with epic_release"
+	"with change_release"
 
 // The ends of a release judge's step that carry its verdict on the release: done, whose return says whether the
 // release met its postconditions, and goal_unmet, a return that the step's own judge found short of its task twice and

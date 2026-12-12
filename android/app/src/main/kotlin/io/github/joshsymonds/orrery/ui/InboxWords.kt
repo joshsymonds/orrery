@@ -71,7 +71,7 @@ internal const val UNBOUND_LINE = "Not bound to a conversation. Restart it with 
 internal fun designNameOf(design: DesignRow): String = design.title.ifBlank { design.id }
 
 /** A design's state line on the phone sheet's head: "design · " and its state as served. */
-internal fun designStateLineOf(design: DesignRow): String = "design · ${design.state}"
+internal fun designStateLineOf(design: DesignRow): String = "design · ${deliveryStatus(design.state)?.pill?.text ?: design.state}"
 
 /** A conversation's second line at [now], in unix seconds; a row with no pane has none, its own row draws its thing. */
 internal fun convoLineOf(convo: Convo, now: Long): String {

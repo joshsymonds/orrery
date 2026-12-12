@@ -64,7 +64,7 @@ test("TaskBand: an asking epic's pin draws its slug, its state and task words, a
     assert.equal(textOf(pin, ".slug"), "rota-export");
     assert.equal(textOf(pin, ".words"), "building · 49 min · 2 of 7 tasks done");
     assert.equal(textOf(pin, ".blocker"), "asks you a question · 2 min");
-    assert.equal(textOf(pin, ".open"), "open the epic");
+    assert.equal(textOf(pin, ".open"), "open the Change");
     assert.equal(textOf(pin, ".chev"), "›");
   }));
 
@@ -119,7 +119,7 @@ test("TaskBand: the strip draws one chip per task in task order, each with five 
 
 test("TaskBand: the strip is labelled as this epic's tasks, and only the current chip is marked", () =>
   withRender(<ContextBand detail={epicOf(rota)} now={now} current="T2" onOpenEpic={() => {}} onOpenTask={() => {}} />, (container) => {
-    assert.equal(container.querySelector("nav.tstrip")?.getAttribute("aria-label"), "this epic's tasks");
+    assert.equal(container.querySelector("nav.tstrip")?.getAttribute("aria-label"), "this Change's tasks");
     const chips = chipsOf(container);
     assert.deepEqual(
       chips.map((chip) => chip.getAttribute("aria-current")),

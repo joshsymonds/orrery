@@ -24,8 +24,8 @@ const (
 
 // notBeforeRequirement returns the Requirement id, with the text given, whose evidence item is marked read after release
 // when marked is set. Its item captures a script and holds when its judge passes.
-func notBeforeRequirement(id, text string, marked bool) store.EpicRequirement {
-	return store.EpicRequirement{
+func notBeforeRequirement(id, text string, marked bool) store.ChangeRequirement {
+	return store.ChangeRequirement{
 		ID:       id,
 		Text:     text,
 		Kind:     "test",
@@ -39,7 +39,7 @@ func notBeforeRequirement(id, text string, marked bool) store.EpicRequirement {
 
 // notBeforeTask returns a task of the walk, titled title and on file, that claims requirement and carries its evidence
 // item.
-func notBeforeTask(title, file string, requirement store.EpicRequirement) store.EpicTaskInput {
+func notBeforeTask(title, file string, requirement store.ChangeRequirement) store.EpicTaskInput {
 	return store.EpicTaskInput{
 		Title: title, Deliverable: "the runner", Files: []string{file}, Requirements: []string{requirement.ID},
 		Gate: "check", Evidence: requirement.Item,
@@ -54,10 +54,10 @@ func newHostedWalkWorld(t *testing.T) (*integrateWorld, *hostexectest.Recorder, 
 	s, path := openNodeStore(t)
 	repo, base := nodeRepo(t)
 	nodeGit(t, repo, "update-ref", integrateBranch, base)
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Host: notBeforeEpicHost, Repository: repo, Base: base, Title: "Integrate the marked batch",
 		Phase: runPhase, Created: runClock(), Changed: runClock(), Gates: nodeGates(),
-		DoneGates: []string{integrateDoneGate}, Requirements: []store.EpicRequirement{
+		DoneGates: []string{integrateDoneGate}, Requirements: []store.ChangeRequirement{
 			notBeforeRequirement("R1", "the runner runs", false),
 			notBeforeRequirement("R2", "the release lands", true),
 		},
@@ -89,7 +89,7 @@ func TestAfterReleaseNotBeforePromptTellsTheStep(t *testing.T) {
 	unmarked := notBeforeRequirement("R1", "the runner runs", false)
 	prompt, err := verifyPrompt(verifyFacts{
 		what: "the candidate of " + integrateBatch, base: "base-1", head: "head-1",
-		requirements: []store.EpicRequirement{unmarked, marked},
+		requirements: []store.ChangeRequirement{unmarked, marked},
 	})
 	if err != nil {
 		t.Fatalf("verifyPrompt: %v", err)
@@ -123,7 +123,7 @@ func walkHostedBatch(t *testing.T, w *integrateWorld) string {
 	first := w.commit(w.base, "internal/a/x.go", "one\n")
 	second := w.commit(w.base, "b.go", "two\n")
 	w.pass()
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{
 			notBeforeTask("first", "internal/a/x.go", notBeforeRequirement("R2", "the release lands", true)),
 			notBeforeTask("second", "b.go", notBeforeRequirement("R1", "the runner runs", false)),

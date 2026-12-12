@@ -17,7 +17,7 @@ const scopeDefaultRef = "refs/heads/main"
 // commit, so commit is one of the step's commits.
 func detachStep(t *testing.T, f *passFixture, commit string) {
 	t.Helper()
-	buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "checkout", "-q", "--detach", commit)
+	buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), "checkout", "-q", "--detach", commit)
 }
 
 // TestRefMovesScopeImplementerUnrelatedBranchTellsNothing covers E2-R2: a branch another session moves during an

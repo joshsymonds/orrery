@@ -2,6 +2,7 @@ import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignContract, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { recordQuestionsOf, shippedPhase } from "./designrows";
+import { deliveryStage } from "./designwords";
 import { blockOf, type EpicBlock, repositoryName } from "./epics";
 import type { HostSight } from "./hostreach";
 import { epicNeeds } from "./needs";
@@ -260,7 +261,7 @@ export function buildTree(input: TreeInput): Project[] {
   for (const design of (input.designs ?? []).filter((candidate) => !standIn(candidate)).sort(byCreated)) {
     const conversation = drawnRow(rowByConvo.get(design.conversation));
     const children = designChildren(design, items, claimed);
-    const asks = recordQuestionsOf(records.get(design.id)).length > 0;
+    const asks = designHasQuestion(design, records.get(design.id));
     if (conversation === undefined && (!inbox || (children.length === 0 && !asks))) {
       continue;
     }
@@ -445,9 +446,14 @@ export function waits(hung: Hung): boolean {
   );
 }
 
+function designHasQuestion(design: Design, record: DesignsGetResponse | undefined): boolean {
+  const delivery = deliveryStage(design.state);
+  return delivery ? delivery.tone === "attention" : recordQuestionsOf(record).length > 0;
+}
+
 // designWaits says whether a design waits on you of itself: its record holds questions with no answer yet.
 export function designWaits(node: DesignNode): boolean {
-  return recordQuestionsOf(node.record).length > 0;
+  return designHasQuestion(node.design, node.record);
 }
 
 // restingStates are the states of a row whose conversation is at rest: it is not working, and has neither failed nor

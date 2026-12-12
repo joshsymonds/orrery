@@ -404,8 +404,8 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 // stderr and why, so a top-level node takes the planner's node park and never a question to the owner.
 func TestEvidenceEnvironmentExit(t *testing.T) {
 	t.Parallel()
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	epic := store.EpicRow{Requirements: []store.EpicRequirement{r1}}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	epic := store.ChangeRow{Requirements: []store.ChangeRequirement{r1}}
 	repeated := "R1 green: failed: not captured: " + store.EnvironmentNotCaptured("", noSlotAgain) + "; " + stall("R1")
 	cases := []decideCase{
 		{

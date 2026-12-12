@@ -209,7 +209,7 @@ func TestStepStartDefaultHostEpicHostKept(t *testing.T) {
 	f := newDefaultHostRig(t, "b")
 	workspace := defaultHostWorkspace(t, f.fleet, "a")
 	created := time.Unix(turnStarted, 0)
-	if err := f.st.CreateEpic(t.Context(), store.EpicRow{
+	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: defaultHostEpic, Repository: workspace, Host: "a", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

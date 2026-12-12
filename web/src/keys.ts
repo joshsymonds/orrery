@@ -191,7 +191,7 @@ export const keyGroups: readonly KeyGroup[] = [
       },
       {
         caps: ["1", "…", "9"],
-        text: "on an epic's page: pick that option",
+        text: "on a Change's page: pick that option",
         acts: [{ chords: Array.from({ length: 9 }, (_, index) => ({ key: String(index + 1) })), in: ["epic-page"] }],
       },
       { caps: ["⏎"], text: "send", acts: [{ chords: [{ key: "Enter" }], in: boxes }] },

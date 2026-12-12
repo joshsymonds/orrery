@@ -275,16 +275,16 @@ fun EpicScreen(
         }
         when (current) {
             EpicLoad.Loading -> Text(
-                "loading the epic…",
+                "loading the Change…",
                 modifier = Modifier.padding(OrreryTokens.Space.sixteen),
             )
             EpicLoad.Failed -> Column(modifier = Modifier.padding(OrreryTokens.Space.sixteen)) {
-                Text("The server could not read this epic.", color = OrreryTokens.Role.bad)
+                Text("The server could not read this Change.", color = OrreryTokens.Role.bad)
                 TextButton(onClick = { generation++ }) {
                     Text("Try again")
                 }
             }
-            EpicLoad.NotFound -> Text("epic not found", modifier = Modifier.padding(OrreryTokens.Space.sixteen))
+            EpicLoad.NotFound -> Text("Change not found", modifier = Modifier.padding(OrreryTokens.Space.sixteen))
             is EpicLoad.Loaded -> EpicBody(
                 loaded = current,
                 now = nowAt,

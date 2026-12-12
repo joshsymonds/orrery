@@ -22,8 +22,8 @@ const epicSummaryInstruction = "Summarize this epic in one or two plain sentence
 // EpicSummaryStore reads the epics that have no summary, reads one stored epic, and stores a summary for one. *store.Store
 // satisfies it.
 type EpicSummaryStore interface {
-	UnsummarizedEpics(ctx context.Context) ([]store.EpicRow, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	UnsummarizedEpics(ctx context.Context) ([]store.ChangeRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	SetEpicSummary(ctx context.Context, id, summary string) error
 }
 
@@ -150,7 +150,7 @@ func (e *EpicSummaries) wokenEpic(ctx context.Context, id string) {
 // reply is logged, leaves the summary empty and holds the epic's next call until its wait ends, when its deadline wakes
 // the epic. A good reply forgets the epic's failures. The write ignores ctx's cancellation, so a stop that lands after a reply
 // still stores it, and a write the store refuses is logged and kept for a retry to write again.
-func (e *EpicSummaries) summarize(ctx context.Context, row store.EpicRow) {
+func (e *EpicSummaries) summarize(ctx context.Context, row store.ChangeRow) {
 	raw, err := e.cfg.Haiku.Call(ctx, epicSummarySchema,
 		haikuprompt.Input(epicSummaryInstruction, haikuprompt.Part{Tag: "contract", Text: epicSummaryText(row)}))
 	if err != nil {
@@ -192,6 +192,6 @@ func epicSummaryOf(raw json.RawMessage) (string, error) {
 
 // epicSummaryText renders the title, intent and approach of row, each as `Label: text`. They are the only parts of an
 // epic a summary reads.
-func epicSummaryText(row store.EpicRow) string {
+func epicSummaryText(row store.ChangeRow) string {
 	return fmt.Sprintf("Title: %s\nIntent: %s\nApproach: %s\n", row.Title, row.Intent, row.Approach)
 }

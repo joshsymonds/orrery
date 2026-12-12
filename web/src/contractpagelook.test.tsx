@@ -286,7 +286,7 @@ test("ContractPageLook: an epic's contract door draws the contract as a section.
   withApp(t.signal, 1600, { rows: [conversationRow()], epics: epicsOf(), address: epicContractAddress }, async ({ container }) => {
     await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the door draws the record");
     const page = container.querySelector<HTMLElement>(
-      'article.held-card[aria-label="tide-alerts"] section.page[aria-label="epic"] section.page[aria-label="contract"]',
+      'article.held-card[aria-label="tide-alerts"] section.page[aria-label="Change"] section.page[aria-label="contract"]',
     );
     assert.ok(page !== null && titleAndRecord(page), "the epic page holds the contract's title row, then its record");
   }));

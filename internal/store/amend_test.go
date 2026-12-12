@@ -54,7 +54,7 @@ func createAmendEpic(t *testing.T, s *Store) {
 	t.Helper()
 	row := fullEpic(amendEpic)
 	row.Base = amendBase
-	row.Requirements = []EpicRequirement{
+	row.Requirements = []ChangeRequirement{
 		{ID: "R1", Text: "quiet steps restart", Item: oldAmendItem()},
 		{ID: "R3", Text: "the store keeps runs", Item: runItem()},
 	}

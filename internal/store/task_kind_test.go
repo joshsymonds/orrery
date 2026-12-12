@@ -21,7 +21,7 @@ func TestDesignTaskKindStored(t *testing.T) {
 	}
 	design := dependsOnTask("Design the index")
 	design.Kind = TaskKindDesign
-	plan := EpicPlan{
+	plan := PlannerTurnResult{
 		Outline: "Design the index, then build it",
 		Tasks:   []EpicTaskInput{design, dependsOnTask("Build the index")},
 		Outcome: "work",

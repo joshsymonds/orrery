@@ -56,7 +56,7 @@ class SteerMenuTest {
         const val OTHER_PROJECT = "sess-other-project"
         const val CONTINUED = "sess-continued"
         const val REFUSAL = "example refusal from orreryd"
-        const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the epic again…"
+        const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the Change again…"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
@@ -183,7 +183,7 @@ class SteerMenuTest {
             assertEquals("live headless other · running", rowText("steer-row-$LIVE_HEADLESS"))
             composeRule.onNodeWithTag("steer-new").assertIsEnabled()
             assertEquals(
-                "A new conversation in synthetic-repo starts with the contract and the epic’s log",
+                "A new conversation in synthetic-repo starts with the contract and the Change’s log",
                 rowText("steer-new"),
             )
             for (label in EXCLUDED_LABELS) {

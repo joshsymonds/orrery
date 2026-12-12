@@ -19,7 +19,7 @@ var errNoWaitRefs = errors.New("no reader of ref conditions is configured")
 // the epic that holds the wait. Read returns what the read saw, or the error that says why the condition could not be
 // read. The Runner calls Read on a goroutine of its own, so no pass waits on it.
 type WaitRefs interface {
-	Read(ctx context.Context, epic store.EpicRow, condition store.WaitCondition) (RefSight, error)
+	Read(ctx context.Context, epic store.ChangeRow, condition store.WaitCondition) (RefSight, error)
 }
 
 // RefSight is what a read of a ref condition saw. Holds reports whether the condition holds, and Detail says what the read
@@ -33,7 +33,7 @@ type RefSight struct {
 type noWaitRefs struct{}
 
 // Read refuses every read, with errNoWaitRefs.
-func (noWaitRefs) Read(context.Context, store.EpicRow, store.WaitCondition) (RefSight, error) {
+func (noWaitRefs) Read(context.Context, store.ChangeRow, store.WaitCondition) (RefSight, error) {
 	return RefSight{}, errNoWaitRefs
 }
 
@@ -53,7 +53,7 @@ func NewRefReader(hosts hostexec.Hosts, roots map[string]hostrepo.RootLister) *R
 // Read fetches origin's refs that the condition's ref names into the checkout (hostrepo.FetchWaitRef), then reads each of
 // them in name order and stops at the first that holds the condition. A condition the reader cannot read is refused
 // before git runs for it.
-func (r *RefReader) Read(ctx context.Context, epic store.EpicRow, condition store.WaitCondition) (RefSight, error) {
+func (r *RefReader) Read(ctx context.Context, epic store.ChangeRow, condition store.WaitCondition) (RefSight, error) {
 	if err := checkCondition(condition); err != nil {
 		return RefSight{}, err
 	}

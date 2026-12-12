@@ -10,6 +10,7 @@ import { create } from "@bufbuild/protobuf";
 import { contractSlug } from "./contracts";
 import {
   clockOf,
+  deliveryStage,
   type NodeTone,
   openQuestionsOf,
   passStandOf,
@@ -63,6 +64,8 @@ function dotOfNode(node: NodeTone): DotTone {
 
 // designDots are the dots of a design's face: one per contract, in position order, each in its contract's tone.
 export function designDots(design: Design): DotTone[] {
+  const delivery = deliveryStage(design.state);
+  if (delivery) return [dotOfNode(delivery.tone)];
   return [...design.contracts]
     .sort((left, right) => Number(left.position - right.position))
     .map((contract) => dotOfNode(standOf(contract, design.contracts, noGets).node));
@@ -132,7 +135,7 @@ export function contractPills(
   }
   const version = contract.version > 0n ? [`v${contract.version}`] : [];
   if (contract.state === "accepted") {
-    const epic = stand.key === "accepted" ? [] : [`its epic ${movingStands.includes(stand.key) ? "is " : ""}${stand.words}`];
+    const epic = stand.key === "accepted" ? [] : [`its Change ${movingStands.includes(stand.key) ? "is " : ""}${stand.words}`];
     const words = [acceptedForYou(get) ? "accepted for you" : "accepted", ...version, ...epic];
     return [{ text: words.join(" · "), tone: "ok" }];
   }
@@ -321,6 +324,8 @@ export function designPills(
   now: number,
   conversationEnded: boolean,
 ): HeldPill[] {
+  const delivery = deliveryStage(design.state);
+  if (delivery) return [{ text: delivery.text, tone: delivery.tone }];
   const delegated: HeldPill[] =
     get !== null && get.delegations.length > 0 && acceptedByConversation(get).size === 0
       ? [{ text: "decisions delegated", tone: "engine" }]

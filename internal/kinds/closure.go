@@ -107,7 +107,7 @@ func latestClosure(finding store.LedgerFinding) (store.Closure, bool) {
 // The closure is closed, names no step, since no verifier ran, and its reason cites the decision that answered:
 // `closed by decision <id> (answers Q<n> with <choice>): <text>`, with no `: <text>` when the text is empty. A later
 // answer with another choice or with other keeps the finding to its verifier, and so does no such question at all.
-func decisionClosure(epic store.EpicRow, round int64, finding string) (store.Closure, bool) {
+func decisionClosure(epic store.ChangeRow, round int64, finding string) (store.Closure, bool) {
 	closes := func(choice store.EpicChoice) bool { return slices.Contains(choice.Closes, finding) }
 	var latest store.EpicQuestion
 	for _, question := range epic.Questions {

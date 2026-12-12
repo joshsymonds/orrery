@@ -131,7 +131,7 @@ test("Find: an agent-finished item's name and description are searched, and its 
 test("Find: an interrupted item and a call that created an epic are not searched, while a compaction is", () => {
   const items = [
     item({ kind: "interrupted", text: "lint" }),
-    item({ kind: "tool", tool: "epic_create", input: "lint", id: "e1", epic: "o/s" }),
+    item({ kind: "tool", tool: "change_create", input: "lint", id: "e1", epic: "o/s" }),
     item({ kind: "result", id: "e1", text: "lint", error: false }),
     item({ kind: "compaction", text: "lint", trigger: "manual", tokens: 9000n }),
   ];

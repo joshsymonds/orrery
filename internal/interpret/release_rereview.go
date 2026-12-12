@@ -212,7 +212,7 @@ func originSinceLines(
 // read as its start, head as its head, its earlier verdict as its evidence and why it reviews again as its reason,
 // which its start reads (startReleaseReview). Each run is stamped at, the round's own time.
 func (r *Runner) settleReviews(
-	ctx context.Context, epic store.EpicRow, run store.NodeRun, merge integratorMerge, ret integratorReturn,
+	ctx context.Context, epic store.ChangeRow, run store.NodeRun, merge integratorMerge, ret integratorReturn,
 	earlier []earlierReview, head string, at time.Time,
 ) ([]store.ReleaseRun, []string, error) {
 	if len(earlier) == 0 {

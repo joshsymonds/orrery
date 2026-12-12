@@ -65,7 +65,10 @@ func designEventsIn(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 	if err != nil {
 		return nil, err
 	}
-	var events []DesignEvent
+	events, err := deliveryEvents(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
 	for _, record := range records {
 		var owed []DesignEvent
 		owed, err = owedDesignEvents(ctx, queries, record.ID)

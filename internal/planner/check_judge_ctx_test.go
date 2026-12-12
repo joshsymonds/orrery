@@ -18,13 +18,13 @@ type endedCtxResolver struct {
 }
 
 // Gate records whether its context had ended, and resolves the gate.
-func (r *endedCtxResolver) Gate(ctx context.Context, _ store.EpicRow, _ string) error {
+func (r *endedCtxResolver) Gate(ctx context.Context, _ store.ChangeRow, _ string) error {
 	r.gatesEnded = append(r.gatesEnded, ctx.Err() != nil)
 	return nil
 }
 
 // Judge records whether its context had ended, and refuses the unknown role.
-func (r *endedCtxResolver) Judge(ctx context.Context, _ store.EpicRow, name string) error {
+func (r *endedCtxResolver) Judge(ctx context.Context, _ store.ChangeRow, name string) error {
 	r.judgesEnded = append(r.judgesEnded, ctx.Err() != nil)
 	return fmt.Errorf("resolve judge: %w: %q", roles.ErrNoRole, name)
 }
@@ -34,7 +34,7 @@ func (r *endedCtxResolver) Judge(ctx context.Context, _ store.EpicRow, name stri
 func TestReturnCheckJudgeResolvesUnderTheCheckContext(t *testing.T) {
 	t.Parallel()
 	resolve := &endedCtxResolver{}
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()

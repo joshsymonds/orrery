@@ -22,7 +22,7 @@ func TestEpicReportTextNamesTheFindingsClosedByDecision(t *testing.T) {
 		}},
 	}
 	flow := store.EpicFlow{
-		Epic: store.EpicRow{Phase: "released"},
+		Epic: store.ChangeRow{Phase: "released"},
 		Review: store.Review{
 			Frozen: "frozen-1", Ledger: []store.LedgerFinding{decided, verified},
 			Rounds: []store.ReviewRound{{Round: 1, Outcome: "passed"}},

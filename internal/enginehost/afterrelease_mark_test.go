@@ -24,7 +24,7 @@ func afterReleaseOfContract(requirements []*v1.EpicRequirement) []bool {
 
 // afterReleaseOfRows returns whether the evidence item of each stored Requirement is marked read after release, in
 // contract order.
-func afterReleaseOfRows(requirements []store.EpicRequirement) []bool {
+func afterReleaseOfRows(requirements []store.ChangeRequirement) []bool {
 	marks := make([]bool, 0, len(requirements))
 	for _, requirement := range requirements {
 		marks = append(marks, requirement.Item.AfterRelease)
@@ -34,7 +34,7 @@ func afterReleaseOfRows(requirements []store.EpicRequirement) []bool {
 
 // redNodeOf returns the node the epic's pinned workflow runs its red at: the node with id red, parsed from the pinned
 // text the epic stored. It fails the test when the text does not parse or holds no such node.
-func redNodeOf(t *testing.T, row store.EpicRow) workflow.Node {
+func redNodeOf(t *testing.T, row store.ChangeRow) workflow.Node {
 	t.Helper()
 	flow, err := workflow.Parse("pinned/"+row.Workflow.Name+".yaml", []byte(row.Workflow.Text))
 	if err != nil {

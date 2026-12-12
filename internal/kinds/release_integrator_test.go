@@ -22,7 +22,7 @@ const (
 func integratorRows(releases []store.ReleaseRun, steps []store.StepRow) Rows {
 	epic := releasingEpic(releaseStep("tag", "none"))
 	epic.DoneGates = []string{"lint"}
-	epic.Requirements = []store.EpicRequirement{{ID: "R1", Item: evidence.Item{Capture: []string{"scripts/check"}}}}
+	epic.Requirements = []store.ChangeRequirement{{ID: "R1", Item: evidence.Item{Capture: []string{"scripts/check"}}}}
 	return Rows{Epic: epic, Releases: releases, Steps: steps}
 }
 

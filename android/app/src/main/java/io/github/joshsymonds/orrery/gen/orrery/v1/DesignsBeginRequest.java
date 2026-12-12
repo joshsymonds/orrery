@@ -88,6 +88,70 @@ public  final class DesignsBeginRequest extends
 
   }
 
+  public static final int VERSION_FIELD_NUMBER = 2;
+  private long version_;
+  /**
+   * <pre>
+   * Begin exactly the agreement and delivery graph the owner saw.
+   * </pre>
+   *
+   * <code>int64 version = 2 [json_name = "version"];</code>
+   * @return The version.
+   */
+  @java.lang.Override
+  public long getVersion() {
+    return version_;
+  }
+  /**
+   * <pre>
+   * Begin exactly the agreement and delivery graph the owner saw.
+   * </pre>
+   *
+   * <code>int64 version = 2 [json_name = "version"];</code>
+   * @param value The version to set.
+   */
+  private void setVersion(long value) {
+    
+    version_ = value;
+  }
+  /**
+   * <pre>
+   * Begin exactly the agreement and delivery graph the owner saw.
+   * </pre>
+   *
+   * <code>int64 version = 2 [json_name = "version"];</code>
+   */
+  private void clearVersion() {
+
+    version_ = 0L;
+  }
+
+  public static final int PLAN_FIELD_NUMBER = 3;
+  private long plan_;
+  /**
+   * <code>int64 plan = 3 [json_name = "plan"];</code>
+   * @return The plan.
+   */
+  @java.lang.Override
+  public long getPlan() {
+    return plan_;
+  }
+  /**
+   * <code>int64 plan = 3 [json_name = "plan"];</code>
+   * @param value The plan to set.
+   */
+  private void setPlan(long value) {
+    
+    plan_ = value;
+  }
+  /**
+   * <code>int64 plan = 3 [json_name = "plan"];</code>
+   */
+  private void clearPlan() {
+
+    plan_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignsBeginRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -258,6 +322,74 @@ public  final class DesignsBeginRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Begin exactly the agreement and delivery graph the owner saw.
+     * </pre>
+     *
+     * <code>int64 version = 2 [json_name = "version"];</code>
+     * @return The version.
+     */
+    @java.lang.Override
+    public long getVersion() {
+      return instance.getVersion();
+    }
+    /**
+     * <pre>
+     * Begin exactly the agreement and delivery graph the owner saw.
+     * </pre>
+     *
+     * <code>int64 version = 2 [json_name = "version"];</code>
+     * @param value The version to set.
+     * @return This builder for chaining.
+     */
+    public Builder setVersion(long value) {
+      copyOnWrite();
+      instance.setVersion(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Begin exactly the agreement and delivery graph the owner saw.
+     * </pre>
+     *
+     * <code>int64 version = 2 [json_name = "version"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearVersion() {
+      copyOnWrite();
+      instance.clearVersion();
+      return this;
+    }
+
+    /**
+     * <code>int64 plan = 3 [json_name = "plan"];</code>
+     * @return The plan.
+     */
+    @java.lang.Override
+    public long getPlan() {
+      return instance.getPlan();
+    }
+    /**
+     * <code>int64 plan = 3 [json_name = "plan"];</code>
+     * @param value The plan to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlan(long value) {
+      copyOnWrite();
+      instance.setPlan(value);
+      return this;
+    }
+    /**
+     * <code>int64 plan = 3 [json_name = "plan"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlan() {
+      copyOnWrite();
+      instance.clearPlan();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignsBeginRequest)
   }
   @java.lang.Override
@@ -275,9 +407,12 @@ public  final class DesignsBeginRequest extends
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
             "id_",
+            "version_",
+            "plan_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0208";
+              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0003\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -30,7 +30,7 @@ export function EpicPin({
       <span class="words">{`${state.word} · ${done} of ${tasks.length} tasks done`}</span>
       {blocker !== null && <span class={`blocker t-${blocker.tone}`}>{blocker.word}</span>}
       <span class="end">
-        <span class="open">open the epic</span>
+        <span class="open">open the Change</span>
         <span class="chev" aria-hidden="true">
           ›
         </span>
@@ -58,7 +58,7 @@ export function ContextBand({
   return (
     <div class="band">
       <EpicPin detail={detail} now={now} onOpen={onOpenEpic} />
-      <nav class="tstrip" aria-label="this epic's tasks">
+      <nav class="tstrip" aria-label="this Change's tasks">
         {recordTasksOf(detail).map((task) => {
           const here = task.task === current;
           return (

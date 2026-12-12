@@ -62,7 +62,7 @@ const ladderRoleDescendantSentence = "An open descendant can itself be split whe
 // a gap is.
 const ladderRoleGapTriggerSentence = "A task that ends as a gap wakes you with the trigger T<n>-gap. A gap is never " +
 	"planned again: it keeps the Requirements it claims, a plan whose only unbuilt Requirements are held by gaps ends " +
-	"without parking, and the epic ends ended_with_gaps, naming each gap."
+	"without parking, and the Change ends ended_with_gaps, naming each gap."
 
 // ladderRoleClaimsSentence is the sentence on how a task that is open or ended as a gap holds its claims.
 const ladderRoleClaimsSentence = "A task that is open or ended as a gap holds its claims."

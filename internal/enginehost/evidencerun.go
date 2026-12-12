@@ -48,7 +48,7 @@ const (
 
 // EvidenceStore is the store an evidence runner reads epics and records runs in. *store.Store satisfies it.
 type EvidenceStore interface {
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	AddEvidenceRun(ctx context.Context, run store.EvidenceRun) error
 	RecordEvidenceCapture(ctx context.Context, id string, capture store.EvidenceCapture) error
 	SetEvidenceJudge(ctx context.Context, id, step string) error
@@ -345,7 +345,7 @@ func (e *Evidence) Close() {
 
 // evidenceRunItemOf returns the evidence item the name names in row: a Requirement's item for R<n>. Any other name is
 // refused, and so is a Requirement with no item, such as a Requirement stored before O3d2.
-func evidenceRunItemOf(row store.EpicRow, name string) (evidence.Item, error) {
+func evidenceRunItemOf(row store.ChangeRow, name string) (evidence.Item, error) {
 	if !epicRequirementIDPattern.MatchString(name) {
 		return evidence.Item{}, fmt.Errorf("%w: item %q is not an R<n>", ErrEvidenceRefused, name)
 	}
@@ -353,7 +353,7 @@ func evidenceRunItemOf(row store.EpicRow, name string) (evidence.Item, error) {
 }
 
 // evidenceRunRequirementItem returns the item of the Requirement named name in row.
-func evidenceRunRequirementItem(row store.EpicRow, name string) (evidence.Item, error) {
+func evidenceRunRequirementItem(row store.ChangeRow, name string) (evidence.Item, error) {
 	for _, requirement := range row.Requirements {
 		if requirement.ID != name {
 			continue

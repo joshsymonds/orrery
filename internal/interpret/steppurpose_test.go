@@ -174,8 +174,8 @@ func TestStepPurposeTaskIntegratorNamesTheTaskAndEpic(t *testing.T) {
 	createRunEpic(t, s, store.EpicWorkflow{})
 	steps := &fakeSteps{store: s}
 	runner := &Runner{steps: steps, stateDir: t.TempDir(), getenv: integratorRoles(t), hosts: hostexec.LocalHosts()}
-	epic := store.EpicRow{
-		ID: runEpic, Repository: c.repo, Base: runBase, Tasks: []store.EpicTask{{Seq: 2, Title: "two"}},
+	epic := store.ChangeRow{
+		ID: runEpic, Repository: c.repo, Base: runBase, Tasks: []store.ChangeTask{{Seq: 2, Title: "two"}},
 	}
 	id := store.NodeWorkID("integrate-run", 1, "integrate 2")
 	act := Action{
@@ -202,7 +202,7 @@ func TestStepPurposeAgentNodeNamesItsNodeAndEpic(t *testing.T) {
 	createRunEpic(t, s, store.EpicWorkflow{})
 	steps := &fakeSteps{store: s}
 	runner := &Runner{steps: steps}
-	epic := store.EpicRow{ID: runEpic, Repository: runRepo}
+	epic := store.ChangeRow{ID: runEpic, Repository: runRepo}
 	act := Action{
 		Path: "review", Run: store.NodeRun{ID: "review-run", Attempt: 1, Revision: runBase},
 		Def: workflow.Node{Settings: &workflow.Settings{

@@ -52,8 +52,8 @@ func buildWiringRepo(t *testing.T) (string, string) {
 
 // buildWiringPlan is the planner's return for one task, task 1, which builds at check and whose evidence is its
 // conclusion.
-func buildWiringPlan() store.EpicPlan {
-	return store.EpicPlan{
+func buildWiringPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Writer: routingImplementer, WriterReason: "One bounded change.",
 			Title: "Wire the build", Deliverable: "the build runs", Files: []string{"wiring.go"},
@@ -72,7 +72,7 @@ func buildWiringPlan() store.EpicPlan {
 func createBuildWiringEpic(t *testing.T, st *store.Store, repo, base string) {
 	t.Helper()
 	created := time.Unix(plannerWiringStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:          buildWiringEpic,
 		Repository:  repo,
 		Base:        base,
@@ -97,7 +97,7 @@ func createBuildWiringEpic(t *testing.T, st *store.Store, repo, base string) {
 			Name: "review", Enabled: true, Stage: []string{reviewers.StageTask}, Agent: "reviewer", Limit: 60,
 			Must: []string{"the diff is correct"}, Verify: true,
 		}},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the build runs", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {
@@ -225,7 +225,7 @@ func startReproJudgeWiringRun(t *testing.T, st *store.Store) store.NodeRun {
 	t.Helper()
 	ctx := t.Context()
 	created := time.Unix(plannerWiringStamp, 0)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID:         reproJudgeWiringEpic,
 		Repository: plannerWiringRepo,
 		Base:       "synthetic-base",
@@ -233,7 +233,7 @@ func startReproJudgeWiringRun(t *testing.T, st *store.Store) store.NodeRun {
 		Phase:      "accepted",
 		Created:    created,
 		Changed:    created,
-		Requirements: []store.EpicRequirement{{ID: "R1", Text: "the build runs", Item: evidence.Item{
+		Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the build runs", Item: evidence.Item{
 			Capture: []string{"just check"}, Limit: 60, Conclusion: "the build runs", Judge: "the repro judge",
 			Kind: evidence.KindTest, Tests: []string{"build_test.go"},
 		}}},

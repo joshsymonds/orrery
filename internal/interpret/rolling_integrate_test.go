@@ -24,7 +24,7 @@ func rollingBatch() store.NodeRun {
 // starts at its settle point, and its integrate run is under the plan, while T2 starts its build.
 func TestRollingIntegrateStartsWhileATaskBuilds(t *testing.T) {
 	t.Parallel()
-	rows := rowsOf([]store.EpicTurn{turnAt(1, "work")}, []store.EpicTask{doneTask(1, 1), openTask(2, 1)},
+	rows := rowsOf([]store.EpicTurn{turnAt(1, "work")}, []store.ChangeTask{doneTask(1, 1), openTask(2, 1)},
 		runningPlan(0))
 	acts := Decide(rollingFlow(), rows, integrateKinds(scripted{}))
 	if !startsAt(acts, rollingBatchPath) {
@@ -41,13 +41,13 @@ func TestRollingIntegrateStartsWhileATaskBuilds(t *testing.T) {
 func TestRollingIntegrateOneRunAtATime(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work")}
-	tasks := []store.EpicTask{claimed(1, rollingBatchPath), doneTask(2, 1)}
+	tasks := []store.ChangeTask{claimed(1, rollingBatchPath), doneTask(2, 1)}
 	const stray = "plan/S9/integrate"
 	strayBatch := attempted(running(startOf(stray, "integrate", "integrate", 0)), 1)
-	strayTasks := []store.EpicTask{claimed(1, stray), doneTask(2, 1)}
+	strayTasks := []store.ChangeTask{claimed(1, stray), doneTask(2, 1)}
 	cases := []struct {
 		name  string
-		tasks []store.EpicTask
+		tasks []store.ChangeTask
 		batch store.NodeRun
 	}{
 		{name: "a running integrate run of a walk", tasks: tasks, batch: rollingBatch()},
@@ -74,7 +74,7 @@ func TestRollingIntegrateOneRunAtATime(t *testing.T) {
 func TestRollingIntegrateRunningBatchHoldsNoStart(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work")}
-	tasks := []store.EpicTask{claimed(1, rollingBatchPath), openTask(2, 1), openTask(3, 1)}
+	tasks := []store.ChangeTask{claimed(1, rollingBatchPath), openTask(2, 1), openTask(3, 1)}
 	runs := []store.NodeRun{
 		runningPlan(0), rollingBatch(), ended(childOf("plan/build/T3", 0, 3, 1, 3), outcomePassed),
 	}
@@ -103,24 +103,24 @@ func TestRollingIntegrateSettles(t *testing.T) {
 	claimedT2.Batch = batchPath
 	cases := []struct {
 		name  string
-		tasks []store.EpicTask
+		tasks []store.ChangeTask
 		runs  []store.NodeRun
 		ends  bool
 	}{
 		{
 			name:  "settled with no unfinished walk and every done task claimed",
-			tasks: []store.EpicTask{doneTask(1, 1), claimedT2},
+			tasks: []store.ChangeTask{doneTask(1, 1), claimedT2},
 			runs:  []store.NodeRun{ended(batchRun("c1"), outcomePassed)},
 			ends:  true,
 		},
 		{
 			name:  "not settled while a done task is unclaimed",
-			tasks: []store.EpicTask{doneTask(1, 1), doneTask(2, 2)},
+			tasks: []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)},
 			runs:  []store.NodeRun{ended(batchRun("c1"), outcomePassed)},
 		},
 		{
 			name:  "not settled while a walk is unfinished",
-			tasks: []store.EpicTask{doneTask(1, 1), claimedT2},
+			tasks: []store.ChangeTask{doneTask(1, 1), claimedT2},
 			runs:  []store.NodeRun{batchRun("c1")},
 		},
 	}

@@ -198,7 +198,7 @@ func evidenceWiringClient(t *testing.T, path string) enginev1connect.EvidenceCli
 func evidenceWiringCreateEpic(t *testing.T, st *store.Store) {
 	t.Helper()
 	created := time.Unix(evidenceWiringStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:          evidenceWiringEpic,
 		Repository:  evidenceWiringRepo,
 		Title:       "Wire the evidence runner",
@@ -211,7 +211,7 @@ func evidenceWiringCreateEpic(t *testing.T, st *store.Store) {
 		Phase:       "accepted",
 		Created:     created,
 		Changed:     created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the open run is taken up", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {

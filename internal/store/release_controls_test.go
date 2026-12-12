@@ -37,7 +37,7 @@ func resumeSteps() []store.EpicReleaseStep {
 }
 
 // resumeEpicIn returns a synthetic epic with id in phase, in resumeRepo, with resumeSteps as its release steps.
-func resumeEpicIn(id, phase string) store.EpicRow {
+func resumeEpicIn(id, phase string) store.ChangeRow {
 	row := releaseEpicIn(id, resumeRepo, phase)
 	row.ReleaseSteps = resumeSteps()
 	return row
@@ -72,7 +72,7 @@ func stoppedRelease(t *testing.T, runs ...store.ReleaseRun) (*store.Store, *sql.
 }
 
 // stoppedReleaseOf is stoppedRelease for the clean epic row, which must be resumeEpic.
-func stoppedReleaseOf(t *testing.T, row store.EpicRow, runs ...store.ReleaseRun) (*store.Store, *sql.DB) {
+func stoppedReleaseOf(t *testing.T, row store.ChangeRow, runs ...store.ReleaseRun) (*store.Store, *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
 	s, raw := openReleaseStore(t, row)
@@ -311,7 +311,7 @@ func TestRetryNodeRefusesTheReleaseNode(t *testing.T) {
 	ctx := context.Background()
 	s, raw := stoppedRelease(t, releasedStep(1, true))
 	before := releaseRowsOf(t, raw)
-	want := "node release of epic " + resumeEpic + " is the release; resume it with orrery epic release " + resumeEpic
+	want := "node release of epic " + resumeEpic + " is the release; resume it with orrery change release " + resumeEpic
 	requireRefusalError(
 		t,
 		s.RetryNode(ctx, resumeEpic, "release", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0)),

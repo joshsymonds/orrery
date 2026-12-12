@@ -10,6 +10,7 @@ import type { ContractDesign } from "./contract";
 import { type ContractRecordProps, ContractRecord } from "./contractrecord";
 import type { RowAbout } from "./contracts";
 import { at } from "./fixtures/clock";
+import { proposedDelivery } from "./fixtures/delivery";
 import {
   accepting,
   acceptedIn,
@@ -35,7 +36,6 @@ import {
   ContractSchema,
   ContractVersionSchema,
   Contracts,
-  ContractsAcceptResponseSchema,
   type ContractsGetResponse,
   ContractsGetResponseSchema,
   ContractsKeepResponseSchema,
@@ -59,6 +59,7 @@ const writer = (session: string) => `writer ${session}`;
 // Script is what the fake server answers each call with. A call the script does not name answers from the fixture, and a
 // refusal is a thrown ConnectError. get is given the number of the get, counted from 1.
 interface Script {
+  historical?: boolean;
   get?: (call: number) => ContractsGetResponse | Promise<ContractsGetResponse>;
   accept?: (words: string) => Promise<void> | void;
   setAside?: (words: string) => Promise<void> | void;
@@ -86,11 +87,6 @@ function serve(script: Script): { contracts: Client<typeof Contracts>; calls: Ca
       get: async () => {
         calls.get += 1;
         return (script.get ?? (() => tideReady))(calls.get);
-      },
-      accept: async (request) => {
-        calls.accept.push(request.words);
-        await script.accept?.(request.words);
-        return create(ContractsAcceptResponseSchema, {});
       },
       setAside: async (request) => {
         calls.setAside.push(request.words);
@@ -141,7 +137,13 @@ async function withRecord(t: TestContext, setup: Setup, check: (rig: Rig) => Pro
   document.body.append(container);
   const { script, ...given } = setup;
   const { contracts, calls } = serve(script ?? {});
-  const props: ContractRecordProps = { id, clients: { contracts }, writer, hasEpic: false, live: true, ...given };
+  const delivery = script?.historical ? undefined : proposedDelivery(given.id === officeId ? 1n : 2n, async (request) => {
+    assert.equal(request.action, "begin");
+    assert.equal(request.plan, 1n);
+    calls.accept.push(request.quote);
+    await script?.accept?.(request.quote);
+  });
+  const props: ContractRecordProps = { id, clients: { contracts, delivery }, writer, hasEpic: false, live: true, ...given };
   try {
     await act(() => {
       render(<ContractRecord {...props} />, container);
@@ -340,7 +342,7 @@ test("ContractActions: an added row left open keeps Accept closed, though the co
     await drawn(rig);
     assert.equal(footNote(rig.container), "1 left: 1 added row (A1). Each can be said in the conversation.");
     assert.equal(button(rig.container, "Accept").disabled, true);
-    assertNone(findButton(rig.container, "Accept v1"));
+    assertNone(findButton(rig.container, "Accept v1 and start Plan 1"));
   });
 });
 
@@ -354,8 +356,8 @@ test("ContractActions: a carried design question left open keeps Accept closed u
     assert.equal(button(foot(rig.container), "Accept").disabled, true);
     // The question is answered in its design; the page reads the contract again when its stamp moves.
     await rig.rerender({ design: carried(true), stamp: "b" });
-    await rig.settle(() => findButton(foot(rig.container), "Accept v1") !== null, "Accept to open once nothing is left");
-    assert.equal(button(foot(rig.container), "Accept v1").disabled, false);
+    await rig.settle(() => findButton(foot(rig.container), "Accept v1 and start Plan 1") !== null, "Accept to open once nothing is left");
+    assert.equal(button(foot(rig.container), "Accept v1 and start Plan 1").disabled, false);
     assert.equal(footNote(rig.container), ready);
     assert.ok(foot(rig.container).querySelector(":scope > .inote.ok svg") !== null, "the ready note leads with its check");
   });
@@ -364,7 +366,7 @@ test("ContractActions: a carried design question left open keeps Accept closed u
 test("ContractActions: the foot's controls are Talk, Set aside… and Accept, in that order", async (t) => {
   await withRecord(t, { script: { get: () => tideReady }, onTalk: () => undefined }, async (rig) => {
     await drawn(rig);
-    assert.deepEqual(footButtons(rig.container), ["Talk about it", "Set aside…", "Accept v2"]);
+    assert.deepEqual(footButtons(rig.container), ["Talk about it", "Set aside…", "Accept v2 and start Plan 1"]);
   });
 });
 
@@ -382,7 +384,7 @@ test("ContractActions: the irreversible section on screen is marked shown with t
       await rig.settle(() => rig.calls.get === 2, "the contract to be read again");
       assert.deepEqual(rig.calls.shown, ["v2 S1 S2"]);
       assert.equal(observer.disconnected, true);
-      await rig.settle(() => findButton(rig.container, "Accept v2") !== null, "Accept to open");
+      await rig.settle(() => findButton(rig.container, "Accept v2 and start Plan 1") !== null, "Accept to open");
       const after = rig.container.querySelector(`section[aria-label="${irreversible}"]`);
       assert.equal(textOf(after ?? rig.container, ".sec .rest"), "you read this");
     }),
@@ -414,10 +416,10 @@ test("ContractActions: a press re-reads the contract and sends one Accept with e
     { script: { get: () => tideReady, accept: () => accepted.wait }, onChanged: () => (changed += 1) },
     async (rig) => {
       await drawn(rig);
-      await press(button(rig.container, "Accept v2"));
+      await press(button(rig.container, "Accept v2 and start Plan 1"));
       await rig.settle(() => rig.calls.accept.length === 1, "the Accept to be sent");
       assert.equal(footNote(rig.container), "accepting…");
-      assert.equal(button(rig.container, "Accept v2").disabled, true);
+      assert.equal(button(rig.container, "Accept v2 and start Plan 1").disabled, true);
       assertNone(findButton(rig.container, "Set aside…"));
       accepted.open();
       await rig.settle(() => rig.calls.get === 3 && changed === 1, "the Accept to finish and the contract drawn again");
@@ -432,7 +434,7 @@ test("ContractActions: a press that finds a newer version sends nothing, says so
   const newer = withNewerVersion(tideReady);
   await withRecord(t, { script: { get: (call) => (call === 1 ? tideReady : newer) } }, async (rig) => {
     await drawn(rig);
-    await press(button(rig.container, "Accept v2"));
+    await press(button(rig.container, "Accept v2 and start Plan 1"));
     await rig.settle(() => findButton(rig.container, "Read v3") !== null, "the newer version to be named");
     assert.deepEqual(rig.calls.accept, []);
     assert.equal(
@@ -487,7 +489,7 @@ test("ContractActions: Keep it proposed closes the form and sends nothing", asyn
     await press(button(rig.container, "Keep it proposed"));
     assertNone(rig.container.querySelector("textarea"));
     assert.deepEqual(rig.calls.setAside, []);
-    assert.ok(findButton(rig.container, "Accept v2") !== null);
+    assert.ok(findButton(rig.container, "Accept v2 and start Plan 1") !== null);
   });
 });
 
@@ -531,11 +533,11 @@ test("ContractActions: a refused Accept shows its reason in the bar, and nothing
   };
   await withRecord(t, { script: { get: () => tideReady, accept: refusal }, onChanged: () => (changed += 1) }, async (rig) => {
     await drawn(rig);
-    await press(button(rig.container, "Accept v2"));
+    await press(button(rig.container, "Accept v2 and start Plan 1"));
     await rig.settle(() => alertText(rig.container) !== "", "the refusal to be shown");
     assert.equal(alertText(foot(rig.container)), "Not accepted: the decision is still open. Nothing changed.");
     assert.equal(changed, 0);
-    assert.equal(button(rig.container, "Accept v2").disabled, false);
+    assert.equal(button(rig.container, "Accept v2 and start Plan 1").disabled, false);
   });
 });
 
@@ -548,11 +550,11 @@ test("ContractActions: a failed re-read at the press sends no Accept and shows i
   };
   await withRecord(t, { script: { get: reread } }, async (rig) => {
     await drawn(rig);
-    await press(button(rig.container, "Accept v2"));
+    await press(button(rig.container, "Accept v2 and start Plan 1"));
     await rig.settle(() => alertText(rig.container) !== "", "the re-read's failure to be shown");
     assert.equal(alertText(rig.container), "Not accepted: orreryd is not answering. Nothing changed.");
     assert.deepEqual(rig.calls.accept, []);
-    assert.equal(button(rig.container, "Accept v2").disabled, false);
+    assert.equal(button(rig.container, "Accept v2 and start Plan 1").disabled, false);
   });
 });
 
@@ -564,7 +566,7 @@ test("ContractActions: a record given another contract drops the one it drew unt
     await rig.rerender({ id: "harbour/shift-export" });
     await rig.settle(() => rig.calls.get === 2, "the other contract to be asked for");
     assertNone(rig.container.querySelector(".dline"));
-    assertNone(findButton(rig.container, "Accept v2"));
+    assertNone(findButton(rig.container, "Accept v2 and start Plan 1"));
     assert.equal(hasText(rig.container, "Reading the contract…"), true);
   });
 });
@@ -682,24 +684,24 @@ test("ContractActions: Talk about it is drawn only when the page gives onTalk, a
 
 test("ContractActions: an accepted contract's foot says it is frozen, where, by whom, and opens its epic", async (t) => {
   const opened: string[] = [];
-  await withRecord(t, { script: { get: () => tideAccepted }, hasEpic: true, onOpenEpic: (epic) => opened.push(epic) }, async (rig) => {
+  await withRecord(t, { script: { historical: true, get: () => tideAccepted }, hasEpic: true, onOpenEpic: (epic) => opened.push(epic) }, async (rig) => {
     await drawn(rig);
     assert.equal(footNote(rig.container), "Accepted, and frozen at v2, in the app.");
     assert.equal(textOf(foot(rig.container), ".by"), `Accepted by you · ${clock(at("@14:40"))}`);
     assert.equal(textOf(foot(rig.container), ".why"), "“Accept, with the next two days only.”");
     assertNone(findButton(rig.container, "Accept"));
-    await press(button(rig.container, "Open its epic"));
+    await press(button(rig.container, "Open its Change"));
     assert.deepEqual(opened, [id]);
   });
 });
 
 test("ContractActions: an accepted contract with no epic offers Set aside, and one with an epic does not", async (t) => {
-  await withRecord(t, { script: { get: () => tideAccepted }, hasEpic: false }, async (rig) => {
+  await withRecord(t, { script: { historical: true, get: () => tideAccepted }, hasEpic: false }, async (rig) => {
     await drawn(rig);
     assert.ok(findButton(rig.container, "Set aside…") !== null);
-    assertNone(findButton(rig.container, "Open its epic"));
+    assertNone(findButton(rig.container, "Open its Change"));
   });
-  await withRecord(t, { script: { get: () => tideAccepted }, hasEpic: true, onOpenEpic: () => undefined }, async (rig) => {
+  await withRecord(t, { script: { historical: true, get: () => tideAccepted }, hasEpic: true, onOpenEpic: () => undefined }, async (rig) => {
     await drawn(rig);
     assertNone(findButton(rig.container, "Set aside…"));
   });
@@ -707,7 +709,7 @@ test("ContractActions: an accepted contract with no epic offers Set aside, and o
 
 test("ContractBy: a contract accepted in the conversation reads so with his words, and one accepted for him reads the Director", async (t) => {
   const said = officeGet({ state: "accepted", states: [accepting(1n, "@15:12", inTheConversation("Accept office-alerts and pilot-push."))] });
-  await withRecord(t, { id: officeId, script: { get: () => said } }, async (rig) => {
+  await withRecord(t, { id: officeId, script: { historical: true, get: () => said } }, async (rig) => {
     await drawn(rig);
     assert.equal(textOf(rig.container, ".dline .by"), `Accepted by you · ${clock(at("@15:12"))} · in the conversation`);
     assert.equal(textOf(rig.container, ".dline .why"), "“Accept office-alerts and pilot-push.”");
@@ -715,7 +717,7 @@ test("ContractBy: a contract accepted in the conversation reads so with his word
     assert.equal(rig.container.textContent?.includes("the session"), false);
   });
   const delegated = officeGet({ state: "accepted", states: [accepting(1n, "@15:08", forYou())] });
-  await withRecord(t, { id: officeId, design: carried(true), script: { get: () => delegated } }, async (rig) => {
+  await withRecord(t, { id: officeId, design: carried(true), script: { historical: true, get: () => delegated } }, async (rig) => {
     await drawn(rig);
     const mark = rig.container.querySelector<HTMLElement>(".dline .by");
     assert.ok(mark !== null && mark.classList.contains("convo"), "the Director's mark is in the engine's colour");
@@ -732,7 +734,7 @@ test("ContractActions: a proposed contract whose conversation has ended says so,
   await withRecord(t, { script: { get: () => tideReady }, live: false }, async (rig) => {
     await drawn(rig);
     assert.equal(footNote(rig.container), ended);
-    assert.deepEqual(footButtons(rig.container), ["Set aside…", "Accept v2"]);
+    assert.deepEqual(footButtons(rig.container), ["Set aside…", "Accept v2 and start Plan 1"]);
   });
   await withRecord(t, { script: { get: () => tideProposed }, live: false }, async (rig) => {
     await drawn(rig);
@@ -814,11 +816,11 @@ test("ContractVersions: an accepted contract links its epic with where it stands
       hasEpic: true,
       epic: { words: "building · 16 min", detail: officeEpic() },
       onOpenEpic: (epic) => opened.push(epic),
-      script: { get: () => accepted },
+      script: { historical: true, get: () => accepted },
     },
     async (rig) => {
       await drawn(rig);
-      const link = button(rig.container, "its epic · building · 1 of 4 proven");
+      const link = button(rig.container, "its Change · building · 1 of 4 proven");
       assert.ok(link.querySelector("svg") !== null, "the link leads with the pools mark");
       await press(link);
       assert.deepEqual(opened, [officeId]);
@@ -827,7 +829,7 @@ test("ContractVersions: an accepted contract links its epic with where it stands
 });
 
 test("ContractVersions: no epic link when the contract has no epic, or is not accepted", async (t) => {
-  await withRecord(t, { script: { get: () => tideAccepted }, hasEpic: false, onOpenEpic: () => undefined }, async (rig) => {
+  await withRecord(t, { script: { historical: true, get: () => tideAccepted }, hasEpic: false, onOpenEpic: () => undefined }, async (rig) => {
     await drawn(rig);
     assertNone(rig.container.querySelector(".dline .epic-link"));
   });
@@ -891,7 +893,7 @@ test("ContractVersions: an older version is not Accept-able, though the server l
     await press(versionRow(rig.container, "v1"));
     assert.equal(button(rig.container, "Accept").disabled, true);
     await press(button(rig.container, "Read the newest"));
-    assert.equal(button(rig.container, "Accept v2").disabled, false);
+    assert.equal(button(rig.container, "Accept v2 and start Plan 1").disabled, false);
   });
 });
 
@@ -975,7 +977,7 @@ test("ContractMine: no row control is drawn once the conversation has ended, on 
     await press(versionRow(rig.container, "v1"));
     assert.equal(rowControls(rig.container), 0);
   });
-  await withRecord(t, { script: { get: () => tideAccepted }, live: true, onAbout }, async (rig) => {
+  await withRecord(t, { script: { historical: true, get: () => tideAccepted }, live: true, onAbout }, async (rig) => {
     await drawn(rig);
     assert.equal(rowControls(rig.container), 0);
   });

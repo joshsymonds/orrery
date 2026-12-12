@@ -10,9 +10,9 @@ import (
 
 // failedTaskEpic is syntheticEpic with a second task, T2, that failed with failure and named needsFiles as needed
 // beyond its owned list. T1 stays open.
-func failedTaskEpic(failure string, needsFiles []string) store.EpicRow {
+func failedTaskEpic(failure string, needsFiles []string) store.ChangeRow {
 	epic := syntheticEpic()
-	epic.Tasks = append(epic.Tasks, store.EpicTask{
+	epic.Tasks = append(epic.Tasks, store.ChangeTask{
 		Seq: 2, Turn: 1, Title: "a failed task", Deliverable: "a failed deliverable",
 		Files: []string{"internal/planner/prompt.go"}, Requirements: []string{"R1"}, Gate: "check",
 		Evidence: evidence.Item{

@@ -49,7 +49,7 @@ type releaseWorld struct {
 	ordered      *orderedSteps
 	runner       *Runner
 	logs         *bytes.Buffer
-	requirements []store.EpicRequirement
+	requirements []store.ChangeRequirement
 	reviewerList []reviewers.Reviewer
 	gates        []store.EpicGate
 }
@@ -110,7 +110,7 @@ func (w *releaseWorld) createEpicOn(flow, base, id, phase string, steps ...store
 	if err != nil {
 		w.t.Fatalf("Load %s: %v", name, err)
 	}
-	if err = w.s.CreateEpic(w.t.Context(), store.EpicRow{
+	if err = w.s.CreateEpic(w.t.Context(), store.ChangeRow{
 		ID: id, Repository: w.repo, Base: base, Title: "Release the epic", Phase: phase, Created: runClock(),
 		Changed: runClock(), Gates: w.epicGates(), DoneGates: []string{integrateDoneGate}, ReleaseSteps: steps,
 		ReleaseThen: releaseThen, Requirements: w.requirements, Reviewers: w.reviewerList,

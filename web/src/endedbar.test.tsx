@@ -18,7 +18,7 @@ const epic = "widgets-5d0c1a7/rota";
 const slug = "rota";
 const repository = "/home/owner/code/widgets";
 const steeringNow = "sess-steer";
-const unansweredText = "The server did not answer, so the move may have gone through. Reading the epic again…";
+const unansweredText = "The server did not answer, so the move may have gone through. Reading the Change again…";
 
 // rowOf is a row with the given fields, and the others of a live pane's shape.
 function rowOf(init: Partial<Row>): Row {
@@ -318,10 +318,10 @@ test("EndedBar: narrow, Steer from another… opens the menu in a dialog titled 
 test("EndedBar: endedLead and unsteeredLead give the bar's words for the epic's slug", () => {
   assert.equal(
     endedLead("rota"),
-    "This conversation has ended, and rota still runs. Continue it in a new conversation, which starts with the contract and the epic’s log, or move it to one that is running.",
+    "This conversation has ended, and rota still runs. Continue it in a new conversation, which starts with the contract and the Change’s log, or move it to one that is running.",
   );
   assert.equal(
     unsteeredLead("rota"),
-    "No conversation steers rota. Continue it in a new conversation, which starts with the contract and the epic’s log, or move it to one that is running.",
+    "No conversation steers rota. Continue it in a new conversation, which starts with the contract and the Change’s log, or move it to one that is running.",
   );
 });

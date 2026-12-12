@@ -27,14 +27,14 @@ nodes:
 `
 
 // metRequirements are the Requirements of the met-at-base tests: R1 and R2, each with a capture item.
-func metRequirements() []store.EpicRequirement {
+func metRequirements() []store.ChangeRequirement {
 	item := func(conclusion string) evidence.Item {
 		return evidence.Item{
 			Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 			Conclusion: conclusion, Judge: "a judge",
 		}
 	}
-	return []store.EpicRequirement{
+	return []store.ChangeRequirement{
 		{ID: "R1", Text: "the runner runs", Item: item("the runner runs")},
 		{ID: "R2", Text: "the parser reads", Item: item("the parser reads")},
 	}
@@ -62,7 +62,7 @@ func newMetWorld(t *testing.T) *metWorld {
 	if err != nil {
 		t.Fatalf("Load met: %v", err)
 	}
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Met at base", Phase: runPhase, Created: runClock(),
 		Changed: runClock(), Gates: nodeGates(), Requirements: metRequirements(),
 		Workflow: store.EpicWorkflow{

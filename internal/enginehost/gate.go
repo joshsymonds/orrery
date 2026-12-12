@@ -902,7 +902,7 @@ func runnerRoute(runner ProjectRunner) grants.Route {
 // baseRoutes returns the routes a gate of the epic row runs under, from the runners its project names at the epic's base,
 // read on host: one for each runner that names machines, in the order the project lists them. An epic with no base has no
 // project file at base, and a release step's argv runs where it runs today, so both have none.
-func baseRoutes(ctx context.Context, host hostexec.Host, row store.EpicRow, argv []string) ([]grants.Route, error) {
+func baseRoutes(ctx context.Context, host hostexec.Host, row store.ChangeRow, argv []string) ([]grants.Route, error) {
 	if row.Base == "" || releaseStepArgv(argv) {
 		return nil, nil
 	}

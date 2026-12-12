@@ -170,7 +170,7 @@ func sha256Hex(text string) string {
 // createRunEpic stores the test epic pinned to pin, in the accepted phase with a base, so its build runs may start.
 func createRunEpic(t *testing.T, s *store.Store, pin store.EpicWorkflow) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: pin,
 	}); err != nil {
@@ -185,7 +185,7 @@ func newRunner(s Store, planner Planner, builder Builder) *Runner {
 }
 
 // epicOf returns the test epic as the store holds it.
-func epicOf(t *testing.T, s *store.Store) store.EpicRow {
+func epicOf(t *testing.T, s *store.Store) store.ChangeRow {
 	t.Helper()
 	row, err := s.Epic(context.Background(), runEpic)
 	if err != nil {
@@ -228,8 +228,8 @@ func runTask(title, file string) store.EpicTaskInput {
 }
 
 // runPlan returns a planner return of two tasks, the first on runner.go and the second on decide.go, with outcome.
-func runPlan(outcome string) store.EpicPlan {
-	return store.EpicPlan{
+func runPlan(outcome string) store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Decisions: []string{},
 		Tasks: []store.EpicTaskInput{
 			runTask("first", "internal/interpret/runner.go"), runTask("second", "internal/interpret/decide.go"),
@@ -239,7 +239,7 @@ func runPlan(outcome string) store.EpicPlan {
 }
 
 // completeTurn claims the test epic's next turn and completes it with plan.
-func completeTurn(t *testing.T, s *store.Store, plan store.EpicPlan) {
+func completeTurn(t *testing.T, s *store.Store, plan store.PlannerTurnResult) {
 	t.Helper()
 	ctx := context.Background()
 	turn, err := s.ClaimTurn(ctx, runEpic, runClock())
@@ -260,7 +260,7 @@ func TestNewEpicOnBuiltInCapturesRedThenStartsPlan(t *testing.T) {
 	// The cost node prepares its run at the epic's repository, so the epic is on a repository that exists.
 	repo, base := nodeRepo(t)
 	s := openRunStore(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: builtinPin(t),
 	}); err != nil {
@@ -483,7 +483,7 @@ func TestLoopMovesToNextRoundThenEnds(t *testing.T) {
 	runner := newRunner(s, &fakePlanner{}, &fakeBuilder{})
 	runner.kinds = refineKinds("", "done")
 	flow := workflow.Workflow{Name: "refine", Nodes: []workflow.Node{refine("park")}}
-	if runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow) {
+	if runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow) {
 		t.Error("passFlow reports a plan run, want none: the flow has no plan")
 	}
 
@@ -505,7 +505,7 @@ func TestLoopSpentParksLoopAndEpic(t *testing.T) {
 	runner := newRunner(s, &fakePlanner{}, &fakeBuilder{})
 	runner.kinds = refineKinds("", "")
 	flow := workflow.Workflow{Name: "refine", Nodes: []workflow.Node{refine("park")}}
-	if runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow) {
+	if runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, flow) {
 		t.Error("passFlow reports a plan run, want none: the flow has no plan")
 	}
 

@@ -78,7 +78,7 @@ func releaseStepPosition(label string) (int64, bool) {
 }
 
 // releaseStepAt returns the release step at position of epic.
-func releaseStepAt(epic store.EpicRow, position int64) (store.EpicReleaseStep, error) {
+func releaseStepAt(epic store.ChangeRow, position int64) (store.EpicReleaseStep, error) {
 	if position > int64(len(epic.ReleaseSteps)) {
 		return store.EpicReleaseStep{}, fmt.Errorf("epic %s has no release step %d", epic.ID, position)
 	}
@@ -122,8 +122,8 @@ func kindRemoved(kind string) bool {
 
 // takeProjectSteps is takeProjectStepsOn for the candidate's record, which reads the file on the epic's host.
 func (r *Runner) takeProjectSteps(
-	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time, atStart bool,
-) (store.EpicRow, bool, error) {
+	ctx context.Context, epic store.ChangeRow, act Action, candidate string, at time.Time, atStart bool,
+) (store.ChangeRow, bool, error) {
 	return r.takeProjectStepsOn(ctx, epic, act, candidate, at, atStart, false)
 }
 
@@ -140,8 +140,8 @@ func (r *Runner) takeProjectSteps(
 // controller's during the release that updates it, does not stop the release that would update it. Any other epic
 // returns unchanged and current.
 func (r *Runner) takeProjectStepsOn(
-	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time, atStart, controller bool,
-) (store.EpicRow, bool, error) {
+	ctx context.Context, epic store.ChangeRow, act Action, candidate string, at time.Time, atStart, controller bool,
+) (store.ChangeRow, bool, error) {
 	if !takesProjectSteps(epic.ReleaseSteps) {
 		return epic, true, nil
 	}
@@ -188,8 +188,8 @@ func (r *Runner) takeProjectStepsOn(
 // when epic takes the project file's steps, since an epic that keeps its stored steps needs no candidate. controller
 // says the step runs on the controller (see takeProjectSteps).
 func (r *Runner) takeStartSteps(
-	ctx context.Context, epic store.EpicRow, act Action, at time.Time, controller bool,
-) (store.EpicRow, bool, error) {
+	ctx context.Context, epic store.ChangeRow, act Action, at time.Time, controller bool,
+) (store.ChangeRow, bool, error) {
 	if !takesProjectSteps(epic.ReleaseSteps) {
 		return epic, true, nil
 	}
@@ -210,7 +210,7 @@ func onController(step store.EpicReleaseStep) bool {
 // whether a start at position reads the candidate's steps on the controller. The candidate's step at position is not
 // known until it is read, so the stored one decides where the read is made. A position the stored steps do not hold is
 // read on the epic's host.
-func storedOnController(epic store.EpicRow, position int64) bool {
+func storedOnController(epic store.ChangeRow, position int64) bool {
 	return position >= 1 && position <= int64(len(epic.ReleaseSteps)) && onController(epic.ReleaseSteps[position-1])
 }
 
@@ -220,8 +220,8 @@ func storedOnController(epic store.EpicRow, position int64) bool {
 // position leaves no step to start, since the next decision walks the steps it holds. A step the engine refuses is
 // recorded failed with its refusal, and does not start.
 func (r *Runner) readStartStep(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, at time.Time,
-) (store.EpicRow, store.EpicReleaseStep, bool, error) {
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, at time.Time,
+) (store.ChangeRow, store.EpicReleaseStep, bool, error) {
 	epic, current, err := r.takeStartSteps(ctx, epic, act, at, storedOnController(epic, position))
 	if err != nil || !current {
 		return epic, store.EpicReleaseStep{}, false, err
@@ -305,7 +305,7 @@ func (r *Runner) releaseStepDir(id string) (string, error) {
 // attempt or recorded at this one, since origin's main may have moved past it while its release integrator ran. Its
 // role, worktree or start refused for good records the step as failed at once, and the release stops at it on its next
 // decision.
-func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	position, ok := releaseStepPosition(act.Items[0])
 	if !ok {
 		return releaseRefused(act)
@@ -373,7 +373,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 // (candidateKindParams), and its text, target and undo stay as stored; when that file gives none the kind accepts, the
 // step is recorded failed naming the stored refusal and why the file gave none.
 func (r *Runner) startKindStep(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 ) error {
 	start := act.Items[1]
 	params := step.Params
@@ -404,7 +404,7 @@ func (r *Runner) startKindStep(
 // returns why it gives none when the host or the file cannot be read, the file does not parse, the file holds no step
 // of that kind to take, or the kind refuses that step's parameters too.
 func (r *Runner) candidateKindParams(
-	ctx context.Context, epic store.EpicRow, start string, position int64, step store.EpicReleaseStep,
+	ctx context.Context, epic store.ChangeRow, start string, position int64, step store.EpicReleaseStep,
 ) (releasestep.Params, error) {
 	kind, controller := step.Kind, onController(step)
 	host, err := r.hostFor(epic, controller)
@@ -445,7 +445,7 @@ func releaseStepTask(act Action, position int64, id string) string {
 
 // failReleaseStep records the release step act names as a failed run of its attempt, with the reason it did not start.
 func (r *Runner) failReleaseStep(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 	cause error,
 ) error {
 	return r.recordStepFailure(ctx, epic, act, position, step, at, "the step did not start: "+cause.Error())
@@ -454,7 +454,7 @@ func (r *Runner) failReleaseStep(
 // recordStepFailure records the release step at position, which act starts, as a failed run of its attempt with reason.
 // The release stops at the step on its next decision.
 func (r *Runner) recordStepFailure(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 	reason string,
 ) error {
 	run := store.ReleaseRun{
@@ -471,7 +471,7 @@ func (r *Runner) recordStepFailure(
 // postconditions then, the commit it starts at, what it may not do, that it never moves a target back past the commit
 // (releaseHeldRule), how a judge decides the postconditions from the evidence the step returns, and the epic's
 // Decisions section (withDecisions).
-func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.EpicRow) string {
+func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.ChangeRow) string {
 	return withDecisions(fmt.Sprintf("Carry out this one release step and no other: %s.\n\n"+
 		"Its target is %s, and its undo is %s.\n\n"+
 		"The release promises: %s\n\n"+
@@ -499,7 +499,7 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Epic
 // `## Decisions` heading and each line planner.DecisionsSummary gives of epic, or None. when there is none. It is the
 // section the release integrator's prompt has (release_integrator_prompt.go), and a release prompt holds it from the
 // decisions the epic has when the prompt is made, so a decision made after a step started does not reach that step.
-func withDecisions(text string, epic store.EpicRow) string {
+func withDecisions(text string, epic store.ChangeRow) string {
 	var out strings.Builder
 	out.WriteString(text)
 	out.WriteString("\n")
@@ -520,7 +520,7 @@ const releaseHeldRule = "A postcondition that names the released commit is met b
 // step's failure is not recorded when origin's main has moved past the candidate it started from, since that is no
 // failure of the release: redoCandidate marks the candidate stale instead. A check of origin's main that errors records
 // the failure with the error named, and the release stops.
-func (r *Runner) recordReleaseStep(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	position, ok := releaseStepPosition(act.Items[0])
 	if !ok {
 		return releaseRefused(act)
@@ -578,7 +578,13 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.EpicRow, act 
 }
 
 // removeReleaseWorktree removes the worktree of the release step act names, which is under dir.
-func removeReleaseWorktree(ctx context.Context, host hostexec.Host, epic store.EpicRow, act Action, dir string) error {
+func removeReleaseWorktree(
+	ctx context.Context,
+	host hostexec.Host,
+	epic store.ChangeRow,
+	act Action,
+	dir string,
+) error {
 	if err := build.RemoveWorktrees(ctx, host, epic.Repository, dir); err != nil {
 		return fmt.Errorf("remove worktree of release step %s: %w", act.IDs[0], err)
 	}
@@ -592,7 +598,7 @@ func removeReleaseWorktree(ctx context.Context, host hostexec.Host, epic store.E
 // reviews and starts its first step under a new generation. When origin's main is in the candidate, the step's failure
 // stands as reason gives it. A check of origin's main that errors adds the error to the reason, and the failure stands.
 func (r *Runner) staleFirstStep(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, act Action, start, reason string, at time.Time,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, act Action, start, reason string, at time.Time,
 ) (string, bool, error) {
 	contained, failure := r.originHeld(ctx, host, epic, start)
 	switch {
@@ -611,7 +617,7 @@ func (r *Runner) staleFirstStep(
 // originHeld reports whether origin's current main is in start (candidateContainsOrigin), or why that could not be
 // checked, which is "" when it could.
 func (r *Runner) originHeld(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, start string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, start string,
 ) (bool, string) {
 	contained, err := r.candidateContainsOrigin(ctx, host, epic, start)
 	if err != nil {
@@ -631,7 +637,7 @@ const releaseCheckFailed = "failed"
 // added no commit, so its head is its start. Otherwise it is recorded failed with the reason kindStepReason names. The
 // first step's failure is handled as staleFirstStep does.
 func (r *Runner) recordKindStep(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 ) error {
 	start := act.Items[1]
 	check, err := r.store.NodeCheck(ctx, act.IDs[0])
@@ -658,7 +664,7 @@ func (r *Runner) recordKindStep(
 		Head: start, End: end, Evidence: strings.TrimSpace(check.Stdout), Passed: reason == "", Reason: reason, At: at,
 	}
 	if step.Kind == releasestep.KindTag && run.Passed {
-		run.Tag = releasestep.ReleasedTag(check.Stdout)
+		run.Tag, _ = releasestep.ReleasedTag(check.Stdout)
 	}
 	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)
@@ -763,7 +769,7 @@ func releaseEndReason(who string, row store.StepRow) string {
 // startJudge starts the release judge act names, read-only at the candidate act names, in the repository. The judge
 // decides the postconditions from the release steps that have passed. Its role or start refused for good records it
 // failed at once.
-func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startJudge(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	id, candidate := act.IDs[0], act.Items[1]
 	role, err := roles.Get(r.getenv, roleJudge)
 	if err != nil {
@@ -788,7 +794,7 @@ func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action,
 }
 
 // failJudge records the release judge act names as a failed run of its attempt, with the reason it did not start.
-func (r *Runner) failJudge(ctx context.Context, epic store.EpicRow, act Action, at time.Time, cause error) error {
+func (r *Runner) failJudge(ctx context.Context, epic store.ChangeRow, act Action, at time.Time, cause error) error {
 	run := store.ReleaseRun{
 		Part:    store.ReleasePartJudge,
 		Attempt: act.Run.Attempt,
@@ -806,7 +812,7 @@ func (r *Runner) failJudge(ctx context.Context, epic store.EpicRow, act Action, 
 // that passed after the last replan, and the step and evidence of each such step that names a kind, whose
 // postcondition code checked and found held, so the judge takes it as met. The judge decides from that and from
 // read-only checks of the repository, and the epic's Decisions section follows (withDecisions).
-func releaseJudgePrompt(epic store.EpicRow, runs []store.ReleaseRun) string {
+func releaseJudgePrompt(epic store.ChangeRow, runs []store.ReleaseRun) string {
 	var prompt strings.Builder
 	prompt.WriteString(
 		"Judge whether this release met its postconditions, from the evidence below and read-only checks of the " +
@@ -853,7 +859,7 @@ func releaseJudgePrompt(epic store.EpicRow, runs []store.ReleaseRun) string {
 
 // recordJudge records the release judge act names once its end is stored. The judge passes only when it ended done,
 // released the epic and left no postcondition uncovered. Otherwise it is recorded failed with the reason named.
-func (r *Runner) recordJudge(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordJudge(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	row, err := r.storedStep(ctx, epic.ID, act.IDs[0])
 	if err != nil {
 		return err

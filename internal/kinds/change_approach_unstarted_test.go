@@ -11,7 +11,7 @@ import (
 // as a task that was never changed does.
 func TestChangeApproachUnstartedBuildWaitsForDependencies(t *testing.T) {
 	t.Parallel()
-	changed := store.EpicTask{
+	changed := store.ChangeTask{
 		Seq: 2, Status: taskOpen, DependsOn: []int64{1},
 		Versions: []store.TaskVersion{{Version: 2, Source: store.SourcePlanner, State: store.VersionApplied}},
 	}
@@ -19,14 +19,14 @@ func TestChangeApproachUnstartedBuildWaitsForDependencies(t *testing.T) {
 		{
 			"dependency still pending holds the changed build, which starts no unit",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 1, Status: taskOpen}, changed}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 1, Status: taskOpen}, changed}, nil),
 			Action{Kind: ActNone},
 		},
 		{
 			"dependency integrated lets the changed build run under its new version",
 			rollingNode(2),
 			rollingRows(
-				[]store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, changed},
+				[]store.ChangeTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, changed},
 				[]store.NodeRun{rollingPassedBatch(rollingComposed)},
 			),
 			Action{Kind: ActRun},

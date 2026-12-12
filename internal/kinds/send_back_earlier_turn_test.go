@@ -12,12 +12,12 @@ import (
 // child under correct@1/fix. T2 of turn 1 is untouched, built by the first plan alone.
 func earlierTurnRoundRows() Rows {
 	return Rows{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			ID: "orrery-1a2b3c4/earlier", Phase: "accepted",
 			Turns: []store.EpicTurn{
 				{Seq: 1, State: "succeeded", Outcome: "complete"}, {Seq: 2, State: "succeeded", Outcome: "work"},
 			},
-			Tasks: []store.EpicTask{
+			Tasks: []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "done", Generation: 1},
 				{Seq: 2, Turn: 1, Status: "done"},
 			},

@@ -14,11 +14,11 @@ import (
 // passes the return check, since its wait is already over. The entries the check refuses stay refused beside it.
 func TestAfterTasksMovesWorktreeAcceptsIntegratedEntries(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	peers := []Peer{
 		{Task: task, State: Pending},
 		openPeer(4, "x.go"),
-		{Task: store.EpicTask{Seq: 7, Status: taskDone}, State: Integrated, Composed: "c7"},
+		{Task: store.ChangeTask{Seq: 7, Status: taskDone}, State: Integrated, Composed: "c7"},
 	}
 	check := OrchestratorCheck(task, peers, recoveryRoles())
 	cases := []struct {
@@ -58,7 +58,7 @@ func TestAfterTasksMovesWorktreeResumesOntoStoredBase(t *testing.T) {
 	const file = waitFile
 	f := newWaitFixture(t)
 	identify(t, f.repo)
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	writeFile(t, filepath.Join(worktree, "thing.go"), "package thing // kept\n")
 	newBase := commitOff(t, f.repo, f.base, file, "package other\n")
 	f.integrateTask(2, newBase)

@@ -31,7 +31,7 @@ export interface EpicCalls {
 // The fixed line the card's calls leave when an answer fails. It never carries server text.
 const answerFailedText = "no answer was sent";
 // createdSentence is the sentence an epic's Created block draws.
-const createdSentence = "Created the epic from the accepted contract.";
+const createdSentence = "Created the Change from the accepted contract.";
 
 // epicCallsOf makes the epic calls over the clients, with the app's openers, its clock and the epics its poll has loaded.
 export function epicCallsOf(
@@ -151,7 +151,7 @@ export function EpicWidget({ epic, calls }: { epic: string; calls: EpicCalls }):
         tone="engine"
         kind="epicevent"
         icon="plus"
-        label="EPIC"
+        label="CHANGE"
         mark={detail === null ? undefined : <EpicMark detail={detail} size={24} />}
         end={
           <button type="button" class="epic-link" onClick={() => calls.openEpic(epic)}>

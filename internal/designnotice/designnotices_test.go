@@ -259,7 +259,7 @@ func (f *notesFixture) proposeAccepted(id string) {
 // has its epic stored held, whatever phase it names.
 func (f *notesFixture) epic(id, phase string) {
 	f.t.Helper()
-	if err := f.store.CreateContractEpic(f.t.Context(), store.EpicRow{
+	if err := f.store.CreateContractEpic(f.t.Context(), store.ChangeRow{
 		ID: id, Repository: notesRepo, Base: notesBase, Title: "Epic " + id, Phase: phase,
 		Created: f.now, Changed: f.now,
 	}, 1); err != nil {
@@ -292,7 +292,13 @@ func (f *notesFixture) heldEpic(id string) {
 // startEpic starts held epic id.
 func (f *notesFixture) startEpic(id string) {
 	f.t.Helper()
-	if err := f.store.StartHeldEpic(f.t.Context(), id, notesBase, "its predecessor shipped", f.now); err != nil {
+	if err := f.store.StartHeldEpic(
+		f.t.Context(),
+		store.HeldEpic{ID: id},
+		notesBase,
+		"its predecessor shipped",
+		f.now,
+	); err != nil {
 		f.t.Fatalf("StartHeldEpic %s: %v", id, err)
 	}
 }

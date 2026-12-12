@@ -26,12 +26,12 @@ func tellAt() time.Time {
 // createTellEpic stores tellAlpha in the accepted phase, steered by steerer, which is no steerer when it is "".
 func createTellEpic(t *testing.T, s *store.Store, steerer string) {
 	t.Helper()
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: tellAlpha, Repository: runnerRepo, Title: "Tell alpha", Approved: "approved text",
 		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
 		Checks: "just check", Phase: "accepted", Created: claimedAt().Add(-time.Minute),
 		Changed: claimedAt().Add(-time.Minute), Steerer: steerer,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a trigger is claimed", Evidence: "runner test", Kind: "test"},
 		},
 	}); err != nil {

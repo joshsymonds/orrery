@@ -102,6 +102,8 @@ type amendStart struct {
 	amender        string
 	turn, position int64
 	recapture      bool
+	// delivery applies an authorized agreement revision inside the same write.
+	delivery bool
 	Amendment
 }
 
@@ -140,7 +142,11 @@ func (s *Store) AmendEvidence(
 		return EvidenceAmendment{}, makerErr
 	}
 	var stored EvidenceAmendment
-	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		if guardErr := refuseDeliveryAmendment(ctx, db, epic); guardErr != nil {
+			return guardErr
+		}
+		queries := sqlcgen.New(db)
 		started, err := startAmendment(ctx, queries, epic, amendStart{amender: amender, Amendment: amend}, at)
 		if err != nil {
 			return err
@@ -280,17 +286,17 @@ func startAmendment(
 
 // epicRequirement returns the Requirement of epic named id as queries read it. A Requirement the epic does not hold is a
 // RefusalError.
-func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id string) (EpicRequirement, error) {
+func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id string) (ChangeRequirement, error) {
 	stored, err := queries.ListEpicRequirements(ctx, epic)
 	if err != nil {
-		return EpicRequirement{}, fmt.Errorf("list requirements of epic %s: %w", epic, err)
+		return ChangeRequirement{}, fmt.Errorf("list requirements of epic %s: %w", epic, err)
 	}
 	for _, row := range stored {
 		if row.ID == id {
 			return requirementOf(row)
 		}
 	}
-	return EpicRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
+	return ChangeRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
 }
 
 // amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check
@@ -303,7 +309,7 @@ func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id str
 // amendment that applies in the write that stores it is refused rather than deferred while that work runs: its new
 // item would leave the stored runs of the work stale.
 func amendmentRefusal(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement EpicRequirement, start amendStart,
+	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement ChangeRequirement, start amendStart,
 	head sqlcgen.Epic,
 ) (string, error) {
 	id := requirement.ID
@@ -313,13 +319,13 @@ func amendmentRefusal(
 	if !start.recapture && evidence.Current(listsAsNull(requirement.Item), listsAsNull(start.Item)) {
 		return fmt.Sprintf("%s already holds this item", id), nil
 	}
-	if !mayAmendClaim(start.amender) && start.Item.Conclusion != requirement.Item.Conclusion {
+	if !start.mayAmendClaim() && start.Item.Conclusion != requirement.Item.Conclusion {
 		return fmt.Sprintf(
 			"the %s may not change the conclusion of %s; only the owner amends a conclusion",
 			start.amender, id,
 		), nil
 	}
-	if !mayAmendClaim(start.amender) && start.Item.Kind != requirement.Item.Kind {
+	if !start.mayAmendClaim() && start.Item.Kind != requirement.Item.Kind {
 		return fmt.Sprintf("the %s may not change the kind of %s; only the owner amends a kind", start.amender, id), nil
 	}
 	open, err := queries.CountOpenRequirementAmendments(ctx, sqlcgen.CountOpenRequirementAmendmentsParams{
@@ -349,11 +355,10 @@ func amendmentRefusal(
 	return "", nil
 }
 
-// mayAmendClaim reports whether an amendment by amender may change the conclusion or kind of a Requirement: the owner's,
-// and a conversation's, since only the conversation that steers the epic can make one (see controlMaker). The planner's
-// and orreryd's may not.
-func mayAmendClaim(amender string) bool {
-	return amender == AmenderOwner || amender == AmenderConversation
+// A changed conclusion or kind needs an effective agreement revision for a planned
+// Change. An unbound execution can be amended by its owner or steering conversation.
+func (start amendStart) mayAmendClaim() bool {
+	return start.delivery || start.amender == AmenderOwner || start.amender == AmenderConversation
 }
 
 // claimChanged reports whether item changes what the Requirement claims, its conclusion or its kind, from prior, the item
@@ -412,7 +417,8 @@ const afterReleaseProof = " It is read after release and its epic has not landed
 // amendment that would change them is refused. An action whose amendment is stored already changes nothing. A refusal
 // is recorded as CarryOutAction records any refusal of an action, and the amendment is not stored.
 func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction, at time.Time) error {
-	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		_, err := queries.GetActionAmendment(ctx, sqlcgen.GetActionAmendmentParams{
 			Epic: action.Epic, Turn: action.Turn, Position: action.Position,
 		})
@@ -430,6 +436,9 @@ func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction,
 		park, err := actionPark(ctx, queries, action, head)
 		if err != nil {
 			return err
+		}
+		if refusal := refuseDeliveryAmendment(ctx, db, action.Epic); refusal != nil {
+			return refusal
 		}
 		amended, err := startAmendment(ctx, queries, action.Epic, amendStart{
 			amender: AmenderPlanner, turn: action.Turn, position: action.Position,
@@ -1222,7 +1231,7 @@ func readAmendment(ctx context.Context, queries *sqlcgen.Queries, epic string, s
 }
 
 // loadAmendments fills the amendments of row from the rows stored under row.ID, in seq order.
-func loadAmendments(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadAmendments(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	stored, err := queries.ListEpicAmendments(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list amendments: %w", err)

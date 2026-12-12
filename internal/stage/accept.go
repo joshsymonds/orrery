@@ -15,6 +15,21 @@ import (
 // discoveryName is the id the owner names a design's missing counted discovery by in accepting.
 const discoveryName = "discovery"
 
+// AcceptOpenItems lists the exact exceptions an owner would have to name to begin the agreement as it stands.
+// AcceptCheck repeats this read when the decision arrives; a stale list cannot accept a newly opened finding.
+func (s *Service) AcceptOpenItems(ctx context.Context, contract string) ([]store.ContractLeft, error) {
+	open, err := s.openOfAccept(ctx, contract)
+	if err != nil {
+		return nil, err
+	}
+	things := open.things()
+	items := make([]store.ContractLeft, len(things))
+	for i, thing := range things {
+		items[i] = thing.item
+	}
+	return items, nil
+}
+
 // AcceptCheck returns what the accept of the contract leaves open, or a refusal of it, and the AcceptedOpen the accept
 // is made for. A contract the contract stage did not propose reads staged 0, as every contract the migration found
 // does, and is checked by no rule here, so no id is open for it and its AcceptedOpen is the zero value. Any other
@@ -45,7 +60,7 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string, accepting []
 			continue
 		}
 		given[id] = true
-		if !slices.ContainsFunc(things, func(thing openThing) bool { return thing.name == id }) {
+		if !slices.ContainsFunc(things, func(thing openThing) bool { return thing.item.Ref == id }) {
 			notOpen = append(notOpen, id)
 		}
 	}
@@ -58,7 +73,7 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string, accepting []
 	}
 	var left []string
 	for _, thing := range things {
-		if !given[thing.name] {
+		if !given[thing.item.Ref] {
 			left = append(left, thing.line)
 		}
 	}
@@ -83,33 +98,43 @@ type acceptOpen struct {
 	questions        []store.DesignQuestion
 }
 
-// openThing is one thing an accept leaves open: the discovery, an item or a question. name is the id the owner names it
-// by in accepting, and line is what a refusal says of it, with the tool that settles it.
+// openThing pairs the owner's acceptance item with the refusal line naming the tool that settles it.
 type openThing struct {
-	name, line string
+	item store.ContractLeft
+	line string
 }
 
 // things returns each open thing in order: the discovery, the items, then the questions.
 func (open acceptOpen) things() []openThing {
 	var things []openThing
 	if open.discovery {
-		things = append(things, openThing{name: discoveryName, line: fmt.Sprintf(
-			"contract %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
-				"design_steelman with contract %s runs its discovery pass, again after a BLOCKED one, and "+
-				"design_stage shows a pass still running",
-			open.contract, open.contract,
-		)})
+		things = append(things, openThing{
+			item: store.ContractLeft{
+				Kind: discoveryName,
+				Ref:  discoveryName,
+				Text: "No completed steelman discovery has checked this agreement.",
+			},
+			line: fmt.Sprintf(
+				"contract %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
+					"design_steelman with contract %s runs its discovery pass, again after a BLOCKED one, and "+
+					"design_stage shows a pass still running",
+				open.contract, open.contract,
+			),
+		})
 	}
 	for _, item := range open.items {
-		things = append(things, openThing{name: item.ID, line: fmt.Sprintf(
-			"item %s is open and names %s; design_dispose stores its disposition", item.ID,
-			contractNameOf(namedContractOf(item, open.contract))),
+		things = append(things, openThing{
+			item: store.ContractLeft{Kind: "item", Ref: item.ID, Text: item.Impact},
+			line: fmt.Sprintf("item %s is open and names %s; design_dispose stores its disposition", item.ID,
+				contractNameOf(namedContractOf(item, open.contract))),
 		})
 	}
 	for _, question := range open.questions {
-		things = append(things, openThing{name: questionName(question.Seq), line: fmt.Sprintf(
-			"%s is unanswered and names %s; design_answer answers it", questionName(question.Seq),
-			contractNameOf(question.Contract)),
+		ref := questionName(question.Seq)
+		things = append(things, openThing{
+			item: store.ContractLeft{Kind: store.LeftQuestion, Ref: ref, Text: question.Text},
+			line: fmt.Sprintf("%s is unanswered and names %s; design_answer answers it", ref,
+				contractNameOf(question.Contract)),
 		})
 	}
 	return things

@@ -67,7 +67,7 @@ func TestEpicStallMisfireGatewayIntegrateMidBatch(t *testing.T) {
 	second := w.commit(w.base, "b.go", "two\n")
 	third := runTask("third", "c.go")
 	third.DependsOn = []string{"second"}
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("first", "b.go"), runTask("second", "b.go"), third},
 		Outline: "three tasks", Outcome: "complete",
 	})
@@ -106,7 +106,7 @@ func TestEpicStallMisfireGatewayIntegrateMidBatch(t *testing.T) {
 	if err = w.s.WakeStall(ctx, runEpic, "an earlier stall", mark, runClock()); err != nil {
 		t.Fatalf("WakeStall: %v", err)
 	}
-	completeTurn(t, w.s, store.EpicPlan{Decisions: []string{}, Outline: "wait", Outcome: "wait"})
+	completeTurn(t, w.s, store.PlannerTurnResult{Decisions: []string{}, Outline: "wait", Outcome: "wait"})
 	if now, markErr := w.s.StallMark(ctx, runEpic); markErr != nil || now != mark {
 		t.Fatalf("stall mark after the waiting turn = %+v, %v; want the earlier stall's %+v", now, markErr, mark)
 	}

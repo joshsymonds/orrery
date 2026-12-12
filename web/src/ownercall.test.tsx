@@ -148,7 +148,7 @@ test("OwnerCall: a landed call reads the epic again, disabled until the read ans
     sent.answers[0].resolve({ kind: "landed" });
     await settle(t, () => rig.call().phase === "reading", "the epic is read again");
     const reading = rig.call();
-    assert.equal(reading.line, "Sent. Reading the epic again…");
+    assert.equal(reading.line, "Sent. Reading the Change again…");
     assert.equal(reading.disabled, true);
     assert.equal(rig.reads.length, 1);
 
@@ -171,13 +171,13 @@ test("OwnerCall: a landed call whose read fails is unread with its line, and rea
     rig.reads[0].resolve(false);
     await settle(t, () => rig.call().phase === "unread", "the failed read is shown");
     const unread = rig.call();
-    assert.equal(unread.line, "Sent. The epic could not be read again.");
+    assert.equal(unread.line, "Sent. The Change could not be read again.");
     assert.equal(unread.disabled, true);
     assert.equal(rig.reads.length, 1);
 
     await run(rig, (call) => call.readAgain());
     assert.equal(rig.call().phase, "reading");
-    assert.equal(rig.call().line, "Sent. Reading the epic again…");
+    assert.equal(rig.call().line, "Sent. Reading the Change again…");
     assert.equal(rig.reads.length, 2);
     await run(rig, (call) => call.readAgain());
     assert.equal(rig.reads.length, 2);
@@ -195,7 +195,7 @@ test("OwnerCall: an unanswered call shows its reading line, stays disabled, read
     sent.answers[0].resolve({ kind: "unanswered" });
     await settle(t, () => rig.call().phase === "reading", "the epic is read again");
     const reading = rig.call();
-    assert.equal(reading.line, "No answer came: it may have gone through. Reading the epic again…");
+    assert.equal(reading.line, "No answer came: it may have gone through. Reading the Change again…");
     assert.equal(reading.disabled, true);
     assert.equal(rig.reads.length, 1);
 
@@ -217,7 +217,7 @@ test("OwnerCall: an unanswered call whose read fails is unread with its line, an
     rig.reads[0].resolve(false);
     await settle(t, () => rig.call().phase === "unread", "the failed read is shown");
     const unread = rig.call();
-    assert.equal(unread.line, "No answer came: it may have gone through. The epic could not be read again.");
+    assert.equal(unread.line, "No answer came: it may have gone through. The Change could not be read again.");
     assert.equal(unread.disabled, true);
 
     await run(rig, (call) => call.readAgain());
@@ -257,7 +257,7 @@ test("OwnerCall: a send that rejects reads as unanswered: its reading line, disa
     await run(rig, (call) => call.confirm(sent.send));
     sent.answers[0].reject(new Error("the send threw"));
     await settle(t, () => rig.call().phase === "reading", "the epic is read again");
-    assert.equal(rig.call().line, "No answer came: it may have gone through. Reading the epic again…");
+    assert.equal(rig.call().line, "No answer came: it may have gone through. Reading the Change again…");
     assert.equal(rig.call().disabled, true);
     assert.equal(rig.reads.length, 1);
     assert.equal(sent.answers.length, 1);
@@ -272,7 +272,7 @@ test("OwnerCall: a read that rejects is a failed read: unread with its line", (t
     await settle(t, () => rig.call().phase === "reading", "the epic is read again");
     rig.reads[0].reject(new Error("the read threw"));
     await settle(t, () => rig.call().phase === "unread", "the failed read is shown");
-    assert.equal(rig.call().line, "Sent. The epic could not be read again.");
+    assert.equal(rig.call().line, "Sent. The Change could not be read again.");
     assert.equal(rig.call().disabled, true);
   }));
 

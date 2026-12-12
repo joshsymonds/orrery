@@ -11,8 +11,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OwnerCallTest {
-    private val readingLanded = "Sent. Reading the epic again…"
-    private val readingUnanswered = "No answer came: it may have gone through. Reading the epic again…"
+    private val readingLanded = "Sent. Reading the Change again…"
+    private val readingUnanswered = "No answer came: it may have gone through. Reading the Change again…"
     private val restUnanswered = "No answer came: it may have gone through."
 
     @Test

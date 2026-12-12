@@ -11,12 +11,12 @@ import (
 )
 
 // lostTask returns task seq of turn 1 with status, which a dependency that is lost has.
-func lostTask(seq int64, status string) store.EpicTask {
-	return store.EpicTask{Seq: seq, Turn: 1, Status: status}
+func lostTask(seq int64, status string) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Turn: 1, Status: status}
 }
 
 // lostDependent returns the open task T2 of turn 1, which has not started and depends on T1.
-func lostDependent() store.EpicTask {
+func lostDependent() store.ChangeTask {
 	dependent := openTask(2, 1)
 	dependent.DependsOn = []int64{1}
 	return dependent
@@ -25,7 +25,7 @@ func lostDependent() store.EpicTask {
 // lostRows returns the rows of an epic whose T1 has status, whose T2 waits on T1 and whose T3 depends on nothing, with
 // the build children of T2 and T3 running.
 func lostRows(status string) kinds.Rows {
-	tasks := []store.EpicTask{lostTask(1, status), lostDependent(), openTask(3, 1)}
+	tasks := []store.ChangeTask{lostTask(1, status), lostDependent(), openTask(3, 1)}
 	return rowsOf([]store.EpicTurn{turnAt(1, "work")}, tasks,
 		runningPlan(0),
 		running(childOf("plan/build/T2", 0, 2, 1, 2)),

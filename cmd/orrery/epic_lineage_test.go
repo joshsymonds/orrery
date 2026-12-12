@@ -107,7 +107,7 @@ func TestTaskLadderLineageListsAcrossEpics(t *testing.T) {
 		}},
 	})
 
-	stdout, _, err := runEpicCommand(t, fake, nil, "lineage")
+	stdout, _, err := runEpicCommand(t, fake, "lineage")
 	if err != nil {
 		t.Fatalf("epicCommand(lineage) = %v, want nil", err)
 	}
@@ -147,7 +147,7 @@ func TestTaskLadderLineageEscalated(t *testing.T) {
 		}},
 	})
 
-	stdout, _, err := runEpicCommand(t, fake, nil, "lineage", "--escalated")
+	stdout, _, err := runEpicCommand(t, fake, "lineage", "--escalated")
 	if err != nil {
 		t.Fatalf("epicCommand(lineage --escalated) = %v, want nil", err)
 	}
@@ -160,13 +160,13 @@ func TestTaskLadderLineageEscalated(t *testing.T) {
 	}
 }
 
-// TestTaskLadderLineageOneEpic checks that --epic ID reads that epic with GetEpic and lists no epics.
+// TestTaskLadderLineageOneEpic checks that --change ID reads that epic with GetEpic and lists no epics.
 func TestTaskLadderLineageOneEpic(t *testing.T) {
 	t.Parallel()
 	fake := newLineageEpics([]string{lineageAlpha}, map[string]*v1.StoredEpic{lineageBeta: {}})
 
-	if _, _, err := runEpicCommand(t, fake, nil, "lineage", "--epic", lineageBeta); err != nil {
-		t.Fatalf("epicCommand(lineage --epic) = %v, want nil", err)
+	if _, _, err := runEpicCommand(t, fake, "lineage", "--change", lineageBeta); err != nil {
+		t.Fatalf("epicCommand(lineage --change) = %v, want nil", err)
 	}
 	requests := fake.recorded()
 	if len(requests) != 1 {
@@ -184,14 +184,15 @@ func TestTaskLadderLineageForm(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
 		{"lineage", "extra"},
-		{"lineage", "--epic"},
-		{"lineage", "--epic", ""},
+		{"lineage", "--change"},
+		{"lineage", "--change", ""},
+		{"lineage", "--epic", lineageBeta},
 		{"lineage", "--bogus"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			fake := newLineageEpics([]string{lineageAlpha}, nil)
-			stdout, _, err := runEpicCommand(t, fake, nil, args...)
+			stdout, _, err := runEpicCommand(t, fake, args...)
 			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("epicCommand(%v) = %v, want a usage error", args, err)
 			}

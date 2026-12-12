@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TestCloseEpicCLISendsTheToolsRequest checks that `orrery epic close` sends, for each kind, the request the epic_close
+// TestCloseEpicCLISendsTheToolsRequest checks that `orrery change close` sends, for each kind, the request the change_close
 // tool sends for the same input, and that `close ID --as superseded` without --by is a usage error that calls nothing.
 func TestCloseEpicCLISendsTheToolsRequest(t *testing.T) {
 	t.Parallel()
@@ -39,17 +39,17 @@ func TestCloseEpicCLISendsTheToolsRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cliFake := newRecordingEpics()
-			if _, _, err := runEpicCommand(t, cliFake, nil, tc.args...); err != nil {
+			if _, _, err := runEpicCommand(t, cliFake, tc.args...); err != nil {
 				t.Fatalf("epicCommand(%v) = %v, want nil", tc.args, err)
 			}
 
 			mcpFake := newRecordingEpics()
-			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_close", json.RawMessage(tc.input))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "change_close", json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("Table.Call(epic_close) = %v, want nil", err)
+				t.Fatalf("Table.Call(change_close) = %v, want nil", err)
 			}
 			if result.IsError {
-				t.Fatalf("Table.Call(epic_close) returned an error result: %v", result.Content)
+				t.Fatalf("Table.Call(change_close) returned an error result: %v", result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
@@ -57,7 +57,7 @@ func TestCloseEpicCLISendsTheToolsRequest(t *testing.T) {
 				t.Fatalf("requests: cli %d, mcp %d; want 1 each", len(got), len(want))
 			}
 			if !proto.Equal(got[0], want[0]) {
-				t.Errorf("epicCommand(%v) sent %v, want the epic_close tool's request %v", tc.args, got[0], want[0])
+				t.Errorf("epicCommand(%v) sent %v, want the change_close tool's request %v", tc.args, got[0], want[0])
 			}
 		})
 	}
@@ -65,11 +65,11 @@ func TestCloseEpicCLISendsTheToolsRequest(t *testing.T) {
 	t.Run("superseded without by is a usage error that calls nothing", func(t *testing.T) {
 		t.Parallel()
 		cliFake := newRecordingEpics()
-		_, _, err := runEpicCommand(t, cliFake, nil, "close", epicTestID, "--as", "superseded")
+		_, _, err := runEpicCommand(t, cliFake, "close", epicTestID, "--as", "superseded")
 		if _, ok := errors.AsType[usageError](err); !ok {
 			t.Fatalf("epicCommand(close --as superseded) = %v, want a usage error", err)
 		}
-		if want := "close ID --as superseded|shipped|abandoned [--by EPIC]"; !strings.Contains(err.Error(), want) {
+		if want := "close ID --as superseded|shipped|abandoned [--by CHANGE]"; !strings.Contains(err.Error(), want) {
 			t.Errorf("usage error %q does not name the form %q", err, want)
 		}
 		if n := len(cliFake.recorded()); n != 0 {

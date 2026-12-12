@@ -238,7 +238,7 @@ class TranscriptDesignWordsTest {
     @Test
     fun anyOtherToolIsNotCompact() {
         assertNull(compactToolOf("Read", """{"file_path":"a"}"""))
-        assertNull(compactToolOf("mcp__orrery__epic_get", """{"id":"a"}"""))
+        assertNull(compactToolOf("mcp__orrery__change_get", """{"id":"a"}"""))
         assertNull(compactToolOf("mcp__other__design_answer", """{"design":"a"}"""))
     }
 

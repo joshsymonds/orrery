@@ -68,7 +68,7 @@ func epicHostCreate(
 }
 
 // epicHostRow returns the stored epic with epicServiceID. It fails the test on error.
-func epicHostRow(t *testing.T, st *store.Store) store.EpicRow {
+func epicHostRow(t *testing.T, st *store.Store) store.ChangeRow {
 	t.Helper()
 	row, err := st.Epic(t.Context(), epicServiceID)
 	if err != nil {

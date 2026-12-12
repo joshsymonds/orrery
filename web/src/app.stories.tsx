@@ -196,8 +196,8 @@ const epicScenario = (address: Address, scenario: EpicScenario, shown?: string):
 );
 
 // The inbox's search button and its field, which the search states open and type into.
-const searchButton = 'button[aria-label="Search sessions and epics"]';
-const searchField = 'input[aria-label="Search sessions and epics"]';
+const searchButton = 'button[aria-label="Search sessions and Changes"]';
+const searchField = 'input[aria-label="Search sessions and Changes"]';
 
 // searchFor opens the inbox's search and types words into its field.
 async function searchFor(root: HTMLElement, words: string): Promise<void> {

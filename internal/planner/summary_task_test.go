@@ -31,17 +31,17 @@ func requireSummaryLines(t *testing.T, got, want []string) {
 // implementer cost line, and the same task named by a trigger renders in full, as taskLines renders it.
 func TestSummaryTaskDoneTaskIsOneLine(t *testing.T) {
 	t.Parallel()
-	done := store.EpicTask{
+	done := store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: "done",
 		Files: []string{"internal/c/done.go"}, Requirements: []string{"R1"}, Contributes: []string{"R2"},
 		Gate: "check", Evidence: summaryTestItem("the finished task holds"),
 		Rungs: []store.TaskRung{{Rung: 1, Kind: store.RungAttempt}},
 	}
-	got := summaryTaskLines([]store.EpicTask{done}, nil, nil)
+	got := summaryTaskLines([]store.ChangeTask{done}, nil, nil)
 	requireSummaryLines(t, got, []string{"- T1 [done] finished task", "  implementer 0 min, 1 files"})
 
-	named := summaryTaskLines([]store.EpicTask{done}, summaryTestTrigger("T1-failed"), nil)
-	full := taskLines([]store.EpicTask{done}, nil)
+	named := summaryTaskLines([]store.ChangeTask{done}, summaryTestTrigger("T1-failed"), nil)
+	full := taskLines([]store.ChangeTask{done}, nil)
 	requireSummaryLines(t, named, full)
 }
 
@@ -50,13 +50,13 @@ func TestSummaryTaskDoneTaskIsOneLine(t *testing.T) {
 // test changes, gate or guard refusal.
 func TestSummaryTaskOpenTaskKeepsFilesAndIdsButNoDeliverableOrEvidence(t *testing.T) {
 	t.Parallel()
-	open := store.EpicTask{
+	open := store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "first task", Deliverable: "the first deliverable", Status: "open",
 		Files: []string{"internal/a/one.go"}, Requirements: []string{"R1", "R4"}, Contributes: []string{"R5"},
 		TestChanges: []string{"one_test.go"}, Gate: "check", Evidence: summaryTestItem("the first task holds"),
 		Build: store.TaskBuild{Guard: "one_test.go: TestOld: test present at the base removed"},
 	}
-	got := summaryTaskLines([]store.EpicTask{open}, nil, nil)
+	got := summaryTaskLines([]store.ChangeTask{open}, nil, nil)
 	requireSummaryLines(t, got, []string{
 		"- T1 [open] first task",
 		"  files: internal/a/one.go",
@@ -73,7 +73,7 @@ func TestSummaryTaskFailedAndGapTaskShowsOnlyTheFirstLineOfItsFailure(t *testing
 	const failure = "checks_failed: owned: changed paths outside owned: internal/b/x.go\n" +
 		"the second line names internal/b/y.go\nthe third line is a long log"
 	for _, status := range []string{"failed", "gap"} {
-		task := store.EpicTask{
+		task := store.ChangeTask{
 			Seq: 2, Turn: 1, Title: "second task", Deliverable: "the second deliverable", Status: status,
 			Files: []string{"internal/b/two.go"}, Requirements: []string{"R2"}, Contributes: []string{"R3"},
 			Gate: "check", Evidence: summaryTestItem("the second task holds"),
@@ -82,7 +82,7 @@ func TestSummaryTaskFailedAndGapTaskShowsOnlyTheFirstLineOfItsFailure(t *testing
 			}},
 			Build: store.TaskBuild{Failure: failure}, NeedsFiles: []string{"internal/b/z.go"},
 		}
-		got := summaryTaskLines([]store.EpicTask{task}, nil, nil)
+		got := summaryTaskLines([]store.ChangeTask{task}, nil, nil)
 		requireSummaryLines(t, got, []string{
 			"- T2 [" + status + "] second task",
 			"  rung 2 attempt moved by unit: the unit check failed",
@@ -99,7 +99,7 @@ func TestSummaryTaskFailedAndGapTaskShowsOnlyTheFirstLineOfItsFailure(t *testing
 // renders task 2 in full, and task 1, which no trigger names, stays a summary. An id with no token T2 names nothing.
 func TestSummaryTaskTriggerNamingATaskRendersItInFull(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{
 			Seq: 1, Turn: 1, Title: "first task", Deliverable: "the first deliverable", Status: "open",
 			Files: []string{"internal/a/one.go"}, Requirements: []string{"R1"}, Contributes: []string{"R4"},
@@ -135,9 +135,9 @@ func TestSummaryTaskTriggerNamingATaskRendersItInFull(t *testing.T) {
 func TestSummaryTaskNoUntriggeredTaskRendersItsDeliverableOrEvidence(t *testing.T) {
 	t.Parallel()
 	statuses := []string{"open", "done", "failed", "gap"}
-	tasks := make([]store.EpicTask, 0, len(statuses))
+	tasks := make([]store.ChangeTask, 0, len(statuses))
 	for i, status := range statuses {
-		tasks = append(tasks, store.EpicTask{
+		tasks = append(tasks, store.ChangeTask{
 			Seq: int64(i + 1), Turn: 1, Title: "task " + status, Deliverable: "the deliverable of " + status,
 			Status: status, Files: []string{"internal/d/" + status + ".go"}, Requirements: []string{"R1"},
 			TestChanges: []string{"x_test.go"}, Gate: "check",
@@ -167,7 +167,7 @@ func TestSummaryTaskNoUntriggeredTaskRendersItsDeliverableOrEvidence(t *testing.
 func TestSummaryTaskPromptTasksSectionSummarizesEachTask(t *testing.T) {
 	t.Parallel()
 	epic := syntheticEpic()
-	epic.Tasks = append(epic.Tasks, store.EpicTask{
+	epic.Tasks = append(epic.Tasks, store.ChangeTask{
 		Seq: 2, Turn: 1, Title: "a done task", Deliverable: "a done deliverable", Status: "done",
 		Files: []string{"internal/planner/done.go"}, Requirements: []string{"R1"},
 	})

@@ -142,6 +142,7 @@ export function EpicPage(props: {
   // as live.
   sight?: HostSight;
   commandError: string;
+  agreement?: ComponentChildren;
   onOpenContract: () => void;
   onOpenSession: (target: SessionTarget) => void;
   onBack?: () => void;
@@ -298,6 +299,7 @@ export function EpicPage(props: {
           </div>
         </section>
       )}
+      {props.agreement}
       {reached.track && <Track stages={trackOf(detail)} />}
       <NowSection
         detail={detail}

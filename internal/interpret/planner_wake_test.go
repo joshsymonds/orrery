@@ -22,12 +22,12 @@ func composedRun(seqs ...int64) store.NodeRun {
 }
 
 // claimedBy returns a done task seq of turn 1 that the batch at batchPath claims.
-func claimedBy(seq int64) store.EpicTask {
-	return store.EpicTask{Seq: seq, Turn: 1, Status: "done", Batch: batchPath}
+func claimedBy(seq int64) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Turn: 1, Status: "done", Batch: batchPath}
 }
 
 // wakeRows returns the rows of a plan running from mark 0 in its turn 1, with the tasks and the runs given.
-func wakeRows(tasks []store.EpicTask, runs ...store.NodeRun) kinds.Rows {
+func wakeRows(tasks []store.ChangeTask, runs ...store.NodeRun) kinds.Rows {
 	return rowsOf([]store.EpicTurn{turnAt(1, "work")}, tasks, append([]store.NodeRun{runningPlan(0)}, runs...)...)
 }
 
@@ -42,7 +42,7 @@ func TestPlannerWakePassedBatchLeavingOpenTask(t *testing.T) {
 		{
 			name: "passed batch with an open task ends with its output and no trigger",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActEnd, Outcome: "passed", Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActBatch, Path: batchPath, Attempt: 1, Outcome: "passed", Output: "R1 green",
@@ -62,7 +62,7 @@ func TestPlannerWakePassedBatchLeavingUnclaimedDoneTask(t *testing.T) {
 		{
 			name: "passed batch with an unclaimed done task ends with its output and no trigger",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), doneTask(2, 1)}, composedRun(1)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), doneTask(2, 1)}, composedRun(1)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActEnd, Outcome: "passed", Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActBatch, Path: batchPath, Attempt: 1, Outcome: "passed", Output: "R1 green",
@@ -78,12 +78,12 @@ func TestPlannerWakePassedBatchLeavingNone(t *testing.T) {
 	t.Parallel()
 	batch := batchNode()
 	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
-	gap := store.EpicTask{Seq: 1, Turn: 1, Status: "gap"}
+	gap := store.ChangeTask{Seq: 1, Turn: 1, Status: "gap"}
 	decideCases(t, []decideCase{
 		{
 			name: "passed batch that composes every task ends with its output and the trigger that wakes the planner",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), claimedBy(2)}, composedRun(1, 2)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), claimedBy(2)}, composedRun(1, 2)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActEnd, Outcome: "passed", Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActBatch, Path: batchPath, Attempt: 1, Outcome: "passed", Output: "R1 green",
@@ -93,7 +93,7 @@ func TestPlannerWakePassedBatchLeavingNone(t *testing.T) {
 		{
 			name: "advance that composes every task carries the trigger that wakes the planner",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), claimedBy(2)}, composedRun(1, 2)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), claimedBy(2)}, composedRun(1, 2)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActAdvance, Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActWork, Work: kinds.ActAdvance, Output: "R1 green", Trigger: batchTrigger("passed", "R1 green"),
@@ -103,7 +103,7 @@ func TestPlannerWakePassedBatchLeavingNone(t *testing.T) {
 		{
 			name: "passed batch beside a gap task ends with its output and the trigger that wakes the planner",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{gap, claimedBy(2)}, composedRun(2)),
+			rows: wakeRows([]store.ChangeTask{gap, claimedBy(2)}, composedRun(2)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActEnd, Outcome: "passed", Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActBatch, Path: batchPath, Attempt: 1, Outcome: "passed", Output: "R1 green",
@@ -124,7 +124,7 @@ func TestPlannerWakeAdvanceLeavingOpenTask(t *testing.T) {
 		{
 			name: "advance with an open task gives work that moves the epic, with no trigger",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActAdvance, Output: "R1 green"}}),
 			want: []Action{plan, {
 				Kind: ActWork, Work: kinds.ActAdvance, Output: "R1 green",
@@ -145,7 +145,7 @@ func TestPlannerWakeFailedBatch(t *testing.T) {
 		{
 			name: "failed batch with an open task ends with its trigger",
 			flow: planWithChecks(batch),
-			rows: wakeRows([]store.EpicTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
+			rows: wakeRows([]store.ChangeTask{claimedBy(1), openTask(2, 1)}, composedRun(1)),
 			reg:  integrateKinds(scripted{0: {Kind: kinds.ActEnd, Outcome: "failed", Output: "Done gate lint failed"}}),
 			want: []Action{plan, {
 				Kind: ActBatch, Path: batchPath, Attempt: 1, Outcome: "failed", Output: "Done gate lint failed",

@@ -25,7 +25,7 @@ type candidateStore struct {
 }
 
 // Epic returns the stored epic with its candidate set to s.candidate.
-func (s candidateStore) Epic(ctx context.Context, id string) (store.EpicRow, error) {
+func (s candidateStore) Epic(ctx context.Context, id string) (store.ChangeRow, error) {
 	row, err := s.Store.Epic(ctx, id)
 	if err != nil {
 		return row, fmt.Errorf("read epic %s: %w", id, err)
@@ -88,12 +88,12 @@ func newFeatureRepo(t *testing.T) featureRepo {
 // createFeatureEpic stores featureEpicID over repo with stored base base.
 func createFeatureEpic(t *testing.T, s *store.Store, repo, base string) {
 	t.Helper()
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: featureEpicID, Repository: repo, Base: base, Title: "Read at the candidate", Approved: "approved text",
 		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
 		Checks: "just check", Phase: "accepted", Created: claimedAt().Add(-time.Minute),
 		Changed: claimedAt().Add(-time.Minute),
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a read-only step reads the candidate", Evidence: "runner test", Kind: "test"},
 		},
 	}); err != nil {

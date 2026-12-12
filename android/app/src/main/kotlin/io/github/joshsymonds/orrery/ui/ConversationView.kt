@@ -398,7 +398,7 @@ private fun EntryView(
         is ConvoEntry.Created -> EpicEventBlock(
             kind = EpicEventKind.Created,
             slug = entry.epic.substringAfter('/'),
-            sentence = "Created the epic from the accepted contract.",
+            sentence = "Created the Change from the accepted contract.",
             time = timeOf(entry.time),
             onOpen = { onOpenEpic(entry.epic) },
             epic = entry.epic,

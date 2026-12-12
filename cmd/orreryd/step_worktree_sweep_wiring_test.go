@@ -58,7 +58,7 @@ func createSweepWiringEpic(t *testing.T, st *store.Store) {
 	t.Helper()
 	created := time.Unix(sweepWiringStamp, 0)
 	repo, base := buildWiringRepo(t)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:          sweepWiringEpic,
 		Repository:  repo,
 		Base:        base,
@@ -73,7 +73,7 @@ func createSweepWiringEpic(t *testing.T, st *store.Store) {
 		Phase:       "accepted",
 		Created:     created,
 		Changed:     created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the sweep runs when a host is ready", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {

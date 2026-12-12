@@ -27,7 +27,7 @@ func hostRoutingGatesHosts() (*hostexectest.Recorder, *hostexectest.Recorder, ho
 func hostRoutingGatesEpic(t *testing.T, st *store.Store, repo string, hosts hostexec.Hosts) hostexec.Host {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: hostRoutingEpic, Repository: repo, Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

@@ -63,7 +63,7 @@ func TestAttentionReportsParkPauseOpenQuestionsAndTheLatestEndedTurn(t *testing.
 	}
 	secondTurn := shapedQuestion("is-second-turn-right", "Is the second turn right?")
 	which := shapedQuestion("which-module", "Which module?")
-	later := EpicPlan{Questions: []EpicQuestionInput{secondTurn, which}, Outcome: "wait"}
+	later := PlannerTurnResult{Questions: []EpicQuestionInput{secondTurn, which}, Outcome: "wait"}
 	if err := s.CompleteTurn(ctx, id, 2, later, completedAt().Add(time.Minute)); err != nil {
 		t.Fatalf("second CompleteTurn: %v", err)
 	}

@@ -59,11 +59,11 @@ func featureReadItem() evidence.Item {
 func featureReadStore(t *testing.T, repo, base string) *store.Store {
 	t.Helper()
 	st := epicTestStore(t)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: evidenceRunEpic, Repository: repo, Base: base, Title: "Synthetic feature read epic",
 		Intent: "Synthetic intent.", Care: "serious", Phase: "accepted",
 		Created: featureReadNow(), Changed: featureReadNow(),
-		Requirements: []store.EpicRequirement{{
+		Requirements: []store.ChangeRequirement{{
 			ID: "R1", Text: "Synthetic requirement.", Evidence: "Synthetic evidence.", Kind: "test",
 			Item: featureReadItem(),
 		}},

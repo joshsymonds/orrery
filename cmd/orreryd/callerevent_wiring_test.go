@@ -268,17 +268,17 @@ func endWiringStep(t *testing.T, st *store.Store, id, result string) {
 	}
 }
 
-// recordCallerCreator records the step-kind session callerEventCreator as the creator of epic, by its epic_create call.
+// recordCallerCreator records the step-kind session callerEventCreator as the creator of epic, by its change_create call.
 func recordCallerCreator(t *testing.T, st *store.Store, epic string) {
 	t.Helper()
 	creator := store.EpicCaller{Session: callerEventCreator}
 	at := time.Unix(attentionWiringStamp, 0)
-	recorded, err := st.RecordEpicCall(t.Context(), epic, creator, "epic_create", at)
+	recorded, err := st.RecordEpicCall(t.Context(), epic, creator, "change_create", at)
 	if err != nil {
-		t.Fatalf("record epic_create of %s: %v", epic, err)
+		t.Fatalf("record change_create of %s: %v", epic, err)
 	}
 	if !recorded {
-		t.Fatalf("epic_create of %s was not recorded: no sessions row resolved for %s", epic, callerEventCreator)
+		t.Fatalf("change_create of %s was not recorded: no sessions row resolved for %s", epic, callerEventCreator)
 	}
 }
 

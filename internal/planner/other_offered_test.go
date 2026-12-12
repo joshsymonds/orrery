@@ -9,8 +9,8 @@ import (
 )
 
 // otherLastLine is the last line of a question event or a park event, which names the tools that read and answer it.
-const otherLastLine = "epic_get with part question and question Q1 reads it whole; epic_answer answers it, " +
-	"and epic_escalate takes it to the owner."
+const otherLastLine = "change_get with part question and question Q1 reads it whole; change_answer answers it, " +
+	"and change_escalate takes it to the owner."
 
 // otherLine is the line that offers the owner other, when the question offers it.
 const otherLine = "  other: answer in your own words"

@@ -68,7 +68,7 @@ func uncountedDrive(
 // the gap history it is woken for, and completes the turn with plan. It returns the turn's seq, the cause of each trigger
 // it claimed, and its prompt.
 func uncountedTurn(
-	t *testing.T, s *store.Store, clock *uncountedClock, plan store.EpicPlan,
+	t *testing.T, s *store.Store, clock *uncountedClock, plan store.PlannerTurnResult,
 ) (int64, []string, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -164,7 +164,7 @@ func TestGapTurnsUncounted(t *testing.T) {
 		}
 		plan := gapTurnRerunPlan()
 		if round == rounds {
-			plan = store.EpicPlan{Decisions: []string{}, Outline: "nothing to change", Outcome: "complete"}
+			plan = store.PlannerTurnResult{Decisions: []string{}, Outline: "nothing to change", Outcome: "complete"}
 		}
 		seq, causes, prompt := uncountedTurn(t, s, clock, plan)
 		seqs = append(seqs, seq)
@@ -324,7 +324,7 @@ func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
 	}
 	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 
-	_, causes3 := gapTurnClaim(t, s, store.EpicPlan{
+	_, causes3 := gapTurnClaim(t, s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "nothing to change", Outcome: "complete",
 	})
 	claimed = append(claimed, causes3...)

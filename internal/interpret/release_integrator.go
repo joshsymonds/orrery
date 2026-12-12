@@ -261,7 +261,7 @@ func (r *Runner) integratorDir(run store.NodeRun) (string, error) {
 // removeIntegrator removes the release integrator worktree of run, whose Result names the merge it made. A Result that
 // merges no origin commit ran no integrator, and a runner with no state directory added no worktree, so neither has one
 // to remove.
-func (r *Runner) removeIntegrator(ctx context.Context, epic store.EpicRow, run store.NodeRun) error {
+func (r *Runner) removeIntegrator(ctx context.Context, epic store.ChangeRow, run store.NodeRun) error {
 	if !mergesOrigin(run) || r.stateDir == "" {
 		return nil
 	}
@@ -299,7 +299,7 @@ type integratorFacts struct {
 // from the epic's rows flow: its Done gates resolved on the epic's host (resolveDoneGates) and the earlier verdicts the
 // rows hold.
 func (r *Runner) integratorFactsOf(
-	ctx context.Context, epic store.EpicRow, flow store.EpicFlow, run store.NodeRun, result kinds.ReleaseResult,
+	ctx context.Context, epic store.ChangeRow, flow store.EpicFlow, run store.NodeRun, result kinds.ReleaseResult,
 ) integratorFacts {
 	return integratorFacts{gates: r.resolveDoneGates(ctx, epic), earlier: earlierReviews(flow, run, result)}
 }
@@ -312,7 +312,7 @@ func (r *Runner) integratorFactsOf(
 // path, and carries the integrator's return check (integratorCheck), which holds it to the same facts. A role, rows,
 // worktree, merge, prompt or return check that fails, or a start refused for good, records the round as failed at
 // once, and the release stops at it on its next decision.
-func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startIntegrator(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	position, err := strconv.ParseInt(act.Items[0], 10, 64)
 	if err != nil {
 		return releaseRefused(act)
@@ -373,7 +373,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Ac
 // failIntegrator records the round of the release integrator at position as a failed run of act's attempt, with the
 // merge it makes (integratorReason) and the reason the round did not start.
 func (r *Runner) failIntegrator(
-	ctx context.Context, epic store.EpicRow, act Action, position int64, merge integratorMerge, at time.Time,
+	ctx context.Context, epic store.ChangeRow, act Action, position int64, merge integratorMerge, at time.Time,
 	cause error,
 ) error {
 	run := store.ReleaseRun{
@@ -426,7 +426,7 @@ func startMerge(ctx context.Context, host hostexec.Host, merge integratorMerge, 
 }
 
 // pinIntegrator pins head, the commit of the release integrator's merge, under run's release ref on the epic's host.
-func (r *Runner) pinIntegrator(ctx context.Context, epic store.EpicRow, run store.NodeRun, head string) error {
+func (r *Runner) pinIntegrator(ctx context.Context, epic store.ChangeRow, run store.NodeRun, head string) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return fmt.Errorf("pin release integrator merge: %w", err)
@@ -444,7 +444,7 @@ func (r *Runner) pinIntegrator(ctx context.Context, epic store.EpicRow, run stor
 // (givenGateLines), so its stop or replan says what the merged tree was checked by. A blocked return that names at
 // least one unresolved path, on either side (namesDecisions), asks for a replan, which the store records with the round
 // (store.Store.RecordIntegratorRound), and so are the reviews a passed round settles, in the same write.
-func (r *Runner) recordIntegrator(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	position, err := strconv.ParseInt(act.Items[1], 10, 64)
 	if err != nil {
 		return releaseRefused(act)
@@ -505,7 +505,7 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.EpicRow, act A
 // that held it (kinds.SettleGates, kinds.VerificationLines), then what the round settled for each release reviewer whose
 // earlier verdict its prompt listed (settleReviews).
 func (r *Runner) passIntegrator(
-	ctx context.Context, epic store.EpicRow, act Action, merge integratorMerge, ret integratorReturn,
+	ctx context.Context, epic store.ChangeRow, act Action, merge integratorMerge, ret integratorReturn,
 	facts integratorFacts, run store.ReleaseRun,
 ) (store.ReleaseRun, []store.ReleaseRun, error) {
 	done := doneGatesOf(facts.gates)
@@ -579,7 +579,7 @@ const (
 
 // integratorCommitOf is integratorCommit on the host the epic lives on.
 func (r *Runner) integratorCommitOf(
-	ctx context.Context, epic store.EpicRow, merge integratorMerge, ret integratorReturn,
+	ctx context.Context, epic store.ChangeRow, merge integratorMerge, ret integratorReturn,
 ) (string, []string, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {

@@ -71,12 +71,12 @@ func TestTaskProofJudgeUsesOnlyTheActiveConclusion(t *testing.T) {
 	t.Parallel()
 	extra := taskVersionItem("secondary assertion")
 	extra.Judge = "second judge"
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 1, Evidence: taskVersionItem("main assertion"), AdditionalEvidence: []evidence.Item{extra},
 		Build: store.TaskBuild{Stage: evidence.PhaseRed, ProofPos: 1}, Version: 1,
 		Versions: []store.TaskVersion{taskVersionCheckingEvidence(2, taskVersionItem("changed assertion"))},
 	}
-	item, err := evidenceRunTaskItemOf(store.EpicRow{Tasks: []store.EpicTask{task}}, 1, evidence.PhaseRed)
+	item, err := evidenceRunTaskItemOf(store.ChangeRow{Tasks: []store.ChangeTask{task}}, 1, evidence.PhaseRed)
 	if err != nil || !reflect.DeepEqual(item, extra) {
 		t.Fatalf("red run item = %+v, %v; want independent proof %+v", item, err, extra)
 	}
@@ -96,7 +96,7 @@ func TestTaskProofJudgeUsesOnlyTheActiveConclusion(t *testing.T) {
 func TestTaskVersionJudgePromptRendersTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	item := taskVersionItem("the build passes at the base")
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 1, Evidence: item, Version: 2, Versions: []store.TaskVersion{taskVersionAppliedEvidence(2, item)},
 	}
 	run := store.EvidenceRun{Item: "T1", Phase: evidence.PhaseGreen}
@@ -117,7 +117,7 @@ func TestTaskVersionJudgePromptRendersTheCurrentVersion(t *testing.T) {
 // gives no lines.
 func TestTaskVersionJudgePromptNamesTheCheckingVersionAtRed(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 1, Evidence: taskVersionItem("the build passes"), Version: 1,
 		Versions: []store.TaskVersion{taskVersionCheckingEvidence(2, taskVersionItem("the build passes at the base"))},
 	}
@@ -140,7 +140,7 @@ func TestTaskVersionJudgePromptNamesTheCheckingVersionAtRed(t *testing.T) {
 // lines in either phase, so its prompt stays as it was before any version changed it.
 func TestTaskVersionJudgePromptUnchangedAtThePlannersVersion(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Evidence: taskVersionItem("the build passes"), Version: 1}
+	task := store.ChangeTask{Seq: 1, Evidence: taskVersionItem("the build passes"), Version: 1}
 	for _, phase := range []string{evidence.PhaseRed, evidence.PhaseGreen} {
 		run := store.EvidenceRun{Item: "T1", Phase: phase}
 		if got := judgeSpecLines(run, task); got != nil {

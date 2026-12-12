@@ -45,17 +45,23 @@ planner chooses, and not to add a replan budget, once-per-tip guards or a build 
 
 ## Interfaces first, small prompts
 
-- **One coherent outcome per contract, at any size.** Keep everything needed to deliver and measure that outcome
-  together. Give each Requirement a claim and evidence that can settle it. Separate contracts where outcomes can ship
-  and be verified independently. Parallel work within one outcome belongs in its task graph.
-- **Interfaces first, then fan out.** Build shared interfaces and structures first. A task or contract waits on
+- **One agreement per Design, at any size.** A Contract keeps the agreed result, constraints and measurable Requirements
+  together. Show the proposed Plan with it. Reorganize independently delivered Changes within the Plan, and Tasks within
+  a Change. Trace each proof to the accepted obligation and judge the combined delivered result before fulfillment.
+- **Judge materiality against the owner's agreement.** Owner (2026-12-12): “the Director and Orchestrator should have
+  latitude to use their intelligence properly to accept, reject, or overall change the contract. The human should be
+  brought back into the loop only in cases where the acceptance criteria or the contract itself are meaningfully changed
+  or threatened or an implementation would go wildly out of scope (like, we have to actually recode the project in Rust
+  to do this properly). Obviously that is an intelligence/prompting decision though.” Keep the original and every
+  intervening decision available through `plan_get`. Compare cumulative effects. Record who decided and why.
+- **Interfaces first, then fan out.** Build shared interfaces and structures first. A Task or Change waits on
   another only for behaviour it needs: never for convenience, to avoid a merge conflict or to see real data first.
 - **The planner sizes each slice and chooses its writer.** Keep related code, tests and documentation together when
   they share a proof or need the same understanding. A task can cover any number of Requirements. Give it a primary
   proof and as many additional proofs as it needs. For each task, including split descendants, choose an eligible
   writer profile and say why its capability and cost fit the work. No file counts, model ladder or automatic promotion.
 - **Small prompts, with tools to dig further.** Give the model a compact index and a step tool for the detail.
-  Read the exact claim and evidence through `epic_get` before relying on a preview. No shell command should be needed.
+  Read the exact claim and evidence through `change_get` before relying on a preview. No shell command should be needed.
 
 Example (2026-12-11): the run-pulse contracts' role texts explained how a stall and a stop work, and never said what the
 owner wants ("it shouldn't have let it continue"; "it was in an erroring state and should have fixed it"). Three of the

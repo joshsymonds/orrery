@@ -152,7 +152,7 @@ test("StepEventBrief web: an epic block drawn from a new-form release block draw
         eventBlock(
           "release",
           "released",
-          `Epic ${ringEpic} (Plan &amp; test &lt;fast&gt; &quot;one&quot; &amp;lt;raw&amp;gt;) is released.\nepic_get gives its report.`,
+          `Epic ${ringEpic} (Plan &amp; test &lt;fast&gt; &quot;one&quot; &amp;lt;raw&amp;gt;) is released.\nchange_get gives its report.`,
         ),
       ),
     ]),

@@ -25,8 +25,8 @@ func sendBackBatchFlow() workflow.Workflow {
 
 // reopened returns task 1 of turn 1 at reopen generation generation, which a send_back reopened that many times, with
 // status status and no batch, as a send_back leaves it.
-func reopened(status string, generation int64) store.EpicTask {
-	return store.EpicTask{Seq: 1, Turn: 1, Status: status, Generation: generation}
+func reopened(status string, generation int64) store.ChangeTask {
+	return store.ChangeTask{Seq: 1, Turn: 1, Status: status, Generation: generation}
 }
 
 // failedSettle returns the settle walk's integrate run, which ended failed at its second attempt on candidate
@@ -40,9 +40,9 @@ func failedSettle() store.NodeRun {
 // sendBackRows returns the rows of the task-branches shape: turn 1 planned T1 to T3, its settle walk's integrate ended
 // failed with T2 and T3 claimed, and turn 2 sent T1 back, which is first as given. runs are the node runs beyond the
 // plan, the settle walk's integrate and the ended build runs of T2 and T3.
-func sendBackRows(first store.EpicTask, runs ...store.NodeRun) kinds.Rows {
+func sendBackRows(first store.ChangeTask, runs ...store.NodeRun) kinds.Rows {
 	turns := []store.EpicTurn{turnAt(1, "complete"), turnAt(2, "work")}
-	tasks := []store.EpicTask{first, claimed(2, sendBackSettleBatch), claimed(3, sendBackSettleBatch)}
+	tasks := []store.ChangeTask{first, claimed(2, sendBackSettleBatch), claimed(3, sendBackSettleBatch)}
 	all := make([]store.NodeRun, 0, 4+len(runs))
 	all = append(all, runningPlan(0), failedSettle(),
 		ended(childOf("plan/build/T2", 0, 2, 1, 2), outcomePassed),

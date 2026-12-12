@@ -165,7 +165,7 @@ func (w *crashWorld) incarnation(limit int) {
 	runner := newRunner(crashStore{Store: w.store, w: w}, &fakePlanner{}, &fakeBuilder{})
 	runner.kinds = map[string]kinds.Kind{crashKind: crashStep{}, kindPlan: crashStep{}}
 	for range crashPasses {
-		runner.passFlow(ctx, store.EpicRow{ID: runEpic}, crashFlow())
+		runner.passFlow(ctx, store.ChangeRow{ID: runEpic}, crashFlow())
 		if w.killed() || w.finished(ctx) {
 			return
 		}

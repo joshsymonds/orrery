@@ -58,6 +58,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
 import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryDecideRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design as DesignProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignApproach as DesignApproachProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoiceProto
@@ -377,7 +381,7 @@ data class ConversationItem(
     val sender: String = "",
     /** The check round a send-back returns on a `prompt` item; 0 on other kinds or when the item is not a send-back. */
     val round: Int = 0,
-    /** The id of the epic a `tool` item's epic_create call creates; "" when the item names none, on other kinds, or from an older server. */
+    /** The id of the epic a `tool` item's change_create call creates; "" when the item names none, on other kinds, or from an older server. */
     val epic: String = "",
     /** The facts of a step's end; null when the item carries none, on other kinds, or from an older server. */
     val stepFacts: StepFacts? = null,
@@ -1417,6 +1421,7 @@ class OrreryClient(
         val control = ControlClient(protocol)
         val sessions = SessionsClient(protocol)
         val contracts = ContractsClient(protocol)
+        val delivery = DeliveryClient(protocol)
         val epics = EpicsClient(protocol)
         val designs = DesignsClient(protocol)
         val evidence = EvidenceClient(protocol)
@@ -1845,6 +1850,29 @@ class OrreryClient(
             states = response.statesList.map { it.toContractStateRow() },
             stage = response.toContractStageRow(),
         )
+    }
+
+    /** Read the same agreement from a Change or a contract, optionally at a recorded Plan. */
+    fun delivery(request: DeliveryGetRequest): DeliveryRecord? = notFoundAsNull {
+        val response = call(write = false) { standard.delivery.get(request, CLIENT_HEADERS) }
+        if (!response.hasRecord()) throw IOException("Delivery record missing")
+        response.record
+    }
+
+    /** Writes are never replayed. Bind the press to exactly the agreement, Plan and question displayed. */
+    fun decideDelivery(
+        record: DeliveryRecord,
+        action: String,
+        reason: String,
+        words: String = "",
+        accepting: List<String> = emptyList(),
+    ): DeliveryRecord {
+        val request = DeliveryDecideRequest.newBuilder()
+            .setContract(record.contract).setVersion(record.version).setPlan(record.plan.revision)
+            .setPendingSeq(record.pendingSeq).setAction(action).setReason(reason).setQuote(words).addAllAccepting(accepting).build()
+        val response = call(write = true) { standard.delivery.decide(request, CLIENT_HEADERS) }
+        if (!response.hasRecord()) throw IOException("Delivery decision returned no record")
+        return response.record
     }
 
     /** Accepts the contract [id] with no words. A refused accept answers [ContractCallResult.Refused] with the server's reason. */
@@ -2353,7 +2381,7 @@ class OrreryClient(
     /**
      * Records [text] as the owner's answer on the orreryd epic [epicId], tied to the question [questionId] names with
      * the choice [choice] (a declared choice's id, or 'other' by default), or as a note with no choice when
-     * [questionId] is empty. The answer is an epic_answer message through Inbox.Send, which waits for its final receipt.
+     * [questionId] is empty. The answer is a change_answer message through Inbox.Send, which waits for its final receipt.
      * A refused answer answers [StepCallResult.Refused] with the receipt's reason.
      *
      * The answer's decision id is new for each answer, so orreryd takes each as a decision. An answer with no answer

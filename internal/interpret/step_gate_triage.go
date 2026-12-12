@@ -21,7 +21,7 @@ const stepDone = "done"
 // start revision is the task's base, and the epic's failure ledger. *store.Store satisfies it.
 type StepGateStore interface {
 	ledgerStore
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 }
 
@@ -120,7 +120,7 @@ func (t *StepGateTriage) TriageStepGate(
 // of the epic's failure ledger the epic reported (reportedItems), and the gate's detail and output tails. A diff git
 // cannot read is stated in place of the diff, as the node check's triage states it.
 func (t *StepGateTriage) facts(
-	ctx context.Context, epic store.EpicRow, step store.StepRow, failure enginehost.StepGateFailure,
+	ctx context.Context, epic store.ChangeRow, step store.StepRow, failure enginehost.StepGateFailure,
 ) (triageFacts, error) {
 	facts := triageFacts{
 		gate: failure.Gate, path: failure.Step, host: epic.Host, base: step.Revision, step: true,

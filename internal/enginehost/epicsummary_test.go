@@ -64,7 +64,7 @@ func summaryCalls(t *testing.T, dir string) []string {
 func createSummaryEpic(t *testing.T, st *store.Store, id string, created int64) {
 	t.Helper()
 	at := time.Unix(created, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Intent: "Synthetic intent.",
 		Care: "serious", Approach: "Synthetic approach.", Phase: "accepted", Created: at, Changed: at,
 	}); err != nil {

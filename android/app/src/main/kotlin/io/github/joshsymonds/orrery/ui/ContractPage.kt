@@ -276,7 +276,7 @@ private val SECTION_OF_FIELD = mapOf(
 
 /** The fixed line every contract's checks carry for the Quality Bar, in round 8's words. */
 internal const val QUALITY_BAR =
-    "Fixed for every epic: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect."
+    "Fixed for every Change: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect."
 
 /** The keys of a contract's checks the page draws as their own lines, in the order it draws them (O.contractBody). */
 private val CHECK_KEYS = listOf("Done", "Evidence", "Steps")
@@ -556,7 +556,7 @@ private fun EpicLink(words: String, onOpen: (() -> Unit)?) {
     ) {
         val ink = if (onOpen != null) OrreryTokens.Role.ref else OrreryTokens.Ink.two
         GlyphIcon(Glyph.POOLS, ink)
-        Text("its epic · $words", style = OrreryTokens.Type.small, color = ink)
+        Text("its Change · $words", style = OrreryTokens.Type.small, color = ink)
     }
 }
 

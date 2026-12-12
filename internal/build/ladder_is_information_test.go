@@ -100,7 +100,7 @@ func ladderInfoCheckTries(t *testing.T, prompt string, n int) {
 // ladderInfoCheckFailure fails the test unless, after failure n, the Tries section of prompt lists tries 1 through n in
 // order, each with its cause, gate, step and tree; the task, as state read then, is open and not held; the pending
 // triggers, as read then, name no gap; and no try ended as a gap.
-func ladderInfoCheckFailure(t *testing.T, n int, prompt string, state store.EpicTask, pending []string) {
+func ladderInfoCheckFailure(t *testing.T, n int, prompt string, state store.ChangeTask, pending []string) {
 	t.Helper()
 	ladderInfoCheckTries(t, prompt, n)
 	if state.Status != taskOpen || state.Build.Held != "" {

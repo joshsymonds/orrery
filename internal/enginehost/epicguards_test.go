@@ -14,10 +14,10 @@ import (
 // integrate run that ended passed at the stored base, whose reproduction of R1 exited 0, and rulings on it.
 func disagreementFlow(rulings ...store.ReproRuling) store.EpicFlow {
 	return store.EpicFlow{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			Base:       "base-1",
 			StoredBase: "base-1",
-			Requirements: []store.EpicRequirement{{
+			Requirements: []store.ChangeRequirement{{
 				ID: "R1", Text: "the suite passes", Item: evidence.Item{Kind: evidence.KindTest},
 			}},
 		},

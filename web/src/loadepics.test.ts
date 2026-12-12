@@ -168,7 +168,7 @@ test("Epics.List fails: no epics, no details, the fixed error without server tex
   assert.deepEqual(epicsPaths(calls), [listPath]);
   assert.deepEqual(result.epics, []);
   assert.equal(result.details.size, 0);
-  assert.equal(result.error, "epics unavailable");
+  assert.equal(result.error, "Changes unavailable");
   assert.ok(!result.error.includes("server detail"), `error carried server text: ${result.error}`);
 });
 
@@ -283,7 +283,7 @@ test("a failed Epics.List still returns Contracts.List's contracts, with the epi
     result.contracts.map((contract) => contract.id),
     [contractAlpha.id],
   );
-  assert.equal(result.error, "epics unavailable");
+  assert.equal(result.error, "Changes unavailable");
   assert.deepEqual(result.epics, []);
 });
 
@@ -296,7 +296,7 @@ test("a failed Epics.List and a failed Contracts.List return the held contracts 
     result.contracts.map((contract) => contract.id),
     [heldContract.id],
   );
-  assert.equal(result.error, "epics unavailable");
+  assert.equal(result.error, "Changes unavailable");
 });
 
 // loadAgainst runs loadEpics against a fake server that lists epics and answers the Gets, recording its calls.

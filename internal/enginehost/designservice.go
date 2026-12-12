@@ -44,7 +44,8 @@ type Designs struct {
 // designService implements the Designs RPCs over designs. A nil designs answers the RPCs as unavailable.
 type designService struct {
 	enginev1connect.UnimplementedDesignsHandler
-	designs *Designs
+	designs  *Designs
+	delivery bool
 }
 
 // ready returns the refusal every Designs RPC gets when there is no design store.
@@ -86,7 +87,7 @@ func (s *designService) CreateDesign(
 	}
 	at := s.designs.Now()
 	err = s.designs.Store.CreateDesign(ctx, store.Design{
-		ID: id, Title: title, Conversation: conversation, Host: host, Created: at,
+		ID: id, Title: title, Conversation: conversation, Host: host, Created: at, Delivery: s.delivery,
 		Idea: store.DesignIdea{
 			Text: idea, Messages: ideaTimes(req.Msg.GetMessages()), Writer: conversation, At: at,
 		},

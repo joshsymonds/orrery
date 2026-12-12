@@ -15,7 +15,7 @@ import (
 const (
 	// magnumDiffJudgeEpic fills in Blueprints.Get, Blueprints.Picture and Blueprints.ResolveStray.
 	magnumDiffJudgeEpic = "magnum-diff-judge"
-	// magnumContractStageEpic fills in Blueprints.Language, Blueprints.Comment, Blueprints.Offer and Designs.Begin.
+	// magnumContractStageEpic fills in Blueprints.Language, Blueprints.Comment and Blueprints.Offer.
 	magnumContractStageEpic = "magnum-contract-stage"
 	// magnumServerEpic fills in Usage.FieldTotals.
 	magnumServerEpic = "magnum-server"

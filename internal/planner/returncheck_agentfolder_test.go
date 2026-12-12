@@ -16,7 +16,7 @@ type observedResolver struct {
 	judges int
 }
 
-func (r *observedResolver) Judge(ctx context.Context, epic store.EpicRow, name string) error {
+func (r *observedResolver) Judge(ctx context.Context, epic store.ChangeRow, name string) error {
 	r.judges++
 	return r.EnvResolver.Judge(ctx, epic, name)
 }

@@ -57,10 +57,21 @@ func buildPassCostRepo(t *testing.T) (string, string) {
 // that exits 1, and its one enabled reviewer is given the gate's output, so the epic's cost run measures the gate.
 func createPassCostEpic(t *testing.T, st *store.Store, repo, base string, created time.Time) {
 	t.Helper()
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
-		ID: passCostEpic, Host: passWiringController, Repository: repo, Base: base, Title: "Run the flow",
-		Approved: "approved text", Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn",
-		ReleaseThen: "release it", Checks: "just check", Phase: "accepted", Created: created, Changed: created,
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
+		ID:          passCostEpic,
+		Host:        passWiringController,
+		Repository:  repo,
+		Base:        base,
+		Title:       "Run the flow",
+		Approved:    "approved text",
+		Intent:      "plan the next tasks",
+		Care:        "serious",
+		Approach:    "one planner turn",
+		ReleaseThen: "release it",
+		Checks:      "just check",
+		Phase:       "accepted",
+		Created:     created,
+		Changed:     created,
 		Gates: []store.EpicGate{{
 			Name: passCostGate, Argv: []string{"/bin/sh", "-c", "echo gate failed; exit 1"}, Limit: 60,
 			Needs: []store.EpicGateNeed{{Pool: passCostPool, Count: 1}},
@@ -70,7 +81,9 @@ func createPassCostEpic(t *testing.T, st *store.Store, repo, base string, create
 			Name: "gate_reader", Enabled: true, Stage: []string{reviewers.StageEpic}, Agent: "reviewer", Limit: 60,
 			Must: []string{"the gate passes"}, GateOutput: true,
 		}},
-		Requirements: []store.EpicRequirement{{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"}},
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"},
+		},
 	}); err != nil {
 		t.Fatalf("create epic %s: %v", passCostEpic, err)
 	}

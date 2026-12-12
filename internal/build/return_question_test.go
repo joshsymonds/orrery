@@ -35,7 +35,7 @@ func TestReturnQuestionStartsTheOrchestrator(t *testing.T) {
 			step := passStep(StageImplement, 1, 0)
 			f.steps.rows[step] = store.StepRow{
 				ID: step, End: tc.end, Status: tc.status, Result: tc.result,
-				Workspace: ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), Schema: ImplementerSchema,
+				Workspace: ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), Schema: ImplementerSchema,
 			}
 			f.pass()
 			build := f.task().Build

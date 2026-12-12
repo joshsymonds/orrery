@@ -53,7 +53,7 @@ func (b *driveBuilder) state() (int, error) {
 func createBuildEpic(t *testing.T, s *store.Store, id, host, repo, base string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: id, Host: host, Repository: repo, Base: base, Title: "Build the tasks", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(),
 	}); err != nil {

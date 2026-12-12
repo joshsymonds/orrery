@@ -16,15 +16,21 @@ func TestTaskVersionPlannerPromptRendersTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	created := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 	deliverable := "a cache that expires"
-	changed := store.EpicTask{
+	changed := store.ChangeTask{
 		Seq: 1, Title: "add the cache", Deliverable: deliverable, Status: "open", Version: 2,
 		Versions: []store.TaskVersion{{
 			Version: 2, Source: store.SourceOrchestrator, Decision: "T1-request-1", Reason: "the cache must expire",
 			State: store.VersionApplied, Deliverable: &deliverable, Created: created, Settled: created,
 		}},
 	}
-	plain := store.EpicTask{Seq: 2, Title: "plain task", Deliverable: "a plain deliverable", Status: "open", Version: 1}
-	got := taskLines([]store.EpicTask{changed, plain}, nil)
+	plain := store.ChangeTask{
+		Seq:         2,
+		Title:       "plain task",
+		Deliverable: "a plain deliverable",
+		Status:      "open",
+		Version:     1,
+	}
+	got := taskLines([]store.ChangeTask{changed, plain}, nil)
 
 	spec := taskspec.Lines(changed)
 	block := make([]string, 0, 2+len(spec))

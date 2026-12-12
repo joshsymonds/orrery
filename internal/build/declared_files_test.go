@@ -26,7 +26,7 @@ func declaredDone(t *testing.T, commit string, declared ...store.DeclaredFile) s
 }
 
 // lastVersion returns the last version the task holds, and fails the test when it holds none.
-func lastVersion(t *testing.T, task store.EpicTask) store.TaskVersion {
+func lastVersion(t *testing.T, task store.ChangeTask) store.TaskVersion {
 	t.Helper()
 	if len(task.Versions) == 0 {
 		t.Fatal("task holds no version, want the grant of its declared files")

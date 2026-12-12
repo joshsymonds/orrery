@@ -278,7 +278,7 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 	// Before the upgrade, the controller runs the epic's step, and holds the grant.
 	st, closeStore := openUpgradeStore(t, path)
 	created := time.Unix(upgradeStamp, 0)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: upgradeEpic, Repository: repo, Host: upgradeHost, Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

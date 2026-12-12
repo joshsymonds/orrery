@@ -99,6 +99,26 @@ class HeldHeadTest {
         )
 
     @Test
+    fun theCombinedDeliveryStateWinsOverAReleasedMemberEverywhere() {
+        val released = design(contract("lighthouse/phone", "accepted", phase = "released"))
+        val expected = mapOf(
+            "active" to HeldPill("active", WordTone.LIVE),
+            "awaiting_owner" to HeldPill("awaiting your decision", WordTone.ATTENTION),
+            "verifying" to HeldPill("verifying", WordTone.LIVE),
+            "needs_work" to HeldPill("needs work", WordTone.ENGINE),
+            "fulfilled" to HeldPill("fulfilled", WordTone.OK),
+        )
+        for ((state, pill) in expected) {
+            val design = released.copy(state = state)
+            assertEquals(listOf(pill), designPills(design, null, NOW, false))
+            assertEquals(pill.text, designStateWords(design, null, NOW))
+            assertEquals(state == "awaiting_owner", designAsks(design, null).isNotEmpty())
+            assertEquals(state != "fulfilled", readsRecord(design))
+            assertFalse(designNowSentence(design, null).contains("released"))
+        }
+    }
+
+    @Test
     fun theStandInIsTheDesignOfOneWhoseContractHasItsIdAndARealDesignOfOneIsNot() {
         assertTrue(isStandIn(design(contract(DESIGN), ofOne = true)))
         assertFalse(isStandIn(design(contract("lighthouse/other"), ofOne = true)))
@@ -182,7 +202,7 @@ class HeldHeadTest {
         val building = contract("lighthouse/a", "accepted", phase = "built")
         val held = HeldContract(building, listOf(building))
         assertEquals(
-            listOf(HeldPill("accepted · v2 · its epic is building", WordTone.OK)),
+            listOf(HeldPill("accepted · v2 · its Change is building", WordTone.OK)),
             contractPills(accepted, null, held, NOW),
         )
         assertEquals(listOf(HeldPill("accepted · v2", WordTone.OK)), contractPills(accepted, null, null, NOW))

@@ -65,7 +65,7 @@ func planWait(t *testing.T, st *store.Store, at time.Time, actions ...store.Epic
 		t.Context(),
 		duePassEpic,
 		turn.Seq,
-		store.EpicPlan{Outcome: "wait", Actions: actions},
+		store.PlannerTurnResult{Outcome: "wait", Actions: actions},
 		at,
 	); err != nil {
 		t.Fatalf("CompleteTurn of the wait's turn: %v", err)
@@ -102,7 +102,7 @@ func claimCheck(
 		t.Context(),
 		duePassEpic,
 		turn.Seq,
-		store.EpicPlan{Outcome: "wait", Actions: actions},
+		store.PlannerTurnResult{Outcome: "wait", Actions: actions},
 		at,
 	); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)

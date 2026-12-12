@@ -267,7 +267,7 @@ test("EpicClose: Release it anyway asks first, sends one release with no undo, a
     assert.equal(lineText(container), "Sending…");
     await answer(calls.sends, 0, { kind: "landed" });
     await settle(t, () => calls.reads.length === 1, "the epic is read again");
-    assert.equal(lineText(container), "Sent. Reading the epic again…", "disabled until the read answers");
+    assert.equal(lineText(container), "Sent. Reading the Change again…", "disabled until the read answers");
     await answerRead(calls.reads, 0, true);
     await settle(t, () => isIdle(container), "the group is back at rest");
     assertNone(container.querySelector(".call-line"), "a landed call that was read again leaves no line");
@@ -278,7 +278,7 @@ test("EpicClose: Close as… confirm is disabled until a kind is picked and, for
   withReport(async (container) => {
     await draw(container, new Calls(false));
     await click(buttonNamed(container, "Close as…"));
-    assert.equal(one(container, "select option").textContent, "pick the epic");
+    assert.equal(one(container, "select option").textContent, "pick the Change");
     const confirm = () => buttonNamed(container, buttonLabel(container));
     assert.equal(confirm().disabled, true, "no kind is picked");
     await pick(radio(container, "superseded"));
@@ -351,7 +351,7 @@ test("EpicClose: a Close as… kept and asked again starts with no epic picked",
     await click(buttonNamed(container, "Keep it"));
     await click(buttonNamed(container, "Close as…"));
     await pick(radio(container, "superseded"));
-    assert.equal(container.querySelector<HTMLSelectElement>("select")?.value, "", "the select reads pick the epic");
+    assert.equal(container.querySelector<HTMLSelectElement>("select")?.value, "", "the select reads pick the Change");
     assert.equal(buttonNamed(container, buttonLabel(container)).disabled, true, "superseded needs an epic again");
     assert.equal(calls.closes.length, 0);
   }));
@@ -362,7 +362,7 @@ test("EpicClose: superseded is disabled, and reads so, with no other epic in the
     await click(buttonNamed(container, "Close as…"));
     const superseded = radio(container, "superseded");
     assert.equal(superseded.disabled, true);
-    assert.equal(superseded.parentElement?.textContent?.trim(), "no other epic in this repository");
+    assert.equal(superseded.parentElement?.textContent?.trim(), "no other Change in this repository");
     assertNone(container.querySelector("select"));
   }));
 
@@ -416,11 +416,11 @@ test("EpicClose: an unanswered call says so, and the read is awaited, then offer
     await click(buttonNamed(container, "Close as shipped"));
     await answer(calls.sends, 0, { kind: "unanswered" });
     await settle(t, () => calls.reads.length === 1, "the epic is read again");
-    assert.equal(one(container, ".call-line").textContent, "No answer came: it may have gone through. Reading the epic again…");
+    assert.equal(one(container, ".call-line").textContent, "No answer came: it may have gone through. Reading the Change again…");
     assert.equal(buttonNamed(container, "Close as…").disabled, true, "disabled until the read answers");
 
     await answerRead(calls.reads, 0, false);
-    await settle(t, () => lineText(container) === "No answer came: it may have gone through. The epic could not be read again.", "the failed read is drawn");
+    await settle(t, () => lineText(container) === "No answer came: it may have gone through. The Change could not be read again.", "the failed read is drawn");
     await click(buttonNamed(container, "Read it again"));
     assert.equal(calls.reads.length, 2, "Read it again reads the epic again");
     await answerRead(calls.reads, 1, true);
@@ -457,7 +457,7 @@ test("EpicClose: a replacement list that drops the picked epic clears the pick, 
     await pickEpic(container, "widgets-5d0c1a7/dock");
 
     await draw(container, calls, { replacements: [replacements[0]] });
-    assert.equal(textOf(container, ".close-gone"), "The epic you picked is no longer listed. Choose again.");
+    assert.equal(textOf(container, ".close-gone"), "The Change you picked is no longer listed. Choose again.");
     assert.equal(container.querySelector<HTMLSelectElement>("select")?.value, "", "the pick is cleared");
     assert.equal(radio(container, "superseded").checked, false, "no kind is picked");
     assert.equal(buttonLabel(container), "Close as…");
@@ -484,7 +484,7 @@ test("EpicClose: a confirm pressed after its picked epic is dropped sends nothin
     buttonNamed(container, "Close as superseded").click();
     await act(turn);
     assert.equal(calls.closes.length, 0, "a press with an unlisted pick sends nothing");
-    assert.equal(textOf(container, ".close-gone"), "The epic you picked is no longer listed. Choose again.");
+    assert.equal(textOf(container, ".close-gone"), "The Change you picked is no longer listed. Choose again.");
     assert.equal(container.querySelector<HTMLSelectElement>("select")?.value, "", "the pick is cleared");
     assert.equal(buttonNamed(container, buttonLabel(container)).disabled, true, "the confirm is disabled");
   }));
@@ -536,7 +536,7 @@ test("EpicClose: narrow, a sheet whose picked epic is dropped clears the pick, s
     await pickEpic(sheet(), "widgets-5d0c1a7/dock");
 
     await draw(container, calls, { narrow: true, replacements: [replacements[0]] });
-    assert.equal(textOf(sheet(), ".close-gone"), "The epic you picked is no longer listed. Choose again.");
+    assert.equal(textOf(sheet(), ".close-gone"), "The Change you picked is no longer listed. Choose again.");
     assert.equal(sheet().querySelector<HTMLSelectElement>("select")?.value, "", "the pick is cleared");
     assert.equal(buttonNamed(sheet(), "Close as…").disabled, true, "the dialog's confirm is disabled");
     assert.equal(calls.closes.length, 0);

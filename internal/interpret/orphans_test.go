@@ -24,7 +24,7 @@ func fixLoop() workflow.Node {
 func fixLoopRows(runs ...store.NodeRun) kinds.Rows {
 	return rowsOf(
 		[]store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")},
-		[]store.EpicTask{doneTask(1, 1), doneTask(2, 1)},
+		[]store.ChangeTask{doneTask(1, 1), doneTask(2, 1)},
 		append([]store.NodeRun{
 			running(loopOf(2, 0)),
 			ended(startOf("refine@1/plan", "plan", "plan", 1), "complete"),
@@ -49,7 +49,7 @@ func afterFlow() []workflow.Node {
 func afterRows(runs ...store.NodeRun) kinds.Rows {
 	return rowsOf(
 		[]store.EpicTurn{turnAt(1, "complete")},
-		[]store.EpicTask{doneTask(1, 1), doneTask(2, 1)},
+		[]store.ChangeTask{doneTask(1, 1), doneTask(2, 1)},
 		append([]store.NodeRun{
 			ended(startOf("plan", "plan", "plan", 0), "complete"),
 			running(startOf("after", "after", "after", 0)),
@@ -71,7 +71,7 @@ func afterKinds(batch kinds.Kind) map[string]kinds.Kind {
 func TestDecidePlanEndsOnlyWithItsBodyAtRest(t *testing.T) {
 	t.Parallel()
 	complete := []store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")}
-	pendingAction := rowsOf(complete, []store.EpicTask{doneTask(1, 1), doneTask(2, 2)}, runningPlan(1),
+	pendingAction := rowsOf(complete, []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)}, runningPlan(1),
 		ended(attempted(startOf("plan/S2/integrate", "integrate", "integrate", 0), 1), "failed"),
 	)
 	pendingAction.Actions = 1
@@ -89,7 +89,7 @@ func TestDecidePlanEndsOnlyWithItsBodyAtRest(t *testing.T) {
 		{
 			name: "a complete plan waits while a check of an older settle walk runs",
 			flow: planWithChecks(kindNode("check", "gate")),
-			rows: rowsOf(complete, []store.EpicTask{doneTask(1, 1), doneTask(2, 2)}, runningPlan(0),
+			rows: rowsOf(complete, []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)}, runningPlan(0),
 				attempted(running(startOf("plan/S1/check", "check", "gate", 0)), 1),
 				ended(startOf("plan/S2/check", "check", "gate", 0), "passed"),
 			),
@@ -154,7 +154,7 @@ func TestDecideOrphanedRuns(t *testing.T) {
 		{
 			name: "a failed check rerun under an ended plan ends with the trigger that wakes the planner",
 			flow: planWithChecks(kindNode("check", "gate")),
-			rows: rowsOf([]store.EpicTurn{turnAt(1, "complete")}, []store.EpicTask{doneTask(2, 1)},
+			rows: rowsOf([]store.EpicTurn{turnAt(1, "complete")}, []store.ChangeTask{doneTask(2, 1)},
 				ended(startOf("plan", "plan", "plan", 0), "complete"),
 				attempted(running(startOf("plan/S2/check", "check", "gate", 0)), 1),
 			),

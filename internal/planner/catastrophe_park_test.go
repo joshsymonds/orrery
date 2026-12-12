@@ -53,7 +53,7 @@ func requireOneTellNotice(ctx context.Context, t *testing.T, s *store.Store, rea
 	if err != nil {
 		t.Fatalf("Desk: %v", err)
 	}
-	want := reason + "\nA retry of the epic ends this park: orrery epic retry " + runnerEpicID
+	want := reason + "\nA retry of the epic ends this park: orrery change retry " + runnerEpicID
 	if desk.Body != want {
 		t.Errorf("notice body = %q, want %q", desk.Body, want)
 	}

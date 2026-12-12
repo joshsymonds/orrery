@@ -186,7 +186,7 @@ test("ProjectPage counts its conversations, its epics, what waits on you and its
   await withDom((container) => {
     draw(container, <ProjectPage project={projectOfTree()} now={now} narrow={false} {...handlersOf([])} />);
     const counts = all(one(container, ".counts"), "span").map((span) => span.textContent.trim());
-    assert.deepEqual(counts, ["3 conversations", "2 epics", "1 thing waits on you", "last change 10s ago"]);
+    assert.deepEqual(counts, ["3 conversations", "2 Changes", "1 thing waits on you", "last change 10s ago"]);
     assert.ok(one(container, ".counts .is-attention").textContent.includes("1 thing waits on you"));
   });
 });

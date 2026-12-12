@@ -40,7 +40,7 @@ func (r *Runner) passHeld(ctx context.Context) {
 		return
 	}
 	for _, epic := range held {
-		if r.retryPending(epic.ID) {
+		if epic.Paused || r.retryPending(epic.ID) {
 			continue
 		}
 		if !startsHeld(epic) {
@@ -61,6 +61,10 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 		epic: epic.ID, host: epic.Host, call: "held start", wakeDone: true,
 		work: func(ctx context.Context) ([]byte, error) {
 			if err := r.startHeldEpic(ctx, epic); err != nil {
+				if errors.Is(err, store.ErrHoldChanged) || errors.Is(err, store.ErrNotHeld) {
+					r.clearHeldFailure(epic.ID)
+					return nil, nil
+				}
 				r.heldStartFailed(ctx, epic, err)
 				r.retryHeld(epic.ID)
 				return nil, err
@@ -81,7 +85,7 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 // one with none left starts, since no contract holds it. A predecessor that is still a draft has no epic, so the epic
 // waits on it as on any predecessor that has not shipped.
 func startsHeld(epic store.HeldEpic) bool {
-	if epic.Question.Choice == store.ChoiceStart {
+	if epic.Plan == 0 && epic.Question.Choice == store.ChoiceStart {
 		return true
 	}
 	for _, predecessor := range epic.Predecessors {
@@ -107,6 +111,10 @@ func startsHeld(epic store.HeldEpic) bool {
 // question is overtaken, since what it said no longer holds, and nothing is asked. A failed write is logged and tried
 // again after the held retry.
 func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
+	if epic.Plan != 0 {
+		r.tellDeliveryHold(ctx, epic)
+		return
+	}
 	if !slices.ContainsFunc(epic.Predecessors, store.PredecessorStoppedShort) {
 		if epic.Question.State != store.QuestionOpen {
 			return
@@ -213,11 +221,32 @@ func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	if err != nil {
 		return fmt.Errorf("origin's default branch of epic %s: %w", epic.ID, err)
 	}
-	if err = r.store.StartHeldEpic(ctx, epic.ID, base, heldStartWhy(epic), r.now()); err != nil {
+	if err = r.store.StartHeldEpic(ctx, epic, base, heldStartWhy(epic), r.now()); err != nil {
 		return fmt.Errorf("start held epic %s at %s: %w", epic.ID, base, err)
 	}
 	r.logger.InfoContext(ctx, "held epic started", "epic", epic.ID, "base", base)
 	return nil
+}
+
+// tellDeliveryHold points the Director at the Plan when a dependency stops.
+// There is no forced-start choice: the Director can change the graph instead.
+func (r *Runner) tellDeliveryHold(ctx context.Context, epic store.HeldEpic) {
+	var text string
+	for _, predecessor := range epic.Predecessors {
+		if store.PredecessorStoppedShort(predecessor) {
+			text = fmt.Sprintf("Change %s is waiting: %s entered %s at %s without shipping. "+
+				"Read plan_get by change for all dependencies and reasons. Recover the work or use plan_decide to recut Plan %d.",
+				epic.ID, predecessor.Contract, predecessor.EpicPhase, heldTime(predecessor.PhaseAt), epic.Plan)
+			break
+		}
+	}
+	if text == epic.Told {
+		return
+	}
+	if err := r.store.TellDeliveryHold(ctx, epic, text, r.now()); err != nil {
+		r.logger.ErrorContext(ctx, "tell director of held change", "change", epic.ID, "err", err)
+		r.retryHeld(epic.ID)
+	}
 }
 
 // heldStartWhy returns why held epic starts, as its held-start decision says it: the answer start to its held question,
@@ -225,6 +254,8 @@ func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 // it had none left.
 func heldStartWhy(epic store.HeldEpic) string {
 	switch {
+	case epic.Plan != 0:
+		return fmt.Sprintf("once no unshipped prerequisite remained in Plan %d", epic.Plan)
 	case epic.Question.Choice == store.ChoiceStart:
 		return fmt.Sprintf("as the answer start to its held question Q%d chose", epic.Question.Seq)
 	case len(epic.Predecessors) == 0:
@@ -245,8 +276,15 @@ type heldFailure struct {
 // backstops normalize a failure (failtext.Normalize), and what the epic's predecessors and held question were, so a
 // change of either reads as a different failure.
 func heldFailureKey(epic store.HeldEpic, err error) string {
-	return fmt.Sprintf("%s\x00%s\x00Q%d %s %s", failtext.Normalize(err.Error()), predecessorsNow(epic.Predecessors),
-		epic.Question.Seq, epic.Question.State, epic.Question.Choice)
+	return fmt.Sprintf(
+		"%s\x00%s\x00P%d Q%d %s %s",
+		failtext.Normalize(err.Error()),
+		predecessorsNow(epic.Predecessors),
+		epic.Plan,
+		epic.Question.Seq,
+		epic.Question.State,
+		epic.Question.Choice,
+	)
 }
 
 // heldStartFailed records that epic, which is ready to start, failed to start with err. When the failure is the same as
@@ -269,21 +307,37 @@ func (r *Runner) heldStartFailed(ctx context.Context, epic store.HeldEpic, err e
 	}
 	r.heldFailed[epic.ID] = heldFailure{key: key, told: true}
 	r.heldMu.Unlock()
+	if tellErr := r.tellHeldFailure(ctx, epic, err); tellErr != nil {
+		r.logger.ErrorContext(ctx, "tell held epic of its failed start", "epic", epic.ID, "err", tellErr)
+		r.heldMu.Lock()
+		r.heldFailed[epic.ID] = heldFailure{key: key}
+		r.heldMu.Unlock()
+	}
+}
+
+func (r *Runner) tellHeldFailure(ctx context.Context, epic store.HeldEpic, err error) error {
+	if epic.Plan != 0 {
+		text := fmt.Sprintf("Change %s is ready to start but cannot: %v. Retrying every %s. "+
+			"Read plan_get by change, then fix the fetch or recut Plan %d with plan_decide.",
+			epic.ID, err, r.heldRetry, epic.Plan)
+		if tellErr := r.store.TellDeliveryHold(ctx, epic, text, r.now()); tellErr != nil {
+			return fmt.Errorf("tell director of failed start: %w", tellErr)
+		}
+		return nil
+	}
 	text := fmt.Sprintf("Epic %s is ready to start but cannot: its start failed the same way again, with nothing "+
 		"changed since the last try: %v. The engine tries again every %s. Fix what the error names, such as an origin "+
 		"that cannot be reached from the epic's host, its credentials, or a remote that moved, and the next try starts "+
-		"the epic; close it with epic_close if it should not start.", epic.ID, err, r.heldRetry)
+		"the epic; close it with change_close if it should not start.", epic.ID, err, r.heldRetry)
 	if tellErr := r.store.TellEpic(
 		ctx,
 		epic.ID,
 		store.Tell{Text: text, Audience: store.TellSteerer},
 		r.now(),
 	); tellErr != nil {
-		r.logger.ErrorContext(ctx, "tell held epic of its failed start", "epic", epic.ID, "err", tellErr)
-		r.heldMu.Lock()
-		r.heldFailed[epic.ID] = heldFailure{key: key}
-		r.heldMu.Unlock()
+		return fmt.Errorf("tell steerer of failed start: %w", tellErr)
 	}
+	return nil
 }
 
 // clearHeldFailure forgets the failed start of held epic once it started.

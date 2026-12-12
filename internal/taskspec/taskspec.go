@@ -14,7 +14,7 @@ import (
 // first, with its source, its decision when it has one, the fields it changes and its reason. A task at version 1 or
 // lower has no such lines and returns nil, so its prompts read as they did before any version changed it. Checking and
 // refused versions are not listed.
-func Lines(task store.EpicTask) []string {
+func Lines(task store.ChangeTask) []string {
 	if task.Version <= 1 {
 		return nil
 	}

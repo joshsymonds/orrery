@@ -73,10 +73,10 @@ func newAfterReleaseCtlFixture(t *testing.T, judges ...evidenceRunJudge) afterRe
 	created := time.Unix(1700000000, 0)
 	marked := briefJudgeItem()
 	marked.AfterRelease = true
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: afterReleaseCtlEpic, Repository: repo, Host: afterReleaseCtlHost, Title: "Synthetic after-release epic.",
 		Intent: "Synthetic intent.", Care: "serious", Phase: "accepted", Created: created, Changed: created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{
 				ID: afterReleaseCtlMarked, Text: "Synthetic requirement.", Evidence: "Synthetic evidence.",
 				Kind: "test", Item: marked,

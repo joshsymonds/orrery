@@ -14,7 +14,7 @@ import (
 func silentView(result, head, earlier string) View {
 	return View{
 		Epic: decideEpic, Head: head, Tree: "tree-" + head,
-		Task: store.EpicTask{Seq: 3, Version: 1, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Version: 1, Build: store.TaskBuild{
 			Stage: StageImplement, Base: "base", Attempt: 1, Rerun: 1, Step: "impl-step", NoVerdicts: earlier,
 		}},
 		Step: &store.StepRow{ID: "impl-step", End: endDone, Result: result, Reason: "bad return"},
@@ -103,7 +103,7 @@ func TestSilentImplementerPassReruns(t *testing.T) {
 			t.Fatalf("no verdict %d: last start %s, want the implementer at rerun %d", rerun+1, start.ID, rerun+1)
 		}
 	}
-	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
+	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
 	f.setStep(passStep(StageImplement, 1, 3), endDone, "still not json")
 	before := ladderClimbBefore(f, 1)
 	f.pass()

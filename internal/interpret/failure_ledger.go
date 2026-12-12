@@ -47,7 +47,7 @@ func passedCheck(check store.NodeCheck) bool {
 // nothing is written when the open items cannot be read. The gate is the triage's gate, or the check's argv for a
 // command (ledgerGate).
 func (r *Runner) recordTriageFailure(
-	ctx context.Context, epic store.EpicRow, act Action, check store.NodeCheck, row store.StepRow,
+	ctx context.Context, epic store.ChangeRow, act Action, check store.NodeCheck, row store.StepRow,
 	triage store.GateTriage, at time.Time,
 ) {
 	if triage.Verdict != kinds.TriageEnvironment && triage.Verdict != kinds.TriageFlake {

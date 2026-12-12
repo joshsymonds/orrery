@@ -48,7 +48,7 @@ private const val UNREAD_WORDS = "unread"
 private const val BELL_WORDS = "notice"
 private const val LOADING_WORDS = "loading…"
 private const val EMPTY_WORDS = "No notices."
-private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from sessions and epics you are not looking at collect here."
+private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from sessions and Changes you are not looking at collect here."
 
 /**
  * The notice history by day, drawn from the alert book the live streams keep: the head with Back, the title and Mark all

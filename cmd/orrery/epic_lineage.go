@@ -19,26 +19,26 @@ const lineageEscalatedRung = 3
 // lineageConfirmed is the result of a finding that its verifier confirmed.
 const lineageConfirmed = "confirmed"
 
-// epicLineage implements `lineage [--epic ID] [--escalated]`. It prints a block for each task of the epics that has
-// rungs: its header, its rungs, its versions and the findings its reviews confirmed. --epic ID reads that one epic;
+// epicLineage implements `lineage [--change ID] [--escalated]`. It prints a block for each task of the epics that has
+// rungs: its header, its rungs, its versions and the findings its reviews confirmed. --change ID reads that one epic;
 // without it, every epic the service lists is read, in the order it lists them. --escalated keeps only the tasks whose
 // highest rung is 3 or more. A wrong form is a usage error and calls nothing. A failed read returns its error and
 // prints nothing.
 func epicLineage(ctx context.Context, epics enginev1connect.EpicsClient, rest []string, stdout io.Writer) error {
-	flags := flag.NewFlagSet("epic lineage", flag.ContinueOnError)
+	flags := flag.NewFlagSet("change lineage", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	epicID := flags.String("epic", "", "the epic whose task ladders to list; omit it to list every epic's")
+	epicID := flags.String(changeName, "", "the change whose task ladders to list; omit it to list every change's")
 	escalated := flags.Bool("escalated", false, "list only the tasks whose highest rung is 3 or more")
 	if err := flags.Parse(rest); err != nil || flags.NArg() != 0 {
 		return epicFlagForm(epicLineageForm, err)
 	}
 	given := make(map[string]bool)
 	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if given["epic"] && *epicID == "" {
+	if given[changeName] && *epicID == "" {
 		return epicForm(epicLineageForm)
 	}
 	var ids []string
-	if given["epic"] {
+	if given[changeName] {
 		ids = []string{*epicID}
 	} else {
 		listed, err := lineageListedIDs(ctx, epics)
@@ -51,12 +51,12 @@ func epicLineage(ctx context.Context, epics enginev1connect.EpicsClient, rest []
 	for _, id := range ids {
 		read, err := epics.GetEpic(ctx, connect.NewRequest(&v1.GetEpicRequest{Id: id}))
 		if err != nil {
-			return fmt.Errorf("epic lineage: read epic %s: %w", id, err)
+			return fmt.Errorf("change lineage: read change %s: %w", id, err)
 		}
 		lineageBlocks(&out, id, read.Msg.GetEpic(), *escalated)
 	}
 	if _, err := io.WriteString(stdout, out.String()); err != nil {
-		return fmt.Errorf("epic lineage: write: %w", err)
+		return fmt.Errorf("change lineage: write: %w", err)
 	}
 	return nil
 }
@@ -65,7 +65,7 @@ func epicLineage(ctx context.Context, epics enginev1connect.EpicsClient, rest []
 func lineageListedIDs(ctx context.Context, epics enginev1connect.EpicsClient) ([]string, error) {
 	listed, err := epics.ListEpics(ctx, connect.NewRequest(&v1.ListEpicsRequest{}))
 	if err != nil {
-		return nil, fmt.Errorf("epic lineage: list epics: %w", err)
+		return nil, fmt.Errorf("change lineage: list changes: %w", err)
 	}
 	summaries := listed.Msg.GetEpics()
 	ids := make([]string, 0, len(summaries))

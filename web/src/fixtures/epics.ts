@@ -429,8 +429,8 @@ const rotaGetInit: Plain<MessageInitShape<typeof EpicsGetResponseSchema>> = {
     recommendation: { choice: "Keep the pin", why: "Lisbon is not on any rota until March.", confidence: "high" },
   } satisfies QuestionInit],
   sessions: [
-    { id: "sess-rotaplan", pane: "%14", label: "Planned the rota export, and steers its epic", call: "epic_get", at: at("@13:50") } satisfies SessionInit,
-    { id: "sess-lamp", pane: "%11", label: "Retry backoff and jitter for the telemetry uploader", call: "epic_get", at: at("@14:12") } satisfies SessionInit,
+    { id: "sess-rotaplan", pane: "%14", label: "Planned the rota export, and steers its epic", call: "change_get", at: at("@13:50") } satisfies SessionInit,
+    { id: "sess-lamp", pane: "%11", label: "Retry backoff and jitter for the telemetry uploader", call: "change_get", at: at("@14:12") } satisfies SessionInit,
   ],
   contract: rotaContract,
   requirements: rotaRequirements,
@@ -573,7 +573,7 @@ const holderGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
   summary:
     "Each holder runs in its own systemd scope, so a runaway one is killed alone and the terminal memory cap covers it. " +
     "orreryd starts as Type=notify with a 900 s ceiling, and the devspaces doc no longer names an orrery version.",
-  sessions: [{ id: "sess-holdplan", pane: "", label: "Planned holder scopes", call: "epic_create", at: at("@08:04") }],
+  sessions: [{ id: "sess-holdplan", pane: "", label: "Planned holder scopes", call: "change_create", at: at("@08:04") }],
   reviews: [{ position: 1n, reviewer: "final review", step: "st-holder-final-review", verdict: "holds", reason: "0 findings." }],
   report: {
     outcome: "released",
@@ -689,7 +689,7 @@ const tideGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
     `A text the evening before any tide forecast above 4.5${nbsp}m at the harbour, so the boat can be moved before the ` +
     "slipway floods. The number comes from config only, each tide sends one alert, and last year’s tables replay with " +
     "none missed. A dry-run flag logs instead of sending, if you keep it.",
-  sessions: [{ id: "sess-tideplan", pane: "", label: "Wrote the tide-alerts contract", call: "epic_create", at: at("@14:15") }],
+  sessions: [{ id: "sess-tideplan", pane: "", label: "Wrote the tide-alerts contract", call: "change_create", at: at("@14:15") }],
   requirements: [
     { id: "R1", kind: "check", text: "A text goes out the evening before a tide above 4.5 m.", evidence: "go test ./alerts/ -run TestR1", conclusion: "", runs: [] },
     { id: "R2", kind: "check", text: "Last year’s tide tables replay with no alert missed.", evidence: "go test ./alerts/ -run TestR2", conclusion: "", runs: [] },
@@ -834,7 +834,7 @@ const noticesGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
     text: "workflow node lint failed: just check exited 1",
     turn: 0n, asked: at("@-1d 09:41"),
     choices: [
-      { id: "retry", does: "end the park and start a turn on the waiting triggers, as orrery epic retry does" },
+      { id: "retry", does: "end the park and start a turn on the waiting triggers, as orrery change retry does" },
     ],
     recommendation: { choice: "retry", why: "no model judges a park; retry runs the epic again on its waiting triggers", confidence: "low" },
   } satisfies QuestionInit],

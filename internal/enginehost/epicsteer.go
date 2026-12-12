@@ -41,7 +41,7 @@ func (s *epicService) MoveEpic(
 		if maker.By != store.MakerConversation {
 			return nil, refuseEpic(
 				connect.CodeFailedPrecondition,
-				"session: empty, and no conversation called epic_steer",
+				"session: empty, and no conversation called change_steer",
 			)
 		}
 		session = maker.Session
@@ -59,7 +59,7 @@ func (s *epicService) MoveEpic(
 
 // moveTo hands epic to session as maker, once session passes the target checks: it is a conversation. Each refusal
 // names why and writes nothing.
-func (s *epicService) moveTo(ctx context.Context, epic store.EpicRow, session string, maker store.Maker) error {
+func (s *epicService) moveTo(ctx context.Context, epic store.ChangeRow, session string, maker store.Maker) error {
 	if err := s.checkMoveTarget(ctx, session); err != nil {
 		return err
 	}

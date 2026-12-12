@@ -49,7 +49,7 @@ func TestDependsOnStoredAsSeqs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second ClaimTurn: %v", err)
 	}
-	plan := EpicPlan{
+	plan := PlannerTurnResult{
 		Outline: "Index the store, then expose it",
 		Tasks: []EpicTaskInput{
 			dependsOnTask("Index the store", "T1"),
@@ -145,7 +145,7 @@ func TestDependsOnRefusesBadNames(t *testing.T) {
 				t.Fatalf("ClaimTurn: %v", err)
 			}
 
-			err = s.CompleteTurn(ctx, id, turn.Seq, EpicPlan{Tasks: tc.tasks, Outcome: "work"}, completedAt())
+			err = s.CompleteTurn(ctx, id, turn.Seq, PlannerTurnResult{Tasks: tc.tasks, Outcome: "work"}, completedAt())
 			if !errors.Is(err, ErrBadDependency) {
 				t.Fatalf("CompleteTurn err = %v, want ErrBadDependency", err)
 			}
@@ -180,7 +180,7 @@ func TestDependsOnRefusesSplitTask(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, id, claimedAt()); err != nil {
 		t.Fatalf("first ClaimTurn: %v", err)
 	}
-	first := EpicPlan{Tasks: []EpicTaskInput{dependsOnTask("Index the store")}, Outcome: "work"}
+	first := PlannerTurnResult{Tasks: []EpicTaskInput{dependsOnTask("Index the store")}, Outcome: "work"}
 	if err := s.CompleteTurn(ctx, id, 1, first, completedAt()); err != nil {
 		t.Fatalf("first CompleteTurn: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestDependsOnRefusesSplitTask(t *testing.T) {
 		t.Fatalf("second ClaimTurn: %v", err)
 	}
 
-	second := EpicPlan{Tasks: []EpicTaskInput{dependsOnTask("Expose the index", "T1")}, Outcome: "work"}
+	second := PlannerTurnResult{Tasks: []EpicTaskInput{dependsOnTask("Expose the index", "T1")}, Outcome: "work"}
 	err = s.CompleteTurn(ctx, id, turn.Seq, second, completedAt().Add(time.Minute))
 	if !errors.Is(err, ErrBadDependency) {
 		t.Fatalf("second CompleteTurn err = %v, want ErrBadDependency", err)

@@ -7,8 +7,8 @@ import (
 )
 
 // SteeringLines indexes the contract and summarizes decisions for a new or transferred steering
-// session. Both summaries point to the epic_get calls that read the full records.
-func SteeringLines(row store.EpicRow) ([]string, error) {
+// session. Both summaries point to the change_get calls that read the full records.
+func SteeringLines(row store.ChangeRow) ([]string, error) {
 	lines, err := CompactContractLines(row)
 	if err != nil {
 		return nil, fmt.Errorf("contract lines of epic %s: %w", row.ID, err)

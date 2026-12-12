@@ -103,7 +103,7 @@ func newIntegrateWorld(t *testing.T, opts ...integrateOption) *integrateWorld {
 	}
 	repo, base := makeRepo(t)
 	nodeGit(t, repo, "update-ref", integrateBranch, base)
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Integrate the batches", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Gates: o.gates, DoneGates: o.done,
 		Requirements: nodeRequirements(), Workflow: o.pin,
@@ -532,7 +532,7 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 		t.Fatalf("plan = %+v, want running once red and the cost check passed", plan)
 	}
 
-	completeTurn(t, s, store.EpicPlan{
+	completeTurn(t, s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("only", "b.go")}, Outline: "one task",
 		Outcome: "complete",
 	})
@@ -557,7 +557,11 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 		t.Fatalf("stored base %q and candidate %q, want %q and none", epic.StoredBase, epic.Candidate, candidate)
 	}
 
-	completeTurn(t, s, store.EpicPlan{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"})
+	completeTurn(
+		t,
+		s,
+		store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
+	)
 	w.pass()
 	plan := runAt(t, s, "plan")
 	if plan.State != store.NodeEnded || plan.Outcome != "complete" {

@@ -9,27 +9,27 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// TestEpicTakeMainSendsTheIDAndTheReasonInOneCall checks that `orrery epic take-main ID REASON` makes one TakeMainEpic
+// TestEpicTakeMainSendsTheIDAndTheReasonInOneCall checks that `orrery change take-main ID REASON` makes one TakeMainEpic
 // call carrying the id and the reason as given, and prints the acknowledgement on stdout with nothing on stderr.
 func TestEpicTakeMainSendsTheIDAndTheReasonInOneCall(t *testing.T) {
 	t.Parallel()
 	const reason = `Main holds the new "gate" script.`
 	cliFake := newRecordingEpics()
 
-	stdout, stderr, err := runEpicCommand(t, cliFake, nil, "take-main", epicTestID, reason)
+	stdout, stderr, err := runEpicCommand(t, cliFake, "take-main", epicTestID, reason)
 	if err != nil {
-		t.Fatalf("epic take-main: %v", err)
+		t.Fatalf("change take-main: %v", err)
 	}
 	requests := cliFake.recorded()
 	if len(requests) != 1 {
-		t.Fatalf("epic take-main made %d calls, want 1", len(requests))
+		t.Fatalf("change take-main made %d calls, want 1", len(requests))
 	}
 	want := &v1.TakeMainEpicRequest{Id: epicTestID, Reason: reason}
 	if got, ok := requests[0].(*v1.TakeMainEpicRequest); !ok || !proto.Equal(got, want) {
 		t.Fatalf("TakeMainEpic request = %v, want %v", requests[0], want)
 	}
-	wantOut := "epic " + epicTestID + ": phase plan\nasked to take origin's default branch; the merge starts once no " +
-		"batch is being integrated, and the epic's steerer is told how it ends\n"
+	wantOut := "change " + epicTestID + ": phase plan\nasked to take origin's default branch; the merge starts once no " +
+		"batch is being integrated, and the change's steerer is told how it ends\n"
 	if stdout != wantOut {
 		t.Errorf("stdout = %q, want the acknowledgement %q", stdout, wantOut)
 	}
@@ -43,12 +43,12 @@ func TestEpicTakeMainWithoutAReasonIsAUsageErrorAndCallsNothing(t *testing.T) {
 	t.Parallel()
 	cliFake := newRecordingEpics()
 
-	_, _, err := runEpicCommand(t, cliFake, nil, "take-main", epicTestID)
+	_, _, err := runEpicCommand(t, cliFake, "take-main", epicTestID)
 	if err == nil || !strings.Contains(err.Error(), "take-main ID REASON") {
-		t.Fatalf("epic take-main with no reason err = %v, want a usage error naming take-main ID REASON", err)
+		t.Fatalf("change take-main with no reason err = %v, want a usage error naming take-main ID REASON", err)
 	}
 	if n := len(cliFake.recorded()); n != 0 {
-		t.Errorf("epic take-main with no reason made %d calls, want none", n)
+		t.Errorf("change take-main with no reason made %d calls, want none", n)
 	}
 }
 
@@ -59,7 +59,7 @@ func TestEpicTakeMainNamesItsFormInTheUsage(t *testing.T) {
 	if !strings.Contains(epicForms, "take-main ID REASON") {
 		t.Errorf("epicForms = %q, want it to name take-main ID REASON", epicForms)
 	}
-	if !strings.Contains(usageText, "epic take-main ID REASON") {
+	if !strings.Contains(usageText, "change take-main ID REASON") {
 		t.Errorf("usage text does not name epic take-main ID REASON")
 	}
 }

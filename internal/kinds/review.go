@@ -387,7 +387,7 @@ func (p *reviewPass) settleFinding(
 
 // pending records what a chain with neither a verdict nor a gap asks for: a start, which Decide gathers into one start,
 // a wait, or a stop to hold. The first stop is the action the pass returns. Its output is the owner's tell: the part
-// tries again on the next pass, and epic_pause is how the owner stops it trying.
+// tries again on the next pass, and change_pause is how the owner stops it trying.
 func (p *reviewPass) pending(chain tries, unit Unit) {
 	switch {
 	case chain.start != "":
@@ -400,7 +400,7 @@ func (p *reviewPass) pending(chain tries, unit Unit) {
 			Kind: ActStopTry, IDs: []string{chain.hold},
 			Output: fmt.Sprintf(
 				"%s step %s stopped: %s; the part tries again on the next pass. "+
-					"To stop it trying, pause the epic with epic_pause.",
+					"To stop it trying, pause the epic with change_pause.",
 				unit.Part, chain.hold, reviewStepReason(p.rows.Steps, chain.hold),
 			),
 		}

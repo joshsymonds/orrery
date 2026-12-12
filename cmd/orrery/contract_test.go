@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
@@ -387,7 +388,7 @@ func TestContractRecordWrongFormsAreUsageErrors(t *testing.T) {
 }
 
 // TestContractRecordUsageListsTheForms checks that the usage text and the forms of `orrery contract` name each of the
-// seven forms.
+// deployed forms. Acceptance goes through a reviewed Plan.
 func TestContractRecordUsageListsTheForms(t *testing.T) {
 	t.Parallel()
 	forms := []string{
@@ -395,7 +396,6 @@ func TestContractRecordUsageListsTheForms(t *testing.T) {
 		"get ID [--newest]",
 		"propose ID FILE WORDS",
 		"revise ID FILE WORDS",
-		"accept ID [WORDS [ACCEPTING...]]",
 		"set-aside ID WORDS",
 		"reopen ID [WORDS]",
 	}
@@ -405,6 +405,31 @@ func TestContractRecordUsageListsTheForms(t *testing.T) {
 		}
 		if !strings.Contains(usageText, "contract "+form) {
 			t.Errorf("usage text does not name contract %s", form)
+		}
+	}
+}
+
+func TestDeployedContractAcceptDirectsOwnerToBegin(t *testing.T) {
+	t.Parallel()
+	if strings.Contains(usageText, "contract accept ") || strings.Contains(contractForms, "accept ID") ||
+		!strings.Contains(usageText, "plan decide [--url URL --device ID] FILE|-") {
+		t.Fatalf("unexpected acceptance help: %s; %s", contractForms, usageText)
+	}
+	fake := &toolFake{}
+	socket := startToolDaemon(t, fake)
+	for _, env := range []map[string]string{nil, {protocol.EnvSession: "director"}} {
+		var out, stderr strings.Builder
+		code := run(
+			[]string{"--socket", socket, "contract", "accept", contractTestID, contractTestWords, "Q4"},
+			nil,
+			&out,
+			&stderr,
+			envFrom(env),
+		)
+		if calls := fake.take(); code != exitUsage || out.Len() != 0 || len(calls) != 0 ||
+			!strings.Contains(stderr.String(), "plan decide --url URL --device ID FILE|-") ||
+			!strings.Contains(stderr.String(), "begin") {
+			t.Fatalf("exit %d, stdout %q, stderr %q, RPCs %v", code, out.String(), stderr.String(), calls)
 		}
 	}
 }

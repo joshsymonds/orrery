@@ -109,7 +109,7 @@ function ThingRow({ hung, now, onOpen }: { hung: Hung; now: number; onOpen: (key
 // looseLabel is what the group of things steered with no design says it is: epics, contracts, or both, by how many.
 function looseLabel(loose: readonly Hung[]): string {
   if (loose.every((hung) => hung.kind === "epic")) {
-    return loose.length === 1 ? "an epic with no design" : "epics with no design";
+    return loose.length === 1 ? "a Change with no design" : "Changes with no design";
   }
   if (loose.every((hung) => hung.kind === "contract")) {
     return loose.length === 1 ? "a contract with no design" : "contracts with no design";

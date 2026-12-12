@@ -181,46 +181,77 @@ func requireDesignWriter(ctx context.Context, queries *sqlcgen.Queries, design, 
 	return nil
 }
 
-// AcceptContract accepts the contract id at its newest version. It returns an error that matches ErrNoContract when no
+// AcceptContract accepts the contract id at its newest version. If it has a Plan, ErrDeliveryBeginRequired directs
+// acceptance through DecideDelivery instead. It returns an error that matches ErrNoContract when no
 // contract has id, ErrContractState unless the contract is proposed, and an error that matches ErrOpenDecisions, ending
 // with the open ids joined by ", ", while a decision of the newest version has no answer. In the same write it stores
 // what change.Open names: the accepted state keeps the open set, each of its items gets a disposition accepted_as_risk
 // of its design with change's words as the reason, and each of its questions is closed by the accept, answered with
 // change's words, unless a question is already answered, which refuses the whole accept and stores nothing.
 func (s *Store) AcceptContract(ctx context.Context, id string, change ContractChange) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		var bound bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_agreements WHERE contract = ?)`, id).
+			Scan(&bound)
+		if err != nil {
+			return fmt.Errorf("read agreement binding for %s: %w", id, err)
+		}
+		if bound {
+			return fmt.Errorf("contract %s: %w", id, ErrDeliveryBeginRequired)
+		}
+		queries := sqlcgen.New(db)
 		listing, err := readContractListing(ctx, queries, id)
 		if err != nil {
 			return err
 		}
-		if listing.State != ContractProposed {
-			return &ContractStateError{Contract: id, State: listing.State}
-		}
-		newest, err := queries.GetContractVersion(ctx, sqlcgen.GetContractVersionParams{
-			Contract: id, Version: listing.Version,
-		})
-		if err != nil {
-			return fmt.Errorf("read version %d of contract %s: %w", listing.Version, id, err)
-		}
-		decisions, err := decodeList[ContractDecision](newest.Decisions)
-		if err != nil {
-			return fmt.Errorf("decode decisions of version %d of contract %s: %w", listing.Version, id, err)
-		}
-		var open []string
-		for _, decision := range decisions {
-			if decision.Answer == "" {
-				open = append(open, decision.ID)
-			}
-		}
-		if len(open) > 0 {
-			return fmt.Errorf("contract %s: %w: %s", id, ErrOpenDecisions, strings.Join(open, ", "))
-		}
-		err = appendContractState(withEpicEvent(ctx), queries, id, ContractAccepted, listing.Version, change)
-		if err != nil {
-			return err
-		}
-		return recordAcceptedOpen(ctx, queries, change)
+		return acceptContract(ctx, queries, listing, change)
 	})
+}
+
+// acceptContract freezes the proposal and records anything accepted open inside the caller's write.
+func acceptContract(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	listing ContractListing,
+	change ContractChange,
+) error {
+	id := listing.ID
+	if listing.State != ContractProposed {
+		return &ContractStateError{Contract: id, State: listing.State}
+	}
+	newest, err := queries.GetContractVersion(ctx, sqlcgen.GetContractVersionParams{
+		Contract: id, Version: listing.Version,
+	})
+	if err != nil {
+		return fmt.Errorf("read version %d of contract %s: %w", listing.Version, id, err)
+	}
+	decisions, err := decodeList[ContractDecision](newest.Decisions)
+	if err != nil {
+		return fmt.Errorf("decode decisions of version %d of contract %s: %w", listing.Version, id, err)
+	}
+	var open []string
+	for _, decision := range decisions {
+		if decision.Answer == "" {
+			open = append(open, decision.ID)
+		}
+	}
+	if len(open) > 0 {
+		return fmt.Errorf("contract %s: %w: %s", id, ErrOpenDecisions, strings.Join(open, ", "))
+	}
+	return recordContractAcceptance(ctx, queries, listing, change)
+}
+
+func recordContractAcceptance(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	listing ContractListing,
+	change ContractChange,
+) error {
+	err := appendContractState(withEpicEvent(ctx), queries, listing.ID, ContractAccepted, listing.Version, change)
+	if err != nil {
+		return err
+	}
+	return recordAcceptedOpen(ctx, queries, change)
 }
 
 // recordAcceptedOpen stores what change accepts open, with queries: a disposition accepted_as_risk for each item
@@ -246,10 +277,11 @@ func recordAcceptedOpen(ctx context.Context, queries *sqlcgen.Queries, change Co
 }
 
 // SetAsideContract sets the contract id aside at its newest version. It returns an error that matches ErrNoContract
-// when no contract has id, ErrContractEpic when the contract is accepted and an epic holds its id, and
-// ErrContractState for any state other than proposed or accepted.
+// when no contract has id, ErrContractEpic when an epic holds an accepted contract's id, ErrContractDelivery
+// when its Plan has begun, and ErrContractState for any state other than proposed or accepted.
 func (s *Store) SetAsideContract(ctx context.Context, id string, change ContractChange) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		listing, err := readContractListing(ctx, queries, id)
 		if err != nil {
 			return err
@@ -264,6 +296,16 @@ func (s *Store) SetAsideContract(ctx context.Context, id string, change Contract
 			}
 			if epics > 0 {
 				return fmt.Errorf("contract %s: %w", id, ErrContractEpic)
+			}
+			var begun bool
+			err = db.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM delivery_decisions WHERE contract = ? AND action = ?
+			)`, id, deliveryBegin).Scan(&begun)
+			if err != nil {
+				return fmt.Errorf("read delivery of contract %s: %w", id, err)
+			}
+			if begun {
+				return fmt.Errorf("contract %s: %w", id, ErrContractDelivery)
 			}
 		}
 		return appendContractState(withEpicEvent(ctx), queries, id, ContractSetAside, listing.Version, change)

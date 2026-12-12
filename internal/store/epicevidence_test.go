@@ -10,10 +10,10 @@ import (
 
 // evidenceEpic returns fullEpic with a base, two gates named out of alphabetical order, a Done list and a review list,
 // and two Requirements in R2, R1 order: one with a capture item and one with a supplied item.
-func evidenceEpic(id string) EpicRow {
+func evidenceEpic(id string) ChangeRow {
 	row := fullEpic(id)
 	row.Base = "main"
-	row.Requirements = []EpicRequirement{
+	row.Requirements = []ChangeRequirement{
 		{
 			ID: "R2", Text: "Supplied review reads back", Evidence: "reviewer notes", Kind: "review",
 			Item: evidence.Item{

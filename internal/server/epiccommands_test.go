@@ -434,7 +434,7 @@ func openEpicAnswerStore(t *testing.T) *store.Store {
 		}
 	})
 	created := time.Unix(1_700_000_000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID: syntheticEpicID, Repository: "/synthetic/repo", Title: "synthetic epic", Phase: "accepted",
 		Created: created, Changed: created,
 	}); err != nil {

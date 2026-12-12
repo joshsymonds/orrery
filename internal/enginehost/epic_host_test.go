@@ -28,7 +28,7 @@ func TestPublicHostsEngineEpicAndStep(t *testing.T) {
 	t.Parallel()
 	st := epicTestStore(t)
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: epicServiceID, Repository: "synthetic-repo-0a1b2c3", Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic %s: %v", epicServiceID, err)

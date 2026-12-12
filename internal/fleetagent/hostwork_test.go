@@ -248,6 +248,56 @@ func (h appliedWrites) Answer(_ context.Context, work *fleetv1.Work) *fleetv1.Re
 	return &fleetv1.Result{Id: work.GetId(), Ok: true}
 }
 
+// A write can reach a restarted agent before its live follow has attached.
+type attachingFollow struct{ *followHost }
+
+func (h attachingFollow) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
+	if work.GetId() == blockedWorkID {
+		return &fleetv1.Result{Id: work.GetId(), ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND}
+	}
+	return h.followHost.Answer(ctx, work)
+}
+
+func TestWriteBeforeFollowDoesNotSettleRetry(t *testing.T) {
+	t.Parallel()
+	write := &fleetv1.Work_Write{Write: &fleetv1.Write{Follow: followWorkID, WriteId: "w1", Data: []byte("a\n")}}
+	first := &fleetv1.Work{Id: blockedWorkID, Kind: write}
+	retry := &fleetv1.Work{Id: quickWorkID, Kind: write}
+	server := newFollowServer(&fleetv1.ReportResponse{}, takeStream{works: []*fleetv1.Work{first}},
+		takeStream{works: []*fleetv1.Work{retry}, hold: true})
+	host := attachingFollow{&followHost{settled: make(chan settledWrite, 2)}}
+	clock := newFakeClock()
+	reported := make(chan struct{}, 2)
+	cfg := fleetagent.Config{Host: testHost, Fleet: newTakeClient(t, server), Build: testBuild,
+		StateDir: t.TempDir(), Clock: clock, HostWork: host,
+		AfterSettle: func(*fleetv1.Work) { reported <- struct{}{} },
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	got := (<-server.reports).GetResult()
+	if got.GetOk() || got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("first write: %v, want no live follow", got)
+	}
+	<-reported
+	if len(host.settled) != 0 {
+		t.Error("the holder was told to forget a write that never reached it")
+	}
+	(<-clock.waits).ch <- time.Time{}
+	if applied := (<-server.reports).GetResult(); !proto.Equal(applied, hostWorkResult(quickWorkID)) {
+		t.Fatalf("retry: %v, want a newly applied write", applied)
+	}
+	<-reported
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(host.settled) != 1 || <-host.settled != (settledWrite{follow: followWorkID, write: "w1"}) {
+		t.Fatal("only the successful retry must settle w1")
+	}
+}
+
 // TestWriteCopyUnderLaterItemAppliedOnce delivers a write, and once its Result has been stored and reported, delivers a copy of it:
 // a second write item with a higher id and the same write id, as a controller that restarts resends a prompt whose write is still
 // in flight. The copy is answered ok as a duplicate, and the write is applied once.

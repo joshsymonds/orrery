@@ -11,7 +11,7 @@ import (
 
 // TestAmendNotSteererRefusedBeforeAnyWrite has a conversation that does not steer the epic amend R1 with a new
 // conclusion and kind. The call is refused FailedPrecondition, with the refusal naming session other-1 as not steering
-// the epic and epic_steer, and the epic reads back with no amendment and with R1 still holding its item.
+// the epic and change_steer, and the epic reads back with no amendment and with R1 still holding its item.
 func TestAmendNotSteererRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	client := steerOnlyWorld(t)
@@ -26,7 +26,7 @@ func TestAmendNotSteererRefusedBeforeAnyWrite(t *testing.T) {
 	_, err := client.AmendEvidence(t.Context(), req)
 	wantConnectError(t, err, connect.CodeFailedPrecondition,
 		"session "+steerOnlyOther+" does not steer epic "+epicServiceID+": session "+steerOnlySteerer+
-			" steers it; epic_steer makes this conversation the steerer")
+			" steers it; change_steer makes this conversation the steerer")
 
 	epic := getEpicOK(t, client)
 	if amendments := epic.GetAmendments(); len(amendments) != 0 {

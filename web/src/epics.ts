@@ -192,7 +192,7 @@ function itemOf(epic: Epic, detail: EpicsGetResponse | undefined): EpicItem {
 export function epicLine(item: EpicItem, now: number): EpicLine {
   const detail = item.detail;
   if (detail === undefined) {
-    return { count: "epic unavailable", state: "", blocker: "" };
+    return { count: "Change unavailable", state: "", blocker: "" };
   }
   return {
     count: countOf(item, detail),

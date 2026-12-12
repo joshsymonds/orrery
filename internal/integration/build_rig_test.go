@@ -121,7 +121,7 @@ func (r *buildRig) seed(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID:          buildRigEpic,
 		Repository:  r.repo,
 		Base:        r.base,
@@ -138,7 +138,7 @@ func (r *buildRig) seed(t *testing.T) {
 		Gates: []store.EpicGate{{
 			Name: buildRigGate, Argv: []string{r.f.shell, "-c", "exit 0"}, Limit: 60,
 		}},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
 		},
 		Exclusions: []string{buildRigExclusion},
@@ -172,8 +172,8 @@ func (r *buildRig) seed(t *testing.T) {
 
 // buildRigPlan is the planner's return for the one task, task 1. It touches one file, covers R1, and builds at
 // buildRigGate.
-func buildRigPlan() store.EpicPlan {
-	return store.EpicPlan{
+func buildRigPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title:        buildRigTitle,
 			Deliverable:  buildRigDeliverable,
@@ -197,7 +197,7 @@ func (r *buildRig) stepID() string {
 // stepDir returns the worktree the implementer step of task 1 runs in: the task's implement worktree under the task
 // worktrees of the state directory, which every implementer step of the task shares.
 func (r *buildRig) stepDir() string {
-	return build.ImplementWorktree(r.stateDir, buildRigEpic, store.EpicTask{Seq: 1})
+	return build.ImplementWorktree(r.stateDir, buildRigEpic, store.ChangeTask{Seq: 1})
 }
 
 // epics returns the Epics client of the session socket.

@@ -111,8 +111,15 @@ func assembleTable(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
+	planList, err := planTools(set.delivery)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
 	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
-		failureList, machineList)
+		failureList, machineList, planList)
+	if set.delivery != nil {
+		tools = slices.DeleteFunc(tools, standaloneTool)
+	}
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if names[tool.Name] {
@@ -123,6 +130,17 @@ func assembleTable(
 	// The SDK lists a server's tools sorted by name, so the table keeps that order and every server it builds agrees.
 	slices.SortFunc(tools, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
 	return &Table{tools: tools}, nil
+}
+
+const (
+	contractAcceptTool = "contract_accept"
+	changeCreateTool   = "change_create"
+)
+
+// The owner begins an agreement and its Plan together. Neither standalone
+// operation can succeed through a delivery-enabled daemon.
+func standaloneTool(tool Tool) bool {
+	return tool.Name == contractAcceptTool || tool.Name == changeCreateTool
 }
 
 // Tools returns the table's tools in the order tools/list lists them, which is by name.

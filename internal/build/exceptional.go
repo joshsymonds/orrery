@@ -147,13 +147,13 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 // error.
 func (r *Runner) rulingEpic(
 	ctx context.Context, run enginehost.ExceptionalRun,
-) (store.EpicRow, *store.EpicTask, error) {
+) (store.ChangeRow, *store.ChangeTask, error) {
 	if run.Run.Epic == "" {
-		return store.EpicRow{}, nil, fmt.Errorf("run %s belongs to no epic, so no step rules on it", run.Run.Grant)
+		return store.ChangeRow{}, nil, fmt.Errorf("run %s belongs to no epic, so no step rules on it", run.Run.Grant)
 	}
 	epic, err := r.store.Epic(ctx, run.Run.Epic)
 	if err != nil {
-		return store.EpicRow{}, nil, fmt.Errorf("read epic %s: %w", run.Run.Epic, err)
+		return store.ChangeRow{}, nil, fmt.Errorf("read epic %s: %w", run.Run.Epic, err)
 	}
 	if run.Run.Task == "" {
 		return epic, nil, nil
@@ -163,7 +163,7 @@ func (r *Runner) rulingEpic(
 			return epic, &epic.Tasks[i], nil
 		}
 	}
-	return store.EpicRow{}, nil, fmt.Errorf(
+	return store.ChangeRow{}, nil, fmt.Errorf(
 		"run %s is for task %s, which epic %s does not hold", run.Run.Grant, run.Run.Task, run.Run.Epic,
 	)
 }
@@ -196,7 +196,7 @@ func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.E
 // startRuling starts the read-only ruling step at the epic's stored base and returns its id. Its schema offers only
 // the choices in offered.
 func (r *Runner) startRuling(
-	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
+	ctx context.Context, epic store.ChangeRow, task *store.ChangeTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice,
 ) (string, error) {
 	role, err := roles.GetOr(r.getenv, roleExceptional, roleOrchestrator, rolePlanner)
@@ -349,7 +349,11 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 // with it, and decision is written with the try. The view is read with no branch tip, since only Decide reads the tip
 // and a fail does not reach it.
 func (r *Runner) sendBack(
-	ctx context.Context, epic store.EpicRow, task *store.EpicTask, decision store.TaskDecision, grant, reason string,
+	ctx context.Context,
+	epic store.ChangeRow,
+	task *store.ChangeTask,
+	decision store.TaskDecision,
+	grant, reason string,
 	asked time.Time,
 ) error {
 	if task == nil {
@@ -487,7 +491,7 @@ func (r *Runner) recordRunRuling(
 // rulingID returns the id of the decision that records a ruling on run: the run's task label and the number of the
 // ruling, one more than the rulings the epic's decisions already hold for that task, as T<n>-run-<k>. A run for no task
 // is numbered as run-<k>.
-func rulingID(epic store.EpicRow, run enginehost.ExceptionalRun) string {
+func rulingID(epic store.ChangeRow, run enginehost.ExceptionalRun) string {
 	prefix := "run"
 	if run.Run.Task != "" {
 		prefix = run.Run.Task + "-run"
@@ -598,7 +602,7 @@ func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
 // hangs, Newest output, Key lines, Host load and Choices, each under a `## ` heading and None. when it has no lines
 // (planner.WriteSection).
 func exceptionalPrompt(
-	epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
+	epic store.ChangeRow, task *store.ChangeTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice, now time.Time,
 ) (string, error) {
 	var out strings.Builder
@@ -622,7 +626,7 @@ func exceptionalPrompt(
 
 // exceptionalTaskLines returns the spec of task for a ruling: its title, the spec version lines, its Deliverable, its
 // files, its gate and its evidence item. A run for no task says so.
-func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
+func exceptionalTaskLines(task *store.ChangeTask) ([]string, error) {
 	if task == nil {
 		return []string{"None: the run is for no task of its epic."}, nil
 	}
@@ -648,7 +652,7 @@ func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
 // mark, what woke its ruling, its purpose, when it started and how long it has run, its limit, its exceptional points
 // and its normal run time. A run whose holder holds its lock and has not answered its re-attach says so, and since
 // when, after those.
-func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) []string {
+func runLines(epic store.ChangeRow, run enginehost.ExceptionalRun, now time.Time) []string {
 	since := run.Run.Since
 	lines := []string{
 		"Epic: " + epic.ID,

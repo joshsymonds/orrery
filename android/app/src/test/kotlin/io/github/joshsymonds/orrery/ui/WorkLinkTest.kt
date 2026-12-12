@@ -384,7 +384,7 @@ class WorkLinkTest {
     fun aLooseEpicIsUnderTheLabelForAnEpicWithNoDesign() {
         setSheet(blocks = emptyList(), loose = listOf(epicNode(LOOSE_EPIC)))
 
-        composeRule.onNodeWithTag("work-sheet-loose").assertTextEquals("AN EPIC WITH NO DESIGN")
+        composeRule.onNodeWithTag("work-sheet-loose").assertTextEquals("A CHANGE WITH NO DESIGN")
         composeRule.onNodeWithTag("list-thing:epic:$LOOSE_EPIC", useUnmergedTree = true).assertExists()
     }
 
@@ -400,7 +400,7 @@ class WorkLinkTest {
     @Test
     fun epicsAndContractsWithNoDesignShareTheLabelWithNoDesign() {
         assertEquals("with no design", looseLabelOf(listOf(epicNode(LOOSE_EPIC), ContractNode(listed(LOOSE_CONTRACT)))))
-        assertEquals("epics with no design", looseLabelOf(listOf(epicNode(LOOSE_EPIC), epicNode(ENDED_EPIC))))
+        assertEquals("Changes with no design", looseLabelOf(listOf(epicNode(LOOSE_EPIC), epicNode(ENDED_EPIC))))
         assertEquals("contracts with no design", looseLabelOf(listOf(ContractNode(listed(LOOSE_CONTRACT)), ContractNode(listed(LAMP_CONTRACT)))))
     }
 

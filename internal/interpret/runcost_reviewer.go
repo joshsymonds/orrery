@@ -48,7 +48,7 @@ func reviewersWithCost(own []kinds.Reviewer, review store.Review) ([]kinds.Revie
 // epic's intent, then one block per slowdown (costPrompt). A revision that lists no slowdown is an error, since the reviewer
 // would have no must_not to hold.
 func (r *Runner) costReviewerStart(
-	ctx context.Context, epic store.EpicRow, revision string,
+	ctx context.Context, epic store.ChangeRow, revision string,
 ) (enginehost.StepStart, error) {
 	slowdowns, err := r.slowdownsAt(ctx, epic, revision)
 	if err != nil {
@@ -118,7 +118,7 @@ func costGateRun(slowdown runcost.Slowdown) string {
 // per slowdown (costBlock), then the tasks the blocks name, each listed once by its number and title, and the line that
 // points to each task's files and the diff command over them (costTasksPointer). It holds no diff and no file list: the
 // reviewer reads the files and runs the diff commands it needs.
-func costPrompt(epic store.EpicRow, revision string, slowdowns []runcost.Slowdown) string {
+func costPrompt(epic store.ChangeRow, revision string, slowdowns []runcost.Slowdown) string {
 	var intent []string
 	if epic.Intent != "" {
 		intent = []string{epic.Intent}
@@ -146,11 +146,11 @@ func costPrompt(epic store.EpicRow, revision string, slowdowns []runcost.Slowdow
 	return strings.Join(lines, "\n")
 }
 
-// costTasksPointer returns the line after the cost prompt's tasks: where each task's files are read, the epic_get tool
+// costTasksPointer returns the line after the cost prompt's tasks: where each task's files are read, the change_get tool
 // through the shell, and the command that prints its change from base to revision over them.
 func costTasksPointer(epic, base, revision string) string {
 	return fmt.Sprintf(
-		"Each task's files: `orrery tool epic_get` with {\"id\":%q,\"part\":\"task\",\"task\":\"T<n>\"} on "+
+		"Each task's files: `orrery tool change_get` with {\"id\":%q,\"part\":\"task\",\"task\":\"T<n>\"} on "+
 			"stdin. Its change: `git diff %s %s -- <its files>`.",
 		epic,
 		base,
@@ -160,7 +160,7 @@ func costTasksPointer(epic, base, revision string) string {
 
 // costTasks returns each task the slowdowns name, by seq, with its title. A task named by several slowdowns is one
 // entry.
-func costTasks(epic store.EpicRow, slowdowns []runcost.Slowdown) map[int64]costTask {
+func costTasks(epic store.ChangeRow, slowdowns []runcost.Slowdown) map[int64]costTask {
 	titles := make(map[int64]string, len(epic.Tasks))
 	for _, task := range epic.Tasks {
 		titles[task.Seq] = task.Title

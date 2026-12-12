@@ -19,7 +19,7 @@ func rerunTurn(gap string, round int64) store.GapTurn {
 // "new", with the review ledger and the gap turns given.
 func rerunRows(ledger []store.LedgerFinding, turns ...store.GapTurn) Rows {
 	return Rows{
-		Epic:     store.EpicRow{Tasks: []store.EpicTask{{Seq: 1, Turn: 1}}, StoredBase: "new"},
+		Epic:     store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1, Turn: 1}}, StoredBase: "new"},
 		GapTurns: turns,
 		Review:   store.Review{Ledger: ledger},
 	}

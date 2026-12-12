@@ -17,8 +17,8 @@ func unbuiltTask() store.EpicTaskInput {
 }
 
 // unbuiltPlan returns a planner return with outcome and tasks.
-func unbuiltPlan(outcome string, tasks ...store.EpicTaskInput) store.EpicPlan {
-	return store.EpicPlan{Decisions: []string{}, Tasks: tasks, Outline: "the budget lines", Outcome: outcome}
+func unbuiltPlan(outcome string, tasks ...store.EpicTaskInput) store.PlannerTurnResult {
+	return store.PlannerTurnResult{Decisions: []string{}, Tasks: tasks, Outline: "the budget lines", Outcome: outcome}
 }
 
 // requireNoBuildOfT1 fails unless the test epic in s has no build node run of T1, under any plan run.
@@ -123,7 +123,7 @@ func TestPlanBuildsUnbuiltGapRound(t *testing.T) {
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
 	runner := gapRoundRunner(s)
-	row := store.EpicRow{ID: runEpic}
+	row := store.ChangeRow{ID: runEpic}
 	runner.passFlow(ctx, row, gapRoundFlow())
 	completeTurn(t, s, gapRoundPlanned())
 	runner.passFlow(ctx, row, gapRoundFlow())
@@ -160,7 +160,7 @@ func TestPlanBuildsUnbuiltDecidePass(t *testing.T) {
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
 	runner := gapRoundRunner(s)
-	row := store.EpicRow{ID: runEpic}
+	row := store.ChangeRow{ID: runEpic}
 	runner.passFlow(ctx, row, unbuiltDecideFlow())
 	completeTurn(t, s, gapRoundPlanned())
 	runner.passFlow(ctx, row, unbuiltDecideFlow())

@@ -1,5 +1,5 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, hold,
+// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, change, contract, run, gate, hold,
 // holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
 // act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
 // send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/ledger"
@@ -97,7 +99,8 @@ subcommands:
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
                                                 by model, session kind and step role, with their list cost
-  usage --local [--epic ID] [--task T1] [--requirement ID] [--profile NAME] [--store PATH] [--ledger PATH] [--json]
+  usage --local [--design ID] [--contract ID] [--change ID] [--task T1] [--requirement ID] [--profile NAME]
+      [--store PATH] [--ledger PATH] [--json]
                                                 print lifetime outcomes and costs from the local store and ledger
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--model MODEL] DIR PROMPT      start a headless session in DIR and print its id
@@ -124,47 +127,51 @@ subcommands:
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
-  epic create FILE|-                            create an epic from the JSON in FILE, or on stdin for -: the accepted
-                                                contract's id, with base, decisions and workflow
-  epic get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] [--limit N]
+  plan get|proof|history (--design ID | --contract ID | --change ID) [--version N] [--plan N] [--requirement ID] [--snapshot ID]
+                                                print the linked agreement and graph, proof, or decisions as JSON;
+                                                --snapshot selects the exact judgment from plan history
+  plan decide [--url URL --device ID] FILE|-    submit DeliveryDecideRequest JSON from FILE or stdin, including
+                                                contract, version, plan, pendingSeq, reason and action (plan, begin,
+                                                revise, ask, accept, reject or judge). Sessions use the daemon;
+                                                owner decisions need --url and a registered --device outside a session
+  change lineage [--change ID] [--escalated]    list task ladders, versions and confirmed findings
+  change get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--requirement ID] [--amendment A<n>] [--offset N] [--limit N]
                                                 print the summary, or the part --part names, paged by --offset/--limit
-  epic list                                     print the stored epics as summaries
-  epic follow                                   print how often the owner took each label's advice, across epics
-  epic answer EPIC --id ID [--question QN] [--choice C] [TEXT]
-                                                record a decision on EPIC; --question names the Q<n> it answers,
+  change list                                   print the stored changes as summaries
+  change follow                                 print how often the owner took each label's advice, across changes
+  change answer CHANGE --id ID [--question QN] [--choice C] [TEXT]
+                                                record a decision on CHANGE; --question names the Q<n> it answers,
                                                 --choice the choice it gives
-  epic pause ID                                 pause an epic, so the planner starts no turn for it
-  epic resume ID                                clear an epic's pause
-  epic stop ID                                  pause an epic and stop the step of its running turn; an epic
+  change pause ID                               pause a change, so the planner starts no turn for it
+  change resume ID                              clear a change's pause
+  change stop ID                                pause a change and stop the step of its running turn; a change
                                                 with no running turn, whose release is releasing or stopped,
                                                 records the owner's stop of the release, so no further step
                                                 starts, and is not paused
-  epic steer ID                                 move an epic's steering to this conversation, which takes it over
-  epic kick ID TEXT                             record TEXT as your decision on an idle epic and wake its planner
-                                                with it at the epic's next plan run; refused for a paused, parked
-                                                or ended epic
-  epic take-main ID REASON                      ask an epic that is still being built to take origin's default
+  change steer ID                               move a change's steering to this conversation, which takes it over
+  change kick ID TEXT                           record TEXT as your decision on an idle change and wake its planner
+                                                with it at the change's next plan run; refused for a paused, parked
+                                                or ended change
+  change take-main ID REASON                    ask a change that is still being built to take origin's default
                                                 branch: once no batch is being integrated, merge it into the
-                                                epic's stored base, check the merge and move the epic to it;
-                                                refused for an epic in release or in a final phase
-  epic retry ID [NODE]                          end an epic's park, or rerun NODE's parked runs or its failed
+                                                change's stored base, check the merge and move the change to it;
+                                                refused for a change in release or in a final phase
+  change retry ID [NODE]                        end a change's park, or rerun NODE's parked runs or its failed
                                                 latest integrate run
-  epic release ID                               resume a stopped release at its first unfinished step, or
-                                                release an epic that ended with gaps on your word, logged as your
+  change release ID                             resume a stopped release at its first unfinished step, or
+                                                release a change that ended with gaps on your word, logged as your
                                                 decision
-  epic close ID --as superseded|shipped|abandoned [--by EPIC]
-                                                close an epic as superseded by EPIC (required), shipped by hand
+  change close ID --as superseded|shipped|abandoned [--by CHANGE]
+                                                close a change as superseded by CHANGE (required), shipped by hand
                                                 or abandoned; its open questions are answered by the close
-  epic amend ID R<n> --item JSON [--reason TEXT]
+  change amend ID R<n> --item JSON [--reason TEXT]
                                                 amend R<n>'s evidence item to JSON; it applies only once the new
-                                                item's red at the epic's base is judged not to hold there
+                                                item's red at the change's base is judged not to hold there
   contract list                                 print the stored contracts as summaries
   contract get ID [--newest]                    print a stored contract with its versions and state changes;
                                                 with --newest, its newest version or draft as the packet renders it
   contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
   contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
-  contract accept ID [WORDS [ACCEPTING...]]     accept a proposed contract, with WORDS; each ACCEPTING is an id the
-                                                owner accepts open: a ledger item, Q<n>, or discovery
   contract set-aside ID WORDS                   set a contract aside, with WORDS
   contract reopen ID [WORDS]                    reopen a set-aside contract, with WORDS
   routes import FILE                            store the routes file FILE as the route registry, replacing
@@ -345,19 +352,12 @@ func report(stdout, stderr io.Writer, err error) int {
 
 // parseGlobal reads the flags before the subcommand and returns them with the remaining arguments.
 func parseGlobal(args []string) (globals, []string, error) {
-	flags := flag.NewFlagSet("orrery", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	name := flags.String("L", "", "tmux server name")
-	socket := flags.String("S", "", "tmux server socket path")
-	daemonSocket := flags.String("socket", "", "orreryd socket path")
-	if err := flags.Parse(args); err != nil {
+	cmd, err := protocol.ParseCommand(args)
+	if err != nil {
 		return globals{}, nil, usagef("%w", err)
 	}
-	if *name != "" && *socket != "" {
-		return globals{}, nil, usagef("-L and -S are mutually exclusive")
-	}
-	g := globals{server: tmuxctl.Server{Name: *name, Socket: *socket}, daemonSocket: *daemonSocket}
-	return g, flags.Args(), nil
+	g := globals{server: tmuxctl.Server{Name: cmd.Name, Socket: cmd.Socket}, daemonSocket: cmd.DaemonSocket}
+	return g, cmd.Args, nil
 }
 
 // dispatch runs the subcommand named by rest[0] with the arguments after it.
@@ -382,10 +382,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runDesk(ctx, opts, args)
 	case "mcp":
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
-	case "epic":
-		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "contract":
-		return runContract(ctx, opts, args, stdout, getenv)
+	case planName, changeName, contractName:
+		return runDelivery(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "run", "gate", commandName, evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
@@ -469,11 +467,11 @@ func isHelpFlag(arg string) bool {
 	return false
 }
 
-// takesVerb reports whether subcommand name's first argument names a verb, such as epic get, so the verb's first
+// takesVerb reports whether subcommand name's first argument names a verb, such as change get, so the verb's first
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", "session", routesName, runsName, "debug", "blueprint", commandName:
+	case changeName, planName, contractName, "session", routesName, runsName, "debug", "blueprint", commandName:
 		return true
 	}
 	return false
@@ -649,7 +647,7 @@ func tmuxCommand(ctx context.Context, opts globals, name string, args []string, 
 // command names serve with --url.
 func runSession(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
 	daemonSocket := ""
-	if !sessionViaURL(args) {
+	if !viaServeURL(args) {
 		socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 		if err != nil {
 			return fmt.Errorf("session: %w", err)
@@ -706,8 +704,8 @@ func runDesk(ctx context.Context, opts globals, args []string) error {
 	return nil
 }
 
-// sessionViaURL reports whether a session command line names serve with --url, which needs no daemon socket.
-func sessionViaURL(args []string) bool {
+// viaServeURL reports whether a command line names serve with --url, which needs no daemon socket.
+func viaServeURL(args []string) bool {
 	return len(args) > 0 && args[0] == "--url"
 }
 
@@ -743,7 +741,7 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 	return pushStore, store.NewPooledReader(dbPath), nil
 }
 
-// runMCP runs `orrery mcp`. With no argument it serves the step, epic, contract, evidence, cron, design, stage and
+// runMCP runs `orrery mcp`. With no argument it serves the step, change, contract, evidence, cron, design, stage and
 // failure tools over MCP on stdin and stdout until stdin closes. With --step it serves only the step tools, with the
 // step instructions, which is the server a step session launches. Any other argument is a usage error. The tools are
 // the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
@@ -771,32 +769,51 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 	return nil
 }
 
-// runEpic runs `orrery epic`. It calls the epic tools of newToolTable on the session socket beside the daemon socket,
-// as runMCP does, and reads the Epics client directly for lineage, so the command opens no listener and no store.
-func runEpic(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout, stderr io.Writer,
-	getenv func(string) string) error {
+// runDelivery calls the same authenticated services as the MCP tools. Plan reads and task lineage
+// use the generated clients directly, so they can return complete historical records.
+func runDelivery(
+	ctx context.Context,
+	opts globals,
+	name string,
+	args []string,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+	getenv func(string) string,
+) error {
+	if name == contractName && len(args) > 0 && args[0] == "accept" {
+		return usagef(
+			"contract: review the agreement and Plan, then use plan decide --url URL --device ID FILE|- with action begin",
+		)
+	}
+	if name == planName && len(args) > 0 && args[0] == planDecide {
+		target, err := planDecisionTarget(opts, args[1:], getenv)
+		if err != nil {
+			return err
+		}
+		if target.url != "" {
+			delivery := orreryv1connect.NewDeliveryClient(cli.ServeHTTPClient(), target.url)
+			return planCommand(ctx, delivery, []string{planDecide, target.file}, stdin, stdout, target.device)
+		}
+	}
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
-		return fmt.Errorf("epic: %w", err)
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	client := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
+	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
+	if name == planName {
+		delivery := orreryv1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
+		return planCommand(ctx, delivery, args, stdin, stdout, "")
 	}
 	table, err := newToolTable(opts, getenv)
 	if err != nil {
-		return fmt.Errorf("epic: %w", err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
-	sessionSocket := protocol.SessionSocketPath(socket)
-	epics := enginev1connect.NewEpicsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	return epicCommand(ctx, table, epics, args, stdin, stdout, stderr)
-}
-
-// runContract runs `orrery contract`. It calls the contract tools of newToolTable on the session socket beside the
-// daemon socket, as runEpic does, so the command opens no listener and no store.
-func runContract(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
-	table, err := newToolTable(opts, getenv)
-	if err != nil {
-		return fmt.Errorf("contract: %w", err)
+	if name == contractName {
+		return contractCommand(ctx, table, args, stdout)
 	}
-	return contractCommand(ctx, table, args, stdout)
+	epics := enginev1connect.NewEpicsClient(client, cli.SessionBaseURL, caller)
+	return epicCommand(ctx, table, epics, args, stdout, stderr)
 }
 
 // serveOptions is the parsed command line of `orrery serve`. controlTimeout is the --control-timeout test seam: the
@@ -894,7 +911,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
 // beside the daemon socket opts names: Engine, Steps, Pools, Changes, Fleet, the Epics client as
-// both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands, DeviceCommands and
+// EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, DeliveryCommands, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
 // not resolve leaves them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
@@ -915,6 +932,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Evidence:         enginev1connect.NewEvidenceClient(sessionClient, cli.SessionBaseURL),
 		ContractCommands: enginev1connect.NewContractsClient(sessionClient, cli.SessionBaseURL),
 		StageCommands:    enginev1connect.NewStageClient(sessionClient, cli.SessionBaseURL),
+		DeliveryCommands: orreryv1connect.NewDeliveryClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands:  enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
 		DeviceCommands:   enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
 		InboxCommands:    enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),
@@ -1013,10 +1031,41 @@ func serveWithMetrics(ctx context.Context, ln net.Listener, handler http.Handler
 	return errors.Join(apiErr, <-metricsDone)
 }
 
+// net/http gives a preconnected client over five seconds to send its first
+// header on Shutdown. Reserve the shutdown window for actual requests instead.
+// A nil waiting map means draining has begun, including for an Accept racing it.
+type firstRequests struct {
+	mu      sync.Mutex
+	waiting map[net.Conn]struct{}
+}
+
+func (p *firstRequests) observe(conn net.Conn, state http.ConnState) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case state != http.StateNew:
+		delete(p.waiting, conn)
+	case p.waiting == nil:
+		_ = conn.Close()
+	default:
+		p.waiting[conn] = struct{}{}
+	}
+}
+
+func (p *firstRequests) drain() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for conn := range p.waiting {
+		_ = conn.Close()
+	}
+	p.waiting = nil
+}
+
 // serveUntilDone serves handler on ln until ctx is done, then shuts down and returns nil. It stops the server only
 // when Shutdown returns, which waits for open streams, so it closes shutdown first to end every open Watch stream.
 func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler, shutdown chan struct{}) error {
-	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: serveHeaderTimeout}
+	pending := firstRequests{waiting: make(map[net.Conn]struct{})}
+	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: serveHeaderTimeout, ConnState: pending.observe}
 	serving := make(chan error, 1)
 	go func() { serving <- httpServer.Serve(ln) }()
 	select {
@@ -1025,6 +1074,7 @@ func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler, 
 	case <-ctx.Done():
 	}
 	close(shutdown)
+	pending.drain()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serveShutdownTimeout)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {

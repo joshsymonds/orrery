@@ -1,7 +1,65 @@
 [
   {
+    "name": "plan_get",
+    "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys; requirement, change and decision take key (Requirement id, Change id or 1-based decision number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {"type": "string"},
+        "contract": {"type": "string"},
+        "change": {"type": "string"},
+        "version": {"type": "integer"},
+        "plan": {"type": "integer"},
+        "snapshot": {"type": "string", "description": "Snapshot from a judge decision to read its exact historical proof"},
+        "part": {"type": "string"},
+        "key": {"type": "string"},
+        "offset": {"type": "integer"},
+        "limit": {"type": "integer"}
+      },
+      "additionalProperties": false,
+      "required": []
+    }
+  },
+  {
+    "name": "plan_decide",
+    "description": "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Only the owner can begin or answer a pending proposal. On conflict reread before deciding.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "contract": {"type": "string"},
+        "version": {"type": "integer"},
+        "plan": {"type": "integer"},
+        "pendingSeq": {"type": "integer"},
+        "action": {"type": "string"},
+        "reason": {"type": "string"},
+        "proposed": {
+          "type": "object",
+          "description": "Plan object: reason, changes [{id, title, repository, host, base, target, workflow, reason, owns, contributes, after: [{change, reason}], specification: contract-body JSON string}]"
+        },
+        "body": {"type": "string", "description": "Complete agreement body as a JSON string"},
+        "snapshot": {"type": "string"},
+        "verdicts": {
+          "type": "array",
+          "description": "One per Requirement: holds, fails or undetermined with reason and proof run ids",
+          "items": {
+            "type": "object",
+            "properties": {
+              "requirement": {"type": "string"},
+              "verdict": {"type": "string"},
+              "reason": {"type": "string"},
+              "runs": {"type": "array", "items": {"type": "string"}}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["contract", "version", "plan", "action", "reason"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "step_start",
-    "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A step of an epic keeps the epic's host, so a host that names another is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
+    "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A step of a change keeps the change's host, so a host that names another is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -49,7 +107,7 @@
           "type": "string"
         },
         "host": {
-          "description": "the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of an epic keeps the epic's host",
+          "description": "the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of a change keeps the change's host",
           "type": "string"
         }
       },
@@ -148,7 +206,7 @@
   },
   {
     "name": "step_list",
-    "description": "List the steps this session started, one line each: id, agent, epic, task, end (running while the step runs) and status. It lists each running step and the 20 most recently ended, oldest first, only one epic's when epic is given. The text is at most 4000 bytes; when steps are cut, the earliest go and a first line counts them. Read one step with step_status, step_result or step_check.",
+    "description": "List the steps this session started, one line each: id, agent, change, task, end (running while the step runs) and status. It lists each running step and the 20 most recently ended, oldest first, only one change's when the epic key is given. The text is at most 4000 bytes; when steps are cut, the earliest go and a first line counts them. Read one step with step_status, step_result or step_check.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -193,8 +251,8 @@
     }
   },
   {
-    "name": "epic_get",
-    "description": "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, tasks, turns, decisions, questions, requirements, amendments and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain. task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) includes the prior and proposed items. contract, workflow, report and single items return limit runes from offset, 8000 by default, and name the offset that continues when text remains.",
+    "name": "change_get",
+    "description": "Return a stored change by id. Use plan_get with change to trace its agreement, Design and proof. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, tasks, turns, decisions, questions, requirements, amendments and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain. task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) includes the prior and proposed items. contract, workflow, report and single items return limit runes from offset, 8000 by default, and name the offset that continues when text remains.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -207,7 +265,7 @@
           "type": "string"
         },
         "id": {
-          "description": "the id of the stored epic",
+          "description": "the id of the stored change",
           "type": "string"
         },
         "limit": {
@@ -219,7 +277,7 @@
           "type": "integer"
         },
         "part": {
-          "description": "the part of the epic to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
+          "description": "the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
           "type": "string"
         },
         "question": {
@@ -395,7 +453,7 @@
   },
   {
     "name": "evidence_list",
-    "description": "List an epic's evidence runs.",
+    "description": "List a change's evidence runs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -411,7 +469,7 @@
   },
   {
     "name": "failure_list",
-    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first. open lists only open items, and search only the items whose package, test, file, sign, kind or description holds its text, compared without case. kind lists only the items of that kind, such as hang, compared without case.",
+    "description": "List the failure ledger: each gate failure a change did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first. open lists only open items, and search only the items whose package, test, file, sign, kind or description holds its text, compared without case. kind lists only the items of that kind, such as hang, compared without case.",
     "inputSchema": {
       "type": "object",
       "properties": {

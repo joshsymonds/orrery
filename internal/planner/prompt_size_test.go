@@ -54,8 +54,8 @@ func promptSizeRequirementID(n int64) string {
 }
 
 // promptSizeRequirement returns a Requirement of the fixture with id and text, whose evidence item is a test.
-func promptSizeRequirement(id, text string) store.EpicRequirement {
-	return store.EpicRequirement{
+func promptSizeRequirement(id, text string) store.ChangeRequirement {
+	return store.ChangeRequirement{
 		ID: id, Text: text, Evidence: "prompt size test", Kind: "test",
 		Item: evidence.Item{
 			Kind: evidence.KindTest, Capture: []string{"go", "test", "./internal/planner/"},
@@ -67,8 +67,8 @@ func promptSizeRequirement(id, text string) store.EpicRequirement {
 
 // promptSizeContract returns the contract of the fixture epic, with four Requirements, one failure, one gate of each
 // kind and the sections a contract fills, and no decisions, turns or tasks.
-func promptSizeContract() store.EpicRow {
-	return store.EpicRow{
+func promptSizeContract() store.ChangeRow {
+	return store.ChangeRow{
 		ID: "epic-p7q2", Title: "Keep the planner prompt small", Approved: "approved text",
 		Intent:      "the planner reads a summary of the epic and asks for detail by part",
 		Care:        "serious",
@@ -80,7 +80,7 @@ func promptSizeContract() store.EpicRow {
 				Response: "prevent: R2",
 			},
 		},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			promptSizeRequirement("R1", "a turn sees each task as a summary unless a trigger names it"),
 			promptSizeRequirement("R2", "a summary keeps the failure's first line and the needed files"),
 			promptSizeRequirement("R3", "a decision older than the latest deciding turn is cut to its first sentence"),
@@ -105,7 +105,7 @@ func promptSizeContract() store.EpicRow {
 }
 
 // promptSizeEpic returns the fixture epic before any turn ran: its contract and its seed decisions, which have makers.
-func promptSizeEpic() store.EpicRow {
+func promptSizeEpic() store.ChangeRow {
 	epic := promptSizeContract()
 	for seq := int64(1); seq <= promptSizeSeedCount; seq++ {
 		epic.Decisions = append(epic.Decisions, store.EpicDecision{
@@ -162,10 +162,10 @@ func promptSizeStatus(seq int64) string {
 
 // promptSizeTask returns task seq of the fixture: a few files and Requirement ids, rungs on every fourth task, and for
 // the failed task a multi-line failure and the file it needs.
-func promptSizeTask(seq int64) store.EpicTask {
+func promptSizeTask(seq int64) store.ChangeTask {
 	size := promptSizeTaskSize(seq)
 	conclusion := size / promptSizeConclusionShare
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: seq, Turn: promptSizeTaskTurn(seq), Title: fmt.Sprintf("fixture task %d", seq),
 		Deliverable: promptSizeText(fmt.Sprintf("Task %d deliverable", seq), size-conclusion),
 		Files: []string{
@@ -200,7 +200,7 @@ func promptSizeTask(seq int64) store.EpicTask {
 
 // promptSizeEpicAtTurn7 returns the fixture epic as turn 7 reads it: the contract, the seed decisions, turns 1 to 7 and
 // the tasks of turns 1 to 6.
-func promptSizeEpicAtTurn7() store.EpicRow {
+func promptSizeEpicAtTurn7() store.ChangeRow {
 	epic := promptSizeEpic()
 	epic.Turns = promptSizeTurns()
 	for seq := int64(1); seq <= promptSizeTaskCount; seq++ {
@@ -211,7 +211,7 @@ func promptSizeEpicAtTurn7() store.EpicRow {
 
 // promptSizeFullRender returns the render the planner prompt had before the summary: the role text, the contract, the
 // decisions before turn 7 in full, and every task in full, joined by newlines.
-func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
+func promptSizeFullRender(t *testing.T, epic store.ChangeRow) string {
 	t.Helper()
 	contract, err := ContractLines(epic)
 	if err != nil {
@@ -232,7 +232,7 @@ func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
 		if err != nil {
 			t.Fatalf("fixture evidence: %v", err)
 		}
-		for _, line := range taskLines([]store.EpicTask{task}, nil) {
+		for _, line := range taskLines([]store.ChangeTask{task}, nil) {
 			if strings.HasPrefix(line, "  evidence: ") {
 				line = "  evidence: " + string(item)
 			}

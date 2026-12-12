@@ -39,16 +39,16 @@ const steeringUnavailableMessage = "steering sessions unavailable"
 
 // EpicCommands is the set of epic operations the Epics service answers with. The store satisfies it.
 type EpicCommands interface {
-	CreateContractEpic(ctx context.Context, row store.EpicRow, version int64) error
+	CreateContractEpic(ctx context.Context, row store.ChangeRow, version int64) error
 	Contract(ctx context.Context, id string) (store.ContractRecord, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	EpicHistory(ctx context.Context, id string) (store.EpicHistory, error)
 	MoveEpic(ctx context.Context, epic, to string, maker store.Maker, at time.Time) (store.EpicAction, error)
 	RecordEpicAction(ctx context.Context, epic, kind string, maker store.Maker, at time.Time) error
 	SteerTarget(ctx context.Context, id string) (store.SteerTarget, bool, error)
-	Epics(ctx context.Context) ([]store.EpicRow, error)
-	EpicListings(ctx context.Context) ([]store.EpicRow, error)
+	Epics(ctx context.Context) ([]store.ChangeRow, error)
+	EpicListings(ctx context.Context) ([]store.ChangeRow, error)
 	CallerMaker(ctx context.Context, caller store.EpicCaller) (store.Maker, error)
 	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
 	AnswerEpic(
@@ -89,7 +89,7 @@ type EpicCommands interface {
 // SteeringSessions starts and stops the steering sessions of epics. *EpicSteering satisfies it. CreateEpic starts the steering session of an epic that no conversation creates, and stops it when the
 // create then stores nothing.
 type SteeringSessions interface {
-	Start(ctx context.Context, row store.EpicRow) (string, error)
+	Start(ctx context.Context, row store.ChangeRow) (string, error)
 	Stop(ctx context.Context, id string) error
 }
 
@@ -103,6 +103,7 @@ type SteeringSessions interface {
 // roots lists each remote host's roots by its name, for the checkout a create on that host readies.
 type epicService struct {
 	epics     EpicCommands
+	delivery  *store.Store
 	steps     StepCommands
 	steering  SteeringSessions
 	getenv    func(string) string
@@ -139,22 +140,26 @@ func (s *epicService) createEnv() (hostexec.Host, func(string) string, error) {
 	return host, getenv, nil
 }
 
-// createPlace returns the orrery name of the host that a create naming named places its epic on, the controller's Host,
-// and the environment the contract's gates resolve in. It refuses a create with no epic store, and a name the placement
-// refuses.
-func (s *epicService) createPlace(named string) (string, hostexec.Host, func(string) string, error) {
+// executionSite names the host running the change, the controller that checks its checkout, and the gate environment.
+type executionSite struct {
+	placed string
+	host   hostexec.Host
+	getenv func(string) string
+}
+
+func (s *epicService) createPlace(named string) (executionSite, error) {
 	if err := s.ready(); err != nil {
-		return "", nil, nil, err
+		return executionSite{}, err
 	}
 	placed, err := s.placeHost(named)
 	if err != nil {
-		return "", nil, nil, err
+		return executionSite{}, err
 	}
 	host, getenv, err := s.createEnv()
 	if err != nil {
-		return "", nil, nil, err
+		return executionSite{}, err
 	}
-	return placed, host, getenv, nil
+	return executionSite{placed: placed, host: host, getenv: getenv}, nil
 }
 
 // placeHost returns the orrery name of the host that a create naming named places its epic on. With a placement, the
@@ -239,7 +244,7 @@ func (s *epicService) callerMaker(ctx context.Context, header http.Header) (stor
 }
 
 // controlMaker returns who makes a changing call of epic whose headers are header. A conversation that does not steer
-// epic is refused with FailedPrecondition, naming the steerer and epic_steer, before the call writes anything. The owner
+// epic is refused with FailedPrecondition, naming the steerer and change_steer, before the call writes anything. The owner
 // and a step pass, and so does a conversation of an epic that is not stored, which its handler answers NotFound.
 func (s *epicService) controlMaker(ctx context.Context, epic string, header http.Header) (store.Maker, error) {
 	maker, err := s.callerMaker(ctx, header)
@@ -256,13 +261,13 @@ func (s *epicService) controlMaker(ctx context.Context, epic string, header http
 		return maker, nil
 	case row.Steerer == "":
 		return store.Maker{}, refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
-			"session %s does not steer epic %s: no conversation steers it; epic_steer makes this conversation the steerer",
+			"session %s does not steer epic %s: no conversation steers it; change_steer makes this conversation the steerer",
 			maker.Session,
 			epic,
 		))
 	}
 	return store.Maker{}, refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
-		"session %s does not steer epic %s: session %s steers it; epic_steer makes this conversation the steerer",
+		"session %s does not steer epic %s: session %s steers it; change_steer makes this conversation the steerer",
 		maker.Session, epic, row.Steerer,
 	))
 }
@@ -291,7 +296,13 @@ func (s *epicService) CreateEpic(
 	ctx context.Context,
 	req *connect.Request[v1.CreateEpicRequest],
 ) (*connect.Response[v1.CreateEpicResponse], error) {
-	placed, host, getenv, err := s.createPlace(req.Msg.GetHost())
+	if s.delivery != nil {
+		return nil, refuseEpic(
+			connect.CodeFailedPrecondition,
+			"new Changes require a delivery plan; read plan_get, then use plan_decide to propose it for the owner to begin",
+		)
+	}
+	site, err := s.createPlace(req.Msg.GetHost())
 	if err != nil {
 		return nil, err
 	}
@@ -299,40 +310,17 @@ func (s *epicService) CreateEpic(
 	if err != nil {
 		return nil, err
 	}
-	if err = checkEpic(ctx, host, contract, req.Msg.GetDecisions(), getenv); err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
-	applied, err := applyProjectRelease(ctx, host, contract)
+	row, err := s.prepareExecution(ctx, site, contract, req.Msg.GetDecisions(), req.Msg.GetWorkflow(), time.Now())
 	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
-	}
-	merged, err := epicReviewers(ctx, host, contract, getenv)
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
-	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
-	if err != nil {
-		return nil, epicStoreError(fmt.Errorf("resolve base: %w", err))
-	}
-	workflow, err := pinWorkflow(ctx, host, contract.GetRepository(), base, req.Msg.GetWorkflow())
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, "workflow: "+err.Error())
+		return nil, err
 	}
 	maker, err := s.callerMaker(ctx, req.Header())
 	if err != nil {
 		return nil, err
 	}
-	row := epicRowOf(contract, req.Msg.GetDecisions(), base, workflow, time.Now())
-	markProjectReleaseSteps(&row, applied)
-	row.Reviewers = merged
-	row.ReviewGates = taskReviewNames(merged)
-	row.Decisions = appendContractBaseDecision(row.Decisions, req.Msg.GetDecisions(), base, stored)
+	row.Decisions = appendContractBaseDecision(row.Decisions, req.Msg.GetDecisions(), row.Base, stored)
 	for i := range row.Decisions {
 		row.Decisions[i].Maker = maker
-	}
-	row.Host = placed
-	if row.Repository, err = s.readyRepository(ctx, host, placed, contract.GetRepository(), base); err != nil {
-		return nil, err
 	}
 	steerer, started, err := s.steererOf(ctx, row, conversation)
 	if err != nil {
@@ -347,6 +335,43 @@ func (s *epicService) CreateEpic(
 		return nil, epicStoreError(err)
 	}
 	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message}), nil
+}
+
+// prepareExecution checks and pins one executable specification without starting a session or writing any rows.
+// Delivery prepares every new Change this way before committing its agreement, graph and executions together.
+func (s *epicService) prepareExecution(
+	ctx context.Context, site executionSite, contract *v1.EpicContract, decisions []*v1.EpicDecisionInput,
+	workflowName string, at time.Time,
+) (store.ChangeRow, error) {
+	if err := checkEpic(ctx, site.host, contract, decisions, site.getenv); err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
+	applied, err := applyProjectRelease(ctx, site.host, contract)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
+	}
+	merged, err := epicReviewers(ctx, site.host, contract, site.getenv)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
+	base, err := stepGitResolve(ctx, site.host, contract.GetRepository(), contract.GetBase())
+	if err != nil {
+		return store.ChangeRow{}, epicStoreError(fmt.Errorf("resolve base: %w", err))
+	}
+	workflow, err := pinWorkflow(ctx, site.host, contract.GetRepository(), base, workflowName)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, "workflow: "+err.Error())
+	}
+	row := epicRowOf(contract, decisions, base, workflow, at)
+	markProjectReleaseSteps(&row, applied)
+	row.Reviewers = merged
+	row.ReviewGates = taskReviewNames(merged)
+	row.Host = site.placed
+	row.Repository, err = s.readyRepository(ctx, site.host, site.placed, contract.GetRepository(), base)
+	if err != nil {
+		return store.ChangeRow{}, err
+	}
+	return row, nil
 }
 
 // acceptedContract returns the body of the accepted version of the contract id, with its base set to base, the
@@ -439,7 +464,7 @@ func (s *epicService) refuseStored(ctx context.Context, id string) error {
 // id of the steering session the create started, which is "" when it started none. An id already stored is refused
 // first. When conversation has a sessions row, it is the steerer. Otherwise one steering session is started for row,
 // as it is for an epic a shell or the CLI makes.
-func (s *epicService) steererOf(ctx context.Context, row store.EpicRow, conversation string) (string, string, error) {
+func (s *epicService) steererOf(ctx context.Context, row store.ChangeRow, conversation string) (string, string, error) {
 	if err := s.refuseStored(ctx, row.ID); err != nil {
 		return "", "", err
 	}
@@ -459,7 +484,7 @@ func (s *epicService) steererOf(ctx context.Context, row store.EpicRow, conversa
 
 // startSteering starts the steering session of row through the steering sessions and returns its id. With no steering
 // sessions, or a session that fails to start or spawn, it returns the refusal and no id.
-func (s *epicService) startSteering(ctx context.Context, row store.EpicRow) (string, error) {
+func (s *epicService) startSteering(ctx context.Context, row store.ChangeRow) (string, error) {
 	if s.steering == nil {
 		return "", refuseEpic(connect.CodeUnavailable, steeringUnavailableMessage)
 	}
@@ -1287,8 +1312,8 @@ func epicRowOf(
 	base string,
 	workflow store.EpicWorkflow,
 	now time.Time,
-) store.EpicRow {
-	return store.EpicRow{
+) store.ChangeRow {
+	return store.ChangeRow{
 		ID:          contract.GetId(),
 		Repository:  contract.GetRepository(),
 		Base:        base,
@@ -1311,14 +1336,9 @@ func epicRowOf(
 		Additions: epicMap(contract.GetAdditions(), func(a *v1.EpicAddition) store.EpicAddition {
 			return store.EpicAddition{Location: a.GetLocation(), What: a.GetWhat(), Why: a.GetWhy(), Cost: a.GetCost()}
 		}),
-		Requirements: epicMap(contract.GetRequirements(), func(r *v1.EpicRequirement) store.EpicRequirement {
-			return store.EpicRequirement{
-				ID: r.GetId(), Text: r.GetText(), Evidence: r.GetEvidence(), Kind: r.GetKind(),
-				Item: evidenceItemOf(r.GetItem()),
-			}
-		}),
-		Gates:     epicMap(contract.GetGates(), epicGateOf),
-		DoneGates: contract.GetDoneGates(),
+		Requirements: epicMap(contract.GetRequirements(), store.RequirementOf),
+		Gates:        epicMap(contract.GetGates(), epicGateOf),
+		DoneGates:    contract.GetDoneGates(),
 		Premises: epicMap(contract.GetPremises(), func(p *v1.EpicPremise) store.EpicPremise {
 			return store.EpicPremise{
 				ID: p.GetId(), Text: p.GetText(), IfWrong: p.GetIfWrong(), Survives: optionalBool(p.Survives),
@@ -1369,7 +1389,7 @@ func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 // with its turns, tasks and questions in order, its branch state, its pinned workflow, its phase time, its seen mark,
 // its report, its release tag, its landing, its evidence amendments in order and the epic its close named as its
 // replacement, as stored, with no kind filter. It fails when a task's messages fail.
-func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
+func storedEpicMessage(row store.ChangeRow) (*v1.StoredEpic, error) {
 	tasks, err := taskMessages(row.Tasks)
 	if err != nil {
 		return nil, err
@@ -1528,9 +1548,12 @@ func workflowPositions(pin store.EpicWorkflow) (map[string]int, error) {
 	nodes := pin.Nodes
 	if pin.Text == "" {
 		// No repository file is read, so the built-in epic is the workflow that loads.
-		built, err := workflow.Load(defaultWorkflowName, func(string) ([]byte, bool, error) { return nil, false, nil })
+		built, err := workflow.Load(
+			store.DefaultWorkflowName,
+			func(string) ([]byte, bool, error) { return nil, false, nil },
+		)
 		if err != nil {
-			return nil, fmt.Errorf("workflow %s: %w", defaultWorkflowName, err)
+			return nil, fmt.Errorf("workflow %s: %w", store.DefaultWorkflowName, err)
 		}
 		nodes = epicWorkflowOf(built).Nodes
 	}
@@ -1631,7 +1654,7 @@ func nodeCheckMessage(check store.NodeCheck) (*v1.EpicNodeCheck, error) {
 
 // contractMessage returns the EpicContract message of row, every section in order. Its review gates and reviewers are
 // left empty: the stored epic carries its reviewers, and its review list is derived from them.
-func contractMessage(row store.EpicRow) *v1.EpicContract {
+func contractMessage(row store.ChangeRow) *v1.EpicContract {
 	return &v1.EpicContract{
 		Id:         row.ID,
 		Repository: row.Repository,
@@ -1646,7 +1669,7 @@ func contractMessage(row store.EpicRow) *v1.EpicContract {
 		Additions: epicMap(row.Additions, func(a store.EpicAddition) *v1.EpicAddition {
 			return &v1.EpicAddition{Location: a.Location, What: a.What, Why: a.Why, Cost: a.Cost}
 		}),
-		Requirements: epicMap(row.Requirements, func(r store.EpicRequirement) *v1.EpicRequirement {
+		Requirements: epicMap(row.Requirements, func(r store.ChangeRequirement) *v1.EpicRequirement {
 			return &v1.EpicRequirement{
 				Id: r.ID, Text: r.Text, Evidence: r.Evidence, Kind: r.Kind, Item: requirementItemMessage(r.Item),
 			}
@@ -1709,7 +1732,7 @@ func releaseProofMessage(proof store.ReleaseProof) *v1.EpicReleaseProof {
 }
 
 // taskMessages returns the EpicTask messages of tasks, in order. It fails when a task's messages fail.
-func taskMessages(tasks []store.EpicTask) ([]*v1.EpicTask, error) {
+func taskMessages(tasks []store.ChangeTask) ([]*v1.EpicTask, error) {
 	out := make([]*v1.EpicTask, 0, len(tasks))
 	for _, task := range tasks {
 		msg, err := taskMessage(task)
@@ -1724,7 +1747,7 @@ func taskMessages(tasks []store.EpicTask) ([]*v1.EpicTask, error) {
 // taskMessage returns the EpicTask message of task, its id T<seq>: its status, its build, its reviews in order, the
 // evidence runs its build names as red and green, its current version and the source that wrote it, the versions
 // stored after the planner's, and its ladder rungs in rung order. It fails when one of those runs fails to convert.
-func taskMessage(task store.EpicTask) (*v1.EpicTask, error) {
+func taskMessage(task store.ChangeTask) (*v1.EpicTask, error) {
 	message := &v1.EpicTask{
 		Writer: task.Writer, WriterReason: task.WriterReason,
 		PlannedWriter: task.PlannedWriter, PlannedWriterReason: task.PlannedWriterReason,
@@ -1996,7 +2019,7 @@ func unixOrZero(t time.Time) int64 {
 // summaryMessage returns the EpicSummary message of row: its head fields, its phase time, its seen mark, its revision,
 // its steerer and whether it is heard, its paused and parked state, its release tag and its open question count, with
 // no sections. It fails when the open question count is outside the range of int32.
-func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
+func summaryMessage(row store.ChangeRow) (*v1.EpicSummary, error) {
 	if row.OpenQuestions < 0 || row.OpenQuestions > math.MaxInt32 {
 		return nil, fmt.Errorf("open questions %d of epic %s is outside the range of int32", row.OpenQuestions, row.ID)
 	}

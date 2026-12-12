@@ -334,7 +334,7 @@ test("RailAddress: an epic no conversation steers draws the no-conversation line
     (mount) => {
       const { container } = mount;
       assert.equal(readerShown(container), false, "no reader is drawn");
-      assert.equal(container.textContent?.includes("No conversation steers this epic."), true, "the line is drawn");
+      assert.equal(container.textContent?.includes("No conversation steers this Change."), true, "the line is drawn");
       assert.equal(panelOf(container) !== null, true, "the epic is still drawn in the panel");
     },
   ));

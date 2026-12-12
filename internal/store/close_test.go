@@ -17,7 +17,7 @@ func closeAt() time.Time {
 }
 
 // closeRow returns the stored epic with id as the store reads it back.
-func closeRow(t *testing.T, s *Store, id string) EpicRow {
+func closeRow(t *testing.T, s *Store, id string) ChangeRow {
 	t.Helper()
 	row, err := s.Epic(context.Background(), id)
 	if err != nil {
@@ -304,7 +304,7 @@ func tellMarksOf(t *testing.T, s *Store, epic string) [][]any {
 }
 
 // epicIDsOf returns the ids of rows, in order.
-func epicIDsOf(rows []EpicRow) []string {
+func epicIDsOf(rows []ChangeRow) []string {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)

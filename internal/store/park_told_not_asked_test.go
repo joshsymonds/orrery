@@ -224,7 +224,7 @@ func TestParkToldNotAskedKickNamesOnlyTheRetry(t *testing.T) {
 
 			requireRefusal(t, s.KickEpic(ctx, claimEpic, "Try again", Maker{}, claimedAt()),
 				"epic "+claimEpic+" is parked, so no turn claims a kick until the park ends; end the park with orrery "+
-					"epic retry "+claimEpic+", then kick it")
+					"change retry "+claimEpic+", then kick it")
 			requireNoKickWrite(t, s, before)
 		})
 	}

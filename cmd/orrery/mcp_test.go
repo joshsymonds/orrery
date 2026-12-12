@@ -211,6 +211,31 @@ func requireResult(t *testing.T, reply mcpReply, id int) json.RawMessage {
 	return reply.Result
 }
 
+func TestDeliveryToolTableHasNoStandaloneAcceptanceOrCreation(t *testing.T) {
+	t.Parallel()
+	table, err := newToolTable(globals{daemonSocket: filepath.Join(t.TempDir(), "orreryd.sock")}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"contract_accept", "change_create"} {
+		if _, ok := table.Lookup(name); ok {
+			t.Errorf("live tool table still registers %s", name)
+		}
+	}
+	for _, name := range []string{"plan_get", "plan_decide", "contract_draft", "contract_propose"} {
+		if _, ok := table.Lookup(name); !ok {
+			t.Errorf("live tool table lacks %s", name)
+		}
+	}
+	for _, tool := range table.Tools() {
+		for _, obsolete := range []string{"contract_accept", "change_create", "plan_decide begin"} {
+			if strings.Contains(tool.Description, obsolete) {
+				t.Errorf("%s offers %s to a session", tool.Name, obsolete)
+			}
+		}
+	}
+}
+
 // TestMCPServesStepToolsOverDaemon drives `orrery --socket S mcp` through the handshake, a tool listing, and a
 // step_status call, each answered before the next is sent. The command must answer with the test daemon's data,
 // write nothing else to stdout, and exit 0 once stdin closes.
@@ -254,8 +279,22 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
+		"change_amend",
+		"change_answer",
+		"change_close",
+		"change_escalate",
+		"change_follow",
+		"change_get",
+		"change_kick",
+		"change_list",
+		"change_pause",
+		"change_release",
+		"change_resume",
+		"change_retry",
+		"change_steer",
+		"change_stop",
+		"change_take_main",
 		"command_metrics",
-		"contract_accept",
 		"contract_draft",
 		"contract_get",
 		"contract_keep",
@@ -286,22 +325,6 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"design_research",
 		"design_stage",
 		"design_steelman",
-		"epic_amend",
-		"epic_answer",
-		"epic_close",
-		"epic_create",
-		"epic_escalate",
-		"epic_follow",
-		"epic_get",
-		"epic_kick",
-		"epic_list",
-		"epic_pause",
-		"epic_release",
-		"epic_resume",
-		"epic_retry",
-		"epic_steer",
-		"epic_stop",
-		"epic_take_main",
 		"evidence_attach",
 		"evidence_capture",
 		"evidence_captures",
@@ -314,6 +337,8 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"failure_set",
 		"machine_history",
 		"machine_now",
+		"plan_decide",
+		"plan_get",
 		"step_check",
 		"step_list",
 		"step_result",

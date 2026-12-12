@@ -54,7 +54,7 @@ const recordTail = " The record goes on with what orreryd read when it decided: 
 // 1 to TaskCount, and planner action records `action-<i>-1-refused`. Every decision but the answers holds more than
 // one sentence. Turns 1 to LatestDeciding are succeeded and each recorded three decisions of two sentences, and has
 // seen every decision; turn TurnCount runs and has recorded none.
-func Epic(id string) store.EpicRow {
+func Epic(id string) store.ChangeRow {
 	owner := store.Maker{By: store.MakerOwner}
 	conversation := store.Maker{By: store.MakerConversation, Session: ConversationSession}
 	orreryd := store.Maker{By: store.MakerOrreryd}
@@ -83,7 +83,7 @@ func Epic(id string) store.EpicRow {
 		turns = append(turns, turn)
 	}
 	turns = append(turns, store.EpicTurn{Epic: id, Seq: TurnCount, State: "running", Seen: DecisionCount})
-	return store.EpicRow{
+	return store.ChangeRow{
 		ID:        id,
 		Decisions: decisions,
 		Questions: []store.EpicQuestion{
@@ -163,8 +163,8 @@ func CheckDecisions(tb testing.TB, prompt string, want Summary) {
 		tb.Errorf("prompt lacks the count of cut lines %q", line)
 	}
 	for _, command := range []string{
-		`epic_get with {"id":"` + want.ID + `","part":"decision","decision":"<id>"}`,
-		`epic_get with {"id":"` + want.ID + `","part":"turn","turn":"<n>"}`,
+		`change_get with {"id":"` + want.ID + `","part":"decision","decision":"<id>"}`,
+		`change_get with {"id":"` + want.ID + `","part":"turn","turn":"<n>"}`,
 	} {
 		if n := strings.Count(prompt, command); n != 1 {
 			tb.Errorf("prompt names %s %d times, want once", command, n)

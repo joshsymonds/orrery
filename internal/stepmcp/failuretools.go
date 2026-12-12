@@ -35,7 +35,7 @@ type failureSetArgs struct {
 	Item       int64  `json:"item"                 jsonschema:"the id of the ledger item to move"`
 	State      string `json:"state"                jsonschema:"the state to move it to: open, fixing, closed or set_aside"`
 	Words      string `json:"words"                jsonschema:"the words the state change is made with"`
-	Epic       string `json:"epic,omitempty"       jsonschema:"the epic fixing the item, for fixing"`
+	Epic       string `json:"epic,omitempty"       jsonschema:"the Change fixing the item, for fixing"`
 	Maker      string `json:"maker"                jsonschema:"owner_serve, owner_conversation or conversation"`
 	Quote      string `json:"quote,omitempty"      jsonschema:"the owner's words, for owner_conversation"`
 	Reason     string `json:"reason,omitempty"     jsonschema:"why the conversation decides, for conversation"`
@@ -61,7 +61,7 @@ func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 		{
 			Name: "failure_list",
 			Step: true,
-			Description: "List the failure ledger: each gate failure an epic did not cause, recorded once per repository " +
+			Description: "List the failure ledger: each gate failure a change did not cause, recorded once per repository " +
 				"by what failed. repository limits the list to one repository; omitted, it lists every repository's " +
 				"items, most recently changed first. open lists only open items, and search only the items whose " +
 				"package, test, file, sign, kind or description holds its text, compared without case. kind lists only " +
@@ -82,7 +82,7 @@ func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 				"moved it: owner_serve for the owner through serve, owner_conversation for the owner in the conversation " +
 				"with quote, or conversation for the owner's decision with reason, which names the design and delegation " +
 				"it rests on. Only the owner, or a conversation naming a delegation its design holds, may set an item " +
-				"aside. epic names the epic fixing the item, for fixing. Returns the item as moved.",
+				"aside. change names the change fixing the item, for fixing. Returns the item as moved.",
 			InputSchema: setInput,
 			Handler:     failureSetHandler(failures),
 		},

@@ -361,7 +361,7 @@ func TestOpenNodeRunStatesReadsOpenEpicsRunStates(t *testing.T) {
 	for id, phase := range map[string]string{
 		nodeEpic: "accepted", released: "released", closed: store.PhaseClosedShipped, bare: "accepted",
 	} {
-		if err := s.CreateEpic(ctx, store.EpicRow{
+		if err := s.CreateEpic(ctx, store.ChangeRow{
 			ID: id, Repository: "/work/synthetic", Base: "base", Title: "Read the run states", Phase: phase,
 			Created: nodeStartedAt(), Changed: nodeStartedAt(),
 		}); err != nil {

@@ -79,7 +79,7 @@ func newStepGateRig(t *testing.T, getenv func(string) string, end, result string
 	nodeGit(t, repo, "add", "pkg/gate.go")
 	nodeGit(t, repo, "commit", "-q", "-m", "change the gate's package")
 	commit := nodeGit(t, repo, "rev-parse", "HEAD")
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: stepGateEpic, Repository: repo, Base: base, Title: "Gate a step", Phase: runPhase,
 		Created: runClock(), Changed: runClock(),
 	}); err != nil {

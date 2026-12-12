@@ -55,7 +55,7 @@ func TestGapRoundNumbersEachTurnByItsRound(t *testing.T) {
 	conclude := store.NodeRun{Path: "conclude", Kind: "conclude", State: store.NodeRunning}
 	first := store.NodeRun{Path: "conclude/G1/fix", Kind: kindPlan, State: store.NodeEnded}
 	rows := kinds.Rows{
-		Epic: store.EpicRow{ID: runEpic, StoredBase: "base-1"},
+		Epic: store.ChangeRow{ID: runEpic, StoredBase: "base-1"},
 		Runs: []store.NodeRun{conclude, first},
 		Review: store.Review{Frozen: "rev", Verdicts: []store.ReviewVerdict{
 			{Reviewer: "old", Verdict: "gap", Reason: "old reason"},

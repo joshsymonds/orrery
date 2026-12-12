@@ -15,7 +15,7 @@ type TaskProofRuns struct {
 }
 
 // ProofRed returns the red run the current proof's reproduction is judged against.
-func (task EpicTask) ProofRed() *EvidenceRun {
+func (task ChangeTask) ProofRed() *EvidenceRun {
 	pos := task.Build.ProofPos
 	if pos == 0 {
 		return task.Red
@@ -63,7 +63,7 @@ func (build *TaskBuild) ClearGreenProofs() {
 }
 
 // loadProofRuns loads current primary and additional results against each proof's spec.
-func loadProofRuns(ctx context.Context, queries *sqlcgen.Queries, task *EpicTask) error {
+func loadProofRuns(ctx context.Context, queries *sqlcgen.Queries, task *ChangeTask) error {
 	if task.Build.RedRun != "" {
 		run, runErr := taskRunOf(ctx, queries, task.Build.RedRun)
 		if runErr != nil {
@@ -96,7 +96,7 @@ func loadProofRuns(ctx context.Context, queries *sqlcgen.Queries, task *EpicTask
 	return task.loadProofPhase(ctx, queries, evidence.PhaseGreen, greens)
 }
 
-func (task EpicTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Queries, phase, ids string) error {
+func (task ChangeTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Queries, phase, ids string) error {
 	if ids == "" {
 		return nil
 	}

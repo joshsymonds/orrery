@@ -25,8 +25,8 @@ const (
 )
 
 // plannedReturn returns a valid planner return of two tasks and one question.
-func plannedReturn() store.EpicPlan {
-	return store.EpicPlan{
+func plannedReturn() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Decisions: []string{"Synthetic planned decision one.", "Synthetic planned decision two."},
 		Tasks: []store.EpicTaskInput{
 			{
@@ -227,7 +227,7 @@ func parkQuestionMessage(id, text string) *v1.EpicQuestion {
 		Id: id, Turn: 0, Text: text, State: "open", Label: "park",
 		Choices: []*v1.EpicQuestionChoice{{
 			Id:   "retry",
-			Does: "end the park and start a turn on the waiting triggers, as orrery epic retry does",
+			Does: "end the park and start a turn on the waiting triggers, as orrery change retry does",
 		}},
 		Recommendation: &v1.EpicRecommendation{
 			Choice:     "retry",

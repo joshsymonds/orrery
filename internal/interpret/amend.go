@@ -21,13 +21,13 @@ import (
 // not read waits for a later pass. An amendment whose host work is not stored starts no drive while its epic has one
 // under way (driveHost), so it waits for a later pass too. A failure is logged, and a later pass carries the amendment
 // on again.
-func (r *Runner) passAmendments(ctx context.Context, epics []store.EpicRow) {
+func (r *Runner) passAmendments(ctx context.Context, epics []store.ChangeRow) {
 	amendments, err := r.store.OpenAmendments(ctx)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "list open evidence amendments", "err", err)
 		return
 	}
-	read := make(map[string]store.EpicRow, len(epics))
+	read := make(map[string]store.ChangeRow, len(epics))
 	for _, epic := range epics {
 		read[epic.ID] = epic
 	}
@@ -51,7 +51,7 @@ func (r *Runner) passAmendments(ctx context.Context, epics []store.EpicRow) {
 // is host work. Once that work is stored, the pass settles the amendment by the store (settleOnPass), and starts the drive
 // only when the judge of its reproduction has to start, which is host work too. So an amendment that would only settle
 // starts no drive, and an epic whose amendment is deferred is not left with a drive under way that decides nothing.
-func (r *Runner) passAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+func (r *Runner) passAmendment(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	stored, err := r.amendmentWorkStored(ctx, amended)
 	if err != nil {
 		return err
@@ -100,7 +100,11 @@ func (r *Runner) amendmentWorkStored(ctx context.Context, amended store.Evidence
 // no judge: starting one is host work, so it is left to a drive. It reports true when the judge of the amendment's
 // reproduction has to start. Otherwise it records the ruling of each judge whose step has ended, and settles the
 // amendment again whenever a ruling is recorded.
-func (r *Runner) settleOnPass(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) (bool, error) {
+func (r *Runner) settleOnPass(
+	ctx context.Context,
+	epic store.ChangeRow,
+	amended store.EvidenceAmendment,
+) (bool, error) {
 	for {
 		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())
 		switch {
@@ -128,7 +132,7 @@ func (r *Runner) settleOnPass(ctx context.Context, epic store.EpicRow, amended s
 // startAmendment starts the drive of amended, which is the epic's one host drive (driveHost) and runs driveAmendment off
 // the pass. The drive starts on the epic's flow as the store holds it now, so its end wakes the epic when its work moved
 // the epic's revision. An epic with a drive under way starts nothing (see driveHost).
-func (r *Runner) startAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+func (r *Runner) startAmendment(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	flow, err := r.store.EpicFlow(ctx, epic.ID)
 	if err != nil {
 		return fmt.Errorf("read epic %s: %w", epic.ID, err)
@@ -151,7 +155,7 @@ func amendmentCallName(amended store.EvidenceAmendment) string {
 // (see store.Store.StopAmendment). Otherwise the store settles the amendment by its work (settleAmendment), and an
 // amendment the store defers while an evidence, integrate or sync run of its epic is under way is settled again on a
 // later pass.
-func (r *Runner) driveAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+func (r *Runner) driveAmendment(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	if r.evidence == nil {
 		return missingService("evidence")
 	}
@@ -183,7 +187,7 @@ func (r *Runner) driveAmendment(ctx context.Context, epic store.EpicRow, amended
 // amendment in the same pass. Each ruling recorded is one of a judge whose step had ended, and the loop ends once a
 // judge is started or still runs, so a pass records each ended judge once. A settle the store defers waits for a later
 // pass.
-func (r *Runner) settleAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+func (r *Runner) settleAmendment(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	for {
 		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())
 		switch {
@@ -205,7 +209,7 @@ func (r *Runner) settleAmendment(ctx context.Context, epic store.EpicRow, amende
 // and one whose step has ended has its ruling recorded (recordJudgeRuling). It reports whether it recorded a ruling.
 func (r *Runner) amendmentJudge(
 	ctx context.Context,
-	epic store.EpicRow,
+	epic store.ChangeRow,
 	amended store.EvidenceAmendment,
 ) (bool, error) {
 	ruling, step, err := r.amendmentJudgeStep(ctx, epic, amended)
@@ -229,7 +233,7 @@ func (r *Runner) amendmentJudge(
 // reproduction has, and the step of that judge as the store holds it, labeled with the amendment (amendmentLabel) and
 // under its derived id (store.AmendmentJudgeID). The step is nil when the judge has not started.
 func (r *Runner) amendmentJudgeStep(
-	ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment,
+	ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment,
 ) (store.ReproRuling, *store.StepRow, error) {
 	rulings, err := r.store.ReproRulings(ctx, epic.ID)
 	if err != nil {
@@ -255,7 +259,7 @@ func (r *Runner) amendmentJudgeStep(
 // their change; and the Requirement's red at the epic's base. Its step is labeled with the amendment. A reproduction
 // that is not stored is an error.
 func (r *Runner) amendmentJudgment(
-	ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment,
+	ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment,
 ) (reproJudgment, error) {
 	flow, err := r.store.EpicFlow(ctx, epic.ID)
 	if err != nil {
@@ -266,14 +270,14 @@ func (r *Runner) amendmentJudgment(
 		return reproJudgment{}, fmt.Errorf("reproduction %s of amendment %d is not stored", amended.ReproCheck,
 			amended.Seq)
 	}
-	tasks := claimingTasks(flow.Epic.Tasks, amended.Requirement, func(task store.EpicTask) bool {
+	tasks := claimingTasks(flow.Epic.Tasks, amended.Requirement, func(task store.ChangeTask) bool {
 		return slices.ContainsFunc(flow.Runs, func(run store.NodeRun) bool {
 			return run.Kind == kindIntegrate && run.Path == task.Batch && run.Outcome == outcomePassed &&
 				composedBy(run, task.Seq)
 		})
 	})
 	return reproJudgment{
-		requirement: store.EpicRequirement{ID: amended.Requirement, Item: amended.Item}, tasks: tasks,
+		requirement: store.ChangeRequirement{ID: amended.Requirement, Item: amended.Item}, tasks: tasks,
 		red: baseRed(flow.Evidence, amended.Requirement, amended.Base), repro: flow.Checks[i], base: amended.Base,
 		commit: amended.StoredBase, label: amendmentLabel(amended),
 	}, nil
@@ -283,7 +287,7 @@ func (r *Runner) amendmentJudgment(
 // files taken from the stored base the amendment names, pinned under the repro ref of its check, where the item's capture
 // runs as a check under the check id the amendment names, as an integrate run reproduces a test item at its candidate (see
 // Runner.repro). A check stored under that id already is that reproduction, so nothing more starts.
-func (r *Runner) amendmentRepro(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+func (r *Runner) amendmentRepro(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	if r.checks == nil {
 		return missingService("checks")
 	}

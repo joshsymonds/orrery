@@ -197,13 +197,13 @@ func TestEpicPartRefusesMismatchedItemArguments(t *testing.T) {
 			fake := &fakeEpics{}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_get", tc.args)
+			outcome := p.tool("change_get", tc.args)
 
 			if !outcome.isError {
-				t.Fatalf("epic_get %s returned %q without isError", tc.args, outcome.text)
+				t.Fatalf("change_get %s returned %q without isError", tc.args, outcome.text)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_get error text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_get error text = %q, want %q", outcome.text, tc.want)
 			}
 			if n := len(fake.calls().gets); n != 0 {
 				t.Fatalf("GetEpic calls = %d, want none before the refusal", n)
@@ -244,13 +244,13 @@ func TestEpicPartRefusesAnItemTheEpicLacks(t *testing.T) {
 			fake := &fakeEpics{getReply: &v1.GetEpicResponse{Epic: smallEpic()}}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_get", tc.args)
+			outcome := p.tool("change_get", tc.args)
 
 			if !outcome.isError {
-				t.Fatalf("epic_get returned %q without isError", outcome.text)
+				t.Fatalf("change_get returned %q without isError", outcome.text)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_get error text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_get error text = %q, want %q", outcome.text, tc.want)
 			}
 			if n := len(fake.calls().gets); n != 1 {
 				t.Fatalf("GetEpic calls = %d, want one", n)

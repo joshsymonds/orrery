@@ -73,7 +73,7 @@ func endPendingStep(t *testing.T, s *Store, id, result string, at time.Time) {
 	}
 }
 
-// recordPendingCreator records that session created epic, by its epic_create call.
+// recordPendingCreator records that session created epic, by its change_create call.
 func recordPendingCreator(t *testing.T, s *Store, epic, session string) {
 	t.Helper()
 	caller := EpicCaller{Session: session}

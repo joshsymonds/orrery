@@ -71,7 +71,7 @@ func anyTryOwn(t *testing.T, s *Store, paths ...string) {
 }
 
 // anyTryRung returns the ladder row of rung n of task, and fails the test when the task holds none.
-func anyTryRung(t *testing.T, task EpicTask, n int64) TaskRung {
+func anyTryRung(t *testing.T, task ChangeTask, n int64) TaskRung {
 	t.Helper()
 	for _, rung := range task.Rungs {
 		if rung.Rung == n {
@@ -85,7 +85,7 @@ func anyTryRung(t *testing.T, task EpicTask, n int64) TaskRung {
 // anyTryWantTry checks that task moved from rung from to rung to by a change of approach: the rung it left ended failed with
 // cause, the rung it moved to is of kind approach with cause, and the build is the try on that rung, on implement with
 // nothing started and its failure the cause.
-func anyTryWantTry(t *testing.T, task EpicTask, from, to int64, cause string) {
+func anyTryWantTry(t *testing.T, task ChangeTask, from, to int64, cause string) {
 	t.Helper()
 	if task.Build.Attempt != to || task.Build.Stage != stageImplement || task.Build.Step != "" ||
 		task.Build.Refs != "" || task.Build.Rerun != 0 || task.Build.NoVerdicts != "" || task.Build.Held != "" {

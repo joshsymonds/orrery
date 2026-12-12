@@ -101,7 +101,7 @@ func evidenceShareNew(t *testing.T, judges ...evidenceRunJudge) evidenceShareRig
 func evidenceShareEpic(t *testing.T, st *store.Store, id, repo, base string) {
 	t.Helper()
 	created := evidenceShareAt(0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: repo, Base: base, Title: "Invented share epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

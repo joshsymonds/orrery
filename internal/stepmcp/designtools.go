@@ -106,16 +106,17 @@ func designTools(designs enginev1connect.DesignsClient) ([]Tool, error) {
 		},
 		{
 			Name: "design_order",
-			Description: "Record that a contract of a design starts after another contract of the same design, given " +
+			Description: "For historical multi-contract Designs only. Put new dependencies in the Plan via plan_decide. " +
+				"Record that a contract of a design starts after another contract of the same design, given " +
 				"as contract and after, with reason, why it starts after it, when given. Either may be a draft of the " +
 				"design, so a design's order can be recorded before its contracts are proposed, and a draft proposed " +
 				"under its id keeps its edges. Ordering an edge that is already stored replaces its reason when " +
 				"reason is given. With remove true, the stored edge that contract starts after after is removed " +
 				"instead and reason is ignored; removing an edge that is not stored is an error naming both " +
-				"contracts. An edge is read when the contract's epic is created, and again at each check while that " +
-				"epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it " +
+				"contracts. An edge is read when the contract's change is created, and again at each check while that " +
+				"change is held: a held change waits on an edge added while it holds, and once an edge is removed it " +
 				"starts when the contracts it still starts after have shipped, at once when none is left. No edge " +
-				"holds an epic that has started. Returns the design as it now stands.",
+				"holds a change that has started. Returns the design as it now stands.",
 			InputSchema: order,
 			Handler:     designOrderHandler(designs),
 		},

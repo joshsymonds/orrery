@@ -35,13 +35,13 @@ type reviewWorkReviewers struct {
 }
 
 // Epic returns no reviewers: the review and closure starts do not read them.
-func (*reviewWorkReviewers) Epic(store.EpicRow) []kinds.Reviewer {
+func (*reviewWorkReviewers) Epic(store.ChangeRow) []kinds.Reviewer {
 	return nil
 }
 
 // Start records the call and returns the reviewer's step, which carries no id or labels.
 func (r *reviewWorkReviewers) Start(
-	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
+	_ context.Context, epic store.ChangeRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	r.calls = append(r.calls, reviewWorkCall{
 		name: name, base: base, revision: revision, doneGates: doneGates, baseRun: baseRun,
@@ -91,7 +91,7 @@ func reviewWorkStartRun(t *testing.T, s *store.Store, nodeKind string) store.Nod
 	t.Helper()
 	runner := runnerReviewRunner(s, runnerReviewers{}, &recordingEnding{})
 	runner.kinds[nodeKind] = runnerEnds(kinds.Action{Kind: kinds.ActNone})
-	runner.passFlow(context.Background(), store.EpicRow{ID: runEpic}, runnerFlow(nodeKind))
+	runner.passFlow(context.Background(), store.ChangeRow{ID: runEpic}, runnerFlow(nodeKind))
 	return runAt(t, s, nodeKind)
 }
 
@@ -133,7 +133,7 @@ func TestReviewPrepareFreezesAtStoredBaseAndSetsReviewing(t *testing.T) {
 	createRunEpic(t, s, store.EpicWorkflow{})
 	run := reviewWorkStartRun(t, s, reviewNodeKind)
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
-	epic := store.EpicRow{ID: runEpic, Repository: runRepo, Base: runBase, StoredBase: reviewWorkStored}
+	epic := store.ChangeRow{ID: runEpic, Repository: runRepo, Base: runBase, StoredBase: reviewWorkStored}
 	act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
@@ -165,7 +165,7 @@ func TestClosurePrepareRecordsStoredBaseWithNoRefs(t *testing.T) {
 	run := reviewWorkStartRun(t, s, closureNodeKind)
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
 	// The repository is a real one, so refs computed for the run would not be empty.
-	epic := store.EpicRow{ID: runEpic, Repository: repo, Base: runBase, StoredBase: reviewWorkStored}
+	epic := store.ChangeRow{ID: runEpic, Repository: repo, Base: runBase, StoredBase: reviewWorkStored}
 	act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: closureNodeKind, Run: run}
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
@@ -198,7 +198,7 @@ func TestPrepareWithoutStoredBaseFailsAndWritesNothing(t *testing.T) {
 			createRunEpic(t, s, store.EpicWorkflow{})
 			run := reviewWorkStartRun(t, s, tc.nodeKind)
 			runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
-			epic := store.EpicRow{ID: runEpic, Repository: runRepo, Base: runBase}
+			epic := store.ChangeRow{ID: runEpic, Repository: runRepo, Base: runBase}
 			act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: tc.nodeKind, Run: run}
 			if err := runner.work(ctx, epic, act, runClock()); err == nil {
 				t.Error("work = nil, want an error for an epic with no stored base")
@@ -287,7 +287,7 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{"check"},
 	}); err != nil {
@@ -337,7 +337,7 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	// The epic is given with its reviewers as the epic holds them, one of which sets gate_output.
 	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
 	budget.GateOutput = true
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase,
 		Reviewers: []reviewers.Reviewer{budget, rvReviewer("security", true, true, reviewers.StageEpic)},
 	}

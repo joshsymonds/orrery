@@ -412,7 +412,7 @@ func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 // Requirement is what the verification step may add a capture for, and the batch's own captures, after its rounds, are
 // the floor for the candidate. A result whose composed tasks do not decode returns every Requirement that names an item
 // and is not marked read after release, since nothing is known of what the candidate holds.
-func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.EpicRequirement {
+func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.ChangeRequirement {
 	items := preReleaseItems(rows.Epic.Requirements)
 	seqs, err := composedSeqs(run.Result)
 	if err != nil {
@@ -427,7 +427,7 @@ func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.EpicRequ
 			}
 		}
 	}
-	return slices.DeleteFunc(items, func(requirement store.EpicRequirement) bool { return !touched[requirement.ID] })
+	return slices.DeleteFunc(items, func(requirement store.ChangeRequirement) bool { return !touched[requirement.ID] })
 }
 
 // chosenRequirements returns the Requirements that name an evidence item and are not marked read after release, in
@@ -435,19 +435,19 @@ func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.EpicRequ
 // chosen records as captured. floor and fallback are recomputed from the rows, so a choice whose record lacks a
 // Requirement still captures each they hold.
 func chosenRequirements(
-	rows Rows, floor, fallback []store.EpicRequirement, chosen Verification,
-) []store.EpicRequirement {
-	holds := func(set []store.EpicRequirement, id string) bool {
-		return slices.ContainsFunc(set, func(requirement store.EpicRequirement) bool { return requirement.ID == id })
+	rows Rows, floor, fallback []store.ChangeRequirement, chosen Verification,
+) []store.ChangeRequirement {
+	holds := func(set []store.ChangeRequirement, id string) bool {
+		return slices.ContainsFunc(set, func(requirement store.ChangeRequirement) bool { return requirement.ID == id })
 	}
-	return slices.DeleteFunc(preReleaseItems(rows.Epic.Requirements), func(requirement store.EpicRequirement) bool {
+	return slices.DeleteFunc(preReleaseItems(rows.Epic.Requirements), func(requirement store.ChangeRequirement) bool {
 		fellBack := chosen.Fallback != "" && holds(fallback, requirement.ID)
 		return !holds(floor, requirement.ID) && !fellBack && !chosen.Captures(requirement.ID)
 	})
 }
 
 // requirementIDs returns the ids of requirements, in their order.
-func requirementIDs(requirements []store.EpicRequirement) []string {
+func requirementIDs(requirements []store.ChangeRequirement) []string {
 	ids := make([]string, 0, len(requirements))
 	for _, requirement := range requirements {
 		ids = append(ids, requirement.ID)

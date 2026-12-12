@@ -13,7 +13,7 @@ const taskFailed = "failed"
 
 // guardSpec returns what the guard judges task's commit against: the test files and captures of the epic's Requirements'
 // items and of all proofs of each task not failed, this task included, all its own proofs' test files and test changes.
-func guardSpec(epic store.EpicRow, task store.EpicTask) guard.Spec {
+func guardSpec(epic store.ChangeRow, task store.ChangeTask) guard.Spec {
 	var spec guard.Spec
 	for _, requirement := range epic.Requirements {
 		spec.Guarded = append(spec.Guarded, requirement.Item.Tests...)
@@ -43,7 +43,7 @@ func guardSpec(epic store.EpicRow, task store.EpicTask) guard.Spec {
 // guard.FactLines gives. A refusal stores its text as the build's guard, then ends the try with the text as the
 // failure, and the task keeps its worktree, so the orchestrator's next try carries the refusal in its brief. A check
 // that errs is reported, and the task waits for the next pass.
-func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) guardCommit(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -75,7 +75,7 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View,
 // files the task does not own are granted first, by action.Version, which stores the build too, so the task owns each
 // file before its declared list is stored. Then the gate-needed changes and the declared files, each as its whole list,
 // are stored on the build, each in its own write. A return that declares nothing stores the build alone.
-func (r *Runner) storeGuarded(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) storeGuarded(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from, next := view.Task.Seq, view.Task.Build, action.Next
 	stored := false
 	if len(action.Version.Files) > 0 {

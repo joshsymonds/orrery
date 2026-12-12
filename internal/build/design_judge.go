@@ -48,7 +48,7 @@ type designJudgeReturn struct {
 // DesignJudgePrompt renders the prompt of a design judge step for task T<seq> of epic: the role, the epic's Approach
 // and every Requirement it declares, the task's Deliverable, and the change as a range from the task's base to its
 // revision.
-func DesignJudgePrompt(epic store.EpicRow, task store.EpicTask) string {
+func DesignJudgePrompt(epic store.ChangeRow, task store.ChangeTask) string {
 	ids := make([]string, len(epic.Requirements))
 	for i, requirement := range epic.Requirements {
 		ids[i] = requirement.ID

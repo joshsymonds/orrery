@@ -13,6 +13,34 @@ import (
 // sessions row, so its working conversation is that session.
 const designEventDesign = "design-answer"
 
+func TestDeliverySignalNeverClaimsOwnerAssent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openRunnerStore(t)
+	addCallerEngine(t, s, contractEventConversation, store.KindEngine)
+	deliver := &fakeCallerDeliver{}
+	pass := callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
+	event := store.DesignEvent{
+		ID:        "delivery:agreement:3",
+		Recipient: store.CallerSession{ID: contractEventConversation, Kind: store.KindEngine, State: "idle"},
+		Line: store.DesignLogLine{Design: designEventDesign, Maker: store.LogMakerOrreryd, What: "delivery",
+			Words: "Contract agreement needs proof. Read plan_get."},
+	}
+	if err := pass.sendDesign(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	want := []enginehost.DeliverRequest{{ID: contractEventConversation, PromptID: event.ID,
+		Text: `<orrery-event kind="design" id="delivery:agreement:3" design="design-answer">
+Design design-answer: Contract agreement needs proof. Read plan_get.
+</orrery-event>`}}
+	if !reflect.DeepEqual(deliver.delivered, want) {
+		t.Fatalf("delivered = %+v, want %+v", deliver.delivered, want)
+	}
+	if marked, err := s.CallerEventMarked(ctx, event.ID, event.Recipient.ID); err != nil || !marked {
+		t.Fatalf("delivery event mark = %v, %v", marked, err)
+	}
+}
+
 // TestDesignEventsRecordsTranscriptOwnerServeAnswerSentOnce checks that each line the owner made through serve is sent
 // once to the design's working conversation, as a design caller event whose block names the design, what the owner did,
 // its ids and its words. A line with no ids and no words sends a body with only its first line. A later pass sends

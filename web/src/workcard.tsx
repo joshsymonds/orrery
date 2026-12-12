@@ -12,6 +12,7 @@ import {
   runningStepsOf,
   startWords,
 } from "./designrows";
+import { deliveryStage } from "./designwords";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, epicRowWords, markDetailOf, nodeMarkDetail, unreachedMark } from "./epicrow";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
@@ -227,6 +228,7 @@ export function designWorkCardOf(node: DesignNode, now: number): DesignWorkCardM
       start: startWords(contract),
     };
   });
+  const delivery = deliveryStage(design.state);
   const asks = designAsks(design, node.record);
   const open = contracts.filter((contract) => contract.state !== "set_aside");
   const live = lines.some((line) => line.tone === "live") || runningStepsOf(design.id, node.record).length > 0;
@@ -236,7 +238,7 @@ export function designWorkCardOf(node: DesignNode, now: number): DesignWorkCardM
   return {
     key: node.key,
     name: designName(design.id),
-    tone: asks !== "" ? "attention" : live ? "live" : released ? "ok" : "",
+    tone: delivery ? (delivery.tone === "bad" ? "" : delivery.tone) : asks !== "" ? "attention" : live ? "live" : released ? "ok" : "",
     state: designStateWords(design, node.record, now),
     now: designNowSentence(design, node.record),
     lines,

@@ -19,13 +19,13 @@ type ctxResolver struct {
 }
 
 // Gate records the context of the ask and answers it with the context's error.
-func (r *ctxResolver) Gate(ctx context.Context, _ store.EpicRow, _ string) error {
+func (r *ctxResolver) Gate(ctx context.Context, _ store.ChangeRow, _ string) error {
 	r.asked = append(r.asked, ctx)
 	return ctx.Err()
 }
 
 // Judge records the context of the ask and answers it with the context's error.
-func (r *ctxResolver) Judge(ctx context.Context, _ store.EpicRow, _ string) error {
+func (r *ctxResolver) Judge(ctx context.Context, _ store.ChangeRow, _ string) error {
 	r.asked = append(r.asked, ctx)
 	return ctx.Err()
 }
@@ -34,7 +34,7 @@ func (r *ctxResolver) Judge(ctx context.Context, _ store.EpicRow, _ string) erro
 // context the check is given, which the step loop cancels: a context that the step's cancel ends has that cause.
 func TestReturnCheckRunsUnderStepContextEndsWithTheStep(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	resolve := &ctxResolver{}
 	stepCtx, stop := context.WithCancelCause(context.Background())
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
@@ -58,7 +58,7 @@ func TestReturnCheckRunsUnderStepContextEndsWithTheStep(t *testing.T) {
 // started the step has ended is checked under a live context, so a gate and a judge that resolve refuse nothing.
 func TestReturnCheckRunsUnderStepContextAfterTheTurnEndsRefusesNothing(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	turn, endTurn := context.WithCancel(context.Background())
 	endTurn()
 	resolve := &ctxResolver{}

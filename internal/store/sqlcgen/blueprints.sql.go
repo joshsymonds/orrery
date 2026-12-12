@@ -126,8 +126,9 @@ func (q *Queries) InsertBlueprintJudgeNote(ctx context.Context, arg InsertBluepr
 }
 
 const insertBlueprintPin = `-- name: InsertBlueprintPin :exec
-INSERT INTO blueprint_pins (design, number, sheet, region, words, requirement, epic, moved_at_revision)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO blueprint_pins (design, number, sheet, region, words, requirement, epic, moved_at_revision,
+    contract, contract_version, plan_revision)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertBlueprintPinParams struct {
@@ -139,6 +140,9 @@ type InsertBlueprintPinParams struct {
 	Requirement     string
 	Epic            string
 	MovedAtRevision int64
+	Contract        string
+	ContractVersion int64
+	PlanRevision    int64
 }
 
 func (q *Queries) InsertBlueprintPin(ctx context.Context, arg InsertBlueprintPinParams) error {
@@ -151,6 +155,9 @@ func (q *Queries) InsertBlueprintPin(ctx context.Context, arg InsertBlueprintPin
 		arg.Requirement,
 		arg.Epic,
 		arg.MovedAtRevision,
+		arg.Contract,
+		arg.ContractVersion,
+		arg.PlanRevision,
 	)
 	return err
 }
@@ -353,7 +360,7 @@ func (q *Queries) ListBlueprintJudgeNotes(ctx context.Context, design string) ([
 }
 
 const listBlueprintPins = `-- name: ListBlueprintPins :many
-SELECT number, sheet, region, words, requirement, epic, moved_at_revision
+SELECT number, sheet, region, words, requirement, epic, moved_at_revision, contract, contract_version, plan_revision
 FROM blueprint_pins WHERE design = ? ORDER BY number
 `
 
@@ -365,6 +372,9 @@ type ListBlueprintPinsRow struct {
 	Requirement     string
 	Epic            string
 	MovedAtRevision int64
+	Contract        string
+	ContractVersion int64
+	PlanRevision    int64
 }
 
 func (q *Queries) ListBlueprintPins(ctx context.Context, design string) ([]ListBlueprintPinsRow, error) {
@@ -384,6 +394,9 @@ func (q *Queries) ListBlueprintPins(ctx context.Context, design string) ([]ListB
 			&i.Requirement,
 			&i.Epic,
 			&i.MovedAtRevision,
+			&i.Contract,
+			&i.ContractVersion,
+			&i.PlanRevision,
 		); err != nil {
 			return nil, err
 		}

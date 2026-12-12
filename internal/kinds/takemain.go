@@ -22,7 +22,7 @@ const (
 	ResolveRecord = "record"
 )
 
-// TakeMain is the kind of a take main run: the run a planner's take_main action or a call of epic_take_main asks for,
+// TakeMain is the kind of a take main run: the run a planner's take_main action or a call of change_take_main asks for,
 // which is no node of a workflow. Its run merges origin's default branch into the epic's stored base, has a writing
 // step resolve the merge when git's own merge conflicts, checks the merge as an integrate run checks its candidate, and
 // then moves the epic to it or ends failed with nothing moved.
@@ -156,9 +156,9 @@ func resolve(run store.NodeRun, rows Rows) Action {
 // origin's commit into. The merge brings in changes no task describes, so any of them may have changed. A Requirement
 // that was not green at the stored base is not green at the merge either, and the batch of the task that builds it
 // captures it.
-func takeMainRequirements(rows Rows, base string) []store.EpicRequirement {
+func takeMainRequirements(rows Rows, base string) []store.ChangeRequirement {
 	green := GreenAt(rows, base)
-	var requirements []store.EpicRequirement
+	var requirements []store.ChangeRequirement
 	for _, requirement := range preReleaseItems(rows.Epic.Requirements) {
 		if green[requirement.ID] {
 			requirements = append(requirements, requirement)

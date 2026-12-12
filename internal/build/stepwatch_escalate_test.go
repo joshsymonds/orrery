@@ -21,29 +21,29 @@ func escalateAt(minutes int) time.Time {
 }
 
 // escalateTask returns task 3 of decideEpic, open, owning one file, with build as its build.
-func escalateTask(build store.TaskBuild) store.EpicTask {
-	return store.EpicTask{Seq: 3, Status: taskOpen, Files: []string{"internal/build/owned.go"}, Build: build}
+func escalateTask(build store.TaskBuild) store.ChangeTask {
+	return store.ChangeTask{Seq: 3, Status: taskOpen, Files: []string{"internal/build/owned.go"}, Build: build}
 }
 
 // escalateEpic returns decideEpic stored with tasks and decisions.
-func escalateEpic(decisions []store.EpicDecision, tasks ...store.EpicTask) store.EpicRow {
-	return store.EpicRow{ID: decideEpic, Tasks: tasks, Decisions: decisions}
+func escalateEpic(decisions []store.EpicDecision, tasks ...store.ChangeTask) store.ChangeRow {
+	return store.ChangeRow{ID: decideEpic, Tasks: tasks, Decisions: decisions}
 }
 
 // fakeEscalationStore is an EscalationStore that holds one epic and the measured durations of its project, or fails
 // every read with err.
 type fakeEscalationStore struct {
-	epic      store.EpicRow
+	epic      store.ChangeRow
 	durations []store.MeasuredDuration
 	err       error
 }
 
-func (s fakeEscalationStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
+func (s fakeEscalationStore) Epic(_ context.Context, id string) (store.ChangeRow, error) {
 	if s.err != nil {
-		return store.EpicRow{}, s.err
+		return store.ChangeRow{}, s.err
 	}
 	if id != s.epic.ID {
-		return store.EpicRow{}, fmt.Errorf("epic %s: %w", id, store.ErrNoEpic)
+		return store.ChangeRow{}, fmt.Errorf("epic %s: %w", id, store.ErrNoEpic)
 	}
 	return s.epic, nil
 }
@@ -56,7 +56,7 @@ func (s fakeEscalationStore) MeasuredDurations(_ context.Context, _ string) ([]s
 }
 
 // escalateProject names every epic's project as the one project the escalation tests read durations of.
-func escalateProject(context.Context, store.EpicRow) (string, error) {
+func escalateProject(context.Context, store.ChangeRow) (string, error) {
 	return "orrery", nil
 }
 
@@ -201,7 +201,7 @@ func TestStepWatchEscalateOffered(t *testing.T) {
 		epic  string
 		label string
 		step  string
-		task  store.EpicTask
+		task  store.ChangeTask
 		offer bool
 	}{
 		{
@@ -238,7 +238,7 @@ func TestStepWatchEscalateOffered(t *testing.T) {
 		},
 		{
 			name: "closed task", epic: decideEpic, label: "T3", step: "impl-step",
-			task: store.EpicTask{Seq: 3, Status: taskDone, Build: implement},
+			task: store.ChangeTask{Seq: 3, Status: taskDone, Build: implement},
 		},
 		{
 			name: "unlabelled step", epic: decideEpic, label: "", step: "impl-step",

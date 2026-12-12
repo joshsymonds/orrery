@@ -112,11 +112,15 @@ func (r *Reader) EngineTurnEnds(ctx context.Context, id string) ([]EngineEvent, 
 // connection. It never creates the file and never writes the database. An error that read returns matches
 // ErrUnavailable when the file is missing or the database is busy.
 func (r *Reader) readEngine(ctx context.Context, read func(queries *sqlcgen.Queries) error) error {
+	return r.readEngineDB(ctx, func(db sqlcgen.DBTX) error { return read(sqlcgen.New(db)) })
+}
+
+func (r *Reader) readEngineDB(ctx context.Context, read func(sqlcgen.DBTX) error) error {
 	db, closeDB, err := r.database()
 	if err != nil {
 		return err
 	}
-	err = readEngineTx(ctx, db, read)
+	err = readEngineDBTx(ctx, db, read)
 	if closeErr := closeDB(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("close store reader: %w", closeErr))
 	}
@@ -128,11 +132,16 @@ func (r *Reader) readEngine(ctx context.Context, read func(queries *sqlcgen.Quer
 
 // readEngineTx runs read in one read transaction on db, so the reads it makes describe the same moment.
 func readEngineTx(ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Queries) error) error {
+	return readEngineDBTx(ctx, db, func(tx sqlcgen.DBTX) error { return read(sqlcgen.New(tx)) })
+}
+
+// readEngineDBTx shares a snapshot between typed queries and direct reads of the delivery graph.
+func readEngineDBTx(ctx context.Context, db *sql.DB, read func(sqlcgen.DBTX) error) error {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("begin store read: %w", err)
 	}
-	if err = read(sqlcgen.New(tx)); err != nil {
+	if err = read(tx); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	if err = tx.Commit(); err != nil {

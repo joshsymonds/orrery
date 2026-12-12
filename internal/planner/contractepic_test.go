@@ -89,7 +89,7 @@ func TestContractEpicOwnerAndOtherChangesReachConversationOnce(t *testing.T) {
 		Text: `<orrery-event kind="action" id="contract:orrery-1a2b3c4/contract-events:2">
 Contract orrery-1a2b3c4/contract-events (Synthetic contract): the owner accepted it at version 2.
 words: Accept the synthetic contract
-epic_create with its id and a base makes its epic.
+plan_get with its contract id shows the authorized Changes and any remaining work.
 </orrery-event>`,
 	}
 	if want := []enginehost.DeliverRequest{accept}; !reflect.DeepEqual(deliver.delivered, want) {
@@ -174,7 +174,7 @@ func TestContractEpicContractReadErrorKeepsPassGoing(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
-	plannedCallerEpic(t, s, contractEventConversation, store.EpicPlan{Outcome: "wait"})
+	plannedCallerEpic(t, s, contractEventConversation, store.PlannerTurnResult{Outcome: "wait"})
 	addCallerEngine(t, s, contractEventConversation, store.KindEngine)
 	if err := s.PauseEpic(ctx, runnerEpicID, store.Maker{By: store.MakerOwner}, claimedAt()); err != nil {
 		t.Fatalf("PauseEpic: %v", err)

@@ -115,7 +115,7 @@ test("DesignsList: each design is a block headed by its face and short name with
     );
     assert.deepEqual(texts(groups[0], ".hkids > .hrow.epic .nm"), ["feed", "office"], "its epics are in its well");
     assertNone(groups[1].querySelector(".hkids"), "a design with nothing has no well");
-    assert.equal(groups[2].querySelector(":scope > .rlabel")?.textContent, "an epic with no design");
+    assert.equal(groups[2].querySelector(":scope > .rlabel")?.textContent, "a Change with no design");
     assert.deepEqual(texts(groups[2], ".hrow.epic .nm"), ["loose"]);
   });
 });

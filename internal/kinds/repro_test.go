@@ -20,17 +20,17 @@ func reproItem(conclusion string) evidence.Item {
 // reproEpic returns an epic at base-1 stored at base-1 with the Done gates of integrateEpic, whose task T1 claims R1 and
 // R3 and contributes to R2. R1 and R3 name test items and R2 names a capture item, so only R1 and R3 get a
 // reproduction.
-func reproEpic() store.EpicRow {
-	return store.EpicRow{
+func reproEpic() store.ChangeRow {
+	return store.ChangeRow{
 		Base:       "base-1",
 		StoredBase: "base-1",
 		DoneGates:  []string{"just check", "just lint"},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the suite passes", Item: reproItem("the suite passes")},
 			{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")},
 			{ID: "R3", Text: "the parser reads", Item: reproItem("the parser reads")},
 		},
-		Tasks: []store.EpicTask{batchTask(1, []string{"R1", "R3"}, []string{"R2"})},
+		Tasks: []store.ChangeTask{batchTask(1, []string{"R1", "R3"}, []string{"R2"})},
 	}
 }
 
@@ -360,11 +360,15 @@ func TestUnbuiltReproduction(t *testing.T) {
 	notGreen.Verdict, notGreen.Passed = evidence.VerdictFails, false
 	reproID := store.NodeWorkID("int-run", 1, "repro R1")
 	rerunID := store.NodeWorkID("int-run", 1, "repro R1 rerun")
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: reproItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: reproItem("the suite passes")}
 	// rows returns the epic with R1 red at its base and green at its stored base, with checks on the integrate run.
 	rows := func(checks ...store.NodeCheck) Rows {
 		return Rows{
-			Epic:     store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+			Epic: store.ChangeRow{
+				Base:         "base-1",
+				StoredBase:   "base-1",
+				Requirements: []store.ChangeRequirement{r1},
+			},
 			Runs:     []store.NodeRun{redRun, integrated},
 			Evidence: []store.EvidenceRun{red, green},
 			Checks:   checks,
@@ -393,7 +397,11 @@ func TestUnbuiltReproduction(t *testing.T) {
 		{
 			"reproduction that exited 0 with another run's exit 1 is red's exit holding",
 			Rows{
-				Epic: store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+				Epic: store.ChangeRow{
+					Base:         "base-1",
+					StoredBase:   "base-1",
+					Requirements: []store.ChangeRequirement{r1},
+				},
 				Runs: []store.NodeRun{
 					redRun, integrated,
 					{ID: "int-run-2", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1},
@@ -427,10 +435,10 @@ func TestUnbuiltReproduction(t *testing.T) {
 		{
 			"not green at the stored base names only that, whatever the reproduction",
 			Rows{
-				Epic: store.EpicRow{
+				Epic: store.ChangeRow{
 					Base:         "base-1",
 					StoredBase:   "base-1",
-					Requirements: []store.EpicRequirement{r1},
+					Requirements: []store.ChangeRequirement{r1},
 				},
 				Runs:     []store.NodeRun{redRun, integrated},
 				Evidence: []store.EvidenceRun{red, notGreen},
@@ -463,10 +471,10 @@ func TestDisagreement(t *testing.T) {
 	}
 	const reason = "TestSuite passes on the base: it asserts nothing the base lacks"
 	const disagree = "R1: the judge ruled that its reproduction at the epic's base base-1 contradicts red: " + reason
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: reproItem("the suite passes")}
-	r2 := store.EpicRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
-	epic := store.EpicRow{
-		Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1, r2},
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: reproItem("the suite passes")}
+	r2 := store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
+	epic := store.ChangeRow{
+		Base: "base-1", StoredBase: "base-1", Requirements: []store.ChangeRequirement{r1, r2},
 	}
 	exit0 := store.NodeCheck{ID: store.NodeWorkID("int-run", 1, "repro R1"), State: store.NodeEnded}
 	// ruling returns the ruling of judge on exit0, under a step of its own, with verdict and reason.
@@ -562,8 +570,8 @@ func TestDisagreement(t *testing.T) {
 		{
 			"a ruling on the amendment's reproduction at the stored base names it",
 			Rows{
-				Epic: store.EpicRow{
-					Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1},
+				Epic: store.ChangeRow{
+					Base: "base-1", StoredBase: "base-1", Requirements: []store.ChangeRequirement{r1},
 					Amendments: []store.EvidenceAmendment{amended},
 				},
 				Checks: []store.NodeCheck{{ID: "repro-1", State: store.NodeEnded}},

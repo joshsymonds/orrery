@@ -33,7 +33,7 @@ func GapRerunParts(rows Rows, plan store.NodeRun, round int64) []GapRerun {
 		}
 	}
 	moved := slices.ContainsFunc(turns, func(turn store.GapTurn) bool { return turn.Base != rows.Epic.StoredBase })
-	planned := slices.ContainsFunc(rows.Epic.Tasks, func(task store.EpicTask) bool {
+	planned := slices.ContainsFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool {
 		return PlanTask(task, plan, rows.Runs)
 	})
 	if !moved || !planned {

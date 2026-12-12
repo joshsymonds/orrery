@@ -2,6 +2,7 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -105,6 +107,12 @@ internal class FootActions(
     val onTalk: (() -> Unit)? = null,
     val onSetAside: (() -> Unit)? = null,
     val onAccept: (() -> Unit)? = null,
+    val planRevision: Long? = null,
+    val sending: Boolean = false,
+    val deliveryStatus: String? = null,
+    val onRefreshPlan: (() -> Unit)? = null,
+    val outstanding: List<String> = emptyList(),
+    val acceptedOpen: List<String> = emptyList(),
     val onReadNewer: (() -> Unit)? = null,
     val onOpenEpic: (() -> Unit)? = null,
     val onReopen: (() -> Unit)? = null,
@@ -150,7 +158,26 @@ internal fun ContractAcceptBar(
         if (barError.isNotEmpty()) {
             InlineNote(barError, NoteTone.Error, Modifier.testTag(ACCEPT_BAR_ERROR_TAG), icon = true)
         } else {
-            BarNote(state, aside != null)
+            val waiting = actions.planRevision == 0L && (state is FootState.Ready || state is FootState.Ended && state.ready)
+            when {
+                actions.outstanding.isNotEmpty() -> InlineNote(
+                    "Resolve or explicitly accept open: ${actions.outstanding.joinToString()}.",
+                    NoteTone.Quiet, Modifier.testTag(ACCEPT_BAR_NOTE_TAG),
+                )
+                actions.acceptedOpen.isNotEmpty() && (state is FootState.Ready || state is FootState.Accepted || state is FootState.Ended && state.ready) ->
+                    InlineNote("Accepting open: ${actions.acceptedOpen.joinToString()}.", NoteTone.Quiet, Modifier.testTag(ACCEPT_BAR_NOTE_TAG))
+                actions.deliveryStatus != null -> InlineNote(actions.deliveryStatus, NoteTone.Quiet, Modifier.testTag(ACCEPT_BAR_NOTE_TAG))
+                waiting && actions.onRefreshPlan != null -> {
+                    val ended = if (state is FootState.Ended) "Its conversation has ended. " else ""
+                    InlineNote(
+                        "${ended}Waiting for a Plan. Tap to refresh.",
+                        NoteTone.Quiet,
+                        Modifier.testTag(ACCEPT_BAR_NOTE_TAG)
+                            .clickable(enabled = !actions.sending, role = Role.Button, onClick = actions.onRefreshPlan),
+                    )
+                }
+                else -> BarNote(state, aside != null)
+            }
         }
         BarBy(state)
         FlowRow(
@@ -239,11 +266,15 @@ private fun BarControls(state: FootState, actions: FootActions) {
     val accept: @Composable (Long?) -> Unit = { version ->
         actions.onAccept?.let { press ->
             Btn(
-                label = if (version == null) "Accept" else "Accept v$version",
+                label = when {
+                    version == null || actions.planRevision == 0L -> "Accept"
+                    actions.planRevision != null -> "Accept v$version and start Plan ${actions.planRevision}"
+                    else -> "Accept v$version"
+                },
                 onClick = press,
                 modifier = Modifier.testTag(ACCEPT_TAG),
                 variant = BtnVariant.PRIMARY,
-                enabled = version != null,
+                enabled = version != null && actions.planRevision != 0L && actions.outstanding.isEmpty(),
             )
         }
     }
@@ -277,8 +308,13 @@ private fun BarControls(state: FootState, actions: FootActions) {
             actions.onReadNewer?.let { Btn("Read v${state.newest}", it, Modifier.testTag(READ_NEWER_TAG), variant = BtnVariant.PRIMARY) }
         }
         is FootState.Accepted -> {
-            if (state.epic) {
-                actions.onOpenEpic?.let { Btn("Open its epic", it, Modifier.testTag(OPEN_EPIC_TAG), glyph = Glyph.POOLS) }
+            if (actions.onAccept != null && actions.planRevision != null) {
+                Btn(
+                    "Start Plan ${actions.planRevision}", actions.onAccept, Modifier.testTag(ACCEPT_TAG),
+                    variant = BtnVariant.PRIMARY, enabled = !actions.sending && actions.outstanding.isEmpty(),
+                )
+            } else if (state.epic) {
+                actions.onOpenEpic?.let { Btn("Open its Change", it, Modifier.testTag(OPEN_EPIC_TAG), glyph = Glyph.POOLS) }
             } else {
                 setAside()
             }

@@ -123,6 +123,14 @@ func TestServeEndsOpenStreamAtShutdown(t *testing.T) {
 		<-serveDone
 	})
 
+	// A client may preconnect without sending a request. Accepting the
+	// subsequent Watch proves this connection was already accepted. Shutdown
+	// must shed it while still letting Watch finish its protocol response.
+	preconnected, dialErr := (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
+	if dialErr != nil {
+		t.Fatal(dialErr)
+	}
+	t.Cleanup(func() { _ = preconnected.Close() })
 	events := orreryv1connect.NewEventsClient(&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}},
 		"http://"+ln.Addr().String())
 	streamCtx, cancelStream := context.WithCancel(ctx)

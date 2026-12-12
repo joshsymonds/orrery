@@ -11,25 +11,25 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// TestEpicSteerMoveSendsTheIDInOneCall checks that `orrery epic steer ID` makes one MoveEpic call carrying the id and an
+// TestEpicSteerMoveSendsTheIDInOneCall checks that `orrery change steer ID` makes one MoveEpic call carrying the id and an
 // empty session, which names the calling conversation, and prints the acknowledgement on stdout with nothing on stderr.
 func TestEpicSteerMoveSendsTheIDInOneCall(t *testing.T) {
 	t.Parallel()
 	cliFake := newRecordingEpics()
 
-	stdout, stderr, err := runEpicCommand(t, cliFake, nil, "steer", epicTestID)
+	stdout, stderr, err := runEpicCommand(t, cliFake, "steer", epicTestID)
 	if err != nil {
-		t.Fatalf("epic steer: %v", err)
+		t.Fatalf("change steer: %v", err)
 	}
 	requests := cliFake.recorded()
 	if len(requests) != 1 {
-		t.Fatalf("epic steer made %d calls, want 1", len(requests))
+		t.Fatalf("change steer made %d calls, want 1", len(requests))
 	}
 	want := &v1.MoveEpicRequest{Id: epicTestID}
 	if got, ok := requests[0].(*v1.MoveEpicRequest); !ok || !proto.Equal(got, want) {
 		t.Fatalf("MoveEpic request = %v, want %v", requests[0], want)
 	}
-	wantOut := "epic " + epicTestID + ": phase plan\nthis conversation now steers the epic\n"
+	wantOut := "change " + epicTestID + ": phase plan\nthis conversation now steers the change\n"
 	if stdout != wantOut {
 		t.Errorf("stdout = %q, want the acknowledgement %q", stdout, wantOut)
 	}
@@ -38,14 +38,14 @@ func TestEpicSteerMoveSendsTheIDInOneCall(t *testing.T) {
 	}
 }
 
-// TestEpicSteerMoveReachesTheEpicSteerTool checks that `orrery epic steer ID` sends the same MoveEpic request as the
-// epic_steer tool does for the same id, and prints the tool's text.
+// TestEpicSteerMoveReachesTheEpicSteerTool checks that `orrery change steer ID` sends the same MoveEpic request as the
+// change_steer tool does for the same id, and prints the tool's text.
 func TestEpicSteerMoveReachesTheEpicSteerTool(t *testing.T) {
 	t.Parallel()
 	cliFake := newRecordingEpics()
-	stdout, _, err := runEpicCommand(t, cliFake, nil, "steer", epicTestID)
+	stdout, _, err := runEpicCommand(t, cliFake, "steer", epicTestID)
 	if err != nil {
-		t.Fatalf("epic steer: %v", err)
+		t.Fatalf("change steer: %v", err)
 	}
 
 	mcpFake := newRecordingEpics()
@@ -53,12 +53,12 @@ func TestEpicSteerMoveReachesTheEpicSteerTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode arguments: %v", err)
 	}
-	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_steer", input)
+	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "change_steer", input)
 	if err != nil {
-		t.Fatalf("Table.Call(epic_steer) = %v, want nil", err)
+		t.Fatalf("Table.Call(change_steer) = %v, want nil", err)
 	}
 	if result.IsError {
-		t.Fatalf("Table.Call(epic_steer) returned an error result: %v", result.Content)
+		t.Fatalf("Table.Call(change_steer) returned an error result: %v", result.Content)
 	}
 
 	got, want := cliFake.recorded(), mcpFake.recorded()
@@ -66,14 +66,14 @@ func TestEpicSteerMoveReachesTheEpicSteerTool(t *testing.T) {
 		t.Fatalf("requests: cli %d, mcp %d; want 1 each", len(got), len(want))
 	}
 	if !proto.Equal(got[0], want[0]) {
-		t.Errorf("epic steer sent %v, want %v", got[0], want[0])
+		t.Errorf("change steer sent %v, want %v", got[0], want[0])
 	}
 	if wantOut := result.Content[0].Text + "\n"; stdout != wantOut {
 		t.Errorf("stdout = %q, want %q", stdout, wantOut)
 	}
 }
 
-// TestEpicSteerMoveWrongFormsAreUsageErrors checks that `orrery epic steer` with no id, or with two ids, returns a usage
+// TestEpicSteerMoveWrongFormsAreUsageErrors checks that `orrery change steer` with no id, or with two ids, returns a usage
 // error naming `steer ID`, and makes no call.
 func TestEpicSteerMoveWrongFormsAreUsageErrors(t *testing.T) {
 	t.Parallel()
@@ -85,7 +85,7 @@ func TestEpicSteerMoveWrongFormsAreUsageErrors(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			cliFake := newRecordingEpics()
-			stdout, _, err := runEpicCommand(t, cliFake, nil, args...)
+			stdout, _, err := runEpicCommand(t, cliFake, args...)
 			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("epicCommand(%v) = %v, want a usage error", args, err)
 			}

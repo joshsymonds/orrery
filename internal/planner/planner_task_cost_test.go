@@ -22,14 +22,14 @@ func (s taskCostSteps) LabelledSteps(context.Context, string, string) ([]store.S
 }
 
 // taskCostEpic returns syntheticEpic with tasks in place of its own.
-func taskCostEpic(tasks ...store.EpicTask) store.EpicRow {
+func taskCostEpic(tasks ...store.ChangeTask) store.ChangeRow {
 	epic := syntheticEpic()
 	epic.Tasks = tasks
 	return epic
 }
 
 // taskCostPrompt returns the prompt of a turn that claims triggers and holds held.
-func taskCostPrompt(t *testing.T, epic store.EpicRow, triggers []store.EpicTrigger, held Held) string {
+func taskCostPrompt(t *testing.T, epic store.ChangeRow, triggers []store.EpicTrigger, held Held) string {
 	t.Helper()
 	prompt, err := Prompt(epic, 2, triggers, nil, nil, held, store.ParkHistory{})
 	if err != nil {
@@ -65,7 +65,7 @@ func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 		{ID: "step-o", Task: "T2", Purpose: "Implement T2: other task.", Started: base, Ended: base.Add(time.Hour)},
 	}
 	r := &Runner{store: taskCostSteps{rows: rows}}
-	times, err := r.implementTimes(context.Background(), "epic-1", []store.EpicTask{{Seq: 1}})
+	times, err := r.implementTimes(context.Background(), "epic-1", []store.ChangeTask{{Seq: 1}})
 	if err != nil {
 		t.Fatalf("implementTimes: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 	if _, ok := times[2]; ok {
 		t.Fatalf("implementer times %v have an entry for T2, which has no task in the epic", times)
 	}
-	done := store.EpicTask{
+	done := store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go", "internal/a/two.go", "internal/a/three.go"}, Requirements: []string{"R1"},
 		Gate: "check",
@@ -90,7 +90,7 @@ func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 // TestPlannerTaskCostMinutesAreRoundedToTheNearestWhole: 9 minutes 40 seconds shows as 10 minutes, not 9.
 func TestPlannerTaskCostMinutesAreRoundedToTheNearestWhole(t *testing.T) {
 	t.Parallel()
-	done := store.EpicTask{
+	done := store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go"}, Requirements: []string{"R1"}, Gate: "check",
 	}
@@ -105,7 +105,7 @@ func TestPlannerTaskCostMinutesAreRoundedToTheNearestWhole(t *testing.T) {
 // TestPlannerTaskCostZeroMinutesForDoneTaskWithNoImplementer: a done task with no implementer step shows 0 min.
 func TestPlannerTaskCostZeroMinutesForDoneTaskWithNoImplementer(t *testing.T) {
 	t.Parallel()
-	done := store.EpicTask{
+	done := store.ChangeTask{
 		Seq: 2, Turn: 1, Title: "untouched task", Deliverable: "the deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go", "internal/a/two.go"}, Requirements: []string{"R2"}, Gate: "check",
 	}
@@ -120,7 +120,7 @@ func TestPlannerTaskCostZeroMinutesForDoneTaskWithNoImplementer(t *testing.T) {
 // for it: its head is followed by its files.
 func TestPlannerTaskCostNoLineForOpenTask(t *testing.T) {
 	t.Parallel()
-	open := store.EpicTask{
+	open := store.ChangeTask{
 		Seq: 3, Turn: 1, Title: "open task", Deliverable: "the deliverable", Status: taskOpen,
 		Files: []string{"internal/c/open.go"}, Requirements: []string{"R3"}, Gate: "check",
 	}
@@ -138,7 +138,7 @@ func TestPlannerTaskCostNoLineForOpenTask(t *testing.T) {
 // cost line follows its head there too.
 func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 	t.Parallel()
-	done := store.EpicTask{
+	done := store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go"}, Requirements: []string{"R1"}, Gate: "check",
 	}
@@ -160,7 +160,7 @@ func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 			"The owner said on 2026-12-11: \"Creating epics in parallel with interfaces and structures first, and " +
 				"then everything fanning out afterwards.\" Size each task by that.",
 			"Each task costs about 16 model steps and $3.50 (measured 2026-12-11), and each link of a depends_on " +
-				"chain adds a whole build, gate, review and serial integrate to the epic's critical path",
+				"chain adds a whole build, gate, review and serial integrate to the Change's critical path",
 		} {
 			if !strings.Contains(role, want) {
 				t.Errorf("role text lacks %q", want)

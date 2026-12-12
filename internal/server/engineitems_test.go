@@ -13,7 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestSessionItemEpicWidgetNamesTheCreatedEpic checks that a tool item of an epic_create call names the epic it
+// TestSessionItemEpicWidgetNamesTheCreatedEpic checks that a tool item of an change_create call names the epic it
 // creates, from the call's full input, and that another tool call names none.
 func TestSessionItemEpicWidgetNamesTheCreatedEpic(t *testing.T) {
 	t.Parallel()
@@ -26,8 +26,8 @@ func TestSessionItemEpicWidgetNamesTheCreatedEpic(t *testing.T) {
 		want  string
 	}{
 		{
-			name:  "mcp epic_create names a contract id past the input clip",
-			tool:  "mcp__orrery__epic_create",
+			name:  "mcp change_create names a contract id past the input clip",
+			tool:  "mcp__orrery__change_create",
 			input: longInput,
 			want:  "demo-0a1b2c3/epic-long",
 		},
@@ -351,7 +351,7 @@ func TestSessionRequest(t *testing.T) {
 func TestConversationItemsEpicWidgetCopiesTheEpic(t *testing.T) {
 	t.Parallel()
 	items := conversationItems([]conversation.Item{
-		{Kind: "tool", Tool: "mcp__orrery__epic_create", Epic: "demo-0a1b2c3/epic-login"},
+		{Kind: "tool", Tool: "mcp__orrery__change_create", Epic: "demo-0a1b2c3/epic-login"},
 		{Kind: "tool", Tool: "Bash"},
 	})
 	want := []string{"demo-0a1b2c3/epic-login", ""}

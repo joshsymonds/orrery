@@ -46,7 +46,7 @@ func (s *Store) DraftContract(ctx context.Context, draft ContractDraft) error {
 			Decisions: decisions, Words: draft.Words, Writer: draft.Writer,
 			Created: draft.Created.Unix(), Updated: draft.Updated.Unix(),
 		}); err != nil {
-			return fmt.Errorf("store draft %s: %w", draft.ID, err)
+			return fmt.Errorf("store draft %s: %w", draft.ID, agreementWriteError(err))
 		}
 		return deleteEdgesOutsideDesign(ctx, queries, draft.Design, draft.ID)
 	})

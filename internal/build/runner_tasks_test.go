@@ -11,7 +11,7 @@ import (
 )
 
 // passTwoTaskPlan is the planner's return for two tasks, each built at check with the evidence of passPlan.
-func passTwoTaskPlan() store.EpicPlan {
+func passTwoTaskPlan() store.PlannerTurnResult {
 	plan := passPlan()
 	second := plan.Tasks[0]
 	second.Title = "Build the other thing"
@@ -26,7 +26,7 @@ func newTwoTaskFixture(t *testing.T) *passFixture {
 }
 
 // newPlanFixture returns a fixture like newPassFixture whose epic has plan's tasks planned at its base, all open.
-func newPlanFixture(t *testing.T, plan store.EpicPlan) *passFixture {
+func newPlanFixture(t *testing.T, plan store.PlannerTurnResult) *passFixture {
 	t.Helper()
 	ctx := context.Background()
 	setup := newStartSetup(t, readoptCommandGate("check"), readoptReviewGate())
@@ -41,7 +41,7 @@ func newPlanFixture(t *testing.T, plan store.EpicPlan) *passFixture {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: passEpic, Repository: setup.epic.Repository, Base: setup.base, Title: "Build the thing",
 		Phase: "accepted", Created: passClock(), Changed: passClock(), Gates: setup.epic.Gates,
 	}); err != nil {

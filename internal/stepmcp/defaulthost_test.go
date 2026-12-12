@@ -32,7 +32,7 @@ func (s *defaultHostSteps) StartStep(
 	return connect.NewResponse(&v1.StartStepResponse{Id: "s1"}), nil
 }
 
-// TestDefaultHostEpicCreateToolSendsHost checks that epic_create sends the host it is given as CreateEpicRequest.Host,
+// TestDefaultHostEpicCreateToolSendsHost checks that change_create sends the host it is given as CreateEpicRequest.Host,
 // and sends an empty host when none is given.
 func TestDefaultHostEpicCreateToolSendsHost(t *testing.T) {
 	t.Parallel()
@@ -48,9 +48,9 @@ func TestDefaultHostEpicCreateToolSendsHost(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEpics{createReply: &v1.CreateEpicResponse{}}
 			p := newPeer(t, nil, fake)
-			outcome := p.tool("epic_create", tc.args)
+			outcome := p.tool("change_create", tc.args)
 			if outcome.isError {
-				t.Fatalf("epic_create refused: %s", outcome.text)
+				t.Fatalf("change_create refused: %s", outcome.text)
 			}
 			if len(fake.creates) != 1 {
 				t.Fatalf("CreateEpic calls = %d, want 1", len(fake.creates))

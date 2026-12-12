@@ -10,9 +10,9 @@ import (
 func TestEpicBaseRoleNoTaskEpicTakesOriginHeadAsItsBase(t *testing.T) {
 	t.Parallel()
 	prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers())
-	const want = "An epic with no task and no branch takes origin's default branch as its base before each planner turn"
+	const want = "A Change with no task and no branch takes origin's default branch as its base before each planner turn"
 	if !strings.Contains(prompt, want) {
-		t.Errorf("prompt does not say an epic with no task takes origin's default branch as its base before each "+
+		t.Errorf("prompt does not say a Change with no task takes origin's default branch as its base before each "+
 			"turn: want %q", want)
 	}
 }

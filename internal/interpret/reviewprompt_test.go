@@ -15,12 +15,12 @@ import (
 )
 
 // rpEpic is an epic with two Requirements, in the repository /repo/epic-x.
-func rpEpic() store.EpicRow {
-	return store.EpicRow{
+func rpEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID:         "repo/epic-x",
 		Title:      "Review the epic",
 		Repository: "/repo/epic-x",
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "one"},
 			{ID: "R2", Text: "two"},
 		},
@@ -59,7 +59,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 	noRequirements.Requirements = nil
 	tests := []struct {
 		name string
-		epic store.EpicRow
+		epic store.ChangeRow
 	}{
 		{"with Requirements", rpEpic()},
 		{"with no Requirements", noRequirements},
@@ -330,7 +330,7 @@ func TestVerifierPromptsTightened(t *testing.T) {
 		if !strings.Contains(common, "## Freeze") || !strings.Contains(common, "## Return") {
 			t.Fatal("build.VerifierCommon lacks the Freeze or the Return section")
 		}
-		task := store.EpicTask{Seq: 4, Title: "Render brief", Deliverable: "brief.go", Requirements: []string{"R1"}}
+		task := store.ChangeTask{Seq: 4, Title: "Render brief", Deliverable: "brief.go", Requirements: []string{"R1"}}
 		finding := store.TaskFinding{
 			ID: "F7", Claim: "c", Citation: "R1", Location: "brief.go:42", Evidence: "e", VerifyBy: "v",
 		}

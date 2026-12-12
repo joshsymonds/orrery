@@ -127,7 +127,7 @@ func noPlanStop(act kinds.Action) kinds.Action {
 // correcting epic, whose owner's correction already woke the planner, so only the plan run starts, marked below the
 // turn that claimed the correction so that turn's tasks build (store.Store.StartCorrectionPlan). Either way the run's
 // release integrator worktree, when it has one, is removed first, as a stop removes it.
-func (r *Runner) replanRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) replanRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if len(act.Runs) != 1 {
 		return releaseRefused(act)
 	}
@@ -154,7 +154,7 @@ func (r *Runner) replanRelease(ctx context.Context, epic store.EpicRow, act Acti
 // replanReview sends the release of act's run back to planning for a release review that refused its candidate with
 // findings, in one write (store.Store.ReplanReview). act's items name the part and the epic's branch tip the replan run
 // records as its head, and its output is the review's reason, which the replan run records as its reason.
-func (r *Runner) replanReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) replanReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if act.Trigger == nil || len(act.Items) != replanReviewItems || act.Items[0] != store.ReleasePartReplan {
 		return releaseRefused(act)
 	}
@@ -168,7 +168,7 @@ func (r *Runner) replanReview(ctx context.Context, epic store.EpicRow, act Actio
 
 // resumeReplanned resumes the release of act's run once its replan plan has ended: the run moves to its next attempt
 // and the epic back to clean, so the release begins again and prepares its candidate from the new branch tip.
-func (r *Runner) resumeReplanned(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) resumeReplanned(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if err := r.store.ResumeReplannedRelease(ctx, epic.ID, act.Path, act.Run.Attempt, at); err != nil {
 		return fmt.Errorf("resume replanned release of epic %s: %w", epic.ID, err)
 	}

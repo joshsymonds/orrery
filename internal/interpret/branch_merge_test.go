@@ -8,10 +8,10 @@ import (
 )
 
 // mergeTask returns task seq of the test epic, as stored.
-func mergeTask(t *testing.T, s *store.Store, seq int64) store.EpicTask {
+func mergeTask(t *testing.T, s *store.Store, seq int64) store.ChangeTask {
 	t.Helper()
 	epic := epicOf(t, s)
-	i := slices.IndexFunc(epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	i := slices.IndexFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
 		t.Fatalf("task %d of the test epic is not stored", seq)
 	}

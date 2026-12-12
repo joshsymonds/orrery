@@ -100,7 +100,7 @@ func TestPassMakesNoHostCallStopEndsDrives(t *testing.T) {
 		<-passed
 		readEntered := make(chan struct{}, 1)
 		_, ready, err := runner.hostRead(
-			t.Context(), store.EpicRow{ID: driveHeld, Host: heldHost}, "stranded tasks", "no-wake",
+			t.Context(), store.ChangeRow{ID: driveHeld, Host: heldHost}, "stranded tasks", "no-wake",
 			func(ctx context.Context, _ hostexec.Host) ([]byte, error) {
 				readEntered <- struct{}{}
 				<-ctx.Done()
@@ -136,7 +136,7 @@ func TestPassMakesNoHostCallStopEndsDrives(t *testing.T) {
 
 		// The store holds no epic here, so Run's pass starts nothing and any call row is one this test's drive stored.
 		// driveHost takes the epic's id, host and revision from the flow it is given, not from the store.
-		read := store.EpicFlow{Epic: store.EpicRow{ID: driveHeld, Host: heldHost}}
+		read := store.EpicFlow{Epic: store.ChangeRow{ID: driveHeld, Host: heldHost}}
 		started, err := runner.driveHost(t.Context(), read, "work gate prepare", func(context.Context) error {
 			return nil
 		})

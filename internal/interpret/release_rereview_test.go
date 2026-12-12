@@ -331,7 +331,7 @@ func TestEarlierReviewsFloor(t *testing.T) {
 	given := store.ReleaseReviewWorkID(run.ID, 1, 0, releaseReviewerName)
 	flow := func(refused bool) store.EpicFlow {
 		return store.EpicFlow{
-			Epic:  store.EpicRow{Reviewers: reviewersOf},
+			Epic:  store.ChangeRow{Reviewers: reviewersOf},
 			Steps: []store.StepRow{{ID: given, End: "done", Result: `{"status":"done"}`}},
 			Releases: []store.ReleaseRun{
 				{Part: store.ReleasePartCandidate, Attempt: 1, Start: "t1", Head: "c1", Passed: true},

@@ -26,7 +26,7 @@ type commandAnswer struct {
 // which is released once they have all run. A runner that names none has no entry. A worktree that cannot be had is the
 // state of each runner that names one, so the gatherer is told why no state is shown.
 func (g *Gatherers) runnerStates(
-	ctx context.Context, host hostexec.Host, row store.EpicRow, runners []ProjectRunner,
+	ctx context.Context, host hostexec.Host, row store.ChangeRow, runners []ProjectRunner,
 ) map[string]string {
 	states := map[string]string{}
 	var stateful []ProjectRunner

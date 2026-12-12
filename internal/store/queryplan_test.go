@@ -567,10 +567,10 @@ func seedFlowPlanEpic(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
 	at := time.Unix(1700000000, 0)
-	if err := s.CreateEpic(ctx, EpicRow{
+	if err := s.CreateEpic(ctx, ChangeRow{
 		ID: queryPlanEpic, Repository: "/work/synthetic", Base: "base", Title: "Plan the query plans",
 		Phase: "accepted", Created: at, Changed: at,
-		Requirements: []EpicRequirement{{ID: "R1", Text: "plans search", Evidence: "plan test", Kind: "test"}},
+		Requirements: []ChangeRequirement{{ID: "R1", Text: "plans search", Evidence: "plan test", Kind: "test"}},
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
@@ -584,7 +584,7 @@ func seedFlowPlanEpic(t *testing.T, s *Store) {
 	if _, err := s.ClaimTurn(ctx, queryPlanEpic, at); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err := s.CompleteTurn(ctx, queryPlanEpic, 1, EpicPlan{
+	if err := s.CompleteTurn(ctx, queryPlanEpic, 1, PlannerTurnResult{
 		Tasks: []EpicTaskInput{{
 			Title: "Search by key", Deliverable: "every query searches", Files: []string{"plan.go"},
 			Requirements: []string{"R1"}, Gate: "check",

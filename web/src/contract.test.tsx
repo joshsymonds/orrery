@@ -327,7 +327,7 @@ test("ContractDoc: the checks are a keyed list, the machines' lines and the fixe
     assert.equal(one(list, ".checks").textContent, "go test ./alerts/...; then the full gate, just check.");
     assert.equal(
       list.lastElementChild?.textContent,
-      "Fixed for every epic: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect.",
+      "Fixed for every Change: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect.",
     );
     assert.equal(list.textContent?.includes("Quality Bar:"), false, "the verbatim line is not drawn twice");
   }));

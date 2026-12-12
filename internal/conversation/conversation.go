@@ -59,8 +59,8 @@ const (
 // askUserQuestionTool is the tool whose tool_use items are questions.
 const askUserQuestionTool = "AskUserQuestion"
 
-// epicCreateTool is the name of the epic tool that creates an epic, behind an MCP server: mcp__<server>__epic_create.
-const epicCreateTool = "epic_create"
+// epicCreateTool is the name of the epic tool that creates an epic, behind an MCP server: mcp__<server>__change_create.
+const epicCreateTool = "change_create"
 
 // contractProposeTool and contractReviseTool are the names of the contract tools that write a version, behind an MCP
 // server: mcp__<server>__contract_propose and mcp__<server>__contract_revise.
@@ -325,11 +325,12 @@ func toolItem(block contentBlock, ts int64) Item {
 }
 
 // CreatedEpic returns the id of the epic a tool call creates: the id in the call's full input when the call is an
-// MCP server's epic_create call, named mcp__<server>__epic_create, or else the id of its inline contract, which a call
-// made before epic_create took an id names. It returns "" for any other call, and for an input that does not decode
+// MCP server's change_create call, named mcp__<server>__change_create, or else the id of its inline contract, which a call
+// made before change_create took an id names. It returns "" for any other call, and for an input that does not decode
 // or names no id. input is the whole input, not its display text.
 func CreatedEpic(name string, input json.RawMessage) string {
-	if !isMCPTool(name, epicCreateTool) {
+	// Persisted transcripts keep the actual tool name used at the time.
+	if !isMCPTool(name, epicCreateTool) && !isMCPTool(name, "epic_create") {
 		return ""
 	}
 	var call epicCreateInput
@@ -342,8 +343,8 @@ func CreatedEpic(name string, input json.RawMessage) string {
 	return call.Contract.ID
 }
 
-// epicCreateInput holds the id of an epic_create input, which names the epic, and the inline contract of a call made
-// before epic_create took an id.
+// epicCreateInput holds the id of an change_create input, which names the epic, and the inline contract of a call made
+// before change_create took an id.
 type epicCreateInput struct {
 	ID       string `json:"id"`
 	Contract struct {
@@ -351,11 +352,18 @@ type epicCreateInput struct {
 	} `json:"contract"`
 }
 
-// WrittenContract returns the id of the contract a tool call writes: the id in the call's full input when the call is
-// an MCP server's contract_propose or contract_revise call, named mcp__<server>__contract_propose or
-// mcp__<server>__contract_revise. It returns "" for any other call, and for an input that does not decode or names no
-// id. input is the whole input, not its display text.
+// WrittenContract links a proposal, revision or Plan decision to its agreement.
+// Read the whole input: a large Plan can push the contract id past the display clip.
 func WrittenContract(name string, input json.RawMessage) string {
+	if isMCPTool(name, "plan_decide") {
+		var decision struct {
+			Contract string `json:"contract"`
+		}
+		if json.Unmarshal(input, &decision) != nil {
+			return ""
+		}
+		return decision.Contract
+	}
 	if !isMCPTool(name, contractProposeTool) && !isMCPTool(name, contractReviseTool) {
 		return ""
 	}

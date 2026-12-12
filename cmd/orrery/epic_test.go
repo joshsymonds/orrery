@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +22,7 @@ const (
 	epicWarning    = "recorded as a note: it answers no question, and Q1 is open"
 	epicCreateJSON = `{"id":"demo-0a1b2c3/epic-login","base":"synthetic-base",` +
 		`"decisions":[{"id":"d1","text":"use OIDC"}],"workflow":"demo"}`
-	epicRefusal = "epic demo-0a1b2c3/epic-login is already paused"
+	epicRefusal = "change demo-0a1b2c3/epic-login is already paused"
 )
 
 // recordingEpics is an EpicsClient that records each request it receives, in order. It answers each call with the
@@ -214,14 +211,14 @@ func (f *recordingEpics) recorded() []proto.Message {
 	return f.requests
 }
 
-// runEpicCommand runs epicCommand with args and stdin against epics and returns what it wrote to stdout and stderr and
+// runEpicCommand runs epicCommand with args against epics and returns what it wrote to stdout and stderr and
 // its error. The epic tools it calls are those of epicToolTable(t, epics).
 func runEpicCommand(
-	t *testing.T, epics enginev1connect.EpicsClient, stdin io.Reader, args ...string,
+	t *testing.T, epics enginev1connect.EpicsClient, args ...string,
 ) (string, string, error) {
 	t.Helper()
 	var stdout, stderr strings.Builder
-	err := epicCommand(t.Context(), epicToolTable(t, epics), epics, args, stdin, &stdout, &stderr)
+	err := epicCommand(t.Context(), epicToolTable(t, epics), epics, args, &stdout, &stderr)
 	return stdout.String(), stderr.String(), err
 }
 
@@ -260,7 +257,7 @@ func epicVerbCases() []epicVerbCase {
 		{
 			name:  "get",
 			args:  []string{"get", epicTestID},
-			tool:  "epic_get",
+			tool:  "change_get",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 			setup: func(f *recordingEpics) {
 				f.epic.Questions = []*v1.EpicQuestion{{
@@ -281,38 +278,38 @@ func epicVerbCases() []epicVerbCase {
 		{
 			name:  "list",
 			args:  []string{"list"},
-			tool:  "epic_list",
+			tool:  "change_list",
 			input: `{}`,
 		},
 		{
 			name:  "answer names a question",
 			args:  []string{"answer", epicTestID, "--id", "d2", "--question", "Q1", "yes, OIDC"},
-			tool:  "epic_answer",
-			input: `{"epicId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","text":"yes, OIDC"}`,
+			tool:  "change_answer",
+			input: `{"changeId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","text":"yes, OIDC"}`,
 		},
 		{
 			name:  "answer a note",
 			args:  []string{"answer", epicTestID, "--id", "n1", "a note"},
-			tool:  "epic_answer",
-			input: `{"epicId":"demo-0a1b2c3/epic-login","id":"n1","text":"a note"}`,
+			tool:  "change_answer",
+			input: `{"changeId":"demo-0a1b2c3/epic-login","id":"n1","text":"a note"}`,
 		},
 		{
 			name:  "answer a declared choice without text",
 			args:  []string{"answer", epicTestID, "--id", "d2", "--question", "Q1", "--choice", "retry"},
-			tool:  "epic_answer",
-			input: `{"epicId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","choice":"retry"}`,
+			tool:  "change_answer",
+			input: `{"changeId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","choice":"retry"}`,
 		},
 		{
 			name: "answer other with text",
 			args: []string{"answer", epicTestID, "--id", "d2", "--question", "Q1", "--choice", "other",
 				"yes, OIDC"},
-			tool:  "epic_answer",
-			input: `{"epicId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","choice":"other","text":"yes, OIDC"}`,
+			tool:  "change_answer",
+			input: `{"changeId":"demo-0a1b2c3/epic-login","id":"d2","question":"Q1","choice":"other","text":"yes, OIDC"}`,
 		},
 		{
 			name:  "follow",
 			args:  []string{"follow"},
-			tool:  "epic_follow",
+			tool:  "change_follow",
 			input: `{}`,
 			setup: func(f *recordingEpics) {
 				f.follow = &v1.FollowEpicsResponse{Follows: []*v1.EpicFollow{
@@ -324,37 +321,37 @@ func epicVerbCases() []epicVerbCase {
 		{
 			name:  "pause",
 			args:  []string{"pause", epicTestID},
-			tool:  "epic_pause",
+			tool:  "change_pause",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 		},
 		{
 			name:  "resume",
 			args:  []string{"resume", epicTestID},
-			tool:  "epic_resume",
+			tool:  "change_resume",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 		},
 		{
 			name:  "stop",
 			args:  []string{"stop", epicTestID},
-			tool:  "epic_stop",
+			tool:  "change_stop",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 		},
 		{
 			name:  "retry",
 			args:  []string{"retry", epicTestID},
-			tool:  "epic_retry",
+			tool:  "change_retry",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 		},
 		{
 			name:  "retry names a node",
 			args:  []string{"retry", epicTestID, "build"},
-			tool:  "epic_retry",
+			tool:  "change_retry",
 			input: `{"id":"demo-0a1b2c3/epic-login","node":"build"}`,
 		},
 		{
 			name:  "release",
 			args:  []string{"release", epicTestID},
-			tool:  "epic_release",
+			tool:  "change_release",
 			input: `{"id":"demo-0a1b2c3/epic-login"}`,
 		},
 	}
@@ -368,7 +365,7 @@ func TestEpicVerbsSendTheMCPToolsRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cliFake := tc.fake()
-			stdout, stderr, err := runEpicCommand(t, cliFake, nil, tc.args...)
+			stdout, stderr, err := runEpicCommand(t, cliFake, tc.args...)
 			if err != nil {
 				t.Fatalf("epicCommand(%v) = %v, want nil", tc.args, err)
 			}
@@ -384,7 +381,7 @@ func TestEpicVerbsSendTheMCPToolsRequest(t *testing.T) {
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
 			wantCalls := 1
-			if tc.tool == "epic_answer" {
+			if tc.tool == "change_answer" {
 				wantCalls = 2 // the answer's phase read: AnswerEpic, then GetEpic
 			}
 			if len(want) != wantCalls || len(got) != len(want) {
@@ -415,7 +412,7 @@ func TestEpicRefusalReturnsTheToolsTextAndPrintsNothing(t *testing.T) {
 			refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New(epicRefusal))
 			cliFake := newRecordingEpics()
 			cliFake.err = refusal
-			stdout, _, err := runEpicCommand(t, cliFake, nil, tc.args...)
+			stdout, _, err := runEpicCommand(t, cliFake, tc.args...)
 			if err == nil {
 				t.Fatalf("epicCommand(%v) = nil, want the refusal", tc.args)
 			}
@@ -439,50 +436,15 @@ func TestEpicRefusalReturnsTheToolsTextAndPrintsNothing(t *testing.T) {
 	}
 }
 
-// TestContractEpicCreateReadsFileOrStdin checks that create sends the JSON of its file, or of stdin for -, as the
-// arguments of epic_create.
-func TestContractEpicCreateReadsFileOrStdin(t *testing.T) {
+// File and stdin payloads now belong to plan decide. No direct execution creation is allowed.
+func TestChangeRejectsStandaloneCreate(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "epic.json")
-	if err := os.WriteFile(path, []byte(epicCreateJSON), 0o600); err != nil {
-		t.Fatalf("write epic file: %v", err)
-	}
-	cases := []struct {
-		name  string
-		args  []string
-		stdin io.Reader
-	}{
-		{name: "file", args: []string{"create", path}},
-		{name: "stdin", args: []string{"create", "-"}, stdin: strings.NewReader(epicCreateJSON)},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			cliFake := newRecordingEpics()
-			stdout, stderr, err := runEpicCommand(t, cliFake, tc.stdin, tc.args...)
-			if err != nil {
-				t.Fatalf("epicCommand(%v) = %v, want nil", tc.args, err)
-			}
-
-			mcpFake := newRecordingEpics()
-			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_create", json.RawMessage(epicCreateJSON))
-			if err != nil {
-				t.Fatalf("Table.Call(epic_create) = %v, want nil", err)
-			}
-			got, want := cliFake.recorded(), mcpFake.recorded()
-			if len(got) != 1 || len(want) != 1 {
-				t.Fatalf("requests: cli %d, mcp %d; want 1 each", len(got), len(want))
-			}
-			if !proto.Equal(got[0], want[0]) {
-				t.Errorf("epicCommand(%v) sent %v, want %v", tc.args, got[0], want[0])
-			}
-			if wantOut := result.Content[0].Text + "\n"; stdout != wantOut {
-				t.Errorf("stdout = %q, want %q", stdout, wantOut)
-			}
-			if stderr != "" {
-				t.Errorf("stderr = %q, want empty", stderr)
-			}
-		})
+	for _, source := range []string{"file.json", "-"} {
+		fake := newRecordingEpics()
+		stdout, stderr, err := runEpicCommand(t, fake, "create", source)
+		if _, ok := errors.AsType[usageError](err); !ok || stdout != "" || stderr != "" || len(fake.recorded()) != 0 {
+			t.Fatalf("create %s: %v, stdout %q, stderr %q, requests %v", source, err, stdout, stderr, fake.recorded())
+		}
 	}
 }
 
@@ -490,23 +452,23 @@ func TestContractEpicCreateReadsFileOrStdin(t *testing.T) {
 // stdout, as the MCP tool's text, and its warning on stderr.
 func TestEpicAnswerWritesWarningToStderr(t *testing.T) {
 	t.Parallel()
-	const answerJSON = `{"epicId":"demo-0a1b2c3/epic-login","id":"n1","text":"a note"}`
+	const answerJSON = `{"changeId":"demo-0a1b2c3/epic-login","id":"n1","text":"a note"}`
 	reply := &v1.AnswerEpicResponse{
 		Decision: &v1.EpicDecision{Id: "n1", Text: "a note"},
 		Warning:  epicWarning,
 	}
 	cliFake := newRecordingEpics()
 	cliFake.answer = reply
-	stdout, stderr, err := runEpicCommand(t, cliFake, nil, "answer", epicTestID, "--id", "n1", "a note")
+	stdout, stderr, err := runEpicCommand(t, cliFake, "answer", epicTestID, "--id", "n1", "a note")
 	if err != nil {
 		t.Fatalf("epicCommand(answer) = %v, want nil", err)
 	}
 
 	mcpFake := newRecordingEpics()
 	mcpFake.answer = reply
-	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_answer", json.RawMessage(answerJSON))
+	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "change_answer", json.RawMessage(answerJSON))
 	if err != nil {
-		t.Fatalf("Table.Call(epic_answer) = %v, want nil", err)
+		t.Fatalf("Table.Call(change_answer) = %v, want nil", err)
 	}
 	if wantOut := result.Content[0].Text + "\n"; stdout != wantOut {
 		t.Errorf("stdout = %q, want %q", stdout, wantOut)
@@ -520,18 +482,18 @@ func TestEpicAnswerWritesWarningToStderr(t *testing.T) {
 // calls no tool.
 func TestEpicWrongFormsAreUsageErrors(t *testing.T) {
 	t.Parallel()
-	const answerForm = "answer EPIC --id ID [--question QN] [--choice C] [TEXT]"
+	const answerForm = "answer CHANGE --id ID [--question QN] [--choice C] [TEXT]"
 	const releaseForm = "release ID"
-	const getForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] " +
+	const getForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--requirement ID] [--amendment A<n>] [--offset N] " +
 		"[--limit N]"
 	cases := []struct {
 		args []string
 		form string
 	}{
-		{args: nil, form: "create FILE|-"},
-		{args: []string{"bogus"}, form: "create FILE|-"},
-		{args: []string{"create"}, form: "create FILE|-"},
-		{args: []string{"create", "a.json", "b.json"}, form: "create FILE|-"},
+		{args: nil, form: getForm},
+		{args: []string{"bogus"}, form: getForm},
+		{args: []string{"create"}, form: getForm},
+		{args: []string{"create", "a.json", "b.json"}, form: getForm},
 		{args: []string{"get"}, form: getForm},
 		{args: []string{"get", "a", "b"}, form: getForm},
 		{args: []string{"list", "extra"}, form: "list"},
@@ -565,7 +527,7 @@ func TestEpicWrongFormsAreUsageErrors(t *testing.T) {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			t.Parallel()
 			cliFake := newRecordingEpics()
-			stdout, _, err := runEpicCommand(t, cliFake, nil, tc.args...)
+			stdout, _, err := runEpicCommand(t, cliFake, tc.args...)
 			if _, ok := errors.AsType[usageError](err); !ok {
 				t.Fatalf("epicCommand(%v) = %v, want a usage error", tc.args, err)
 			}
@@ -586,43 +548,37 @@ func TestEpicWrongFormsAreUsageErrors(t *testing.T) {
 // `epic answer` with --choice and `epic follow`.
 func TestEpicUsageNamesTheAnswerChoiceAndFollowForms(t *testing.T) {
 	t.Parallel()
-	const answerForm = "answer EPIC --id ID [--question QN] [--choice C] [TEXT]"
+	const answerForm = "answer CHANGE --id ID [--question QN] [--choice C] [TEXT]"
 	for _, named := range []string{answerForm, "follow"} {
 		if !strings.Contains(epicForms, named) {
 			t.Errorf("epicForms = %q, want it to name %q", epicForms, named)
 		}
 	}
-	if !strings.Contains(usageText, "epic "+answerForm) {
+	if !strings.Contains(usageText, "change "+answerForm) {
 		t.Errorf("usage text does not name epic %s", answerForm)
 	}
-	if !strings.Contains(usageText, "epic follow") {
+	if !strings.Contains(usageText, "change follow") {
 		t.Errorf("usage text does not name epic follow")
 	}
 }
 
-// TestEpicCreateNamesTheWorkflowThroughTheMCPTool checks that epic_create sends the workflow it is given to CreateEpic.
-func TestEpicCreateNamesTheWorkflowThroughTheMCPTool(t *testing.T) {
+func TestStandaloneChangeCreateNamesTheWorkflowThroughTheMCPTool(t *testing.T) {
 	t.Parallel()
 	fake := newRecordingEpics()
-	input := `{"id":"demo-0a1b2c3/epic-login","base":"synthetic-base","workflow":"demo"}`
-
-	if _, err := epicToolTable(t, fake).Call(t.Context(), "epic_create", json.RawMessage(input)); err != nil {
-		t.Fatalf("Table.Call(epic_create) = %v, want nil", err)
-	}
+	result, err := epicToolTable(t, fake).Call(t.Context(), "change_create", json.RawMessage(epicCreateJSON))
 	requests := fake.recorded()
-	if len(requests) != 1 {
-		t.Fatalf("requests = %d, want 1", len(requests))
+	if err != nil || result.IsError || len(requests) != 1 {
+		t.Fatalf("standalone creation returned %+v, %v, requests %v", result, err, requests)
 	}
 	req, ok := requests[0].(*v1.CreateEpicRequest)
-	if !ok {
-		t.Fatalf("request is %T, want *v1.CreateEpicRequest", requests[0])
-	}
-	if got := req.GetWorkflow(); got != "demo" {
-		t.Fatalf("workflow = %q, want demo", got)
+	if !ok || req.GetWorkflow() != "demo" || req.GetId() != epicTestID || req.GetBase() != "synthetic-base" ||
+		len(req.GetDecisions()) != 1 ||
+		req.GetDecisions()[0].GetText() != "use OIDC" {
+		t.Fatalf("wrong standalone creation request: %v", requests[0])
 	}
 }
 
-// TestEpicGetPrintsTheEpicWorkflow checks that `orrery epic get` prints the workflow part of the epic the summary gives:
+// TestEpicGetPrintsTheEpicWorkflow checks that `orrery change get` prints the workflow part of the epic the summary gives:
 // one item, and the byte length of the workflow's text.
 func TestEpicGetPrintsTheEpicWorkflow(t *testing.T) {
 	t.Parallel()
@@ -630,7 +586,7 @@ func TestEpicGetPrintsTheEpicWorkflow(t *testing.T) {
 	want := &v1.EpicWorkflow{Name: "demo", Text: "name: demo\n", Sha256: "synthetic-sha256"}
 	fake.epic.Workflow = want
 
-	stdout, _, err := runEpicCommand(t, fake, nil, "get", epicTestID)
+	stdout, _, err := runEpicCommand(t, fake, "get", epicTestID)
 	if err != nil {
 		t.Fatalf("epicCommand(get) = %v, want nil", err)
 	}

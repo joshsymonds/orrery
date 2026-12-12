@@ -12,13 +12,13 @@ import (
 // named, while an open task's Requirement without its proof still is.
 func TestTaskLadderUnbuiltSkipsGappedRequirements(t *testing.T) {
 	t.Parallel()
-	r1 := store.EpicRequirement{ID: "R1", Text: "the parser holds", Item: evidenceItem("the parser holds")}
-	r2 := store.EpicRequirement{ID: "R2", Text: "the printer holds", Item: evidenceItem("the printer holds")}
-	epic := store.EpicRow{
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the parser holds", Item: evidenceItem("the parser holds")}
+	r2 := store.ChangeRequirement{ID: "R2", Text: "the printer holds", Item: evidenceItem("the printer holds")}
+	epic := store.ChangeRow{
 		Base:         "base-1",
 		StoredBase:   "base-1",
-		Requirements: []store.EpicRequirement{r1, r2},
-		Tasks: []store.EpicTask{
+		Requirements: []store.ChangeRequirement{r1, r2},
+		Tasks: []store.ChangeTask{
 			{Seq: 1, Status: taskGap, Requirements: []string{"R1"}},
 			{Seq: 2, Status: taskOpen, Requirements: []string{"R2"}},
 		},
@@ -70,14 +70,14 @@ func TestTaskLadderConcludeEndsWithGapsNamingEach(t *testing.T) {
 		Frozen:   testRev,
 		Verdicts: []store.ReviewVerdict{{Position: 1, Reviewer: "security", Verdict: "holds"}},
 	}
-	ladderRows := func(tasks []store.EpicTask) Rows {
-		return Rows{Epic: store.EpicRow{ID: concludeEpicID, StoredBase: concludeBase, Tasks: tasks}, Review: clean}
+	ladderRows := func(tasks []store.ChangeTask) Rows {
+		return Rows{Epic: store.ChangeRow{ID: concludeEpicID, StoredBase: concludeBase, Tasks: tasks}, Review: clean}
 	}
 	checkDecisions(t, Conclude{}, []decideCase{
 		{
 			"clean review with two gapped tasks ends with gaps naming each task and Requirement",
 			node,
-			declare(ladderRows([]store.EpicTask{
+			declare(ladderRows([]store.ChangeTask{
 				{
 					Seq: 1, Status: taskGap, Requirements: []string{"R1"},
 					Build: store.TaskBuild{Failure: "the parser never went green"},
@@ -100,7 +100,7 @@ func TestTaskLadderConcludeEndsWithGapsNamingEach(t *testing.T) {
 		{
 			"clean review with no gapped task still ends clean",
 			node,
-			ladderRows([]store.EpicTask{{Seq: 1, Status: taskDone}}),
+			ladderRows([]store.ChangeTask{{Seq: 1, Status: taskDone}}),
 			concludeClean("epic epic-1 ended clean at base-1"),
 		},
 	})
@@ -112,13 +112,17 @@ func TestTaskLadderTaskGaps(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
-		tasks []store.EpicTask
+		tasks []store.ChangeTask
 		want  []string
 	}{
-		{"no task is a gap gives none", []store.EpicTask{{Seq: 1, Status: taskDone}, {Seq: 2, Status: taskOpen}}, nil},
+		{
+			"no task is a gap gives none",
+			[]store.ChangeTask{{Seq: 1, Status: taskDone}, {Seq: 2, Status: taskOpen}},
+			nil,
+		},
 		{
 			"gapped tasks give a line each in seq order",
-			[]store.EpicTask{
+			[]store.ChangeTask{
 				{
 					Seq:          3,
 					Status:       taskGap,

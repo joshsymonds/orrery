@@ -68,7 +68,7 @@ type EpicTurn struct {
 	Resets    time.Time
 }
 
-// EpicTask is one task an epic's planner turn planned: its title, its deliverable, the files it touches, the
+// ChangeTask is one task an epic's planner turn planned: its title, its deliverable, the files it touches, the
 // Requirements it covers, the Requirements it contributes to, the test files it changes in the order the planner
 // gave them, its gate, its evidence item and its status. Turn is the seq of the turn that planned it.
 // Build is its build state, Reviews its current generation's reviews in attempt then position order, and Red and Green the evidence runs
@@ -83,7 +83,7 @@ type EpicTurn struct {
 // revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none. Fault is the
 // infrastructure failure its build last reran its unit for, free, the zero TaskFault for none. Park is the task's park,
 // the zero TaskPark for a task that is not parked.
-type EpicTask struct {
+type ChangeTask struct {
 	Writer, WriterReason               string
 	PlannedWriter, PlannedWriterReason string
 	AdditionalEvidence                 []evidence.Item
@@ -166,9 +166,9 @@ type EpicTrigger struct {
 	Created time.Time
 }
 
-// EpicPlan is the valid return of one planner turn: its decisions, its tasks, its outline, its questions, its outcome, its
+// PlannerTurnResult is the valid return of one planner turn: its decisions, its tasks, its outline, its questions, its outcome, its
 // actions, the gaps it cannot resolve without the owner, and its calls on the open questions planner turns asked.
-type EpicPlan struct {
+type PlannerTurnResult struct {
 	Decisions     []string
 	Tasks         []EpicTaskInput
 	Outline       string
@@ -251,7 +251,7 @@ func (s *Store) TurnTriggers(ctx context.Context, epic string, turn int64) ([]Ep
 
 // loadPlanSections fills the turns, tasks and questions of row from the rows stored under row.ID, each in seq order.
 // A task carries its files, Requirements and contributions in position order.
-func loadPlanSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadPlanSections(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	turns, err := queries.ListEpicTurns(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list turns: %w", err)
@@ -310,7 +310,7 @@ func loadPlanSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 	if err != nil {
 		return err
 	}
-	row.Tasks, err = convertInOrder(tasks, func(task sqlcgen.EpicTask) (EpicTask, error) {
+	row.Tasks, err = convertInOrder(tasks, func(task sqlcgen.EpicTask) (ChangeTask, error) {
 		epicTask, taskErr := taskOf(ctx, queries, task, pathsOf[task.Seq], requirementsOf[task.Seq],
 			contributesOf[task.Seq], testChangesOf[task.Seq], refusedOf[task.Seq], reviewsOf[task.Seq],
 			versionsOf[task.Seq])
@@ -360,7 +360,7 @@ func taskLadderOf(
 
 // loadQuestions fills the questions of row from the rows stored under row.ID, in seq order, each with the calls planner
 // turns stored on it.
-func loadQuestions(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
+func loadQuestions(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
 	questions, err := queries.ListEpicQuestions(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list questions: %w", err)
@@ -401,36 +401,36 @@ func taskOf(
 	files, requirements, contributes, testChanges, refused []string,
 	reviews []TaskReview,
 	versions []TaskVersion,
-) (EpicTask, error) {
+) (ChangeTask, error) {
 	item, err := decodeItem(stored.Evidence)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d evidence: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d evidence: %w", stored.Seq, err)
 	}
 	needsFiles, err := decodeList[string](stored.NeedsFiles)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d needs files: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d needs files: %w", stored.Seq, err)
 	}
 	gateChanges, err := decodeList[GateChange](stored.GateChanges)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d gate changes: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d gate changes: %w", stored.Seq, err)
 	}
 	declaredFiles, err := decodeList[DeclaredFile](stored.DeclaredFiles)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d declared files: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d declared files: %w", stored.Seq, err)
 	}
 	dependsOn, err := decodeSeqs(stored.DependsOn)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d depends on: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d depends on: %w", stored.Seq, err)
 	}
 	notes, err := decodeList[string](stored.Notes)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d notes: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d notes: %w", stored.Seq, err)
 	}
 	fault, err := decodeTaskFault(stored.Fault)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d: %w", stored.Seq, err)
 	}
-	task := EpicTask{
+	task := ChangeTask{
 		Writer:              stored.Writer,
 		WriterReason:        stored.WriterReason,
 		PlannedWriter:       stored.Writer,
@@ -466,11 +466,11 @@ func taskOf(
 	}
 	task.AdditionalEvidence, err = decodeList[evidence.Item](stored.AdditionalEvidence)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d additional evidence: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d additional evidence: %w", stored.Seq, err)
 	}
 	overlayVersions(&task)
 	if proofErr := loadProofRuns(ctx, queries, &task); proofErr != nil {
-		return EpicTask{}, proofErr
+		return ChangeTask{}, proofErr
 	}
 	return task, nil
 }
@@ -478,7 +478,7 @@ func taskOf(
 // overlayVersions sets the Deliverable, TestChanges, Gate and Evidence of task to those of each applied version in its
 // Versions, in version order, and its Version to the number of the last one. A checking or refused version is not
 // overlaid.
-func overlayVersions(task *EpicTask) {
+func overlayVersions(task *ChangeTask) {
 	for _, version := range task.Versions {
 		if version.State != VersionApplied {
 			continue
@@ -507,30 +507,30 @@ func overlayVersions(task *EpicTask) {
 // applied versions, as taskOf reads them.
 func currentSpecOf(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, stored sqlcgen.EpicTask,
-) (EpicTask, error) {
+) (ChangeTask, error) {
 	item, err := decodeItem(stored.Evidence)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task %d evidence: %w", stored.Seq, err)
+		return ChangeTask{}, fmt.Errorf("task %d evidence: %w", stored.Seq, err)
 	}
 	files, err := ownedFiles(ctx, queries, epic, stored.Seq)
 	if err != nil {
-		return EpicTask{}, err
+		return ChangeTask{}, err
 	}
 	changes, err := queries.ListEpicTaskTestChanges(ctx, epic)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("list task test changes: %w", err)
+		return ChangeTask{}, fmt.Errorf("list task test changes: %w", err)
 	}
 	rows, err := queries.ListEpicTaskVersions(ctx, epic)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("list task versions: %w", err)
+		return ChangeTask{}, fmt.Errorf("list task versions: %w", err)
 	}
 	versions, err := taskVersionsOf(rows)
 	if err != nil {
-		return EpicTask{}, fmt.Errorf("task versions: %w", err)
+		return ChangeTask{}, fmt.Errorf("task versions: %w", err)
 	}
 	testChanges := groupByTask(changes, func(change sqlcgen.EpicTaskTestChange) int64 { return change.Task },
 		func(change sqlcgen.EpicTaskTestChange) string { return change.Path })
-	task := EpicTask{
+	task := ChangeTask{
 		Files: files, TestChanges: testChanges[stored.Seq], Gate: stored.Gate, Evidence: item,
 		Versions: versions[stored.Seq], Writer: stored.Writer, WriterReason: stored.WriterReason,
 	}
@@ -607,7 +607,7 @@ func triggerOf(trigger sqlcgen.EpicTrigger) EpicTrigger {
 
 // ClaimTurn starts a running turn on epic in one write and claims every pending trigger of the epic for it. The turn's
 // seq is the epic's highest turn seq plus one, and it sees the epic's highest decision seq. An unknown epic is
-// ErrNoEpic. An epic in a final phase, a paused or parked epic, one with a running turn, or one with no pending trigger
+// ErrNoEpic. A held, final, paused or parked Change, one with a running turn, or one with no pending trigger
 // is ErrNotClaimable and the write changes nothing.
 func (s *Store) ClaimTurn(ctx context.Context, epic string, at time.Time) (EpicTurn, error) {
 	var turn EpicTurn
@@ -632,6 +632,9 @@ func checkClaimable(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
 		return err
+	}
+	if head.Phase == PhaseHeld {
+		return fmt.Errorf("change %s is held by its dependencies: %w", epic, ErrNotClaimable)
 	}
 	if FinalPhase(head.Phase) {
 		return fmt.Errorf("epic %s is %s, a final phase: %w", epic, head.Phase, ErrNotClaimable)
@@ -694,7 +697,7 @@ func startTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, at ti
 // still open is stored, and an overtaken call closes its question as overtaken with its decision and its tell, so a
 // question the plan replaces is replaced only when no call closed it. A call checkQuestionCalls or applyQuestionCalls
 // refuses is ErrBadQuestion, and the call writes nothing.
-func (s *Store) CompleteTurn(ctx context.Context, epic string, turn int64, plan EpicPlan, at time.Time) error {
+func (s *Store) CompleteTurn(ctx context.Context, epic string, turn int64, plan PlannerTurnResult, at time.Time) error {
 	if err := checkPlan(plan); err != nil {
 		return err
 	}
@@ -719,7 +722,7 @@ func (s *Store) CompleteTurn(ctx context.Context, epic string, turn int64, plan 
 // checkPlan returns the refusal CompleteTurn gives plan before it writes: the first question that breaks a rule of
 // QuestionRefusals (checkQuestions), the first question call checkQuestionCalls refuses, or the first gap declaration
 // checkGapDeclarations refuses.
-func checkPlan(plan EpicPlan) error {
+func checkPlan(plan PlannerTurnResult) error {
 	if err := checkQuestions(plan.Questions); err != nil {
 		return err
 	}
@@ -733,7 +736,7 @@ func checkPlan(plan EpicPlan) error {
 // completed: its decisions, its tasks with their build child runs, its question calls, its questions, its actions and
 // its unresolvable gaps, in that order, and then consumes the triggers the turn claimed.
 func storePlanRows(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, turn int64, plan EpicPlan, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, epic string, turn int64, plan PlannerTurnResult, at time.Time,
 ) error {
 	if err := insertInOrder(plan.Decisions, func(position int64, text string) error {
 		return queries.InsertEpicTurnDecision(ctx, sqlcgen.InsertEpicTurnDecisionParams{
@@ -1282,7 +1285,7 @@ func parkOrchestrator(
 // orchestratorTell returns the tell an orchestrator park of epic adds for the steerer: park, then that a retry of the
 // epic ends the park.
 func orchestratorTell(epic, park string) string {
-	return park + "\nA retry of the epic ends this park: orrery epic retry " + epic
+	return park + "\nA retry of the epic ends this park: orrery change retry " + epic
 }
 
 // openPark parks epic with park as class and opens question as its park question, in the caller's write. It returns

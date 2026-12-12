@@ -32,8 +32,8 @@ func (r turnTriggers) TurnTriggers(_ context.Context, _ string, turn int64) ([]s
 }
 
 // lineTask is task seq, planned by turn, with status, contributing to contributes and touching files.
-func lineTask(seq, turn int64, status string, contributes, files []string) store.EpicTask {
-	return store.EpicTask{
+func lineTask(seq, turn int64, status string, contributes, files []string) store.ChangeTask {
+	return store.ChangeTask{
 		Seq: seq, Turn: turn, Title: "task", Status: status, Contributes: contributes, Files: files,
 	}
 }
@@ -52,7 +52,7 @@ func TestSpentLines(t *testing.T) {
 	wiring := []string{"cmd/orreryd/eventwake_wiring_test.go"}
 	cases := []struct {
 		name    string
-		tasks   []store.EpicTask
+		tasks   []store.ChangeTask
 		turns   map[int64][]string
 		claimed []store.EpicTrigger
 		want    []SpentLine
@@ -61,7 +61,7 @@ func TestSpentLines(t *testing.T) {
 			// The no-step-wait epic: T17 failed red, T19 replaced it in the turn that claimed T17-failed and failed
 			// green, and the turn that claims T19-failed may not try R3's pane test a third time.
 			name: "a replacement that failed spends the line",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				lineTask(17, 9, taskFailed, []string{"R3"}, wiring),
 				lineTask(18, 9, taskFailed, []string{"R6"}, []string{"internal/enginehost/callerless_mcp_test.go"}),
 				lineTask(19, 10, taskFailed, []string{"R3"}, wiring),
@@ -73,7 +73,7 @@ func TestSpentLines(t *testing.T) {
 		{
 			// The web-catalog epic: T2, T3 and T4 replaced each other, linked by their shared files.
 			name: "a line is followed back through every replacement",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				lineTask(2, 1, taskFailed, nil, []string{"web/src/fixtures/transport.ts"}),
 				lineTask(3, 2, taskFailed, nil, []string{"web/src/fixtures/transport.ts"}),
 				lineTask(4, 4, taskFailed, nil, []string{"web/src/fixtures/transport.ts", "web/src/page.tsx"}),
@@ -84,12 +84,12 @@ func TestSpentLines(t *testing.T) {
 		},
 		{
 			name:    "a first failure is not spent",
-			tasks:   []store.EpicTask{lineTask(9, 2, taskFailed, []string{"R4"}, wiring)},
+			tasks:   []store.ChangeTask{lineTask(9, 2, taskFailed, []string{"R4"}, wiring)},
 			claimed: claimedOf("T9-failed"),
 		},
 		{
 			name: "a task planned after the owner answered starts its line again",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				lineTask(21, 17, taskFailed, []string{"R2"}, wiring),
 				lineTask(23, 20, taskFailed, []string{"R2"}, wiring),
 			},
@@ -98,7 +98,7 @@ func TestSpentLines(t *testing.T) {
 		},
 		{
 			name: "a failed task that shares no Requirement or file with the next is not its predecessor",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				lineTask(5, 1, taskFailed, []string{"R1"}, []string{"a.go"}),
 				lineTask(6, 2, taskFailed, []string{"R2"}, []string{"b.go"}),
 			},
@@ -107,7 +107,7 @@ func TestSpentLines(t *testing.T) {
 		},
 		{
 			name: "a task that is not failed has no line",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				lineTask(5, 1, taskFailed, []string{"R1"}, wiring),
 				lineTask(6, 2, "done", []string{"R1"}, wiring),
 			},
@@ -118,7 +118,7 @@ func TestSpentLines(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			epic := store.EpicRow{ID: "orrery-1a2b3c4/lines", Tasks: tc.tasks}
+			epic := store.ChangeRow{ID: "orrery-1a2b3c4/lines", Tasks: tc.tasks}
 			got, err := spentLines(context.Background(), turnTriggers{claimed: tc.turns}, epic, tc.claimed)
 			if err != nil {
 				t.Fatalf("spentLines: %v", err)
@@ -132,7 +132,7 @@ func TestSpentLines(t *testing.T) {
 
 func TestSpentLinesReturnsATriggerReadError(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "e", Tasks: []store.EpicTask{lineTask(1, 1, taskFailed, nil, []string{"a.go"})}}
+	epic := store.ChangeRow{ID: "e", Tasks: []store.ChangeTask{lineTask(1, 1, taskFailed, nil, []string{"a.go"})}}
 	boom := errors.New("boom")
 	_, err := spentLines(context.Background(), turnTriggers{err: boom}, epic, claimedOf("T1-failed"))
 	if !errors.Is(err, boom) {
@@ -155,9 +155,9 @@ func TestPlannerInfoPromptListsTheSpentLines(t *testing.T) {
 		t.Fatalf("Prompt: %v", err)
 	}
 	want := "## Spent lines\n- T19 failed after replacing a failed task, so its line has failed 2 times (T17, T19). " +
-		"A further try is your judgment: plan a try that changes what the failures point at, or amend_evidence when " +
-		"the failure is in a Requirement's evidence item. Ask the owner only to give up on the change or to change " +
-		"its scope.\n\n## Failed turns\n"
+		"A further try is your judgment: plan a try that changes what the failures point at. For a Requirement's " +
+		"proof, ask the Director for a delivery decision or use amend_evidence only without a Plan. " +
+		"Ask the owner only to give up on the change or to change its scope.\n\n## Failed turns\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks %q; prompt:\n%s", want, prompt)
 	}
@@ -170,7 +170,7 @@ func TestPlannerInfoPromptListsTheSpentLines(t *testing.T) {
 func failRunnerTask(t *testing.T, s *store.Store, path string, turn, seq int64) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.PlannerTurnResult{
 		Outline: "one task", Outcome: "work",
 		Tasks: []store.EpicTaskInput{{
 			Title: "Build it", Deliverable: "the runner", Files: []string{"internal/planner/runner.go"},

@@ -44,7 +44,7 @@ func knownBriefStore(t *testing.T) *store.Store {
 		}
 	})
 	for _, id := range []string{knownBriefEpic, knownBriefOther} {
-		if err := s.CreateEpic(ctx, store.EpicRow{
+		if err := s.CreateEpic(ctx, store.ChangeRow{
 			ID: id, Repository: knownBriefRepo, Title: "synthetic epic", Phase: "accepted",
 			Created: time.Unix(knownBriefClock, 0), Changed: time.Unix(knownBriefClock, 0),
 		}); err != nil {
@@ -192,7 +192,7 @@ func TestBriefKnownFailuresEmptyStore(t *testing.T) {
 	t.Parallel()
 	s := knownBriefStore(t)
 	const quiet = "orrery-0668c87/known-quiet"
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: quiet, Repository: knownBriefRepo, Title: "synthetic epic", Phase: "accepted",
 		Created: time.Unix(knownBriefClock, 0), Changed: time.Unix(knownBriefClock, 0),
 	}); err != nil {

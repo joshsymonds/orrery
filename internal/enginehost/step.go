@@ -203,7 +203,7 @@ type StepGateVerdict struct {
 // *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	SetStepPurpose(ctx context.Context, id, purpose string) error
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)

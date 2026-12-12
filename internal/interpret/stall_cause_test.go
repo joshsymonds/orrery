@@ -37,9 +37,9 @@ func TestStallCauseSaysWhyEachOpenTaskIsIdle(t *testing.T) {
 		"step-open": {ID: "step-open"},
 	}}}
 	flow := store.EpicFlow{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			Phase: "accepted",
-			Tasks: []store.EpicTask{
+			Tasks: []store.ChangeTask{
 				{Seq: 1, Title: "Wait", Status: taskOpen, Build: store.TaskBuild{
 					Stage: "implement", Held: build.HeldWaiting, After: "2,5",
 				}},
@@ -89,13 +89,13 @@ func TestStallCauseSaysWhyEachOpenTaskIsIdle(t *testing.T) {
 // on the planner, which answers that park, and under any other park on the park's answer.
 func TestHoldTextOfAParkedBuildNamesWhoAnswersThePark(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Held: build.HeldParked}}
-	planner := store.EpicRow{Parked: "the role does not resolve", ParkClass: store.ParkClassTask}
+	task := store.ChangeTask{Seq: 1, Build: store.TaskBuild{Held: build.HeldParked}}
+	planner := store.ChangeRow{Parked: "the role does not resolve", ParkClass: store.ParkClassTask}
 	if got, want := holdText(planner, task), "held parked: its build parked the epic, whose task park the planner "+
 		"answers"; got != want {
 		t.Errorf("hold under a planner park = %q, want %q", got, want)
 	}
-	question := store.EpicRow{Parked: "the owner answers the park", ParkClass: store.ParkClassHandedOver}
+	question := store.ChangeRow{Parked: "the owner answers the park", ParkClass: store.ParkClassHandedOver}
 	if got, want := holdText(
 		question,
 		task,
@@ -120,7 +120,7 @@ func (s retryableStore) RetryableRuns(context.Context, string) ([]string, []stri
 func TestPlanStartTextOffersOnlyTheRetriesTheEngineCarriesOut(t *testing.T) {
 	t.Parallel()
 	flow := store.EpicFlow{
-		Epic: store.EpicRow{ID: "orrery-0a1b2c3/stalled"},
+		Epic: store.ChangeRow{ID: "orrery-0a1b2c3/stalled"},
 		Runs: []store.NodeRun{
 			{Path: "check", Kind: "gate", State: store.NodeParked},
 			{Path: "verify", Kind: "gate", State: store.NodeEnded, Outcome: "failed"},

@@ -27,7 +27,7 @@ const (
 // back, at generation 0, is scoped by its epic alone, so its ids are those of its epic. A task sent back n times, at
 // generation n, is scoped by its epic and "/reopen-n", so a reopened task restarts at attempt 1 under new ids and never
 // adopts the steps or runs an earlier attempt of the task used.
-func unitScope(epic string, task store.EpicTask) string {
+func unitScope(epic string, task store.ChangeTask) string {
 	if task.Generation == 0 {
 		return epic
 	}
@@ -46,12 +46,12 @@ func StepID(scope string, seq int64, unit string, attempt, rerun, gatePos, findi
 }
 
 // RunID returns the id of the evidence run of phase for attempt and rerun of task, in scope, as StepID's scope
-// describes, held to the item a run of task in phase is held to (store.EpicTask.RunItem). The item is what makes a
+// describes, held to the item a run of task in phase is held to (store.ChangeTask.RunItem). The item is what makes a
 // stored run current (evidence.Current), so it is part of the id: a run under another item has another id, and a unit
 // whose item changed since its run started, as a settled version's next checking version changes red's, starts a run
 // of its own rather than finding one it cannot use. The same inputs give the same id, so a run started again under its
 // id is that run.
-func RunID(scope string, task store.EpicTask, phase string, attempt, rerun int64) string {
+func RunID(scope string, task store.ChangeTask, phase string, attempt, rerun int64) string {
 	return digest(
 		idNamespace, proofScope(scope, task.Build), taskLabel(task.Seq), phase,
 		decimal(attempt), decimal(rerun), keyOf(task.RunItem(phase)),
@@ -78,7 +78,7 @@ func TaskDir(stateDir, epic string, seq int64) string {
 // back n times runs in implement-reopen-n instead, a new worktree added at the reopened build's base, so its implementer
 // never starts on the work a send_back dropped; it stays under the task's directory, which the task's cleanup removes
 // whole.
-func ImplementWorktree(stateDir, epic string, task store.EpicTask) string {
+func ImplementWorktree(stateDir, epic string, task store.ChangeTask) string {
 	name := "implement"
 	if task.Generation > 0 {
 		name += "-reopen-" + decimal(task.Generation)
@@ -98,7 +98,7 @@ func taskLabel(seq int64) string {
 }
 
 // proofLabel distinguishes notes and failures when one task has several proofs.
-func proofLabel(task store.EpicTask) string {
+func proofLabel(task store.ChangeTask) string {
 	label := taskLabel(task.Seq)
 	if len(task.AdditionalEvidence) > 0 {
 		label += " proof " + decimal(task.Build.ProofPos+1)

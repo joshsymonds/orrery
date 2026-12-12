@@ -1,0 +1,364 @@
+package stepmcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+)
+
+type planService struct {
+	record    *v1.DeliveryRecord
+	gets      []*v1.DeliveryGetRequest
+	decisions []*v1.DeliveryDecideRequest
+	refusal   error
+}
+
+func (s *planService) Get(
+	_ context.Context,
+	req *connect.Request[v1.DeliveryGetRequest],
+) (*connect.Response[v1.DeliveryGetResponse], error) {
+	s.gets = append(s.gets, req.Msg)
+	return connect.NewResponse(&v1.DeliveryGetResponse{Record: s.record}), nil
+}
+
+func (s *planService) Decide(
+	_ context.Context,
+	req *connect.Request[v1.DeliveryDecideRequest],
+) (*connect.Response[v1.DeliveryDecideResponse], error) {
+	s.decisions = append(s.decisions, req.Msg)
+	if s.refusal != nil {
+		return nil, s.refusal
+	}
+	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: s.record}), nil
+}
+
+func planFixture(t *testing.T) (*Table, *planService) {
+	t.Helper()
+	s := &planService{record: &v1.DeliveryRecord{
+		Design:       "design-a",
+		Contract:     "agreement",
+		Version:      3,
+		OwnerVersion: 1,
+		AcceptedPlan: 2,
+		PendingSeq:   9,
+		Body:         `{"intent":"effective wording","requirements":[{"id":"R1","text":"unrelated claim"},{"id":"R2","text":"exact claim","item":{"capture":["canonical-command"],"conclusion":"exact conclusion"}}]}`,
+		OwnerBody:    `{"intent":"owner wording"}`,
+		PendingBody:  `{"intent":"proposed wording"}`,
+		PendingPlan:  &v1.DeliveryPlan{Reason: "new approach"},
+		State:        "awaiting_owner",
+		Snapshot:     "fingerprint",
+		Judgment:     strings.Repeat("justification", 1000),
+		Plan: &v1.DeliveryPlan{Revision: 5, Changes: []*v1.DeliveryChange{
+			{Id: "ui", Specification: strings.Repeat("private specification", 500)},
+			{Id: "api", Owns: []string{"R2"}, ReleasedRevision: "rev-api"},
+		}},
+		Requirements: []*v1.DeliveryRequirement{
+			{Id: "R1", Claim: "unrelated claim"},
+			{
+				Id:           "R2",
+				Claim:        "exact claim",
+				Conclusion:   "exact conclusion",
+				Owner:        "api",
+				Contributors: []string{"ui"},
+				Evidence: []*v1.DeliveryProof{
+					{Run: "proof-a", Revision: "rev-api", Reason: "actual evidence", Applicable: true},
+					{Run: "stale-proof", Revision: "old-tip", InapplicableReason: "replaced"},
+				},
+			},
+		},
+		Decisions: []*v1.DeliveryDecision{
+			{Actor: "owner", Action: "begin", Quote: "ship these"},
+			{Actor: "director", Action: "revise", Reason: "same result"},
+		},
+	}}
+	table, err := NewTable(nil, nil, nil, nil, WithDelivery(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return table, s
+}
+
+func callPlan(t *testing.T, table *Table, name, args string, wantError bool) string {
+	t.Helper()
+	result, err := table.Call(t.Context(), name, json.RawMessage(args))
+	if err != nil || result.IsError != wantError || len(result.Content) != 1 {
+		t.Fatalf("%s %s: %+v, %v", name, args, result, err)
+	}
+	return result.Content[0].Text
+}
+
+func TestPlanGetRootsAndExactParts(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	text := callPlan(t, table, "plan_get", `{"change":"api"}`, false)
+	for _, want := range []string{"design-a", "agreement", "version=3", "plan=5", "ownerVersion=1", "acceptedPlan=2", "pendingSeq=9", "fingerprint", "awaiting_owner"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("summary lacks %q: %s", want, text)
+		}
+	}
+	if len(text) > 1000 || strings.Contains(text, "claim") || strings.Contains(text, "wording") ||
+		strings.Contains(text, "ship these") {
+		t.Errorf("unbounded summary: %s", text)
+	}
+	text = callPlan(
+		t,
+		table,
+		"plan_get",
+		`{"design":"design-a","part":"requirement","key":"R2","version":3,"plan":5}`,
+		false,
+	)
+	want := &v1.DeliveryGetRequest{Design: "design-a", Version: 3, Plan: 5, Requirement: "R2"}
+	if len(s.gets) != 2 || !proto.Equal(s.gets[0], &v1.DeliveryGetRequest{Change: "api"}) ||
+		!proto.Equal(s.gets[1], want) {
+		t.Fatalf("Get calls: %v", s.gets)
+	}
+	for _, word := range []string{"exact claim", "exact conclusion", "canonical-command", "api", "ui", "proof-a", "rev-api", "actual evidence"} {
+		if !strings.Contains(text, word) {
+			t.Errorf("R2 lacks %q: %s", word, text)
+		}
+	}
+	var keyed struct {
+		Delivery struct {
+			Evidence []struct {
+				Applicable *bool `json:"applicable"`
+			} `json:"evidence"`
+		} `json:"delivery"`
+	}
+	if err := json.Unmarshal([]byte(text), &keyed); err != nil {
+		t.Fatal(err)
+	}
+	proofs := keyed.Delivery.Evidence
+	if len(proofs) != 2 || proofs[0].Applicable == nil || !*proofs[0].Applicable || proofs[1].Applicable == nil ||
+		*proofs[1].Applicable ||
+		!strings.Contains(text, "replaced") {
+		t.Fatalf("applicability missing from %s", text)
+	}
+	if strings.Contains(text, "unrelated claim") {
+		t.Errorf("R2 included R1: %s", text)
+	}
+	for _, tc := range []struct{ args, want string }{
+		{`"part":"ownerBody"`, "owner wording"}, {`"part":"body"`, "effective wording"}, {`"part":"pendingBody"`, "proposed wording"},
+		{`"part":"pendingPlan"`, "new approach"}, {`"part":"change","key":"api"`, "rev-api"},
+		{`"part":"decision","key":"1"`, "ship these"}, {`"part":"decision","key":"2"`, "same result"},
+		{`"part":"index","limit":1`, "offset 1 continues"}, {`"part":"index","offset":1`, "R2"},
+		{`"part":"change","key":"ui","limit":42`, "offset 42 continues"},
+	} {
+		got := callPlan(t, table, "plan_get", `{"contract":"agreement",`+tc.args+`}`, false)
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %s, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestPlanGetReadsAFrozenJudgmentByDecisionSnapshot(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	service.record.Decisions = append(
+		service.record.Decisions,
+		&v1.DeliveryDecision{Action: "judge", Actor: "judge", Snapshot: "frozen-proof", Version: 3, Plan: 5},
+	)
+	decision := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"decision","key":"3"}`, false)
+	if !strings.Contains(decision, "frozen-proof") {
+		t.Fatalf("missing snapshot key in %s", decision)
+	}
+	got := callPlan(
+		t,
+		table,
+		"plan_get",
+		`{"contract":"agreement","snapshot":"frozen-proof","version":3,"plan":5,"part":"requirement","key":"R2"}`,
+		false,
+	)
+	want := &v1.DeliveryGetRequest{
+		Contract:    "agreement",
+		Snapshot:    "frozen-proof",
+		Version:     3,
+		Plan:        5,
+		Requirement: "R2",
+	}
+	if len(service.gets) != 2 || !proto.Equal(service.gets[1], want) || !strings.Contains(got, "proof-a") ||
+		!strings.Contains(got, "rev-api") {
+		t.Fatalf("historical read: %s, %v", got, service.gets)
+	}
+}
+
+func TestPlanOwnerAgreementAndAcceptedPlanAreIndependent(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	service.record.Plan = &v1.DeliveryPlan{Revision: 2, Version: 3, Reason: "owner accepted only the execution change"}
+	body := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"ownerBody"}`, false)
+	plan := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"plan","plan":2}`, false)
+	if body != service.record.GetOwnerBody() || !strings.Contains(plan, service.record.Plan.GetReason()) ||
+		len(service.gets) != 2 || !proto.Equal(service.gets[0], &v1.DeliveryGetRequest{Contract: "agreement"}) ||
+		!proto.Equal(service.gets[1], &v1.DeliveryGetRequest{Contract: "agreement", Plan: 2}) {
+		t.Fatalf("independent reads: %s, %s, %v", body, plan, service.gets)
+	}
+	callPlan(
+		t,
+		table,
+		"plan_decide",
+		`{"contract":"agreement","version":3,"plan":2,"reason":"retain unchanged work","action":"plan","proposed":{"changes":[{"id":"ui"}]}}`,
+		false,
+	)
+	if len(service.decisions) != 1 ||
+		!proto.Equal(service.decisions[0].GetProposed(), &v1.DeliveryPlan{Changes: []*v1.DeliveryChange{{Id: "ui"}}}) {
+		t.Fatalf("id-only reference changed: %v", service.decisions)
+	}
+}
+
+func TestPlanDecisionsReachTheDaemonFromBothToolTables(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	for _, server := range []*Server{table.Server(), table.StepServer()} {
+		p, _ := servePipes(t, server)
+		initialize(p)
+		if read := p.tool(
+			"plan_get",
+			`{"contract":"agreement"}`,
+		); read.isError ||
+			!strings.Contains(read.text, "fingerprint") {
+			t.Fatal(read)
+		}
+		for _, action := range []string{"plan", "begin", "accept", "reject", "ask", "revise", "judge"} {
+			args := `{"contract":"agreement","version":3,"plan":5,"action":"` + action + `","reason":"keep the outcome"`
+			switch action {
+			case "begin", "accept", "reject":
+				args += `,"pendingSeq":0`
+			case "judge":
+				args += `,"snapshot":"fingerprint","verdicts":[{"requirement":"R2","verdict":"holds","reason":"composed","runs":["proof-a"]}]`
+			default:
+				args += `,"body":"{}","proposed":{"changes":[{"id":"ui","owns":["R2"],"specification":"{}","after":[{"change":"api","reason":"schema"}]}]}`
+			}
+			got := p.tool("plan_decide", args+`}`)
+			if action == "begin" {
+				if !got.isError || !strings.Contains(got.text, "owner") {
+					t.Fatalf("model accepted initial agreement: %+v", got)
+				}
+				continue
+			}
+			if got.isError || !strings.Contains(got.text, "agreement") || len(got.text) > 1000 {
+				t.Fatalf("%s: %+v", action, got)
+			}
+		}
+	}
+	if len(s.decisions) != 12 {
+		t.Fatalf("decisions = %v", s.decisions)
+	}
+	for _, req := range s.decisions {
+		if req.GetCaller() != "" || req.GetVersion() != 3 || req.GetPlan() != 5 ||
+			req.GetReason() != "keep the outcome" ||
+			req.GetContract() != "agreement" {
+			t.Fatalf("wrong identity or CAS: %v", req)
+		}
+	}
+	for _, req := range s.decisions {
+		if req.GetQuote() != "" || len(req.GetAccepting()) != 0 || req.GetPendingSeq() != 0 {
+			t.Fatalf("invented assent: %v", req)
+		}
+	}
+	args := `{"contract":"agreement","version":3,"plan":5,"reason":"answer","action":"accept","pendingSeq":9}`
+	for _, ownerAction := range []string{args, strings.Replace(args, "accept", "reject", 1)} {
+		if got := callPlan(t, table, "plan_decide", ownerAction, true); !strings.Contains(got, "owner") {
+			t.Fatalf("pending action refusal: %s", got)
+		}
+	}
+	for _, extra := range []string{`,"quote":"start now"`, `,"accepting":["discovery","Q4"]`} {
+		got := callPlan(t, table, "plan_decide", strings.TrimSuffix(args, "}")+extra+"}", true)
+		if !strings.Contains(got, "unknown field") {
+			t.Fatalf("owner-only fields exposed: %s", got)
+		}
+	}
+	if len(s.decisions) != 12 {
+		t.Fatal("unverified owner attribution reached service")
+	}
+	s.refusal = errors.New("outstanding question")
+	if got := callPlan(
+		t,
+		table,
+		"plan_decide",
+		strings.Replace(args, "accept", "plan", 1),
+		true,
+	); got != s.refusal.Error() || len(s.decisions) != 13 ||
+		s.decisions[12].GetPendingSeq() != 9 {
+		t.Fatalf("pending CAS: %s %v", got, s.decisions)
+	}
+	revise := s.decisions[4]
+	if revise.GetBody() != "{}" || revise.GetProposed().GetChanges()[0].GetAfter()[0].GetReason() != "schema" {
+		t.Fatal(revise)
+	}
+	judge := s.decisions[5]
+	if judge.GetAction() != "judge" || judge.GetSnapshot() != "fingerprint" ||
+		judge.GetVerdicts()[0].GetRuns()[0] != "proof-a" {
+		t.Fatal(judge)
+	}
+}
+
+func TestPlanToolsWithoutDelivery(t *testing.T) {
+	t.Parallel()
+	table, err := NewTable(nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, args string }{
+		{"plan_get", `{"contract":"agreement"}`},
+		{"plan_decide", `{"contract":"agreement","version":1,"plan":0,"action":"plan","reason":"ready"}`},
+	} {
+		if got := callPlan(
+			t,
+			table,
+			tc.name,
+			tc.args,
+			true,
+		); got != "delivery unavailable: there is no orreryd connection" {
+			t.Errorf("%s: got %q", tc.name, got)
+		}
+	}
+}
+
+func TestPlanIndexIncludesEachKeyOnceInPageOrder(t *testing.T) {
+	t.Parallel()
+	table, _ := planFixture(t)
+	got := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"index"}`, false)
+	want := `index: 6 of 6 from offset 0
+requirement R1: unrelated claim
+requirement R2 api: exact claim
+change ui
+change api rev-api
+decision 1 owner begin v0/p0
+decision 2 director revise v0/p0: same result`
+	if got != want {
+		t.Errorf("index = %q, want %q", got, want)
+	}
+}
+
+func TestPlanToolRefusals(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	for _, args := range []string{`{}`, `{"change":"a","contract":"b"}`, `{"change":"a","part":"requirement"}`, `{"contract":"a","part":"bogus"}`, `{"contract":"a","part":"body","key":"R1"}`, `{"design":"a","part":"index","offset":-1}`} {
+		callPlan(t, table, "plan_get", args, true)
+	}
+	base := `{"contract":"agreement","plan":0,"version":3,"action":"plan","reason":"ready"`
+	for _, extra := range []string{`,"caller":"owner"`, `,"actor":"director"`, `,"proposed":{"unknown":true}`} {
+		callPlan(t, table, "plan_decide", base+extra+`}`, true)
+	}
+	for _, args := range []string{strings.Replace(base, `"plan":0,`, "", 1), strings.Replace(base, "ready", " ", 1)} {
+		callPlan(t, table, "plan_decide", args+`}`, true)
+	}
+	if len(s.gets) != 0 || len(s.decisions) != 0 {
+		t.Fatalf("bad arguments reached daemon: %+v", s)
+	}
+	s.refusal = errors.New("stale plan: reread")
+	got := callPlan(t, table, "plan_decide", base+`}`, true)
+	if got != s.refusal.Error() || len(s.decisions) != 1 {
+		t.Fatalf("refusal = %q, calls = %v", got, s.decisions)
+	}
+	if !mutatingTool("plan_decide") || mutatingTool("plan_get") {
+		t.Error("plan_decide must finish its write on cancellation; plan_get must cancel")
+	}
+}

@@ -1582,7 +1582,7 @@ CREATE TABLE blueprint_pins (
     words TEXT NOT NULL,
     requirement TEXT NOT NULL,
     epic TEXT NOT NULL,
-    moved_at_revision INTEGER NOT NULL DEFAULT 0,
+    moved_at_revision INTEGER NOT NULL DEFAULT 0, contract TEXT NOT NULL DEFAULT '', contract_version INTEGER NOT NULL DEFAULT 0, plan_revision INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (design, number)
 );
 CREATE TABLE blueprint_captures (
@@ -1836,6 +1836,156 @@ CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
 CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
 CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
 CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
+CREATE TABLE delivery_agreements (
+    design TEXT PRIMARY KEY,
+    contract TEXT NOT NULL UNIQUE REFERENCES contracts(id)
+);
+CREATE TABLE delivery_plans (
+    contract TEXT NOT NULL REFERENCES delivery_agreements(contract),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    version INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (contract, revision),
+    FOREIGN KEY (contract, version) REFERENCES contract_versions(contract, version)
+);
+CREATE INDEX delivery_plans_version ON delivery_plans(contract, version, revision);
+CREATE TABLE delivery_changes (
+    change_id TEXT NOT NULL,
+    contract TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    number INTEGER NOT NULL CHECK (number > 0),
+    colour_index INTEGER NOT NULL,
+    authorized_version INTEGER NOT NULL,
+    authorized_plan INTEGER NOT NULL,
+    PRIMARY KEY (contract, revision, change_id),
+    UNIQUE (contract, revision, number),
+    FOREIGN KEY (contract, revision) REFERENCES delivery_plans(contract, revision),
+    FOREIGN KEY (contract, version) REFERENCES contract_versions(contract, version)
+);
+CREATE INDEX delivery_changes_parent ON delivery_changes(change_id, revision);
+CREATE INDEX delivery_changes_number ON delivery_changes(contract, number);
+CREATE TABLE delivery_decisions (
+    contract TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    plan INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    session TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    pending_body TEXT NOT NULL,
+    pending_plan TEXT NOT NULL,
+    snapshot TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (contract, seq),
+    FOREIGN KEY (contract, version) REFERENCES contract_versions(contract, version),
+    FOREIGN KEY (contract, plan) REFERENCES delivery_plans(contract, revision)
+);
+CREATE TRIGGER delivery_contract_id BEFORE INSERT ON contracts
+WHEN EXISTS (SELECT 1 FROM delivery_changes WHERE change_id=NEW.id)
+BEGIN
+    SELECT RAISE(ABORT, 'id belongs to a planned Change; choose a new contract id');
+END;
+CREATE TRIGGER delivery_design_id BEFORE INSERT ON designs
+WHEN EXISTS (SELECT 1 FROM delivery_changes WHERE change_id=NEW.id)
+BEGIN
+    SELECT RAISE(ABORT, 'id belongs to a planned Change; choose a new design id');
+END;
+CREATE TRIGGER delivery_bound_design BEFORE INSERT ON design_contracts
+WHEN EXISTS (SELECT 1 FROM delivery_agreements WHERE design=NEW.design AND contract<>NEW.contract)
+BEGIN
+    SELECT RAISE(ABORT, 'design already has a delivery agreement; revise its Plan or agreement');
+END;
+CREATE TABLE delivery_proofs (
+    run TEXT NOT NULL REFERENCES evidence_runs(id),
+    contract TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    plan INTEGER NOT NULL,
+    change_id TEXT NOT NULL,
+    task INTEGER NOT NULL,
+    requirement TEXT NOT NULL,
+    target TEXT NOT NULL,
+    PRIMARY KEY (run, requirement),
+    FOREIGN KEY (contract, plan, change_id) REFERENCES delivery_changes(contract, revision, change_id),
+    FOREIGN KEY (contract, version) REFERENCES contract_versions(contract, version)
+);
+CREATE INDEX delivery_proofs_by_plan ON delivery_proofs(contract, plan, requirement);
+CREATE TRIGGER delivery_proof_links AFTER INSERT ON evidence_runs
+WHEN EXISTS (SELECT 1 FROM delivery_changes WHERE change_id = NEW.epic)
+BEGIN
+    INSERT INTO delivery_proofs (run, contract, version, plan, change_id, task, requirement, target)
+    SELECT NEW.id, member.contract, member.version, member.revision, member.change_id,
+           link.task, link.requirement, COALESCE(json_extract(unit.value, '$.target'), '')
+    FROM delivery_changes AS member
+    JOIN delivery_plans AS p ON p.contract = member.contract AND p.revision = member.revision
+    JOIN json_each(p.body, '$.changes') AS unit ON json_extract(unit.value, '$.id') = member.change_id
+    CROSS JOIN (
+        SELECT 0 AS task, id AS requirement FROM epic_requirements WHERE epic = NEW.epic AND id = NEW.item
+        UNION
+        SELECT task, requirement FROM epic_task_requirements WHERE epic = NEW.epic AND 'T' || task = NEW.item
+        UNION
+        SELECT task, requirement FROM epic_task_contributes WHERE epic = NEW.epic AND 'T' || task = NEW.item
+    ) AS link
+    WHERE member.change_id = NEW.epic
+      AND member.revision = (SELECT MAX(revision) FROM delivery_plans WHERE contract = member.contract);
+END;
+CREATE TABLE delivery_judgments (
+    contract TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    plan INTEGER NOT NULL,
+    snapshot TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (contract, version, plan, snapshot),
+    FOREIGN KEY (contract, plan) REFERENCES delivery_plans(contract, revision),
+    FOREIGN KEY (contract, version) REFERENCES contract_versions(contract, version)
+);
+CREATE TRIGGER delivery_judgments_append_only BEFORE UPDATE ON delivery_judgments
+BEGIN
+    SELECT RAISE(ABORT, 'delivery judgments are immutable');
+END;
+CREATE TRIGGER delivery_judgments_no_delete BEFORE DELETE ON delivery_judgments
+BEGIN
+    SELECT RAISE(ABORT, 'delivery judgments are immutable');
+END;
+CREATE TABLE delivery_holds (
+    epic TEXT PRIMARY KEY REFERENCES epics(id),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    predecessors TEXT NOT NULL,
+    told TEXT NOT NULL DEFAULT '',
+    told_at INTEGER NOT NULL DEFAULT 0,
+    generation INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE delivery_attention (
+    contract TEXT PRIMARY KEY REFERENCES delivery_agreements(contract),
+    generation INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    words TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE TABLE delivery_designs (
+    design TEXT PRIMARY KEY REFERENCES designs(id)
+);
+CREATE TRIGGER delivery_single_agreement BEFORE INSERT ON design_contracts
+WHEN EXISTS (SELECT 1 FROM delivery_designs WHERE design = NEW.design)
+ AND (EXISTS (SELECT 1 FROM design_contracts WHERE design = NEW.design AND contract <> NEW.contract)
+   OR EXISTS (SELECT 1 FROM contract_drafts WHERE design = NEW.design AND id <> NEW.contract))
+BEGIN
+    SELECT RAISE(ABORT, 'design already has a delivery agreement; revise its Plan or agreement');
+END;
+CREATE TRIGGER delivery_single_draft BEFORE INSERT ON contract_drafts
+WHEN NEW.design <> ''
+ AND NOT EXISTS (SELECT 1 FROM contract_drafts WHERE design = NEW.design AND id = NEW.id)
+ AND (EXISTS (SELECT 1 FROM delivery_agreements WHERE design = NEW.design)
+   OR (EXISTS (SELECT 1 FROM delivery_designs WHERE design = NEW.design)
+       AND (EXISTS (SELECT 1 FROM design_contracts WHERE design = NEW.design)
+         OR EXISTS (SELECT 1 FROM contract_drafts WHERE design = NEW.design))))
+BEGIN
+    SELECT RAISE(ABORT, 'design already has a delivery agreement; revise its Plan or agreement');
+END;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1969,7 +2119,12 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (215,22
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (216,229,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (217,230,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (218,231,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (219,232,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (220,233,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (221,234,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (222,235,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (223,236,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);

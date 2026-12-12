@@ -13,16 +13,16 @@ const summaryPartsEpicID = "epic-k3v8"
 // summaryPartsPrompt returns the prompt of turn 1 of an epic whose only field is summaryPartsEpicID.
 func summaryPartsPrompt(t *testing.T) string {
 	t.Helper()
-	return promptOf(t, store.EpicRow{ID: summaryPartsEpicID}, 1, nil)
+	return promptOf(t, store.ChangeRow{ID: summaryPartsEpicID}, 1, nil)
 }
 
-// readingSectionOf returns the Reading the epic section of prompt without its heading, and fails the test when prompt
+// readingSectionOf returns the Reading the Change section of prompt without its heading, and fails the test when prompt
 // has none.
 func readingSectionOf(t *testing.T, prompt string) string {
 	t.Helper()
-	_, rest, found := strings.Cut(prompt, "\n## Reading the epic\n")
+	_, rest, found := strings.Cut(prompt, "\n## Reading the Change\n")
 	if !found {
-		t.Fatalf("prompt has no Reading the epic section:\n%s", prompt)
+		t.Fatalf("prompt has no Reading the Change section:\n%s", prompt)
 	}
 	section, _, _ := strings.Cut(rest, "\n## ")
 	return section
@@ -32,7 +32,7 @@ func readingSectionOf(t *testing.T, prompt string) string {
 func TestSummaryNamesPartsReadCommandWithTheEpicID(t *testing.T) {
 	t.Parallel()
 	section := readingSectionOf(t, summaryPartsPrompt(t))
-	if want := `epic_get with {"id":"` + summaryPartsEpicID + `","part":"<part>"}`; !strings.Contains(section, want) {
+	if want := `change_get with {"id":"` + summaryPartsEpicID + `","part":"<part>"}`; !strings.Contains(section, want) {
 		t.Fatalf("reading section does not name %q:\n%s", want, section)
 	}
 }
@@ -45,13 +45,14 @@ func TestSummaryNamesPartsEveryPartAndFlag(t *testing.T) {
 	wants := []string{
 		"tasks, turns, decisions, questions, requirements, amendments and history",
 		"contract, workflow and report",
+		`plan_get with {"change":"` + summaryPartsEpicID + `","part":"requirement","key":"<id>"}`,
 		`"task":"T<n>"`,
 		`"question":"Q<n>"`,
 		`"decision":"<id>"`,
 		`"turn":"<n>"`,
 		`"requirement":"<id>"`,
 		`"amendment":"A<n>"`,
-		"offset", "limit", "runes", "`orrery tool epic_get`", "JSON on stdin",
+		"offset", "limit", "runes", "`orrery tool change_get`", "JSON on stdin",
 	}
 	for _, want := range wants {
 		if !strings.Contains(section, want) {
@@ -60,12 +61,12 @@ func TestSummaryNamesPartsEveryPartAndFlag(t *testing.T) {
 	}
 }
 
-// TestSummaryNamesPartsSaysThePlannerMayRunIt: the reading section says the prompt is a summary of the epic, that the
+// TestSummaryNamesPartsSaysThePlannerMayRunIt: the reading section says the prompt is a summary of the Change, that the
 // planner may run the read command, and that the read changes nothing.
 func TestSummaryNamesPartsSaysThePlannerMayRunIt(t *testing.T) {
 	t.Parallel()
 	section := readingSectionOf(t, summaryPartsPrompt(t))
-	wants := []string{"This prompt is a summary of the epic", "The planner may run", "the read changes nothing"}
+	wants := []string{"This prompt is a summary of the Change", "The planner may run", "the read changes nothing"}
 	for _, want := range wants {
 		if !strings.Contains(section, want) {
 			t.Errorf("reading section does not say %q:\n%s", want, section)
@@ -78,7 +79,7 @@ func TestSummaryNamesPartsBeforeContract(t *testing.T) {
 	t.Parallel()
 	inOrder(t, summaryPartsPrompt(t),
 		strings.TrimRight(role, "\n"),
-		"\n## Reading the epic\n",
+		"\n## Reading the Change\n",
 		"\n## Contract\n",
 	)
 }

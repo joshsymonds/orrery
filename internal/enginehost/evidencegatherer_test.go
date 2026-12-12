@@ -116,7 +116,7 @@ func (g *Gatherers) idle() bool {
 func gathererTestEpicIn(t *testing.T, st *store.Store, repo, base string) {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: gathererTestEpic, Repository: repo, Base: base, Title: "Gatherer epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

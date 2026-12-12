@@ -74,8 +74,8 @@ func TestContractEpicSessionItemNamesTheWrittenContract(t *testing.T) {
 	}
 }
 
-// TestContractEpicSessionItemNamesTheCreatedEpicByID checks that an engine transcript's epic_create item names its epic
-// from the call's id input, and, for a call made before epic_create took an id, from its inline contract's id.
+// TestContractEpicSessionItemNamesTheCreatedEpicByID checks that an engine transcript's change_create item names its epic
+// from the call's id input, and, for a call made before change_create took an id, from its inline contract's id.
 func TestContractEpicSessionItemNamesTheCreatedEpicByID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -91,7 +91,7 @@ func TestContractEpicSessionItemNamesTheCreatedEpicByID(t *testing.T) {
 				"kind":      "tool_call",
 				"role":      "assistant",
 				"toolUseId": "toolu_1",
-				"name":      "mcp__orrery__epic_create",
+				"name":      "mcp__orrery__change_create",
 				"input":     tt.input,
 			})
 			if err != nil {

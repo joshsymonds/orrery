@@ -17,9 +17,9 @@ func unbuiltTurns(highest int64) []store.EpicTurn {
 }
 
 // unbuiltRows returns the rows of an epic with turns 1 to highest, tasks and node runs, whose first plan run has ended.
-func unbuiltRows(highest int64, tasks []store.EpicTask, runs ...store.NodeRun) Rows {
+func unbuiltRows(highest int64, tasks []store.ChangeTask, runs ...store.NodeRun) Rows {
 	return Rows{
-		Epic: store.EpicRow{ID: "orrery-1a2b3c4/unbuilt", Turns: unbuiltTurns(highest), Tasks: tasks},
+		Epic: store.ChangeRow{ID: "orrery-1a2b3c4/unbuilt", Turns: unbuiltTurns(highest), Tasks: tasks},
 		Runs: append([]store.NodeRun{{Path: "plan", Kind: kindPlan, State: store.NodeEnded}}, runs...),
 	}
 }
@@ -44,39 +44,39 @@ func TestPlanBuildsUnbuiltMark(t *testing.T) {
 		{name: "an epic with no turn starts at 0", rows: Rows{}, want: 0},
 		{
 			name: "every open task has a build run, so the mark is the highest turn",
-			rows: unbuiltRows(3, []store.EpicTask{
+			rows: unbuiltRows(3, []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "done"}, {Seq: 2, Turn: 2, Status: "open"},
 			}, unbuiltChild(1), unbuiltChild(2)),
 			want: 3, earlier: 2,
 		},
 		{
 			name: "a task planned while no plan ran lowers the mark below its turn",
-			rows: unbuiltRows(4, []store.EpicTask{
+			rows: unbuiltRows(4, []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "done"}, {Seq: 2, Turn: 3, Status: "open"},
 			}, unbuiltChild(1)),
 			want: 2, planned: 2, earlier: 1,
 		},
 		{
 			name: "the earliest unbuilt task decides the mark",
-			rows: unbuiltRows(5, []store.EpicTask{
+			rows: unbuiltRows(5, []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "done"}, {Seq: 2, Turn: 4, Status: "open"}, {Seq: 3, Turn: 2, Status: "open"},
 			}, unbuiltChild(1)),
 			want: 1, planned: 3, earlier: 1,
 		},
 		{
 			name: "a task whose build ran under an ended plan is not unbuilt",
-			rows: unbuiltRows(3, []store.EpicTask{{Seq: 1, Turn: 2, Status: "open"}},
+			rows: unbuiltRows(3, []store.ChangeTask{{Seq: 1, Turn: 2, Status: "open"}},
 				unbuiltChild(1)),
 			want: 3, earlier: 1,
 		},
 		{
 			name: "a reopened task, which its generation builds, is not unbuilt",
-			rows: unbuiltRows(3, []store.EpicTask{{Seq: 1, Turn: 2, Status: "open", Generation: 1}}),
+			rows: unbuiltRows(3, []store.ChangeTask{{Seq: 1, Turn: 2, Status: "open", Generation: 1}}),
 			want: 3,
 		},
 		{
 			name: "a closed task with no build run is not unbuilt",
-			rows: unbuiltRows(4, []store.EpicTask{
+			rows: unbuiltRows(4, []store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: "done"},
 				{Seq: 2, Turn: 2, Status: "failed"},
 				{Seq: 3, Turn: 3, Status: "gap"},
@@ -114,8 +114,8 @@ func TestPlanBuildsUnbuiltMark(t *testing.T) {
 func TestPlanTaskHoldsATaskItBuilt(t *testing.T) {
 	t.Parallel()
 	plan := store.NodeRun{Path: "release/A3/fix", Kind: kindPlan, State: store.NodeRunning, Mark: 16}
-	built := store.EpicTask{Seq: 27, Turn: 16, Status: "done"}
-	earlier := store.EpicTask{Seq: 26, Turn: 16, Status: "done"}
+	built := store.ChangeTask{Seq: 27, Turn: 16, Status: "done"}
+	earlier := store.ChangeTask{Seq: 26, Turn: 16, Status: "done"}
 	runs := []store.NodeRun{
 		plan,
 		{Path: "release/A3/fix/rebuild/T27", Kind: kindBuild, Task: 27, State: store.NodeEnded},

@@ -68,7 +68,7 @@ func TestGapSignatureHasNoFreeText(t *testing.T) {
 			{ID: "s1", End: "checks_failed", Checks: []store.StepCheck{{Round: 1, Name: "return", Detail: "x"}}},
 			{ID: "s2", End: "done"},
 		},
-		Epic: store.EpicRow{Tasks: []store.EpicTask{{Seq: 4, Status: "gap", Rungs: []store.TaskRung{
+		Epic: store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 4, Status: "gap", Rungs: []store.TaskRung{
 			{Rung: 1}, {Rung: 6, MovedBy: "unit", Gate: "just check", Cause: "boom at 12:00"},
 		}}}},
 	}

@@ -218,7 +218,7 @@ func (w *crashWorld) implementerCommit(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	worktree := ImplementWorktree(w.stateDir, crashEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(w.stateDir, crashEpic, store.ChangeTask{Seq: 1})
 	if _, err = runGit(ctx, host, worktree, "checkout", "-q", "--detach", commit); err != nil {
 		return "", err
 	}
@@ -702,7 +702,7 @@ func (s crashStore) CompleteTurn(
 	ctx context.Context,
 	epic string,
 	turn int64,
-	plan store.EpicPlan,
+	plan store.PlannerTurnResult,
 	at time.Time,
 ) error {
 	return s.w.act("CompleteTurn", func() error {
@@ -897,9 +897,9 @@ func (s crashStore) ResumeDueEpic(ctx context.Context, id string) (bool, error) 
 // crashResolver answers that every gate and judge resolves. The fake steps never run a return check.
 type crashResolver struct{}
 
-func (crashResolver) Gate(context.Context, store.EpicRow, string) error { return nil }
+func (crashResolver) Gate(context.Context, store.ChangeRow, string) error { return nil }
 
-func (crashResolver) Judge(context.Context, store.EpicRow, string) error { return nil }
+func (crashResolver) Judge(context.Context, store.ChangeRow, string) error { return nil }
 
 // crashAgent is the planner's agent, read once per pass.
 func crashAgent() (string, error) {

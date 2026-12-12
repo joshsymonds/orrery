@@ -175,12 +175,25 @@ func passStageContract(t *testing.T, st *store.Store, id, repo string, created t
 // shipped, so an epic with an empty base is held until its start fetches origin.
 func passStageEpic(t *testing.T, st *store.Store, id, repo, base string, created time.Time) {
 	t.Helper()
-	if err := st.CreateContractEpic(t.Context(), store.EpicRow{
-		ID: id, Host: passWiringController, Repository: repo, Base: base, Title: "Run the flow",
-		Approved: "approved text", Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn",
-		ReleaseThen: "release it", Checks: "just check", Phase: "accepted", Created: created, Changed: created,
-		PhaseAt:      created,
-		Requirements: []store.EpicRequirement{{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"}},
+	if err := st.CreateContractEpic(t.Context(), store.ChangeRow{
+		ID:          id,
+		Host:        passWiringController,
+		Repository:  repo,
+		Base:        base,
+		Title:       "Run the flow",
+		Approved:    "approved text",
+		Intent:      "plan the next tasks",
+		Care:        "serious",
+		Approach:    "one planner turn",
+		ReleaseThen: "release it",
+		Checks:      "just check",
+		Phase:       "accepted",
+		Created:     created,
+		Changed:     created,
+		PhaseAt:     created,
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"},
+		},
 	}, 1); err != nil {
 		t.Fatalf("create contract epic %s: %v", id, err)
 	}
@@ -222,7 +235,7 @@ func seedPassIntegrate(t *testing.T, st *store.Store) {
 	ctx := t.Context()
 	created := time.Unix(passWiringStamp, 0)
 	repo, base := buildWiringRepo(t)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: passStageIntegrate, Host: passWiringController, Repository: repo, Base: base, Title: "Integrate the task",
 		Approved: "approved text", Intent: "build the next task", Care: "serious", Approach: "one implementer",
 		ReleaseThen: "release it", Checks: "just check", Phase: "accepted", Created: created, Changed: created,

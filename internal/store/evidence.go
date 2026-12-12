@@ -235,7 +235,8 @@ func (s *Store) SetEvidenceJudge(ctx context.Context, id, step string) error {
 // RecordEvidenceVerdict ends a judging run with verdict in one write. A run in any other state is ErrEvidenceState and
 // changes nothing.
 func (s *Store) RecordEvidenceVerdict(ctx context.Context, id string, verdict EvidenceVerdict) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
 		if err := requireRunState(ctx, queries, id, runJudging); err != nil {
 			return err
 		}
@@ -245,7 +246,7 @@ func (s *Store) RecordEvidenceVerdict(ctx context.Context, id string, verdict Ev
 		}); err != nil {
 			return fmt.Errorf("record verdict of evidence run %s: %w", id, err)
 		}
-		return nil
+		return deliveryProofEnded(ctx, db, id, verdict.At)
 	})
 }
 

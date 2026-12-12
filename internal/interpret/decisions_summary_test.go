@@ -13,7 +13,7 @@ import (
 
 // largeDecisionsEpic returns epic with the decisions, questions and turns of the large epic of its id: 300 decisions
 // and 40 turns.
-func largeDecisionsEpic(epic store.EpicRow) store.EpicRow {
+func largeDecisionsEpic(epic store.ChangeRow) store.ChangeRow {
 	large := largeepictest.Epic(epic.ID)
 	epic.Decisions, epic.Questions, epic.Turns = large.Decisions, large.Questions, large.Turns
 	return epic

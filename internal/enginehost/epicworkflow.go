@@ -10,9 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
-// defaultWorkflowName is the workflow an epic pins when it names none.
-const defaultWorkflowName = "epic"
-
 // gitModeFile and gitModeExecutable are the modes git records for a regular file. A symlink is a blob too, under mode
 // 120000, so the mode is what tells them apart.
 const (
@@ -29,7 +26,7 @@ const workflowNodeLoop = "loop"
 // runs on host.
 func pinWorkflow(ctx context.Context, host hostexec.Host, repository, base, name string) (store.EpicWorkflow, error) {
 	if name == "" {
-		name = defaultWorkflowName
+		name = store.DefaultWorkflowName
 	}
 	commit, err := stepGitResolve(ctx, host, repository, base)
 	if err != nil {

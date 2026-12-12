@@ -203,7 +203,7 @@ private fun WorkDoor(epic: WorkEpic, detail: EpicDetail?, sentence: String) {
         }
         if (epic.onOpen != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("open the epic", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                Text("open the Change", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
                 GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.three)
             }
         }

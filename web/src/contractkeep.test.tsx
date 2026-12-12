@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 
 import { ContractRecord, type ContractRecordProps } from "./contractrecord";
 import { at } from "./fixtures/clock";
+import { proposedDelivery } from "./fixtures/delivery";
 import { tideReady } from "./fixtures/contractrecords";
 import {
   Contracts,
@@ -90,7 +91,7 @@ async function rendered(
   const { contracts, calls } = serve(script);
   const props: ContractRecordProps = {
     id,
-    clients: { contracts },
+    clients: { contracts, delivery: proposedDelivery(2n) },
     writer: (session) => `writer ${session}`,
     hasEpic: false,
     live: true,
@@ -264,7 +265,7 @@ test("ContractPage: a struck addition draws struck with its words, names the row
     writeOf({ row: "R5", action: "remove", depends: "A1", seq: 2n }),
   ]);
   await rendered(t, { get: () => tideReady }, {}, (rig) => {
-    assert.equal(button(rig.container, "Accept v2").disabled, false, "Accept is open before the strike");
+    assert.equal(button(rig.container, "Accept v2 and start Plan 1").disabled, false, "Accept is open before the strike");
   });
   await rendered(t, { get: () => struck }, {}, (rig) => {
     const addition = rowOf(rig.container, "A1");

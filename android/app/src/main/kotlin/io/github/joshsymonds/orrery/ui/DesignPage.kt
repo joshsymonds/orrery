@@ -56,9 +56,15 @@ import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepBecameRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** The tag of a design page's root node (O.designPage and O.designBody in design.js). */
 internal const val DESIGN_PAGE_TAG = "design-page"
@@ -198,12 +204,27 @@ internal fun DesignPage(
     onAbout: ((RowAbout) -> Unit)? = null,
     decide: FindingDecide? = null,
     reveal: String? = null,
+    client: OrreryClient? = null,
     onRevealed: () -> Unit = {},
 ) {
     val stage = record.stage
     val shownStage = stage ?: DesignStageRow()
     val facts = DesignFacts(record, shownStage, card.gets, now)
     val contracts = record.design.contracts
+    var delivery by remember(client, record.design) { mutableStateOf<DeliveryRecord?>(null) }
+    var deliveryError by remember(client, record.design) { mutableStateOf("") }
+    LaunchedEffect(client, record.design) {
+        // A historical design with several contracts has no single root. Its rows open their own records.
+        val agreement = contracts.singleOrNull() ?: return@LaunchedEffect
+        if (client == null) return@LaunchedEffect
+        val request = DeliveryGetRequest.newBuilder().setDesign(record.design.id).build()
+        try {
+            delivery = withContext(Dispatchers.IO) { client.delivery(request) }?.takeIf { it.contract == agreement.id && it.hasPlan() }
+        } catch (failure: IOException) {
+            deliveryError = failure.message ?: "Plan unavailable"
+        }
+    }
+    val plan = delivery
     val reached = reachedOf(shownStage, record.approaches, contracts)
     val anchors = remember { PageAnchors() }
     val scope = rememberCoroutineScope()
@@ -232,7 +253,7 @@ internal fun DesignPage(
                 DesignStageStrip(reached, if (waitsOnOwner(facts)) WordTone.ATTENTION else WordTone.LIVE, stageWordsOf(facts, reached))
                 DesignSection("now", Glyph.CLOCK, SectionHue.LIVE, "Now", anchors) {
                     Text(
-                        nowSentenceOf(facts, reached, door?.endedAt),
+                        plan?.summary() ?: deliveryStatus(record.design.state)?.sentence ?: nowSentenceOf(facts, reached, door?.endedAt),
                         modifier = Modifier.testTag(DESIGN_NOW_TAG),
                         color = OrreryTokens.Ink.one,
                         style = OrreryTokens.Type.body,
@@ -249,7 +270,29 @@ internal fun DesignPage(
                 }
             }
             DecidedForYou(record, anchors, onOpenContract = onOpenContract, onGo = goTo)
-            DesignContracts(record.design, card, now, anchors, onOpenContract)
+            if (deliveryError.isNotEmpty()) InlineNote(deliveryError, NoteTone.Error)
+            if (plan != null) {
+                DesignSection("contracts", Glyph.DOC, SectionHue.FOUR, "Agreement and Plan", anchors) {
+                    Text(plan.title, style = OrreryTokens.Type.body)
+                    val pending = plan.pendingSeq != 0L
+                    if (pending) {
+                        val question = plan.decisionsList.lastOrNull { it.action == "ask" }
+                        Text(question?.reason.orEmpty(), color = OrreryTokens.Role.attention, style = OrreryTokens.Type.body)
+                    }
+                    val action = when {
+                        pending -> "Review proposal"
+                        plan.state == "proposed" -> "Review agreement"
+                        else -> "Read progress and evidence"
+                    }
+                    val count = plan.plan.changesCount
+                    Btn(
+                        dotted(action, "Plan ${plan.plan.revision}", if (count == 1) "1 Change" else "$count Changes"),
+                        { onOpenContract(plan.contract) }, Modifier.testTag("design-delivery"),
+                    )
+                }
+            } else {
+                DesignContracts(record.design, card, now, anchors, onOpenContract)
+            }
             if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout, decide)
             DesignApproaches(record.approaches, record.choice, shownStage.steps, anchors)
             if (stage != null) DesignQuestions(stage.questions, anchors, thread)
@@ -532,7 +575,7 @@ private fun DesignContracts(
         name = "contracts",
         glyph = Glyph.DOC,
         hue = SectionHue.FOUR,
-        title = if (contracts.any { it.epic.isNotEmpty() }) "Contracts and their epics" else "Contracts",
+        title = if (contracts.any { it.epic.isNotEmpty() }) "Contracts and their Changes" else "Contracts",
         anchors = anchors,
         note = AnnotatedString(contractsSectionNoteOf(design, card.gets)),
     ) {

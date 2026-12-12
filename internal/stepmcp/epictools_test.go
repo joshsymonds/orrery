@@ -543,8 +543,8 @@ func TestToolsListNamesTheTenEpicTools(t *testing.T) {
 		schemas[tool.Name] = tool.InputSchema
 	}
 	names := []string{
-		"epic_create", "epic_get", "epic_list", "epic_answer", "epic_follow", "epic_pause", "epic_resume",
-		"epic_stop", "epic_retry", "epic_release", "epic_close",
+		"change_create", "change_get", "change_list", "change_answer", "change_follow", "change_pause", "change_resume",
+		"change_stop", "change_retry", "change_release", "change_close",
 	}
 	for _, name := range names {
 		schema, ok := schemas[name]
@@ -557,15 +557,15 @@ func TestToolsListNamesTheTenEpicTools(t *testing.T) {
 		}
 	}
 
-	answer := schemas["epic_answer"]
+	answer := schemas["change_answer"]
 	properties, _ := answer["properties"].(map[string]any)
 	question, _ := properties["question"].(map[string]any)
 	required, _ := answer["required"].([]any)
 	if question["type"] != "string" {
-		t.Errorf("epic_answer question schema = %v, want type string", question)
+		t.Errorf("change_answer question schema = %v, want type string", question)
 	}
 	if slices.Contains(required, any("question")) {
-		t.Errorf("epic_answer requires question = %v, want it optional", required)
+		t.Errorf("change_answer requires question = %v, want it optional", required)
 	}
 }
 
@@ -575,10 +575,10 @@ func TestContractEpicCreateSendsIDBaseDecisionsAndWorkflow(t *testing.T) {
 	fake := &fakeEpics{createReply: &v1.CreateEpicResponse{Epic: storedEpicOf(fullContract())}}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_create", marshalProto(t, want))
+	outcome := p.tool("change_create", marshalProto(t, want))
 
 	if outcome.isError {
-		t.Fatalf("epic_create returned an error: %s", outcome.text)
+		t.Fatalf("change_create returned an error: %s", outcome.text)
 	}
 	calls := fake.calls().creates
 	if len(calls) != 1 {
@@ -587,9 +587,9 @@ func TestContractEpicCreateSendsIDBaseDecisionsAndWorkflow(t *testing.T) {
 	if !proto.Equal(calls[0], want) {
 		t.Fatalf("CreateEpic request = %s, want %s", marshalProto(t, calls[0]), marshalProto(t, want))
 	}
-	wantText := "epic " + testEpicID + ": phase accepted\ncreated with 1 requirements and 2 decisions"
+	wantText := "change " + testEpicID + ": phase accepted\ncreated with 1 requirements and 2 decisions"
 	if outcome.text != wantText {
-		t.Fatalf("epic_create text = %q, want %q", outcome.text, wantText)
+		t.Fatalf("change_create text = %q, want %q", outcome.text, wantText)
 	}
 }
 
@@ -598,10 +598,10 @@ func TestEpicCreateWithoutDecisionsSendsNoSeedDecisions(t *testing.T) {
 	p := newPeer(t, nil, fake)
 
 	request := marshalProto(t, &v1.CreateEpicRequest{Id: fullContract().GetId()})
-	outcome := p.tool("epic_create", request)
+	outcome := p.tool("change_create", request)
 
 	if outcome.isError {
-		t.Fatalf("epic_create returned an error: %s", outcome.text)
+		t.Fatalf("change_create returned an error: %s", outcome.text)
 	}
 	calls := fake.calls().creates
 	if len(calls) != 1 || len(calls[0].GetDecisions()) != 0 {
@@ -613,10 +613,10 @@ func TestContractEpicCreateRefusesAContractKey(t *testing.T) {
 	fake := &fakeEpics{createReply: &v1.CreateEpicResponse{Epic: storedEpicOf(fullContract())}}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_create", `{"id":"`+testEpicID+`","contract":{"id":"`+testEpicID+`"}}`)
+	outcome := p.tool("change_create", `{"id":"`+testEpicID+`","contract":{"id":"`+testEpicID+`"}}`)
 
 	if !outcome.isError {
-		t.Fatalf("epic_create with a contract key = %q, want a refusal", outcome.text)
+		t.Fatalf("change_create with a contract key = %q, want a refusal", outcome.text)
 	}
 	if calls := fake.calls().creates; len(calls) != 0 {
 		t.Fatalf("CreateEpic calls = %d for a refused contract key, want 0", len(calls))
@@ -628,14 +628,14 @@ func TestEpicCreateRefusalNamesTheField(t *testing.T) {
 		errors.New("release_steps[0].undo: empty"))}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_create", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_create", `{"id":"`+testEpicID+`"}`)
 
 	if !outcome.isError {
-		t.Fatalf("epic_create returned %q without isError", outcome.text)
+		t.Fatalf("change_create returned %q without isError", outcome.text)
 	}
 	want := "invalid_argument: release_steps[0].undo: empty"
 	if outcome.text != want {
-		t.Fatalf("epic_create error text = %q, want %q", outcome.text, want)
+		t.Fatalf("change_create error text = %q, want %q", outcome.text, want)
 	}
 }
 
@@ -644,17 +644,17 @@ func TestEpicCreateAlreadyExistsNamesTheID(t *testing.T) {
 		fmt.Errorf("id: %s is already in the database", testEpicID))}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_create", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_create", `{"id":"`+testEpicID+`"}`)
 
 	if !outcome.isError {
-		t.Fatalf("epic_create returned %q without isError", outcome.text)
+		t.Fatalf("change_create returned %q without isError", outcome.text)
 	}
 	want := "already_exists: id: " + testEpicID + " is already in the database"
 	if outcome.text != want {
-		t.Fatalf("epic_create error text = %q, want %q", outcome.text, want)
+		t.Fatalf("change_create error text = %q, want %q", outcome.text, want)
 	}
 	if !strings.Contains(outcome.text, "id:") {
-		t.Fatalf("epic_create error text %q does not name the id field", outcome.text)
+		t.Fatalf("change_create error text %q does not name the id field", outcome.text)
 	}
 }
 
@@ -662,22 +662,22 @@ func TestEpicGetSendsIDAndReturnsStoredEpic(t *testing.T) {
 	fake := &fakeEpics{getReply: &v1.GetEpicResponse{Epic: storedEpicOf(fullContract())}}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	calls := fake.calls().gets
 	if len(calls) != 1 || calls[0].GetId() != testEpicID || !calls[0].GetHistory() {
 		t.Fatalf("GetEpic requests = %v, want one for %s with history", calls, testEpicID)
 	}
-	wantHead := "epic demo-0a1b2c3/epic-login: Login with passkeys\nphase: accepted\npaused: no\n" +
+	wantHead := "change demo-0a1b2c3/epic-login: Login with passkeys\nphase: accepted\npaused: no\n" +
 		"open questions: 0\ntasks: 0\nparts:\n"
 	if !strings.HasPrefix(outcome.text, wantHead) {
-		t.Fatalf("epic_get text = %q, want a summary that starts %q", outcome.text, wantHead)
+		t.Fatalf("change_get text = %q, want a summary that starts %q", outcome.text, wantHead)
 	}
 	if !strings.Contains(outcome.text, "\n  decisions: 2 items, ") {
-		t.Fatalf("epic_get text = %q, want the decisions part with two items", outcome.text)
+		t.Fatalf("change_get text = %q, want the decisions part with two items", outcome.text)
 	}
 }
 
@@ -691,10 +691,10 @@ func TestEpicListReturnsSummaries(t *testing.T) {
 	fake := &fakeEpics{listReply: listed}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_list", `{}`)
+	outcome := p.tool("change_list", `{}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_list returned an error: %s", outcome.text)
+		t.Fatalf("change_list returned an error: %s", outcome.text)
 	}
 	if n := len(fake.calls().lists); n != 1 {
 		t.Fatalf("ListEpics calls = %d, want 1", n)
@@ -702,22 +702,22 @@ func TestEpicListReturnsSummaries(t *testing.T) {
 	var got v1.ListEpicsResponse
 	unmarshalResult(t, outcome.text, &got)
 	if !proto.Equal(&got, listed) {
-		t.Fatalf("epic_list result = %s, want the summaries", outcome.text)
+		t.Fatalf("change_list result = %s, want the summaries", outcome.text)
 	}
 }
 
 func TestEpicListWithNoEpicsEmitsAnEmptyArray(t *testing.T) {
 	p := newPeer(t, nil, &fakeEpics{listReply: &v1.ListEpicsResponse{}})
 
-	outcome := p.tool("epic_list", `{}`)
+	outcome := p.tool("change_list", `{}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_list returned an error: %s", outcome.text)
+		t.Fatalf("change_list returned an error: %s", outcome.text)
 	}
 	object := decodeObject(t, outcome.text)
 	epics, ok := object["epics"].([]any)
 	if !ok || len(epics) != 0 {
-		t.Fatalf("epic_list result = %s, want an explicit empty epics array", outcome.text)
+		t.Fatalf("change_list result = %s, want an explicit empty epics array", outcome.text)
 	}
 }
 
@@ -729,20 +729,20 @@ func TestEpicAnswerNoteSendsNoQuestionAndReturnsDecisionWithWarning(t *testing.T
 	fake := &fakeEpics{answerReply: reply, getReply: &v1.GetEpicResponse{Epic: storedEpicOf(fullContract())}}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_answer",
-		`{"epicId":"`+testEpicID+`","id":"D3","text":"Yes, ship it."}`)
+	outcome := p.tool("change_answer",
+		`{"changeId":"`+testEpicID+`","id":"D3","text":"Yes, ship it."}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_answer returned an error: %s", outcome.text)
+		t.Fatalf("change_answer returned an error: %s", outcome.text)
 	}
 	calls := fake.calls().answers
 	want := &v1.AnswerEpicRequest{EpicId: testEpicID, Id: "D3", Text: "Yes, ship it."}
 	if len(calls) != 1 || !proto.Equal(calls[0], want) {
 		t.Fatalf("AnswerEpic requests = %v, want %v", calls, want)
 	}
-	wantText := "epic " + testEpicID + ": phase accepted\nrecorded note D3\nwarning: questions are open: Q2"
+	wantText := "change " + testEpicID + ": phase accepted\nrecorded note D3\nwarning: questions are open: Q2"
 	if outcome.text != wantText {
-		t.Fatalf("epic_answer text = %q, want %q", outcome.text, wantText)
+		t.Fatalf("change_answer text = %q, want %q", outcome.text, wantText)
 	}
 }
 
@@ -753,11 +753,11 @@ func TestEpicAnswerSendsQuestionAndReturnsDecision(t *testing.T) {
 	fake := &fakeEpics{answerReply: reply, getReply: &v1.GetEpicResponse{Epic: storedEpicOf(fullContract())}}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_answer",
-		`{"epicId":"`+testEpicID+`","id":"D3","text":"Yes, ship it.","question":"Q2"}`)
+	outcome := p.tool("change_answer",
+		`{"changeId":"`+testEpicID+`","id":"D3","text":"Yes, ship it.","question":"Q2"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_answer returned an error: %s", outcome.text)
+		t.Fatalf("change_answer returned an error: %s", outcome.text)
 	}
 	calls := fake.calls().answers
 	want := &v1.AnswerEpicRequest{EpicId: testEpicID, Id: "D3", Text: "Yes, ship it.", Question: "Q2"}
@@ -765,13 +765,13 @@ func TestEpicAnswerSendsQuestionAndReturnsDecision(t *testing.T) {
 		t.Fatalf("AnswerEpic requests = %v, want %v", calls, want)
 	}
 	// The request names no choice, which the service refuses but the fake accepts, so the line gives the empty choice.
-	wantText := "epic " + testEpicID + ": phase accepted\nrecorded decision D3 answering Q2 with "
+	wantText := "change " + testEpicID + ": phase accepted\nrecorded decision D3 answering Q2 with "
 	if outcome.text != wantText {
-		t.Fatalf("epic_answer text = %q, want %q", outcome.text, wantText)
+		t.Fatalf("change_answer text = %q, want %q", outcome.text, wantText)
 	}
 }
 
-// TestEpicAnswerSendsChoiceAsGiven checks that epic_answer sends the choice an answer names, and sends text only when
+// TestEpicAnswerSendsChoiceAsGiven checks that change_answer sends the choice an answer names, and sends text only when
 // the answer gives it.
 func TestEpicAnswerSendsChoiceAsGiven(t *testing.T) {
 	t.Parallel()
@@ -782,12 +782,12 @@ func TestEpicAnswerSendsChoiceAsGiven(t *testing.T) {
 	}{
 		{
 			name: "declared choice without text",
-			args: `{"epicId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"retry"}`,
+			args: `{"changeId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"retry"}`,
 			want: &v1.AnswerEpicRequest{EpicId: testEpicID, Id: "D3", Question: "Q2", Choice: "retry"},
 		},
 		{
 			name: "other with text",
-			args: `{"epicId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"other","text":"Use OIDC."}`,
+			args: `{"changeId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"other","text":"Use OIDC."}`,
 			want: &v1.AnswerEpicRequest{EpicId: testEpicID, Id: "D3", Question: "Q2", Choice: "other",
 				Text: "Use OIDC."},
 		},
@@ -801,10 +801,10 @@ func TestEpicAnswerSendsChoiceAsGiven(t *testing.T) {
 			fake := &fakeEpics{answerReply: reply}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_answer", tc.args)
+			outcome := p.tool("change_answer", tc.args)
 
 			if outcome.isError {
-				t.Fatalf("epic_answer returned an error: %s", outcome.text)
+				t.Fatalf("change_answer returned an error: %s", outcome.text)
 			}
 			calls := fake.calls().answers
 			if len(calls) != 1 || !proto.Equal(calls[0], tc.want) {
@@ -826,14 +826,14 @@ func TestEpicAnswerRefusedChoiceIsErrorText(t *testing.T) {
 	}{
 		{
 			name: "choice the question lacks",
-			args: `{"epicId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"maybe"}`,
+			args: `{"changeId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"maybe"}`,
 			refusal: connect.NewError(connect.CodeInvalidArgument,
 				errors.New("choice: Q2 offers no choice maybe")),
 			want: "invalid_argument: choice: Q2 offers no choice maybe",
 		},
 		{
 			name: "other with no text",
-			args: `{"epicId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"other"}`,
+			args: `{"changeId":"` + testEpicID + `","id":"D3","question":"Q2","choice":"other"}`,
 			refusal: connect.NewError(connect.CodeInvalidArgument,
 				errors.New("text: empty")),
 			want: "invalid_argument: text: empty",
@@ -845,13 +845,13 @@ func TestEpicAnswerRefusedChoiceIsErrorText(t *testing.T) {
 			fake := &fakeEpics{err: tc.refusal}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_answer", tc.args)
+			outcome := p.tool("change_answer", tc.args)
 
 			if !outcome.isError {
-				t.Fatalf("epic_answer returned %q without isError", outcome.text)
+				t.Fatalf("change_answer returned %q without isError", outcome.text)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_answer error text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_answer error text = %q, want %q", outcome.text, tc.want)
 			}
 		})
 	}
@@ -862,14 +862,14 @@ func TestEpicAnswerRefusalNamesTheField(t *testing.T) {
 		errors.New("id: D3 was recorded with other text"))}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_answer", `{"epicId":"`+testEpicID+`","id":"D3","text":"No."}`)
+	outcome := p.tool("change_answer", `{"changeId":"`+testEpicID+`","id":"D3","text":"No."}`)
 
 	if !outcome.isError {
-		t.Fatalf("epic_answer returned %q without isError", outcome.text)
+		t.Fatalf("change_answer returned %q without isError", outcome.text)
 	}
 	want := "already_exists: id: D3 was recorded with other text"
 	if outcome.text != want {
-		t.Fatalf("epic_answer error text = %q, want %q", outcome.text, want)
+		t.Fatalf("change_answer error text = %q, want %q", outcome.text, want)
 	}
 }
 
@@ -882,19 +882,19 @@ func TestEpicFollowReturnsTheCounts(t *testing.T) {
 	fake := &fakeEpics{followReply: reply}
 	p := newPeer(t, nil, fake)
 
-	outcome := p.tool("epic_follow", `{}`)
+	outcome := p.tool("change_follow", `{}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_follow returned an error: %s", outcome.text)
+		t.Fatalf("change_follow returned an error: %s", outcome.text)
 	}
 	calls := fake.calls()
 	if n := calls.total(); n != 1 || len(calls.follows) != 1 {
-		t.Fatalf("epic_follow made %d service calls, want one FollowEpics", n)
+		t.Fatalf("change_follow made %d service calls, want one FollowEpics", n)
 	}
 	var got v1.FollowEpicsResponse
 	unmarshalResult(t, outcome.text, &got)
 	if !proto.Equal(&got, reply) {
-		t.Fatalf("epic_follow result = %s, want the counts", outcome.text)
+		t.Fatalf("change_follow result = %s, want the counts", outcome.text)
 	}
 }
 
@@ -902,15 +902,15 @@ func TestEpicFollowWithNoCountsEmitsAnEmptyArray(t *testing.T) {
 	t.Parallel()
 	p := newPeer(t, nil, &fakeEpics{followReply: &v1.FollowEpicsResponse{}})
 
-	outcome := p.tool("epic_follow", `{}`)
+	outcome := p.tool("change_follow", `{}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_follow returned an error: %s", outcome.text)
+		t.Fatalf("change_follow returned an error: %s", outcome.text)
 	}
 	object := decodeObject(t, outcome.text)
 	follows, ok := object["follows"].([]any)
 	if !ok || len(follows) != 0 {
-		t.Fatalf("epic_follow result = %s, want an explicit empty follows array", outcome.text)
+		t.Fatalf("change_follow result = %s, want an explicit empty follows array", outcome.text)
 	}
 }
 
@@ -922,32 +922,32 @@ func TestEpicToolsRefuseUnknownKeysBeforeAnyCall(t *testing.T) {
 	}{
 		{
 			name: "create unknown id key",
-			tool: "epic_create",
+			tool: "change_create",
 			args: `{"id":"` + testEpicID + `","bogus":"x"}`,
 		},
 		{
 			name: "create unknown top-level key",
-			tool: "epic_create",
+			tool: "change_create",
 			args: `{"id":"` + testEpicID + `","bogus":1}`,
 		},
 		{
 			name: "create unknown decision key",
-			tool: "epic_create",
+			tool: "change_create",
 			args: `{"id":"` + testEpicID + `","decisions":[{"id":"D1","text":"t","bogus":1}]}`,
 		},
-		{name: "get unknown key", tool: "epic_get", args: `{"id":"` + testEpicID + `","bogus":1}`},
-		{name: "list unknown key", tool: "epic_list", args: `{"bogus":1}`},
-		{name: "follow unknown key", tool: "epic_follow", args: `{"bogus":1}`},
+		{name: "get unknown key", tool: "change_get", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "list unknown key", tool: "change_list", args: `{"bogus":1}`},
+		{name: "follow unknown key", tool: "change_follow", args: `{"bogus":1}`},
 		{
 			name: "answer unknown key",
-			tool: "epic_answer",
-			args: `{"epicId":"` + testEpicID + `","id":"D1","text":"t","bogus":1}`,
+			tool: "change_answer",
+			args: `{"changeId":"` + testEpicID + `","id":"D1","text":"t","bogus":1}`,
 		},
-		{name: "pause unknown key", tool: "epic_pause", args: `{"id":"` + testEpicID + `","bogus":1}`},
-		{name: "resume unknown key", tool: "epic_resume", args: `{"id":"` + testEpicID + `","bogus":1}`},
-		{name: "stop unknown key", tool: "epic_stop", args: `{"id":"` + testEpicID + `","bogus":1}`},
-		{name: "retry unknown key", tool: "epic_retry", args: `{"id":"` + testEpicID + `","bogus":1}`},
-		{name: "release unknown key", tool: "epic_release", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "pause unknown key", tool: "change_pause", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "resume unknown key", tool: "change_resume", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "stop unknown key", tool: "change_stop", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "retry unknown key", tool: "change_retry", args: `{"id":"` + testEpicID + `","bogus":1}`},
+		{name: "release unknown key", tool: "change_release", args: `{"id":"` + testEpicID + `","bogus":1}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -985,20 +985,20 @@ func TestEpicControlSendsOneCallAndReturnsTheEpic(t *testing.T) {
 		want string
 	}{
 		{
-			tool: "epic_pause", ids: func(c epicCalls) []string { return requestIDs(c.pauses) },
-			want: "epic " + testEpicID + ": phase accepted\npaused",
+			tool: "change_pause", ids: func(c epicCalls) []string { return requestIDs(c.pauses) },
+			want: "change " + testEpicID + ": phase accepted\npaused",
 		},
 		{
-			tool: "epic_stop", ids: func(c epicCalls) []string { return requestIDs(c.stops) },
-			want: "epic " + testEpicID + ": phase accepted\nstopped its release, so no further step starts",
+			tool: "change_stop", ids: func(c epicCalls) []string { return requestIDs(c.stops) },
+			want: "change " + testEpicID + ": phase accepted\nstopped its release, so no further step starts",
 		},
 		{
-			tool: "epic_retry", ids: func(c epicCalls) []string { return requestIDs(c.retries) },
-			want: "epic " + testEpicID + ": phase accepted\nended the park",
+			tool: "change_retry", ids: func(c epicCalls) []string { return requestIDs(c.retries) },
+			want: "change " + testEpicID + ": phase accepted\nended the park",
 		},
 		{
-			tool: "epic_release", ids: func(c epicCalls) []string { return requestIDs(c.releases) },
-			want: "epic " + testEpicID + ": phase accepted\nrelease started",
+			tool: "change_release", ids: func(c epicCalls) []string { return requestIDs(c.releases) },
+			want: "change " + testEpicID + ": phase accepted\nrelease started",
 		},
 	}
 	for _, tc := range cases {
@@ -1031,7 +1031,7 @@ func TestEpicControlSendsOneCallAndReturnsTheEpic(t *testing.T) {
 	}
 }
 
-// TestEpicRetryPassesTheNodeInOneCall checks that epic_retry sends one RetryEpic call carrying the node it names,
+// TestEpicRetryPassesTheNodeInOneCall checks that change_retry sends one RetryEpic call carrying the node it names,
 // and an empty node when it names none.
 func TestEpicRetryPassesTheNodeInOneCall(t *testing.T) {
 	t.Parallel()
@@ -1050,17 +1050,17 @@ func TestEpicRetryPassesTheNodeInOneCall(t *testing.T) {
 			fake := &fakeEpics{retryReply: &v1.RetryEpicResponse{Epic: stored}}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_retry", tc.args)
+			outcome := p.tool("change_retry", tc.args)
 
 			if outcome.isError {
-				t.Fatalf("epic_retry returned an error: %s", outcome.text)
+				t.Fatalf("change_retry returned an error: %s", outcome.text)
 			}
 			calls := fake.calls()
 			if n := calls.total(); n != 1 {
-				t.Fatalf("epic_retry made %d service calls, want 1", n)
+				t.Fatalf("change_retry made %d service calls, want 1", n)
 			}
 			if len(calls.retries) != 1 {
-				t.Fatalf("epic_retry made %d RetryEpic calls, want 1", len(calls.retries))
+				t.Fatalf("change_retry made %d RetryEpic calls, want 1", len(calls.retries))
 			}
 			if got := calls.retries[0]; got.GetId() != testEpicID || got.GetNode() != tc.node {
 				t.Fatalf("RetryEpic request = id %q node %q, want id %q node %q",
@@ -1070,7 +1070,7 @@ func TestEpicRetryPassesTheNodeInOneCall(t *testing.T) {
 	}
 }
 
-// TestEpicReleasePassesTheIDInOneCall checks that epic_release sends one ReleaseEpic call carrying the id.
+// TestEpicReleasePassesTheIDInOneCall checks that change_release sends one ReleaseEpic call carrying the id.
 func TestEpicReleasePassesTheIDInOneCall(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -1080,7 +1080,7 @@ func TestEpicReleasePassesTheIDInOneCall(t *testing.T) {
 	}{
 		{
 			name: "id only", args: `{"id":"` + testEpicID + `"}`,
-			want: "epic " + testEpicID + ": phase accepted\nrelease started",
+			want: "change " + testEpicID + ": phase accepted\nrelease started",
 		},
 	}
 	for _, tc := range cases {
@@ -1090,23 +1090,23 @@ func TestEpicReleasePassesTheIDInOneCall(t *testing.T) {
 			fake := &fakeEpics{releaseReply: &v1.ReleaseEpicResponse{Epic: stored}}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_release", tc.args)
+			outcome := p.tool("change_release", tc.args)
 
 			if outcome.isError {
-				t.Fatalf("epic_release returned an error: %s", outcome.text)
+				t.Fatalf("change_release returned an error: %s", outcome.text)
 			}
 			calls := fake.calls()
 			if n := calls.total(); n != 1 {
-				t.Fatalf("epic_release made %d service calls, want 1", n)
+				t.Fatalf("change_release made %d service calls, want 1", n)
 			}
 			if len(calls.releases) != 1 {
-				t.Fatalf("epic_release made %d ReleaseEpic calls, want 1", len(calls.releases))
+				t.Fatalf("change_release made %d ReleaseEpic calls, want 1", len(calls.releases))
 			}
 			if got := calls.releases[0]; got.GetId() != testEpicID {
 				t.Fatalf("ReleaseEpic request = id %q, want id %q", got.GetId(), testEpicID)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_release text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_release text = %q, want %q", outcome.text, tc.want)
 			}
 		})
 	}
@@ -1122,12 +1122,12 @@ func TestEpicResumeResultCarriesEpicAndResumed(t *testing.T) {
 	}{
 		{
 			name: "every limited step resumed", resumed: []string{"step-a", "step-b"},
-			want: "epic " + testEpicID + ": phase accepted\n" +
+			want: "change " + testEpicID + ": phase accepted\n" +
 				"resumed 2 limited steps: step-a, step-b",
 		},
 		{
 			name: "none resumed", resumed: nil,
-			want: "epic " + testEpicID + ": phase accepted\n" +
+			want: "change " + testEpicID + ": phase accepted\n" +
 				"resumed 0 limited steps",
 		},
 	}
@@ -1140,16 +1140,16 @@ func TestEpicResumeResultCarriesEpicAndResumed(t *testing.T) {
 			}}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_resume", `{"id":"`+testEpicID+`"}`)
+			outcome := p.tool("change_resume", `{"id":"`+testEpicID+`"}`)
 
 			if outcome.isError {
-				t.Fatalf("epic_resume returned an error: %s", outcome.text)
+				t.Fatalf("change_resume returned an error: %s", outcome.text)
 			}
 			if n := fake.calls().total(); n != 1 {
-				t.Fatalf("epic_resume made %d service calls, want 1", n)
+				t.Fatalf("change_resume made %d service calls, want 1", n)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_resume text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_resume text = %q, want %q", outcome.text, tc.want)
 			}
 		})
 	}
@@ -1160,11 +1160,11 @@ func TestEpicControlRefusalIsAnErrorCarryingItsText(t *testing.T) {
 		tool    string
 		refusal string
 	}{
-		{tool: "epic_pause", refusal: "epic " + testEpicID + " is already paused"},
-		{tool: "epic_resume", refusal: "epic " + testEpicID + " is not paused"},
-		{tool: "epic_stop", refusal: "epic " + testEpicID + " has no running turn"},
-		{tool: "epic_retry", refusal: "epic " + testEpicID + " is not parked"},
-		{tool: "epic_release", refusal: "epic " + testEpicID + " is not stopped"},
+		{tool: "change_pause", refusal: "change " + testEpicID + " is already paused"},
+		{tool: "change_resume", refusal: "change " + testEpicID + " is not paused"},
+		{tool: "change_stop", refusal: "change " + testEpicID + " has no running turn"},
+		{tool: "change_retry", refusal: "change " + testEpicID + " is not parked"},
+		{tool: "change_release", refusal: "change " + testEpicID + " is not stopped"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -1191,21 +1191,21 @@ func TestCallEpicToolRunsTheNamedTool(t *testing.T) {
 	stored := storedEpicOf(fullContract())
 	fake := &fakeEpics{pauseReply: &v1.PauseEpicResponse{Epic: stored}}
 
-	result, err := epicTableForTest(t, fake).Call(context.Background(), "epic_pause",
+	result, err := epicTableForTest(t, fake).Call(context.Background(), "change_pause",
 		json.RawMessage(`{"id":"`+testEpicID+`"}`))
 
 	if err != nil {
-		t.Fatalf("Table.Call(epic_pause) returned error: %v", err)
+		t.Fatalf("Table.Call(change_pause) returned error: %v", err)
 	}
 	if result.IsError || len(result.Content) != 1 {
-		t.Fatalf("Table.Call(epic_pause) = %+v, want one content block without error", result)
+		t.Fatalf("Table.Call(change_pause) = %+v, want one content block without error", result)
 	}
 	if ids := requestIDs(fake.calls().pauses); !slices.Equal(ids, []string{testEpicID}) {
 		t.Fatalf("PauseEpic request ids = %v, want [%s]", ids, testEpicID)
 	}
-	want := "epic " + testEpicID + ": phase accepted\npaused"
+	want := "change " + testEpicID + ": phase accepted\npaused"
 	if result.Content[0].Text != want {
-		t.Fatalf("Table.Call(epic_pause) text = %q, want %q", result.Content[0].Text, want)
+		t.Fatalf("Table.Call(change_pause) text = %q, want %q", result.Content[0].Text, want)
 	}
 }
 

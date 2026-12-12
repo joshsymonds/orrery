@@ -128,7 +128,7 @@ func TestCheckAmendEvidenceAction(t *testing.T) {
 
 func TestCheckAmendKeepsRefusesAPlannerConclusionOrKindChange(t *testing.T) {
 	t.Parallel()
-	requirements := []store.EpicRequirement{
+	requirements := []store.ChangeRequirement{
 		{ID: "R1", Item: amendedItem("the step restarts")},
 		{ID: "R2", Item: amendedItem("the step is quiet")},
 	}
@@ -176,7 +176,7 @@ func TestPromptListsTheEvidenceAmendments(t *testing.T) {
 		"- A1 R1 by planner [refused]: the test moved",
 		"  refused: the red holds at the base",
 		"- A2 R1 by owner [checking]: the owner's item",
-		`epic_get with {"id":"epic-1","part":"amendment","amendment":"A<n>"}`,
+		`change_get with {"id":"epic-1","part":"amendment","amendment":"A<n>"}`,
 		"## Triggers",
 	)
 	if prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers()); !strings.Contains(prompt,
@@ -188,11 +188,11 @@ func TestPromptListsTheEvidenceAmendments(t *testing.T) {
 // amendRunnerEpic stores the runner epic with a base and R1 naming a capture item, so the store can amend it.
 func amendRunnerEpic(t *testing.T, s *store.Store) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runnerEpicID, Repository: runnerRepo, Base: "base-1", Title: "Plan the runner", Approved: "approved",
 		Intent: "plan", Care: "serious", Approach: "one turn", ReleaseThen: "release it", Checks: "just check",
 		Phase: "accepted", Created: claimedAt().Add(-time.Minute), Changed: claimedAt().Add(-time.Minute),
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a quiet step restarts", Item: evidence.Item{
 				Capture: []string{"/usr/bin/go", "test", "./internal/enginehost/"}, Limit: 600,
 				Conclusion: "a quiet step survives a restart", Judge: "a judge", Kind: evidence.KindCapture,

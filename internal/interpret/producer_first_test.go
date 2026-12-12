@@ -13,10 +13,10 @@ import (
 const producerFirstBatch = "plan/S5/integrate"
 
 // producerFirstPlan returns a planner return of five tasks, each on its own file, in which task 3 depends on task 5.
-func producerFirstPlan() store.EpicPlan {
+func producerFirstPlan() store.PlannerTurnResult {
 	consumer := runTask("third", "c.go")
 	consumer.DependsOn = []string{"fifth"}
-	return store.EpicPlan{
+	return store.PlannerTurnResult{
 		Decisions: []string{},
 		Tasks: []store.EpicTaskInput{
 			runTask("first", "a.go"), runTask("second", "b.go"), consumer, runTask("fourth", "d.go"),
@@ -53,8 +53,8 @@ func TestProducerFirstComposesProducerBeforeConsumer(t *testing.T) {
 }
 
 // producerFirstTask returns the stored task seq, which depends on the tasks deps.
-func producerFirstTask(seq int64, deps ...int64) store.EpicTask {
-	return store.EpicTask{Seq: seq, DependsOn: deps}
+func producerFirstTask(seq int64, deps ...int64) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, DependsOn: deps}
 }
 
 // TestProducerFirstOrder: composeOrder orders a batch by the depends_on edges among its tasks, a chain of them through
@@ -64,20 +64,20 @@ func TestProducerFirstOrder(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
-		tasks []store.EpicTask
+		tasks []store.ChangeTask
 		seqs  []int64
 		want  []int64
 		cycle bool
 	}{
 		{
 			name:  "chain through a batch task",
-			tasks: []store.EpicTask{producerFirstTask(1, 3), producerFirstTask(2), producerFirstTask(3, 2)},
+			tasks: []store.ChangeTask{producerFirstTask(1, 3), producerFirstTask(2), producerFirstTask(3, 2)},
 			seqs:  []int64{1, 2, 3},
 			want:  []int64{2, 3, 1},
 		},
 		{
 			name: "dependency outside the batch orders nothing",
-			tasks: []store.EpicTask{
+			tasks: []store.ChangeTask{
 				producerFirstTask(1, 4), producerFirstTask(2), producerFirstTask(4, 2),
 			},
 			seqs: []int64{1, 2},
@@ -85,13 +85,13 @@ func TestProducerFirstOrder(t *testing.T) {
 		},
 		{
 			name:  "cycle has no order",
-			tasks: []store.EpicTask{producerFirstTask(1, 2), producerFirstTask(2, 1)},
+			tasks: []store.ChangeTask{producerFirstTask(1, 2), producerFirstTask(2, 1)},
 			seqs:  []int64{1, 2},
 			cycle: true,
 		},
 		{
 			name:  "task that depends on itself has no order",
-			tasks: []store.EpicTask{producerFirstTask(1, 1)},
+			tasks: []store.ChangeTask{producerFirstTask(1, 1)},
 			seqs:  []int64{1},
 			cycle: true,
 		},

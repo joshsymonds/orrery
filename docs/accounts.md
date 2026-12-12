@@ -1,8 +1,8 @@
 # LLM accounts, groups, pins and routes
 
-This document specifies the LLM accounts orrery sends requests under, the groups they sit in, the directory pins and the default that choose the account a request uses, and the route registry the gateway serves: the seats a request may be sent to, the contexts that pick a seat, the bindings inside each context, and the default context. It is the reference the accounts-pins epic builds to, and the round 9 web and Android epics consume it. It defines what is stored, who writes and who reads each part, how a request picks its account, which rules a change must pass, and which questions the owner is asked.
+This document specifies the LLM accounts orrery sends requests under, the groups they sit in, the directory pins and the default that choose the account a request uses, and the route registry the gateway serves: the seats a request may be sent to, the contexts that pick a seat, the bindings inside each context, and the default context. It is the reference for account pins and the round 9 web and Android clients. It defines what is stored, who writes and who reads each part, how a request picks its account, which rules a change must pass, and which questions the owner is asked.
 
-It does not define how the screens look, how the limits probe samples a limit, or how the gateway's request code is organised. Those belong to the epics that build them. Code is named by symbol, never by line.
+It does not define how the screens look, how the limits probe samples a limit, or how the gateway's request code is organised. Those belong to the changes that build them. Code is named by symbol, never by line.
 
 ## Terms
 
@@ -330,7 +330,7 @@ On success the command prints the number of seats and contexts the store holds, 
 
 `store.Reader.RoutesSnapshot` reads, in one read transaction that writes nothing, the route registry, the routing state of every account (its kind, its seat and its group), the pins, the default, the standing limit answers, and the token of every stored account. `internal/store/routes_snapshot.go` reads the tokens with `internal/store/queries.sql: ListLLMAccountTokens`, which reads every stored account, not only the accounts a context names. The gateway serves each request from that one snapshot, and a request that runs on no account carries no token.
 
-The gateway sends each token it reads only to `https://api.anthropic.com`, as the forward rule requires. `RoutesSnapshot` is the one token-bearing read this spec defines. A later epic that needs a token another way must add that read to this document before it ships, and it holds that read to the token rules above.
+The gateway sends each token it reads only to `https://api.anthropic.com`, as the forward rule requires. `RoutesSnapshot` is the one token-bearing read this spec defines. A later change that needs a token another way must add that read to this document before it ships, and it holds that read to the token rules above.
 
 The limits probe reads no token. It pins each request it sends with the `X-Orrery-Account` header (`internal/enginehost/limitprobe.go: limitProbePinHeader`), and the gateway takes the account's token from the snapshot. A probe pins subscription accounts only, since a billed account has no token to pin. The probe therefore needs no read of its own, and this spec adds none for it.
 
@@ -369,4 +369,4 @@ Cutover leaves every context's account unset when it imports routes, so each for
 
 ## Out of scope
 
-This document is the spec only. It leaves to the later epics the gateway's request handling, the accounts, groups, pins and routes screens, the account band and the head's meters, the limits probe's sampling, the inbox band and the cutover import. It does not define the usage view, which usage.md's reads serve. Token encryption is deferred, and this spec changes no patchbay code.
+This document is the spec only. It leaves to the later changes the gateway's request handling, the accounts, groups, pins and routes screens, the account band and the head's meters, the limits probe's sampling, the inbox band and the cutover import. It does not define the usage view, which usage.md's reads serve. Token encryption is deferred, and this spec changes no patchbay code.

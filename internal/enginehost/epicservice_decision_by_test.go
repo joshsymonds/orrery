@@ -56,7 +56,7 @@ func answerNoteAs(t *testing.T, client enginev1connect.EpicsClient, tc decisionB
 	return reply.Msg.GetDecision()
 }
 
-// TestDecisionByRecordsTheMakerOfEachCaller checks that a served epic_answer stores the maker its caller resolves to, and
+// TestDecisionByRecordsTheMakerOfEachCaller checks that a served change_answer stores the maker its caller resolves to, and
 // that the reply and GetEpic both carry it: a headless conversation and a pane with a Claude named by its session, a pane
 // with no Claude as the owner, a call with no headers as the owner, and a step as orreryd.
 func TestDecisionByRecordsTheMakerOfEachCaller(t *testing.T) {

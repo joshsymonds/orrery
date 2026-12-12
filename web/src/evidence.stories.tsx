@@ -4,7 +4,7 @@
 // with a log that is not available.
 
 import type { Stories } from "./catalog/story";
-import { EvidenceRuns as Runs, type LoadArtifact } from "./evidence";
+import { EvidenceRuns as Runs, type LoadArtifact, RunLog as Log } from "./evidence";
 import { gets } from "./fixtures/epics";
 import { createFixtureTransport } from "./fixtures/transport";
 import type { EvidenceRun as RunRecord } from "./gen/orrery/v1/epics_pb";
@@ -55,4 +55,14 @@ export const EvidenceRun: Stories = {
   "log-unavailable": () => (
     <Runs runs={[{ ...redRun, id: "ev-log-unavailable" }]} loadArtifact={loadArtifact} initiallyOpen />
   ),
+};
+
+export const RunLog: Stories = {
+  stdout: () => <Log run={redRun.id} stderr={false} loadArtifact={loadArtifact} />,
+  stderr: () => (
+    <Log run={redRun.id} stderr loadArtifact={async () => ({
+      data: new TextEncoder().encode("The shifts table has not been created."), mediaType: "text/plain",
+    })} />
+  ),
+  unavailable: () => <Log run="ev-log-unavailable" stderr={false} loadArtifact={loadArtifact} />,
 };

@@ -182,7 +182,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_guide",
 			Description: "Return the contract stage's rules as text: how to research, ask and answer questions, draft and " +
-				"propose a contract, run the steelman's passes and dispose of their items, what contract_accept refuses, " +
+				"propose an agreement, run steelman passes, dispose of findings, plan Changes, seek owner acceptance, " +
 				"the contract's sections and the Quality Bar. Read it before the stage. It takes no arguments and changes " +
 				"nothing.",
 			InputSchema: guide,

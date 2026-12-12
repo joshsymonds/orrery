@@ -22,7 +22,7 @@ func TestGapListKeysEachGapSource(t *testing.T) {
 		Ledger: []store.LedgerFinding{undetermined, undeterminedClosure, openEveryRound},
 		Rounds: []store.ReviewRound{{Round: 1, Revision: testRev, Outcome: outcomeFailed}},
 	}
-	tasks := []store.EpicTask{{
+	tasks := []store.ChangeTask{{
 		Seq: 4, Status: taskGap, Requirements: []string{"R1"}, Build: store.TaskBuild{Failure: "boom"},
 	}}
 

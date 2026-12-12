@@ -286,7 +286,7 @@ func wholeSeconds(d time.Duration) int64 {
 // action's words and conditions, decided by action's decision, and starts at at, with its next check at start plus check
 // and its deadline at start plus max. A wait already standing is ended by this one in the same write, and this one keeps
 // that wait's start, so its deadline is that start plus its own max. The tell names the words, each condition, the next
-// check and the deadline, and that epic_retry wakes the planner at once. The epic's park and phase are not touched.
+// check and the deadline, and that change_retry wakes the planner at once. The epic's park and phase are not touched.
 //
 // A condition that names the acting epic, or an epic no store holds, is a RefusalError, and writes nothing.
 func takeWait(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
@@ -431,7 +431,7 @@ func endWaitOfAction(ctx context.Context, queries *sqlcgen.Queries, action Plann
 }
 
 // waitTell is the tell a stored wait adds: the words it waits for, its conditions when it has any, the next check and the
-// deadline, and that epic_retry wakes the planner at once.
+// deadline, and that change_retry wakes the planner at once.
 func waitTell(words string, until []WaitCondition, next, deadline int64) string {
 	text := fmt.Sprintf("Waiting for %q.", words)
 	if len(until) > 0 {
@@ -441,7 +441,7 @@ func waitTell(words string, until []WaitCondition, next, deadline int64) string 
 		}
 		text += " Conditions: " + strings.Join(texts, "; ") + "."
 	}
-	return text + fmt.Sprintf(" Next check %s, deadline %s. epic_retry wakes the planner at once.",
+	return text + fmt.Sprintf(" Next check %s, deadline %s. change_retry wakes the planner at once.",
 		clockOf(next), clockOf(deadline))
 }
 

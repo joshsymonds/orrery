@@ -672,7 +672,7 @@ func newGateStepFixture(t *testing.T, script string) gateStepFixture {
 		t.Fatalf("write gates file: %v", err)
 	}
 	repo, linked := remoteGrantRepo(t, rig.root)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:         remoteGrantEpic,
 		Repository: repo,
 		Host:       remoteGrantAgent,

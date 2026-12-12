@@ -113,7 +113,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock
 		{
 			Name:        "evidence_list",
 			Step:        true,
-			Description: "List an epic's evidence runs.",
+			Description: "List a change's evidence runs.",
 			InputSchema: listInput,
 			Handler:     evidenceListHandler(evidence, clock),
 		},

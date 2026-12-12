@@ -11,7 +11,7 @@ import (
 
 // decisionsSection returns the Decisions section the release integrator's prompt gives epic: the section
 // planner.WriteSection writes from planner.DecisionsSummary, as release_integrator_prompt.go writes it.
-func decisionsSection(epic store.EpicRow) string {
+func decisionsSection(epic store.ChangeRow) string {
 	var out strings.Builder
 	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	return out.String()
@@ -19,7 +19,7 @@ func decisionsSection(epic store.EpicRow) string {
 
 // decidedReleaseEpic returns a release epic with two decisions: the answer to its question Q1, which was answered with
 // the choice v-prefixed, and a decision whose text runs over two sentences, so a cut of it shows.
-func decidedReleaseEpic() store.EpicRow {
+func decidedReleaseEpic() store.ChangeRow {
 	epic := releaseDecisionsEpic()
 	epic.Questions = []store.EpicQuestion{{Seq: 1, Text: "Which tag name?", Choice: "v-prefixed"}}
 	epic.Decisions = []store.EpicDecision{
@@ -33,8 +33,8 @@ func decidedReleaseEpic() store.EpicRow {
 }
 
 // releaseDecisionsEpic returns a release epic with one release step and no decision.
-func releaseDecisionsEpic() store.EpicRow {
-	return store.EpicRow{
+func releaseDecisionsEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID: "repo/epic-x", Title: "Release the epic", Repository: "/repo/epic-x", Base: "base111",
 		ReleaseThen: "The tag is on main.",
 		ReleaseSteps: []store.EpicReleaseStep{
@@ -61,7 +61,7 @@ func TestReleasePromptsCarryDecisions(t *testing.T) {
 }
 
 // assertReleasePromptsHold checks that the release step, judge and release review prompts of epic each hold want.
-func assertReleasePromptsHold(t *testing.T, epic store.EpicRow, want string) {
+func assertReleasePromptsHold(t *testing.T, epic store.ChangeRow, want string) {
 	t.Helper()
 	prompts := []struct{ name, prompt string }{
 		{"release step", releaseStepPrompt(epic.ReleaseSteps[0], "0123abcd", epic)},

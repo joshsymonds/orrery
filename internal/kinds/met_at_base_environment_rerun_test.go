@@ -52,9 +52,9 @@ func envNodeRunAtBase() store.NodeRun {
 func TestMetAtBaseQuestionEnvironmentExitRerunJudgedHolds(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	rows := Rows{
-		Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+		Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 		Evidence: []store.EvidenceRun{envRedExited("R1"), envRedJudgedHolds("R1 rerun")},
 	}
 	if got, want := MetAtBase(node, rows), []string{"R1"}; !reflect.DeepEqual(got, want) {
@@ -74,7 +74,7 @@ func TestMetAtBaseQuestionEnvironmentExitRerunJudgedHolds(t *testing.T) {
 func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: envNodeRunAtBase()}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	integrated := store.NodeRun{
 		ID: "int-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
 	}
@@ -83,7 +83,7 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 		Verdict: evidence.VerdictHolds, Passed: true,
 	}
 	rows := Rows{
-		Epic:     store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+		Epic:     store.ChangeRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.ChangeRequirement{r1}},
 		Runs:     []store.NodeRun{envNodeRunAtBase(), integrated},
 		Evidence: []store.EvidenceRun{envRedExited("R1"), envRedPassed("R1 rerun"), green},
 	}
@@ -101,9 +101,9 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	rows := Rows{
-		Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+		Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 		Evidence: []store.EvidenceRun{
 			envRedExited(
 				"R1",
@@ -128,9 +128,9 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 func TestMetAtBaseQuestionEnvironmentExitNoRerun(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	rows := Rows{
-		Epic:     store.EpicRow{Requirements: []store.EpicRequirement{r1}},
+		Epic:     store.ChangeRow{Requirements: []store.ChangeRequirement{r1}},
 		Evidence: []store.EvidenceRun{envRedJudgedHolds("R1")},
 	}
 	if got, want := MetAtBase(node, rows), []string{"R1"}; !reflect.DeepEqual(got, want) {
@@ -142,7 +142,7 @@ func TestMetAtBaseQuestionEnvironmentExitNoRerun(t *testing.T) {
 // the epic's base still counts as red at the base, so Unbuilt does not name the Requirement for it.
 func TestMetAtBaseQuestionEnvironmentExitFirstRunPassedIsRedAtBase(t *testing.T) {
 	t.Parallel()
-	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	integrated := store.NodeRun{
 		ID: "int-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
 	}
@@ -151,7 +151,7 @@ func TestMetAtBaseQuestionEnvironmentExitFirstRunPassedIsRedAtBase(t *testing.T)
 		Verdict: evidence.VerdictHolds, Passed: true,
 	}
 	rows := Rows{
-		Epic:     store.EpicRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.EpicRequirement{r1}},
+		Epic:     store.ChangeRow{Base: "base-1", StoredBase: "base-1", Requirements: []store.ChangeRequirement{r1}},
 		Runs:     []store.NodeRun{envNodeRunAtBase(), integrated},
 		Evidence: []store.EvidenceRun{envRedPassed("R1"), green},
 	}

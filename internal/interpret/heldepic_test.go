@@ -15,7 +15,7 @@ func TestDesignHeldEpicRunsNoPlannerTurn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: store.PhaseHeld,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(),
 	}); err != nil {

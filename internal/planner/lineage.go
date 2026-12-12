@@ -65,7 +65,7 @@ func failedSeq(id string) (int64, bool) {
 // line of a task planned after the owner answered starts again at that task. epic's tasks are read as the turn sees
 // them, and triggers reads the triggers each earlier turn claimed.
 func spentLines(
-	ctx context.Context, triggers triggerReader, epic store.EpicRow, claimed []store.EpicTrigger,
+	ctx context.Context, triggers triggerReader, epic store.ChangeRow, claimed []store.EpicTrigger,
 ) ([]SpentLine, error) {
 	var spent []SpentLine
 	for _, trigger := range claimed {
@@ -86,7 +86,7 @@ func spentLines(
 
 // lineOf returns the line of failed task seq of epic, oldest first: seq, then each task it replaced, followed back as
 // spentLines gives. A task epic does not hold as failed has no line.
-func lineOf(ctx context.Context, triggers triggerReader, epic store.EpicRow, seq int64) ([]int64, error) {
+func lineOf(ctx context.Context, triggers triggerReader, epic store.ChangeRow, seq int64) ([]int64, error) {
 	var line []int64
 	for {
 		task, ok := failedTask(epic.Tasks, seq)
@@ -109,10 +109,10 @@ func lineOf(ctx context.Context, triggers triggerReader, epic store.EpicRow, seq
 }
 
 // failedTask returns the task seq of tasks when it is failed.
-func failedTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func failedTask(tasks []store.ChangeTask, seq int64) (store.ChangeTask, bool) {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 || tasks[i].Status != taskFailed {
-		return store.EpicTask{}, false
+		return store.ChangeTask{}, false
 	}
 	return tasks[i], true
 }
@@ -120,7 +120,7 @@ func failedTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
 // replacedBy returns the lowest seq of a failed task that task replaced: one planned before task whose trigger
 // T<seq>-failed is among claimed, the triggers of the turn that planned task, and that shares a claimed or contributed
 // Requirement or a file with it.
-func replacedBy(tasks []store.EpicTask, task store.EpicTask, claimed []store.EpicTrigger) (int64, bool) {
+func replacedBy(tasks []store.ChangeTask, task store.ChangeTask, claimed []store.EpicTrigger) (int64, bool) {
 	var lowest int64
 	for _, trigger := range claimed {
 		seq, ok := failedSeq(trigger.ID)
@@ -159,8 +159,9 @@ func overlaps(claims, contributes, files, otherClaims, otherContributes, otherFi
 func spentLineText(line SpentLine) string {
 	return fmt.Sprintf(
 		"- T%d failed after replacing a failed task, so its line has failed %d times (%s). A further try is "+
-			"your judgment: plan a try that changes what the failures point at, or amend_evidence when the failure is "+
-			"in a Requirement's evidence item. Ask the owner only to give up on the change or to change its scope.",
+			"your judgment: plan a try that changes what the failures point at. For a Requirement's proof, ask "+
+			"the Director for a delivery decision or use amend_evidence only without a Plan. "+
+			"Ask the owner only to give up on the change or to change its scope.",
 		line.Task(),
 		len(line.Failed),
 		line.labels(),

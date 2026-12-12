@@ -18,7 +18,7 @@ const epic = "widgets-5d0c1a7/rota";
 const slug = "rota";
 const repository = "/home/owner/code/widgets";
 const steeringNow = "sess-steer";
-const unansweredText = "The server did not answer, so the move may have gone through. Reading the epic again…";
+const unansweredText = "The server did not answer, so the move may have gone through. Reading the Change again…";
 
 // rowOf is a row with the given fields, and the others of a live pane's shape.
 function rowOf(init: Partial<Row>): Row {
@@ -272,7 +272,7 @@ test("SteerMenu: the menu draws its head, the steerer marked and not choosable, 
 
     const fresh = one(menu, ".steer-row.new");
     assert.equal(one(fresh, ".t").textContent, "A new conversation in widgets");
-    assert.equal(one(fresh, ".s").textContent, "starts with the contract and the epic’s log");
+    assert.equal(one(fresh, ".s").textContent, "starts with the contract and the Change’s log");
   }));
 
 test("SteerMenu: a row sends one move with the epic and its session, the rows wait on its answer, and a click meanwhile sends nothing", (t) =>

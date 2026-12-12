@@ -729,7 +729,7 @@ test("an epic with an open question never has an empty blocker, even when paused
 });
 
 test("an epic with no detail reads epic unavailable, and its state and blocker are empty", () => {
-  assert.deepEqual(lineOf(makeEpic({}), undefined), { count: "epic unavailable", state: "", blocker: "" });
+  assert.deepEqual(lineOf(makeEpic({}), undefined), { count: "Change unavailable", state: "", blocker: "" });
 });
 
 // The clock the epic line tests read at: unix seconds.

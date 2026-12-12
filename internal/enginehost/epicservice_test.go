@@ -47,7 +47,9 @@ const fixedSteerID = "steering-fixed"
 type fixedSteering struct{}
 
 // Start returns fixedSteerID.
-func (fixedSteering) Start(context.Context, store.EpicRow) (string, error) { return fixedSteerID, nil }
+func (fixedSteering) Start(context.Context, store.ChangeRow) (string, error) {
+	return fixedSteerID, nil
+}
 
 // Stop does nothing.
 func (fixedSteering) Stop(context.Context, string) error { return nil }
@@ -86,7 +88,7 @@ func newEpicsClient(t *testing.T, path string) enginev1connect.EpicsClient {
 	return enginev1connect.NewEpicsClient(unixHTTPClient(t, path), "http://epics.invalid")
 }
 
-// epicCreate is a contract to propose and accept in a test's store, and the decisions and workflow of the epic_create
+// epicCreate is a contract to propose and accept in a test's store, and the decisions and workflow of the change_create
 // that makes an epic of it.
 type epicCreate struct {
 	Contract  *v1.EpicContract
@@ -449,7 +451,7 @@ func TestEpicCreateStoresMergedReviewers(t *testing.T) {
 }
 
 // TestEpicCreateRefusesBadReviewerEntry asserts an entry of the project file, or a reviewer of the contract, that the
-// layers cannot hold is refused InvalidArgument with the message naming its file or epic_create, its entry and its
+// layers cannot hold is refused InvalidArgument with the message naming its file or change_create, its entry and its
 // key, and nothing is stored.
 func TestEpicCreateRefusesBadReviewerEntry(t *testing.T) {
 	t.Parallel()
@@ -472,7 +474,7 @@ func TestEpicCreateRefusesBadReviewerEntry(t *testing.T) {
 			declared: []*v1.EpicReviewer{{Name: "floor", Limit: new(int64(0))}},
 			want: func(repo string) string {
 				return "merge the reviewers of " + repo +
-					": epic_create: reviewers[0] floor: limit: must be at least 1 second"
+					": change_create: reviewers[0] floor: limit: must be at least 1 second"
 			},
 		},
 	}
@@ -557,7 +559,7 @@ func TestEpicGetShowsStoredReportOnceWritten(t *testing.T) {
 	ctx := t.Context()
 	st := epicTestStore(t)
 	now := time.Unix(turnStarted, 0)
-	row := store.EpicRow{
+	row := store.ChangeRow{
 		ID:         epicServiceID,
 		Repository: releaseTestRepo,
 		Base:       releaseTestBase,

@@ -73,7 +73,7 @@ func (w replanWorld) answerStop(actions ...store.EpicActionInput) {
 	if err != nil {
 		w.t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "answer the release's stop", Outcome: "work", Actions: actions,
 	}
 	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {

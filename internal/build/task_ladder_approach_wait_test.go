@@ -23,7 +23,7 @@ func ladderApproachWaitBuild(stage string, attempt int64) store.TaskBuild {
 
 // ladderApproachWaitView returns the view of open task 3 of decideEpic on build, with versions stored and no step.
 func ladderApproachWaitView(build store.TaskBuild, versions ...store.TaskVersion) View {
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: build, Versions: versions}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: build, Versions: versions}
 	return View{Epic: decideEpic, Task: task}
 }
 

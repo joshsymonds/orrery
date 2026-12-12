@@ -168,7 +168,7 @@ class ShapesTranscriptTest {
     @Test
     fun epicCreateWithANonErrorResultFoldsToCreated() {
         val entries = fold(
-            item("tool", tool = "epic_create", id = "c-1", epic = EPIC),
+            item("tool", tool = "change_create", id = "c-1", epic = EPIC),
             item("result", id = "c-1", text = "synthetic ok"),
         )
 
@@ -178,11 +178,11 @@ class ShapesTranscriptTest {
     @Test
     fun epicCreateWithAnErrorResultFoldsToAnOrdinaryCall() {
         val entries = fold(
-            item("tool", tool = "epic_create", id = "c-1", epic = EPIC),
+            item("tool", tool = "change_create", id = "c-1", epic = EPIC),
             item("result", id = "c-1", text = "synthetic failure", error = true),
         )
 
-        assertEquals(listOf(ConvoEntry.Tool(ToolCall("c-1", "epic_create", "synthetic input", "synthetic failure", true, T1))), entries)
+        assertEquals(listOf(ConvoEntry.Tool(ToolCall("c-1", "change_create", "synthetic input", "synthetic failure", true, T1))), entries)
     }
 
     @Test
@@ -371,7 +371,7 @@ class ShapesTranscriptTest {
         setEntries(ConvoEntry.EpicEvent("question", EPIC, "Q1", "Which rota?", T1, "p-4"))
 
         composeRule.onNodeWithTag("block:epicevent").assertIsDisplayed()
-        composeRule.onNodeWithText("EPIC").assertIsDisplayed()
+        composeRule.onNodeWithText("CHANGE").assertIsDisplayed()
         composeRule.onNodeWithText("Which rota?").assertIsDisplayed()
         composeRule.onNodeWithText(SLUG).assertIsDisplayed()
         composeRule.onNodeWithTag("icon:question").assertIsDisplayed()
@@ -391,7 +391,7 @@ class ShapesTranscriptTest {
         setEntries(ConvoEntry.Created(EPIC, T1))
 
         composeRule.onNodeWithTag("block:epicevent").assertIsDisplayed()
-        composeRule.onNodeWithText("Created the epic from the accepted contract.").assertIsDisplayed()
+        composeRule.onNodeWithText("Created the Change from the accepted contract.").assertIsDisplayed()
         composeRule.onNodeWithTag("icon:gauge").assertIsDisplayed()
         assertRailTone("block:epicevent", "engine")
     }

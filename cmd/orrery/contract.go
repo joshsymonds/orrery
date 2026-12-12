@@ -15,7 +15,7 @@ import (
 
 // contractForms names every form of `orrery contract`, for the usage error of a missing or unknown verb.
 const contractForms = "list, get ID [--newest], propose ID FILE WORDS, revise ID FILE WORDS, " +
-	"accept ID [WORDS [ACCEPTING...]], set-aside ID WORDS, reopen ID [WORDS]"
+	"set-aside ID WORDS, reopen ID [WORDS]"
 
 // contractGetForm is the form of `get`, which takes the id and, with --newest, prints the newest version as text.
 const contractGetForm = "get ID [--newest]"
@@ -73,7 +73,7 @@ func contractCommand(
 			return contractForm("list")
 		}
 		return contractInvoke(ctx, table, "contract_list", struct{}{}, stdout)
-	case "get":
+	case getVerb:
 		return contractGet(ctx, table, rest, stdout)
 	case "propose", "revise":
 		if len(rest) != 3 {
@@ -103,7 +103,7 @@ func contractCommand(
 	}
 }
 
-// contractAccept implements `orrery contract accept ID [WORDS [ACCEPTING...]]`: the first argument is the id, the second
+// contractAccept handles the standalone table only. The first argument is the id, the second
 // the words, and every argument after the words is an id the owner accepts open.
 func contractAccept(
 	ctx context.Context, table *stepmcp.Table, rest []string, stdout io.Writer,

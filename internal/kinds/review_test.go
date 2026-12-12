@@ -65,13 +65,13 @@ func TestReviewPrepare(t *testing.T) {
 		{
 			"unrevised run on a paused epic gives none",
 			unrevised,
-			Rows{Epic: store.EpicRow{Paused: true}, Reviewers: reviewers},
+			Rows{Epic: store.ChangeRow{Paused: true}, Reviewers: reviewers},
 			Action{Kind: ActNone},
 		},
 		{
 			"unrevised run on a parked epic gives none",
 			unrevised,
-			Rows{Epic: store.EpicRow{Parked: "budget"}, Reviewers: reviewers},
+			Rows{Epic: store.ChangeRow{Parked: "budget"}, Reviewers: reviewers},
 			Action{Kind: ActNone},
 		},
 	})
@@ -108,13 +108,13 @@ func TestReviewStarts(t *testing.T) {
 		{
 			"starts give none on a paused epic",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Reviewers: both},
+			Rows{Epic: store.ChangeRow{Paused: true}, Reviewers: both},
 			Action{Kind: ActNone},
 		},
 		{
 			"starts give none on a parked epic",
 			node,
-			Rows{Epic: store.EpicRow{Parked: "budget"}, Reviewers: both},
+			Rows{Epic: store.ChangeRow{Parked: "budget"}, Reviewers: both},
 			Action{Kind: ActNone},
 		},
 		{"no reviewer ends passed with no verdict", node, Rows{}, Action{Kind: ActEnd, Outcome: outcomePassed}},
@@ -192,7 +192,7 @@ func TestReviewHolds(t *testing.T) {
 		{
 			"a stop is kept on a paused epic",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Reviewers: security, Steps: []store.StepRow{stopped}},
+			Rows{Epic: store.ChangeRow{Paused: true}, Reviewers: security, Steps: []store.StepRow{stopped}},
 			stop,
 		},
 		{
@@ -654,7 +654,7 @@ func TestReviewVerifiers(t *testing.T) {
 		{
 			"verifier starts give none on a paused epic",
 			node,
-			Rows{Epic: store.EpicRow{Paused: true}, Reviewers: security, Steps: []store.StepRow{
+			Rows{Epic: store.ChangeRow{Paused: true}, Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "gate_failed", Result: reviewTwoFindingsReturn},
 			}},
 			Action{Kind: ActNone},

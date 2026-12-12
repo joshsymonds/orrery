@@ -26,13 +26,13 @@ func rollingNode(seq int64) Node {
 // lostWake returns the wake a build of task gives while it waits on dep, which is lost for why, on an epic with no id
 // whose tasks are at generation 0 (LostTrigger).
 func lostWake(task, dep int64, why string) Action {
-	id, cause := LostTrigger("", store.EpicTask{Seq: task}, store.EpicTask{Seq: dep}, why)
+	id, cause := LostTrigger("", store.ChangeTask{Seq: task}, store.ChangeTask{Seq: dep}, why)
 	return Action{Kind: ActWake, IDs: []string{id}, Reason: cause}
 }
 
 // rollingRows returns the rows of an epic at base-1 with tasks and runs.
-func rollingRows(tasks []store.EpicTask, runs []store.NodeRun) Rows {
-	return Rows{Epic: store.EpicRow{Base: "base-1", Tasks: tasks}, Runs: runs}
+func rollingRows(tasks []store.ChangeTask, runs []store.NodeRun) Rows {
+	return Rows{Epic: store.ChangeRow{Base: "base-1", Tasks: tasks}, Runs: runs}
 }
 
 // rollingBatchRun returns the integrate run of rollingBatch in state, with result.
@@ -44,19 +44,19 @@ func rollingBatchRun(state, result string) store.NodeRun {
 // while one is pending, and runs once they are all integrated or it has no dependency.
 func TestRollingIntegrateBuildWaitsForDependencies(t *testing.T) {
 	t.Parallel()
-	building := store.EpicTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
-	claimed := []store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
+	building := store.ChangeTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
+	claimed := []store.ChangeTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
 	cases := []decideCase{
 		{
 			"open dependency gives none",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 1, Status: taskOpen}, building}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 1, Status: taskOpen}, building}, nil),
 			Action{Kind: ActNone},
 		},
 		{
 			"done unclaimed dependency gives none",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 1, Status: taskDone}, building}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 1, Status: taskDone}, building}, nil),
 			Action{Kind: ActNone},
 		},
 		{
@@ -80,13 +80,13 @@ func TestRollingIntegrateBuildWaitsForDependencies(t *testing.T) {
 		{
 			"task with no dependency runs",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 2, Status: taskOpen}}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 2, Status: taskOpen}}, nil),
 			Action{Kind: ActRun},
 		},
 		{
 			"started task with a pending dependency runs",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Status: taskOpen},
 				{Seq: 2, Status: taskOpen, DependsOn: []int64{1}, Build: store.TaskBuild{Stage: "implement"}},
 			}, nil),
@@ -100,26 +100,26 @@ func TestRollingIntegrateBuildWaitsForDependencies(t *testing.T) {
 // naming its first lost dependency in DependsOn order, lost whatever the others are doing, and no gap.
 func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 	t.Parallel()
-	building := store.EpicTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
-	claimed := []store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
+	building := store.ChangeTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
+	claimed := []store.ChangeTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
 	cases := []decideCase{
 		{
 			"failed dependency wakes the planner",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 1, Status: taskFailed}, building}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 1, Status: taskFailed}, building}, nil),
 			lostWake(2, 1, "it failed"),
 		},
 		{
 			"dependency that ended as a gap wakes the planner",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{{Seq: 1, Status: taskGap}, building}, nil),
+			rollingRows([]store.ChangeTask{{Seq: 1, Status: taskGap}, building}, nil),
 			lostWake(2, 1, "it ended as a gap"),
 		},
 		{
 			"dependency left out of its ended batch waits, since the batch's end sends it back",
 			rollingNode(2),
 			rollingRows(
-				[]store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building},
+				[]store.ChangeTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building},
 				[]store.NodeRun{rollingBatchRun(runEnded, rollingLeftOut)},
 			),
 			Action{Kind: ActNone},
@@ -133,7 +133,7 @@ func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 		{
 			"first lost dependency in DependsOn order names the reason",
 			rollingNode(3),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Status: taskFailed},
 				{Seq: 2, Status: taskGap},
 				{Seq: 3, Status: taskOpen, DependsOn: []int64{2, 1}},
@@ -143,7 +143,7 @@ func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 		{
 			"lost dependency wakes past a pending one",
 			rollingNode(3),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Status: taskOpen},
 				{Seq: 2, Status: taskFailed},
 				{Seq: 3, Status: taskOpen, DependsOn: []int64{1, 2}},
@@ -160,7 +160,7 @@ func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 // a task the planner climbed with fail_task before it started runs without waiting.
 func TestRollingIntegrateLostDependencyWakesOnce(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Status: taskFailed},
 		{Seq: 2, Status: taskGap},
 		{Seq: 3, Status: taskOpen, DependsOn: []int64{1, 2}},
@@ -183,7 +183,7 @@ func TestRollingIntegrateLostDependencyWakesOnce(t *testing.T) {
 
 	climbed := tasks[2]
 	climbed.Build = store.ClimbedBuild(climbed.Build, 2, "the planner starts it without T1 and T2")
-	started := rollingRows([]store.EpicTask{tasks[0], tasks[1], climbed}, nil)
+	started := rollingRows([]store.ChangeTask{tasks[0], tasks[1], climbed}, nil)
 	checkDecisions(t, Build{}, []decideCase{
 		{"a task a fail_task climbed before it started runs without its dependencies", rollingNode(3), started,
 			Action{Kind: ActRun}},

@@ -24,7 +24,7 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, runnerEpicID, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err := s.CompleteTurn(ctx, runnerEpicID, 1, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, 1, store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title: "Build the thing", Deliverable: "The thing holds", Files: []string{"thing.go"},
 			Requirements: []string{"R1", "R2"}, Gate: "check",

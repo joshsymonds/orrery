@@ -43,9 +43,9 @@ func gapRerunEpic(
 		gaps[i].Mark = mark
 	}
 	return &gapRerunWorld{t: t, rows: kinds.Rows{
-		Epic: store.EpicRow{
+		Epic: store.ChangeRow{
 			ID: decideEpic, Base: gapRerunOldBase, StoredBase: gapRerunNewBase, Phase: "reviewing",
-			Tasks: []store.EpicTask{{Seq: 1, Turn: 2, Status: "done", Batch: "conclude/G1/fix/integrate"}},
+			Tasks: []store.ChangeTask{{Seq: 1, Turn: 2, Status: "done", Batch: "conclude/G1/fix/integrate"}},
 		},
 		Runs: []store.NodeRun{
 			{Path: "fix", ID: store.NodeRunID(decideEpic, "fix", 0, "start"), Node: "fix", Kind: kindPlan,

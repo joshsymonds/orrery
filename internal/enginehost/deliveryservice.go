@@ -1,0 +1,352 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/contracttext"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const (
+	deliveryUnavailable  = "delivery service unavailable"
+	deliveryBegin        = "begin"
+	deliveryAccept       = "accept"
+	deliveryJudge        = "judge"
+	deliveryOrchestrator = "orchestrator"
+)
+
+// deliveryService answers the same public protocol on the session socket. Only the daemon resolves the caller and
+// prepares execution; the store commits a decision together with every execution it authorizes.
+type deliveryService struct {
+	store     *store.Store
+	contracts *contractService
+	epics     *epicService
+}
+
+func (s *deliveryService) Get(
+	ctx context.Context, req *connect.Request[v1.DeliveryGetRequest],
+) (*connect.Response[v1.DeliveryGetResponse], error) {
+	if s.store == nil {
+		return nil, refuseEpic(connect.CodeUnavailable, deliveryUnavailable)
+	}
+	record, err := s.store.Delivery(ctx, req.Msg)
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	if openErr := s.attachOpenItems(ctx, req.Msg, record); openErr != nil {
+		return nil, openErr
+	}
+	return connect.NewResponse(&v1.DeliveryGetResponse{Record: record}), nil
+}
+
+// attachOpenItems uses the acceptance check's stage data only on live reads before Begin.
+func (s *deliveryService) attachOpenItems(
+	ctx context.Context,
+	key *v1.DeliveryGetRequest,
+	record *v1.DeliveryRecord,
+) error {
+	if key.GetSnapshot() != "" || key.GetVersion() != 0 || key.GetPlan() != 0 || record.GetAcceptedPlan() != 0 {
+		return nil
+	}
+	if s.contracts == nil || s.contracts.contracts == nil || s.contracts.contracts.AcceptOpenItems == nil {
+		return nil
+	}
+	items, err := s.contracts.contracts.AcceptOpenItems(ctx, record.GetContract())
+	if err != nil {
+		return acceptCheckError(err)
+	}
+	record.OpenItems = epicMap(items, func(item store.ContractLeft) *v1.ContractLeft {
+		return &v1.ContractLeft{Kind: item.Kind, Ref: item.Ref, Text: item.Text}
+	})
+	return nil
+}
+
+func (s *deliveryService) Decide(
+	ctx context.Context, req *connect.Request[v1.DeliveryDecideRequest],
+) (*connect.Response[v1.DeliveryDecideResponse], error) {
+	if s.store == nil || s.contracts.contracts == nil {
+		return nil, refuseEpic(connect.CodeUnavailable, deliveryUnavailable)
+	}
+	msg := req.Msg
+	if msg.GetCaller() != "" {
+		return nil, refuseEpic(connect.CodePermissionDenied, "caller: identity comes from the session")
+	}
+	current, err := s.store.Delivery(ctx, &v1.DeliveryGetRequest{Contract: msg.GetContract()})
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	director, err := s.store.DesignConversation(ctx, current.GetDesign())
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	actor, session, err := s.authority(ctx, req.Header(), msg, director, current)
+	if err != nil {
+		return nil, err
+	}
+	if msg.GetVersion() != current.GetVersion() || msg.GetPlan() != current.GetPlan().GetRevision() ||
+		msg.GetPendingSeq() != current.GetPendingSeq() {
+		return nil, refuseEpic(
+			connect.CodeAborted,
+			"agreement, plan or outstanding question moved; read delivery again",
+		)
+	}
+	if validationErr := s.validateAgreement(ctx, msg); validationErr != nil {
+		return nil, validationErr
+	}
+	at := s.contracts.contracts.Now()
+	rows, err := s.prepare(ctx, msg, current, director, at)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.contracts.acceptOpenOf)
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: result}), nil
+}
+
+// A revised agreement passes the same checks as a proposal. Normalize before showing it to the owner, never
+// on acceptance, when the pending body and plan are already fixed.
+func (s *deliveryService) validateAgreement(ctx context.Context, msg *v1.DeliveryDecideRequest) error {
+	if msg.GetBody() == "" || ownerDecision(msg) || msg.GetAction() == "reject" {
+		return nil
+	}
+	body := new(enginev1.EpicContract)
+	if err := protojson.Unmarshal([]byte(msg.GetBody()), body); err != nil {
+		return refuseEpic(connect.CodeInvalidArgument, "body: "+err.Error())
+	}
+	checks := body.GetChecks()
+	if err := s.contracts.checkContract(ctx, msg.GetContract(), body, nil); err != nil {
+		return err
+	}
+	if checks != body.GetChecks() {
+		data, err := protojson.Marshal(body)
+		if err != nil {
+			return epicStoreError(err)
+		}
+		msg.Body = string(data)
+	}
+	return nil
+}
+
+// An owner action requires the public guard's authenticated identity on a verified serve connection. Neither a
+// missing session nor a model quoting the owner grants that authority.
+func (s *deliveryService) authority(
+	ctx context.Context, header http.Header, msg *v1.DeliveryDecideRequest, director string, current *v1.DeliveryRecord,
+) (string, string, error) {
+	caller, named := epicCallerOf(header)
+	denied := refuseEpic(
+		connect.CodePermissionDenied,
+		"use the design's working conversation or an authorized change step",
+	)
+	if !named {
+		if msg.GetAction() == deliveryJudge {
+			return "", "", denied
+		}
+		if err := s.verifyOwner(ctx, header); err != nil {
+			return "", "", err
+		}
+		return store.MakerOwner, "", nil
+	}
+	if ownerDecision(msg) || msg.GetQuote() != "" || header.Get(protocol.HeaderOwnerLogin) != "" {
+		return "", "", refuseEpic(
+			connect.CodePermissionDenied,
+			"the owner must decide through the authenticated public API",
+		)
+	}
+	session, found, err := s.store.CallerSession(ctx, caller)
+	if err != nil {
+		return "", "", epicStoreError(err)
+	}
+	if !found {
+		return "", "", denied
+	}
+	if session == director {
+		actor, directorErr := s.directorAuthority(ctx, session, msg, current)
+		return actor, session, directorErr
+	}
+	if msg.GetAction() == deliveryJudge {
+		return "", "", refuseEpic(connect.CodePermissionDenied, "only the Design's working Director can judge delivery")
+	}
+	if roleErr := s.store.CheckDeliveryOrchestrator(ctx, session, current); roleErr != nil {
+		return "", "", deliveryError(roleErr)
+	}
+	return deliveryOrchestrator, session, nil
+}
+
+func (s *deliveryService) verifyOwner(ctx context.Context, header http.Header) error {
+	denied := refuseEpic(connect.CodePermissionDenied, "use the authenticated public API with a registered device")
+	trusted, ok := ctx.Value(publicPeerKey{}).(bool)
+	login, id := header.Get(protocol.HeaderOwnerLogin), header.Get(clientinbox.HeaderDevice)
+	if !ok || !trusted || login == "" || id == "" {
+		return denied
+	}
+	for _, key := range []string{protocol.HeaderSession, protocol.HeaderTmux, protocol.HeaderTmuxPane} {
+		if header.Values(key) != nil {
+			return denied
+		}
+	}
+	device, err := s.store.Device(ctx, id)
+	if errors.Is(err, store.ErrDeviceNotFound) {
+		return denied
+	}
+	if err != nil {
+		return epicStoreError(err)
+	}
+	if device.User != login {
+		return denied
+	}
+	return nil
+}
+
+func ownerDecision(msg *v1.DeliveryDecideRequest) bool {
+	return msg.GetAction() == deliveryBegin || (msg.GetPendingSeq() != 0 &&
+		(msg.GetAction() == deliveryAccept || msg.GetAction() == "reject"))
+}
+
+func (s *deliveryService) directorAuthority(
+	ctx context.Context, session string, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord,
+) (string, error) {
+	maker, err := s.store.CallerMaker(ctx, store.EpicCaller{Session: session})
+	if err != nil {
+		return "", epicStoreError(err)
+	}
+	if maker.By != store.MakerConversation {
+		return "", refuseEpic(connect.CodePermissionDenied, "only a conversation can act as the design's Director")
+	}
+	if msg.GetAction() == deliveryJudge {
+		if current.GetAcceptedPlan() == 0 {
+			return "", refuseEpic(connect.CodePermissionDenied, "the Director judges the delivered work after begin")
+		}
+		return deliveryJudge, nil
+	}
+	return "director", nil
+}
+
+// Only the stored plan can begin, and only the stored question can be accepted. A replacement plan needs
+// preparation for additions alone: existing executions keep their pinned workflows, checkouts and proof.
+func (s *deliveryService) prepare(
+	ctx context.Context, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord, director string, at time.Time,
+) ([]store.ChangeRow, error) {
+	var plan *v1.DeliveryPlan
+	switch msg.GetAction() {
+	case deliveryBegin:
+		if current.GetAcceptedPlan() != 0 || current.GetPlan() == nil {
+			return nil, refuseEpic(
+				connect.CodeFailedPrecondition,
+				"begin requires a proposed plan that has not started",
+			)
+		}
+		plan = current.GetPlan()
+	case deliveryAccept:
+		plan = current.GetPendingPlan()
+		if current.GetPendingSeq() == 0 {
+			plan = msg.GetProposed()
+		}
+	case "plan", "revise":
+		if current.GetAcceptedPlan() != 0 {
+			plan = msg.GetProposed()
+		}
+	}
+	if plan == nil {
+		return nil, nil
+	}
+	return s.prepareAdditions(ctx, plan, current, director, at)
+}
+
+func (s *deliveryService) prepareAdditions(
+	ctx context.Context, plan *v1.DeliveryPlan, current *v1.DeliveryRecord, director string, at time.Time,
+) ([]store.ChangeRow, error) {
+	started := make(map[string]bool)
+	if current.GetAcceptedPlan() != 0 {
+		for _, change := range current.GetPlan().GetChanges() {
+			started[change.GetId()] = true
+		}
+	}
+	var rows []store.ChangeRow
+	for _, change := range plan.GetChanges() {
+		if started[change.GetId()] {
+			continue
+		}
+		row, err := s.prepareChange(ctx, change, at)
+		if err != nil {
+			return nil, fmt.Errorf("change %s: %w", change.GetId(), err)
+		}
+		row.Steerer = director
+		rows = append(rows, row)
+	}
+	if len(rows) > 0 {
+		_, found, err := s.store.CallerSession(ctx, store.EpicCaller{Session: director})
+		if err != nil {
+			return nil, epicStoreError(err)
+		}
+		if !found {
+			return nil, refuseEpic(
+				connect.CodeFailedPrecondition,
+				"continue the design to restore its working conversation before starting changes",
+			)
+		}
+	}
+	return rows, nil
+}
+
+func (s *deliveryService) prepareChange(
+	ctx context.Context,
+	change *v1.DeliveryChange,
+	at time.Time,
+) (store.ChangeRow, error) {
+	spec, err := store.DeliverySpecification(change)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
+	spec.Checks = contracttext.WithQualityBar(spec.GetChecks())
+	site, err := s.epics.createPlace(change.GetHost())
+	if err != nil {
+		return store.ChangeRow{}, err
+	}
+	row, err := s.epics.prepareExecution(ctx, site, spec, nil, change.GetWorkflow(), at)
+	if err != nil {
+		return store.ChangeRow{}, err
+	}
+	if row.Base != change.GetBase() {
+		return store.ChangeRow{}, refuseEpic(
+			connect.CodeInvalidArgument,
+			"base: give the full commit to pin in the plan",
+		)
+	}
+	return row, nil
+}
+
+func deliveryError(err error) error {
+	var working *store.WorkingConversationError
+	var stageRefusal *connect.Error
+	switch {
+	case errors.As(err, &stageRefusal):
+		return err
+	case errors.Is(err, store.ErrNoContract), errors.Is(err, store.ErrNoDesign), errors.Is(err, store.ErrNoEpic):
+		return refuseEpic(connect.CodeNotFound, err.Error())
+	case errors.Is(err, store.ErrDeliveryAuthority):
+		return refuseEpic(connect.CodePermissionDenied, err.Error())
+	case errors.As(err, &working):
+		return workingRefusal(working)
+	case errors.Is(err, store.ErrContractVersion):
+		return refuseEpic(connect.CodeAborted, err.Error())
+	case errors.Is(err, store.ErrEpicExists), errors.Is(err, store.ErrContractExists):
+		return refuseEpic(connect.CodeAlreadyExists, err.Error())
+	case errors.Is(err, store.ErrOpenDecisions), errors.Is(err, store.ErrContractState):
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
+	default:
+		return refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
+}

@@ -33,11 +33,11 @@ const (
 	partAmendment    = "amendment"
 )
 
-// epicPartNames names the parts epic_get accepts, in the order its refusal of an unknown part lists them.
+// epicPartNames names the parts change_get accepts, in the order its refusal of an unknown part lists them.
 const epicPartNames = "tasks, turns, decisions, questions, requirements, amendments, history, contract, workflow, " +
 	"report, task, question, decision, turn, requirement, amendment"
 
-// The limits of epic_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
+// The limits of change_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
 // runes; an absent or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
 const (
 	listLimitDefault = 50
@@ -122,7 +122,7 @@ func needsPart(key, want, part string) error {
 	return fmt.Errorf("%s needs part %s, not part %s", key, want, part)
 }
 
-// isEpicPart reports whether part is one of the parts epic_get reads.
+// isEpicPart reports whether part is one of the parts change_get reads.
 func isEpicPart(part string) bool {
 	switch part {
 	case partTasks, partTurns, partDecisions, partQuestions, partRequirements, partAmendments, partHistory,
@@ -132,7 +132,7 @@ func isEpicPart(part string) bool {
 	return false
 }
 
-// epicGetText returns the text epic_get answers with for args, which checkEpicGetArgs has accepted: the one-screen
+// epicGetText returns the text change_get answers with for args, which checkEpicGetArgs has accepted: the one-screen
 // summary of epic when args names no part, and else the text of that part.
 func epicGetText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	if args.Part == "" {

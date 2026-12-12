@@ -51,7 +51,7 @@ func featureReadRepo(t *testing.T) featureReadCommits {
 // merged reviewers reviewerList.
 func featureReadEpic(t *testing.T, s *store.Store, c featureReadCommits, reviewerList []reviewers.Reviewer) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: c.repo, Base: c.base, Title: "Read the epic", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Reviewers: reviewerList,
 	}); err != nil {

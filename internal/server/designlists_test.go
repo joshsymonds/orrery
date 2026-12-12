@@ -188,7 +188,7 @@ func TestDesignListsEpicsCarriesDesigns(t *testing.T) {
 			t.Fatalf("AcceptContract %s: %v", id, err)
 		}
 	}
-	firstEpic := store.EpicRow{
+	firstEpic := store.ChangeRow{
 		ID: first, Repository: "/work/synthetic-repo", Title: firstTitle, Care: "serious", Phase: "accepted",
 		Created: at, Changed: at, PhaseAt: at,
 	}

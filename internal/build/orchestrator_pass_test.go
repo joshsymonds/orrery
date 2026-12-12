@@ -48,7 +48,7 @@ func (f *passFixture) returnRequest(rerun int64, status, summary string, declare
 	id := StepID(passEpic, 1, StageImplement, 1, rerun, 0, 0)
 	f.steps.rows[id] = store.StepRow{
 		ID: id, End: endReturned, Status: status, Result: string(ret),
-		Workspace: ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), Schema: ImplementerSchema,
+		Workspace: ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), Schema: ImplementerSchema,
 	}
 }
 
@@ -69,7 +69,7 @@ func (f *passFixture) blockOrchestrator(id, lack string) {
 // commitWork commits content to thing.go in task 1's implement worktree, as an implementer's run does.
 func (f *passFixture) commitWork(content string) {
 	f.t.Helper()
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	writeFile(f.t, filepath.Join(worktree, "thing.go"), content)
 	buildRun(f.t, worktree, "add", "thing.go")
 	buildRun(f.t, worktree, "commit", "-q", "-m", "work")
@@ -115,11 +115,12 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 		start.DoneValue != "done" || start.Epic != passEpic || start.Task != "T1" {
 		t.Fatalf("start = %+v, want a read-only orchestrator step at the base with its schema and check", start)
 	}
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	for _, want := range []string{
 		"\n## Writer profiles\n", recoveryProfile + " (chatgpt/astra, medium): whole features",
 		"Current writer: implementer (no profile recorded)",
 		strings.TrimRight(OrchestratorRole, "\n"), "\n## Contract\n", "\n## Decisions\n", "\n## Task\n",
+		`plan_get {"change":"` + start.Epic + `"}`,
 		"T1: Build the thing", "\n## Worktree\n", "Path: " + worktree, "Base: " + f.base, "Commits since the base: ", "\n## Tasks\n",
 		"\n## Return\n", "Status: blocked", "the spec does not say which field", "\n## Gate\n",
 		"Red at the base " + f.base, "\n## History\n", "Attempt 1, rerun 0, decisions 0",
@@ -250,7 +251,7 @@ func TestOrchestratePassRerunRecordsTheDecisionAndRerunsTheImplementerWithTheNot
 func TestOrchestratePassFailKeepsTheLongerFailureAndRecordsTheDecision(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	failure := "The task's files cannot hold its deliverable. " + strings.Repeat("evidence ", 600)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "fail", "failure": failure, "needs_files": []string{"internal/other/a.go"},
@@ -428,7 +429,7 @@ func TestOrchestratePassCarriesOutAFourthDecision(t *testing.T) {
 func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
+	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
 	rerun := orchReturn(t, map[string]any{"decision": "rerun"})
 	f.endOrchestrator(orchID(0, 0), rerun)
 	f.pass()
@@ -505,7 +506,8 @@ func TestOrchestratePassGrantsAnOwnedFileBehindItsOwnerAndWaits(t *testing.T) {
 	f := newWaitFixture(t)
 	start := f.lastStart()
 	if start.ID != orchID(0, 0) || !strings.Contains(start.Prompt, "- T2 [open, not started]") ||
-		!strings.Contains(start.Prompt, "  files: "+file) {
+		!strings.Contains(start.Prompt, "  files: 1; change_get part task, task T2") ||
+		strings.Contains(start.Prompt, "  files: "+file) || !slices.Contains(f.epic().Tasks[1].Files, file) {
 		t.Fatalf("start %s, want the orchestrator with the file's owner T2 in Tasks:\n%s", start.ID, start.Prompt)
 	}
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
@@ -633,7 +635,7 @@ func TestOrchestratePassWaitingTaskMovesOntoTheNewBaseOnceItsTaskIsIntegrated(t 
 	const file = waitFile
 	f := newWaitFixture(t)
 	identify(t, f.repo)
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	writeFile(t, filepath.Join(worktree, "thing.go"), "package thing // kept\n")
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "rerun", "after_tasks": []int64{2},
@@ -674,7 +676,7 @@ func TestOrchestratePassWaitingTaskWhoseMoveFailsClimbsWithTheReason(t *testing.
 	const file = waitFile
 	f := newWaitFixture(t)
 	identify(t, f.repo)
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	writeFile(t, filepath.Join(worktree, file), "package mine\n")
 	buildRun(t, worktree, "add", file)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{

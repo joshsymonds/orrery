@@ -60,7 +60,7 @@ func failureTestIdentity(test, description string) store.FailureIdentity {
 func createFailureTestEpic(t *testing.T, st *store.Store, id, repository string) {
 	t.Helper()
 	at := time.Unix(1_700_006_000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: repository, Title: "Synthetic failure epic", Phase: "accepted", Created: at, Changed: at,
 	}); err != nil {
 		t.Fatalf("CreateEpic %s: %v", id, err)

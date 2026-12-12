@@ -83,7 +83,7 @@ func TestOwnerActionEventRealCallsReachSteererOnce(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			s := openRunnerStore(t)
-			plannedCallerEpic(t, s, "A", store.EpicPlan{Outcome: "wait"})
+			plannedCallerEpic(t, s, "A", store.PlannerTurnResult{Outcome: "wait"})
 			addCallerEngine(t, s, "A", store.KindEngine)
 			if err := kind.act(ctx, s); err != nil {
 				t.Fatalf("owner %s: %v", kind.name, err)
@@ -178,7 +178,7 @@ func TestOwnerActionEventSynthesizedKindsReachSteererOnce(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			s := openRunnerStore(t)
-			plannedCallerEpic(t, s, "A", store.EpicPlan{Outcome: "wait"})
+			plannedCallerEpic(t, s, "A", store.PlannerTurnResult{Outcome: "wait"})
 			addCallerEngine(t, s, "A", store.KindEngine)
 			deliver := &fakeCallerDeliver{}
 			pass := NewEpicCallerEvents(EpicCallerEventsConfig{
@@ -206,7 +206,7 @@ func TestOwnerActionEventOwedToOldSteererNotNewer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
-	plannedCallerEpic(t, s, "A", store.EpicPlan{Outcome: "wait"})
+	plannedCallerEpic(t, s, "A", store.PlannerTurnResult{Outcome: "wait"})
 	addCallerEngine(t, s, "A", store.KindEngine)
 	addCallerEngine(t, s, "B", store.KindEngine)
 	owner := store.Maker{By: store.MakerOwner}

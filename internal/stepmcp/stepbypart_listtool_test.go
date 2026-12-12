@@ -99,7 +99,7 @@ func TestStepByPartListTool(t *testing.T) {
 		expectAsked(t, fake, "")
 	})
 
-	t.Run("epic is passed through to the daemon", func(t *testing.T) {
+	t.Run("change is passed through to the daemon", func(t *testing.T) {
 		listings := []store.StepListing{{ID: "s1", Agent: "reviewer", Epic: "atlas"}}
 		args := `{"epic":"atlas"}`
 		fake, outcome := listTool(t, listings, args)

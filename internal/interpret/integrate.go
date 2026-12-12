@@ -68,7 +68,7 @@ type batchLeftOut struct {
 // they are now and the result compose made, and claims every task of the batch: the tasks act names, and each stranded
 // task, whose claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later
 // batch composed.
-func (r *Runner) prepareBatch(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) prepareBatch(ctx context.Context, epic store.ChangeRow, act Action) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func (r *Runner) prepareBatch(ctx context.Context, epic store.EpicRow, act Actio
 // which is the candidate when it builds on the stored base and the merge of the stored base into it when it does not.
 // A candidate that does not merge with the stored base gives the stored base, and the work of the candidate's tasks
 // that the stored base lacks is then composed again (strandedTasks).
-func batchBase(ctx context.Context, host hostexec.Host, epic store.EpicRow) (string, error) {
+func batchBase(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (string, error) {
 	if epic.Candidate == "" {
 		return epic.StoredBase, nil
 	}
@@ -153,7 +153,7 @@ func batchBase(ctx context.Context, host hostexec.Host, epic store.EpicRow) (str
 // revision did not join the stored base, or whose candidate a passed batch cleared without holding it, leaves such
 // tasks. The integrate run at path, the one being prepared, is not read.
 func strandedTasks(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, runs []store.NodeRun, path, base string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs []store.NodeRun, path, base string,
 ) ([]int64, error) {
 	batches := readBatches(runs, path)
 	var stranded []int64
@@ -177,7 +177,12 @@ func strandedTasks(
 // task starts on does not hold (strandedTasks). That base is the epic's candidate when it has one, and otherwise the
 // branch tip, as decideFresh starts a task. No run is skipped. An epic with no branch returns none, since no task starts
 // without one. The branch is read on host, the host the epic lives on.
-func startStranded(ctx context.Context, host hostexec.Host, epic store.EpicRow, runs []store.NodeRun) ([]int64, error) {
+func startStranded(
+	ctx context.Context,
+	host hostexec.Host,
+	epic store.ChangeRow,
+	runs []store.NodeRun,
+) ([]int64, error) {
 	tip, ok, err := build.BranchTip(ctx, host, epic.Repository, epic.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
@@ -234,7 +239,7 @@ func readBatches(runs []store.NodeRun, path string) batches {
 // commitsSince returns the commits the integrate runs composed task into since a send_back last reopened it. A run that
 // started at or before that reopen composed the task's work from before it, which the task no longer holds, so a base
 // that holds such a commit does not hold the task's correction.
-func (b batches) commitsSince(task store.EpicTask) []string {
+func (b batches) commitsSince(task store.ChangeTask) []string {
 	reopened := reopenedAt(task)
 	var commits []string
 	for _, composed := range b.commits[task.Seq] {
@@ -246,7 +251,7 @@ func (b batches) commitsSince(task store.EpicTask) []string {
 }
 
 // reopenedAt returns when a send_back last reopened task, or the zero time when none did.
-func reopenedAt(task store.EpicTask) time.Time {
+func reopenedAt(task store.ChangeTask) time.Time {
 	var at time.Time
 	for _, version := range task.Versions {
 		if version.Source == store.SourceSendBack {
@@ -258,7 +263,7 @@ func reopenedAt(task store.EpicTask) time.Time {
 
 // failedWork returns the commits the integrate runs composed task into since it was last reopened, and true, when task is
 // done, the run that claimed it ended failed, and no run that composed it is still running or parked.
-func (b batches) failedWork(task store.EpicTask) ([]string, bool) {
+func (b batches) failedWork(task store.ChangeTask) ([]string, bool) {
 	claim, claimed := b.runs[task.Batch]
 	failed := claimed && claim.State == store.NodeEnded && claim.Outcome == outcomeFailed
 	commits := b.commitsSince(task)
@@ -284,7 +289,7 @@ func holdsAny(ctx context.Context, host hostexec.Host, repo, base string, commit
 
 // joinPrefix returns the namespace a merge of an epic's stored base into its candidate is pinned under, each merge by
 // its own id (compose.Join).
-func joinPrefix(epic store.EpicRow) string {
+func joinPrefix(epic store.ChangeRow) string {
 	return fmt.Sprintf("refs/orrery/%s/join/", build.Slug(epic.ID))
 }
 
@@ -292,7 +297,7 @@ func joinPrefix(epic store.EpicRow) string {
 // that it depends on, directly or through another batch task, and otherwise the lowest seq first. An entry of depends_on
 // that names a task outside the batch orders nothing. seqs is in seq order and holds no task twice. Tasks that depend on
 // one another in a cycle have no order, so the batch is refused.
-func composeOrder(tasks []store.EpicTask, seqs []int64) ([]int64, error) {
+func composeOrder(tasks []store.ChangeTask, seqs []int64) ([]int64, error) {
 	waiting, dependents := batchWaits(tasks, seqs)
 	ready := slices.DeleteFunc(slices.Clone(seqs), func(seq int64) bool { return waiting[seq] > 0 })
 	order := make([]int64, 0, len(seqs))
@@ -318,7 +323,7 @@ func composeOrder(tasks []store.EpicTask, seqs []int64) ([]int64, error) {
 
 // batchWaits returns, for each task of seqs, the number of batch tasks it depends on, and for each batch task, the
 // tasks that depend on it directly. A depends_on entry that names a task outside seqs is not counted.
-func batchWaits(tasks []store.EpicTask, seqs []int64) (map[int64]int, map[int64][]int64) {
+func batchWaits(tasks []store.ChangeTask, seqs []int64) (map[int64]int, map[int64][]int64) {
 	inBatch := make(map[int64]bool, len(seqs))
 	for _, seq := range seqs {
 		inBatch[seq] = true
@@ -352,10 +357,10 @@ func blockedSeqs(seqs []int64, waiting map[int64]int) []int64 {
 
 // batchTasks returns the tasks seqs name, in that order, as compose takes them: each with the base it was built on and
 // the revision that holds its work.
-func batchTasks(epic store.EpicRow, seqs []int64) ([]compose.Task, error) {
+func batchTasks(epic store.ChangeRow, seqs []int64) ([]compose.Task, error) {
 	tasks := make([]compose.Task, 0, len(seqs))
 	for _, seq := range seqs {
-		i := slices.IndexFunc(epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+		i := slices.IndexFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 		if i < 0 {
 			return nil, fmt.Errorf("task %d of epic %s is not stored", seq, epic.ID)
 		}
@@ -367,7 +372,7 @@ func batchTasks(epic store.EpicRow, seqs []int64) ([]compose.Task, error) {
 
 // candidateRef returns the ref the candidate of a batch is pinned under. It is named by the run and its attempt, so a
 // restarted attempt pins its own candidate.
-func candidateRef(epic store.EpicRow, run store.NodeRun) string {
+func candidateRef(epic store.ChangeRow, run store.NodeRun) string {
 	return fmt.Sprintf("refs/orrery/%s/candidate/%s-%d", build.Slug(epic.ID), run.ID, run.Attempt)
 }
 
@@ -460,7 +465,7 @@ const (
 // task left out with no conflict, for its base, is rebuilt on the stored base when onStored, which is when the next
 // batch composes on the stored base (store.BatchSendBack.OnStoredBase).
 func (r *Runner) batchSendBacks(
-	ctx context.Context, epic store.EpicRow, act Action, onStored bool,
+	ctx context.Context, epic store.ChangeRow, act Action, onStored bool,
 ) ([]store.BatchSendBack, error) {
 	sends := sendBacks(act.Run.Result)
 	if len(sends) == 0 {
@@ -570,7 +575,7 @@ func sendBackReason(conflict, ending, base, change string) string {
 // stored base into it, as a batch composed on a stored base that a newer batch has since moved needs. A revision that
 // does not merge with the stored base leaves the candidate as it is, and the next batch composes the run's tasks again
 // (strandedTasks). Any other run ends with the candidate as it is.
-func (r *Runner) endBatch(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) endBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
 	}
@@ -604,7 +609,7 @@ func (r *Runner) endBatch(ctx context.Context, epic store.EpicRow, act Action, a
 // "" when it sets none, composes on the stored base: the end sets no candidate, and the epic's candidate, which it
 // keeps, is none or does not join with the stored base (batchBase). A candidate the end sets builds on the stored base,
 // so the next batch composes on it. A passed batch's candidate builds on the stored base it moves to, or is cleared.
-func (r *Runner) nextBaseIsStored(ctx context.Context, epic store.EpicRow, candidate string) (bool, error) {
+func (r *Runner) nextBaseIsStored(ctx context.Context, epic store.ChangeRow, candidate string) (bool, error) {
 	if candidate != "" {
 		return false, nil
 	}
@@ -623,7 +628,7 @@ func (r *Runner) nextBaseIsStored(ctx context.Context, epic store.EpicRow, candi
 }
 
 // capture starts the captures of the Requirements an integrate run's action names, at its candidate, in the green phase.
-func (r *Runner) capture(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) capture(ctx context.Context, epic store.ChangeRow, act Action) error {
 	if r.evidence == nil {
 		return missingService("evidence")
 	}
@@ -637,7 +642,7 @@ func (r *Runner) capture(ctx context.Context, epic store.EpicRow, act Action) er
 // leaves while this batch was composed on an older base, stays the candidate joined with the new stored base
 // (compose.Join), so its work is kept on a candidate that builds on the stored base. One that does not merge with the
 // revision is cleared, and the next batch composes its tasks again (strandedTasks).
-func (r *Runner) advance(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) advance(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
@@ -693,7 +698,7 @@ func (r *Runner) advance(ctx context.Context, epic store.EpicRow, act Action, at
 // does not build on it, so the move would drop what the branch holds, or it is checked out in a worktree on host. It
 // returns "" when the branch may move.
 func advanceBlock(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, tip, candidate string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, tip, candidate string,
 ) (string, error) {
 	slug := build.Slug(epic.ID)
 	if tip != epic.StoredBase {
@@ -719,7 +724,7 @@ func advanceBlock(
 
 // parkBatch parks the batch at the run of act, and the epic with it as a branch park, for reason, which the planner
 // answers.
-func (r *Runner) parkBatch(ctx context.Context, epic store.EpicRow, act Action, reason string, at time.Time) error {
+func (r *Runner) parkBatch(ctx context.Context, epic store.ChangeRow, act Action, reason string, at time.Time) error {
 	err := r.store.ParkNode(
 		ctx, epic.ID, act.Path, act.Run.Attempt, outcomeFailed, reason, store.ParkClassBranch, reason, at,
 	)

@@ -242,7 +242,7 @@ private fun firstSentence(body: String): String =
  * 4). A `result` fills in the earlier call with the same id and is otherwise dropped. Runs of three or more calls, with
  * only results and notices between them, become one group, and the notices that fell inside the run follow the group. A
  * shorter run keeps its calls and notices in their own order. A call that writes a contract and has a result that did
- * not fail is its own contract line, and so is an epic_create call with a result that did not fail, its created line;
+ * not fail is its own contract line, and so is a change_create call with a result that did not fail, its created line;
  * each ends the run before it, so it never joins a group. A design item that records a question the Director asked is
  * its design question, drawn as its thread; any other design item is its design record, drawn as one line. A call whose
  * failed result says another conversation works the design it would change ends the run before it, and is followed by

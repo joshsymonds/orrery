@@ -20,8 +20,8 @@ func TestOrchestratorParkTurnOfAPlannerParkNeedsAnActionOrQuestion(t *testing.T)
 	withRetry := `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
 		`"actions":[{"kind":"retry_epic","args":"",` +
 		`"reason":"the park is settled"}],"outcome":"wait"}`
-	nodePark := store.EpicRow{Parked: reason, ParkClass: store.ParkClassNode}
-	ownerPark := store.EpicRow{Parked: "the owner answers the park", ParkClass: store.ParkClassHandedOver}
+	nodePark := store.ChangeRow{Parked: reason, ParkClass: store.ParkClassNode}
+	ownerPark := store.ChangeRow{Parked: "the owner answers the park", ParkClass: store.ParkClassHandedOver}
 
 	want := []string{
 		"actions: the epic is parked (" + reason + "); return an action for the park, a wait, or a catastrophe question",

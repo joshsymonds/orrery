@@ -210,7 +210,7 @@ func TestAmendEvidenceRPCIsRecordedAsEpicAmend(t *testing.T) {
 		t.Fatalf("AmendEvidence: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_amend", at: epicCallAt(),
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_amend", at: epicCallAt(),
 	})
 }
 

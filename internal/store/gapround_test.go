@@ -282,7 +282,7 @@ func TestEpicFlowReadsGapRecords(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, integrateEpic, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err := s.CompleteTurn(ctx, integrateEpic, 1, EpicPlan{
+	if err := s.CompleteTurn(ctx, integrateEpic, 1, PlannerTurnResult{
 		Outcome:      "work",
 		Unresolvable: []GapDeclaration{{Gap: "gap-b", Reason: "needs the owner", Recommended: "release"}},
 		Actions: []EpicActionInput{

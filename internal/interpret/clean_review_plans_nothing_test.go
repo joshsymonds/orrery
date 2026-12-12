@@ -73,7 +73,7 @@ func TestCleanRoundPlansNothingEndsTheLoop(t *testing.T) {
 		}},
 	}
 	turns := []store.EpicTurn{turnAt(1, "complete")}
-	tasks := []store.EpicTask{doneTask(1, 1)}
+	tasks := []store.ChangeTask{doneTask(1, 1)}
 	decideCases(t, []decideCase{
 		{
 			name: "round 2 with nothing left open ends the loop with no plan run",

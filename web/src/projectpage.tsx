@@ -57,7 +57,7 @@ export function ProjectPage({
               </span>
               <span>
                 <Icon name="pools" />
-                {countWords(epics, "epic", "epics")}
+                {countWords(epics, "Change", "Changes")}
               </span>
               {waits > 0 && (
                 <span class="is-attention">

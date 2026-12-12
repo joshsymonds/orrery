@@ -10,7 +10,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// TestWaitChoiceHoldsCLI checks `orrery epic answer` with --check and --max. The flags reach AnswerEpic as the request's
+// TestWaitChoiceHoldsCLI checks `orrery change answer` with --check and --max. The flags reach AnswerEpic as the request's
 // check and max, a refusal of a time for a choice that holds no wait returns with nothing printed, and the form names both
 // flags.
 func TestWaitChoiceHoldsCLI(t *testing.T) {
@@ -18,7 +18,7 @@ func TestWaitChoiceHoldsCLI(t *testing.T) {
 	t.Run("times_passed_through", func(t *testing.T) {
 		t.Parallel()
 		cliFake := newRecordingEpics()
-		_, _, err := runEpicCommand(t, cliFake, nil,
+		_, _, err := runEpicCommand(t, cliFake,
 			"answer", epicTestID, "--id", "d2", "--question", "Q2", "--choice", "hold", "--check", "5m", "--max", "1h")
 		if err != nil {
 			t.Fatalf("epicCommand answer with --check 5m --max 1h = %v, want nil", err)
@@ -41,7 +41,7 @@ func TestWaitChoiceHoldsCLI(t *testing.T) {
 			": choice plain holds no wait, so its answer names no check or max"
 		cliFake := newRecordingEpics()
 		cliFake.err = connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
-		stdout, _, err := runEpicCommand(t, cliFake, nil,
+		stdout, _, err := runEpicCommand(t, cliFake,
 			"answer", epicTestID, "--id", "d2", "--question", "Q2", "--choice", "plain", "--check", "5m")
 		if want := "failed_precondition: " + message; err == nil || err.Error() != want {
 			t.Fatalf("epicCommand answer error = %v, want the refusal %q", err, want)
@@ -52,7 +52,7 @@ func TestWaitChoiceHoldsCLI(t *testing.T) {
 	})
 	t.Run("form_names_the_flags", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := runEpicCommand(t, newRecordingEpics(), nil, "answer", epicTestID)
+		_, _, err := runEpicCommand(t, newRecordingEpics(), "answer", epicTestID)
 		if _, ok := errors.AsType[usageError](err); !ok {
 			t.Fatalf("epicCommand answer without --id = %v, want a usage error", err)
 		}

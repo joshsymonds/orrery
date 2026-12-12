@@ -124,13 +124,13 @@ func TestEpicByPartSummaryNamesEachLineOfASmallEpic(t *testing.T) {
 	epic := smallEpic()
 	p := newPeer(t, nil, &fakeEpics{getReply: &v1.GetEpicResponse{Epic: epic}})
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	want := strings.Join([]string{
-		"epic demo-0a1b2c3/epic-login: Login with passkeys",
+		"change demo-0a1b2c3/epic-login: Login with passkeys",
 		"phase: accepted",
 		"paused: yes",
 		"parked: Waiting for the owner.",
@@ -151,35 +151,35 @@ func TestEpicByPartSummaryNamesEachLineOfASmallEpic(t *testing.T) {
 		partLineWant("report", 1, indentedSize(t, epic.GetReport())),
 	}, "\n")
 	if outcome.text != want {
-		t.Fatalf("epic_get text =\n%s\nwant\n%s", outcome.text, want)
+		t.Fatalf("change_get text =\n%s\nwant\n%s", outcome.text, want)
 	}
 }
 
 func TestEpicByPartSummaryOfALargeEpicListsEveryOpenQuestionWithinFourKilobytes(t *testing.T) {
 	p := newPeer(t, nil, &fakeEpics{getReply: &v1.GetEpicResponse{Epic: largeEpic()}})
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	if n := len(outcome.text); n > 4000 {
-		t.Fatalf("epic_get text is %d bytes, want at most 4000", n)
+		t.Fatalf("change_get text is %d bytes, want at most 4000", n)
 	}
 	lines := strings.Split(outcome.text, "\n")
 	for _, want := range []string{
-		"epic demo-0a1b2c3/epic-login: Members sign in with passkeys",
+		"change demo-0a1b2c3/epic-login: Members sign in with passkeys",
 		"open questions: 50",
 		"tasks: 200 (done 150, failed 10, open 40)",
 	} {
 		if !slices.Contains(lines, want) {
-			t.Errorf("epic_get text has no line %q", want)
+			t.Errorf("change_get text has no line %q", want)
 		}
 	}
 	for n := 1; n <= 50; n++ {
 		want := fmt.Sprintf("  Q%d question-%d", n, n)
 		if !slices.Contains(lines, want) {
-			t.Errorf("epic_get text has no line %q", want)
+			t.Errorf("change_get text has no line %q", want)
 		}
 	}
 	questionLines := 0
@@ -188,11 +188,11 @@ func TestEpicByPartSummaryOfALargeEpicListsEveryOpenQuestionWithinFourKilobytes(
 			questionLines++
 		}
 		if strings.HasPrefix(line, "  and ") {
-			t.Errorf("epic_get text has the line %q, want every open question listed", line)
+			t.Errorf("change_get text has the line %q, want every open question listed", line)
 		}
 	}
 	if questionLines != 50 {
-		t.Errorf("epic_get text has %d question lines, want 50", questionLines)
+		t.Errorf("change_get text has %d question lines, want 50", questionLines)
 	}
 
 	parts := []struct {
@@ -204,7 +204,7 @@ func TestEpicByPartSummaryOfALargeEpicListsEveryOpenQuestionWithinFourKilobytes(
 	}
 	at := slices.Index(lines, "parts:")
 	if at < 0 || len(lines) != at+1+len(parts) {
-		t.Fatalf("epic_get text has %d lines after its header, want %d part lines", len(lines)-at-1, len(parts))
+		t.Fatalf("change_get text has %d lines after its header, want %d part lines", len(lines)-at-1, len(parts))
 	}
 	for i, part := range parts {
 		prefix := fmt.Sprintf("  %s: %d items, ", part.name, part.items)
@@ -222,19 +222,19 @@ func TestEpicByPartSummaryCutsAHugeIDOnARuneBoundary(t *testing.T) {
 	}
 	p := newPeer(t, nil, &fakeEpics{getReply: &v1.GetEpicResponse{Epic: epic}})
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	if n := len(outcome.text); n > 4000 || n < 3990 {
-		t.Fatalf("epic_get text is %d bytes, want a cut of 3990 to 4000 bytes", n)
+		t.Fatalf("change_get text is %d bytes, want a cut of 3990 to 4000 bytes", n)
 	}
 	if !utf8.ValidString(outcome.text) {
-		t.Fatalf("epic_get text is not valid UTF-8: %q", outcome.text)
+		t.Fatalf("change_get text is not valid UTF-8: %q", outcome.text)
 	}
-	if !strings.HasPrefix(outcome.text, "epic demo-0a1b2c3/é") || !strings.HasSuffix(outcome.text, "…") {
-		t.Fatalf("epic_get text starts %q and ends %q, want the id's start and an ellipsis",
+	if !strings.HasPrefix(outcome.text, "change demo-0a1b2c3/é") || !strings.HasSuffix(outcome.text, "…") {
+		t.Fatalf("change_get text starts %q and ends %q, want the id's start and an ellipsis",
 			outcome.text[:min(len(outcome.text), 40)], outcome.text[max(0, len(outcome.text)-10):])
 	}
 }
@@ -249,18 +249,18 @@ func TestEpicSummaryCutsLongTitlesAndLabels(t *testing.T) {
 	}
 	p := newPeer(t, nil, &fakeEpics{getReply: &v1.GetEpicResponse{Epic: epic}})
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	lines := strings.Split(outcome.text, "\n")
 	for _, want := range []string{
-		"epic " + testEpicID + ": " + strings.Repeat("t", 200) + "…",
+		"change " + testEpicID + ": " + strings.Repeat("t", 200) + "…",
 		"  Q1 " + strings.Repeat("l", 40) + "…",
 	} {
 		if !slices.Contains(lines, want) {
-			t.Errorf("epic_get text has no line %q", want)
+			t.Errorf("change_get text has no line %q", want)
 		}
 	}
 }
@@ -282,17 +282,17 @@ func TestEpicSummaryCountsOpenQuestionsPastItsBudget(t *testing.T) {
 	}
 	p := newPeer(t, nil, &fakeEpics{getReply: &v1.GetEpicResponse{Epic: epic}})
 
-	outcome := p.tool("epic_get", `{"id":"`+testEpicID+`"}`)
+	outcome := p.tool("change_get", `{"id":"`+testEpicID+`"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_get returned an error: %s", outcome.text)
+		t.Fatalf("change_get returned an error: %s", outcome.text)
 	}
 	if n := len(outcome.text); n > 4000 {
-		t.Fatalf("epic_get text is %d bytes, want at most 4000", n)
+		t.Fatalf("change_get text is %d bytes, want at most 4000", n)
 	}
 	lines := strings.Split(outcome.text, "\n")
 	if !slices.Contains(lines, "open questions: 400") {
-		t.Errorf("epic_get text has no line %q", "open questions: 400")
+		t.Errorf("change_get text has no line %q", "open questions: 400")
 	}
 	questionLines := 0
 	for _, line := range lines {
@@ -301,21 +301,21 @@ func TestEpicSummaryCountsOpenQuestionsPastItsBudget(t *testing.T) {
 		}
 	}
 	if questionLines <= 40 {
-		t.Fatalf("epic_get text has %d question lines, want the budget to list more than 40", questionLines)
+		t.Fatalf("change_get text has %d question lines, want the budget to list more than 40", questionLines)
 	}
 	left := 400 - questionLines
 	if left <= 0 {
-		t.Fatalf("epic_get text lists %d of 400 open questions, want some left out", questionLines)
+		t.Fatalf("change_get text lists %d of 400 open questions, want some left out", questionLines)
 	}
 	at := slices.Index(lines, "parts:")
 	if at < 2 {
-		t.Fatalf("epic_get text has no parts line after its question lines")
+		t.Fatalf("change_get text has no parts line after its question lines")
 	}
 	if want := fmt.Sprintf("  and %d more", left); lines[at-2] != want {
-		t.Errorf("epic_get text line before the tasks line is %q, want %q", lines[at-2], want)
+		t.Errorf("change_get text line before the tasks line is %q, want %q", lines[at-2], want)
 	}
 	if want := "tasks: 2 (done 1, open 1)"; lines[at-1] != want {
-		t.Errorf("epic_get text line before parts is %q, want %q", lines[at-1], want)
+		t.Errorf("change_get text line before parts is %q, want %q", lines[at-1], want)
 	}
 	wantParts := []string{
 		partLineWant("contract", 1, indentedSize(t, epic.GetContract())),
@@ -330,6 +330,6 @@ func TestEpicSummaryCountsOpenQuestionsPastItsBudget(t *testing.T) {
 		partLineWant("report", 0, 0),
 	}
 	if !slices.Equal(lines[at+1:], wantParts) {
-		t.Errorf("epic_get text parts =\n%q\nwant\n%q", lines[at+1:], wantParts)
+		t.Errorf("change_get text parts =\n%q\nwant\n%q", lines[at+1:], wantParts)
 	}
 }

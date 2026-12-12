@@ -25,7 +25,7 @@ var taskLabelPattern = regexp.MustCompile(`^T[1-9][0-9]*$`)
 // epic names in hosts, which a nil hosts resolves as hostexec.LocalHosts does.
 func ReadoptCheck(
 	epics interface {
-		Epic(ctx context.Context, id string) (store.EpicRow, error)
+		Epic(ctx context.Context, id string) (store.ChangeRow, error)
 		NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	},
 	hosts hostexec.Hosts,
@@ -54,7 +54,7 @@ func ReadoptCheck(
 func readoptOrchestratorCheck(
 	ctx context.Context,
 	epics interface {
-		Epic(ctx context.Context, id string) (store.EpicRow, error)
+		Epic(ctx context.Context, id string) (store.ChangeRow, error)
 		NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	},
 	hosts hostexec.Hosts,
@@ -64,7 +64,7 @@ func readoptOrchestratorCheck(
 	if err != nil {
 		return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)
 	}
-	i := slices.IndexFunc(epic.Tasks, func(task store.EpicTask) bool { return taskLabel(task.Seq) == row.Task })
+	i := slices.IndexFunc(epic.Tasks, func(task store.ChangeTask) bool { return taskLabel(task.Seq) == row.Task })
 	if i < 0 {
 		return nil, fmt.Errorf("epic %s has no task %s", row.Epic, row.Task)
 	}
@@ -90,7 +90,7 @@ func readoptOrchestratorCheck(
 // review row naming no enabled task-stage reviewer of its epic, are errors.
 func ReadoptGate(
 	epics interface {
-		Epic(ctx context.Context, id string) (store.EpicRow, error)
+		Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	},
 ) func(ctx context.Context, row store.StepRow) (*gates.Gate, error) {
 	return func(ctx context.Context, row store.StepRow) (*gates.Gate, error) {
@@ -102,7 +102,10 @@ func ReadoptGate(
 			return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)
 		}
 		if row.GateName == enginehost.ReproJudgeGateName {
-			i := slices.IndexFunc(epic.Tasks, func(task store.EpicTask) bool { return taskLabel(task.Seq) == row.Task })
+			i := slices.IndexFunc(
+				epic.Tasks,
+				func(task store.ChangeTask) bool { return taskLabel(task.Seq) == row.Task },
+			)
 			if i < 0 {
 				return nil, fmt.Errorf("epic %s has no task %s", row.Epic, row.Task)
 			}

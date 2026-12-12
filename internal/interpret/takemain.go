@@ -168,7 +168,7 @@ func takeMainTrigger(epic string, run store.NodeRun, outcome, output string) *st
 
 // endTakeMain ends the take main run of act, which ended without an advance, with its outcome and output, its tell and
 // its trigger. Nothing of the epic moves.
-func (r *Runner) endTakeMain(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) endTakeMain(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if err := r.store.EndTakeMain(ctx, epic.ID, store.TakeMainEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Trigger: act.Trigger,
 		Tell: act.Tell,
@@ -180,7 +180,7 @@ func (r *Runner) endTakeMain(ctx context.Context, epic store.EpicRow, act Action
 
 // takeMainWork carries out the work of a take main run that is its own: its prepare, its resolver step and its advance.
 // It reports false for any other work, which is carried out as a check node run's is.
-func (r *Runner) takeMainWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) (bool, error) {
+func (r *Runner) takeMainWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
 	switch act.Work {
 	case kinds.ActPrepare:
 		return true, r.prepareTakeMain(ctx, epic, act)
@@ -198,7 +198,7 @@ func (r *Runner) takeMainWork(ctx context.Context, epic store.EpicRow, act Actio
 // git's own merge finished it, in one write, once. What keeps the merge from being made at all, a branch that is not at
 // the stored base, a repository with no origin, or origin not read within its limit, is the result's error, so the run
 // ends failed with it and the planner reads why.
-func (r *Runner) prepareTakeMain(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) prepareTakeMain(ctx context.Context, epic store.ChangeRow, act Action) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return err
@@ -216,7 +216,7 @@ func (r *Runner) prepareTakeMain(ctx context.Context, epic store.EpicRow, act Ac
 // none yet, as the run's revision and the refs as they are now, in one write. A run that already has a revision is left
 // as it is.
 func (r *Runner) claimTakeMain(
-	ctx context.Context, epic store.EpicRow, act Action, result kinds.TakeMainResult,
+	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult,
 ) error {
 	encoded, err := json.Marshal(result)
 	if err != nil {
@@ -243,7 +243,7 @@ func (r *Runner) claimTakeMain(
 // A merge that conflicts records its conflicted paths, and one whose migrations collide the collisions and the renumber
 // that settles them (takeMainMigrations): either is the resolver step's to finish.
 func (r *Runner) mergeMain(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, result *kinds.TakeMainResult,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, result *kinds.TakeMainResult,
 ) (string, error) {
 	if why, err := takeMainBlock(ctx, host, epic); err != nil || why != "" {
 		return why, err
@@ -287,7 +287,7 @@ func (r *Runner) mergeMain(
 // takeMainBlock returns why epic takes no merge of origin's default branch as its repository stands on host, or "" when
 // it takes one: it has no branch yet, its branch is not at its stored base, so a merge made on the stored base would
 // drop what the branch holds, or its repository has no remote named origin.
-func takeMainBlock(ctx context.Context, host hostexec.Host, epic store.EpicRow) (string, error) {
+func takeMainBlock(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (string, error) {
 	slug := build.Slug(epic.ID)
 	tip, ok, err := build.BranchTip(ctx, host, epic.Repository, epic.ID)
 	if err != nil {
@@ -314,7 +314,7 @@ func takeMainBlock(ctx context.Context, host hostexec.Host, epic store.EpicRow) 
 // fetchMain fetches origin's default branch into the epic's take main origin ref on host, for at most
 // takeMainOriginLimit, as a release fetches it (fetchOrigin), and returns the branch and the commit the ref names. git
 // still running at the limit is stopped, and the error says so.
-func (r *Runner) fetchMain(ctx context.Context, host hostexec.Host, epic store.EpicRow) (string, string, error) {
+func (r *Runner) fetchMain(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (string, string, error) {
 	fetching, cancel := r.limitOrigin(ctx, takeMainOriginLimit)
 	defer cancel()
 	branch, commit, err := r.fetchOrigin(fetching, host, epic, takeMainRef(epic, "origin"))
@@ -350,7 +350,7 @@ func takeMainMigrations(
 
 // takeMainRef returns the ref under epic's take main namespace named name: the ref origin's default branch is fetched
 // into, or with the empty name the prefix its merges are pinned under, each by its own id.
-func takeMainRef(epic store.EpicRow, name string) string {
+func takeMainRef(epic store.ChangeRow, name string) string {
 	return "refs/orrery/" + build.Slug(epic.ID) + "/take-main/" + name
 }
 
@@ -371,7 +371,7 @@ func resolverMerge(repo, dir string, result kinds.TakeMainResult) integratorMerg
 
 // resolveTakeMain carries out one ActResolve action of a take main run, as the first of its items says: the start of
 // its resolver step, or the record of what the step returned once it has ended.
-func (r *Runner) resolveTakeMain(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) resolveTakeMain(ctx context.Context, epic store.ChangeRow, act Action) error {
 	result, err := kinds.ParseTakeMainResult(act.Run.Result)
 	if err != nil {
 		return fmt.Errorf("take main %s: %w", act.Path, err)
@@ -391,7 +391,7 @@ func (r *Runner) resolveTakeMain(ctx context.Context, epic store.EpicRow, act Ac
 // start, and a start refused for good, would fail the same way on a later try, so the run's result records why and the
 // run ends failed with it.
 func (r *Runner) startResolver(
-	ctx context.Context, epic store.EpicRow, act Action, result kinds.TakeMainResult,
+	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult,
 ) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -414,7 +414,7 @@ func (r *Runner) startResolver(
 // takeMainPrompt's, and its return check is resolverCheck's. It fails when dir is "", since the runner has no state
 // directory to make the worktree under.
 func (r *Runner) resolverStart(
-	ctx context.Context, epic store.EpicRow, act Action, result kinds.TakeMainResult, dir string,
+	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult, dir string,
 ) (enginehost.StepStart, error) {
 	if dir == "" {
 		return enginehost.StepStart{}, errors.New("the runner was not given a state directory")
@@ -483,7 +483,7 @@ func resolverCheck(
 // runs are the epic's node runs, which name the commit each task's integration composed. Git runs on host, the host the
 // epic lives on.
 func takeMainPrompt(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, runs []store.NodeRun, merge integratorMerge,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs []store.NodeRun, merge integratorMerge,
 	result kinds.TakeMainResult,
 ) (string, error) {
 	out, err := gitOutput(ctx, host, merge.repo, "merge-base", merge.tip, merge.origin)
@@ -542,7 +542,7 @@ func epicSided(lines []string) []string {
 // return that does not decode, a commit the checks refuse and a clash record why as the result's error, so the run ends
 // failed with it and the conflicted paths.
 func (r *Runner) recordResolver(
-	ctx context.Context, epic store.EpicRow, act Action, result kinds.TakeMainResult,
+	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult,
 ) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
@@ -587,7 +587,7 @@ func (r *Runner) recordResolver(
 // failResolver records why as the error of result, the result of the take main run of act whose resolver gave no merge,
 // and removes the worktree of its step under dir.
 func (r *Runner) failResolver(
-	ctx context.Context, epic store.EpicRow, act Action, result kinds.TakeMainResult, dir, why string,
+	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult, dir, why string,
 ) error {
 	result.Error = why
 	if err := r.claimTakeMain(ctx, epic, act, result); err != nil {
@@ -598,7 +598,7 @@ func (r *Runner) failResolver(
 
 // removeResolver removes the worktree of the resolver step of act under dir, which the recorded result no longer needs.
 // A dir of "" has no worktree to remove.
-func (r *Runner) removeResolver(ctx context.Context, epic store.EpicRow, act Action, dir string) error {
+func (r *Runner) removeResolver(ctx context.Context, epic store.ChangeRow, act Action, dir string) error {
 	if dir == "" {
 		return nil
 	}
@@ -620,7 +620,7 @@ func (r *Runner) removeResolver(ctx context.Context, epic store.EpicRow, act Act
 // left after it moved the branch, so the run ends passed without a move. An epic candidate, which a failed batch
 // leaves, stays the candidate joined with the merge (compose.Join), and one that does not merge with it is cleared, so
 // the next batch composes its tasks again (strandedTasks).
-func (r *Runner) advanceTakeMain(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	result, err := kinds.ParseTakeMainResult(act.Run.Result)
 	if err != nil {
 		return fmt.Errorf("take main %s: %w", act.Path, err)
@@ -669,7 +669,7 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.EpicRow, act Ac
 // phase takes no merge (store.TakeMainRefusal), its stored base is no longer the commit the merge was made on, or its
 // branch may not move there (advanceBlock). A branch already at merge is not moved again.
 func takeMainHalt(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, result kinds.TakeMainResult, merge string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, result kinds.TakeMainResult, merge string,
 ) (string, error) {
 	if refusal := store.TakeMainRefusal(epic.ID, epic.Phase); refusal != "" {
 		return refusal, nil

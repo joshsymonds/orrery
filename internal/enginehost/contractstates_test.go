@@ -172,7 +172,7 @@ func seedSetAside(t *testing.T, server contractTestServer) {
 func seedAcceptedWithEpic(t *testing.T, server contractTestServer) {
 	t.Helper()
 	seedAccepted(t, server)
-	if err := server.st.CreateEpic(t.Context(), store.EpicRow{
+	if err := server.st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: epicServiceID, Repository: server.repo, Title: "Synthetic epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: contractTestAt(), Changed: contractTestAt(),
 	}); err != nil {
@@ -460,7 +460,7 @@ func TestNotProposedRefusalNamesTheStateAndTheNextCall(t *testing.T) {
 	for state, words := range map[string][]string{
 		store.ContractDraftState: {"state: a draft", "contract_propose_working"},
 		store.ContractSetAside:   {"state: set_aside, not proposed", "contract_reopen"},
-		store.ContractAccepted:   {"state: accepted, not proposed", "contract_set_aside", "contract_reopen", "epic_close"},
+		store.ContractAccepted:   {"state: accepted, not proposed", "contract_set_aside", "contract_reopen", "change_close"},
 	} {
 		got := NotProposedRefusal(state)
 		for _, word := range words {
@@ -587,7 +587,7 @@ func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
 			},
 			code: connect.CodeInvalidArgument,
 			message: "merge the reviewers of " + contractTestRepoToken +
-				": epic_create: reviewers[0] floor: limit: must be at least 1 second",
+				": change_create: reviewers[0] floor: limit: must be at least 1 second",
 		},
 		{
 			name: "decision has an empty id",
@@ -628,7 +628,7 @@ func TestContractRecordAcceptRefusesAndStoresNothing(t *testing.T) {
 				return acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: accepted already, and no epic holds it yet; epic_create makes its epic",
+			message: "state: accepted already; review the Plan with plan_get, then show it to the owner to begin",
 		},
 		{
 			name: "no such contract",
@@ -668,7 +668,7 @@ func TestContractRecordSetAsideRefusesAndStoresNothing(t *testing.T) {
 			},
 			code: connect.CodeFailedPrecondition,
 			message: "state: accepted, and an epic holds its id: the contract is the record of epic " + epicServiceID +
-				" and is not set aside; epic_close closes that epic to stop its work",
+				" and is not set aside; change_close closes that epic to stop its work",
 		},
 		{
 			name: "already set aside",
@@ -751,5 +751,5 @@ func TestContractRecordAcceptOfAnAcceptedContractNamesItsEpic(t *testing.T) {
 
 	err := acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID)
 	wantContractRefusal(t, err, connect.CodeFailedPrecondition,
-		"state: accepted already, and epic "+epicServiceID+" holds it, in phase accepted; epic_get reads the epic")
+		"state: accepted already, and epic "+epicServiceID+" holds it, in phase accepted; change_get reads the epic")
 }

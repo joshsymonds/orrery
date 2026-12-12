@@ -45,7 +45,7 @@ const (
 // names and reads nothing from git again. A Result that has an error prepares nothing: the release kind stops the run
 // at that error. A Result that names origin's commit prepares nothing either, whether git's merge of it conflicts or
 // not, or the tip already holds it and has a migration collision: the release integrator makes the candidate.
-func (r *Runner) prepareRelease(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) prepareRelease(ctx context.Context, epic store.ChangeRow, act Action) error {
 	result, err := kinds.ParseReleaseResult(act.Run.Result)
 	if err != nil {
 		return fmt.Errorf("read result of node %s: %w", act.Path, err)
@@ -82,7 +82,7 @@ func (r *Runner) prepareRelease(ctx context.Context, epic store.EpicRow, act Act
 // origin's commit and has such a collision has no candidate either: the Result names origin's commit and its branch,
 // and the release integrator makes the renumber. Nothing is checked out and nothing is committed, and the only ref
 // written is the release's own ref for origin.
-func (r *Runner) decideRelease(ctx context.Context, epic store.EpicRow) (kinds.ReleaseResult, error) {
+func (r *Runner) decideRelease(ctx context.Context, epic store.ChangeRow) (kinds.ReleaseResult, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return kinds.ReleaseResult{}, err
@@ -152,7 +152,7 @@ func releaseMigrations(ctx context.Context, host hostexec.Host, repo, tip, origi
 // commit the ref names. The default branch is the one origin's HEAD names (lsRemoteHead). A release fetches into its
 // origin ref.
 func (r *Runner) fetchOrigin(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, ref string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, ref string,
 ) (string, string, error) {
 	branch, _, err := r.lsRemoteHead(ctx, host, epic.Repository)
 	if err != nil {
@@ -183,7 +183,7 @@ func (r *Runner) lsRemoteHead(ctx context.Context, host hostexec.Host, repo stri
 // fetchBranch fetches branch of origin into ref of epic's repository on host (remoteOutput), and returns the commit the
 // ref names.
 func (r *Runner) fetchBranch(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, branch, ref string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, branch, ref string,
 ) (string, error) {
 	fetchSpec := "+" + branch + ":" + ref
 	if _, err := r.remoteOutput(
@@ -253,7 +253,7 @@ func (r *Runner) waitFor(ctx context.Context, d time.Duration) bool {
 func (r *Runner) candidateContainsOrigin(
 	ctx context.Context,
 	host hostexec.Host,
-	epic store.EpicRow,
+	epic store.ChangeRow,
 	candidate string,
 ) (bool, error) {
 	_, origin, err := r.fetchOrigin(ctx, host, epic, releaseRef(epic, "origin"))
@@ -290,7 +290,7 @@ func renumberMessage(tip, origin string) string {
 
 // runPin returns the ref the merge a release run's release integrator makes is pinned under: the run's id and attempt
 // under epic's release namespace.
-func runPin(epic store.EpicRow, run store.NodeRun) string {
+func runPin(epic store.ChangeRow, run store.NodeRun) string {
 	return releaseRef(epic, fmt.Sprintf("%s-%d", run.ID, run.Attempt))
 }
 
@@ -339,6 +339,6 @@ func conflictMessage(tip, origin string, paths []string) string {
 }
 
 // releaseRef returns the ref under epic's release namespace named name: the release's origin ref, or a run's pin.
-func releaseRef(epic store.EpicRow, name string) string {
+func releaseRef(epic store.ChangeRow, name string) string {
 	return "refs/orrery/" + build.Slug(epic.ID) + "/release/" + name
 }

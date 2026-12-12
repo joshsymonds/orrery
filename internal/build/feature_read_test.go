@@ -38,8 +38,8 @@ func newFeatureReadFixture(t *testing.T) featureReadFixture {
 // epic returns the epic whose repository is fx's, with StoredBase the stored base and Candidate the candidate, which
 // is empty when candidate is "". Its one task-stage review gate runs the agent reviewer readoptReviewer names, not the
 // floor reviewer, so a review start runs no guard check.
-func (fx featureReadFixture) epic(candidate string) store.EpicRow {
-	return store.EpicRow{
+func (fx featureReadFixture) epic(candidate string) store.ChangeRow {
+	return store.ChangeRow{
 		ID:          "acme/feature",
 		Repository:  fx.repo,
 		StoredBase:  fx.stored,
@@ -52,12 +52,12 @@ func (fx featureReadFixture) epic(candidate string) store.EpicRow {
 
 // featureReadTask returns task 3 of epic at stage, built on the epic's candidate when it has one and otherwise on its
 // stored base, with revision as the revision its build reached.
-func featureReadTask(epic store.EpicRow, stage, revision string) store.EpicTask {
+func featureReadTask(epic store.ChangeRow, stage, revision string) store.ChangeTask {
 	base := epic.StoredBase
 	if epic.Candidate != "" {
 		base = epic.Candidate
 	}
-	return store.EpicTask{
+	return store.ChangeTask{
 		Seq:         3,
 		Title:       "Read the feature",
 		Deliverable: "The read-only steps start at the epic's code",

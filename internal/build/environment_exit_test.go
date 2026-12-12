@@ -21,7 +21,7 @@ func envRun(phase string, attempt, rerun int64, exit int, notCaptured string) *s
 	return &store.EvidenceRun{
 		ID: RunID(
 			decideEpic,
-			store.EpicTask{Seq: 3},
+			store.ChangeTask{Seq: 3},
 			phase,
 			attempt,
 			rerun,
@@ -92,7 +92,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 		Stage:   StageImplement,
 		Base:    decideBranch,
 		Attempt: 1,
-		RedRun:  RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0, 1),
+		RedRun:  RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0, 1),
 	}
 	holds := envRun(StageRed, 0, 1, 1, "")
 	holds.Verdict = evidence.VerdictFails
@@ -106,7 +106,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "exit 75 on the first run reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: red, Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: red, Evidence: capture},
 				Run: envExited(StageRed, 0, 0, envLine("slot"))},
 			want: Action{Kind: ActMove, Next: withRerun(1)},
 		},
@@ -114,7 +114,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 			name: "a sixth exit 75 that differs from every earlier one reruns the unit",
 			view: View{
 				Epic: decideEpic,
-				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Task: store.ChangeTask{Seq: 3, Build: withRerun(5), Evidence: capture},
 				Run:  envExited(StageRed, 0, 5, envLine("no slot")),
 				Earlier: envEarlier(
 					StageRed,
@@ -130,7 +130,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "exit 75 after a run that did not exit 75 reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(2), Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(2), Evidence: capture},
 				Run: envExited(StageRed, 0, 2, envLine("slot")), Earlier: []store.EvidenceRun{*exitOne}},
 			want: Action{Kind: ActMove, Next: withRerun(3)},
 		},
@@ -138,7 +138,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 			name: "exit 75 as the run before it did parks for the planner with the stderr tail",
 			view: View{
 				Epic: decideEpic,
-				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Task: store.ChangeTask{Seq: 3, Build: withRerun(5), Evidence: capture},
 				Run:  envExited(StageRed, 0, 5, noSlotAgain),
 				Earlier: envEarlier(
 					StageRed,
@@ -153,7 +153,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 			want: Action{
 				Kind: ActPark,
 				Next: parked,
-				Reason: envParked("red capture", RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0,
+				Reason: envParked("red capture", RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0,
 					4), failed),
 			},
 		},
@@ -161,7 +161,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 			name: "exit 75 as a run before the one before it did parks for the planner",
 			view: View{
 				Epic: decideEpic,
-				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Task: store.ChangeTask{Seq: 3, Build: withRerun(5), Evidence: capture},
 				Run:  envExited(StageRed, 0, 5, noSlotAgain),
 				Earlier: envEarlier(
 					StageRed,
@@ -176,35 +176,35 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 			want: Action{
 				Kind: ActPark,
 				Next: parked,
-				Reason: envParked("red capture", RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0,
+				Reason: envParked("red capture", RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0,
 					1), failed),
 			},
 		},
 		{
 			name: "the same stderr at another commit reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(5), Evidence: capture},
 				Run: envExited(StageRed, 0, 5, noSlotAgain), Earlier: []store.EvidenceRun{*elsewhere}},
 			want: Action{Kind: ActMove, Next: withRerun(6)},
 		},
 		{
 			name: "a rerun that holds at the base passes into implement",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(1), Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(1), Evidence: capture},
 				Run: holds, Earlier: envEarlier(StageRed, 0, envLine("slot"))},
 			want: Action{Kind: ActMove, Next: implement},
 		},
 		{
 			name: "exit 1 at the base moves to implement at once",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: red, Evidence: capture}, Run: exitOne},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: red, Evidence: capture}, Run: exitOne},
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
 				Stage:   StageImplement,
 				Base:    decideBranch,
 				Attempt: 1,
-				RedRun:  RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0, 0),
+				RedRun:  RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0, 0),
 			}},
 		},
 		{
 			name: "a red capture not captured for another reason is a note and red moves on",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: red, Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: red, Evidence: capture},
 				Run: envRun(StageRed, 0, 0, 0, "the runner has no display")},
 			want: Action{
 				Kind: ActMove,
@@ -212,7 +212,7 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 					Stage:   StageImplement,
 					Base:    decideBranch,
 					Attempt: 1,
-					RedRun:  RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0, 0),
+					RedRun:  RunID(decideEpic, store.ChangeTask{Seq: 3}, StageRed, 0, 0),
 				},
 				Notes: []string{"T3 red: not captured: the runner has no display"},
 				Tells: []string{"T3 red: not captured: the runner has no display"},
@@ -237,9 +237,9 @@ func TestDecideGreenEnvironmentExit(t *testing.T) {
 	parked.Held = HeldParked
 	review := store.TaskBuild{
 		Stage: StageReview, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run",
-		GreenRun: RunID(decideEpic, store.EpicTask{Seq: 3}, StageGreen, 1, 1),
+		GreenRun: RunID(decideEpic, store.ChangeTask{Seq: 3}, StageGreen, 1, 1),
 	}
-	reason := envParked("green capture", RunID(decideEpic, store.EpicTask{Seq: 3}, StageGreen, 1, 0),
+	reason := envParked("green capture", RunID(decideEpic, store.ChangeTask{Seq: 3}, StageGreen, 1, 0),
 		"not captured: "+store.EnvironmentNotCaptured("", noSlotAgain))
 	passing := envRun(StageGreen, 1, 1, 0, "")
 	passing.Verdict = evidence.VerdictHolds
@@ -249,7 +249,7 @@ func TestDecideGreenEnvironmentExit(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "exit 75 on the first run reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: green, Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: green, Evidence: capture},
 				Run: envExited(StageGreen, 1, 0, envLine("slot"))},
 			want: Action{Kind: ActMove, Next: withRerun(1)},
 		},
@@ -257,7 +257,7 @@ func TestDecideGreenEnvironmentExit(t *testing.T) {
 			name: "a fourth exit 75 that differs from every earlier one reruns the unit",
 			view: View{
 				Epic: decideEpic,
-				Task: store.EpicTask{Seq: 3, Build: withRerun(3), Evidence: capture},
+				Task: store.ChangeTask{Seq: 3, Build: withRerun(3), Evidence: capture},
 				Run: envExited(
 					StageGreen,
 					1,
@@ -270,20 +270,20 @@ func TestDecideGreenEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "exit 75 as an earlier run did parks for the planner",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(3), Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(3), Evidence: capture},
 				Run:     envExited(StageGreen, 1, 3, noSlotAgain),
 				Earlier: envEarlier(StageGreen, 1, noSlotStderr, envLine("box"), envLine("disk"))},
 			want: Action{Kind: ActPark, Next: parked, Reason: reason},
 		},
 		{
 			name: "a passing rerun goes on to review",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(1), Evidence: capture},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(1), Evidence: capture},
 				Run: passing, Earlier: envEarlier(StageGreen, 1, envLine("slot"))},
 			want: Action{Kind: ActMove, Next: review},
 		},
 		{
 			name: "exit 1 spends the first attempt at once",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: green, Evidence: capture}, Run: failing},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: green, Evidence: capture}, Run: failing},
 			want: Action{Kind: ActFail, Reason: "green not met: exit 1, verdict fails"},
 		},
 	})
@@ -310,7 +310,7 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 		return &store.NodeCheck{
 			ID: RunID(
 				decideEpic,
-				store.EpicTask{Seq: 3, Evidence: item},
+				store.ChangeTask{Seq: 3, Evidence: item},
 				unitRepro,
 				1,
 				rerun,
@@ -325,13 +325,13 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 	startGreen := func(rerun int64) Action {
 		return Action{
 			Kind: ActStartRun, Phase: StageGreen, Revision: reproRevision,
-			ID: RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, StageGreen, 1, rerun),
+			ID: RunID(decideEpic, store.ChangeTask{Seq: 3, Evidence: item}, StageGreen, 1, rerun),
 		}
 	}
 	reason := func(earlier int64) string {
 		return envParked(
 			"reproduction",
-			RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, unitRepro, 1, earlier),
+			RunID(decideEpic, store.ChangeTask{Seq: 3, Evidence: item}, unitRepro, 1, earlier),
 			"its stderr ends:\n"+strings.TrimSpace(noSlotAgain),
 		)
 	}
@@ -345,7 +345,7 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "exit 75 on the first reproduction reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: green, Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: green, Evidence: item},
 				Repro: repro(0, store.EnvironmentExit, false, noSlotStderr)},
 			want: Action{Kind: ActMove, Next: withRerun(1)},
 		},
@@ -353,7 +353,7 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 			name: "a fifth exit 75 that differs from every earlier one reruns the unit",
 			view: View{
 				Epic:  decideEpic,
-				Task:  store.EpicTask{Seq: 3, Build: withRerun(4), Evidence: item},
+				Task:  store.ChangeTask{Seq: 3, Build: withRerun(4), Evidence: item},
 				Repro: repro(4, store.EnvironmentExit, false, noSlotStderr),
 				ReproEarlier: exited(
 					envLine("box gone"),
@@ -366,33 +366,33 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "exit 75 as the reproduction before it did parks for the planner with its stderr tail",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(4), Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(4), Evidence: item},
 				Repro:        repro(4, store.EnvironmentExit, false, noSlotAgain),
 				ReproEarlier: exited(envLine("box gone"), envLine("ssh refused"), envLine("disk full"), noSlotStderr)},
 			want: Action{Kind: ActPark, Next: parked, Reason: reason(3)},
 		},
 		{
 			name: "exit 75 as a reproduction before the one before it did parks for the planner",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(4), Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(4), Evidence: item},
 				Repro:        repro(4, store.EnvironmentExit, false, noSlotAgain),
 				ReproEarlier: exited(noSlotStderr, envLine("box gone"), envLine("ssh refused"), envLine("disk full"))},
 			want: Action{Kind: ActPark, Next: parked, Reason: reason(0)},
 		},
 		{
 			name: "a reproduction that exits 1 on its rerun starts the green run on that rerun",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(1), Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: withRerun(1), Evidence: item},
 				Repro: repro(1, 1, false, ""), ReproEarlier: exited(noSlotStderr)},
 			want: startGreen(1),
 		},
 		{
 			name: "exit 1 on the first reproduction starts the green run at once",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: green, Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: green, Evidence: item},
 				Repro: repro(0, 1, false, "")},
 			want: startGreen(0),
 		},
 		{
 			name: "exit 75 that timed out is decided as before",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: green, Evidence: item},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: green, Evidence: item},
 				Repro: repro(0, store.EnvironmentExit, true, "")},
 			want: startGreen(0),
 		},

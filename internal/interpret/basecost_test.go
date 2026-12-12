@@ -18,7 +18,7 @@ func TestReviewersHaveNoRepository_EpicStageRunnerGivesOnlyGateOutputReviewersTh
 	s := openRunStore(t)
 	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
 	budget.GateOutput = true
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{"lint"},
 		Reviewers: []reviewers.Reviewer{budget, rvReviewer("alpha", true, true, reviewers.StageEpic)},

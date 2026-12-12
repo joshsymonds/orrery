@@ -165,7 +165,7 @@ func TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne(t *testing.T) {
 	ladderClimbEndedAt(f, 1)
 
 	const gapCause = "the invented task cannot run as it stands"
-	ladderRungTurn(t, f, store.EpicPlan{
+	ladderRungTurn(t, f, store.PlannerTurnResult{
 		Outline: "The task ends as a gap", Outcome: "work",
 		Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapCause}},
 	})

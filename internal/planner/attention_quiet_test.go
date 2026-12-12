@@ -25,7 +25,7 @@ const nodeMoveText = "workflow node build/T1/check moved internal/planner/runner
 // retryAdvice is the advice of the park question of the runner epic's park that is not final: its head and its advice
 // lines, which a park's notice body leads with. The runner epic holds no plan run, so the question offers no other.
 const retryAdvice = `Q1 park:
-  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
+  retry: end the park and start a turn on the waiting triggers, as orrery change retry does
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers`
 
 // settledRunner ends the planned work of the runner epic and passes once, so its turn is told and no notice is out.
@@ -103,7 +103,7 @@ func TestQuietImplementerTellAfterAnAnsweredQuestionLeavesTheEpicNeedingNothing(
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	turn := claimAttentionTurn(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, turn, store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-store", "which store?")},
 		Tasks:     plannedRunnerTasks(),
 		Outcome:   "work",

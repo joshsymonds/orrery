@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
@@ -32,6 +33,7 @@ type serverOptions struct {
 	stage    enginev1connect.StageClient
 	failures enginev1connect.FailuresClient
 	machines enginev1connect.MachinesClient
+	delivery orreryv1connect.DeliveryClient
 	clock    rpcretry.Clock
 }
 
@@ -149,7 +151,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
 				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
-				"unreachable host is refused. A step of an epic keeps the epic's host, so a host that names another " +
+				"unreachable host is refused. A step of a change keeps the change's host, so a host that names another " +
 				"is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
 			InputSchema: startInput,
 			Handler:     startHandler(steps, clock),
@@ -188,9 +190,9 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		{
 			Name: "step_list",
 			Step: true,
-			Description: "List the steps this session started, one line each: id, agent, epic, task, end (running " +
+			Description: "List the steps this session started, one line each: id, agent, change, task, end (running " +
 				"while the step runs) and status. It lists each running step and the 20 most recently ended, oldest " +
-				"first, only one epic's when epic is given. The text is at most 4000 bytes; when steps are cut, the " +
+				"first, only one change's when the epic key is given. The text is at most 4000 bytes; when steps are cut, the " +
 				"earliest go and a first line counts them. Read one step with step_status, step_result or step_check.",
 			InputSchema: listInput,
 			Handler:     stepListHandler(steps, clock),
@@ -232,7 +234,7 @@ type startArgs struct {
 	Epic       string          `json:"epic,omitempty"`
 	Task       string          `json:"task,omitempty"`
 	Purpose    string          `json:"purpose,omitempty"`
-	Host       string          `json:"host,omitempty"       jsonschema:"the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of an epic keeps the epic's host"`
+	Host       string          `json:"host,omitempty"       jsonschema:"the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of a change keeps the change's host"`
 }
 
 // idArgs is the arguments of a tool that takes one id, the step tools and the epic tools alike.

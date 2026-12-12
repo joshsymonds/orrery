@@ -60,7 +60,7 @@ func TestEpicStallMisfireRetriedNodeCarriedOutAfterTheWalk(t *testing.T) {
 		t.Fatalf("red = %+v, want it parked", red)
 	}
 
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "rerun red", Outcome: "wait",
 		Actions: []store.EpicActionInput{{
 			Kind: store.ActionRetryNode, Node: "red", Reason: "the capture ran before the census file was there",

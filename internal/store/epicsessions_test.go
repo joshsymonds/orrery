@@ -280,12 +280,12 @@ func TestEpicSessionCreatorConversationMarksEpicCreateCaller(t *testing.T) {
 		}
 	}
 	creator := store.EpicCaller{Session: "orrery-1"}
-	if _, err := s.RecordEpicCall(ctx, epicCallEpic, creator, "epic_create", start); err != nil {
-		t.Fatalf("RecordEpicCall epic_create: %v", err)
+	if _, err := s.RecordEpicCall(ctx, epicCallEpic, creator, "change_create", start); err != nil {
+		t.Fatalf("RecordEpicCall change_create: %v", err)
 	}
 	caller := store.EpicCaller{Session: "orrery-2"}
-	if _, err := s.RecordEpicCall(ctx, epicCallEpic, caller, "epic_get", later); err != nil {
-		t.Fatalf("RecordEpicCall epic_get: %v", err)
+	if _, err := s.RecordEpicCall(ctx, epicCallEpic, caller, "change_get", later); err != nil {
+		t.Fatalf("RecordEpicCall change_get: %v", err)
 	}
 
 	got, err := store.NewReader(path).EpicSessions(ctx, epicCallEpic)
@@ -293,7 +293,7 @@ func TestEpicSessionCreatorConversationMarksEpicCreateCaller(t *testing.T) {
 		t.Fatalf("EpicSessions: %v", err)
 	}
 	assertEpicSessionRows(t, got, []store.EpicSessionRow{
-		{Session: "orrery-2", Server: "-L orrery", Pane: "%2", Call: "epic_get", At: later.Unix()},
-		{Session: "orrery-1", Server: "-L orrery", Pane: "%1", Call: "epic_create", At: start.Unix(), Creator: true},
+		{Session: "orrery-2", Server: "-L orrery", Pane: "%2", Call: "change_get", At: later.Unix()},
+		{Session: "orrery-1", Server: "-L orrery", Pane: "%1", Call: "change_create", At: start.Unix(), Creator: true},
 	})
 }

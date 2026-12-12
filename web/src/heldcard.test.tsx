@@ -321,7 +321,7 @@ test("HeldLayout: the sheet leads with the design's face when given one, names t
         title="office-alerts"
         parent={{ title: "tide-alerts", onGo: () => (goes += 1) }}
         face={["ok", "live", "live", "quiet"]}
-        pills={[{ text: "accepted · v2 · its epic is building", tone: "ok" }]}
+        pills={[{ text: "accepted · v2 · its Change is building", tone: "ok" }]}
         commands={<button type="button">Pause</button>}
         move=""
         mark={null}
@@ -343,6 +343,6 @@ test("HeldLayout: the sheet leads with the design's face when given one, names t
     );
     one(line, "button.held-parent").click();
     assert.equal(goes, 1);
-    assert.equal(one(container, ".held-sheet .held-pills > .pill").textContent, "accepted · v2 · its epic is building");
+    assert.equal(one(container, ".held-sheet .held-pills > .pill").textContent, "accepted · v2 · its Change is building");
     assertNone(container.querySelector(".held-cmds"), "on the phone the commands stay in the page's foot bar");
   }));

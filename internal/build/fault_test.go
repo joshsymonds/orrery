@@ -21,7 +21,7 @@ func faultNow() time.Time {
 
 // faultView returns the view of task 3 with build and fault, read at faultNow.
 func faultView(build store.TaskBuild, fault store.TaskFault) View {
-	return View{Epic: decideEpic, Now: faultNow(), Task: store.EpicTask{Seq: 3, Build: build, Fault: fault}}
+	return View{Epic: decideEpic, Now: faultNow(), Task: store.ChangeTask{Seq: 3, Build: build, Fault: fault}}
 }
 
 // faultRerunOf returns the free rerun of build after failures whose keys are keys, the last the one this rerun follows,
@@ -30,7 +30,7 @@ func faultRerunOf(build store.TaskBuild, wait time.Duration, keys ...string) Act
 	next := build
 	next.Rerun++
 	return Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
-		Position: buildPosition(store.EpicTask{Seq: 3}, next), Keys: keys, At: faultNow(), Wait: wait,
+		Position: buildPosition(store.ChangeTask{Seq: 3}, next), Keys: keys, At: faultNow(), Wait: wait,
 	}}
 }
 
@@ -38,7 +38,7 @@ func faultRerunOf(build store.TaskBuild, wait time.Duration, keys ...string) Act
 // zero time a decide case's view has.
 func restartedRerun(next store.TaskBuild) Action {
 	return Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
-		Position: buildPosition(store.EpicTask{}, next), Keys: []string{next.Stage + " restarted"},
+		Position: buildPosition(store.ChangeTask{}, next), Keys: []string{next.Stage + " restarted"},
 	}}
 }
 
@@ -190,7 +190,7 @@ func TestStartFaultAlternatingWithAnEarlierRerunsFailureParks(t *testing.T) {
 func TestStartFaultNewFailureDoublesTheWaitAndAStaleFaultIsNoRepeat(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Rerun: 1, Revision: "rev"}
-	at := buildPosition(store.EpicTask{Seq: 3}, build)
+	at := buildPosition(store.ChangeTask{Seq: 3}, build)
 	boom := errors.New("boom")
 	cases := []struct {
 		name  string
@@ -244,7 +244,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 	repro := &store.NodeCheck{
 		ID: RunID(
 			decideEpic,
-			store.EpicTask{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest}},
+			store.ChangeTask{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest}},
 			unitRepro,
 			1,
 			0,
@@ -256,21 +256,21 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 			name: "an implementer whose gate's grant ended reruns free",
 			view: View{
 				Epic: decideEpic, Now: faultNow(), Step: faulted("impl-step"),
-				Task: store.EpicTask{Seq: 3, Build: implement},
+				Task: store.ChangeTask{Seq: 3, Build: implement},
 			},
 			want: faultRerunOf(implement, faultWait, "implement grant"),
 		},
 		{
 			name: "an implementer that failed with no fault climbs",
 			view: View{Epic: decideEpic, Step: &store.StepRow{ID: "impl-step", End: "failed", Reason: "exited"},
-				Task: store.EpicTask{Seq: 3, Build: implement}},
+				Task: store.ChangeTask{Seq: 3, Build: implement}},
 			want: Action{Kind: ActFail, Reason: "failed: exited"},
 		},
 		{
 			name: "a review whose Continue could not be sent reruns free",
 			view: View{
 				Epic: decideEpic, Now: faultNow(), ReviewGates: []string{"lint"},
-				Task: store.EpicTask{Seq: 3, Build: review},
+				Task: store.ChangeTask{Seq: 3, Build: review},
 				Step: &store.StepRow{ID: "review-step", End: "failed", Fault: store.StepFaultContinue, Reason: "gone"},
 			},
 			want: faultRerunOf(review, faultWait, "review continue"),
@@ -279,7 +279,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 			name: "an orchestrator that never started reruns free and settles nothing",
 			view: View{
 				Epic: decideEpic, Now: faultNow(), Returned: orchReturned(),
-				Task: store.EpicTask{Seq: 3, Build: orchestrate},
+				Task: store.ChangeTask{Seq: 3, Build: orchestrate},
 				Step: &store.StepRow{ID: "orch-step", End: "failed", Fault: store.StepFaultStart, Reason: "spawn"},
 			},
 			want: faultRerunOf(orchestrate, faultWait, "orchestrate start"),
@@ -288,7 +288,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 			name: "a verifier whose gate's grant ended reruns free",
 			view: View{
 				Epic: decideEpic, Now: faultNow(), Step: faulted("verify-step"),
-				Task: store.EpicTask{Seq: 3, Build: verify, Reviews: verifyReviews(1, "", "")},
+				Task: store.ChangeTask{Seq: 3, Build: verify, Reviews: verifyReviews(1, "", "")},
 			},
 			want: faultRerunOf(verify, faultWait, "verify grant"),
 		},
@@ -297,7 +297,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 			view: View{
 				Epic: decideEpic,
 				Now:  faultNow(),
-				Task: store.EpicTask{Seq: 3, Kind: store.TaskKindDesign, Build: design},
+				Task: store.ChangeTask{Seq: 3, Kind: store.TaskKindDesign, Build: design},
 				Step: &store.StepRow{ID: "design-step", End: "failed", Fault: store.StepFaultContinue, Reason: "gone"},
 			},
 			want: faultRerunOf(design, faultWait, "design continue"),
@@ -311,7 +311,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				ReproJudges: []store.StepRow{
 					{ID: "judge-step", End: "failed", Fault: store.StepFaultStart, Reason: "spawn"},
 				},
-				Task: store.EpicTask{Seq: 3, Build: green, Evidence: evidence.Item{Kind: evidence.KindTest}},
+				Task: store.ChangeTask{Seq: 3, Build: green, Evidence: evidence.Item{Kind: evidence.KindTest}},
 			},
 			want: faultRerunOf(green, faultWait, "green start"),
 		},
@@ -323,7 +323,7 @@ func TestDecideFaultWaitsOutItsRerunsWait(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Rerun: 1, Revision: "rev"}
 	fault := store.TaskFault{
-		Position: buildPosition(store.EpicTask{Seq: 3}, build), Keys: []string{"review start"},
+		Position: buildPosition(store.ChangeTask{Seq: 3}, build), Keys: []string{"review start"},
 		At: faultNow(), Wait: time.Minute,
 	}
 	at := func(after time.Duration) View {

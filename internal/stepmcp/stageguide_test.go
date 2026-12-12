@@ -38,7 +38,7 @@ func listedToolNames(t *testing.T, p *peer) []string {
 }
 
 // TestStageGuideInstructionsNameTheStageAndItsTools checks that the initialize reply's instructions name the contract
-// stage and each of its nine tools, and that tools/list lists each of those tools.
+// stage and each of its eleven tools, and that tools/list lists each of those tools.
 func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 	t.Parallel()
 	server, err := NewServer(nil, nil, nil, nil)
@@ -47,10 +47,10 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 	}
 	p, _ := servePipes(t, server)
 
-	// stageToolNames are the contract stage's nine tools: the ones the instructions name, each of which tools/list lists.
+	// stageToolNames are the contract stage's eleven tools: the ones the instructions name, each of which tools/list lists.
 	stageToolNames := []string{
 		"design_guide", "design_research", "design_reproduce", "design_stage", "design_ask", "design_answer",
-		"design_steelman", "design_dispose", "contract_draft",
+		"design_steelman", "design_dispose", "contract_draft", "plan_get", "plan_decide",
 	}
 
 	reply := p.call("initialize", map[string]any{
@@ -105,6 +105,11 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		t.Fatalf("design_guide: tool error %q", outcome.text)
 	}
 	guide := outcome.text
+	for _, obsolete := range []string{"design_order", "contract_accept", "change_create", "contracts run as epics", "plan_decide begin"} {
+		if strings.Contains(guide, obsolete) {
+			t.Errorf("design_guide still directs the session to %q", obsolete)
+		}
+	}
 
 	for _, passage := range []stagePassage{
 		{name: "research", phrases: []string{
@@ -148,6 +153,12 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",
 			"names every repository the design's contracts and drafts are based in",
 		}},
+		{name: "Director delivery decisions", phrases: []string{
+			"one Design, one agreement", "one Plan", "plan_get", "plan_decide", "ownerBody", "pendingSeq",
+			"plan set to acceptedPlan and no version", `{"id":"repo/ui"}`,
+			"2026-12-12", "meaningfully changed or threatened", "wildly out of scope", "cumulative",
+			"exact claim", "judge", "snapshot", "holds", "fails", "undetermined",
+		}},
 		{name: "contract boundaries and task parallelism", phrases: []string{
 			"one coherent, independently deliverable and verifiable outcome of any size",
 			"Keep the owner's summary short and picture-first",
@@ -155,23 +166,22 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"No line, task or file count decides the boundary",
 			"Internal parallelism is not a reason to split a contract",
 			"shared interfaces and structures first, then tasks in parallel except for actual dependencies",
-			"list the interfaces its contracts share",
-			"design_order records each edge with its reason, and the steelman's discovery pass reads the edges",
+			"identify the interfaces the Changes share",
+			"after edges {change, reason}",
 		}},
 		{name: "edges only for needed behavior", phrases: []string{
-			"An edge is only for behavior the later contract needs. Record no chosen wait",
-			"not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, " +
-				"and not because two contracts change the same files, which integration merges",
-			"Contracts with no edge between them build at once",
-			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the " +
-				"design's critical path until then",
-			"An edge whose reason is not a behavior the later contract needs is a finding there",
+			"wait only on behavior the later Change actually needs",
+			"No waits for convenience, file overlap, merge conflicts or real data",
+			"Independent Changes start together",
+			"Remove a needless edge by replacing the Plan",
+			"a wait without a behavioral reason is a finding",
 		}},
-		{name: "edges of drafts", phrases: []string{
-			"Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side",
-			"a draft proposed under its id keeps them",
-			"An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped",
-			"then the edges of the design's order that name the contract, the edges of drafts included",
+		{name: "draft and execution boundaries", phrases: []string{
+			"Propose the agreement, then save the Plan before asking the owner to begin",
+			"A draft never starts work",
+			"a held Change waits for its predecessors to ship",
+			"The Director or Orchestrator changes an unshipped Requirement's proof with plan_decide revise",
+			"Keep shipped history; give corrective work a fresh id",
 		}},
 		{name: "the repository's stated principles", phrases: []string{
 			"Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, " +
@@ -204,8 +214,8 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		}},
 		{name: "revise of a contract that is not proposed", phrases: []string{
 			"proposed again by contract_reopen",
-			"set aside with contract_set_aside and then reopened",
-			"epic_close closes the epic",
+			"contract_set_aside removes an unstarted proposal from consideration",
+			"After Begin, use plan_decide instead of editing the staged contract",
 		}},
 		{name: "accept refusals", phrases: []string{
 			"The refusal lists everything open together, each with the tool that settles it",
@@ -217,7 +227,9 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_answer answers it",
 		}},
 		{name: "accepting past what is open", phrases: []string{
+			"Only the authenticated owner can Begin the exact agreement version and Plan revision",
 			"The owner accepts past what is open by naming the ids in accepting",
+			"Never supply accepting or an owner quote through plan_decide",
 			"Only the owner names them",
 			"Each named item is recorded accepted_as_risk",
 			"A refused accept, for any reason, records nothing",

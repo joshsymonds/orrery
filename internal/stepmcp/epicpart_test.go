@@ -15,12 +15,12 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// readPart calls epic_get with arguments and returns its text, failing the test on a tool error.
+// readPart calls change_get with arguments and returns its text, failing the test on a tool error.
 func readPart(t *testing.T, p *peer, arguments string) string {
 	t.Helper()
-	outcome := p.tool("epic_get", arguments)
+	outcome := p.tool("change_get", arguments)
 	if outcome.isError {
-		t.Fatalf("epic_get %s returned an error: %s", arguments, outcome.text)
+		t.Fatalf("change_get %s returned an error: %s", arguments, outcome.text)
 	}
 	return outcome.text
 }
@@ -29,7 +29,7 @@ func readPart(t *testing.T, p *peer, arguments string) string {
 func checkPage(t *testing.T, text string, want ...string) {
 	t.Helper()
 	if got := strings.Split(text, "\n"); !slices.Equal(got, want) {
-		t.Fatalf("epic_get text =\n%s\nwant\n%s", text, strings.Join(want, "\n"))
+		t.Fatalf("change_get text =\n%s\nwant\n%s", text, strings.Join(want, "\n"))
 	}
 }
 
@@ -37,7 +37,11 @@ func checkPage(t *testing.T, text string, want ...string) {
 func checkText(t *testing.T, got, want string) {
 	t.Helper()
 	if got != want {
-		t.Fatalf("epic_get text is %d runes, want %d runes", utf8.RuneCountInString(got), utf8.RuneCountInString(want))
+		t.Fatalf(
+			"change_get text is %d runes, want %d runes",
+			utf8.RuneCountInString(got),
+			utf8.RuneCountInString(want),
+		)
 	}
 }
 
@@ -162,7 +166,8 @@ func TestEpicByPartListsOneLinePerItem(t *testing.T) {
 func TestEpicByPartReadsOneTaskAndOneQuestionWhole(t *testing.T) {
 	task := &v1.EpicTask{
 		Id: "T3", Turn: 2, Title: "Add the recovery flow", Deliverable: "The recovery flow sends a code by mail.",
-		Files: []string{"auth/recovery.go"}, Requirements: []string{"R2", "R9"}, Status: "open", Gate: "unit",
+		Files: []string{"auth/recovery.go", "auth/recovery_test.go"}, TestChanges: []string{"auth/recovery_test.go"},
+		Requirements: []string{"R2", "R9"}, Status: "open", Gate: "unit", Base: "before", Revision: "after",
 		Writer: "builder", WriterReason: "Shared state spans the two flows.",
 		Versions:           []*v1.EpicTaskVersion{{Version: 2, Writer: "builder", WriterReason: "Needs two flows."}},
 		Evidence:           &v1.EvidenceItem{Kind: "capture", Capture: []string{"check-recovery"}},
@@ -402,13 +407,13 @@ func TestEpicByPartRefusesBadArguments(t *testing.T) {
 			fake := &fakeEpics{}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_get", tc.args)
+			outcome := p.tool("change_get", tc.args)
 
 			if !outcome.isError {
-				t.Fatalf("epic_get %s returned %q without isError", tc.args, outcome.text)
+				t.Fatalf("change_get %s returned %q without isError", tc.args, outcome.text)
 			}
 			if outcome.text != tc.want {
-				t.Fatalf("epic_get error text = %q, want %q", outcome.text, tc.want)
+				t.Fatalf("change_get error text = %q, want %q", outcome.text, tc.want)
 			}
 			if n := len(fake.calls().gets); n != 0 {
 				t.Fatalf("GetEpic calls = %d, want none before the refusal", n)
@@ -420,13 +425,13 @@ func TestEpicByPartRefusesBadArguments(t *testing.T) {
 		fake := &fakeEpics{getReply: &v1.GetEpicResponse{Epic: smallEpic()}}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_get", `{"id":"`+testEpicID+`","part":"task","task":"T9"}`)
+		outcome := p.tool("change_get", `{"id":"`+testEpicID+`","part":"task","task":"T9"}`)
 
 		if !outcome.isError {
-			t.Fatalf("epic_get returned %q without isError", outcome.text)
+			t.Fatalf("change_get returned %q without isError", outcome.text)
 		}
 		if want := "task: no task T9 in epic " + testEpicID; outcome.text != want {
-			t.Fatalf("epic_get error text = %q, want %q", outcome.text, want)
+			t.Fatalf("change_get error text = %q, want %q", outcome.text, want)
 		}
 		if n := len(fake.calls().gets); n != 1 {
 			t.Fatalf("GetEpic calls = %d, want one", n)
@@ -437,13 +442,13 @@ func TestEpicByPartRefusesBadArguments(t *testing.T) {
 		fake := &fakeEpics{getReply: &v1.GetEpicResponse{Epic: smallEpic()}}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_get", `{"id":"`+testEpicID+`","part":"question","question":"Q9"}`)
+		outcome := p.tool("change_get", `{"id":"`+testEpicID+`","part":"question","question":"Q9"}`)
 
 		if !outcome.isError {
-			t.Fatalf("epic_get returned %q without isError", outcome.text)
+			t.Fatalf("change_get returned %q without isError", outcome.text)
 		}
 		if want := "question: no question Q9 in epic " + testEpicID; outcome.text != want {
-			t.Fatalf("epic_get error text = %q, want %q", outcome.text, want)
+			t.Fatalf("change_get error text = %q, want %q", outcome.text, want)
 		}
 		if n := len(fake.calls().gets); n != 1 {
 			t.Fatalf("GetEpic calls = %d, want one", n)
@@ -473,7 +478,7 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 	var description string
 	var properties, required []string
 	for _, tool := range listed.Tools {
-		if tool.Name == "epic_get" {
+		if tool.Name == "change_get" {
 			found = true
 			description = tool.Description
 			properties = slices.Sorted(maps.Keys(tool.InputSchema.Properties))
@@ -481,16 +486,16 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("tools/list does not name epic_get")
+		t.Fatal("tools/list does not name change_get")
 	}
 	wantProperties := []string{
 		"amendment", "decision", "id", "limit", "offset", "part", "question", "requirement", "task", "turn",
 	}
 	if !slices.Equal(properties, wantProperties) {
-		t.Fatalf("epic_get properties = %v, want %v", properties, wantProperties)
+		t.Fatalf("change_get properties = %v, want %v", properties, wantProperties)
 	}
 	if !slices.Equal(required, []string{"id"}) {
-		t.Fatalf("epic_get required = %v, want [id]", required)
+		t.Fatalf("change_get required = %v, want [id]", required)
 	}
 	// The description says what each part returns: the summary without a part, every part by name, one line per item
 	// for the list parts, the whole item for each single-item part, and the runes of text for the rest.
@@ -506,7 +511,7 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 	}
 	for _, phrase := range says {
 		if !strings.Contains(description, phrase) {
-			t.Errorf("epic_get description does not say %q: %q", phrase, description)
+			t.Errorf("change_get description does not say %q: %q", phrase, description)
 		}
 	}
 
@@ -523,26 +528,26 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 	var fixtureDescription string
 	var fixtureProperties, fixtureRequired []string
 	for _, tool := range fixture {
-		if tool.Name == "epic_get" {
+		if tool.Name == "change_get" {
 			inFixture = true
 			fixtureDescription = tool.Description
 			fixtureProperties = slices.Sorted(maps.Keys(tool.InputSchema.Properties))
 			fixtureRequired = tool.InputSchema.Required
 			if tool.Description != description {
-				t.Errorf("epic_get description differs from the fixture %s", toolsListFixture)
+				t.Errorf("change_get description differs from the fixture %s", toolsListFixture)
 			}
 		}
 	}
 	if !inFixture {
-		t.Errorf("the fixture %s does not list epic_get", toolsListFixture)
+		t.Errorf("the fixture %s does not list change_get", toolsListFixture)
 	}
-	t.Logf("fixture epic_get properties: %v", fixtureProperties)
-	t.Logf("fixture epic_get required: %v", fixtureRequired)
-	t.Logf("fixture epic_get description: %s", fixtureDescription)
+	t.Logf("fixture change_get properties: %v", fixtureProperties)
+	t.Logf("fixture change_get required: %v", fixtureRequired)
+	t.Logf("fixture change_get description: %s", fixtureDescription)
 	if !slices.Equal(fixtureProperties, properties) {
-		t.Errorf("fixture epic_get properties = %v, live properties = %v", fixtureProperties, properties)
+		t.Errorf("fixture change_get properties = %v, live properties = %v", fixtureProperties, properties)
 	}
 	if !slices.Equal(fixtureRequired, required) {
-		t.Errorf("fixture epic_get required = %v, live required = %v", fixtureRequired, required)
+		t.Errorf("fixture change_get required = %v, live required = %v", fixtureRequired, required)
 	}
 }

@@ -23,7 +23,7 @@ func TestAfterReleaseLandingServed(t *testing.T) {
 	}
 	const unlanded = "synthetic-repo/beta"
 	created := time.Unix(1_700_000_000, 0)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID: unlanded, Repository: "/synthetic/repo", Title: "unlanded epic", Phase: "accepted",
 		Created: created, Changed: created,
 	}); err != nil {

@@ -139,7 +139,7 @@ type reviewLoopReviewers struct {
 }
 
 // Epic returns the two reviewers in merged order.
-func (*reviewLoopReviewers) Epic(store.EpicRow) []kinds.Reviewer {
+func (*reviewLoopReviewers) Epic(store.ChangeRow) []kinds.Reviewer {
 	return []kinds.Reviewer{{Name: "security", Verify: true}, {Name: "tests"}}
 }
 
@@ -245,7 +245,7 @@ func createReviewLoopEpic(t *testing.T, s *store.Store) {
 	if err != nil {
 		t.Fatalf("Load review-loop: %v", err)
 	}
-	if err = s.CreateEpic(context.Background(), store.EpicRow{
+	if err = s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the review loop", Phase: reviewLoopPhase,
 		Created: runClock(), Changed: runClock(),
 		Workflow: store.EpicWorkflow{
@@ -336,7 +336,7 @@ func reviewLoopCompleteTurn(t *testing.T, s *store.Store, declare bool) []string
 		t.Fatalf("TurnTriggers of turn %d: %v", turn.Seq, err)
 	}
 	causes := make([]string, 0, len(triggers))
-	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
+	plan := store.PlannerTurnResult{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	for _, trigger := range triggers {
 		causes = append(causes, trigger.Cause)
 		if key, ok := reviewLoopGapKey(trigger); ok && declare {

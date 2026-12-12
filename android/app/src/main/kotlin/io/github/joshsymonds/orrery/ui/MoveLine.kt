@@ -28,7 +28,7 @@ private val movedIdPattern = Regex("""epic:(.+):A\d+""")
 // leftBodyPattern matches the body of the block the conversation the epic left gets: the epic's id and title, the
 // session it went to, and the mover.
 private val leftBodyPattern = Regex(
-    """Epic \S+ \([\s\S]*\) moved to session (\S+), by (the owner|orreryd|session \S+)\.""",
+    """(?:Epic|Change) \S+ \([\s\S]*\) moved to session (\S+), by (the owner|orreryd|session \S+)\.""",
 )
 
 // movedBlockPattern matches a moved event block as enginehost writes it: the opening tag with its kind and id, the

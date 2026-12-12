@@ -396,7 +396,7 @@ func TestContractRecordProposeRefusesAndStoresNothing(t *testing.T) {
 			},
 			code: connect.CodeInvalidArgument,
 			message: "merge the reviewers of " + contractTestRepoToken +
-				": epic_create: reviewers[0] floor: limit: must be at least 1 second",
+				": change_create: reviewers[0] floor: limit: must be at least 1 second",
 		},
 		{
 			name:    "decision has an empty id",

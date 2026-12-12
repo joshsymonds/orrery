@@ -49,7 +49,7 @@ func TestReleaseControlsNoSlot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, store.EpicPlan{
+	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "resume the release", Outcome: "work",
 		Actions: []store.EpicActionInput{{Kind: store.ActionResumeRelease, Reason: "the step can run again"}},
 	}, runClock()); err != nil {

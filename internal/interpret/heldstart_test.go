@@ -147,7 +147,7 @@ func heldStartAccepted(t *testing.T, s *store.Store, id string) {
 func heldStartCreateEpic(t *testing.T, s *store.Store, id, base string) {
 	t.Helper()
 	at := runClock()
-	if err := s.CreateContractEpic(context.Background(), store.EpicRow{
+	if err := s.CreateContractEpic(context.Background(), store.ChangeRow{
 		ID: id, Repository: runRepo, Base: base, Title: "Epic " + id, Care: "serious", Phase: runPhase,
 		Created: at, Changed: at, PhaseAt: at, Workflow: planBuildPin(),
 	}, 1); err != nil {
@@ -164,7 +164,7 @@ func heldStartRelease(t *testing.T, s *store.Store, id string) {
 }
 
 // heldStartEpicRow returns the held-start epic as the store holds it.
-func heldStartEpicRow(t *testing.T, s *store.Store) store.EpicRow {
+func heldStartEpicRow(t *testing.T, s *store.Store) store.ChangeRow {
 	t.Helper()
 	row, err := s.Epic(context.Background(), heldStartEpic)
 	if err != nil {

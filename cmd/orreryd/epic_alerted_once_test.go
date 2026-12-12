@@ -169,7 +169,7 @@ func TestEpicAlertedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{Questions: []store.EpicQuestionInput{onceQuestion()}, Outcome: "wait"}
+	plan := store.PlannerTurnResult{Questions: []store.EpicQuestionInput{onceQuestion()}, Outcome: "wait"}
 	if err = rig.st.CompleteTurn(ctx, attentionWiringEpic, turn.Seq, plan, time.Unix(paneClock, 0)); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

@@ -41,10 +41,10 @@ func evidenceRunItem(artifacts ...string) evidence.Item {
 func evidenceRunSeed(t *testing.T, st *store.Store, repo string, requirement, task evidence.Item) {
 	t.Helper()
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: evidenceRunEpic, Repository: repo, Title: "Synthetic evidence epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{
 				ID: "R1", Text: "Synthetic requirement.", Evidence: "Synthetic evidence.", Kind: "test",
 				Item: requirement,
@@ -58,7 +58,7 @@ func evidenceRunSeed(t *testing.T, st *store.Store, repo string, requirement, ta
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title: "Synthetic task.", Deliverable: "Synthetic deliverable.", Requirements: []string{"R1"},
 			Gate: "check", Evidence: task,

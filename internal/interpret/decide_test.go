@@ -120,13 +120,13 @@ func runningPlan(mark int64) store.NodeRun {
 }
 
 // openTask returns an open task seq planned in turn turn.
-func openTask(seq, turn int64) store.EpicTask {
-	return store.EpicTask{Seq: seq, Turn: turn, Status: "open"}
+func openTask(seq, turn int64) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Turn: turn, Status: "open"}
 }
 
 // doneTask returns a done task seq planned in turn turn.
-func doneTask(seq, turn int64) store.EpicTask {
-	return store.EpicTask{Seq: seq, Turn: turn, Status: "done"}
+func doneTask(seq, turn int64) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Turn: turn, Status: "done"}
 }
 
 // turnAt returns a turn seq that succeeded with outcome.
@@ -135,8 +135,8 @@ func turnAt(seq int64, outcome string) store.EpicTurn {
 }
 
 // rowsOf returns the rows of decideEpic, which is accepted on base main, with turns, tasks and node runs.
-func rowsOf(turns []store.EpicTurn, tasks []store.EpicTask, runs ...store.NodeRun) kinds.Rows {
-	epic := store.EpicRow{ID: decideEpic, Base: "main", Phase: "accepted", Turns: turns, Tasks: tasks}
+func rowsOf(turns []store.EpicTurn, tasks []store.ChangeTask, runs ...store.NodeRun) kinds.Rows {
+	epic := store.ChangeRow{ID: decideEpic, Base: "main", Phase: "accepted", Turns: turns, Tasks: tasks}
 	return kinds.Rows{Epic: epic, Runs: runs}
 }
 
@@ -231,7 +231,7 @@ func TestDecidePlan(t *testing.T) {
 			flow: []workflow.Node{planNode()},
 			rows: rowsOf(
 				[]store.EpicTurn{turnAt(1, "work"), turnAt(2, "work")},
-				[]store.EpicTask{openTask(1, 1), openTask(2, 1), openTask(3, 2)},
+				[]store.ChangeTask{openTask(1, 1), openTask(2, 1), openTask(3, 2)},
 				runningPlan(0),
 			),
 			reg: map[string]kinds.Kind{"plan": kinds.Plan{}, "build": kinds.Build{}},
@@ -247,7 +247,7 @@ func TestDecidePlan(t *testing.T) {
 			flow: []workflow.Node{planNode()},
 			rows: rowsOf(
 				[]store.EpicTurn{turnAt(1, "work")},
-				[]store.EpicTask{openTask(1, 1), doneTask(2, 1)},
+				[]store.ChangeTask{openTask(1, 1), doneTask(2, 1)},
 				runningPlan(0),
 				running(childOf("plan/build/T1", 0, 1, 1, 1)),
 				running(childOf("plan/build/T2", 0, 2, 1, 2)),
@@ -264,7 +264,7 @@ func TestDecidePlan(t *testing.T) {
 			flow: []workflow.Node{planNode()},
 			rows: endedClean(rowsOf(
 				[]store.EpicTurn{turnAt(1, "work")},
-				[]store.EpicTask{openTask(1, 1)},
+				[]store.ChangeTask{openTask(1, 1)},
 				runningPlan(0),
 				running(childOf("plan/build/T1", 0, 1, 1, 1)),
 			)),
@@ -276,7 +276,7 @@ func TestDecidePlan(t *testing.T) {
 			flow: []workflow.Node{planNode()},
 			rows: rowsOf(
 				[]store.EpicTurn{turnAt(1, "work"), turnAt(2, "work")},
-				[]store.EpicTask{openTask(1, 1), openTask(2, 2), openTask(3, 2)},
+				[]store.ChangeTask{openTask(1, 1), openTask(2, 2), openTask(3, 2)},
 				runningPlan(1),
 			),
 			reg: map[string]kinds.Kind{"plan": kinds.Plan{}, "build": kinds.Build{}},
@@ -291,7 +291,7 @@ func TestDecidePlan(t *testing.T) {
 			flow: []workflow.Node{planNode()},
 			rows: rowsOf(
 				[]store.EpicTurn{turnAt(1, "work"), turnAt(2, "complete")},
-				[]store.EpicTask{doneTask(1, 1), doneTask(2, 2)},
+				[]store.ChangeTask{doneTask(1, 1), doneTask(2, 2)},
 				runningPlan(1),
 				running(childOf("plan/build/T1", 0, 1, 1, 1)),
 			),
@@ -309,7 +309,7 @@ func TestDecidePlan(t *testing.T) {
 			},
 			rows: rowsOf(
 				[]store.EpicTurn{turnAt(1, "work")},
-				[]store.EpicTask{openTask(1, 1)},
+				[]store.ChangeTask{openTask(1, 1)},
 				running(loopOf(1, 0)),
 				running(startOf("refine@1/plan", "plan", "plan", 1)),
 			),
@@ -482,7 +482,7 @@ func correctClosure(round int64) store.NodeRun {
 func TestCorrectionContinuesThirdRound(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "complete"), turnAt(2, "complete")}
-	tasks := []store.EpicTask{doneTask(1, 1), doneTask(2, 2)}
+	tasks := []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)}
 	decideCases(t, []decideCase{
 		{
 			name: "round 2 whose fix plan planned a task moves on to round 3",
@@ -497,7 +497,7 @@ func TestCorrectionContinuesThirdRound(t *testing.T) {
 // planned no task, however few rounds have run.
 func TestCorrectionContinuesEndsWhenNoTaskPlanned(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{doneTask(1, 1)}
+	tasks := []store.ChangeTask{doneTask(1, 1)}
 	want := []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "correct"}}}}
 	decideCases(t, []decideCase{
 		{
@@ -524,7 +524,7 @@ func TestCorrectionContinuesCappedByMax(t *testing.T) {
 	capped := builtInCorrect(t)
 	capped.Loop.Max = 2
 	turns := []store.EpicTurn{turnAt(1, "complete"), turnAt(2, "complete")}
-	tasks := []store.EpicTask{doneTask(1, 1), doneTask(2, 2)}
+	tasks := []store.ChangeTask{doneTask(1, 1), doneTask(2, 2)}
 	decideCases(t, []decideCase{
 		{
 			name: "round 2 of max 2 ends with no outcome though its fix plan planned a task",

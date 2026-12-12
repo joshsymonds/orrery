@@ -11,7 +11,7 @@ import (
 // that host, in order, and no other.
 func TestEpicsOnHostNamesTheEpicsStoredOnTheHost(t *testing.T) {
 	t.Parallel()
-	epics := []store.EpicRow{
+	epics := []store.ChangeRow{
 		{ID: "repo/one", Host: "vermissian"},
 		{ID: "repo/two", Host: ""},
 		{ID: "repo/three", Host: "gnomon"},

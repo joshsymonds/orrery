@@ -109,7 +109,7 @@ func runNoCountRefused(t *testing.T, refusals int) {
 func noCountSetUp(t *testing.T, s *Store, class ParkClass) {
 	t.Helper()
 	if class == ParkClassTask {
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
+		completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store")}})
 		return
 	}
 	startCheckRun(t, s)
@@ -142,7 +142,11 @@ func noCountSettle(t *testing.T, s *Store, class ParkClass, n int64, reason stri
 	}
 	answerPark(t, s, EpicActionInput{Kind: ActionFailTask, Task: n, Reason: reason})
 	failedTaskTrigger(t, s, n, reason)
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask(fmt.Sprintf("write the store %d", n+1))}})
+	completePlannerTurn(
+		t,
+		s,
+		PlannerTurnResult{Tasks: []EpicTaskInput{chainTask(fmt.Sprintf("write the store %d", n+1))}},
+	)
 }
 
 // noCountRefuse answers the park the planner holds with an action the engine refuses: a retry of a node that is not
@@ -250,7 +254,7 @@ func TestParkNoCountRepeatedParkWakesThePlanner(t *testing.T) {
 	createEpic(t, s, fullEpic(claimEpic))
 	startCheckRun(t, s)
 	parkCheckRun(t, s, 1, "no verdict at attempt 1")
-	completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{retryCheck("the verdict file was missing")}})
+	completePlannerTurn(t, s, PlannerTurnResult{Actions: []EpicActionInput{retryCheck("the verdict file was missing")}})
 	carryOutPending(t, s)
 
 	const again = "no verdict at attempt 2, with a different reason"
@@ -278,19 +282,19 @@ func TestParkNoCountReplacedTaskParkContinuesItsChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
+	completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store")}})
 	parkTaskBuild(t, s, 1, "the build of T1 parked")
 	answerPark(t, s, EpicActionInput{
 		Kind: ActionFailTask, Task: 1, Reason: "the build cannot reach the store",
 	})
 	failedTaskTrigger(t, s, 1, "the build cannot reach the store")
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store again")}})
+	completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store again")}})
 	parkTaskBuild(t, s, 2, "the build of T2 parked")
 	answerPark(t, s, EpicActionInput{
 		Kind: ActionFailTask, Task: 2, Reason: "the build cannot reach the store again",
 	})
 	failedTaskTrigger(t, s, 2, "the build cannot reach the store again")
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store a third time")}})
+	completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store a third time")}})
 	const third = "the build of T3 parked"
 	parkTaskBuild(t, s, 3, third)
 
@@ -320,10 +324,14 @@ func TestParkNoCountParkOfAnotherClassStartsItsOwnChain(t *testing.T) {
 	createEpic(t, s, fullEpic(claimEpic))
 	startCheckRun(t, s)
 	parkCheckRun(t, s, 1, "no verdict at attempt 1")
-	completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{retryCheck("the verdict file was missing")}})
+	completePlannerTurn(t, s, PlannerTurnResult{Actions: []EpicActionInput{retryCheck("the verdict file was missing")}})
 	carryOutPending(t, s)
 	parkCheckRun(t, s, 2, "no verdict at attempt 2")
-	completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{retryCheck("the verdict file is written now")}})
+	completePlannerTurn(
+		t,
+		s,
+		PlannerTurnResult{Actions: []EpicActionInput{retryCheck("the verdict file is written now")}},
+	)
 	carryOutPending(t, s)
 
 	const loop = "the loop ran out of rounds"

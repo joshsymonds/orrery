@@ -99,7 +99,7 @@ func createRevisionEpics(t *testing.T, s *Store, ids ...string) {
 	t.Helper()
 	created := time.Unix(1_700_000_000, 0)
 	for _, id := range ids {
-		if err := s.CreateEpic(context.Background(), EpicRow{
+		if err := s.CreateEpic(context.Background(), ChangeRow{
 			ID: id, Repository: "/repo", Title: "synthetic epic", Phase: "accepted", Created: created, Changed: created,
 		}); err != nil {
 			t.Fatalf("CreateEpic %s: %v", id, err)

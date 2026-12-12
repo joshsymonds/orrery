@@ -42,7 +42,7 @@ func (crashBeforeAcceptStore) AcceptTask(context.Context, string, int64, store.T
 // keyedState is what a repeated write or pass must leave unchanged: the epic as stored, with its tasks and their
 // reviews, and the tells the owner was given.
 type keyedState struct {
-	epic  store.EpicRow
+	epic  store.ChangeRow
 	tells []string
 }
 

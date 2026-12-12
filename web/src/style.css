@@ -2279,6 +2279,17 @@ button.block:hover { --ground: var(--o-surface-raised); }
    the well, its rim drawn large over two lines, its bold name and pill, the sentence under them, and "open the epic" at its
    end; then a row a requirement, its state a chip with its icon in its tone, each task a line of pips, name and doing, and
    its red and green proof cells. On the phone the door's end goes under its sentence. */
+.delivery, .delivery-row { display: grid; gap: var(--o-space-8); min-width: 0; font: var(--o-type-small); color: var(--o-ink-2); overflow-wrap: anywhere; }
+.delivery-row { background: var(--o-surface-well); border-radius: var(--o-radius-2); padding: var(--o-space-12); }
+.delivery-row > span:empty { display: none; }
+.delivery-links { display: flex; flex-wrap: wrap; gap: var(--o-space-8); align-items: center; }
+.delivery b, .delivery summary { color: var(--o-ink-1); }
+.delivery summary { cursor: pointer; padding-block: var(--o-space-4); }
+.delivery .link { justify-self: start; white-space: normal; text-align: left; }
+.delivery pre, .delivery .log { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; margin: 0; }
+.delivery p { margin: 0; }
+.delivery input[type="checkbox"] { appearance: auto; min-height: 0; accent-color: var(--o-role-live); }
+.delivery textarea { min-width: 0; width: 100%; padding: var(--o-space-8); }
 .contract-work { display: grid; gap: var(--o-space-12); min-width: 0; }
 .contract-work .workhead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--o-space-2) var(--o-space-12); width: 100%; min-height: 0; margin: 0; padding: var(--o-space-8); border: 0; border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); text-align: left; cursor: pointer; }
 .contract-work .workhead:hover { background: var(--o-surface-raised); }

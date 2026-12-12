@@ -23,16 +23,16 @@ const (
 // failedBatchEpic returns an epic whose Requirements R1, R2 and R3 each name an evidence item. T1 claims R1, T2 claims
 // R2 and contributes to R1, and T3 claims R3, each claimed by the batch of its own integrate run. Its stored base is
 // stored.
-func failedBatchEpic(stored string) store.EpicRow {
-	return store.EpicRow{
+func failedBatchEpic(stored string) store.ChangeRow {
+	return store.ChangeRow{
 		Base:       failedEpicBase,
 		StoredBase: stored,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "items are tracked", Item: evidenceItem("items are tracked")},
 			{ID: "R2", Text: "the listener settles items", Item: evidenceItem("the listener settles items")},
 			{ID: "R3", Text: "facts carry citations", Item: evidenceItem("facts carry citations")},
 		},
-		Tasks: []store.EpicTask{
+		Tasks: []store.ChangeTask{
 			{Seq: 1, Status: taskDone, Batch: "plan/S1/integrate", Requirements: []string{"R1"}},
 			{
 				Seq: 2, Status: taskDone, Batch: failedBatchPath, Requirements: []string{"R2"},

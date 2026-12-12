@@ -62,42 +62,56 @@ func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err erro
 const outcomeScope = "Lifetime, known costs of finalized step requests only. Ledger prices can be estimates. " +
 	"Unpriced and unbilled counts mark missing list and billed prices. " +
 	"Multi-profile and multi-requirement rows are shared: filters select the whole task. " +
-	"Epic-only work (no task) is separate and excluded by task, requirement and profile filters."
+	"Change-only work (no task) is separate and excluded by task, requirement and profile filters. " +
+	"Version and plan identify the original authorization (0 if unrecorded). Parent totals exclude unlinked changes."
 
 type outcomeKey struct{ epic, label string }
 
 func (q *outcomeQuery) collect(ctx context.Context, tx *sql.Tx) (outcomeReport, error) {
-	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{}}
+	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{},
+		ByDesign: spendByID{}, ByContract: spendByID{}, ByChange: spendByID{}}
 	selected := make(map[outcomeKey]*outcomeRow)
 	linked := make(map[outcomeKey]bool)
-	err := scanUsage(ctx, tx, outcomeSubjects, q.epic, func(rows *sql.Rows) error {
+	parents := make(map[string]bool)
+	err := scanUsage(ctx, tx, outcomeSubjects, q.change, func(rows *sql.Rows) error {
 		row, err := scanSubject(rows)
-		if err != nil || !q.matches(row) {
+		if err != nil {
 			return err
 		}
+		if !q.matchesParent(row) {
+			return nil
+		}
+		parents[row.Change] = true
+		if !q.matches(row) {
+			return nil
+		}
 		report.Rows = append(report.Rows, row)
-		selected[outcomeKey{row.Epic, row.Task}] = row
+		selected[outcomeKey{row.Change, row.Task}] = row
 		for _, id := range row.Requirements {
-			linked[outcomeKey{row.Epic, id}] = true
+			linked[outcomeKey{row.Change, id}] = true
 		}
 		return nil
 	})
 	if err != nil {
 		return report, fmt.Errorf("read tasks: %w", err)
 	}
-	if err = readOutcomeCosts(ctx, tx, q.epic, selected); err != nil {
+	if err = readOutcomeCosts(ctx, tx, q.change, selected); err != nil {
 		return report, fmt.Errorf("read requests: %w", err)
 	}
 	for _, row := range report.Rows {
 		report.Total.add(row.Total)
+		report.ByDesign.add(row.Design, row.Total)
+		report.ByContract.add(row.Contract, row.Total)
+		report.ByChange.add(row.Change, row.Total)
 	}
-	err = scanUsage(ctx, tx, outcomeEvidence, q.epic, func(rows *sql.Rows) error {
+	err = scanUsage(ctx, tx, outcomeEvidence, q.change, func(rows *sql.Rows) error {
 		var item requirementOutcome
-		if scanErr := rows.Scan(&item.Epic, &item.Requirement, &item.State); scanErr != nil {
+		if scanErr := rows.Scan(&item.Change, &item.Requirement, &item.State); scanErr != nil {
 			return fmt.Errorf("read requirement: %w", scanErr)
 		}
+		entireChange := parents[item.Change] && q.task == "" && q.profile == ""
 		if (q.requirement == "" || item.Requirement == q.requirement) &&
-			((q.task == "" && q.profile == "") || linked[outcomeKey{item.Epic, item.Requirement}]) {
+			(entireChange || linked[outcomeKey{item.Change, item.Requirement}]) {
 			report.Requirements = append(report.Requirements, item)
 		}
 		return nil
@@ -123,7 +137,7 @@ func scanUsage(ctx context.Context, tx *sql.Tx, query, epic string, scan func(*s
 }
 
 // A step's task field can also be a workflow path or evidence label. Resolve those through the
-// stored integration round or evidence item; keep everything else at epic scope. Each step occurs
+// stored integration round or evidence item; keep everything else at change scope. Each step occurs
 // once even if the same integration step was recorded in multiple rounds.
 const outcomeSteps = `WITH tasks AS (
     SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE ?1 = '' OR epic = ?1
@@ -179,11 +193,19 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         (SELECT COUNT(*) FROM epic_task_findings WHERE epic = t.epic AND task = t.seq), COALESCE(c.rounds,0)
     FROM tasks t LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
 )
-SELECT s.epic, e.phase, e.release_tag, s.label, s.status, s.requirements, COALESCE(w.profiles,'[]'),
+SELECT s.epic, COALESCE(a.design, d.design, old.id, ''), COALESCE(m.contract, old.id, ''),
+    COALESCE(m.authorized_version,0), COALESCE(m.authorized_plan,0), e.phase, e.release_tag, s.label, s.status, s.requirements, COALESCE(w.profiles,'[]'),
     COALESCE(w.attempts,0), s.reviews, s.failed, s.findings, s.rounds, COALESCE(g.runs,0),
     COALESCE(g.retries,0), COALESCE(g.cpu,0), COALESCE(g.unknown,0), COALESCE(g.duration,0),
     COALESCE(w.recoveries,0), w.span
 FROM subjects s JOIN epics e ON e.id = s.epic
+-- Join exactly one immutable authorization, even if the change is no longer in the latest plan.
+LEFT JOIN delivery_changes m ON m.rowid = (SELECT rowid FROM delivery_changes WHERE change_id = s.epic
+    ORDER BY revision DESC LIMIT 1)
+LEFT JOIN delivery_agreements a ON a.contract = m.contract
+-- Before Plans, the stored contract id was also the execution id. No plan or assent is inferred.
+LEFT JOIN contracts old ON old.id = s.epic AND m.contract IS NULL
+LEFT JOIN design_contracts d ON d.contract = old.id
 LEFT JOIN activity w ON w.epic = s.epic AND w.task = s.label
 LEFT JOIN gates g ON g.epic = s.epic AND g.label = s.label
 ORDER BY s.epic, s.seq`
@@ -191,10 +213,31 @@ ORDER BY s.epic, s.seq`
 func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	row := &outcomeRow{Costs: []outcomeCost{}, Steps: []outcomeStep{}}
 	var requirements, profiles string
-	if err := rows.Scan(&row.Epic, &row.Phase, &row.ReleaseTag, &row.Task, &row.Status, &requirements, &profiles,
-		&row.Attempts, &row.Reviews, &row.FailedReviews, &row.Findings, &row.CorrectionRounds, &row.Gates,
-		&row.GateRetries, &row.GateCPUUsec, &row.UnmeasuredGates, &row.GateRunUsec, &row.Recoveries,
-		&row.StepSpanSeconds); err != nil {
+	if err := rows.Scan(
+		&row.Change,
+		&row.Design,
+		&row.Contract,
+		&row.AuthorizedVersion,
+		&row.AuthorizedPlan,
+		&row.Phase,
+		&row.ReleaseTag,
+		&row.Task,
+		&row.Status,
+		&requirements,
+		&profiles,
+		&row.Attempts,
+		&row.Reviews,
+		&row.FailedReviews,
+		&row.Findings,
+		&row.CorrectionRounds,
+		&row.Gates,
+		&row.GateRetries,
+		&row.GateCPUUsec,
+		&row.UnmeasuredGates,
+		&row.GateRunUsec,
+		&row.Recoveries,
+		&row.StepSpanSeconds,
+	); err != nil {
 		return nil, fmt.Errorf("scan outcome: %w", err)
 	}
 	if err := json.Unmarshal([]byte(requirements), &row.Requirements); err != nil {

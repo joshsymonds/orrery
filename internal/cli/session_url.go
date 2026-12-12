@@ -22,7 +22,7 @@ func sessionURL(ctx context.Context, clock rpcretry.Clock, rawURL string, args [
 		return usageError{msg: sessionVerbUsage}
 	}
 	verb, rest := args[0], args[1:]
-	httpClient := &http.Client{Transport: clientTransport{base: http.DefaultTransport}}
+	httpClient := ServeHTTPClient()
 	if verb == "watch" {
 		return sessionWatchURL(ctx, clock, httpClient, rawURL, rest, out)
 	}

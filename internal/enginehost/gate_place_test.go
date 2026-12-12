@@ -81,7 +81,7 @@ func placeReleaseArgv() []string {
 func createPlaceEpic(t *testing.T, st *store.Store, repo, base string) {
 	t.Helper()
 	at := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:         placeEpic,
 		Repository: repo,
 		Base:       base,

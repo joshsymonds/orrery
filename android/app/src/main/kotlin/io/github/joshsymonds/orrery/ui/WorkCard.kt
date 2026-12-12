@@ -289,6 +289,7 @@ internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
             start = startWords(contract),
         )
     }
+    val status = deliveryStatus(design.state)
     val asks = designAsks(design, block.record)
     val open = contracts.filter { it.state != "set_aside" }
     val live = lines.any { it.tone == WordTone.LIVE } || runningStepsOf(design.id, block.record).isNotEmpty()
@@ -300,6 +301,8 @@ internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
         name = contractSlug(design.id),
         tone = when {
             asks.isNotEmpty() -> DesignTone.ATTENTION
+            status == DeliveryStatus.FULFILLED -> DesignTone.OK
+            status != null -> DesignTone.LIVE
             live -> DesignTone.LIVE
             released -> DesignTone.OK
             else -> DesignTone.NONE

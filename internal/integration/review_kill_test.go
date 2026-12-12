@@ -62,7 +62,7 @@ func reviewKillSeed(t *testing.T, r *buildRig) {
 		t.Fatalf("open store: %v", err)
 	}
 	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.EpicRow{
+	if err = st.CreateEpic(ctx, store.ChangeRow{
 		ID:          buildRigEpic,
 		Repository:  r.repo,
 		Base:        r.base,
@@ -81,7 +81,7 @@ func reviewKillSeed(t *testing.T, r *buildRig) {
 			Name: reviewKillReviewer, Enabled: true, Stage: []string{reviewers.StageEpic},
 			Must: []string{reviewKillAssertion}, Agent: agentNodeAgent, Limit: 1800,
 		}},
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: buildRigRequirement, Evidence: "build test", Kind: "test"},
 		},
 		Exclusions: []string{buildRigExclusion},

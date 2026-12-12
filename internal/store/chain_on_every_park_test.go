@@ -125,14 +125,14 @@ func TestChainOnEveryPark(t *testing.T) {
 		t.Parallel()
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
+		completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store")}})
 		parkTaskBuild(t, s, 1, "the build of T1 parked")
-		completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{{
+		completePlannerTurn(t, s, PlannerTurnResult{Actions: []EpicActionInput{{
 			Kind: ActionFailTask, Task: 1, Reason: "the build cannot reach the store",
 		}}})
 		carryOutPending(t, s)
 		failedTaskTrigger(t, s, 1, "the build cannot reach the store")
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store again")}})
+		completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store again")}})
 		parkTaskBuild(t, s, 2, "the build of T2 parked")
 
 		chain := taskParkHistory(t, s, claimEpic, 2)

@@ -26,7 +26,7 @@ type blockedRefs struct {
 }
 
 // Read marks the read as entered, waits for the release, and then reads through refs.
-func (b blockedRefs) Read(ctx context.Context, epic store.EpicRow, condition store.WaitCondition) (RefSight, error) {
+func (b blockedRefs) Read(ctx context.Context, epic store.ChangeRow, condition store.WaitCondition) (RefSight, error) {
 	b.entered <- struct{}{}
 	<-b.release
 	return b.refs.Read(ctx, epic, condition)
@@ -63,7 +63,7 @@ func (h *enteredHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, e
 }
 
 // amendmentOf returns amendment seq of epic as epic holds it, or the zero amendment when epic holds none with seq.
-func amendmentOf(epic store.EpicRow, seq int64) store.EvidenceAmendment {
+func amendmentOf(epic store.ChangeRow, seq int64) store.EvidenceAmendment {
 	for _, amended := range epic.Amendments {
 		if amended.Seq == seq {
 			return amended
@@ -78,7 +78,7 @@ func amendmentOf(epic store.EpicRow, seq int64) store.EvidenceAmendment {
 // which a pass starts once the amendment's drive has ended, would hold the amendment in checking.
 func createAmendedEpic(t *testing.T, s *store.Store, id, host, repo, base string) {
 	t.Helper()
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Host: host, Repository: repo, Base: base, Title: "Amend the evidence", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Requirements: nodeRequirements(), Workflow: planBuildPin(),
 	}); err != nil {

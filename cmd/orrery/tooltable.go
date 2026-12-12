@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
@@ -38,11 +41,26 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	machines := enginev1connect.NewMachinesClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	table, err := stepmcp.NewTable(steps, epics, contracts, evidence,
+	delivery := orreryv1connect.NewDeliveryClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv), connect.UnaryInterceptorFunc(requirePlanCaller)))
+	table, err := stepmcp.NewTable(steps, epics, contracts, evidence, stepmcp.WithDelivery(delivery),
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
 		stepmcp.WithFailures(failures), stepmcp.WithMachines(machines), stepmcp.WithClock(opts.clock))
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}
 	return table, nil
+}
+
+// Tool use must carry a session for the daemon to authenticate before a delivery decision.
+func requirePlanCaller(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		header := req.Header()
+		if req.Spec().Procedure == orreryv1connect.DeliveryDecideProcedure &&
+			header.Get(protocol.HeaderSession) == "" &&
+			(header.Get(protocol.HeaderTmux) == "" || header.Get(protocol.HeaderTmuxPane) == "") {
+			return nil, errors.New("plan_decide requires an authorized Orrery session")
+		}
+		return next(ctx, req)
+	}
 }

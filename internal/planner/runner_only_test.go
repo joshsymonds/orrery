@@ -32,12 +32,12 @@ func (s immediateSteps) Start(ctx context.Context, start enginehost.StepStart) (
 // createPassOnlyEpic stores id with the Requirements and fields of runnerEpicID, so its created trigger is pending.
 func createPassOnlyEpic(t *testing.T, s *store.Store, id string) {
 	t.Helper()
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: id, Repository: runnerRepo, Title: "Plan the second runner", Approved: "approved text",
 		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
 		Checks: "just check", Phase: "accepted", Created: claimedAt().Add(-time.Minute),
 		Changed: claimedAt().Add(-time.Minute),
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a trigger is claimed", Evidence: "runner test", Kind: "test"},
 			{ID: "R2", Text: "a pending trigger gets a turn", Evidence: "runner test", Kind: "test"},
 		},
@@ -47,7 +47,7 @@ func createPassOnlyEpic(t *testing.T, s *store.Store, id string) {
 }
 
 // storedEpicOf returns the stored epic id.
-func storedEpicOf(t *testing.T, s *store.Store, id string) store.EpicRow {
+func storedEpicOf(t *testing.T, s *store.Store, id string) store.ChangeRow {
 	t.Helper()
 	epic, err := s.Epic(context.Background(), id)
 	if err != nil {

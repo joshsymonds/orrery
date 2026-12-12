@@ -12,7 +12,7 @@ import (
 // only the note; the note renders as `- id (by maker): text`.
 func TestPromptTiesAnswerToItsQuestionAndListsOnlyNotesAsNewNotes(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: "epic-4",
 		Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D1", Text: "seed one"},

@@ -61,13 +61,13 @@ class EndedBarTest {
         const val CONTINUED = "sess-continued"
         const val HOST = "synthetic-host"
         const val REFUSAL = "example refusal from orreryd"
-        const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the epic again…"
+        const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the Change again…"
         const val ENDED_LEAD =
             "This conversation has ended, and $SLUG still runs. Continue it in a new conversation, which starts with " +
-                "the contract and the epic’s log, or move it to one that is running."
+                "the contract and the Change’s log, or move it to one that is running."
         const val UNSTEERED_LEAD =
             "No conversation steers $SLUG. Continue it in a new conversation, which starts with the contract and " +
-                "the epic’s log, or move it to one that is running."
+                "the Change’s log, or move it to one that is running."
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
         const val HOST_PATH = "/orrery.v1.Host/Status"
         const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
@@ -179,7 +179,7 @@ class EndedBarTest {
      * the band names the machine, where the title row's host label once said the host was read.)
      */
     private fun awaitHeadRead() {
-        composeRule.awaitUntil("the head reads its epics and host") {
+        composeRule.awaitUntil("the head reads its Changes and host") {
             composeRule.onAllNodes(hasTestTag("machine-band") and hasAnyAncestor(hasTestTag("head")))
                 .fetchSemanticsNodes().isNotEmpty()
         }

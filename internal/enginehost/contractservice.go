@@ -68,6 +68,8 @@ type Contracts struct {
 	Hosts       hostexec.Hosts
 	Host        string
 	AcceptCheck func(ctx context.Context, contract string, accepting []string) (store.AcceptedOpen, error)
+	// AcceptOpenItems lists the exceptions AcceptCheck requires the owner to name at Begin.
+	AcceptOpenItems func(ctx context.Context, contract string) ([]store.ContractLeft, error)
 }
 
 // contractService implements the Contracts RPCs over contracts. A nil contracts answers the RPCs it serves as
@@ -75,6 +77,7 @@ type Contracts struct {
 type contractService struct {
 	enginev1connect.UnimplementedContractsHandler
 	contracts *Contracts
+	delivery  bool
 }
 
 // ready returns the refusal every Contracts RPC it serves gets when there is no contract store.
@@ -145,6 +148,8 @@ func (s *contractService) storeProposal(ctx context.Context, id, design string, 
 		return nil
 	case errors.As(err, &working):
 		return workingRefusal(working)
+	case errors.Is(err, store.ErrDesignAgreement):
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrContractExists):
 		return refuseEpic(connect.CodeAlreadyExists, fmt.Sprintf("id: %s is already held by a contract or an epic", id))
 	case errors.Is(err, store.ErrNoDesign):

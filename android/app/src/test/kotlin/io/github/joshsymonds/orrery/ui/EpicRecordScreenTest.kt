@@ -717,8 +717,8 @@ class EpicRecordScreenTest {
             awaitLoaded()
 
             assertEquals(0, countNodes(hasTestTag("epic-notice")))
-            assertEquals(0, countNodes(hasText("The server could not read this epic.")))
-            assertEquals(0, countNodes(hasText("loading the epic…")))
+            assertEquals(0, countNodes(hasText("The server could not read this Change.")))
+            assertEquals(0, countNodes(hasText("loading the Change…")))
         }
     }
 
@@ -1093,7 +1093,7 @@ class EpicRecordScreenTest {
             setScreen(server)
             try {
                 awaitTag("title-back")
-                composeRule.onNodeWithText("loading the epic…").assertExists()
+                composeRule.onNodeWithText("loading the Change…").assertExists()
                 assertEquals(0, countNodes(hasTestTag("epic-section:now")))
             } finally {
                 release.countDown()
@@ -1108,7 +1108,7 @@ class EpicRecordScreenTest {
             server.fail(EPICS_GET, Code.UNAVAILABLE, "synthetic outage")
             server.respond(EPICS_HISTORY, historyOf())
             setScreen(server)
-            composeRule.awaitUntil { countNodes(hasText("The server could not read this epic.")) > 0 }
+            composeRule.awaitUntil { countNodes(hasText("The server could not read this Change.")) > 0 }
 
             server.respond(EPICS_GET, body(outcome = "built", summary = "Loaded after retry"))
             composeRule.onNodeWithText("Try again").performClick()
@@ -1133,8 +1133,8 @@ class EpicRecordScreenTest {
             awaitTag("epic-notice")
             composeRule.onNodeWithTag("epic-notice", useUnmergedTree = true)
                 .assertTextEquals("Pause did not land: epic is closed.")
-            assertEquals(0, countNodes(hasText("loading the epic…")))
-            assertEquals(0, countNodes(hasText("The server could not read this epic.")))
+            assertEquals(0, countNodes(hasText("loading the Change…")))
+            assertEquals(0, countNodes(hasText("The server could not read this Change.")))
         }
     }
 
@@ -1150,9 +1150,9 @@ class EpicRecordScreenTest {
             setScreen(server)
             try {
                 awaitTag("title-back")
-                assertEquals(1, countNodes(hasText("loading the epic…")))
+                assertEquals(1, countNodes(hasText("loading the Change…")))
                 assertEquals(0, countNodes(hasTestTag("epic-notice")))
-                assertEquals(0, countNodes(hasText("The server could not read this epic.")))
+                assertEquals(0, countNodes(hasText("The server could not read this Change.")))
             } finally {
                 release.countDown()
             }
@@ -1166,9 +1166,9 @@ class EpicRecordScreenTest {
             server.fail(EPICS_GET, Code.UNAVAILABLE, "synthetic outage")
             server.respond(EPICS_HISTORY, historyOf())
             setScreen(server)
-            composeRule.awaitUntil { countNodes(hasText("The server could not read this epic.")) > 0 }
+            composeRule.awaitUntil { countNodes(hasText("The server could not read this Change.")) > 0 }
 
-            assertEquals(0, countNodes(hasText("loading the epic…")))
+            assertEquals(0, countNodes(hasText("loading the Change…")))
             assertEquals(0, countNodes(hasTestTag("epic-notice")))
             assertEquals(0, countNodes(hasTestTag("epic-section:now")))
         }

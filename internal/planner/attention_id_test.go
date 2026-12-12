@@ -243,7 +243,7 @@ func TestAttentionRoutesALaterTurnAfterARestartThatFollowedARoute(t *testing.T) 
 		t.Fatalf("AnswerQuestion: %v", err)
 	}
 	later := claimAttentionTurn(t, s)
-	if err := s.CompleteTurn(ctx, runnerEpicID, later, store.EpicPlan{
+	if err := s.CompleteTurn(ctx, runnerEpicID, later, store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-ticket", "which ticket?")}, Outcome: "wait",
 	}, claimedAt()); err != nil {
 		t.Fatalf("CompleteTurn of the later turn: %v", err)

@@ -98,7 +98,7 @@ func createAttentionEpic(t *testing.T, st *store.Store, steerer string) {
 	t.Helper()
 	created := time.Unix(attentionWiringStamp, 0)
 	repo, base := buildWiringRepo(t)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID:          attentionWiringEpic,
 		Repository:  repo,
 		Base:        base,
@@ -113,7 +113,7 @@ func createAttentionEpic(t *testing.T, st *store.Store, steerer string) {
 		Created:     created,
 		Changed:     created,
 		Steerer:     steerer,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the attention loop routes", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {

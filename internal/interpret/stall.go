@@ -25,7 +25,7 @@ const triggerPending = "pending"
 
 // stallable is an epic a pass may find stalled: one it started nothing for and that may stall. decided holds the rows
 // the pass's walk of the epic last decided on, and is nil when the pass made no decision for it, as for an epic at rest.
-// revision is the epic's revision (store.EpicRow.Revision) as the pass left the epic: that of decided, or, for an epic
+// revision is the epic's revision (store.ChangeRow.Revision) as the pass left the epic: that of decided, or, for an epic
 // the pass made no decision for, that of the row the pass listed it with.
 type stallable struct {
 	epic     string
@@ -255,11 +255,11 @@ func (r *Runner) parkedStall(ctx context.Context, flow store.EpicFlow, mark stor
 // haltText is the steerer's tell of a halted stall of epic, whose structure earlier, a stall of the same park, already
 // had: the park, that nothing structural came since the planner was woken for that stall, that nothing wakes the
 // planner again until something moves, and the calls that move the epic.
-func haltText(epic store.EpicRow, earlier store.EpicStall) string {
+func haltText(epic store.ChangeRow, earlier store.EpicStall) string {
 	return fmt.Sprintf(
 		"epic %s holds its %s park and is idle with nothing changed since stall %d woke its planner: no "+
-			"task, node run, stored base or park came since, so the stall check wakes it no more. epic_kick wakes the "+
-			"planner with your words, orrery epic retry ends the park, and epic_close closes the epic. The park: %s",
+			"task, node run, stored base or park came since, so the stall check wakes it no more. change_kick wakes the "+
+			"planner with your words, orrery change retry ends the park, and change_close closes the epic. The park: %s",
 		epic.ID,
 		epic.ParkClass,
 		earlier.Seq,
@@ -332,7 +332,7 @@ func workUnderway(flow store.EpicFlow, held func(store.UnservedRun) bool) bool {
 // awaitingTaskParks reports whether epic, which holds no park in its slot, has open tasks and each of them is held
 // parked on its own task park (taskParked), so the epic waits on the planner's answer to those parks. An epic with no
 // open task is not waiting on one.
-func awaitingTaskParks(epic store.EpicRow) bool {
+func awaitingTaskParks(epic store.ChangeRow) bool {
 	open := false
 	for _, task := range epic.Tasks {
 		if task.Status != taskOpen {
@@ -348,7 +348,7 @@ func awaitingTaskParks(epic store.EpicRow) bool {
 
 // taskParked reports whether task is held parked on its own task park: its build is held parked, and the task holds a
 // park. A task whose build is held by the epic's park, or by nothing, is not.
-func taskParked(task store.EpicTask) bool {
+func taskParked(task store.ChangeTask) bool {
 	return task.Build.Held == build.HeldParked && task.Park.Parked()
 }
 
@@ -356,7 +356,7 @@ func taskParked(task store.EpicTask) bool {
 // a planner park. A planner park whose trigger the planner has claimed, and whose turn took an action that did not end
 // it, wakes nothing more, so such an epic is read for a stall too. A pass reads an epic for a stall only when mayStall
 // holds, so no epic in a phase that ends or stops, and none whose park waits on a question, is read for one.
-func mayStall(epic store.EpicRow) bool {
+func mayStall(epic store.ChangeRow) bool {
 	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.HeldFromPlanner())
 }
 
@@ -552,7 +552,7 @@ func (r *Runner) planStartText(ctx context.Context, flow store.EpicFlow) (string
 
 // idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its
 // title, its build stage and rung, its hold and what the hold waits on (holdText), and its last end (lastEnd).
-func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
+func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.ChangeTask) (string, error) {
 	stage := task.Build.Stage
 	if stage == "" {
 		stage = "unstarted"
@@ -568,7 +568,7 @@ func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.E
 // holdText says what holds task's build in epic: no hold, a wait for the tasks its build waits on, each with its status
 // and stage and the batch that claimed it, the question it asked with that question's state, a park for the owner, the
 // owner's stop, or a park the task holds, named with its class and the first line of its reason.
-func holdText(epic store.EpicRow, task store.EpicTask) string {
+func holdText(epic store.ChangeRow, task store.ChangeTask) string {
 	held := task.Build
 	switch held.Held {
 	case "":
@@ -608,7 +608,7 @@ func holdText(epic store.EpicRow, task store.EpicTask) string {
 
 // peerText names task seq of epic for a hold that waits on it: T<seq> with its status, its build stage and the batch
 // that claimed it, or that the epic has no such task.
-func peerText(epic store.EpicRow, seq int64) string {
+func peerText(epic store.ChangeRow, seq int64) string {
 	for _, peer := range epic.Tasks {
 		if peer.Seq != seq {
 			continue
@@ -630,7 +630,7 @@ func peerText(epic store.EpicRow, seq int64) string {
 // when it ended, or that the step has not ended, and otherwise the latest node run of the task that ended, with its
 // outcome. The build's failure follows, cut to its first line, when it has one. A task with none of these has not ended
 // anything. A step the store does not hold reads as that.
-func (r *Runner) lastEnd(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
+func (r *Runner) lastEnd(ctx context.Context, flow store.EpicFlow, task store.ChangeTask) (string, error) {
 	var end string
 	if id := task.Build.Step; id != "" {
 		step, err := r.store.Step(ctx, id)

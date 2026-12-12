@@ -83,7 +83,7 @@ const runCostLoopFindingReturn = `{"status":"done","findings":[{"id":"f1","claim
 
 // runCostLoopPolicy plans the turn that claims the causes given: its tasks are committed on the world's base, and the plan
 // it returns completes the turn.
-type runCostLoopPolicy func(w *runCostLoopWorld, causes []string) store.EpicPlan
+type runCostLoopPolicy func(w *runCostLoopWorld, causes []string) store.PlannerTurnResult
 
 // runCostLoopWorld is the world of one run-cost loop case: the repository, its base and the epic's branch, the epic stored on
 // them, the runner and the fakes it reports through, and the commit of each task the planner has planned, in seq order.
@@ -132,7 +132,7 @@ func newRunCostLoopWorld(t *testing.T) *runCostLoopWorld {
 	if err != nil {
 		t.Fatalf("Load run-cost-loop: %v", err)
 	}
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Cut the run cost", Phase: runPhase,
 		Created: runClock(), Changed: runClock(),
 		Gates:     []store.EpicGate{{Name: runCostGate, Argv: runCostLoopArgv(), Limit: 60}},
@@ -163,11 +163,11 @@ func newRunCostLoopWorld(t *testing.T) *runCostLoopWorld {
 }
 
 // planTasks commits each task of tasks on the base, and returns the plan that names them, which completes the turn.
-func (w *runCostLoopWorld) planTasks(tasks ...store.EpicTaskInput) store.EpicPlan {
+func (w *runCostLoopWorld) planTasks(tasks ...store.EpicTaskInput) store.PlannerTurnResult {
 	for _, task := range tasks {
 		w.commits = append(w.commits, runCostCommit(w.t, w.repo, w.base, task.Files[0], task.Title+"\n"))
 	}
-	return store.EpicPlan{Decisions: []string{}, Tasks: tasks, Outline: "the run cost", Outcome: "complete"}
+	return store.PlannerTurnResult{Decisions: []string{}, Tasks: tasks, Outline: "the run cost", Outcome: "complete"}
 }
 
 // runCostTask returns a planner's task titled title, on file, which claims no Requirement of the epic.
@@ -179,12 +179,12 @@ func runCostTask(title, file string) store.EpicTaskInput {
 }
 
 // runCostNoTask returns the plan of a turn that plans no task and completes.
-func runCostNoTask() store.EpicPlan {
-	return store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
+func runCostNoTask() store.PlannerTurnResult {
+	return store.PlannerTurnResult{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 }
 
 // runCostPlanFirst plans the first task when the epic is created, and no task on any later turn.
-func runCostPlanFirst(w *runCostLoopWorld, causes []string) store.EpicPlan {
+func runCostPlanFirst(w *runCostLoopWorld, causes []string) store.PlannerTurnResult {
 	if slices.Contains(causes, reviewLoopCreatedCause) {
 		return w.planTasks(runCostTask(runCostLoopFirstTitle, runCostLoopFirstFile))
 	}
@@ -193,7 +193,7 @@ func runCostPlanFirst(w *runCostLoopWorld, causes []string) store.EpicPlan {
 
 // runCostPlanCut plans the first task, then on the first correction round's ledger trigger a task that cuts the cost, and
 // on any later turn no task.
-func runCostPlanCut(w *runCostLoopWorld, causes []string) store.EpicPlan {
+func runCostPlanCut(w *runCostLoopWorld, causes []string) store.PlannerTurnResult {
 	if slices.ContainsFunc(causes, func(cause string) bool { return strings.HasPrefix(cause, "ledger round 1:") }) {
 		return w.planTasks(runCostTask(runCostLoopCutTitle, runCostLoopCutFile))
 	}

@@ -21,12 +21,12 @@ func headNode(revision string) Node {
 func TestAfterReleaseNotBeforeBatch(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
 		{ID: "R3", Text: "the release is announced", Item: afterReleaseItem("the release is announced")},
 	}
-	epic.Tasks = []store.EpicTask{batchTask(1, []string{"R1", "R2"}, []string{"R3"})}
+	epic.Tasks = []store.ChangeTask{batchTask(1, []string{"R1", "R2"}, []string{"R3"})}
 	cases := []decideCase{
 		{
 			"a composed task's marked claim and contribution are not captured, its unmarked claim is",
@@ -44,7 +44,7 @@ func TestAfterReleaseNotBeforeBatch(t *testing.T) {
 func TestAfterReleaseNotBeforeRound(t *testing.T) {
 	t.Parallel()
 	epic := conflictEpic()
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
 		{ID: "R3", Text: "the release is announced", Item: afterReleaseItem("the release is announced")},
@@ -140,19 +140,19 @@ func TestAfterReleaseNotBeforeChoice(t *testing.T) {
 // marked.
 func TestAfterReleaseNotBeforeEvidenceNode(t *testing.T) {
 	t.Parallel()
-	plain := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	marked := store.EpicRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")}
+	plain := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
+	marked := store.ChangeRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")}
 	cases := []decideCase{
 		{
 			"a node not at base starts a run for an unmarked Requirement only",
 			headNode(testRev),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{plain, marked}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{plain, marked}}},
 			Action{Kind: ActStart, IDs: []string{workID("R1")}, Items: []string{"R1"}},
 		},
 		{
 			"a node not at base whose every item is marked ends passed with the note",
 			headNode(testRev),
-			Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{marked}}},
+			Rows{Epic: store.ChangeRow{Requirements: []store.ChangeRequirement{marked}}},
 			Action{
 				Kind: ActEnd, Outcome: outcomePassed,
 				Output: "every Requirement's evidence item is read after release, so none runs before release",
@@ -168,7 +168,7 @@ func TestAfterReleaseNotBeforeEvidenceNode(t *testing.T) {
 func TestAfterReleaseNotBeforeReleaseCandidate(t *testing.T) {
 	t.Parallel()
 	epic := releasingEpic(releaseStep("tag the release", "delete the tag"))
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
 	}
@@ -189,7 +189,7 @@ func TestAfterReleaseNotBeforeReleaseCandidate(t *testing.T) {
 func TestAfterReleaseNotBeforeAfterRelease(t *testing.T) {
 	t.Parallel()
 	epic := releasingEpic(releaseStep("tag the release", "delete the tag"))
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		afterReleaseRequirement(),
 		{ID: "R2", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 	}
@@ -214,14 +214,14 @@ func TestAfterReleaseNotBeforeAfterRelease(t *testing.T) {
 // notBeforeScopeEpic returns an epic whose Requirements R1 and R4 name items and are not marked, and whose R2 is marked
 // read after release. Its task T1 claims R1 and R2, and its task T2 claims R4 and R2, so the batch that composes T1 and
 // the round of T2 each touch the marked R2.
-func notBeforeScopeEpic() store.EpicRow {
+func notBeforeScopeEpic() store.ChangeRow {
 	epic := integrateEpic()
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
 		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
 		{ID: "R4", Text: "lint is clean", Item: evidenceItem("lint is clean")},
 	}
-	epic.Tasks = []store.EpicTask{
+	epic.Tasks = []store.ChangeTask{
 		batchTask(1, []string{"R1", "R2"}, nil),
 		batchTask(2, []string{"R4", "R2"}, nil),
 	}

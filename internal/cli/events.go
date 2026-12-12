@@ -50,6 +50,12 @@ const (
 	serveClientValue  = "orrery events"
 )
 
+// ServeHTTPClient sends the client marker required by serve. The server authenticates the connection
+// independently of this marker; no local session or owner identity is asserted by the client.
+func ServeHTTPClient() *http.Client {
+	return &http.Client{Transport: clientTransport{base: http.DefaultTransport}}
+}
+
 // clientTransport adds serveClientHeader to every request it sends.
 type clientTransport struct {
 	base http.RoundTripper
@@ -96,7 +102,7 @@ func eventsWithClock(ctx context.Context, clock rpcretry.Clock, args []string, o
 		afterSet = afterSet || f.Name == "after"
 	})
 
-	httpClient := &http.Client{Transport: clientTransport{base: http.DefaultTransport}}
+	httpClient := ServeHTTPClient()
 	sessions := orreryv1connect.NewSessionsClient(httpClient, *rawURL)
 	listed, err := sessions.List(ctx, connect.NewRequest(&orreryv1.ListRequest{}))
 	if err != nil {

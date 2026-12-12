@@ -80,7 +80,7 @@ export function EpicReport(props: {
             setGone(false);
           }}
         />{" "}
-        {replacements.length === 0 ? "no other epic in this repository" : "superseded by"}
+        {replacements.length === 0 ? "no other Change in this repository" : "superseded by"}
       </label>
       {replacements.length > 0 && (
         <select
@@ -91,7 +91,7 @@ export function EpicReport(props: {
             setGone(false);
           }}
         >
-          <option value="">pick the epic</option>
+          <option value="">pick the Change</option>
           {replacements.map((replacement) => (
             <option key={replacement.id} value={replacement.id}>
               {replacement.slug}
@@ -141,7 +141,7 @@ export function EpicReport(props: {
     call.confirm(() => onClose(closePick.kind, closePick.by));
   };
   const goneLine = gone ? (
-    <p class="inote error close-gone">The epic you picked is no longer listed. Choose again.</p>
+    <p class="inote error close-gone">The Change you picked is no longer listed. Choose again.</p>
   ) : null;
   const releaseControl = (
     <button type="button" class="act" disabled={call.disabled} onClick={() => call.ask("release")}>

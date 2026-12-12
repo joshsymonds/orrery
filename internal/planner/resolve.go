@@ -14,8 +14,8 @@ import (
 // Resolver answers whether a planned task's names resolve for its epic: Gate, whether a gate resolves to a command
 // gate; Judge, whether a judge names a defined role; and Writers, the current catalog of eligible profiles.
 type Resolver interface {
-	Gate(ctx context.Context, epic store.EpicRow, name string) error
-	Judge(ctx context.Context, epic store.EpicRow, name string) error
+	Gate(ctx context.Context, epic store.ChangeRow, name string) error
+	Judge(ctx context.Context, epic store.ChangeRow, name string) error
 	Writers() (roles.File, error)
 }
 
@@ -38,7 +38,7 @@ func NewResolver(environ []string, hosts hostexec.Hosts) EnvResolver {
 // Gate returns nil when name resolves to a command gate for epic, from the epic's gates or else the project file the
 // epic's base commit holds, read from git on the epic's host. A name that neither defines wraps gates.ErrUnknown. An
 // agent gate is refused.
-func (r EnvResolver) Gate(ctx context.Context, epic store.EpicRow, name string) error {
+func (r EnvResolver) Gate(ctx context.Context, epic store.ChangeRow, name string) error {
 	defined, err := DefineEpicGates(epic.Gates)
 	if err != nil {
 		return err
@@ -68,7 +68,7 @@ func (r EnvResolver) Writers() (roles.File, error) {
 
 // Judge resolves name in the local role file. The epic's host must resolve, as Gate requires, but receives no calls.
 // A missing role wraps roles.ErrNoRole and lists the defined roles.
-func (r EnvResolver) Judge(ctx context.Context, epic store.EpicRow, name string) error {
+func (r EnvResolver) Judge(ctx context.Context, epic store.ChangeRow, name string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("resolve judge: %w", err)
 	}

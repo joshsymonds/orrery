@@ -37,7 +37,7 @@ type Reviewer struct {
 	GateOutput bool
 }
 
-// Entry is one reviewer as one layer declares it. Source names the layer's file, or the layer itself ("epic_create",
+// Entry is one reviewer as one layer declares it. Source names the layer's file, or the layer itself ("change_create",
 // "orrery defaults"); Index is the entry's position in its layer. A nil pointer or nil slice is an unset key; a
 // non-nil slice, empty included, is set. PromptFile is a file, relative to the project directory, that Project reads
 // into Prompt; Merge never reads it.

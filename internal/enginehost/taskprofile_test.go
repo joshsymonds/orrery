@@ -9,7 +9,7 @@ import (
 
 func TestTaskMessageKeepsWriterHistoryAndIndependentProofs(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq:                 1,
 		Version:             2,
 		PlannedWriter:       "small",

@@ -29,8 +29,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-private const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the epic again…"
-private const val NEW_ROW_LEAD = "starts with the contract and the epic’s log"
+private const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the Change again…"
+private const val NEW_ROW_LEAD = "starts with the contract and the Change’s log"
 
 /** Where a steer stands: free to choose, sending, refused with orreryd's reason, or unanswered until the epic is read again. */
 sealed interface SteerState {

@@ -29,4 +29,20 @@ public interface DesignsBeginRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getIdBytes();
+
+  /**
+   * <pre>
+   * Begin exactly the agreement and delivery graph the owner saw.
+   * </pre>
+   *
+   * <code>int64 version = 2 [json_name = "version"];</code>
+   * @return The version.
+   */
+  long getVersion();
+
+  /**
+   * <code>int64 plan = 3 [json_name = "plan"];</code>
+   * @return The plan.
+   */
+  long getPlan();
 }

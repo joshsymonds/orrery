@@ -67,10 +67,10 @@ class EpicCloseTest {
         const val ABANDONED = "close-kind:abandoned"
         const val EPICS_LINE = "close-epics-line"
         const val SENDING = "Sending…"
-        const val LOADING_EPICS = "loading the epics…"
-        const val NO_OTHER_EPIC = "no other epic in this repository"
-        const val COULD_NOT_READ = "The epics could not be read."
-        const val NO_ANSWER_READING = "No answer came: it may have gone through. Reading the epic again…"
+        const val LOADING_EPICS = "loading the Changes…"
+        const val NO_OTHER_EPIC = "no other Change in this repository"
+        const val COULD_NOT_READ = "The Changes could not be read."
+        const val NO_ANSWER_READING = "No answer came: it may have gone through. Reading the Change again…"
         const val NO_ANSWER = "No answer came: it may have gone through."
     }
 

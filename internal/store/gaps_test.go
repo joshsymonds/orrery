@@ -111,7 +111,7 @@ func TestCompleteTurnStoresUnresolvableGaps(t *testing.T) {
 	if _, err := s.ClaimTurn(ctx, id, claimedAt()); err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err := s.CompleteTurn(ctx, id, 1, EpicPlan{
+	if err := s.CompleteTurn(ctx, id, 1, PlannerTurnResult{
 		Outcome:      "work",
 		Unresolvable: []GapDeclaration{{Gap: "old-gap", Reason: "needs the owner", Recommended: "release"}},
 	}, completedAt()); err != nil {
@@ -129,7 +129,13 @@ func TestCompleteTurnStoresUnresolvableGaps(t *testing.T) {
 		{Gap: "gap-a", Reason: "the spec and the code disagree", Recommended: "correct"},
 		{Gap: "gap-b", Reason: "the release needs a credential", Recommended: "release"},
 	}
-	if err := s.CompleteTurn(ctx, id, 2, EpicPlan{Outcome: "work", Unresolvable: want}, completedAt()); err != nil {
+	if err := s.CompleteTurn(
+		ctx,
+		id,
+		2,
+		PlannerTurnResult{Outcome: "work", Unresolvable: want},
+		completedAt(),
+	); err != nil {
 		t.Fatalf("CompleteTurn of turn 2: %v", err)
 	}
 
@@ -155,7 +161,7 @@ func TestUnresolvableGapsNilWhenLatestTurnDeclaredNone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err := s.CompleteTurn(ctx, id, turn.Seq, EpicPlan{Outcome: "work"}, completedAt()); err != nil {
+	if err := s.CompleteTurn(ctx, id, turn.Seq, PlannerTurnResult{Outcome: "work"}, completedAt()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 
@@ -182,7 +188,7 @@ func TestCompleteTurnRefusesUnknownRecommendation(t *testing.T) {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
 
-	err = s.CompleteTurn(ctx, id, turn.Seq, EpicPlan{
+	err = s.CompleteTurn(ctx, id, turn.Seq, PlannerTurnResult{
 		Outcome:      "work",
 		Unresolvable: []GapDeclaration{{Gap: "gap-a", Reason: "needs the owner", Recommended: "wait"}},
 	}, completedAt())

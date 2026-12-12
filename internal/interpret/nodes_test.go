@@ -198,7 +198,7 @@ func (f *fakeEvidence) RunItem(
 	})
 	// The run keeps the Requirement's item as its spec, and the fixture's items capture, so the run's source is
 	// captured, as the real service gives them.
-	return f.add(ctx, id, epic, item, revision, phase, func(row store.EpicRow) evidence.Item {
+	return f.add(ctx, id, epic, item, revision, phase, func(row store.ChangeRow) evidence.Item {
 		var spec evidence.Item
 		for _, requirement := range row.Requirements {
 			if requirement.ID == item {
@@ -216,12 +216,12 @@ func (f *fakeEvidence) RunAmendment(
 	f.calls = append(f.calls, evidenceCall{
 		id: id, epic: epic, item: requirement, revision: revision, phase: phase, spec: spec,
 	})
-	return f.add(ctx, id, epic, requirement, revision, phase, func(store.EpicRow) evidence.Item { return spec })
+	return f.add(ctx, id, epic, requirement, revision, phase, func(store.ChangeRow) evidence.Item { return spec })
 }
 
 // add stores the run of the spec specOf gives under id, unless a run with id is stored already, and returns the stored run.
 func (f *fakeEvidence) add(
-	ctx context.Context, id, epic, item, revision, phase string, specOf func(store.EpicRow) evidence.Item,
+	ctx context.Context, id, epic, item, revision, phase string, specOf func(store.ChangeRow) evidence.Item,
 ) (store.EvidenceRun, error) {
 	stored, err := f.store.EvidenceRun(ctx, id)
 	if err == nil {
@@ -426,8 +426,8 @@ func nodeGates() []store.EpicGate {
 }
 
 // nodeRequirements are the Requirements of the test epic: R1, whose evidence item captures scripts/check.
-func nodeRequirements() []store.EpicRequirement {
-	return []store.EpicRequirement{{
+func nodeRequirements() []store.ChangeRequirement {
+	return []store.ChangeRequirement{{
 		ID: "R1", Text: "the runner runs", Item: evidence.Item{
 			Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 			Conclusion: "the runner runs", Judge: "a judge",
@@ -456,7 +456,7 @@ func createNodeEpic(t *testing.T, s *store.Store, repo, base, flow string) {
 	if err != nil {
 		t.Fatalf("Load nodes: %v", err)
 	}
-	if err = s.CreateEpic(context.Background(), store.EpicRow{
+	if err = s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Run the nodes", Phase: runPhase, Created: runClock(),
 		Changed: runClock(), Gates: nodeGates(), Requirements: nodeRequirements(),
 		Workflow: store.EpicWorkflow{

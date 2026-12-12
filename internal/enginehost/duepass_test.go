@@ -118,7 +118,7 @@ func addDueStep(t *testing.T, st *store.Store, id string, resets time.Time) {
 func createDuePassEpic(t *testing.T, st *store.Store) {
 	t.Helper()
 	created := time.Unix(duePassStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: duePassEpic, Repository: duePassRepo, Title: "Synthetic due epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

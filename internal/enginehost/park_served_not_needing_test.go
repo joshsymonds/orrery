@@ -22,7 +22,7 @@ func TestParkServedNotNeedingSummaryCarriesTheParkClass(t *testing.T) {
 	for _, class := range classes {
 		t.Run(string(class), func(t *testing.T) {
 			t.Parallel()
-			row := store.EpicRow{
+			row := store.ChangeRow{
 				ID:         "synthetic-repo/alpha",
 				Repository: "synthetic-repo",
 				Title:      "synthetic epic",

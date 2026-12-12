@@ -17,12 +17,12 @@ import (
 // EscalationStore is the store the build's escalation reads: the epic a step belongs to, and the measured run times of a
 // project's commands. *store.Store satisfies it.
 type EscalationStore interface {
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 }
 
 // ProjectFunc returns the project an epic's gate runs are recorded under.
-type ProjectFunc func(ctx context.Context, epic store.EpicRow) (string, error)
+type ProjectFunc func(ctx context.Context, epic store.ChangeRow) (string, error)
 
 // WatchEscalation returns the StepsConfig.Escalation of the build's steps, which reads st and names the epics' projects
 // with project. A step is offered the escalate verdict only while it is the current build step of an open task of its
@@ -45,7 +45,7 @@ func WatchEscalation(
 		if err != nil {
 			return enginehost.StepEscalation{}, fmt.Errorf("read epic %s for escalation: %w", epic, err)
 		}
-		i := slices.IndexFunc(row.Tasks, func(task store.EpicTask) bool { return taskLabel(task.Seq) == label })
+		i := slices.IndexFunc(row.Tasks, func(task store.ChangeTask) bool { return taskLabel(task.Seq) == label })
 		if i < 0 || !offersEscalation(row.Tasks[i], step) {
 			return enginehost.StepEscalation{}, nil
 		}
@@ -63,7 +63,7 @@ func WatchEscalation(
 
 // readDurations returns the measured durations of the project that project names for epic.
 func readDurations(
-	ctx context.Context, st EscalationStore, project ProjectFunc, epic store.EpicRow,
+	ctx context.Context, st EscalationStore, project ProjectFunc, epic store.ChangeRow,
 ) ([]store.MeasuredDuration, error) {
 	name, err := project(ctx, epic)
 	if err != nil {
@@ -79,7 +79,7 @@ func readDurations(
 // EpicProject returns the ProjectFunc that names an epic's project on the host the epic lives on, which hosts resolves
 // by the epic's Host.
 func EpicProject(hosts hostexec.Hosts, getenv func(string) string) ProjectFunc {
-	return func(ctx context.Context, epic store.EpicRow) (string, error) {
+	return func(ctx context.Context, epic store.ChangeRow) (string, error) {
 		host, err := hosts.Host(epic.Host)
 		if err != nil {
 			return "", fmt.Errorf("host of epic %s: %w", epic.ID, err)
@@ -91,7 +91,7 @@ func EpicProject(hosts hostexec.Hosts, getenv func(string) string) ProjectFunc {
 // projectOn returns the project of epic's repository on host, which pools.Discover names. A gate is granted under that
 // project (gateGrant), so its runs are recorded under it.
 func projectOn(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, getenv func(string) string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, getenv func(string) string,
 ) (string, error) {
 	files, err := pools.Discover(ctx, host, epic.Repository, getenv)
 	if err != nil {
@@ -102,7 +102,7 @@ func projectOn(
 
 // offersEscalation reports whether the step with id step is offered the escalate verdict for task: it is the current
 // build step of an open task in stage implement.
-func offersEscalation(task store.EpicTask, step string) bool {
+func offersEscalation(task store.ChangeTask, step string) bool {
 	return step != "" && task.Status == taskOpen && task.Build.Stage == StageImplement && task.Build.Step == step
 }
 
@@ -110,7 +110,7 @@ func offersEscalation(task store.EpicTask, step string) bool {
 // escalated request, of any task of the epic, oldest first, one line each with the decision and its reason as the epic
 // records it. Each line starts with its task's label, which the decision's text does. The decisions are the epic's
 // `T<seq>-request-<n>` decisions whose text marks an escalation (escalatedDecision).
-func escalationRulings(epic store.EpicRow) []string {
+func escalationRulings(epic store.ChangeRow) []string {
 	var rulings []string
 	for _, decision := range epic.Decisions {
 		if !strings.Contains(decision.ID, "-request-") || !escalatedDecision(decision.Text) {

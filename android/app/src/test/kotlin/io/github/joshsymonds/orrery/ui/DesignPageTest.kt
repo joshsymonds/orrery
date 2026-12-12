@@ -37,6 +37,15 @@ import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.api.RecordMakerRow
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryChange
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryDecision
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryPlan
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -419,12 +428,42 @@ class DesignPageTest {
     }
 
     @Test
+    fun aDesignShowsTheQuestionAndOpensTheAgreementThatOwnsBothChanges() {
+        FakeOrreryServer().use { server ->
+            val delivery = "/orrery.v1.Delivery/Get"
+            val agreement = "example-owner/agreement"
+            val design = design(contracts = listOf(contract(agreement, 1L, state = "accepted")))
+            val pending = DeliveryRecord.newBuilder().setVersion(2).setDesign(design.id).setContract(agreement)
+                .setState("awaiting_owner").setPendingSeq(5)
+                .addDecisions(DeliveryDecision.newBuilder().setAction("ask").setReason("Change the supported devices?"))
+                .setPlan(DeliveryPlan.newBuilder().setRevision(3).addChanges(DeliveryChange.newBuilder().setId("phone"))
+                    .addChanges(DeliveryChange.newBuilder().setId("service")))
+            server.respond(delivery, DeliveryGetResponse.newBuilder().setRecord(pending).build())
+            val client = OrreryClient(server.baseUrl)
+            var opened = ""
+            composeRule.setContent {
+                MaterialTheme {
+                    DesignPage(record(design, stage = stage()), NOW, {}, { opened = it }, client = client)
+                }
+            }
+            composeRule.awaitUntil("the agreement's question") {
+                composeRule.onAllNodesWithText("Change the supported devices?").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("design-delivery").assertTextEquals("Review proposal · Plan 3 · 2 Changes").performScrollTo().performClick()
+            assertEquals(agreement, opened)
+            val request = DeliveryGetRequest.parseFrom(server.requests.single { it.rawPath == delivery }.body)
+            assertEquals(design.id, request.design)
+            assertEquals("", request.contract)
+        }
+    }
+
+    @Test
     fun aContractWithAnEpicHeadsContractsAndTheirEpics() {
         val contracts = listOf(contract("example-owner/example-a", 1L, state = "accepted", epic = "example-owner/example-a", epicPhase = "accepted"))
 
         draw(record(design = design(contracts = contracts), stage = stage()))
 
-        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "contracts").assertTextEquals("CONTRACTS AND THEIR EPICS", "1 accepted · 1 building")
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "contracts").assertTextEquals("CONTRACTS AND THEIR CHANGES", "1 accepted · 1 building")
         composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-owner/example-a").assertTextEquals(
             "example-a",
             "Example example-owner/example-a",

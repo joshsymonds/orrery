@@ -257,7 +257,7 @@ private fun CloseSheet(client: OrreryClient, detail: EpicDetail, call: OwnerCall
 // epicsLineOf is the line under the superseded choice while its epics are not listed: the words of a read in flight,
 // of a read that failed, and of a repository with no other epic. Null once the epics are listed.
 private fun epicsLineOf(listed: Listed): String? = when (listed) {
-    Listed.Loading -> "loading the epics…"
-    Listed.Failed -> "The epics could not be read."
-    is Listed.Loaded -> "no other epic in this repository".takeIf { listed.replacements.isEmpty() }
+    Listed.Loading -> "loading the Changes…"
+    Listed.Failed -> "The Changes could not be read."
+    is Listed.Loaded -> "no other Change in this repository".takeIf { listed.replacements.isEmpty() }
 }

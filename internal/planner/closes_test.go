@@ -113,7 +113,7 @@ func TestCheckClosesRefusesAChoiceClosingWhatNoClosureRoundCloses(t *testing.T) 
 
 func TestReturnCheckChecksTheFindingsAChoiceClosesAgainstTheReview(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Phase: phaseCorrecting, Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{Phase: phaseCorrecting, Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	check := returnCheck(context.Background(), epic, closesReview(), testResolver{}, false, nil)
 	const keep = "Keep the app.test.tsx edit and close conformance-1 with no code change."
 	cases := []struct {

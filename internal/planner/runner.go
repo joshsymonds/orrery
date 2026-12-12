@@ -30,10 +30,10 @@ type Store interface {
 	ClaimTurn(ctx context.Context, epic string, at time.Time) (store.EpicTurn, error)
 	SetTurnStep(ctx context.Context, epic string, turn int64, step string) error
 	TurnStopped(ctx context.Context, epic string, seq int64) (bool, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	EpicReview(ctx context.Context, epic string) (store.Review, error)
 	TurnTriggers(ctx context.Context, epic string, turn int64) ([]store.EpicTrigger, error)
-	CompleteTurn(ctx context.Context, epic string, turn int64, plan store.EpicPlan, at time.Time) error
+	CompleteTurn(ctx context.Context, epic string, turn int64, plan store.PlannerTurnResult, at time.Time) error
 	PendingActions(ctx context.Context) ([]store.PlannerAction, error)
 	CarryOutAction(ctx context.Context, action store.PlannerAction, at time.Time) ([]string, error)
 	FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error
@@ -403,7 +403,7 @@ func (r *Runner) startStep(
 
 // knownFailures returns the slice of the failure ledger planner turn seq of row is shown, as the store chooses it. A
 // failed read is logged and returned, and the turn goes on with the failure stated in its Known failures section.
-func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) (store.LedgerSlice, error) {
+func (r *Runner) knownFailures(ctx context.Context, row store.ChangeRow, seq int64) (store.LedgerSlice, error) {
 	known, err := r.store.KnownFailures(ctx, row.ID)
 	if err != nil {
 		err = fmt.Errorf("read known failures of epic %s: %w", row.ID, err)
@@ -887,7 +887,7 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 }
 
 // planOf returns the plan a valid planner return stores.
-func planOf(ret Return) store.EpicPlan {
+func planOf(ret Return) store.PlannerTurnResult {
 	tasks := make([]store.EpicTaskInput, 0, len(ret.Tasks))
 	for _, task := range ret.Tasks {
 		tasks = append(tasks, store.EpicTaskInput{
@@ -920,7 +920,7 @@ func planOf(ret Return) store.EpicPlan {
 	for _, call := range ret.QuestionCalls {
 		calls = append(calls, store.QuestionCallInput{Question: call.Question, Call: call.Call, Reason: call.Reason})
 	}
-	return store.EpicPlan{
+	return store.PlannerTurnResult{
 		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
 		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
@@ -1000,7 +1000,7 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // round whose context ends while the check runs stores no return (see the step loop's judge).
 func returnCheck(
 	_ context.Context,
-	epic store.EpicRow,
+	epic store.ChangeRow,
 	review store.Review,
 	resolve Resolver,
 	waiting bool,
@@ -1040,7 +1040,7 @@ func returnCheck(
 // withTaskParks returns check with the refusals of checkTaskParks added to each of its returns, for the tasks woken whose
 // task park the turn's triggers name. A return that does not parse is refused by check already, and gets no task line.
 func withTaskParks(check func(context.Context, json.RawMessage) []string,
-	woken []store.EpicTask) func(context.Context, json.RawMessage) []string {
+	woken []store.ChangeTask) func(context.Context, json.RawMessage) []string {
 	return func(ctx context.Context, value json.RawMessage) []string {
 		refusals := check(ctx, value)
 		ret, err := Parse(value)
@@ -1054,7 +1054,7 @@ func withTaskParks(check func(context.Context, json.RawMessage) []string,
 // checkTaskParks returns the refusals of a return to a turn that a task park's trigger woke: one line for each woken task
 // the return does not answer. A wait or a question answers every woken task; otherwise each needs an action that names
 // it, of a kind answersTaskPark gives. Each line names the task, its park's class and the first line of its reason.
-func checkTaskParks(ret Return, woken []store.EpicTask) []string {
+func checkTaskParks(ret Return, woken []store.ChangeTask) []string {
 	if len(ret.Questions) > 0 || slices.ContainsFunc(ret.Actions, func(action EngineAction) bool {
 		return action.Kind == store.ActionWait
 	}) {
@@ -1089,8 +1089,8 @@ func answersTaskPark(kind string) bool {
 
 // wokenTasks returns the tasks among tasks whose task park's wake trigger is one of triggers: the task parks a planner
 // turn that claimed triggers was woken for.
-func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.EpicTask {
-	var woken []store.EpicTask
+func wokenTasks(tasks []store.ChangeTask, triggers []store.EpicTrigger) []store.ChangeTask {
+	var woken []store.ChangeTask
 	for _, task := range tasks {
 		if task.Park.Parked() && slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
 			return trigger.ID == task.Park.Wake
@@ -1102,7 +1102,7 @@ func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.Ep
 }
 
 // heldReads reads the writer guidance, standing wait, task park chains and implementer times for a turn.
-func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicTask) (Held, error) {
+func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.ChangeTask) (Held, error) {
 	taskChains, err := r.taskParkChains(ctx, epic, tasks)
 	if err != nil {
 		return Held{}, err
@@ -1133,7 +1133,7 @@ func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicT
 // start to its end. A step that has not ended has no end to count to, so it adds nothing; a task with no implementer
 // step has no entry. A store read that fails is returned.
 func (r *Runner) implementTimes(
-	ctx context.Context, epic string, tasks []store.EpicTask,
+	ctx context.Context, epic string, tasks []store.ChangeTask,
 ) (map[int64]time.Duration, error) {
 	rows, err := r.store.LabelledSteps(ctx, epic, "")
 	if err != nil {
@@ -1157,7 +1157,7 @@ func (r *Runner) implementTimes(
 // taskParkChains returns the history of each task park among tasks, by task number, as the store reads it for the turn
 // being prompted. A task that holds no park has no entry. A read that fails fails the start of the turn's step.
 func (r *Runner) taskParkChains(
-	ctx context.Context, epic string, tasks []store.EpicTask,
+	ctx context.Context, epic string, tasks []store.ChangeTask,
 ) (map[int64]store.ParkHistory, error) {
 	chains := make(map[int64]store.ParkHistory)
 	for _, task := range tasks {

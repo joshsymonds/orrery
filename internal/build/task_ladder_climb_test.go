@@ -116,7 +116,7 @@ func TestTaskLadderFailuresEndTheTry(t *testing.T) {
 
 	findings := View{
 		Epic: decideEpic, ReviewGates: []string{"lint", "security"},
-		Task: store.EpicTask{Seq: 3, Reviews: verifyReviews(1, "dropped", "confirmed"), Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Reviews: verifyReviews(1, "dropped", "confirmed"), Build: store.TaskBuild{
 			Stage: StageVerify, Base: decideBranch, Attempt: 1, GatePos: 0, FindingPos: 2, RedRun: "red-run",
 			GreenRun: "green-run", Revision: "rev",
 		}},
@@ -285,7 +285,7 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 	build := store.TaskBuild{
 		Stage: StageRed, Base: decideBranch, Attempt: 2, Rerun: 1, NoVerdicts: withSeen("", "red-run-0", "earlier-key"),
 	}
-	got := Decide(View{Epic: decideEpic, Run: passed, Task: store.EpicTask{Seq: 3, Build: build}})
+	got := Decide(View{Epic: decideEpic, Run: passed, Task: store.ChangeTask{Seq: 3, Build: build}})
 	want := Action{Kind: ActMove, Next: store.TaskBuild{
 		Stage: StageImplement, Base: decideBranch, Attempt: 2, RedRun: "red-run",
 	}}
@@ -298,13 +298,13 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 // waiting, its failure names the loss, and the planner is woken with it.
 func TestTaskLadderWaitOnGapTaskClimbsNoRung(t *testing.T) {
 	t.Parallel()
-	gapped := integrationOf(store.EpicTask{Seq: 4, Status: store.TaskGap}, nil)
+	gapped := integrationOf(store.ChangeTask{Seq: 4, Status: store.TaskGap}, nil)
 	waiting := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Held: HeldWaiting, After: "4"}
 	view := View{
 		Epic: decideEpic, Peers: []Peer{gapped},
-		Task: store.EpicTask{Seq: 3, Status: taskOpen, Build: waiting},
+		Task: store.ChangeTask{Seq: 3, Status: taskOpen, Build: waiting},
 	}
-	want := lostWait(t, waiting, store.EpicTask{Seq: 4, Status: store.TaskGap}, "ended as a gap",
+	want := lostWait(t, waiting, store.ChangeTask{Seq: 4, Status: store.TaskGap}, "ended as a gap",
 		"T3 waits after T4 (after_tasks), which ended as a gap")
 	if got := Decide(view); !reflect.DeepEqual(got, want) {
 		t.Errorf("wait on a gap task = %+v, want %+v", got, want)

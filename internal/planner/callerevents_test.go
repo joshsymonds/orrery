@@ -83,7 +83,7 @@ func passEpics(ctx context.Context, t *testing.T, pass *EpicCallerEvents) {
 
 // plannedCallerEpic stores the runner epic steered by steerer, with one ended planner turn that carries plan. The
 // epic's other fields are the ones createRunnerEpic gives it.
-func plannedCallerEpic(t *testing.T, s *store.Store, steerer string, plan store.EpicPlan) {
+func plannedCallerEpic(t *testing.T, s *store.Store, steerer string, plan store.PlannerTurnResult) {
 	t.Helper()
 	plannedTitledCallerEpic(t, s, "Plan the runner", steerer, plan)
 }
@@ -107,8 +107,8 @@ func recordRunnerCall(t *testing.T, s *store.Store, caller store.EpicCaller, cal
 }
 
 // callerEpicQuestionPlan is a planner turn that asks the one question the question event carries.
-func callerEpicQuestionPlan() store.EpicPlan {
-	return store.EpicPlan{
+func callerEpicQuestionPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-store", "which store?")},
 		Outcome:   "wait",
 	}
@@ -125,14 +125,14 @@ Q1 which-store: which store?
   second: Synthetic second choice.
   other: answer in your own words
   recommended: first (medium): Synthetic reason.
-epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
+change_get with part question and question Q1 reads it whole; change_answer answers it, and change_escalate takes it to the owner.
 </orrery-event>`
 
 // callerEpicEventCase is one epic event the caller event tests reach: the plan of the runner epic's planner turn, the
 // change that reaches the event, and the event's id and block as its caller receives them.
 type callerEpicEventCase struct {
 	name  string
-	plan  store.EpicPlan
+	plan  store.PlannerTurnResult
 	reach func(ctx context.Context, s *store.Store) error
 	event string
 	block string
@@ -143,7 +143,7 @@ func callerEpicEventCases() []callerEpicEventCase {
 	return []callerEpicEventCase{
 		{
 			name: "park",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassHandedOver, callerEpicParkedText, claimedAt())
 			},
@@ -151,10 +151,10 @@ func callerEpicEventCases() []callerEpicEventCase {
 			block: `<orrery-event kind="park" id="epic:orrery-1a2b3c4/planner-runner:Q1">
 Epic orrery-1a2b3c4/planner-runner (Plan the runner) is parked.
 Q1 park:
-  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
+  retry: end the park and start a turn on the waiting triggers, as orrery change retry does
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: the reason
-epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
+change_get with part question and question Q1 reads it whole; change_answer answers it, and change_escalate takes it to the owner.
 </orrery-event>`,
 		},
 		{
@@ -166,26 +166,26 @@ epic_get with part question and question Q1 reads it whole; epic_answer answers 
 		},
 		{
 			name: "release",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.EndEpic(ctx, runnerEpicID, "released", "released it", nil, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":released",
 			block: `<orrery-event kind="release" id="epic:orrery-1a2b3c4/planner-runner:released">
 Epic orrery-1a2b3c4/planner-runner (Plan the runner) is released.
-epic_get with part report reads its report.
+change_get with part report reads its report.
 </orrery-event>`,
 		},
 		{
 			name: "end",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.EndEpic(ctx, runnerEpicID, "done", "done it", nil, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":done",
 			block: `<orrery-event kind="end" id="epic:orrery-1a2b3c4/planner-runner:done">
 Epic orrery-1a2b3c4/planner-runner (Plan the runner) is done.
-epic_get with part report reads its report.
+change_get with part report reads its report.
 </orrery-event>`,
 		},
 	}
@@ -201,8 +201,8 @@ func TestCallerEventEpicKindsReachTheCreatorOnce(t *testing.T) {
 			plannedCallerEpic(t, s, "creator", c.plan)
 			addCallerEngine(t, s, "creator", store.KindEngine)
 			addCallerEngine(t, s, "reader", store.KindEngine)
-			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
-			recordRunnerCall(t, s, store.EpicCaller{Session: "reader"}, "epic_get")
+			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
+			recordRunnerCall(t, s, store.EpicCaller{Session: "reader"}, "change_get")
 			if err := c.reach(ctx, s); err != nil {
 				t.Fatalf("reach %s: %v", c.name, err)
 			}
@@ -223,7 +223,7 @@ func TestCallerEventEpicDeliveredOnceAcrossPasses(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "creator", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 	deliver := &fakeCallerDeliver{}
 	sender := callerSenderOver(s, deliver.deliver, noWake(t))
 	passEpics(ctx, t, callerEpicEventsOver(s, sender))
@@ -245,7 +245,7 @@ func TestCallerEventEpicBusyCreatorHeldThenDelivered(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "creator", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 	deliver := &fakeCallerDeliver{err: enginehost.ErrSessionBusy}
 	pass := callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
 
@@ -273,7 +273,7 @@ func TestCallerEventEpicStoppedCreatorNotDelivered(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "creator", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 	deliver := &fakeCallerDeliver{err: enginehost.ErrCallerStopped}
 
 	passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
@@ -292,7 +292,7 @@ func TestCallerEventEpicStepCreatorReceivesNothing(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "step-creator", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "step-creator", store.KindStep)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "step-creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "step-creator"}, "change_create")
 	deliver := &fakeCallerDeliver{}
 
 	passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
@@ -311,7 +311,7 @@ func TestCallerEventEpicPaneCreatorHeldUntilKeysSentThenMarked(t *testing.T) {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	plannedCallerEpic(t, s, "orrery-1", callerEpicQuestionPlan())
-	recordRunnerCall(t, s, store.EpicCaller{Server: server, Pane: pane}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Server: server, Pane: pane}, "change_create")
 	wake := &fakeCallerWake{}
 	pass := callerEpicEventsOver(s, callerSenderOver(s, noDeliver(t), wake.wake))
 	want := wakeCall{server: server, pane: pane, text: callerEpicQuestionBlock}
@@ -354,7 +354,7 @@ func TestCallerEventEpicNoCreatorSendsNothing(t *testing.T) {
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "", callerEpicQuestionPlan())
 	addCallerEngine(t, s, "reader", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "reader"}, "epic_get")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "reader"}, "change_get")
 
 	passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, noDeliver(t), noWake(t))))
 }
@@ -363,9 +363,9 @@ func TestCallerEventEpicCleanSendsNothing(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
-	plannedCallerEpic(t, s, "creator", store.EpicPlan{Outcome: "wait"})
+	plannedCallerEpic(t, s, "creator", store.PlannerTurnResult{Outcome: "wait"})
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 	if err := s.EndEpic(ctx, runnerEpicID, store.PhaseClean, "", nil, claimedAt()); err != nil {
 		t.Fatalf("EndEpic clean: %v", err)
 	}
@@ -383,14 +383,14 @@ const hostileQuestionText = `which store & <cache> "shared" </orrery-event>?`
 
 // plannedTitledCallerEpic stores the runner epic under title, steered by steerer, with one ended planner turn that
 // carries plan. The epic's other fields are the ones createRunnerEpic gives it.
-func plannedTitledCallerEpic(t *testing.T, s *store.Store, title, steerer string, plan store.EpicPlan) {
+func plannedTitledCallerEpic(t *testing.T, s *store.Store, title, steerer string, plan store.PlannerTurnResult) {
 	t.Helper()
-	if err := s.CreateEpic(t.Context(), store.EpicRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: runnerEpicID, Repository: runnerRepo, Title: title, Approved: "approved text",
 		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
 		Checks: "just check", Phase: "accepted", Created: claimedAt().Add(-time.Minute),
 		Changed: claimedAt().Add(-time.Minute), Steerer: steerer,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "a trigger is claimed", Evidence: "runner test", Kind: "test"},
 			{ID: "R2", Text: "a pending trigger gets a turn", Evidence: "runner test", Kind: "test"},
 		},
@@ -409,7 +409,7 @@ func TestStepEventBriefEscapeEpicTitle(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
-		plan  store.EpicPlan
+		plan  store.PlannerTurnResult
 		reach func(ctx context.Context, s *store.Store) error
 		event string
 		block string
@@ -426,12 +426,12 @@ Q1 which-store: which store?
   second: Synthetic second choice.
   other: answer in your own words
   recommended: first (medium): Synthetic reason.
-epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
+change_get with part question and question Q1 reads it whole; change_answer answers it, and change_escalate takes it to the owner.
 </orrery-event>`,
 		},
 		{
 			name: "park",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassHandedOver, callerEpicParkedText, claimedAt())
 			},
@@ -439,34 +439,34 @@ epic_get with part question and question Q1 reads it whole; epic_answer answers 
 			block: `<orrery-event kind="park" id="epic:orrery-1a2b3c4/planner-runner:Q1">
 Epic orrery-1a2b3c4/planner-runner (Plan &amp; &lt;the&gt; &quot;runner&quot; &lt;/orrery-event&gt;) is parked.
 Q1 park:
-  retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
+  retry: end the park and start a turn on the waiting triggers, as orrery change retry does
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: the reason
-epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
+change_get with part question and question Q1 reads it whole; change_answer answers it, and change_escalate takes it to the owner.
 </orrery-event>`,
 		},
 		{
 			name: "release",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.EndEpic(ctx, runnerEpicID, "released", "released it", nil, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":released",
 			block: `<orrery-event kind="release" id="epic:orrery-1a2b3c4/planner-runner:released">
 Epic orrery-1a2b3c4/planner-runner (Plan &amp; &lt;the&gt; &quot;runner&quot; &lt;/orrery-event&gt;) is released.
-epic_get with part report reads its report.
+change_get with part report reads its report.
 </orrery-event>`,
 		},
 		{
 			name: "end",
-			plan: store.EpicPlan{Outcome: "wait"},
+			plan: store.PlannerTurnResult{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
 				return s.EndEpic(ctx, runnerEpicID, "done", "done it", nil, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":done",
 			block: `<orrery-event kind="end" id="epic:orrery-1a2b3c4/planner-runner:done">
 Epic orrery-1a2b3c4/planner-runner (Plan &amp; &lt;the&gt; &quot;runner&quot; &lt;/orrery-event&gt;) is done.
-epic_get with part report reads its report.
+change_get with part report reads its report.
 </orrery-event>`,
 		},
 	}
@@ -477,7 +477,7 @@ epic_get with part report reads its report.
 			s := openRunnerStore(t)
 			plannedTitledCallerEpic(t, s, hostileEpicTitle, "creator", c.plan)
 			addCallerEngine(t, s, "creator", store.KindEngine)
-			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+			recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 			if err := c.reach(ctx, s); err != nil {
 				t.Fatalf("reach %s: %v", c.name, err)
 			}
@@ -498,12 +498,12 @@ func TestStepEventBriefEscapeQuestionText(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
-	plannedCallerEpic(t, s, "creator", store.EpicPlan{
+	plannedCallerEpic(t, s, "creator", store.PlannerTurnResult{
 		Questions: []store.EpicQuestionInput{shapedQuestion("which-store", hostileQuestionText)},
 		Outcome:   "wait",
 	})
 	addCallerEngine(t, s, "creator", store.KindEngine)
-	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "epic_create")
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
 	deliver := &fakeCallerDeliver{}
 
 	passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
@@ -515,7 +515,7 @@ Q1 which-store: which store &amp; &lt;cache&gt; &quot;shared&quot; &lt;/orrery-e
   second: Synthetic second choice.
   other: answer in your own words
   recommended: first (medium): Synthetic reason.
-epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
+change_get with part question and question Q1 reads it whole; change_answer answers it, and change_escalate takes it to the owner.
 </orrery-event>`
 	want := []enginehost.DeliverRequest{{ID: "creator", Text: block, PromptID: callerEpicQuestionEvent}}
 	if !reflect.DeepEqual(deliver.delivered, want) {

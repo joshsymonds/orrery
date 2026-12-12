@@ -13,7 +13,7 @@ const branchMergePath = "plan/S1/integrate"
 const branchMergeReason = "the task's branch conflicts with the candidate's merge"
 
 // branchMergeTask returns task seq of integrateEpic as the store reads it.
-func branchMergeTask(t *testing.T, s *Store, seq int64) EpicTask {
+func branchMergeTask(t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	for _, task := range integrateEpicRow(t, s).Tasks {
 		if task.Seq == seq {
@@ -21,7 +21,7 @@ func branchMergeTask(t *testing.T, s *Store, seq int64) EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", integrateEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // requireBranchMergeReopened fails unless task seq of integrateEpic is open on implement at attempt 1 with base as its

@@ -18,7 +18,7 @@ type Gap struct{ Key, Reason string }
 
 // GapList returns the gaps of review, in the order Gaps reports them, and then the task gaps of tasks, in the order
 // TaskGaps reports them.
-func GapList(review store.Review, tasks []store.EpicTask) []Gap {
+func GapList(review store.Review, tasks []store.ChangeTask) []Gap {
 	return append(reviewGaps(review), taskGaps(tasks)...)
 }
 
@@ -76,8 +76,8 @@ func reviewGaps(review store.Review) []Gap {
 
 // taskGaps returns a gap for each task whose status is taskGap, in seq order: the task's seq, the Requirements it
 // holds, and its failure. It returns nil when no task is a gap.
-func taskGaps(tasks []store.EpicTask) []Gap {
-	var gapped []store.EpicTask
+func taskGaps(tasks []store.ChangeTask) []Gap {
+	var gapped []store.ChangeTask
 	for i := range tasks {
 		if tasks[i].Status == taskGap {
 			gapped = append(gapped, tasks[i])
@@ -86,7 +86,7 @@ func taskGaps(tasks []store.EpicTask) []Gap {
 	if len(gapped) == 0 {
 		return nil
 	}
-	slices.SortFunc(gapped, func(a, b store.EpicTask) int { return cmp.Compare(a.Seq, b.Seq) })
+	slices.SortFunc(gapped, func(a, b store.ChangeTask) int { return cmp.Compare(a.Seq, b.Seq) })
 	gaps := make([]Gap, 0, len(gapped))
 	for _, task := range gapped {
 		gaps = append(gaps, Gap{
@@ -187,8 +187,8 @@ func reviewerGapSignature(reviewer string, rows Rows) string {
 
 // taskGapSignature returns GapSignature's value for the task gap of T<seq>, where label is `T<seq>`: the label, the
 // moved_by of its last rung and the gate that moved it.
-func taskGapSignature(label string, tasks []store.EpicTask) string {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return fmt.Sprintf("T%d", task.Seq) == label })
+func taskGapSignature(label string, tasks []store.ChangeTask) string {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return fmt.Sprintf("T%d", task.Seq) == label })
 	if i < 0 {
 		return ""
 	}

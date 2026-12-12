@@ -266,13 +266,14 @@ func TestStageRolesTextsNameNoClaudeHome(t *testing.T) {
 func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 	t.Parallel()
 	for _, phrase := range []string{
-		"When the prompt gives the design's order, check each edge",
-		"An edge that waits on a whole contract for its interfaces alone is a finding",
+		"Check each Plan edge and any older order edge the prompt gives",
+		"An edge that waits on a whole Change for its interfaces alone is a finding",
 		"show which shared interfaces the work needs first",
-		"An edge is only for behavior the later contract needs. An edge whose reason is anything else is a finding",
-		"convenience, avoiding a merge conflict, wanting the earlier contract's real data first, or files both " +
-			"contracts change, which integration merges",
-		"Its `change` is to drop the edge, so the two contracts build at once",
+		"An edge is only for behavior the later Change needs. An edge whose reason is anything else is a finding",
+		"convenience, avoiding a merge conflict, wanting the earlier Change's real data first, or files both " +
+			"Changes edit, which integration merges",
+		"Its `change` is to drop the edge, so the two Changes build at once",
+		"Only the owner can begin the agreement and Plan together",
 	} {
 		if !strings.Contains(steelmanContract, phrase) {
 			t.Errorf("the steelman role does not say %q", phrase)
@@ -293,6 +294,7 @@ func TestSteelmanDiscoveryChallengesFragmentation(t *testing.T) {
 		"one coherent, independently deliverable and verifiable outcome of any size",
 		"Challenge gratuitous fragmentation",
 		"name the contracts, the outcome they share and the evidence for combining them",
+		"one agreement", "plan_get", "canonical Requirement", "Change", "plan_decide",
 		"Internal parallelism is not a reason to split a contract",
 		"shared interfaces and structures first, then tasks in parallel except for actual dependencies",
 		"No line, task or file count decides the boundary",

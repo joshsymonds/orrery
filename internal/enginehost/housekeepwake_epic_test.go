@@ -36,13 +36,13 @@ type housekeepSummaryStore struct {
 }
 
 // UnsummarizedEpics counts a full read, then reads as the store does.
-func (s *housekeepSummaryStore) UnsummarizedEpics(ctx context.Context) ([]store.EpicRow, error) {
+func (s *housekeepSummaryStore) UnsummarizedEpics(ctx context.Context) ([]store.ChangeRow, error) {
 	s.fullReads.Add(1)
 	return s.Store.UnsummarizedEpics(ctx)
 }
 
 // Epic counts a by-id read, then reads as the store does.
-func (s *housekeepSummaryStore) Epic(ctx context.Context, id string) (store.EpicRow, error) {
+func (s *housekeepSummaryStore) Epic(ctx context.Context, id string) (store.ChangeRow, error) {
 	s.epicReads.Add(1)
 	return s.Store.Epic(ctx, id)
 }
@@ -62,13 +62,13 @@ type housekeepReportStore struct {
 }
 
 // UnreportedEpics counts a full read, then reads as the store does.
-func (s *housekeepReportStore) UnreportedEpics(ctx context.Context) ([]store.EpicRow, error) {
+func (s *housekeepReportStore) UnreportedEpics(ctx context.Context) ([]store.ChangeRow, error) {
 	s.fullReads.Add(1)
 	return s.Store.UnreportedEpics(ctx)
 }
 
 // UnreportedEpic counts a by-id read, then reads as the store does.
-func (s *housekeepReportStore) UnreportedEpic(ctx context.Context, id string) (store.EpicRow, bool, error) {
+func (s *housekeepReportStore) UnreportedEpic(ctx context.Context, id string) (store.ChangeRow, bool, error) {
 	s.epicReads.Add(1)
 	return s.Store.UnreportedEpic(ctx, id)
 }

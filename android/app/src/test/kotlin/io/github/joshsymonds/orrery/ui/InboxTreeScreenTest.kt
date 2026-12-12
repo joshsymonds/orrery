@@ -73,8 +73,8 @@ class InboxTreeScreenTest {
         const val ALPHA_KEY = "$HOST|$ALPHA"
         const val STEP_ID = "example-step"
         const val EMPTY_HINT = "Start a session in a directory and it shows here, grouped by that directory."
-        const val SEARCH_LABEL = "Search sessions and epics"
-        const val SEARCH_LOOKS_AT = "Search looks at titles, directories, hosts, states, and the names of epics and contracts."
+        const val SEARCH_LABEL = "Search sessions and Changes"
+        const val SEARCH_LOOKS_AT = "Search looks at titles, directories, hosts, states, and the names of Changes and contracts."
     }
 
     @get:Rule

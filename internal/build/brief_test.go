@@ -15,11 +15,11 @@ import (
 
 // briefEpic is an epic with three Requirements, one exclusion, one epic decision, a turn with two decisions followed by
 // a turn with none, one enabled task-stage reviewer, one disabled one and one epic-stage one.
-func briefEpic() store.EpicRow {
-	return store.EpicRow{
+func briefEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID:    "repo/epic-x",
 		Title: "Build the task",
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "one"},
 			{ID: "R2", Text: "two"},
 			{ID: "R3", Text: "three"},
@@ -43,8 +43,8 @@ func briefEpic() store.EpicRow {
 
 // briefTask is task T4 at base b4se with a capture whose last word needs quoting, two files, one test change, and
 // Requirements R3 and R1 in that order, plus R9, which the epic does not have.
-func briefTask() store.EpicTask {
-	return store.EpicTask{
+func briefTask() store.ChangeTask {
+	return store.ChangeTask{
 		Seq:          4,
 		Title:        "Render brief",
 		Deliverable:  "brief.go",
@@ -182,8 +182,8 @@ func TestBriefEvidenceShown(t *testing.T) {
 		})
 		t.Run("supplied item brief prints none for empty sections", func(t *testing.T) {
 			t.Parallel()
-			epic := store.EpicRow{ID: "repo/epic-x", Title: "Build the task"}
-			task := store.EpicTask{
+			epic := store.ChangeRow{ID: "repo/epic-x", Title: "Build the task"}
+			task := store.ChangeTask{
 				Seq:         4,
 				Title:       "Render brief",
 				Deliverable: "brief.go",
@@ -329,7 +329,7 @@ func TestReviewPromptNamesRangeFilesAndRequirements(t *testing.T) {
 func TestReviewPromptListsOnlyTheTasksOwnEvidence(t *testing.T) {
 	t.Parallel()
 	epic := briefEpic()
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "one", Item: evidence.Item{
 			Capture:    []string{"grep", "-n", "Closed by decision", "docs/contract.md"},
 			Conclusion: "docs/contract.md names the Closed by decision list",
@@ -397,8 +397,8 @@ func TestReviewPromptFloorSaysWhatIsAlreadyProven(t *testing.T) {
 
 func TestReviewPromptEmptySectionsPrintNone(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{ID: "repo/epic-x", Title: "Build the task"}
-	task := store.EpicTask{Seq: 4, Title: "Render brief", Deliverable: "brief.go"}
+	epic := store.ChangeRow{ID: "repo/epic-x", Title: "Build the task"}
+	task := store.ChangeTask{Seq: 4, Title: "Render brief", Deliverable: "brief.go"}
 	got := ReviewPrompt(epic, task, "floor", "base1", "rev1", store.StepCheck{}, nil)
 	want := "Task T4 of epic repo/epic-x (Build the task): Render brief\n" +
 		"Deliverable: brief.go\n" +

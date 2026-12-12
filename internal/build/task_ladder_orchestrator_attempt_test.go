@@ -75,7 +75,7 @@ func TestRungThreeWritesRunsSelectedWriter(t *testing.T) {
 	if want := ImplementWorktree(
 		setup.stateDir,
 		setup.epic.ID,
-		store.EpicTask{Seq: task.Seq},
+		store.ChangeTask{Seq: task.Seq},
 	); start.Workspace != want {
 		t.Errorf("attempt 3 start Workspace = %s, want the task's implement worktree %s", start.Workspace, want)
 	}

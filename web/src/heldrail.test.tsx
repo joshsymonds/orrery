@@ -187,7 +187,7 @@ test("HeldLayout: RailLineage draws the held conversation's mark as a neck, and 
       one(container, ".lconvo").querySelector('.lconv[data-held="convo"]') !== null,
       "the neck is the held conversation's own mark",
     );
-    assert.equal(one(container, '[data-held="open"]').getAttribute("aria-label"), "epic: alerts", "the open epic is the lozenge");
+    assert.equal(one(container, '[data-held="open"]').getAttribute("aria-label"), "Change: alerts", "the open epic is the lozenge");
     assert.equal(
       styleDeclaration('.lconv[data-held="convo"]', "background"),
       "var(--o-surface-page)",
@@ -232,10 +232,10 @@ test("HeldLayout: RailLineage draws a held conversation's own marks before its d
       <RailLineage projectKey={tidepool} convos={ownConvos} onPress={(key) => presses.push(key)} />,
     );
     const children = Array.from(one(container, ".lconvo").children);
-    const own = children.findIndex((child) => child.getAttribute("aria-label") === "epic: alerts");
+    const own = children.findIndex((child) => child.getAttribute("aria-label") === "Change: alerts");
     const design = children.findIndex((child) => child.classList.contains("ldesign"));
     assert.ok(own >= 0 && design > own, "the own mark is drawn before the design");
-    one(container, 'button[aria-label="epic: alerts"]').click();
+    one(container, 'button[aria-label="Change: alerts"]').click();
   });
   assert.deepEqual(presses, ["epic:tide/alerts"]);
 });

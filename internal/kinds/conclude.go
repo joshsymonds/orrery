@@ -193,7 +193,7 @@ func Gaps(review store.Review) []string {
 
 // TaskGaps returns the reasons of the task gaps GapList lists, in seq order: each task whose status is taskGap, with
 // the Requirements it holds and its failure. It returns nil when no task is a gap.
-func TaskGaps(tasks []store.EpicTask) []string {
+func TaskGaps(tasks []store.ChangeTask) []string {
 	return gapReasons(taskGaps(tasks))
 }
 

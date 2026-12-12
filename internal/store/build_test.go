@@ -34,7 +34,7 @@ func plannedBuildEpic(t *testing.T) *Store {
 }
 
 // buildTaskOf returns task seq of buildEpic as the store reads it.
-func buildTaskOf(t *testing.T, s *Store, seq int64) EpicTask {
+func buildTaskOf(t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	row, err := s.Epic(context.Background(), buildEpic)
 	if err != nil {
@@ -46,7 +46,7 @@ func buildTaskOf(t *testing.T, s *Store, seq int64) EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", buildEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // addBuildRun stores a captured run id of buildEpic in phase, as RunTask does before a build names it. Its spec is

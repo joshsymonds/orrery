@@ -40,10 +40,10 @@ func reportItem() evidence.Item {
 func createReportEpic(t *testing.T, st *store.Store, id, phase string) {
 	t.Helper()
 	at := time.Unix(reportStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Intent: "Synthetic intent.",
 		Care: "serious", Approach: "Synthetic approach.", Phase: phase, Created: at, Changed: at,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{
 				ID: "R1", Text: "Synthetic requirement one.", Evidence: "Synthetic evidence.", Kind: "test",
 				Item: reportItem(),

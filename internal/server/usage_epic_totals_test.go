@@ -32,7 +32,7 @@ const (
 )
 
 // The orrery sessions the epic tests seed. usageStepNoClaude is a step with no Claude session, and usageReader is
-// linked to usageEpicSteered only by an epic_get read.
+// linked to usageEpicSteered only by an change_get read.
 const (
 	usageSteerer      = "epic-steerer"
 	usageStepA        = "epic-step-a"
@@ -122,9 +122,9 @@ func seedEpicStore(t *testing.T, storePath string) {
 			1700000000, '[]', '{}', 'passed', '', '', 1700000600, ?, ?)`, s.id, s.epic, s.caller)
 	}
 	calls := []struct{ epic, session, call string }{
-		{usageEpicSteered, usageStepA, "epic_create"},
-		{usageEpicSteered, usageReader, "epic_get"},
-		{usageEpicSteered, usageStray, "epic_kick"},
+		{usageEpicSteered, usageStepA, "change_create"},
+		{usageEpicSteered, usageReader, "change_get"},
+		{usageEpicSteered, usageStray, "change_kick"},
 	}
 	for _, c := range calls {
 		execEpicRow(t, raw, `INSERT INTO epic_sessions (epic, session, call, at) VALUES (?, ?, ?, 1700000100)`,

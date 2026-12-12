@@ -18,7 +18,7 @@ func approachCheckItem() evidence.Item {
 
 // steeredTurn kicks f's epic, as a steering conversation does, so the planner takes a turn, and completes that turn
 // with plan.
-func steeredTurn(t *testing.T, f *passFixture, plan store.EpicPlan) {
+func steeredTurn(t *testing.T, f *passFixture, plan store.PlannerTurnResult) {
 	t.Helper()
 	maker := store.Maker{By: store.MakerConversation, Session: "steering"}
 	if err := f.store.KickEpic(f.ctx, passEpic, plan.Outline, maker, passClock()); err != nil {
@@ -31,7 +31,7 @@ func steeredTurn(t *testing.T, f *passFixture, plan store.EpicPlan) {
 // carries that action out.
 func approachWithItem(t *testing.T, f *passFixture, item evidence.Item) {
 	t.Helper()
-	steeredTurn(t, f, store.EpicPlan{
+	steeredTurn(t, f, store.PlannerTurnResult{
 		Outline: "The change of approach", Outcome: "work",
 		Actions: []store.EpicActionInput{{
 			Kind: store.ActionChangeApproach, Task: 1, Deliverable: ladderRungDeliverable, Item: item,
@@ -42,7 +42,7 @@ func approachWithItem(t *testing.T, f *passFixture, item evidence.Item) {
 }
 
 // versionState returns the state and refusal of version number of task, and fails the test when it is not stored.
-func versionState(t *testing.T, task store.EpicTask, number int64) (string, string) {
+func versionState(t *testing.T, task store.ChangeTask, number int64) (string, string) {
 	t.Helper()
 	for _, version := range task.Versions {
 		if version.Version == number {
@@ -139,7 +139,7 @@ func TestTaskVersionCheckingVersionRunsRedAfterASendBack(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
-	steeredTurn(t, f, store.EpicPlan{
+	steeredTurn(t, f, store.PlannerTurnResult{
 		Outline: "Send it back", Outcome: "work",
 		Actions: []store.EpicActionInput{{Kind: store.ActionSendBack, Task: 1, Reason: sendBackReason}},
 	})

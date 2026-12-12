@@ -14,8 +14,8 @@ import (
 
 // checkRequirement returns the Requirement R1 the after-release tests check, whose item is marked after_release when marked
 // is set and not otherwise.
-func checkRequirement(marked bool) store.EpicRequirement {
-	return store.EpicRequirement{ID: "R1", Text: "the release ships", Item: evidence.Item{
+func checkRequirement(marked bool) store.ChangeRequirement {
+	return store.ChangeRequirement{ID: "R1", Text: "the release ships", Item: evidence.Item{
 		Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 		Conclusion: "the release ships", Judge: "a judge", AfterRelease: marked,
 	}}
@@ -30,7 +30,7 @@ func newCheckWorld(t *testing.T, marked bool) replanWorld {
 	w.runner.ending = w.s
 	plans := &fakePlanner{known: []string{runEpic}}
 	w.runner.planner = plans
-	w.requirements = []store.EpicRequirement{checkRequirement(marked)}
+	w.requirements = []store.ChangeRequirement{checkRequirement(marked)}
 	base := nodeGit(t, w.repo, "rev-parse", "main")
 	mergeRemote(t, w.repo)
 	tip := nodeEpicBranch(t, w.repo, "epic.txt")

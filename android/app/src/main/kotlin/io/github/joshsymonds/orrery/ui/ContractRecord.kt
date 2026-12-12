@@ -29,6 +29,8 @@ import io.github.joshsymonds.orrery.api.EpicContractRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRequirementRow
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -515,7 +517,7 @@ private fun epicLineWords(
 private sealed interface RecordRead {
     data object Loading : RecordRead
 
-    data class Read(val record: ContractRecordRow, val epic: EpicDetail?) : RecordRead
+    data class Read(val record: ContractRecordRow, val epic: EpicDetail?, val delivery: DeliveryRecord?) : RecordRead
 
     data object Missing : RecordRead
 
@@ -550,6 +552,7 @@ internal class RecordWays(
     val onOpenWriter: ((String) -> Unit)? = null,
     val onOpenContract: ((String) -> Unit)? = null,
     val onOpenDesign: (() -> Unit)? = null,
+    val openDesignById: ((String) -> Unit)? = null,
 )
 
 /**
@@ -673,10 +676,23 @@ internal fun ContractRecord(
     }
     val record = current.record
     val epic = current.epic
+    val delivery = current.delivery
+    val plan = delivery?.plan?.takeIf {
+        it.revision > 0 && it.changesCount > 0 && it.version == record.contract.version && delivery.version == it.version
+    }
+    // An exception belongs to exactly this Plan and the wording the owner saw. A new record starts unchecked.
+    var selected by remember(delivery) { mutableStateOf(emptySet<String>()) }
+    val exceptions = if (plan == null) emptyList() else delivery?.openItemsList.orEmpty().map { it.ref }
+    val acceptedOpen = exceptions.filter { it in selected }
+    val outstanding = exceptions.filterNot { it in selected }
+    // Only a Design question can appear in both reads. Decisions, additions, refused writes and unread steps
+    // remain in the normal acceptance check even when their displayed ref matches a ledger id.
+    val left = record.stage.left.filterNot { it.kind == "question" && it.ref in acceptedOpen }
+    val shownRecord = if (left == record.stage.left) record else record.copy(stage = record.stage.copy(left = left))
     LaunchedEffect(record) { onRead(record) }
     val view = contractViewOf(
         ContractInput(
-            record = record,
+            record = shownRecord,
             design = design,
             listed = listed,
             siblings = siblings,
@@ -693,27 +709,38 @@ internal fun ContractRecord(
         ),
     )
 
-    // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept with
-    // no words. Otherwise it sends nothing and draws the answer: a newer version, kept beside the one read, or a contract
-    // decided elsewhere, read whole.
+    // The server checks both versions and the pending question. Re-read on a refusal or a lost response;
+    // never infer that an unanswered write did or did not land.
+    suspend fun settle(shown: DeliveryRecord, action: String, reason: String, quote: String = "") {
+        try {
+            val open = if (action == "begin") acceptedOpen else emptyList()
+            withContext(Dispatchers.IO) { client.decideDelivery(shown, action, reason, quote, open) }
+        } catch (failure: IOException) {
+            error = "Decision not confirmed: ${failureWords(failure.message)}"
+        }
+        reload()
+    }
+
     val accept: () -> Unit = {
-        if (!sending) {
+        if (!sending && delivery != null && plan != null && outstanding.isEmpty()) {
             val drawn = view.body?.version ?: 0L
             accepting = true
             send("Not accepted") {
                 val reread = withContext(Dispatchers.IO) { client.contract(id) } ?: throw IOException(CONTRACT_UNAVAILABLE)
                 when (val step = acceptStep(drawn, reread)) {
                     is AcceptStep.Redraw -> if (step.record.contract.state == "proposed") {
-                        read = RecordRead.Read(step.record, epic)
+                        read = readDelivery(client, step.record)
                         picked = drawn
                         val arrived = newestVersion(step.record)?.version ?: drawn
                         newer = if (arrived == drawn) null else drawn to arrived
                     } else {
                         reload()
                     }
-                    AcceptStep.Send -> {
-                        landed(withContext(Dispatchers.IO) { client.acceptContract(id) })
-                        reload()
+                    AcceptStep.Send -> if (reread.stage.left != record.stage.left) {
+                        read = readDelivery(client, reread)
+                        error = "Open items changed. Review them before accepting."
+                    } else {
+                        settle(delivery, "begin", "Accept agreement v$drawn and start Plan ${plan.revision}")
                     }
                 }
             }
@@ -779,14 +806,27 @@ internal fun ContractRecord(
     }
     val name = contractSlug(id)
     val proposed = record.contract.state == "proposed"
+    val startAccepted = record.contract.state == "accepted" && plan != null && delivery?.acceptedPlan == 0L && view.older == null
     val actions = FootActions(
         onTalk = if (live && proposed) ways.onTalk else null,
-        onSetAside = if (view.canSetAside && !sending) {
+        onSetAside = if (view.canSetAside && !sending && (proposed || plan == null)) {
             { asideOpen = true }
         } else {
             null
         },
-        onAccept = if (proposed) accept else null,
+        onAccept = when {
+            proposed -> accept
+            startAccepted && delivery != null && plan != null -> {
+                { send("Start not confirmed") { settle(delivery, "begin", "Start Plan ${plan.revision} for accepted agreement v${delivery.version}") } }
+            }
+            else -> null
+        },
+        planRevision = if (proposed || startAccepted) plan?.revision ?: 0L else null,
+        sending = sending,
+        deliveryStatus = if (delivery != null && plan != null && !proposed) delivery.summary() else null,
+        outstanding = outstanding,
+        acceptedOpen = acceptedOpen,
+        onRefreshPlan = { send("Refresh failed") { reload() } },
         onReadNewer = readNewest,
         onOpenEpic = if (epic != null) ways.onOpenEpic?.let { open -> { open(id) } } else null,
         onReopen = if (view.canReopen && !sending) {
@@ -839,7 +879,22 @@ internal fun ContractRecord(
             },
             onReadNewest = readNewest,
             ways = ways,
-            work = if (record.contract.state == "accepted" && record.stage.work.isNotEmpty()) {
+            work = if (delivery != null && delivery.hasPlan() && view.older == null && plan != null) {
+                {
+                    DeliveryPanel(
+                        client = client,
+                        record = delivery,
+                        versions = record.versions,
+                        proposed = proposed,
+                        selected = selected,
+                        toggle = { ref -> selected = if (ref in selected) selected - ref else selected + ref },
+                        ways = ways,
+                        sending = sending,
+                        refresh = { send("Refresh failed") { reload() } },
+                        answer = { action, reason, quote -> send("Decision not confirmed") { settle(delivery, action, reason, quote) } },
+                    )
+                }
+            } else if (record.contract.state == "accepted" && record.stage.work.isNotEmpty()) {
                 {
                     val work: @Composable () -> Unit = {
                         ContractWork(
@@ -901,11 +956,21 @@ private fun failureWords(message: String?): String = if (message.isNullOrEmpty()
 private suspend fun readRecord(client: OrreryClient, id: String): RecordRead = try {
     withContext(Dispatchers.IO) {
         val record = client.contract(id) ?: return@withContext RecordRead.Missing
-        val epic = if (record.contract.state == "accepted") client.epic(id) else null
-        RecordRead.Read(record, epic)
+        readDelivery(client, record)
     }
 } catch (failure: IOException) {
     RecordRead.Failed(failure.message.orEmpty())
+}
+
+private suspend fun readDelivery(client: OrreryClient, record: ContractRecordRow): RecordRead.Read = withContext(Dispatchers.IO) {
+    val id = record.contract.id
+    val delivery = if (record.contract.version > 0L) {
+        client.delivery(DeliveryGetRequest.newBuilder().setContract(id).build())
+    } else {
+        null
+    }
+    val epic = if (record.contract.state == "accepted" && delivery?.hasPlan() != true) client.epic(id) else null
+    RecordRead.Read(record, epic, delivery)
 }
 
 /**

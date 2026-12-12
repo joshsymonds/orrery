@@ -31,7 +31,7 @@ nodes:
 func TestReviewNodeWaitsUnregistered(t *testing.T) {
 	t.Parallel()
 	sum := sha256.Sum256([]byte(reviewWaitText))
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID:       decideEpic,
 		Workflow: store.EpicWorkflow{Name: "review-wait", Text: reviewWaitText, SHA256: hex.EncodeToString(sum[:])},
 	}

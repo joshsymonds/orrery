@@ -166,8 +166,8 @@ status=0
 wait "$MCP_PID" || status=$?
 ((status == 0)) || die "orrery mcp --step exits $status"
 
-r4=(step_start step_status step_result step_check step_list step_stop step_resume epic_get evidence_capture
-	evidence_attach evidence_captures evidence_leave evidence_get evidence_list)
+r4=(step_start step_status step_result step_check step_list step_stop step_resume change_get plan_get plan_decide evidence_capture
+	evidence_attach evidence_captures evidence_leave evidence_get evidence_list failure_get failure_list machine_now machine_history command_metrics)
 mapfile -t served < <(jq -r '.result.tools[].name' <<<"$answer")
 missing=()
 for want in "${r4[@]}"; do
@@ -179,9 +179,9 @@ for got in "${served[@]}"; do
 done
 printf 'orrery mcp --step lists %d tool(s): %s\n' "${#served[@]}" "${served[*]}"
 if ((${#missing[@]} == 0 && ${#extra[@]} == 0)); then
-	printf 'the step tools match R4'\''s fourteen\n'
+	printf 'the step tools match the delivery protocol\n'
 else
-	printf 'the step tools differ from R4'\''s fourteen: R4 names but not listed %s; listed but not in R4 %s\n' \
+	printf 'the step tools differ from the delivery protocol: R4 names but not listed %s; listed but not in R4 %s\n' \
 		"${missing[*]:-none}" "${extra[*]:-none}"
 fi
 

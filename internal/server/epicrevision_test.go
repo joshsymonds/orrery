@@ -50,7 +50,7 @@ func TestEpicsListRevisionMovesWithAPlannerQuestionAndAPark(t *testing.T) {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
 	beforeQuestion := listedEpic(t, client, syntheticEpicID)
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Outline: "Synthetic outline.",
 		Outcome: "Synthetic outcome.",
 		Questions: []store.EpicQuestionInput{{

@@ -45,7 +45,7 @@ func TestLargeEpicPromptsPlanner(t *testing.T) {
 
 func TestLargeEpicPromptsPlannerIndexesEveryRequirementWithoutCaptures(t *testing.T) {
 	t.Parallel()
-	epic := largeepictest.Grow(store.EpicRow{ID: "test-long"})
+	epic := largeepictest.Grow(store.ChangeRow{ID: "test-long"})
 	large := strings.Repeat("é", 20000) + "not-in-the-index"
 	for i := range epic.Requirements {
 		r := &epic.Requirements[i]
@@ -78,15 +78,15 @@ func TestLargeEpicPromptsPlannerIndexesEveryRequirementWithoutCaptures(t *testin
 	}
 	inOrder(t, prompt,
 		"… [capture; after release]", "… [capture]",
-		`epic_get with {"id":"test-long","part":"requirement","requirement":"<id>"}`,
-		"## Tasks", "  requirements: R2, R15", "  evidence: 1 primary, 1 additional; epic_get part task, task T1",
+		`change_get with {"id":"test-long","part":"requirement","requirement":"<id>"}`,
+		"## Tasks", "  requirements: R2, R15", "  evidence: 1 primary, 1 additional; change_get part task, task T1",
 		"  writer: builder", "  writer_reason: The restart and cleanup share state.",
 	)
 }
 
 func TestLargeEpicSteeringUsesTheRequirementAndDecisionTools(t *testing.T) {
 	t.Parallel()
-	epic := largeepictest.Grow(store.EpicRow{ID: "long-steering"})
+	epic := largeepictest.Grow(store.ChangeRow{ID: "long-steering"})
 	epic.Requirements[0].Item.Capture = []string{strings.Repeat("raw-capture-", 30000)}
 	lines, err := SteeringLines(epic)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestLargeEpicSteeringUsesTheRequirementAndDecisionTools(t *testing.T) {
 	largeepictest.CheckSize(t, "steering", prompt)
 	largeepictest.CheckDecisions(t, prompt, largeepictest.Summary{ID: epic.ID})
 	if strings.Contains(prompt, "raw-capture-") ||
-		!strings.Contains(prompt, `epic_get with {"id":"long-steering","part":"requirement","requirement":"<id>"}`) {
+		!strings.Contains(prompt, `change_get with {"id":"long-steering","part":"requirement","requirement":"<id>"}`) {
 		t.Error("steering needs the requirement index and tool, without the capture")
 	}
 }

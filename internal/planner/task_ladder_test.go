@@ -10,8 +10,8 @@ import (
 
 // ladderedTask is the open task T1 of the ladder tests, on attempt 4, its change of approach. Rung 3 was moved by a
 // finding with a gate and an assertion and ended failed with a reason. It claims R1.
-func ladderedTask() store.EpicTask {
-	return store.EpicTask{
+func ladderedTask() store.ChangeTask {
+	return store.ChangeTask{
 		Seq: 1, Turn: 1, Title: "laddered task", Deliverable: "a laddered deliverable", Status: "open",
 		Requirements: []string{"R1"}, Gate: "check", Build: store.TaskBuild{Attempt: 4},
 		Rungs: []store.TaskRung{
@@ -28,8 +28,8 @@ func ladderedTask() store.EpicTask {
 }
 
 // gappedTask is the task T2 of the ladder tests. It ended its ladder as a gap on rung 6 and still holds R2.
-func gappedTask() store.EpicTask {
-	return store.EpicTask{
+func gappedTask() store.ChangeTask {
+	return store.ChangeTask{
 		Seq: 2, Turn: 1, Title: "gapped task", Deliverable: "a gapped deliverable", Status: "gap",
 		Requirements: []string{"R2"}, Gate: "check", NeedsFiles: []string{"internal/other/a.go"},
 		Build: store.TaskBuild{Attempt: 6, Failure: "gap: no rung is left"},
@@ -42,8 +42,8 @@ func gappedTask() store.EpicTask {
 
 func TestTaskLadderPromptListsRungs(t *testing.T) {
 	t.Parallel()
-	plain := store.EpicTask{Seq: 3, Turn: 1, Title: "plain task", Deliverable: "a plain deliverable", Status: "open"}
-	got := taskLines([]store.EpicTask{ladderedTask(), gappedTask(), plain}, nil)
+	plain := store.ChangeTask{Seq: 3, Turn: 1, Title: "plain task", Deliverable: "a plain deliverable", Status: "open"}
+	got := taskLines([]store.ChangeTask{ladderedTask(), gappedTask(), plain}, nil)
 	text := strings.Join(got, "\n") + "\n"
 	inOrder(t, text,
 		"- T1 [open] laddered task\n"+
@@ -69,7 +69,7 @@ func TestTaskLadderPromptListsRungs(t *testing.T) {
 
 func TestTaskLadderHoldsItsClaimsOutOfUnclaimedLines(t *testing.T) {
 	t.Parallel()
-	stored := []store.EpicTask{ladderedTask(), gappedTask()}
+	stored := []store.ChangeTask{ladderedTask(), gappedTask()}
 	want := []string{"- R3 is claimed by no live task"}
 	if got := unclaimedLines([]string{"R1", "R2", "R3"}, stored); !reflect.DeepEqual(got, want) {
 		t.Errorf("unclaimedLines() over a laddered and a gapped claim = %q, want %q", got, want)

@@ -65,7 +65,7 @@ func TestStrandedTasksReopenedTaskCorrectionIsStranded(t *testing.T) {
 	base := sendBackCommit(t, repo, "", "base")
 	built := sendBackCommit(t, repo, base, "task 1 as built")
 	correction := sendBackCommit(t, repo, built, "task 1 corrected")
-	epic := store.EpicRow{Repository: repo, Tasks: []store.EpicTask{{
+	epic := store.ChangeRow{Repository: repo, Tasks: []store.ChangeTask{{
 		Seq: 1, Status: taskDone, Batch: "plan/integrate-2",
 		Versions: []store.TaskVersion{{Version: 2, Source: store.SourceSendBack, Created: sendBackReopenedAt()}},
 	}}}
@@ -99,7 +99,7 @@ func TestStrandedTasksSkipsAnOpenTaskAndKeepsADoneOneOfAFailedBatch(t *testing.T
 
 	t.Run("an open task is not stranded", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Repository: repo, Tasks: []store.EpicTask{{Seq: 1, Status: "open"}}}
+		epic := store.ChangeRow{Repository: repo, Tasks: []store.ChangeTask{{Seq: 1, Status: "open"}}}
 		got, err := strandedTasks(context.Background(), hostexec.NewLocal(), epic, runs, "", base)
 		if err != nil {
 			t.Fatalf("strandedTasks: %v", err)
@@ -110,7 +110,7 @@ func TestStrandedTasksSkipsAnOpenTaskAndKeepsADoneOneOfAFailedBatch(t *testing.T
 	})
 	t.Run("a done task of a failed batch is stranded", func(t *testing.T) {
 		t.Parallel()
-		epic := store.EpicRow{Repository: repo, Tasks: []store.EpicTask{{
+		epic := store.ChangeRow{Repository: repo, Tasks: []store.ChangeTask{{
 			Seq: 2, Status: taskDone, Batch: "plan/integrate",
 		}}}
 		got, err := strandedTasks(context.Background(), hostexec.NewLocal(), epic, runs, "", base)

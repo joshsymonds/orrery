@@ -114,7 +114,7 @@ func checkHolderUnanswered(t *testing.T, c unansweredCase) {
 	dir := t.TempDir()
 	if c.epic != "" {
 		created := fixedClock()
-		if err := rig.s.CreateEpic(ctx, store.EpicRow{
+		if err := rig.s.CreateEpic(ctx, store.ChangeRow{
 			ID: c.epic, Repository: t.TempDir(), Host: "b", Created: created, Changed: created,
 		}); err != nil {
 			t.Fatalf("CreateEpic: %v", err)

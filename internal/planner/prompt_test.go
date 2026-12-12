@@ -11,8 +11,8 @@ import (
 // syntheticEpic is an epic with every contract section filled. Its decisions are two seeds and a note, decision 3,
 // recorded after turn 1 saw decision 2. Turn 1 failed with a reason and a decision, turn 2 is the running turn,
 // and the epic has one open question and one task.
-func syntheticEpic() store.EpicRow {
-	return store.EpicRow{
+func syntheticEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID:          "epic-1",
 		Title:       "Plan the epic",
 		Approved:    "approved text",
@@ -27,7 +27,7 @@ func syntheticEpic() store.EpicRow {
 		Additions: []store.EpicAddition{
 			{Location: "internal/planner", What: "a prompt", Why: "R3", Cost: "one file"},
 		},
-		Requirements: []store.EpicRequirement{{
+		Requirements: []store.ChangeRequirement{{
 			ID: "R1", Text: "a trigger is claimed", Evidence: "store test", Kind: "test",
 			Item: evidence.Item{
 				Kind: evidence.KindTest, Capture: []string{"go", "test", "./internal/store/"},
@@ -67,7 +67,7 @@ func syntheticEpic() store.EpicRow {
 			},
 			{Seq: 2, State: "running"},
 		},
-		Tasks: []store.EpicTask{{
+		Tasks: []store.ChangeTask{{
 			Seq: 1, Turn: 1, Title: "a task", Deliverable: "a deliverable",
 			Files: []string{"internal/planner/prompt.go"}, Requirements: []string{"R1"}, Contributes: []string{"R2"},
 			Gate: "check", Evidence: evidence.Item{
@@ -99,7 +99,7 @@ func triggersNamingT1() []store.EpicTrigger {
 }
 
 // promptOf returns the prompt of turn of epic, and fails the test when it cannot be rendered.
-func promptOf(t *testing.T, epic store.EpicRow, turn int64, triggers []store.EpicTrigger) string {
+func promptOf(t *testing.T, epic store.ChangeRow, turn int64, triggers []store.EpicTrigger) string {
 	t.Helper()
 	prompt, err := Prompt(epic, turn, triggers, nil, nil, Held{}, store.ParkHistory{})
 	if err != nil {
@@ -140,7 +140,7 @@ func TestFullContractRetainsExactEvidenceAndCompactContractPointsToIt(t *testing
 	}
 	text := strings.Join(compact, "\n")
 	inOrder(t, text, "Requirements:\n- R1: a trigger is claimed [test]",
-		`epic_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
+		`change_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
 		"offset", "limit", "Gates:", "Review gates: review", "Must Not Ship:", "Checks: just check")
 	if strings.Contains(text, "internal/store/") || strings.Contains(text, "the trigger test passes") {
 		t.Fatal("compact contract inlined a capture or conclusion")
@@ -168,7 +168,7 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"  cost: one file",
 		"Requirements:",
 		"- R1: a trigger is claimed [test]",
-		`epic_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
+		`change_get with {"id":"epic-1","part":"requirement","requirement":"<id>"}`,
 		"Gates:",
 		`- check: command ["just","check"]`,
 		"  limit: 600s",
@@ -214,7 +214,7 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"  requirements: R1",
 		"  contributes: R2",
 		"  gate: check",
-		"  evidence: 1 primary, 0 additional; epic_get part task, task T1",
+		"  evidence: 1 primary, 0 additional; change_get part task, task T1",
 		"## Triggers",
 		"- created: epic created",
 		"- answered-1: owner answered Q1",
@@ -284,7 +284,7 @@ func TestPromptFirstTurnHasNoNewNotesOrFailureButListsEveryDecision(t *testing.T
 
 func TestPromptSkipsFreeTurnWhenFindingLastTurn(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: "epic-2",
 		Decisions: []store.EpicDecision{
 			{Seq: 1, ID: "D1", Text: "seed one"},
@@ -311,7 +311,7 @@ func TestPromptSkipsFreeTurnWhenFindingLastTurn(t *testing.T) {
 // a recommendation. Q2 is a park question with its one choice retry. Q3 is answered with choice short, Q4 is an
 // unlabelled open question with no choices, and Q5 is answered with choice long. Decision ans-4 answers Q3 with its
 // text, and decision ans-5 answers Q5 with no text.
-func adviceEpic() store.EpicRow {
+func adviceEpic() store.ChangeRow {
 	epic := syntheticEpic()
 	epic.Questions = []store.EpicQuestion{
 		{

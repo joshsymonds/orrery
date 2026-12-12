@@ -64,7 +64,7 @@ type sideCommit struct {
 // reviews and Origin since the reviewed candidates give facts' earlier verdicts (earlierReviewLines, originSinceLines).
 // Git runs on host, the host the epic lives on.
 func (r *Runner) integratorPrompt(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, flow store.EpicFlow, merge integratorMerge,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, flow store.EpicFlow, merge integratorMerge,
 	result kinds.ReleaseResult, facts integratorFacts,
 ) (string, error) {
 	base, err := gitOutput(ctx, host, merge.repo, "merge-base", merge.tip, merge.origin)
@@ -148,7 +148,7 @@ func integratorSides(
 // integratorContract returns the contract lines a release integrator decides by: the Intent, each Requirement with its
 // evidence item (planner.RequirementItems), and each Must Not Ship entry, which the store holds as the epic's
 // exclusions.
-func integratorContract(epic store.EpicRow) ([]string, error) {
+func integratorContract(epic store.ChangeRow) ([]string, error) {
 	requirements, err := planner.RequirementItems(epic.Requirements)
 	if err != nil {
 		return nil, fmt.Errorf("contract section: %w", err)
@@ -259,9 +259,9 @@ func pathCommits(ctx context.Context, host hostexec.Host, repo, base, tip, path 
 
 // integratorTaskLines returns each accepted task as `- T<seq> <title>, composed as <commit>`, the commit its integration
 // composed onto the epic's branch from the integrate run that claimed it, or None., then, when any task is listed, the
-// line that points to each task's deliverable, files and current spec version, which the epic_get tool reads. The
+// line that points to each task's deliverable, files and current spec version, which the change_get tool reads. The
 // section never carries a task's deliverable or files itself.
-func integratorTaskLines(tasks []store.EpicTask, runs []store.NodeRun) []string {
+func integratorTaskLines(tasks []store.ChangeTask, runs []store.NodeRun) []string {
 	composed := composedCommits(runs)
 	var lines []string
 	for _, task := range tasks {
@@ -281,7 +281,7 @@ func integratorTaskLines(tasks []store.EpicTask, runs []store.NodeRun) []string 
 }
 
 // integratorTaskPointer is the last line of a Tasks section with tasks: where each task's spec is read.
-const integratorTaskPointer = "Each task's deliverable, files and current spec version: the epic_get tool with part " +
+const integratorTaskPointer = "Each task's deliverable, files and current spec version: the change_get tool with part " +
 	"task and task T<n>."
 
 // composedCommits returns the commit each task's integration composed, from the results of the integrate runs that
@@ -468,7 +468,7 @@ func bothLines(candidate, origin []pathChange) []string {
 // evidenceLines returns each Requirement of epic whose evidence item captures a command, as `- <id>: <argv>` with its
 // argv as a JSON array: the commands the epic's own work was judged by, which the release integrator reads as
 // references for what the repository checks and how.
-func evidenceLines(epic store.EpicRow) []string {
+func evidenceLines(epic store.ChangeRow) []string {
 	var commands []string
 	for _, requirement := range epic.Requirements {
 		if len(requirement.Item.Capture) > 0 {

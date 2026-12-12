@@ -45,7 +45,7 @@ const kindRerun = "rerun"
 // its task integrator, reproduction judge and verification work are their own. A review, closure or rerun run's
 // prepare and start are its own. The work of a release run is carried out by release, and a take main run's prepare,
 // resolver step and advance by takeMainWork.
-func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) work(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if act.NodeKind == kindRelease {
 		return r.release(ctx, epic, act, at)
 	}
@@ -82,7 +82,7 @@ func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at ti
 
 // prepareWork carries out the prepare of a check node run as its kind's is: an integrate run's claims its batch, a
 // review run's and a closure or rerun run's are their own, and any other run's records its revision (prepare).
-func (r *Runner) prepareWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) prepareWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.NodeKind {
 	case kindIntegrate:
 		return r.prepareBatch(ctx, epic, act)
@@ -96,7 +96,7 @@ func (r *Runner) prepareWork(ctx context.Context, epic store.EpicRow, act Action
 
 // prepare records the revision a check node run's work runs at. A gate, command or evidence run also records the refs it
 // is checked against, and an agent run none, since no ref compare applies to it.
-func (r *Runner) prepare(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) prepare(ctx context.Context, epic store.ChangeRow, act Action) error {
 	revision, err := r.revisionOf(ctx, epic, act.Def.Settings.At)
 	if err != nil {
 		return err
@@ -115,7 +115,7 @@ func (r *Runner) prepare(ctx context.Context, epic store.EpicRow, act Action) er
 
 // revisionOf returns the revision a node names with at: the epic's base for base, and the head of the epic's branch for
 // head.
-func (r *Runner) revisionOf(ctx context.Context, epic store.EpicRow, at string) (string, error) {
+func (r *Runner) revisionOf(ctx context.Context, epic store.ChangeRow, at string) (string, error) {
 	if at == atBase {
 		if epic.Base == "" {
 			return "", fmt.Errorf("epic %s has no base to run at", epic.ID)
@@ -127,7 +127,7 @@ func (r *Runner) revisionOf(ctx context.Context, epic store.EpicRow, at string) 
 
 // branchHead returns the commit of the epic's branch, read on the host the epic lives on. A branch that does not exist
 // is an error.
-func (r *Runner) branchHead(ctx context.Context, epic store.EpicRow) (string, error) {
+func (r *Runner) branchHead(ctx context.Context, epic store.ChangeRow) (string, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return "", fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
@@ -145,7 +145,7 @@ func (r *Runner) branchHead(ctx context.Context, epic store.EpicRow) (string, er
 // refSnapshot returns the refs of epic's repository and of its primary checkout's HEAD, as build.Snapshot writes them. It
 // leaves out the branch of every epic that shares the repository, as build does, since an epic's branch moves with the
 // epic's own work.
-func (r *Runner) refSnapshot(ctx context.Context, epic store.EpicRow) (string, error) {
+func (r *Runner) refSnapshot(ctx context.Context, epic store.ChangeRow) (string, error) {
 	epics, err := r.store.Epics(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list epics: %w", err)
@@ -170,7 +170,7 @@ func (r *Runner) refSnapshot(ctx context.Context, epic store.EpicRow) (string, e
 // start carries out the start of a check node run's work: its check, its evidence runs or its agent step, or the record of
 // an owned run's result. A review, closure or rerun run starts the units it asks for. The work of a kind whose service
 // the runner was not given is an error, not a start.
-func (r *Runner) start(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) start(ctx context.Context, epic store.ChangeRow, act Action) error {
 	switch act.NodeKind {
 	case reviewNodeKind, closureNodeKind, kindRerun:
 		if r.steps == nil {
@@ -210,7 +210,7 @@ func missingService(service string) error {
 // startCheck starts the check of a gate, cost, command, integrate or take main run under the id its action names, at
 // the run's revision. The check of an integrate or take main run is one of its Done gates, which the action names, and
 // the check of a cost run is the epic's first Done gate.
-func (r *Runner) startCheck(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) startCheck(ctx context.Context, epic store.ChangeRow, act Action) error {
 	check := store.NodeCheck{ID: act.IDs[0], Epic: epic.ID, Path: act.Path, Revision: act.Run.Revision}
 	var err error
 	switch act.NodeKind {
@@ -237,7 +237,11 @@ func (r *Runner) startCheck(ctx context.Context, epic store.EpicRow, act Action)
 // withCostGate fills check with the epic's first Done gate, which a cost run measures at the base, when some enabled
 // reviewer of the epic, at any stage, is given gate output. An epic with no Done gate has nothing to measure, and an
 // epic none of whose reviewers reads gate output has nothing to keep it for: check ends with the reason it did not run.
-func (r *Runner) withCostGate(ctx context.Context, epic store.EpicRow, check store.NodeCheck) (store.NodeCheck, error) {
+func (r *Runner) withCostGate(
+	ctx context.Context,
+	epic store.ChangeRow,
+	check store.NodeCheck,
+) (store.NodeCheck, error) {
 	if len(epic.DoneGates) == 0 {
 		check.NotRun = "no Done gate to measure at the base"
 		return check, nil
@@ -263,7 +267,7 @@ func readsGateOutput(revs []reviewers.Reviewer) bool {
 // withGate fills check with the gate named name: its name, argv, limit and needs. A gate that does not resolve, and an
 // agent gate, are not run, so check ends with the reason it did not run.
 func (r *Runner) withGate(
-	ctx context.Context, epic store.EpicRow, name string, check store.NodeCheck,
+	ctx context.Context, epic store.ChangeRow, name string, check store.NodeCheck,
 ) (store.NodeCheck, error) {
 	check.Gate = name
 	host, err := r.hostOf(epic)
@@ -307,7 +311,7 @@ func commandNeeds(needs []workflow.Need) []store.EpicGateNeed {
 
 // startEvidence starts the evidence run of each Requirement the action names, under the id it names, at the run's revision.
 // The phase is red at base and green at head.
-func (r *Runner) startEvidence(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) startEvidence(ctx context.Context, epic store.ChangeRow, act Action) error {
 	phase := evidence.PhaseGreen
 	if act.Def.Settings.At == atBase {
 		phase = evidence.PhaseRed
@@ -319,7 +323,7 @@ func (r *Runner) startEvidence(ctx context.Context, epic store.EpicRow, act Acti
 // phase. A run whose attempt is past its first was started again by a retry (store.Store.RetryNode moves a run on by
 // one attempt), so its evidence runs are marked retried and judged afresh: a planner retries a node to have it ruled on
 // again, and an earlier verdict on the same output would only repeat itself.
-func (r *Runner) runItems(ctx context.Context, epic store.EpicRow, act Action, phase string) error {
+func (r *Runner) runItems(ctx context.Context, epic store.ChangeRow, act Action, phase string) error {
 	retried := act.Run.Attempt > 0
 	for i, id := range act.IDs {
 		if _, err := r.evidence.RunItem(ctx, id, epic.ID, act.Items[i], act.Run.Revision, phase, retried); err != nil {
@@ -333,7 +337,7 @@ func (r *Runner) runItems(ctx context.Context, epic store.EpicRow, act Action, p
 // start refused for good records the refusal as the run's result, once, and returns it: the pass stops there, and the
 // next pass ends the run failed with that result. Any other start error is returned as it is, and the start is tried
 // again on the next pass.
-func (r *Runner) startAgent(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) startAgent(ctx context.Context, epic store.ChangeRow, act Action) error {
 	settings := act.Def.Settings
 	start := enginehost.StepStart{
 		ID: store.NodeWorkID(act.Run.ID, act.Run.Attempt, stepPart), Agent: settings.Agent, Prompt: settings.Prompt,
@@ -363,7 +367,7 @@ func refusedForGood(err error) bool {
 
 // recordOwned records the paths the epic's branch changes over its base as a JSON array, which is [] when none changed.
 // --no-renames lists a renamed path under both its names, so a rename out of an owned path is not missed.
-func (r *Runner) recordOwned(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) recordOwned(ctx context.Context, epic store.ChangeRow, act Action) error {
 	head, err := r.branchHead(ctx, epic)
 	if err != nil {
 		return err
@@ -394,7 +398,7 @@ func (r *Runner) recordOwned(ctx context.Context, epic store.EpicRow, act Action
 
 // checkRefs compares the refs a check node run was prepared with to the refs now. A check node makes no commits, so
 // build.ScopeMoves keeps only the moves of the epic's own refs, and no move parks it: each move kept is told.
-func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) checkRefs(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	now, err := r.refSnapshot(ctx, epic)
 	if err != nil {
 		return err

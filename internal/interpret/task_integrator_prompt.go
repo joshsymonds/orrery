@@ -37,7 +37,7 @@ func taskMergeMessage(seq int64, revision string) string {
 // (taskCollisions), and previous is the failure the round before met, "" for the first round. Git runs on host, the
 // host the epic lives on.
 func taskIntegratorPrompt(
-	ctx context.Context, host hostexec.Host, merge integratorMerge, tasks []store.EpicTask, task store.EpicTask,
+	ctx context.Context, host hostexec.Host, merge integratorMerge, tasks []store.ChangeTask, task store.ChangeTask,
 	collisions []string, previous string,
 ) (string, error) {
 	base, err := gitOutput(ctx, host, merge.repo, "merge-base", merge.tip, merge.origin)
@@ -69,7 +69,7 @@ func previousLines(previous string) []string {
 }
 
 // taskLines returns the title and deliverable of task, as `- T<n> <title>` and `  deliverable: <deliverable>`.
-func taskLines(task store.EpicTask) []string {
+func taskLines(task store.ChangeTask) []string {
 	return []string{fmt.Sprintf("- T%d %s", task.Seq, task.Title), "  deliverable: " + task.Deliverable}
 }
 
@@ -89,7 +89,7 @@ func taskMergeLines(merge integratorMerge, seq int64, base string) []string {
 // side since base that changed the path, newest first, as the task's title and deliverable (taskSideLines). A path no
 // composed merge changed says None.
 func taskConflictedLines(
-	ctx context.Context, host hostexec.Host, merge integratorMerge, tasks []store.EpicTask, base string,
+	ctx context.Context, host hostexec.Host, merge integratorMerge, tasks []store.ChangeTask, base string,
 ) ([]string, error) {
 	merges, err := composedMerges(ctx, host, merge.repo, base, merge.tip)
 	if err != nil {
@@ -114,8 +114,8 @@ func taskConflictedLines(
 
 // taskSideLines returns the lines that name the task composed merge composes, as `  candidate T<n> <title>, merged as
 // <commit>` and `    deliverable: <deliverable>`, or say that it is not a task of the epic.
-func taskSideLines(composed composedMerge, tasks []store.EpicTask) []string {
-	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == composed.seq })
+func taskSideLines(composed composedMerge, tasks []store.ChangeTask) []string {
+	i := slices.IndexFunc(tasks, func(task store.ChangeTask) bool { return task.Seq == composed.seq })
 	if i < 0 {
 		return []string{
 			fmt.Sprintf("  candidate T%d: not a task of the epic, merged as %s", composed.seq, composed.commit),

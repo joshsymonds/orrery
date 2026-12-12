@@ -34,6 +34,8 @@ import {
   type RowAbout,
   writeMark,
 } from "./contracts";
+import { DeliveryWork, type ExceptionChoice, proposalChoices, ReadError, useDelivery } from "./delivery";
+import type { LoadArtifact } from "./evidence";
 import { type ContractWorkEpic, ContractWork } from "./contractwork";
 import {
   type ContractDecision,
@@ -60,7 +62,10 @@ export interface ContractRecordProps {
   // clients reads and settles the contract. outbox is the outbox a decision's answer goes through: a record that only
   // reads a contract may be drawn without one, and a press to answer in a record drawn without one is refused.
   clients: Pick<ReturnType<typeof createClients>, "contracts"> &
-    Partial<Pick<ReturnType<typeof createClients>, "outbox">>;
+    Partial<Pick<ReturnType<typeof createClients>, "outbox" | "delivery">>;
+  deliveryStamp?: unknown;
+  onOpenDesign?: (id: string) => void;
+  loadArtifact?: LoadArtifact;
   writer: (session: string) => string;
   hasEpic: boolean;
   live: boolean;
@@ -289,12 +294,14 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     now = 0,
     onView,
   } = props;
+  const delivery = useDelivery(clients.delivery, id, "", props.deliveryStamp ?? stamp);
   const [loaded, setLoaded] = useState<{ id: string; get: ContractsGetResponse } | undefined>(undefined);
   const [loadError, setLoadError] = useState<{ notFound: boolean; text: string } | undefined>(undefined);
   const [picked, setPicked] = useState<bigint | null>(null);
   const [sending, setSending] = useState(false);
   // accepting is whether the call being sent is an Accept, which the foot says while it waits.
   const [accepting, setAccepting] = useState(false);
+  const [exceptionChoice, setExceptionChoice] = useState<ExceptionChoice & { key: string }>();
   const [error, setError] = useState("");
   const [newer, setNewer] = useState<Newer | undefined>(undefined);
   const [additionRefusal, setAdditionRefusal] = useState<{ index: number; text: string } | undefined>(undefined);
@@ -420,6 +427,21 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   }
 
   const newest = newestVersion(get);
+  const graph = delivery.record;
+  const plan = graph?.version === newest?.version && graph?.plan?.version === newest?.version ? graph?.plan : undefined;
+  const openItems = graph?.openItems ?? [];
+  const choiceKey = JSON.stringify([id, String(graph?.version), String(plan?.revision), openItems]);
+  const exceptions: ExceptionChoice = exceptionChoice?.key === choiceKey ? exceptionChoice : { checked: [], reason: "" };
+  const exceptionsReady = openItems.length === 0 || (
+    exceptions.reason.trim() !== "" && openItems.every((item) => exceptions.checked.includes(item.ref))
+  );
+  // Only a question explicitly listed by the stage can leave Contracts.Get's blockers this way.
+  // A finding named S1 cannot stand in for reading irreversible step S1.
+  const forAcceptance = (read: ContractsGetResponse): ContractsGetResponse => ({
+    ...read,
+    left: read.left.filter((item) => !(item.kind === "question" && exceptions.checked.includes(item.ref))),
+  });
+  const ready = exceptionsReady && acceptable(forAcceptance(get), shown.version, sending);
   const steps = design?.steps ?? [];
   const delegations = design?.delegations ?? [];
   const member = listed?.contracts.find((candidate) => candidate.id === id);
@@ -481,8 +503,38 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     }
   };
 
-  // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept
-  // with no words. Otherwise it sends nothing, draws the newer answer, and says a newer version arrived.
+  // The server compares the exact agreement, graph and pending decision the owner saw.
+  const deliver = async (action: "begin" | "accept" | "reject", words: string) => {
+    if (!clients.delivery || !graph || !plan) throw new Error("Read the current Plan before deciding");
+    const label = action === "begin"
+      ? (proposed ? "Accept and start" : "Start")
+      : proposalChoices(graph)[action];
+    try {
+      await clients.delivery.decide({
+        action, contract: id, version: graph.version, plan: plan.revision, pendingSeq: graph.pendingSeq,
+        reason: words.trim() || `${label} · agreement v${graph.version}, Plan ${plan.revision}`,
+        quote: words.trim(),
+        accepting: action === "begin" ? openItems.filter((item) => exceptions.checked.includes(item.ref)).map((item) => item.ref) : [],
+      });
+    } catch (failure) {
+      const error = ConnectError.from(failure);
+      if (error.code === Code.Unavailable || error.code === Code.DeadlineExceeded || error.code === Code.Unknown) {
+        setError(`Could not confirm the decision: ${error.rawMessage}. Read the agreement before retrying.`);
+        return;
+      }
+      throw failure;
+    } finally {
+      delivery.reload();
+    }
+    onChanged?.();
+    try {
+      await reload();
+    } catch (failure) {
+      setError(`Decision recorded. Could not refresh the agreement: ${ConnectError.from(failure).rawMessage}.`);
+    }
+  };
+
+  // Re-read the contract at the press, preserving the older text if a newer version arrived.
   const accept = (): Promise<void> =>
     send("Not accepted", async () => {
       setAccepting(true);
@@ -496,9 +548,12 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
         setNewer(arrived === read ? undefined : { read, newest: arrived });
         return;
       }
-      await clients.contracts.accept({ id, words: "" });
-      onChanged?.();
-      await reload();
+      if (!exceptionsReady || !acceptable(forAcceptance(reread), read, false)) {
+        setLoaded({ id, get: reread });
+        delivery.reload();
+        return;
+      }
+      await deliver("begin", exceptions.reason);
     }).finally(() => setAccepting(false));
 
   const setAside = (): Promise<void> =>
@@ -584,7 +639,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   // leaves, which counts a carried question before the design's record is read.
   const openCarried = contractDesign?.questions.filter((question) => question.answered === 0n).length ?? 0;
   const openDrawn = drawn.decisions.filter((decision) => decision.answer === "").length + openCarried;
-  const open = attending ? Math.max(openDrawn, left.decisions.length) : 0;
+  const open = attending ? Math.max(openDrawn, left.decisions.length) : graph?.state === "awaiting_owner" ? 1 : 0;
   const careBy = drawn.contract.failures
     .filter((failure) => failure.rating === drawn.contract.care)
     .map((failure) => failure.id);
@@ -682,13 +737,15 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   } else if (left.revising || shown.working || waitsForNext) {
     foot = { kind: "revising", version: newest.version };
   } else if (!live) {
-    foot = { kind: "ended", version: newest.version, ready: acceptable(get, shown.version, sending) };
-  } else if (acceptable(get, shown.version, sending)) {
+    foot = { kind: "ended", version: newest.version, ready };
+  } else if (ready) {
     foot = { kind: "ready", version: newest.version };
   } else {
-    foot = { kind: "closed", left: isNewest ? leftWords(left) : [] };
+    const remaining = leftWords(left);
+    if (!exceptionsReady) remaining.push("resolve or explicitly accept each open item and give your reason");
+    foot = { kind: "closed", left: isNewest ? remaining : [] };
   }
-  const canSetAside = isNewest && (proposed || (accepted && !hasEpic)) && newest !== undefined;
+  const canSetAside = isNewest && (proposed || (accepted && !hasEpic && !plan)) && newest !== undefined;
 
   return (
     <div class="contract-record">
@@ -734,13 +791,40 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
         onAbout={talking}
         irreversibleRef={irreversibleRef}
         work={
-          accepted && get.work.length > 0 ? (
+          delivery.error ? (
+            <ReadError error={delivery.error} reload={delivery.reload} />
+          ) : plan && graph && clients.delivery && isNewest && !shown.working && (accepted || proposed) ? (
+            <DeliveryWork
+              key={String(graph.pendingSeq)}
+              client={clients.delivery}
+              record={graph}
+              versions={get.versions}
+              exceptions={exceptions}
+              ready={exceptionsReady}
+              onExceptions={(checked, reason) => setExceptionChoice({ key: choiceKey, checked, reason })}
+              disabled={sending}
+              error={error}
+              start={accepted && graph.state === "proposed" ? () => void send("Not started", () => deliver("begin", exceptions.reason)) : undefined}
+              load={props.loadArtifact}
+              onChange={onOpenEpic}
+              onDesign={props.onOpenDesign}
+              decide={(action, words) => void send("Decision not recorded", () => deliver(action, words))}
+              reload={() => {
+                delivery.reload();
+                void send("Could not refresh", reload);
+              }}
+            />
+          ) : proposed && isNewest && clients.delivery && !shown.working && !plan ? (
+            <p class="inote">Waiting for a Plan for this agreement. <button type="button" class="link" onClick={delivery.reload}>Read again</button></p>
+          ) : accepted && get.work.length > 0 ? (
             <ContractWork work={get.work} epic={workEpic} detail={epic?.detail} now={now} />
           ) : undefined
         }
       />
       <ContractFoot
         state={foot}
+        plan={plan?.revision}
+        waitingForPlan={proposed && (!plan || graph?.state !== "proposed")}
         error={error}
         narrow={narrow}
         aside={asideOpen ? { name, sentence: asideSentence(id, listed), words, sending } : undefined}

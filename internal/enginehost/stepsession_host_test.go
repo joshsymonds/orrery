@@ -192,7 +192,7 @@ func TestStepSessionOnHostEpicStoredOnB(t *testing.T) {
 	t.Parallel()
 	f := newStepHostRig(t)
 	created := time.Unix(turnStarted, 0)
-	if err := f.st.CreateEpic(t.Context(), store.EpicRow{
+	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: stepHostEpic, Repository: f.repo, Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

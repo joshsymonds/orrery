@@ -28,7 +28,7 @@ const (
 func createLedgerEpic(t *testing.T, s *Store, id, repository string) {
 	t.Helper()
 	created := time.Unix(1_700_000_000, 0)
-	createEpic(t, s, EpicRow{
+	createEpic(t, s, ChangeRow{
 		ID: id, Repository: repository, Title: "synthetic epic", Phase: "accepted", Created: created, Changed: created,
 	})
 }
@@ -102,7 +102,7 @@ func TestFailureLedgerRecordsAndJoins_KeyedByContractRepository(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AcceptContract: %v", err)
 	}
-	if err := s.CreateContractEpic(ctx, EpicRow{
+	if err := s.CreateContractEpic(ctx, ChangeRow{
 		ID: contract, Repository: ledgerRepo, Title: "synthetic epic", Phase: "accepted",
 		Created: time.Unix(1_700_000_120, 0), Changed: time.Unix(1_700_000_120, 0),
 	}, 1); err != nil {

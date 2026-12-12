@@ -63,6 +63,7 @@ const holdPath = "/orrery.v1.Steps/Hold";
 const stopStepPath = "/orrery.v1.Steps/Stop";
 const refusedNudgeText = "step is not running";
 const getEpicPath = "/orrery.v1.Epics/Get";
+const deliveryGetPath = "/orrery.v1.Delivery/Get";
 const moveEpicPath = "/orrery.v1.Epics/Move";
 const historyPath = "/orrery.v1.Epics/History";
 const pauseEpicPath = "/orrery.v1.Epics/Pause";
@@ -3057,7 +3058,7 @@ test("InboxTree: a folded project under the new chip says what waits in the whol
 
 test("InboxTree: a folded project under a search says what waits in the whole project, not what the search keeps", (t) =>
   withApp(t.signal, { rows: partlyNewRows(), host: treeHost }, async (container) => {
-    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and epics"]') ?? container);
+    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and Changes"]') ?? container);
     await typeSearch(container, "fresh");
     await clickElement(dirCard(container, "api").querySelector(".fold") ?? container);
     assert.deepEqual(drawnKeys(dirCard(container, "api")), [], "the folded card draws no conversation");
@@ -3094,7 +3095,7 @@ test("InboxTree: the chips count what waits and what is new, narrow the tree, an
 
 test("InboxTree: search from the head's control or from /, matching words, closes on esc, and says when nothing matches", (t) =>
   withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container) => {
-    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and epics"]') ?? container);
+    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and Changes"]') ?? container);
     await typeSearch(container, "DOCS");
     assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["docs"]);
     assert.deepEqual(drawnKeys(container), ["c"], "a matching row keeps its project");
@@ -3749,9 +3750,10 @@ test("x, Enter, e, i, 1, 2, 3 and | on an epic entry call nothing and pin nothin
     await settle();
     assert.deepEqual(
       fake.calls.slice(before).map((call) => call.path),
-      [getEpicPath, "/orrery.v1.Usage/EpicTotals", historyPath],
-      "the only calls are the Epics.Get, the usage totals and the Epics.History the page asks for, and no key reaches the server",
+      [getEpicPath, deliveryGetPath, "/orrery.v1.Usage/EpicTotals", historyPath],
+      "only the Change, its parent agreement, usage and history are read; no key reaches the server",
     );
+    assert.deepEqual(fake.callsTo(deliveryGetPath).map((call) => call.body), [{ change: widgetsFirst }]);
     assert.equal(container.querySelector(".panes")?.classList.contains("split"), false, "| pinned nothing");
     assert.equal(cursorKey(container), `epic:${widgetsRepo}/first`);
   });
@@ -3840,22 +3842,22 @@ const acceptedContract = { title: "Show the accepted contract", approved: "appro
 
 // epicPageShown is whether the page section is drawn: the cursor rests on an epic entry and the page is not closed.
 function epicPageShown(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"]:not([hidden])') !== null;
+  return container.querySelector('section.page[aria-label="Change"]:not([hidden])') !== null;
 }
 
 // epicPageDrawn is whether the page section holds the epic page itself, rather than the contract page.
 function epicPageDrawn(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"] .epic-page') !== null;
+  return container.querySelector('section.page[aria-label="Change"] .epic-page') !== null;
 }
 
 // epicReadText is the line the epic page's section draws while the epic's detail is not drawn, or null.
 function epicReadText(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"] .side-note')?.textContent ?? null;
+  return container.querySelector('section.page[aria-label="Change"] .side-note')?.textContent ?? null;
 }
 
 // epicPageButtons lists the labels of the buttons the epic page's section draws outside its title row.
 function epicPageButtons(container: HTMLElement): (string | null)[] {
-  return [...container.querySelectorAll('section.page[aria-label="epic"] button')]
+  return [...container.querySelectorAll('section.page[aria-label="Change"] button')]
     .filter((button) => button.closest(".title-row") === null)
     .map((button) => button.textContent);
 }
@@ -3864,7 +3866,7 @@ function epicPageButtons(container: HTMLElement): (string | null)[] {
 // the held card's head (round 8, recordTitle: the page under it draws no title row); null when neither names it.
 function epicTitleSlug(container: HTMLElement): string | null {
   return (
-    container.querySelector('section.page[aria-label="epic"] .title-row [aria-current="page"]')?.textContent ??
+    container.querySelector('section.page[aria-label="Change"] .title-row [aria-current="page"]')?.textContent ??
     container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
     null
   );
@@ -3881,24 +3883,24 @@ function epicReply(id: string, slug: string): object {
 
 // contractDrawn is whether the page section holds the contract page.
 function contractDrawn(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"] article.contract') !== null;
+  return container.querySelector('section.page[aria-label="Change"] article.contract') !== null;
 }
 
 // pageClass is the class of the page section, which names the move the page made last: drill or leave.
 function pageClass(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"]')?.getAttribute("class") ?? null;
+  return container.querySelector('section.page[aria-label="Change"]')?.getAttribute("class") ?? null;
 }
 
 // pageScroll is the scroll place of the page section, which is the one scroll container of the epic page.
 function pageScroll(container: HTMLElement): number {
-  const page = container.querySelector<HTMLElement>('section.page[aria-label="epic"]');
+  const page = container.querySelector<HTMLElement>('section.page[aria-label="Change"]');
   assert.ok(page, "the epic page section is rendered");
   return page.scrollTop;
 }
 
 // moveScroll sets the scroll place of the page section, as a scroll by the reader does.
 function moveScroll(container: HTMLElement, top: number): void {
-  const page = container.querySelector<HTMLElement>('section.page[aria-label="epic"]');
+  const page = container.querySelector<HTMLElement>('section.page[aria-label="Change"]');
   assert.ok(page, "the epic page section is rendered");
   page.scrollTop = top;
 }
@@ -3907,7 +3909,7 @@ function moveScroll(container: HTMLElement, top: number): void {
 // moved to, or the epic drawn alone), else the epic's slug as the held card's head names it.
 function pageSlug(container: HTMLElement): string | null {
   return (
-    container.querySelector('section.page[aria-label="epic"] .title-row .crumb.here')?.textContent ??
+    container.querySelector('section.page[aria-label="Change"] .title-row .crumb.here')?.textContent ??
     container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
     null
   );
@@ -3936,7 +3938,7 @@ test("an epic entry shows the epic page beside the list, and no epic column rema
     assert.equal(epicPageShown(container), true, "the epic page shows on an epic entry");
     assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
     assert.equal(
-      container.querySelector('article.held-card section.page[aria-label="epic"]') !== null,
+      container.querySelector('article.held-card section.page[aria-label="Change"]') !== null,
       true,
       "the page sits in the held card beside the conversation",
     );
@@ -3965,7 +3967,7 @@ test("an epic page draws no handover, though the epic holds verdicts and ledger 
       await press("j");
       assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
       assert.equal(
-        container.querySelector('section.page[aria-label="epic"] section.handover') === null,
+        container.querySelector('section.page[aria-label="Change"] section.handover') === null,
         true,
         "no handover section is drawn",
       );
@@ -3979,7 +3981,7 @@ test("an epic page with no reviews, ledger findings or releases shows no handove
     await press("j");
     assert.equal(epicPageDrawn(container), true, "the page draws the epic page");
     assert.equal(
-      container.querySelector('section.page[aria-label="epic"] section.handover') === null,
+      container.querySelector('section.page[aria-label="Change"] section.handover') === null,
       true,
       "no handover section is drawn",
     );
@@ -4047,10 +4049,10 @@ test("EpicCommands: an epic whose read has not answered reads loading the epic, 
     await press("j");
     try {
       assert.equal(epicPageDrawn(container), false, "no epic page is drawn before the answer");
-      assert.equal(epicReadText(container), "loading the epic…");
+      assert.equal(epicReadText(container), "loading the Change…");
       assert.equal(epicTitleSlug(container), "first", "the held head names the listed epic above the line");
       assertNone(
-        container.querySelector('article.held-card .back, section.page[aria-label="epic"] .title-row'),
+        container.querySelector('article.held-card .back, section.page[aria-label="Change"] .title-row'),
         "the held card's head draws no back button, and the page under it no title row of its own",
       );
       assert.deepEqual(epicPageButtons(container), [], "no button while the epic loads");
@@ -4065,9 +4067,9 @@ test("EpicCommands: an epic the server could not read says so with Try again, wh
   withApp(t.signal, { epics: oneEpic() }, async (container, fake) => {
     fake.failNext.add(getEpicPath);
     await press("j");
-    await until(t.signal, () => epicReadText(container) === "The server could not read this epic.", "the could-not-read line");
+    await until(t.signal, () => epicReadText(container) === "The server could not read this Change.", "the could-not-read line");
     assert.ok(
-      container.querySelector('section.page[aria-label="epic"] p.side-note.unread'),
+      container.querySelector('section.page[aria-label="Change"] p.side-note.unread'),
       "the could-not-read line is drawn as a failure, not as a quiet note",
     );
     assert.equal(epicPageShown(container), true);
@@ -4076,7 +4078,7 @@ test("EpicCommands: an epic the server could not read says so with Try again, wh
     assert.deepEqual(epicPageButtons(container), ["Try again"]);
     assert.equal(fake.callsTo(getEpicPath).length, 1, "the failed read is not repeated on its own");
     fake.replies.set(getEpicPath, [epicReply(widgetsFirst, "first")]);
-    await clickButton(container, 'section.page[aria-label="epic"]', "Try again");
+    await clickButton(container, 'section.page[aria-label="Change"]', "Try again");
     await until(t.signal, () => epicPageDrawn(container), "the page the retry answers");
     assert.equal(fake.callsTo(getEpicPath).length, 2, "Try again reads the epic once");
     assert.equal(fake.callsTo(getEpicPath)[1].body.id, widgetsFirst);
@@ -4099,8 +4101,8 @@ test("EpicRecord: under 760px the loading epic's title row draws no host strip, 
       );
       await clickRow(container, `epic:${widgetsFirst}`);
       try {
-        assert.equal(epicReadText(container), "loading the epic…");
-        const row = container.querySelector('section.page[aria-label="epic"] header.title-row');
+        assert.equal(epicReadText(container), "loading the Change…");
+        const row = container.querySelector('section.page[aria-label="Change"] header.title-row');
         assert.ok(row, "the loading page draws its title row");
         assert.deepEqual([...row.children].map((child) => child.className), ["line1"], "nothing follows the commands' line: no strip");
       } finally {
@@ -4189,13 +4191,13 @@ test("back and the slug crumb restore the epic page's scroll place, and the page
     moveScroll(container, 120);
     await clickFirst(container, ".epic-page .door.contract");
     assert.equal(pageScroll(container), 0, "the contract opens at its top");
-    await clickButton(container, 'section.page[aria-label="epic"] .title-row', "‹");
+    await clickButton(container, 'section.page[aria-label="Change"] .title-row', "‹");
     assert.equal(epicPageDrawn(container), true, "back returns to the epic page");
     assert.equal(pageClass(container), "page leave", "back moves the page back");
     assert.equal(pageScroll(container), 120, "back restores the scroll place");
     await clickFirst(container, ".epic-page .door.contract");
     assert.equal(pageScroll(container), 0, "the contract opens at its top again");
-    await clickButton(container, 'section.page[aria-label="epic"] .title-row', "first");
+    await clickButton(container, 'section.page[aria-label="Change"] .title-row', "first");
     assert.equal(epicPageDrawn(container), true, "the slug crumb returns to the epic page");
     assert.equal(pageClass(container), "page leave", "the slug crumb moves the page back");
     assert.equal(pageScroll(container), 120, "the slug crumb restores the scroll place");
@@ -4232,18 +4234,18 @@ function phaseEpic(): EpicsView {
   return epicsView([epic], new Map([[epic.id, detail]]));
 }
 
-const pageTitleRow = 'section.page[aria-label="epic"] .title-row';
-const phaseBody = 'section.page[aria-label="epic"] .phase-body';
-const checkingCell = 'section.page[aria-label="epic"] path[data-task="T1"][data-phase="checking"]';
+const pageTitleRow = 'section.page[aria-label="Change"] .title-row';
+const phaseBody = 'section.page[aria-label="Change"] .phase-body';
+const checkingCell = 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]';
 
 // phaseOpenName is the name of the stage the task's record has open, or null when the page holds no record.
 function phaseOpenName(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"] .phase-head[aria-expanded="true"] .nm')?.textContent ?? null;
+  return container.querySelector('section.page[aria-label="Change"] .phase-head[aria-expanded="true"] .nm')?.textContent ?? null;
 }
 
 // phaseOutputShown is whether the page section holds a task's phase output.
 function phaseOutputShown(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"] .phase-output') !== null;
+  return container.querySelector('section.page[aria-label="Change"] .phase-output') !== null;
 }
 
 // deskSession is the middle column's section that draws a worker session at the desk.
@@ -4302,7 +4304,7 @@ async function clickConfirm(container: HTMLElement): Promise<void> {
 
 // clickPhaseHead clicks the head of the stage row the task's record draws under its name.
 async function clickPhaseHead(container: HTMLElement, name: string): Promise<void> {
-  const head = [...container.querySelectorAll<HTMLButtonElement>('section.page[aria-label="epic"] .phase-head')].find(
+  const head = [...container.querySelectorAll<HTMLButtonElement>('section.page[aria-label="Change"] .phase-head')].find(
     (button) => button.querySelector(".nm")?.textContent === name,
   );
   assert.ok(head, `no ${name} stage head is drawn`);
@@ -4327,7 +4329,7 @@ test("a click on an orrery cell opens its task's record with the stage the task 
 test("a click on a task row opens the task's record at the stage the task is in", (t) =>
   withApp(t.signal, { epics: phaseEpic() }, async (container) => {
     await press("j");
-    await clickFirst(container, 'section.page[aria-label="epic"] .tasks button.tr');
+    await clickFirst(container, 'section.page[aria-label="Change"] .tasks button.tr');
     assert.equal(phaseOutputShown(container), true, "the row opens the task's record");
     assert.equal(phaseOpenName(container), "green", "the row opens the stage its task is in");
     assert.equal(pageSlug(container), "Parser");
@@ -5688,7 +5690,7 @@ test("InboxTree: under 760px a cursor on an epic draws no epic page until a clic
       await clickElement(line);
       assert.equal(listHidden(container), true, "the opened epic's page hides the list");
       assert.equal(epicPageShown(container), true, "the opened epic's page draws alone");
-      const back = container.querySelector<HTMLButtonElement>('section[aria-label="epic"] button.back');
+      const back = container.querySelector<HTMLButtonElement>('section[aria-label="Change"] button.back');
       assert.ok(back, "the epic page has its back button");
       await clickElement(back);
       assert.equal(listHidden(container), false, "Back draws the inbox again");
@@ -5723,7 +5725,7 @@ test("InboxTree: under 760px an epic whose page Back closed opens again by a cli
         return found;
       };
       const line = () => drawn(container.querySelector(`[data-key="epic:${widgetsFirst}"]`), "the epic's line");
-      const back = () => drawn(container.querySelector('section[aria-label="epic"] button.back'), "the epic page's back");
+      const back = () => drawn(container.querySelector('section[aria-label="Change"] button.back'), "the epic page's back");
       await clickElement(line());
       await clickElement(back());
       assert.equal(epicPageShown(container), false, "Back leaves no epic page");

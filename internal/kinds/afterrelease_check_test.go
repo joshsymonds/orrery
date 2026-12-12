@@ -9,8 +9,8 @@ import (
 )
 
 // afterReleaseRequirement returns the Requirement R1, whose item is checked after its epic's release.
-func afterReleaseRequirement() store.EpicRequirement {
-	return store.EpicRequirement{ID: "R1", Text: "the release ships", Item: evidence.Item{
+func afterReleaseRequirement() store.ChangeRequirement {
+	return store.ChangeRequirement{ID: "R1", Text: "the release ships", Item: evidence.Item{
 		Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 		Conclusion: "the release ships", Judge: "a judge", AfterRelease: true,
 	}}
@@ -46,7 +46,7 @@ func passedStep(position int64) store.ReleaseRun {
 func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 	t.Parallel()
 	epic := releasingEpic(releaseStep("tag the release", "delete the tag"))
-	epic.Requirements = []store.EpicRequirement{afterReleaseRequirement()}
+	epic.Requirements = []store.ChangeRequirement{afterReleaseRequirement()}
 	judged := []store.ReleaseRun{candidateRun(1, "cand-1"), passedStep(1), judgeRun(true, "")}
 	started := attemptWorkID(1, "after release R1")
 	cases := []decideCase{
@@ -114,7 +114,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 			Rows{
 				Epic: releaseWithRequirement(
 					releasingEpic(releaseStep("tag the release", "delete the tag")),
-					store.EpicRequirement{ID: "R1", Item: evidence.Item{Judge: "a judge"}},
+					store.ChangeRequirement{ID: "R1", Item: evidence.Item{Judge: "a judge"}},
 				),
 				Review: releaseFrozen(), Releases: judged,
 			},
@@ -130,7 +130,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 func TestAfterReleaseCheckAfterKindSteps(t *testing.T) {
 	t.Parallel()
 	coded := releasingEpic(kindStep("push-main", "push a revert"), kindStep("tag", "delete the tag"))
-	coded.Requirements = []store.EpicRequirement{afterReleaseRequirement()}
+	coded.Requirements = []store.ChangeRequirement{afterReleaseRequirement()}
 	stepped := []store.ReleaseRun{candidateRun(1, "cand-1"), passedStep(1), passedStep(2)}
 	cases := []decideCase{
 		{
@@ -169,9 +169,9 @@ func TestAfterReleaseCheckAfterKindSteps(t *testing.T) {
 // stops the release. An epic with no marked Requirement ends done at once.
 func TestAfterReleaseCheckNoSteps(t *testing.T) {
 	t.Parallel()
-	clean := store.EpicRow{
+	clean := store.ChangeRow{
 		ID: releaseEpicID, Phase: store.PhaseClean, StoredBase: "base-1",
-		Requirements: []store.EpicRequirement{afterReleaseRequirement()},
+		Requirements: []store.ChangeRequirement{afterReleaseRequirement()},
 	}
 	cases := []decideCase{
 		{
@@ -205,7 +205,7 @@ func TestAfterReleaseCheckNoSteps(t *testing.T) {
 			"a clean epic with no marked Requirement ends done at once",
 			releaseNode(1, "", ""),
 			Rows{
-				Epic:   store.EpicRow{ID: releaseEpicID, Phase: store.PhaseClean, StoredBase: "base-1"},
+				Epic:   store.ChangeRow{ID: releaseEpicID, Phase: store.PhaseClean, StoredBase: "base-1"},
 				Review: releaseFrozen(),
 			},
 			Action{Kind: ActEnding, Outcome: outcomeDone, Output: EndingBody(outcomeDone, nil, nil)},
@@ -215,7 +215,7 @@ func TestAfterReleaseCheckNoSteps(t *testing.T) {
 }
 
 // releaseWithRequirement returns epic with requirement as its only Requirement.
-func releaseWithRequirement(epic store.EpicRow, requirement store.EpicRequirement) store.EpicRow {
-	epic.Requirements = []store.EpicRequirement{requirement}
+func releaseWithRequirement(epic store.ChangeRow, requirement store.ChangeRequirement) store.ChangeRow {
+	epic.Requirements = []store.ChangeRequirement{requirement}
 	return epic
 }

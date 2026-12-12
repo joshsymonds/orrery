@@ -63,18 +63,6 @@ const statusBlocked = "blocked"
 // taskDone is the status of an accepted task.
 const taskDone = "done"
 
-// catastrophesText names the classes of catastrophe an orchestrator's question to the owner names one of.
-const catastrophesText = "irreversible-step, contract-cannot-hold, premise-false, cannot-proceed"
-
-// isCatastrophe reports whether class is one of the classes catastrophesText names.
-func isCatastrophe(class string) bool {
-	switch class {
-	case "irreversible-step", "contract-cannot-hold", "premise-false", "cannot-proceed":
-		return true
-	}
-	return false
-}
-
 // The keys of an orchestrator's return that its decoder reads apart: after_tasks and needs_files, and test_changes
 // inside version, which the version's JSON tags cannot name.
 const (
@@ -90,7 +78,7 @@ const (
 // never the contract. It returns writer too, who writes the next try of a failed task.
 const OrchestratorSchema = `{
   "title": "Implementer request decision",
-  "description": "A rerun, grant or re_brief decision returns version, the task's new spec version, which every agent on the task reads, written as standing spec. A version may change any field of the task's spec (deliverable, files, test_changes, gate, evidence; an evidence change is red-checked at the task's base) but never the contract. files adds the files it names to the task and remove drops the files it names from the task. writer names who writes the next try of a failed task.",
+  "description": "A rerun, grant or re_brief decision returns version, the task's new spec version, which every agent on the task reads, written as standing spec. A version may change any field of the task's spec (deliverable, files, test_changes, gate, evidence; an evidence change is red-checked at the task's base) but does not itself change the agreement. For agreement decisions use plan_decide separately. files adds the files it names to the task and remove drops the files it names from the task. writer names who writes the next try of a failed task.",
   "type": "object",
   "additionalProperties": false,
   "required": ["status", "evidence", "decision", "version", "writer", "after_tasks", "failure", "needs_files",
@@ -155,7 +143,7 @@ const OrchestratorSchema = `{
         "why": {"type": "string"},
         "confidence": {"type": "string", "enum": ["", "low", "medium", "high"]},
         "catastrophe": {"type": "string",
-          "enum": ["", "irreversible-step", "contract-cannot-hold", "premise-false", "cannot-proceed"]}
+          "description": "On ask, explain in your own words what the owner alone must decide. Otherwise empty."}
       }
     },
     "reason": {"type": "string", "description": "Why this decision is right. Recorded as a decision of the epic."}
@@ -287,7 +275,7 @@ const (
 // change touched from its base, read for an accepted task that is pending. Composed is the commit an ended batch made of
 // an integrated task, and Why is why a lost task never integrates.
 type Peer struct {
-	Task     store.EpicTask
+	Task     store.ChangeTask
 	State    Integration
 	Changed  []string
 	Composed string
@@ -309,7 +297,7 @@ type batchResult struct {
 
 // peersOf returns every task of epic as a Peer, in seq order, given the epic's node runs, read on host. An accepted
 // task that is pending has the paths git names between its base and its revision as Changed.
-func peersOf(ctx context.Context, host hostexec.Host, epic store.EpicRow, runs []store.NodeRun) ([]Peer, error) {
+func peersOf(ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs []store.NodeRun) ([]Peer, error) {
 	peers := make([]Peer, 0, len(epic.Tasks))
 	for _, task := range epic.Tasks {
 		peer := integrationOf(task, runs)
@@ -328,7 +316,7 @@ func peersOf(ctx context.Context, host hostexec.Host, epic store.EpicRow, runs [
 // integrationOf returns task as a Peer with its integration and no changed paths. A failed task is lost, and so is a
 // task that ended as a gap. A task an ended integrate run claimed is integrated when the run composed it, and lost when
 // the run left it out. Every other task is pending.
-func integrationOf(task store.EpicTask, runs []store.NodeRun) Peer {
+func integrationOf(task store.ChangeTask, runs []store.NodeRun) Peer {
 	peer := Peer{Task: task, State: Pending}
 	if task.Status == taskFailed {
 		peer.State, peer.Why = Lost, "failed"
@@ -416,7 +404,7 @@ func afterText(seqs []int64) string {
 
 // Waiting reports whether task is open with its build held waiting on other tasks, which an integrate walk does not
 // wait for.
-func Waiting(task store.EpicTask) bool {
+func Waiting(task store.ChangeTask) bool {
 	return task.Status == taskOpen && task.Build.Held == HeldWaiting
 }
 
@@ -456,7 +444,7 @@ func waitsOn(peers []Peer, seq, target int64) bool {
 }
 
 // unitOf names the unit an open task's build is on, with its hold when it has one, and `not started` before red.
-func unitOf(task store.EpicTask) string {
+func unitOf(task store.ChangeTask) string {
 	unit := task.Build.Stage
 	if unit == "" {
 		unit = "not started"
@@ -471,7 +459,7 @@ func unitOf(task store.EpicTask) string {
 // peers the epic's tasks when the step started: the shape of the return, then, for a rerun or a grant, the state it
 // names. A value that does not decode is refused with its decode error.
 func OrchestratorCheck(
-	task store.EpicTask,
+	task store.ChangeTask,
 	peers []Peer,
 	profiles roles.File,
 ) func(context.Context, json.RawMessage) []string {
@@ -542,7 +530,7 @@ func writerShape(profiles roles.File, writer string) []string {
 }
 
 // handoff distinguishes a change of writer from naming the current profile again.
-func (ret orchestratorReturn) handoff(task store.EpicTask) bool {
+func (ret orchestratorReturn) handoff(task store.ChangeTask) bool {
 	return ret.Writer != "" && ret.Writer != writerImplementer && ret.Writer != task.Writer
 }
 
@@ -631,13 +619,9 @@ func evidenceShape(item evidence.Item) []string {
 	return refusals
 }
 
-// askShape returns the refusals of an ask's question: every field set, a catastrophe of the four, and the rules
-// store.QuestionRefusals gives a planner's question.
+// askShape requires an explanation of the owner's call and validates the question and choices.
 func askShape(question orchestratorQuestion) []string {
-	var refusals []string
-	if !isCatastrophe(question.Catastrophe) {
-		refusals = append(refusals, "question.catastrophe: not "+catastrophesText)
-	}
+	refusals := nonEmpty("question.catastrophe", question.Catastrophe)
 	for _, line := range store.QuestionRefusals(store.EpicQuestionInput{
 		Label: question.Label, Text: question.Text, Choices: question.Choices, Recommended: question.Recommended,
 		Why: question.Why, Confidence: question.Confidence,
@@ -679,7 +663,7 @@ func emptyFields(decision string, fields ...field) []string {
 // task holds being granted at once; a file of version.remove that is not one of the task's; and a test change that is
 // none of the files the task has once the version removes and adds its files. Any other decision has none. An
 // after_tasks entry that is integrated is not refused, since the wait for it is already over.
-func stateRefusals(ret orchestratorReturn, task store.EpicTask, peers []Peer) []string {
+func stateRefusals(ret orchestratorReturn, task store.ChangeTask, peers []Peer) []string {
 	if !slices.Contains([]string{decisionRerun, decisionGrant, decisionReBrief}, ret.Decision) {
 		return nil
 	}
@@ -736,14 +720,14 @@ func afterRefusal(seq, self int64, peers []Peer, before []int64) string {
 }
 
 // filesLeft returns the files task owns that remain once the files in remove are dropped, in order.
-func filesLeft(task store.EpicTask, remove []string) []string {
+func filesLeft(task store.ChangeTask, remove []string) []string {
 	return slices.DeleteFunc(slices.Clone(task.Files), func(file string) bool { return slices.Contains(remove, file) })
 }
 
 // grantRefusal returns why file may not be granted to task, given the files before it, or "" when it may: a path
 // planner.FileRefusal refuses, a file that is already the task's, or a file named twice. A file another task holds is
 // granted at once, as a free file is, so it is not refused here.
-func grantRefusal(file string, task store.EpicTask, before []string) string {
+func grantRefusal(file string, task store.ChangeTask, before []string) string {
 	if slices.Contains(before, file) {
 		return file + " is named twice"
 	}
@@ -819,7 +803,7 @@ func requestFallback(view View) Action {
 // endedTry reports whether the orchestrate unit of task decides a failed try rather than a request: the try the build is
 // on has its outcome stored, a failure that ended it (EndTry), and the build's Failure is that failure. A request's try is
 // still open, since its implementer's stop ends nothing.
-func endedTry(task store.EpicTask) bool {
+func endedTry(task store.ChangeTask) bool {
 	rung := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
 		if stored.Rung == rung {
@@ -1048,7 +1032,7 @@ func decisionTree(view View) string {
 
 // triedTree returns the tree the current try of task ran against, as its outcome stores it, or the build's revision when
 // the outcome stores none.
-func triedTree(task store.EpicTask) string {
+func triedTree(task store.ChangeTask) string {
 	rung := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
 		if stored.Rung == rung && stored.Tree != "" {
@@ -1163,7 +1147,7 @@ func declaredPaths(files []store.DeclaredFile) []string {
 
 // triedFacts returns the facts of the failed try of task that a key holds: how its failure moved the task, and the gate
 // and assertion it named, but not its cause, whose wording differs on every try.
-func triedFacts(task store.EpicTask) string {
+func triedFacts(task store.ChangeTask) string {
 	rung := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
 		if stored.Rung == rung {
@@ -1441,7 +1425,7 @@ func decideWait(view View) Action {
 		peer, ok := peerOf(view.Peers, seq)
 		switch {
 		case !ok:
-			woken = append(woken, afterLost(view, store.EpicTask{Seq: seq}, "is not a task of the epic"))
+			woken = append(woken, afterLost(view, store.ChangeTask{Seq: seq}, "is not a task of the epic"))
 			waiting = true
 		case peer.State == Lost:
 			woken = append(woken, afterLost(view, peer.Task, peer.Why))
@@ -1478,7 +1462,7 @@ func decideWait(view View) Action {
 // waits. Its id is the planner's lost-dependency trigger scheme: the prefix `lost:` and a hash of the epic, the task and
 // its generation, and dep's generation with the cause, so the same loss wakes the planner once, and a loss after either
 // task was reopened, or for another reason, wakes it again.
-func afterLost(view View, dep store.EpicTask, why string) store.NodeTrigger {
+func afterLost(view View, dep store.ChangeTask, why string) store.NodeTrigger {
 	cause := fmt.Sprintf("%s waits after %s (after_tasks), which %s", taskLabel(view.Task.Seq), taskLabel(dep.Seq), why)
 	return store.NodeTrigger{
 		ID: lostTriggerPrefix + store.NodeRunID(

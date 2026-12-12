@@ -264,6 +264,39 @@ func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 	checkNoAgentFolderRead(t, r.files)
 }
 
+func TestOrchestratorPlanToolsSurviveRestrictedRoleAndPlannerFallback(t *testing.T) {
+	t.Parallel()
+	for _, agent := range []string{"orchestrator", "planner"} {
+		t.Run(agent, func(t *testing.T) {
+			t.Parallel()
+			rig := newStepRoleRig(t, nil)
+			allowed := []string{"Read", "mcp__orrery__change_get", "mcp__orrery__plan_get", "mcp__orrery__plan_decide"}
+			rig.writeRoles(
+				t,
+				roles.Role{Name: agent, Harness: roles.HarnessClaude, Allow: allowed, Deny: []string{"Bash", "Write"}},
+			)
+			spawn, err := rig.m.stepSpawn(
+				StepSession{ID: stepA, Role: "orchestrator", Agent: agent, Schema: stepSchema},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var defs map[string]struct {
+				Tools  []string `json:"tools"`
+				Denied []string `json:"disallowedTools"`
+			}
+			if err = json.Unmarshal([]byte(spawn.agents), &defs); err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Concat(allowed, []string{"StructuredOutput"})
+			if !spawn.step || !slices.Equal(defs[agent].Tools, want) ||
+				!slices.Equal(defs[agent].Denied, []string{"Bash", "Write"}) {
+				t.Fatalf("restricted role lost Plan tools or repository restrictions: %v", defs)
+			}
+		})
+	}
+}
+
 func TestStepRoleSchemaAllowListGetsStructuredOutput(t *testing.T) {
 	t.Parallel()
 	r := newStepRoleRig(t, nil)

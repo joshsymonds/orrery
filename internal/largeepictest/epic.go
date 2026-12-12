@@ -34,21 +34,21 @@ const (
 // RequirementCount Requirements, row's own kept where it has one of the same id; and TaskCount tasks, row's own kept
 // where it has one of the same number. The first task's files are in FailingPackage, and the other tasks' in packages
 // the ledger holds no item of.
-func Grow(row store.EpicRow) store.EpicRow {
+func Grow(row store.ChangeRow) store.ChangeRow {
 	large := Epic(row.ID)
 	row.Decisions, row.Questions, row.Turns = large.Decisions, large.Questions, large.Turns
 	for n := 1; n <= RequirementCount; n++ {
 		id := RequirementID(n)
-		if !slices.ContainsFunc(row.Requirements, func(r store.EpicRequirement) bool { return r.ID == id }) {
+		if !slices.ContainsFunc(row.Requirements, func(r store.ChangeRequirement) bool { return r.ID == id }) {
 			row.Requirements = append(row.Requirements, Requirement(n))
 		}
 	}
 	for seq := int64(1); seq <= TaskCount; seq++ {
-		if !slices.ContainsFunc(row.Tasks, func(t store.EpicTask) bool { return t.Seq == seq }) {
+		if !slices.ContainsFunc(row.Tasks, func(t store.ChangeTask) bool { return t.Seq == seq }) {
 			row.Tasks = append(row.Tasks, Task(seq))
 		}
 	}
-	slices.SortFunc(row.Tasks, func(a, b store.EpicTask) int { return int(a.Seq - b.Seq) })
+	slices.SortFunc(row.Tasks, func(a, b store.ChangeTask) int { return int(a.Seq - b.Seq) })
 	return row
 }
 
@@ -58,8 +58,8 @@ func RequirementID(n int) string {
 }
 
 // Requirement returns Requirement n of the large epic, with its evidence item (BriefItem).
-func Requirement(n int) store.EpicRequirement {
-	return store.EpicRequirement{
+func Requirement(n int) store.ChangeRequirement {
+	return store.ChangeRequirement{
 		ID: RequirementID(n),
 		Text: fmt.Sprintf("Requirement %d: the holder of a pane that ends while orreryd restarts reports the pane "+
 			"ended once orreryd is back, with its last line and its exit, so no step waits on a pane that is gone and "+
@@ -73,7 +73,7 @@ func Requirement(n int) store.EpicRequirement {
 // Task returns task seq of the large epic: a task of six files with a long deliverable, its own Requirement and an
 // evidence item, open for the first openTasks and done after. Task 1's files are in FailingPackage; the others' are in
 // packages of their own, taskPerDir tasks to a package.
-func Task(seq int64) store.EpicTask {
+func Task(seq int64) store.ChangeTask {
 	dir := fmt.Sprintf("internal/lean/step%02d", seq/taskPerDir)
 	if seq == 1 {
 		dir = FailingPackage
@@ -87,7 +87,7 @@ func Task(seq int64) store.EpicTask {
 		files = append(files, fmt.Sprintf("%s/%s", dir, name))
 	}
 	files = append(files, "docs/contract.md")
-	return store.EpicTask{
+	return store.ChangeTask{
 		Seq: seq, Turn: 1, Title: fmt.Sprintf("Task %d: report a pane that ends across a restart", seq),
 		Deliverable: strings.Repeat(fmt.Sprintf("Task %d changes the holder so a pane that ends while orreryd "+
 			"restarts is reported ended with its last line and exit once orreryd reconnects, and adds a test that "+

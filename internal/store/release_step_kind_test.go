@@ -51,7 +51,7 @@ func TestReleaseProofRunsWhileTheCheckOfAKindStepRuns(t *testing.T) {
 	node := NodeRun{Path: "release", ID: "id-release", Kind: releaseKind, State: NodeRunning, Attempt: 1}
 	id := ReleaseStepWorkID(node, nil, 1)
 	flow := EpicFlow{
-		Epic: EpicRow{ReleaseSteps: []EpicReleaseStep{{
+		Epic: ChangeRow{ReleaseSteps: []EpicReleaseStep{{
 			Step: "push main", Target: "origin", Undo: "revert", Kind: releasestep.KindPushMain,
 			Params: releasestep.Params{Branch: "main"},
 		}}},

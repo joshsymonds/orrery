@@ -317,7 +317,7 @@ export function DesignCard(props: DesignCardProps): JSX.Element {
               </button>
               {epic !== undefined && (
                 <div class="tr-detail under">
-                  <div class="owned kidwell" aria-label={`the epic of ${contractSlug(contract.id)}`}>
+                  <div class="owned kidwell" aria-label={`the Change of ${contractSlug(contract.id)}`}>
                     <EpicRow
                       hung={epic}
                       now={now}

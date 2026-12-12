@@ -139,8 +139,8 @@ func TestProofsEachProtectTheirTestsAndCapture(t *testing.T) {
 	t.Parallel()
 	own := evidence.Item{Tests: []string{"own_test.go"}, Capture: []string{"own.sh"}}
 	other := evidence.Item{Tests: []string{"other_test.go"}, Capture: []string{"other.sh"}}
-	task := store.EpicTask{Seq: 1, AdditionalEvidence: []evidence.Item{own}}
-	spec := guardSpec(store.EpicRow{Tasks: []store.EpicTask{
+	task := store.ChangeTask{Seq: 1, AdditionalEvidence: []evidence.Item{own}}
+	spec := guardSpec(store.ChangeRow{Tasks: []store.ChangeTask{
 		task, {Seq: 2, AdditionalEvidence: []evidence.Item{other}},
 		{Seq: 3, Status: taskFailed, AdditionalEvidence: []evidence.Item{other}},
 	}}, task)
@@ -152,7 +152,7 @@ func TestProofsEachProtectTheirTestsAndCapture(t *testing.T) {
 
 func TestProofsInterruptedRedResumesBeforeImplementing(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 1, Evidence: passPlan().Tasks[0].Evidence, AdditionalEvidence: []evidence.Item{redCheckItem()},
 		Build: store.TaskBuild{Stage: StageImplement, Attempt: 2, Base: "base", RedRun: "primary"},
 		Red:   &store.EvidenceRun{ID: "primary"}, AdditionalRuns: []store.TaskProofRuns{{}},
@@ -169,7 +169,7 @@ func TestProofsInterruptedRedResumesBeforeImplementing(t *testing.T) {
 func TestProofsRetriesStayWithTheActiveProof(t *testing.T) {
 	t.Parallel()
 	item := reproPlan().Tasks[0].Evidence
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 1, Evidence: item, AdditionalEvidence: []evidence.Item{item, item},
 		Build: store.TaskBuild{Stage: StageGreen, Attempt: 1, Revision: "tip"},
 	}
@@ -209,7 +209,7 @@ func TestProofsRetriesStayWithTheActiveProof(t *testing.T) {
 
 func TestProofsFailingSecondGreenEndsTry(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Evidence: passPlan().Tasks[0].Evidence,
+	task := store.ChangeTask{Seq: 1, Evidence: passPlan().Tasks[0].Evidence,
 		AdditionalEvidence: []evidence.Item{{Conclusion: "second conclusion"}},
 		Build:              store.TaskBuild{Stage: StageGreen, Attempt: 1, Revision: "tip"}}
 	view := View{Epic: passEpic, Task: task, Run: &store.EvidenceRun{

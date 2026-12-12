@@ -14,7 +14,7 @@ import (
 func TestTaskRepairsFloorPromptCarriesTheTasksChangeNotARequirementCapture(t *testing.T) {
 	t.Parallel()
 	epic := briefEpic()
-	epic.Requirements = []store.EpicRequirement{
+	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "one", Item: evidence.Item{
 			Capture:    []string{"go", "test", "-run", "TestWriterOwnsIt", "./internal/writer/"},
 			Conclusion: "the writer's capture passes",

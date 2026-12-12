@@ -27,7 +27,7 @@ const promptTailLimit = 4 << 10
 // given as pointers, its path, HEAD, base and counts, and never as a listing of its files or its diff, which the step
 // reads with git. It returns an error when the contract or the task's evidence item cannot be encoded.
 func (r *Runner) orchestratorPrompt(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, view View, peers []Peer,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, view View, peers []Peer,
 ) (string, error) {
 	task := view.Task
 	var out strings.Builder
@@ -36,6 +36,7 @@ func (r *Runner) orchestratorPrompt(
 	if err != nil {
 		return "", fmt.Errorf("contract section: %w", err)
 	}
+	contract = append(contract, fmt.Sprintf(`Parent agreement and Plan: plan_get {"change":%q}.`, epic.ID))
 	planner.WriteSection(&out, "Contract", contract)
 	decisions := planner.DecisionsSummary(epic, math.MaxInt64, taskLabel(task.Seq))
 	planner.WriteSection(&out, "Decisions", decisions)
@@ -66,7 +67,7 @@ func (r *Runner) orchestratorPrompt(
 // its gate with its argv when it resolves on host, its evidence item as compact JSON, its base, attempt, rerun and
 // decisions, and the turn that planned it with that turn's outline.
 func (r *Runner) requestTaskLines(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, task store.EpicTask,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, task store.ChangeTask,
 ) ([]string, error) {
 	item, err := json.Marshal(task.Evidence)
 	if err != nil {
@@ -82,10 +83,20 @@ func (r *Runner) requestTaskLines(
 	}
 	lines := []string{fmt.Sprintf("%s: %s", taskLabel(task.Seq), task.Title)}
 	lines = append(lines, taskspec.Lines(task)...)
-	lines = append(lines,
+	tests := noneText
+	if len(task.TestChanges) != 0 {
+		tests = fmt.Sprint(len(task.TestChanges))
+	}
+	lines = append(
+		lines,
 		"Deliverable: "+task.Deliverable,
-		"Files: "+listText(task.Files),
-		"Test changes: "+listText(task.TestChanges),
+		fmt.Sprintf(
+			`Files: %d; change_get {"id":%q,"part":"task","task":%q}`,
+			len(task.Files),
+			epic.ID,
+			taskLabel(task.Seq),
+		),
+		"Test changes: "+tests,
 		"Gate-needed changes declared: "+listText(GateChangeItems(task.GateChanges)),
 		"Requirements: "+listText(task.Requirements),
 		"Contributes: "+listText(task.Contributes),
@@ -244,7 +255,7 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 // epic's project are read, the command_metrics tool by argv and project, and the epic's rulings on escalated requests,
 // oldest first, each as a `- ` line under its label. A project that cannot be read has the one line that says why in
 // place of the pointer, and no rulings add no lines.
-func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epic store.EpicRow) []string {
+func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epic store.ChangeRow) []string {
 	var lines []string
 	project, err := projectOn(ctx, host, epic, r.getenv)
 	if err != nil {
@@ -302,10 +313,10 @@ func watchOrNone(text string) string {
 }
 
 // peerLines returns the Tasks section: each other open task and each accepted task not yet integrated, with its unit,
-// title, the lines naming its spec version when it is past version 1 (taskspec.Lines), its deliverable, files or
-// changed paths, and the tasks it waits for; then the tasks integrated since this task's base; then the failed tasks
+// title, the lines naming its spec version when it is past version 1 (taskspec.Lines), a deliverable preview,
+// path count and lookup key, and the tasks it waits for; then the tasks integrated since this task's base and failed tasks
 // with their failures.
-func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, peers []Peer) []string {
+func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.ChangeTask, peers []Peer) []string {
 	var lines, integrated, failed []string
 	for _, peer := range peers {
 		other := peer.Task
@@ -317,14 +328,16 @@ func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.
 		case other.Status == taskOpen:
 			lines = append(lines, fmt.Sprintf("- %s [open, %s] %s", label, unitOf(other), other.Title))
 			lines = append(lines, specInBlock(other)...)
-			lines = append(lines, "  deliverable: "+other.Deliverable, "  files: "+listText(other.Files))
+			lines = append(lines, fmt.Sprintf("  deliverable: %.120s", other.Deliverable),
+				fmt.Sprintf("  files: %d; change_get part task, task %s", len(other.Files), label))
 			if after := AfterSeqs(other.Build.After); Waiting(other) && len(after) > 0 {
 				lines = append(lines, "  waits for: "+labelsOf(after))
 			}
 		case peer.State == Pending:
 			lines = append(lines, fmt.Sprintf("- %s [accepted, not yet integrated] %s", label, other.Title))
 			lines = append(lines, specInBlock(other)...)
-			lines = append(lines, "  deliverable: "+other.Deliverable, "  changed: "+listText(peer.Changed))
+			lines = append(lines, fmt.Sprintf("  deliverable: %.120s", other.Deliverable),
+				fmt.Sprintf("  changed: %d; change_get part task, task %s", len(peer.Changed), label))
 		case peer.State == Integrated && !reaches(ctx, host, repo, peer.Composed, task.Build.Base):
 			integrated = append(integrated, fmt.Sprintf("- %s %s, composed as %s", label, other.Title, peer.Composed))
 		case other.Status == taskFailed:
@@ -337,7 +350,7 @@ func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.
 
 // specInBlock returns the spec version lines of task (taskspec.Lines), each indented two spaces to sit inside the
 // task's block in the Tasks section. It returns nothing for a task at version 1 or lower.
-func specInBlock(task store.EpicTask) []string {
+func specInBlock(task store.ChangeTask) []string {
 	spec := taskspec.Lines(task)
 	block := make([]string, 0, len(spec))
 	for _, line := range spec {
@@ -464,7 +477,7 @@ func lastBytes(text string, limit int) string {
 // gateLines returns the Gate section: the red run at the base with its exit, verdict, judge reason and the end of its
 // log, the green run when the build has one, and each run of the task's gate the implementer's step made, with its
 // output tails.
-func (r *Runner) gateLines(ctx context.Context, task store.EpicTask, step *store.StepRow) []string {
+func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *store.StepRow) []string {
 	var lines []string
 	if task.Red != nil {
 		red, redLog, redStderr := r.redEvidence(ctx, task)
@@ -499,7 +512,7 @@ func (r *Runner) gateLines(ctx context.Context, task store.EpicTask, step *store
 // A try that has ended names the failure that ended it, its moved_by, gate and step, read from its outcome
 // (store.Store.TryFailureOf), and its outcome: how it ended, its reason, which is the cause, and the tree it ran against.
 // A try with no outcome is open. A read that fails is logged and leaves that try's failure out.
-func (r *Runner) triesLines(ctx context.Context, epic string, task store.EpicTask) []string {
+func (r *Runner) triesLines(ctx context.Context, epic string, task store.ChangeTask) []string {
 	var lines []string
 	for _, rung := range task.Rungs {
 		lines = append(lines, fmt.Sprintf("- try %d, kind %s", rung.Rung, rung.Kind))
@@ -525,7 +538,7 @@ const gateCheck = "gate"
 
 // historyLines returns the History section of task from the steps of epic labeled with the task (historyOf). A store
 // read that fails is logged and leaves the earlier steps out.
-func (r *Runner) historyLines(ctx context.Context, epic string, task store.EpicTask) []string {
+func (r *Runner) historyLines(ctx context.Context, epic string, task store.ChangeTask) []string {
 	rows, err := r.store.LabelledSteps(ctx, epic, taskLabel(task.Seq))
 	if err != nil {
 		r.logger.WarnContext(ctx, "read task steps", "epic", epic, "task", task.Seq, "err", err)
@@ -538,7 +551,7 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.EpicT
 // how the implementer's next run ended, or, for a rerun, grant or re_brief that another orchestrator step followed
 // before any implementer ran, that orreryd did not carry it out; a blocked one with what it lacked; or that it reached
 // no decision.
-func historyOf(rows []store.StepRow, task store.EpicTask) []string {
+func historyOf(rows []store.StepRow, task store.ChangeTask) []string {
 	var lines []string
 	for i, row := range rows {
 		if row.Schema != OrchestratorSchema || row.End == "" {

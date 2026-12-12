@@ -23,14 +23,14 @@ const (
 	questionOpen    = "open"
 )
 
-// epicSummary returns the one-screen text summary of epic, which epic_get answers in place of the stored epic. It names
+// epicSummary returns the one-screen text summary of epic, which change_get answers in place of the stored epic. It names
 // the epic, its phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each
 // part with its item count and byte size. It lists every open question while the summary fits in summaryBytesCap bytes,
 // and counts the rest on one last line; a summary that is still longer is cut to summaryBytesCap bytes.
 func epicSummary(epic *v1.StoredEpic) (string, error) {
 	contract := epic.GetContract()
 	head := []string{
-		fmt.Sprintf("epic %s: %s", contract.GetId(), capRunes(contract.GetTitle(), summaryTitleCap)),
+		fmt.Sprintf("change %s: %s", contract.GetId(), capRunes(contract.GetTitle(), summaryTitleCap)),
 		"phase: " + epic.GetPhase(),
 		"paused: " + yesNo(epic.GetPaused()),
 	}

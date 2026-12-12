@@ -69,7 +69,7 @@ function VerdictChip(props: { run: EvidenceRun }): JSX.Element {
 
 // RunLog is a run's log while its toggle is open, labelled stdout or stderr: a loading line until the bytes arrive, then
 // the text. A log that fails to load says so. A load that lands after the log closes sets nothing.
-function RunLog(props: { run: string; stderr: boolean; loadArtifact: LoadArtifact }): JSX.Element {
+export function RunLog(props: { run: string; stderr: boolean; loadArtifact: LoadArtifact }): JSX.Element {
   const { run, stderr, loadArtifact } = props;
   const [text, setText] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState(false);

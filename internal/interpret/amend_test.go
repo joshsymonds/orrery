@@ -311,7 +311,7 @@ func amendmentRecomputesGreenAtTheStoredBase(images *worldImages) func(t *testin
 			if err != nil {
 				t.Fatalf("Epic: %v", err)
 			}
-			w.runner.passAmendments(ctx, []store.EpicRow{epic})
+			w.runner.passAmendments(ctx, []store.ChangeRow{epic})
 			waitDrives(w.runner)
 			if w.logs.Len() > 0 {
 				t.Fatalf("pass logged an error: %s", w.logs.String())

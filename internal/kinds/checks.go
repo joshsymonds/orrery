@@ -379,8 +379,8 @@ func (Evidence) Decide(node Node, rows Rows) Action {
 }
 
 // itemRequirements returns the Requirements that name an evidence item, in contract order.
-func itemRequirements(requirements []store.EpicRequirement) []store.EpicRequirement {
-	var items []store.EpicRequirement
+func itemRequirements(requirements []store.ChangeRequirement) []store.ChangeRequirement {
+	var items []store.ChangeRequirement
 	for _, requirement := range requirements {
 		if !reflect.ValueOf(requirement.Item).IsZero() {
 			items = append(items, requirement)
@@ -396,8 +396,8 @@ func runsAtBase(node Node) bool {
 
 // preReleaseItems returns the Requirements that name an evidence item, in contract order, except those whose item is
 // marked read after release: the epic reads those only once it is released (afterReleaseCheck). It returns a new slice.
-func preReleaseItems(requirements []store.EpicRequirement) []store.EpicRequirement {
-	return slices.DeleteFunc(itemRequirements(requirements), func(requirement store.EpicRequirement) bool {
+func preReleaseItems(requirements []store.ChangeRequirement) []store.ChangeRequirement {
+	return slices.DeleteFunc(itemRequirements(requirements), func(requirement store.ChangeRequirement) bool {
 		return requirement.Item.AfterRelease
 	})
 }
@@ -407,7 +407,7 @@ func preReleaseItems(requirements []store.EpicRequirement) []store.EpicRequireme
 // reason it captured nothing, which for a brief its gatherer left is the gatherer's note, or its verdict and its
 // judge's reason, so the planner reads it. Then, for a run that was not rerun because it repeated an earlier run, why:
 // stalled holds that reason for each run, "" for one that did not stall.
-func evidenceEnd(items []store.EpicRequirement, runs []store.EvidenceRun, stalled []string) Action {
+func evidenceEnd(items []store.ChangeRequirement, runs []store.EvidenceRun, stalled []string) Action {
 	outcome := outcomePassed
 	lines := make([]string, 0, len(runs))
 	for i, run := range runs {

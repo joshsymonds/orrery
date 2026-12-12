@@ -112,7 +112,7 @@ func TestEpicGetSendsSessionHeader(t *testing.T) {
 	}
 	t.Cleanup(func() { closeFile(t, stdin) })
 	var stdout, stderr bytes.Buffer
-	args := []string{"--socket", socket, "epic", "get", epicTestID}
+	args := []string{"--socket", socket, "change", "get", epicTestID}
 	if code := run(args, stdin, &stdout, &stderr, getenv); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr.String())
 	}
@@ -125,7 +125,7 @@ func TestEpicGetSendsSessionHeader(t *testing.T) {
 	}
 }
 
-// TestMCPEpicGetSendsTmuxHeaders runs `orrery --socket S mcp` in a session in tmux, calls epic_get over MCP, and
+// TestMCPEpicGetSendsTmuxHeaders runs `orrery --socket S mcp` in a session in tmux, calls change_get over MCP, and
 // checks that the epic service receives the TMUX and TMUX_PANE of the session as Orrery-Tmux and Orrery-Tmux-Pane.
 func TestMCPEpicGetSendsTmuxHeaders(t *testing.T) {
 	t.Parallel()
@@ -137,11 +137,11 @@ func TestMCPEpicGetSendsTmuxHeaders(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	cmd.send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"epic_get","arguments":{"id":"` +
+	cmd.send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"change_get","arguments":{"id":"` +
 		epicTestID + `"}}}`)
 	result := requireResult(t, cmd.receive(), 2)
 	if !strings.Contains(string(result), epicTestID) {
-		t.Fatalf("epic_get result %s does not name %s", result, epicTestID)
+		t.Fatalf("change_get result %s does not name %s", result, epicTestID)
 	}
 
 	if code := cmd.finish(); code != 0 {

@@ -84,7 +84,7 @@ func TestWatchMeasuredDurationsGivenToTheMonitor(t *testing.T) {
 		t.Errorf("escalation of a step not offered = %+v, want none", notOffered)
 	}
 
-	unnamed := func(context.Context, store.EpicRow) (string, error) {
+	unnamed := func(context.Context, store.ChangeRow) (string, error) {
 		return "", errors.New("no repository at the epic's host")
 	}
 	failing, err := WatchEscalation(st, unnamed)(ctx, decideEpic, "T3", "impl-step")

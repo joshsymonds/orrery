@@ -205,17 +205,17 @@ function readerShown(container: HTMLElement): boolean {
 
 // epicPageShown is whether the page section is drawn: the cursor rests on an epic entry and the page is not closed.
 function epicPageShown(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"]:not([hidden])') !== null;
+  return container.querySelector('section.page[aria-label="Change"]:not([hidden])') !== null;
 }
 
 // epicPageDrawn is whether the page section holds the epic page itself, rather than a page over it.
 function epicPageDrawn(container: HTMLElement): boolean {
-  return container.querySelector('section.page[aria-label="epic"] .epic-page') !== null;
+  return container.querySelector('section.page[aria-label="Change"] .epic-page') !== null;
 }
 
 // pageClass is the class of the page section, which names the move the page made last: drill, leave, or none.
 function pageClass(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"]')?.getAttribute("class") ?? null;
+  return container.querySelector('section.page[aria-label="Change"]')?.getAttribute("class") ?? null;
 }
 
 // clickButton clicks the button in scope whose text is label, and lets Preact draw what the click changed.
@@ -240,7 +240,7 @@ async function clickContractDoor(container: HTMLElement): Promise<void> {
 
 // backFromPage presses the back button of the page over the epic page.
 async function backFromPage(container: HTMLElement): Promise<void> {
-  await clickButton(container, 'section.page[aria-label="epic"] .title-row', "‹");
+  await clickButton(container, 'section.page[aria-label="Change"] .title-row', "‹");
 }
 
 // The inbox is App's default view, so its test reaches it from the archived view. The archived view mounts on its own
@@ -315,7 +315,7 @@ test("HashRoute: a contract address shows the contract page over the epic page",
     },
     async (container) => {
       assert.equal(epicPageShown(container), true);
-      assert.equal(container.querySelector('section.page[aria-label="epic"] article.contract') !== null, true);
+      assert.equal(container.querySelector('section.page[aria-label="Change"] article.contract') !== null, true);
       await backFromPage(container);
       assert.equal(epicPageDrawn(container), true, "the epic page is under the contract");
     },
@@ -333,9 +333,9 @@ test("HashRoute: a phase output address shows that task's record over the epic p
       },
     },
     async (container) => {
-      assert.equal(container.querySelector('section.page[aria-label="epic"] .phase-output') !== null, true);
+      assert.equal(container.querySelector('section.page[aria-label="Change"] .phase-output') !== null, true);
       assert.equal(
-        container.querySelector('section.page[aria-label="epic"] .phase-head[aria-expanded="true"] .nm')?.textContent,
+        container.querySelector('section.page[aria-label="Change"] .phase-head[aria-expanded="true"] .nm')?.textContent,
         "green",
       );
       await backFromPage(container);
@@ -433,7 +433,7 @@ test("HashRoute: a rerender with the address App already shows changes nothing",
       assert.equal(pageClass(container), "page drill", "the page drills into the contract");
       await rerender({ view: "inbox", entry: { kind: "epic", id: widgetsFirst, page: { kind: "contract" } } });
       assert.equal(pageClass(container), "page drill", "the address App shows is not opened again");
-      assert.equal(container.querySelector('section.page[aria-label="epic"] article.contract') !== null, true);
+      assert.equal(container.querySelector('section.page[aria-label="Change"] article.contract') !== null, true);
     },
   ));
 

@@ -36,7 +36,7 @@ func TestPlannerActionEndsTheTaskParkItAnswers(t *testing.T) {
 			t.Parallel()
 			s := openEpicStore(t)
 			createEpic(t, s, fullEpic(claimEpic))
-			completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
+			completePlannerTurn(t, s, PlannerTurnResult{Tasks: []EpicTaskInput{chainTask("write the store")}})
 			const reason = "the orchestrator of T1 decided fail"
 			parkTaskBuild(t, s, 1, reason)
 			if park := taskParkOf(t, s, claimEpic, 1); park.Reason != reason || park.Class != ParkClassTask {
@@ -48,7 +48,7 @@ func TestPlannerActionEndsTheTaskParkItAnswers(t *testing.T) {
 					epic.ParkClass, epic.Parked)
 			}
 
-			completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{row.action}})
+			completePlannerTurn(t, s, PlannerTurnResult{Actions: []EpicActionInput{row.action}})
 			carryOutPending(t, s)
 
 			if park := taskParkOf(t, s, claimEpic, 1); park.Parked() {

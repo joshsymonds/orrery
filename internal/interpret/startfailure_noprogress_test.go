@@ -356,7 +356,7 @@ func newGathererStallRig(t *testing.T) stallRig {
 	ctx := context.Background()
 	repo, base := nodeRepo(t)
 	s := openRunStore(t)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(),
 	}); err != nil {
@@ -373,7 +373,7 @@ func newGathererStallRig(t *testing.T) stallRig {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("running turns after the first pass = %v, %v; want the first turn", turns, err)
 	}
-	wait := store.EpicPlan{Outcome: "wait", Outline: "wait"}
+	wait := store.PlannerTurnResult{Outcome: "wait", Outline: "wait"}
 	if err = s.CompleteTurn(ctx, runEpic, turns[0].Seq, wait, runClock()); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}

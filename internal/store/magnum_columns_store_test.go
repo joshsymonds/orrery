@@ -278,7 +278,7 @@ func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
 type magnumExistingReads struct {
 	design    DesignRecord
 	designs   []DesignRecord
-	epic      EpicRow
+	epic      ChangeRow
 	questions []EpicQuestion
 	capture   Capture
 	host      string

@@ -27,7 +27,7 @@ func (s *Store) ContinueDesign(ctx context.Context, design, session string, at t
 		if err != nil {
 			return err
 		}
-		if err = queries.InsertDesignConversation(ctx, sqlcgen.InsertDesignConversationParams{
+		if err = queries.InsertDesignConversation(withEpicEvent(ctx), sqlcgen.InsertDesignConversationParams{
 			Design: design, Seq: seq, Session: session, Previous: previous, At: at.Unix(),
 		}); err != nil {
 			return fmt.Errorf("insert conversation %d of design %s: %w", seq, design, err)

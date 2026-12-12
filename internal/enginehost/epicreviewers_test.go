@@ -182,7 +182,7 @@ func TestEpicReviewersRefusesBadProjectEntry(t *testing.T) {
 }
 
 // TestEpicReviewersRefusesBadContractEntry asserts a contract's reviewer the layer cannot hold is refused with the
-// exact message naming epic_create, the entry and the key.
+// exact message naming change_create, the entry and the key.
 func TestEpicReviewersRefusesBadContractEntry(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
@@ -194,9 +194,9 @@ func TestEpicReviewersRefusesBadContractEntry(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("epicReviewers error = %v (%T), want *reviewers.Error", err, err)
 	}
-	if refusal.Source != "epic_create" || refusal.Index != 0 || refusal.Name != "floor" || refusal.Key != "limit" ||
+	if refusal.Source != "change_create" || refusal.Index != 0 || refusal.Name != "floor" || refusal.Key != "limit" ||
 		refusal.Reason != "must be at least 1 second" {
-		t.Fatalf("refusal = %+v, want epic_create reviewers[0] floor limit must be at least 1 second", refusal)
+		t.Fatalf("refusal = %+v, want change_create reviewers[0] floor limit must be at least 1 second", refusal)
 	}
 }
 

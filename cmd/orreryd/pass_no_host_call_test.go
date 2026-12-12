@@ -382,11 +382,24 @@ func startPassRig(t *testing.T) *passRig {
 // createPassEpic stores the accepted epic id on host, over repo at base, with one requirement, so its flow starts.
 func createPassEpic(t *testing.T, st *store.Store, id, host, repo, base string, created time.Time) {
 	t.Helper()
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
-		ID: id, Host: host, Repository: repo, Base: base, Title: "Run the flow", Approved: "approved text",
-		Intent: "plan the next tasks", Care: "serious", Approach: "one planner turn", ReleaseThen: "release it",
-		Checks: "just check", Phase: "accepted", Created: created, Changed: created,
-		Requirements: []store.EpicRequirement{{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"}},
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
+		ID:          id,
+		Host:        host,
+		Repository:  repo,
+		Base:        base,
+		Title:       "Run the flow",
+		Approved:    "approved text",
+		Intent:      "plan the next tasks",
+		Care:        "serious",
+		Approach:    "one planner turn",
+		ReleaseThen: "release it",
+		Checks:      "just check",
+		Phase:       "accepted",
+		Created:     created,
+		Changed:     created,
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Text: "the flow runs", Evidence: "wiring test", Kind: "test"},
+		},
 	}); err != nil {
 		t.Fatalf("create epic %s: %v", id, err)
 	}
@@ -394,7 +407,7 @@ func createPassEpic(t *testing.T, st *store.Store, id, host, repo, base string, 
 
 // passState is what the test reads of an epic: its row, its open host call, if it has one, and its node runs.
 type passState struct {
-	row  store.EpicRow
+	row  store.ChangeRow
 	call store.HostCall
 	open bool
 	runs []store.NodeRun

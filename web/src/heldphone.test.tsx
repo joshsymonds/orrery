@@ -266,7 +266,7 @@ test("HeldLayout: under 760px an opened epic is the sheet under its conversation
     const sheet = sheetOf(container);
     assert.ok(sheet !== null, "the epic is held as the sheet");
     assert.equal(sheet.dataset.kind, "epic", "the sheet holds the epic");
-    assert.ok(sheet.querySelector('section[aria-label="epic"]') !== null, "the sheet holds the epic's page");
+    assert.ok(sheet.querySelector('section[aria-label="Change"]') !== null, "the sheet holds the epic's page");
     checkUnderHead(container, sheet);
     assertLitOnly(container, "Open alpha");
   }));
@@ -338,13 +338,13 @@ test("HeldLayout: under 760px the head's Back while the sheet is up returns to t
     assert.ok(sheetOf(container) !== null, "the epic is held as the sheet before the press");
     await press(required(container, ".convo-head .back"));
     assertNone(sheetOf(container), "the sheet shuts with the Back");
-    assertNone(container.querySelector('section[aria-label="epic"]'), "no epic page is drawn");
+    assertNone(container.querySelector('section[aria-label="Change"]'), "no epic page is drawn");
     assert.equal(required(container, ".list").hidden, false, "the inbox draws again");
   }));
 
 test("HeldLayout: under 760px an epic no conversation steers keeps its page alone, with no sheet and no reader", (t) =>
   mountApp(t.signal, { rows: [], epics: view([epicOf("beta", "")]), address: epicAddress("beta") }, ({ container }) => {
-    assert.ok(container.querySelector('section[aria-label="epic"]') !== null, "the epic is drawn as the page");
+    assert.ok(container.querySelector('section[aria-label="Change"]') !== null, "the epic is drawn as the page");
     assertNone(sheetOf(container), "no sheet is drawn");
     assertNone(container.querySelector(".reader"), "no reader is drawn");
   }));

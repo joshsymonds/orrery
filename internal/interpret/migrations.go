@@ -62,7 +62,7 @@ func checkMigrations(
 // nothing: the batch composes without the check, the reason is recorded as Unread and logged, and the release checks
 // the candidate against origin again. A declaration that does not parse is an error.
 func (r *Runner) batchMigrationsOf(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, run store.NodeRun, base string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, run store.NodeRun, base string,
 ) (batchMigrations, error) {
 	dir, err := enginehost.ReadProjectMigrations(ctx, host, epic.Repository, base)
 	if err != nil {

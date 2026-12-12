@@ -30,7 +30,7 @@ const (
 type unsteeredSteering struct{ fixedSteering }
 
 // Start returns no id and starts no session.
-func (unsteeredSteering) Start(context.Context, store.EpicRow) (string, error) { return "", nil }
+func (unsteeredSteering) Start(context.Context, store.ChangeRow) (string, error) { return "", nil }
 
 // steerOnlyWorld returns a client of the epic epicServiceID, created by the conversation steerOnlySteerer. The
 // store also holds steerOnlyOther, a conversation that does not steer the epic, steerOnlyStep, a step, and a pane with
@@ -71,8 +71,8 @@ type steerOnlyCall struct {
 	call func(ctx context.Context, client enginev1connect.EpicsClient, header http.Header, id string) error
 }
 
-// steerOnlyCalls returns the nine changing epic calls: epic_answer, epic_kick, epic_pause, epic_resume, epic_stop,
-// epic_retry, epic_release, epic_close and epic_amend.
+// steerOnlyCalls returns the nine changing epic calls: change_answer, change_kick, change_pause, change_resume, change_stop,
+// change_retry, change_release, change_close and change_amend.
 func steerOnlyCalls() []steerOnlyCall {
 	return []steerOnlyCall{
 		{"AnswerEpic", func(ctx context.Context, c enginev1connect.EpicsClient, h http.Header, id string) error {
@@ -147,13 +147,13 @@ func steerOnlySnapshot(t *testing.T, client enginev1connect.EpicsClient, id stri
 }
 
 // wantSteerRefusal asserts that err is FailedPrecondition and that its message names the session caller, the steerer and
-// epic_steer.
+// change_steer.
 func wantSteerRefusal(t *testing.T, err error, caller, steerer string) {
 	t.Helper()
 	if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
 		t.Fatalf("code = %v (%v), want FailedPrecondition", got, err)
 	}
-	for _, want := range []string{caller, steerer, "epic_steer"} {
+	for _, want := range []string{caller, steerer, "change_steer"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("refusal %q does not name %q", err, want)
 		}
@@ -161,7 +161,7 @@ func wantSteerRefusal(t *testing.T, err error, caller, steerer string) {
 }
 
 // TestSteerOnlyRefusesNonSteeringConversation checks that each changing call from a conversation that does not steer the
-// epic is refused, naming the steerer and epic_steer, and that the epic is left as it was.
+// epic is refused, naming the steerer and change_steer, and that the epic is left as it was.
 func TestSteerOnlyRefusesNonSteeringConversation(t *testing.T) {
 	t.Parallel()
 	for _, c := range steerOnlyCalls() {
@@ -190,7 +190,7 @@ func TestSteerOnlyAcceptsSteererOwnerPaneAndStep(t *testing.T) {
 				client := steerOnlyWorld(t)
 
 				err := c.call(t.Context(), client, caller.header, epicServiceID)
-				if err != nil && strings.Contains(err.Error(), "epic_steer") {
+				if err != nil && strings.Contains(err.Error(), "change_steer") {
 					t.Fatalf("call refused by the steering rule: %v", err)
 				}
 			})
@@ -237,7 +237,7 @@ func TestSteerOnlyUnknownEpicFallsToNotFound(t *testing.T) {
 }
 
 // TestSteerOnlyUnsteeredEpicNamesNoConversation checks that a changing call from a conversation against an epic no
-// conversation steers is refused, naming that no conversation steers it and epic_steer.
+// conversation steers is refused, naming that no conversation steers it and change_steer.
 func TestSteerOnlyUnsteeredEpicNamesNoConversation(t *testing.T) {
 	t.Parallel()
 	st := epicTestStore(t)
@@ -256,7 +256,7 @@ func TestSteerOnlyUnsteeredEpicNamesNoConversation(t *testing.T) {
 	if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
 		t.Fatalf("code = %v (%v), want FailedPrecondition", got, err)
 	}
-	for _, want := range []string{"no conversation steers it", "epic_steer"} {
+	for _, want := range []string{"no conversation steers it", "change_steer"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("refusal %q does not contain %q", err, want)
 		}

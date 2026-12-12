@@ -38,7 +38,7 @@ func TestSessionsHostParksEpicWithoutRoleFile(t *testing.T) {
 	st := openPaneStore(t, path)
 	created := time.Unix(plannerWiringStamp, 0)
 	repo, base := buildWiringRepo(t)
-	if err := st.CreateEpic(ctx, store.EpicRow{
+	if err := st.CreateEpic(ctx, store.ChangeRow{
 		ID:          plannerWiringEpic,
 		Repository:  repo,
 		Base:        base,
@@ -52,7 +52,7 @@ func TestSessionsHostParksEpicWithoutRoleFile(t *testing.T) {
 		Phase:       "accepted",
 		Created:     created,
 		Changed:     created,
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "the planner parks", Evidence: "wiring test", Kind: "test"},
 		},
 	}); err != nil {
@@ -86,7 +86,7 @@ func TestSessionsHostParksEpicWithoutRoleFile(t *testing.T) {
 }
 
 // waitParked reads epic from st until it is parked, and returns that read. It has no deadline of its own.
-func waitParked(t *testing.T, st *store.Store, host *sessionHost, epic string) store.EpicRow {
+func waitParked(t *testing.T, st *store.Store, host *sessionHost, epic string) store.ChangeRow {
 	t.Helper()
 	for {
 		row, err := st.Epic(t.Context(), epic)

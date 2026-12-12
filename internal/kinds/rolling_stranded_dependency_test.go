@@ -26,8 +26,8 @@ func rollingPassedBatch(result string) store.NodeRun {
 // batch that composed it.
 func TestRollingIntegrateStrandedDependency(t *testing.T) {
 	t.Parallel()
-	building := store.EpicTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
-	claimed := []store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
+	building := store.ChangeTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
+	claimed := []store.ChangeTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
 	stranded := rollingRows(claimed, []store.NodeRun{rollingFailedBatch(rollingComposed)})
 	stranded.Stranded = []int64{1}
 	cases := []decideCase{

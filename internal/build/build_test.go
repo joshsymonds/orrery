@@ -21,7 +21,7 @@ func isHex(s string, digits int) bool {
 
 // taskView returns the view of open task 3 of epic acme/epic at build b.
 func taskView(b store.TaskBuild) View {
-	return View{Epic: "acme/epic", Task: store.EpicTask{Seq: 3, Build: b}}
+	return View{Epic: "acme/epic", Task: store.ChangeTask{Seq: 3, Build: b}}
 }
 
 func TestStepIDIsHexAndStable(t *testing.T) {
@@ -58,8 +58,8 @@ func TestStepIDDiffersWhenAnyInputDiffers(t *testing.T) {
 }
 
 // idTask returns task seq holding the evidence item whose conclusion is conclusion, as RunID reads a task.
-func idTask(seq int64, conclusion string) store.EpicTask {
-	return store.EpicTask{
+func idTask(seq int64, conclusion string) store.ChangeTask {
+	return store.ChangeTask{
 		Seq: seq, Evidence: evidence.Item{Capture: []string{"scripts/check"}, Limit: 60, Conclusion: conclusion},
 	}
 }

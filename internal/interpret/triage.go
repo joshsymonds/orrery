@@ -74,7 +74,7 @@ const TriageSchema = `{
 
 // triage carries out one ActTriage action of a gate, command or integrate run, as the first of its items says: the
 // start of the triage step of a check that ran and failed, or the record of its triage once that step has ended.
-func (r *Runner) triage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) triage(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Items[0] {
 	case kinds.TriageStart:
 		return r.startTriage(ctx, epic, act, at)
@@ -94,7 +94,7 @@ func (r *Runner) triage(ctx context.Context, epic store.EpicRow, act Action, at 
 // reads why. Any other start error is recorded (recordTriageStart) and returned: the start is tried again on a later pass,
 // and once it fails the same way again with the epic unchanged, the walk starts nothing and the stall check judges the
 // epic, so the planner reads the failure.
-func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startTriage(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
 	}
@@ -164,7 +164,7 @@ func readoptTriageCheck(
 // recordTriage records the triage act names once the try of its step that act names has ended, as kinds.JudgeTriage
 // judges the step's row against the triaged check. Once stored, an environment or flake verdict is also recorded in
 // the failure ledger, best-effort (recordTriageFailure).
-func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordTriage(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
 		return err
@@ -184,14 +184,20 @@ func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Actio
 
 // refuseTriage records the triage act names as change with reason, the triage whose step could never start. Its step is
 // the id the step would have run under.
-func (r *Runner) refuseTriage(ctx context.Context, epic store.EpicRow, act Action, reason string, at time.Time) error {
+func (r *Runner) refuseTriage(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	reason string,
+	at time.Time,
+) error {
 	return r.storeTriage(ctx, epic, store.GateTriage{
 		Check: act.IDs[1], Path: act.Path, Step: act.IDs[0], Verdict: kinds.TriageChange, Reason: reason,
 	}, at)
 }
 
 // storeTriage stores triage of epic, once.
-func (r *Runner) storeTriage(ctx context.Context, epic store.EpicRow, triage store.GateTriage, at time.Time) error {
+func (r *Runner) storeTriage(ctx context.Context, epic store.ChangeRow, triage store.GateTriage, at time.Time) error {
 	if err := r.store.RecordGateTriage(ctx, epic.ID, triage, at); err != nil {
 		return fmt.Errorf("record triage of check %s of node %s: %w", triage.Check, triage.Path, err)
 	}

@@ -28,7 +28,7 @@ func NewEpicReviewers() *EpicReviewers {
 var _ Reviewers = (*EpicReviewers)(nil)
 
 // Epic returns the enabled epic-stage reviewers of epic in their merged order, each with its verify switch.
-func (EpicReviewers) Epic(epic store.EpicRow) []kinds.Reviewer {
+func (EpicReviewers) Epic(epic store.ChangeRow) []kinds.Reviewer {
 	stage := reviewers.ForStage(epic.Reviewers, reviewers.StageEpic)
 	out := make([]kinds.Reviewer, 0, len(stage))
 	for _, rev := range stage {
@@ -46,7 +46,7 @@ func (EpicReviewers) Epic(epic store.EpicRow) []kinds.Reviewer {
 // release review prompt, which names the promise and the steps of the release. A reviewer enabled at both stages is
 // started as an epic-stage reviewer. A name that is not an enabled reviewer of either stage is an error.
 func (EpicReviewers) Start(
-	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
+	_ context.Context, epic store.ChangeRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	var (
 		rev    reviewers.Reviewer
@@ -120,7 +120,7 @@ func reviewedChange(base, revision string) string {
 // step with its target, its undo and the kind it runs as when it names one, its Must Not Ship entries, the epic's
 // own change from base, where the candidate revision meets origin's main, to revision (releasedChange), and the epic's
 // Decisions section after it (withDecisions).
-func releaseReviewPrompt(epic store.EpicRow, base, revision string) string {
+func releaseReviewPrompt(epic store.ChangeRow, base, revision string) string {
 	steps := make([]string, len(epic.ReleaseSteps))
 	for i, step := range epic.ReleaseSteps {
 		steps[i] = fmt.Sprintf("%s (target %s, undo %s", step.Step, step.Target, step.Undo)
@@ -158,7 +158,7 @@ func releasedChange(base, revision string) string {
 // its Must Not Ship entries, the amendments of its Requirements' evidence items when it has any (see amendmentBullets),
 // the gate-needed changes its tasks declared under the heading that says when each is in scope
 // (build.EpicGateChangeItems), and the change from base to revision.
-func epicStageReviewPrompt(epic store.EpicRow, base, revision string) string {
+func epicStageReviewPrompt(epic store.ChangeRow, base, revision string) string {
 	requirements := make([]string, len(epic.Requirements))
 	for i, requirement := range epic.Requirements {
 		requirements[i] = requirement.ID + ": " + requirement.Text

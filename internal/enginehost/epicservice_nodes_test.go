@@ -146,9 +146,9 @@ func TestEpicGetNodeRunsReturnTheRowsOfEachKind(t *testing.T) {
 	// run's spec is the item its Requirement stores, which fullEpicRequest sets to epicTestItem.
 	for _, run := range []store.EvidenceRun{
 		{ID: store.NodeWorkID("run-evidence", 1, "R1"), Epic: epicServiceID, Item: "R1", Revision: nodesRevision,
-			Phase: "red", Source: "captured", Spec: evidenceItemOf(epicTestItem()), Created: at},
+			Phase: "red", Source: "captured", Spec: store.EvidenceItemOf(epicTestItem()), Created: at},
 		{ID: store.NodeWorkID("run-evidence", 2, "R2"), Epic: epicServiceID, Item: "R2", Revision: nodesRevision,
-			Phase: "red", Source: "captured", Spec: evidenceItemOf(epicTestItem()), Created: at},
+			Phase: "red", Source: "captured", Spec: store.EvidenceItemOf(epicTestItem()), Created: at},
 	} {
 		if err := st.AddEvidenceRun(ctx, run); err != nil {
 			t.Fatalf("AddEvidenceRun %s: %v", run.ID, err)
@@ -282,7 +282,7 @@ func TestEpicGetEvidenceNodeListsTheRerunThatDecides(t *testing.T) {
 	for _, id := range []string{first, rerun} {
 		if err := st.AddEvidenceRun(ctx, store.EvidenceRun{
 			ID: id, Epic: epicServiceID, Item: "R1", Revision: nodesRevision, Phase: "red", Source: "captured",
-			Spec: evidenceItemOf(epicTestItem()), Created: at,
+			Spec: store.EvidenceItemOf(epicTestItem()), Created: at,
 		}); err != nil {
 			t.Fatalf("AddEvidenceRun %s: %v", id, err)
 		}

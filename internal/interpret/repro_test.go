@@ -23,8 +23,8 @@ const reproBuiltBatch = "plan/S1/integrate"
 
 // reproRequirements are the Requirements of a repro test's epic: R1, a test item that names reproTestFile and captures
 // scripts/check at a limit of 60 seconds.
-func reproRequirements() []store.EpicRequirement {
-	return []store.EpicRequirement{{
+func reproRequirements() []store.ChangeRequirement {
+	return []store.ChangeRequirement{{
 		ID: "R1", Text: "the runner runs", Item: evidence.Item{
 			Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 			Conclusion: "the runner runs", Judge: "a judge", Kind: evidence.KindTest, Tests: []string{reproTestFile},
@@ -43,7 +43,7 @@ func newReproWorld(t *testing.T, opts ...integrateOption) *integrateWorld {
 	s, path := openNodeStore(t)
 	repo, base := nodeRepo(t)
 	nodeGit(t, repo, "update-ref", integrateBranch, base)
-	if err := s.CreateEpic(context.Background(), store.EpicRow{
+	if err := s.CreateEpic(context.Background(), store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Reproduce the batches", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Gates: nodeGates(), DoneGates: []string{integrateDoneGate},
 		Requirements: reproRequirements(), Workflow: o.pin,
@@ -68,7 +68,7 @@ func (w *integrateWorld) toReproGate() string {
 	first := w.commit(w.base, reproTestFile, "one\n")
 	second := w.commit(w.base, "b.go", "two\n")
 	w.pass()
-	completeTurn(w.t, w.s, store.EpicPlan{
+	completeTurn(w.t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("test", reproTestFile), runTask("other", "b.go")},
 		Outline: "two tasks", Outcome: "complete",
 	})
@@ -89,7 +89,7 @@ func toBuiltReproduction(t *testing.T) *integrateWorld {
 	w.pass()
 	endCost(t, w.s)
 	w.pass()
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("only", reproTestFile)}, Outline: "one task",
 		Outcome: "complete",
 	})
@@ -177,7 +177,7 @@ func TestBuiltInReproductionDecidesBuilt(t *testing.T) {
 			completeTurn(
 				t,
 				w.s,
-				store.EpicPlan{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
+				store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
 			)
 			w.pass()
 

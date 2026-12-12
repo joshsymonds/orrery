@@ -162,7 +162,7 @@ const sectionOfField: Readonly<Record<string, string>> = {
 
 // qualityBar is the fixed line every contract's checks carry for the Quality Bar, in round 8's words.
 const qualityBar =
-  "Fixed for every epic: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect.";
+  "Fixed for every Change: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect.";
 
 // qualityBarPrefix opens the Quality Bar line a contract's checks carry verbatim, which the fixed line stands for.
 const qualityBarPrefix = "Quality Bar:";

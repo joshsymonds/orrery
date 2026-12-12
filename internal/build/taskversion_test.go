@@ -182,7 +182,7 @@ func versionAcceptedCases() []versionCase {
 // or ask's, refuses the return that breaks it with the line that names it, and a version within the rules passes.
 func TestTaskVersionOrchestratorCheckRefusesAVersionOutOfShape(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	for _, tc := range append(versionRefusalCases(), versionAcceptedCases()...) {
 		t.Run(tc.name, func(t *testing.T) {

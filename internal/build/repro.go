@@ -12,7 +12,7 @@ import (
 // whether the check started. The reproduction is the task's base with the commit's test files, pinned under the repro
 // ref of the check's id, and the item's capture runs there as the check under that id. A failure is reported, and the
 // task waits for the next pass, which asks again.
-func (r *Runner) reproduce(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+func (r *Runner) reproduce(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	if r.checks == nil {
 		r.failed(ctx, epic.ID, seq, "run reproduction", errors.New("the runner has no checks to run a reproduction"))

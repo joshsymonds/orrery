@@ -102,7 +102,7 @@ class ContractWorkTest {
             CW_EPIC,
             "building · 16m",
             "One requirement is proven, two are being worked on, and one has not started.",
-            "open the epic",
+            "open the Change",
         )
     }
 

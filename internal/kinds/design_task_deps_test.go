@@ -19,7 +19,7 @@ func TestDesignTaskDepsTaskWithNoDependsOnRuns(t *testing.T) {
 		{
 			"task with no depends_on runs beside a pending design task of its turn",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen},
 			}, nil),
@@ -28,7 +28,7 @@ func TestDesignTaskDepsTaskWithNoDependsOnRuns(t *testing.T) {
 		{
 			"task with no depends_on runs beside a failed design task it does not name",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskFailed, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen},
 			}, nil),
@@ -37,7 +37,7 @@ func TestDesignTaskDepsTaskWithNoDependsOnRuns(t *testing.T) {
 		{
 			"design task with no depends_on runs beside another pending design task",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign},
 			}, nil),
@@ -51,7 +51,7 @@ func TestDesignTaskDepsTaskWithNoDependsOnRuns(t *testing.T) {
 // a task of its own turn waits for that task, and that task, naming nothing, runs at once.
 func TestDesignTaskDepsDesignDependingOnATaskOfItsTurn(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		{Seq: 1, Turn: 1, Status: taskOpen},
 		{Seq: 2, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign, DependsOn: []int64{1}},
 		{Seq: 3, Turn: 1, Status: taskOpen, DependsOn: []int64{2}},
@@ -68,14 +68,14 @@ func TestDesignTaskDepsDesignDependingOnATaskOfItsTurn(t *testing.T) {
 // task is integrated, as it waits for any task it names, and also for its other dependencies.
 func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 	t.Parallel()
-	integratedDesign := store.EpicTask{
+	integratedDesign := store.ChangeTask{
 		Seq: 1, Turn: 1, Status: taskDone, Kind: store.TaskKindDesign, Batch: rollingBatch,
 	}
 	cases := []decideCase{
 		{
 			"pending named design task gives none",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, nil),
@@ -84,7 +84,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 		{
 			"named design task claimed by a running integrate run gives none",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				integratedDesign,
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, []store.NodeRun{rollingBatchRun(store.NodeRunning, "")}),
@@ -93,7 +93,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 		{
 			"named design task integrated by an ended run that composed it runs",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				integratedDesign,
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, []store.NodeRun{rollingBatchRun(runEnded, rollingComposed)}),
@@ -102,7 +102,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 		{
 			"integrated named design task with a pending other dependency gives none",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				integratedDesign,
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1, 3}},
 				{Seq: 3, Turn: 1, Status: taskOpen},
@@ -112,7 +112,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 		{
 			"integrated named design task and integrated other dependency run",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				integratedDesign,
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1, 3}},
 				{Seq: 3, Turn: 1, Status: taskDone, Batch: rollingBatch},
@@ -122,7 +122,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 		{
 			"started task naming a pending design task is not held",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskOpen, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}, Build: store.TaskBuild{Stage: "implement"}},
 			}, nil),
@@ -137,7 +137,7 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 func TestDesignTaskDepsLostNamedDesignWakesPlanner(t *testing.T) {
 	t.Parallel()
 	stranded := rollingRows(
-		[]store.EpicTask{
+		[]store.ChangeTask{
 			{Seq: 1, Turn: 1, Status: taskDone, Kind: store.TaskKindDesign, Batch: rollingBatch},
 			{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 		},
@@ -148,7 +148,7 @@ func TestDesignTaskDepsLostNamedDesignWakesPlanner(t *testing.T) {
 		{
 			"failed named design task wakes the planner",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskFailed, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, nil),
@@ -157,7 +157,7 @@ func TestDesignTaskDepsLostNamedDesignWakesPlanner(t *testing.T) {
 		{
 			"named design task that ended as a gap wakes the planner",
 			rollingNode(2),
-			rollingRows([]store.EpicTask{
+			rollingRows([]store.ChangeTask{
 				{Seq: 1, Turn: 1, Status: taskGap, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, nil),

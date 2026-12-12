@@ -16,7 +16,7 @@ func TestReleaseCorrectingWithoutPlanReplansGapQuestion(t *testing.T) {
 	node := releaseNode(1, "", "")
 	node.Run.Path = "release"
 	correcting := func(runs ...store.NodeRun) Rows {
-		return Rows{Epic: store.EpicRow{ID: releaseEpicID, Phase: phaseCorrecting}, Runs: runs}
+		return Rows{Epic: store.ChangeRow{ID: releaseEpicID, Phase: phaseCorrecting}, Runs: runs}
 	}
 	plan := func(path, state string) store.NodeRun {
 		return store.NodeRun{Path: path, Kind: kindPlan, State: state}

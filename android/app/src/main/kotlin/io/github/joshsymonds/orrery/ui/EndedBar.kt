@@ -21,10 +21,10 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.CoroutineScope
 
-private const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the epic again…"
+private const val NO_ANSWER = "The server did not answer, so the move may have gone through. Reading the Change again…"
 private const val CONTINUE_LABEL = "Continue in a new conversation"
 private const val STEER_LABEL = "Steer from another…"
-private const val NEXT_CLAUSE = "Continue it in a new conversation, which starts with the contract and the epic’s log, " +
+private const val NEXT_CLAUSE = "Continue it in a new conversation, which starts with the contract and the Change’s log, " +
     "or move it to one that is running."
 
 /** The lead of an epic whose steering conversation has ended, and the epic still runs. */

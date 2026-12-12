@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/contracttext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -53,7 +54,7 @@ func (s *contractService) ReviseContract(
 	if err != nil {
 		return nil, epicStoreError(fmt.Errorf("read version %d of contract %s: %w", newest.Version, id, err))
 	}
-	rows, sections := contractChanges(prev, &v1.ContractVersion{Contract: contract, Decisions: decisions})
+	rows, sections := contracttext.Changes(prev, &v1.ContractVersion{Contract: contract, Decisions: decisions})
 	version, err := contractVersionOf(
 		id, contract, decisions, req.Msg.GetWords(), writer, s.contracts.Now().Unix())
 	if err != nil {
@@ -89,7 +90,7 @@ func NotProposedRefusal(state string) string {
 		return "state: set_aside, not proposed: contract_reopen makes it proposed again"
 	case store.ContractAccepted:
 		return "state: accepted, not proposed: while no epic holds its id, contract_set_aside and then contract_reopen " +
-			"make it proposed again; once an epic holds it, the contract is that epic's record, and epic_close closes " +
+			"make it proposed again; once an epic holds it, the contract is that epic's record, and change_close closes " +
 			"the epic"
 	}
 	return fmt.Sprintf("state: %s, not proposed", state)
@@ -152,6 +153,9 @@ func (s *contractService) AcceptContract(
 ) (*connect.Response[v1.AcceptContractResponse], error) {
 	if err := s.ready(); err != nil {
 		return nil, err
+	}
+	if s.delivery {
+		return nil, refuseEpic(connect.CodeFailedPrecondition, store.ErrDeliveryBeginRequired.Error())
 	}
 	id := req.Msg.GetId()
 	session, err := s.changeSession(ctx, req.Header())
@@ -250,7 +254,7 @@ func (s *contractService) acceptOpenOf(ctx context.Context, id string, accepting
 }
 
 // acceptedAlready returns the refusal of an accept of the contract id, which is accepted already: it says so, and names
-// the epic that holds its id with that epic's phase, or that no epic holds it yet and epic_create makes one. A failed
+// the execution that holds its id with its phase, or how to review and begin its Plan. A failed
 // read of the designs is internal.
 func (s *contractService) acceptedAlready(ctx context.Context, id string) error {
 	designs, err := s.contracts.Store.Designs(ctx)
@@ -261,13 +265,13 @@ func (s *contractService) acceptedAlready(ctx context.Context, id string) error 
 		for _, member := range record.Contracts {
 			if member.ID == id && member.Epic != "" {
 				return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
-					"state: accepted already, and epic %s holds it, in phase %s; epic_get reads the epic",
+					"state: accepted already, and epic %s holds it, in phase %s; change_get reads the epic",
 					member.Epic, member.EpicPhase))
 			}
 		}
 	}
 	return refuseEpic(connect.CodeFailedPrecondition,
-		"state: accepted already, and no epic holds it yet; epic_create makes its epic")
+		"state: accepted already; review the Plan with plan_get, then show it to the owner to begin")
 }
 
 // acceptRefusal returns the refusal a store accept of the contract id gets.
@@ -279,6 +283,8 @@ func acceptRefusal(id string, err error) error {
 		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal(StateOf(err)))
 	case errors.Is(err, store.ErrOpenDecisions):
 		return refuseEpic(connect.CodeFailedPrecondition, "decisions: "+err.Error())
+	case errors.Is(err, store.ErrDeliveryBeginRequired):
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
 	default:
 		return epicStoreError(err)
 	}
@@ -366,10 +372,12 @@ func setAsideRefusal(id string, err error) error {
 	switch {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
+	case errors.Is(err, store.ErrContractDelivery):
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrContractEpic):
 		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
 			"state: accepted, and an epic holds its id: the contract is the record of epic %s and is not set aside; "+
-				"epic_close closes that epic to stop its work", id))
+				"change_close closes that epic to stop its work", id))
 	case errors.Is(err, store.ErrContractState):
 		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
 			"state: %s: only a proposed contract, or an accepted one that no epic holds, is set aside; a set aside "+

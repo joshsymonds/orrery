@@ -33,7 +33,7 @@ func TestIntegratedReadsTheClaimingRunOfTheTask(t *testing.T) {
 		{"absent", false},
 	}
 	for _, tc := range cases {
-		if got := Integrated(runs, EpicTask{Seq: 5, Batch: tc.batch}); got != tc.want {
+		if got := Integrated(runs, ChangeTask{Seq: 5, Batch: tc.batch}); got != tc.want {
 			t.Errorf("Integrated with batch %q = %v, want %v", tc.batch, got, tc.want)
 		}
 	}

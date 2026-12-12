@@ -16,8 +16,8 @@ import (
 // Subject is what a verifier step checks a finding of: the epic, its task at task stage and nil at epic stage, and the
 // base and revision the change spans.
 type Subject struct {
-	Epic           store.EpicRow
-	Task           *store.EpicTask
+	Epic           store.ChangeRow
+	Task           *store.ChangeTask
 	Base, Revision string
 }
 
@@ -108,7 +108,11 @@ const VerifierSchema = `{
 // from base to revision, the finding with its citation, location, evidence and verify-by step, and runs, the test runs
 // the reviewer asked for.
 func VerifierPrompt(
-	epic store.EpicRow, task store.EpicTask, base, revision string, finding store.TaskFinding, runs []store.NodeCheck,
+	epic store.ChangeRow,
+	task store.ChangeTask,
+	base, revision string,
+	finding store.TaskFinding,
+	runs []store.NodeCheck,
 ) string {
 	body := slices.Concat(
 		[]string{
@@ -132,7 +136,7 @@ func VerifierPrompt(
 // Requirement it declares, the gate-needed changes its tasks declared under the heading that says when each is in
 // scope, the range the change spans from base to revision, the finding, and runs, the test runs the reviewer asked for.
 func epicVerifierPrompt(
-	epic store.EpicRow, base, revision string, finding store.TaskFinding, runs []store.NodeCheck,
+	epic store.ChangeRow, base, revision string, finding store.TaskFinding, runs []store.NodeCheck,
 ) string {
 	ids := make([]string, len(epic.Requirements))
 	for i, requirement := range epic.Requirements {

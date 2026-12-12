@@ -317,7 +317,7 @@ function conversationShown(container: HTMLElement): HTMLElement | null {
 
 // epicSection is the epic drawn as the page, or null when it is not drawn.
 function epicSection(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>('section[aria-label="epic"]');
+  return container.querySelector<HTMLElement>('section[aria-label="Change"]');
 }
 
 // footButton is the button the epic's foot bar draws, or null when there is none.

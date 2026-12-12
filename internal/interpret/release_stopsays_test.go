@@ -156,7 +156,7 @@ func stopSaysAnswered(t *testing.T, w replanWorld, choice string, action store.E
 	t.Helper()
 	ctx := t.Context()
 	stop, _ := w.claimReplanTurn()
-	if err := w.s.CompleteTurn(ctx, runEpic, stop.Seq, store.EpicPlan{
+	if err := w.s.CompleteTurn(ctx, runEpic, stop.Seq, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "the release stopped at step 3", Outcome: "wait",
 		Questions: []store.EpicQuestionInput{stopSaysQuestion()},
 	}, runClock()); err != nil {
@@ -179,7 +179,7 @@ func stopSaysAnswered(t *testing.T, w replanWorld, choice string, action store.E
 	if causes := triggerCauses(t, w.s, "answer:"); len(causes) != 1 {
 		t.Fatalf("answer triggers = %q, want the one the answer stored", causes)
 	}
-	if err = w.s.CompleteTurn(ctx, runEpic, next.Seq, store.EpicPlan{
+	if err = w.s.CompleteTurn(ctx, runEpic, next.Seq, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "the owner answered " + choice, Outcome: "work",
 		Actions: []store.EpicActionInput{action},
 	}, runClock()); err != nil {

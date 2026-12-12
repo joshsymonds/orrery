@@ -40,7 +40,7 @@ function nameOf(stage: Element): string {
 test("EpicRecord: Track draws the five stages in order, each with its name and its words", () =>
   withRender(stages, (container) => {
     const nav = container.querySelector("nav.track");
-    assert.equal(nav?.getAttribute("aria-label"), "where this epic is");
+    assert.equal(nav?.getAttribute("aria-label"), "where this Change is");
     const marks = stageElements(container);
     assert.deepEqual(marks.map(nameOf), ["Contract", "Build", "Review", "Release", "Report"]);
     assert.deepEqual(

@@ -13,7 +13,7 @@ import (
 
 // RunTask runs the evidence item of task T<task> of epic at revision, in phase red or green, and stores the run under
 // the caller's id. It is Run for a task's item: the run's Item is T<task>. Its Spec is the item the task names, except
-// in phase red while the task has a checking version (store.EpicTask.Checking): the red run then judges that version's
+// in phase red while the task has a checking version (store.ChangeTask.Checking): the red run then judges that version's
 // item, and its Spec is that item. A stored run with id is returned as it is, and nothing starts; the id is checked
 // first, and a stored run is returned whatever the other arguments are. An id that is not 32 lowercase hex digits, a
 // task the epic does not have, a task whose item is the zero value, and a bad phase are refused with an error matching
@@ -27,7 +27,7 @@ func (e *Evidence) RunTask(
 		store.EvidenceRun{
 			ID: id, Epic: epic, Item: fmt.Sprintf("T%d", task), Revision: revision, Phase: phase, Retried: retried,
 		},
-		func(row store.EpicRow) (evidence.Item, error) {
+		func(row store.ChangeRow) (evidence.Item, error) {
 			return evidenceRunTaskItemOf(row, task, phase)
 		},
 	)
@@ -44,7 +44,7 @@ func (e *Evidence) RunItem(
 	ctx context.Context, id, epic, item, revision, phase string, retried bool,
 ) (store.EvidenceRun, error) {
 	return e.runUnder(ctx, store.EvidenceRun{ID: id, Epic: epic, Item: item, Revision: revision, Phase: phase,
-		Retried: retried}, func(row store.EpicRow) (evidence.Item, error) {
+		Retried: retried}, func(row store.ChangeRow) (evidence.Item, error) {
 		return evidenceRunItemOf(row, item)
 	})
 }
@@ -61,8 +61,8 @@ func (e *Evidence) RunAmendment(
 	ctx context.Context, id, epic, requirement string, spec evidence.Item, revision, phase string,
 ) (store.EvidenceRun, error) {
 	asked := store.EvidenceRun{ID: id, Epic: epic, Item: requirement, Revision: revision, Phase: phase, Retried: true}
-	return e.runUnder(ctx, asked, func(row store.EpicRow) (evidence.Item, error) {
-		if !slices.ContainsFunc(row.Requirements, func(r store.EpicRequirement) bool { return r.ID == requirement }) {
+	return e.runUnder(ctx, asked, func(row store.ChangeRow) (evidence.Item, error) {
+		if !slices.ContainsFunc(row.Requirements, func(r store.ChangeRequirement) bool { return r.ID == requirement }) {
 			return evidence.Item{}, fmt.Errorf("%w: no requirement %s", ErrEvidenceRefused, requirement)
 		}
 		if reflect.ValueOf(spec).IsZero() {
@@ -79,7 +79,7 @@ func (e *Evidence) RunAmendment(
 // Otherwise the run is filed with the commit the revision resolves to (see file): a captured item as a brief waiting
 // for its epic's gatherer, and a supplied item as a run driven in the background.
 func (e *Evidence) runUnder(
-	ctx context.Context, asked store.EvidenceRun, specOf func(store.EpicRow) (evidence.Item, error),
+	ctx context.Context, asked store.EvidenceRun, specOf func(store.ChangeRow) (evidence.Item, error),
 ) (store.EvidenceRun, error) {
 	defer e.calls.enter()()
 	if err := checkID(asked.ID); err != nil {
@@ -121,9 +121,9 @@ func (e *Evidence) runUnder(
 }
 
 // evidenceRunTaskItemOf returns the evidence item a run of task T<task> of row in phase is held to
-// (store.EpicTask.RunItem). A task the epic does not have, and an item that is the zero value, are refused with an error
+// (store.ChangeTask.RunItem). A task the epic does not have, and an item that is the zero value, are refused with an error
 // matching ErrEvidenceRefused that names the task.
-func evidenceRunTaskItemOf(row store.EpicRow, task int64, phase string) (evidence.Item, error) {
+func evidenceRunTaskItemOf(row store.ChangeRow, task int64, phase string) (evidence.Item, error) {
 	for _, planned := range row.Tasks {
 		if planned.Seq != task {
 			continue

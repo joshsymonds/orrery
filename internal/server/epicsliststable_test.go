@@ -22,7 +22,7 @@ func TestEpicsListAnswersTheSameEpicsWhileNothingChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Outline: "Synthetic outline.",
 		Outcome: "Synthetic outcome.",
 		Questions: []store.EpicQuestionInput{{

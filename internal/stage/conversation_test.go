@@ -209,6 +209,20 @@ func TestRecordsConversationPassesOwnerServe(t *testing.T) {
 	}
 }
 
+func TestContinuePromptPointsToLogWithoutReplayingHistory(t *testing.T) {
+	t.Parallel()
+	log := []store.DesignLogLine{
+		{Seq: 1, Words: "earlier secret"},
+		{Seq: 2, What: "approach recorded", Words: strings.Repeat("large", 20000)},
+	}
+	prompt := continuePrompt(store.DesignRecord{ID: "d", Conversation: "previous"}, log)
+	if strings.Contains(prompt, "earlier secret") || len(prompt) > 1024 ||
+		!strings.Contains(prompt, "part line by seq") ||
+		!strings.Contains(prompt, "Latest log entry 2") {
+		t.Fatalf("unexpected prompt: %.1024s", prompt)
+	}
+}
+
 // TestRecordsConversationContinueStartsInWorkingDirectory checks that ContinueDesign starts a session in the directory
 // of the working conversation's sessions row, with a prompt that names the design, its title, the conversation it
 // continues and its log, and that the design then has the new session as its working conversation, with the continued
@@ -230,7 +244,8 @@ func TestRecordsConversationContinueStartsInWorkingDirectory(t *testing.T) {
 	if len(sessions.starts) != 1 || sessions.starts[0].Dir != "/synthetic/dir" {
 		t.Fatalf("starts = %+v, want one start in the working conversation's directory", sessions.starts)
 	}
-	for _, words := range []string{stageDesign, "Design one", conversationWorking, "approach recorded", approachKeep} {
+	for _, words := range []string{stageDesign, "Design one", conversationWorking, "approach recorded", approachKeep,
+		"design_guide", "design_stage", "plan_get", "plan_decide"} {
 		if !strings.Contains(sessions.starts[0].Prompt, words) {
 			t.Fatalf("prompt = %q, want it to name %q", sessions.starts[0].Prompt, words)
 		}

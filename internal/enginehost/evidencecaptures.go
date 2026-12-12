@@ -78,7 +78,7 @@ type CaptureStore interface {
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
 	CountOpenBriefsAt(ctx context.Context, repository, commit string) (int, error)
 	AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]store.EvidenceRun, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	EvidenceGathererOf(ctx context.Context, step string) (store.EvidenceGatherer, bool, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
@@ -419,7 +419,7 @@ func (c *Captures) roleOf(ctx context.Context, caller string) (string, error) {
 
 // epicOn returns the stored row of epic and the Host it lives on, which its captures' git, worktrees and artifact reads
 // run on.
-func (c *Captures) epicOn(ctx context.Context, epic string) (store.EpicRow, hostexec.Host, error) {
+func (c *Captures) epicOn(ctx context.Context, epic string) (store.ChangeRow, hostexec.Host, error) {
 	row, _, host, err := c.captureOn(ctx, epic, "")
 	return row, host, err
 }
@@ -428,28 +428,28 @@ func (c *Captures) epicOn(ctx context.Context, epic string) (store.EpicRow, host
 // or not (see recordHost), and the host that capture runs on.
 func (c *Captures) briefsOn(
 	ctx context.Context, epic string, afterRelease bool,
-) (store.EpicRow, string, hostexec.Host, error) {
+) (store.ChangeRow, string, hostexec.Host, error) {
 	field, err := recordHost(afterRelease, c.controller)
 	if err != nil {
-		return store.EpicRow{}, "", nil, err
+		return store.ChangeRow{}, "", nil, err
 	}
 	row, _, host, err := c.captureOn(ctx, epic, field)
 	if err != nil {
-		return store.EpicRow{}, "", nil, err
+		return store.ChangeRow{}, "", nil, err
 	}
 	return row, field, host, nil
 }
 
 // captureOn returns the stored row of epic, the name of the host a capture whose Host is host runs on, and that Host (see
 // recordName). host is "" for a capture on the host its epic is stored on.
-func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.EpicRow, string, hostexec.Host, error) {
+func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.ChangeRow, string, hostexec.Host, error) {
 	row, err := c.store.Epic(ctx, epic)
 	if err != nil {
-		return store.EpicRow{}, "", nil, fmt.Errorf("epic %s: %w", epic, err)
+		return store.ChangeRow{}, "", nil, fmt.Errorf("epic %s: %w", epic, err)
 	}
 	name, resolved, err := hostOfRecord(ctx, c.store, c.hosts, epic, host)
 	if err != nil {
-		return store.EpicRow{}, "", nil, err
+		return store.ChangeRow{}, "", nil, err
 	}
 	return row, name, resolved, nil
 }
@@ -459,7 +459,7 @@ func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.Epic
 // grant places the capture on (see captureRoutes), and runs the capture here when the grant places it on this host. Any other
 // runner is the one the project of row names at its base, read through host, and found is false when that project names no
 // runner of the name.
-func runnerPrefix(ctx context.Context, host hostexec.Host, row store.EpicRow, runner string) ([]string, bool, error) {
+func runnerPrefix(ctx context.Context, host hostexec.Host, row store.ChangeRow, runner string) ([]string, bool, error) {
 	if runner == localRunnerName {
 		return nil, true, nil
 	}
@@ -478,7 +478,7 @@ func runnerPrefix(ctx context.Context, host hostexec.Host, row store.EpicRow, ru
 func namedRunner(
 	ctx context.Context,
 	host hostexec.Host,
-	row store.EpicRow,
+	row store.ChangeRow,
 	runner string,
 ) (ProjectRunner, bool, error) {
 	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)

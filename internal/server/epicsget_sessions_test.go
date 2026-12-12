@@ -115,13 +115,13 @@ func TestEpicsGetSessionsNewestCallFirst(t *testing.T) {
 	addSessionsRows(t, s)
 	first := epicSessionsStart()
 	second := first.Add(time.Minute)
-	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "epic_get", first)
+	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "change_get", first)
 	recordSessionsCall(t, s, store.EpicCaller{Server: "-L orrery", Pane: "%1"}, "epic_step", second)
 
 	got := epicsGet(t, epicSessionsClient(t, store.NewReader(path)), epicSessionsEpic).GetSessions()
 	assertEpicSessions(t, got, []*orreryv1.EpicSession{
 		{Id: "orrery-1", Pane: "%1", Label: "worker one", Call: "epic_step", At: second.Unix()},
-		{Id: "engine-session", Label: "reviews", Call: "epic_get", At: first.Unix()},
+		{Id: "engine-session", Label: "reviews", Call: "change_get", At: first.Unix()},
 	})
 }
 
@@ -130,7 +130,7 @@ func TestEpicsGetSessionsLeavesOutRemovedSession(t *testing.T) {
 	s, path := openSessionsStore(t)
 	addSessionsRows(t, s)
 	first := epicSessionsStart()
-	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "epic_get", first)
+	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "change_get", first)
 	recordSessionsCall(t, s, store.EpicCaller{Server: "-L orrery", Pane: "%1"}, "epic_step", first.Add(time.Minute))
 	// The server now lists no panes, so orreryd removes the pane row orrery-1 and its call stays in the table.
 	if err := s.SyncServer(t.Context(), "", "-L orrery", nil, first.Add(2*time.Minute)); err != nil {
@@ -139,7 +139,7 @@ func TestEpicsGetSessionsLeavesOutRemovedSession(t *testing.T) {
 
 	got := epicsGet(t, epicSessionsClient(t, store.NewReader(path)), epicSessionsEpic).GetSessions()
 	assertEpicSessions(t, got, []*orreryv1.EpicSession{
-		{Id: "engine-session", Label: "reviews", Call: "epic_get", At: first.Unix()},
+		{Id: "engine-session", Label: "reviews", Call: "change_get", At: first.Unix()},
 	})
 }
 
@@ -150,7 +150,7 @@ func TestEpicsGetSessionsSecondCallReplacesFirst(t *testing.T) {
 	first := epicSessionsStart()
 	second := first.Add(time.Minute)
 	pane := store.EpicCaller{Server: "-L orrery", Pane: "%1"}
-	recordSessionsCall(t, s, pane, "epic_get", first)
+	recordSessionsCall(t, s, pane, "change_get", first)
 	recordSessionsCall(t, s, pane, "epic_step", second)
 
 	got := epicsGet(t, epicSessionsClient(t, store.NewReader(path)), epicSessionsEpic).GetSessions()
@@ -182,12 +182,12 @@ func TestEpicsGetSessionsCreatorConversationMarksCreator(t *testing.T) {
 	addSessionsRows(t, s)
 	first := epicSessionsStart()
 	second := first.Add(time.Minute)
-	recordSessionsCall(t, s, store.EpicCaller{Server: "-L orrery", Pane: "%1"}, "epic_create", first)
-	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "epic_get", second)
+	recordSessionsCall(t, s, store.EpicCaller{Server: "-L orrery", Pane: "%1"}, "change_create", first)
+	recordSessionsCall(t, s, store.EpicCaller{Session: "engine-session"}, "change_get", second)
 
 	got := epicsGet(t, epicSessionsClient(t, store.NewReader(path)), epicSessionsEpic).GetSessions()
 	assertEpicSessions(t, got, []*orreryv1.EpicSession{
-		{Id: "engine-session", Label: "reviews", Call: "epic_get", At: second.Unix()},
-		{Id: "orrery-1", Pane: "%1", Label: "worker one", Call: "epic_create", At: first.Unix(), Creator: true},
+		{Id: "engine-session", Label: "reviews", Call: "change_get", At: second.Unix()},
+		{Id: "orrery-1", Pane: "%1", Label: "worker one", Call: "change_create", At: first.Unix(), Creator: true},
 	})
 }

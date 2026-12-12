@@ -34,10 +34,11 @@ const designStageUnavailable = "design stage service unavailable"
 // contract commands are.
 type designsServer struct {
 	orreryv1connect.UnimplementedDesignsHandler
-	reader  *store.Reader
-	stage   enginev1connect.StageClient
-	timeout time.Duration
-	clock   rpcretry.Clock
+	reader   *store.Reader
+	stage    enginev1connect.StageClient
+	delivery deliveryServer
+	timeout  time.Duration
+	clock    rpcretry.Clock
 }
 
 // Dispose forwards the owner's disposition of a ledger item of a design to orreryd, as the owner through serve, with
@@ -64,12 +65,32 @@ func (d designsServer) Dispose(
 	}), nil
 }
 
-// Begin answers unimplemented until magnum-contract-stage fills it in.
+// Begin resolves the design's agreement and starts exactly the plan the owner saw. Decide checks both versions
+// again inside the one transaction that accepts the agreement and creates all of its changes.
 func (d designsServer) Begin(
-	_ context.Context,
-	_ *connect.Request[orreryv1.DesignsBeginRequest],
+	ctx context.Context,
+	req *connect.Request[orreryv1.DesignsBeginRequest],
 ) (*connect.Response[orreryv1.DesignsBeginResponse], error) {
-	return nil, magnumUnfilled("Designs.Begin", magnumContractStageEpic)
+	read, err := d.delivery.Get(ctx, connect.NewRequest(&orreryv1.DeliveryGetRequest{Design: req.Msg.GetId()}))
+	if err != nil {
+		return nil, err
+	}
+	record := read.Msg.GetRecord()
+	if req.Msg.GetVersion() != record.GetVersion() || req.Msg.GetPlan() != record.GetPlan().GetRevision() {
+		return nil, listError(connect.CodeAborted, "read this design's current agreement and plan before beginning")
+	}
+	started, err := d.delivery.decide(ctx, &orreryv1.DeliveryDecideRequest{
+		Contract: record.GetContract(), Version: req.Msg.GetVersion(), Plan: req.Msg.GetPlan(),
+		Action: "begin", Reason: "Begin the displayed agreement and plan.",
+	}, req.Header())
+	if err != nil {
+		return nil, err
+	}
+	order, err := store.DeliveryOrder(started.Msg.GetRecord().GetPlan())
+	if err != nil {
+		return nil, designReadError(err, "read started plan")
+	}
+	return connect.NewResponse(&orreryv1.DesignsBeginResponse{Epics: order}), nil
 }
 
 // Continue forwards the continuation of a design's stage to orreryd, and answers the design read from the reader with
@@ -686,6 +707,7 @@ func designStartsAfterMessages(edges []store.DesignEdgeReason) []*orreryv1.Desig
 func newDesignsHandler(
 	reader *store.Reader,
 	stage enginev1connect.StageClient,
+	delivery deliveryServer,
 	timeout time.Duration,
 	clock rpcretry.Clock,
 	opts ...connect.HandlerOption,
@@ -694,7 +716,7 @@ func newDesignsHandler(
 		timeout = defaultControlTimeout
 	}
 	return orreryv1connect.NewDesignsHandler(
-		designsServer{reader: reader, stage: stage, timeout: timeout, clock: clock},
+		designsServer{reader: reader, stage: stage, delivery: delivery, timeout: timeout, clock: clock},
 		opts...,
 	)
 }

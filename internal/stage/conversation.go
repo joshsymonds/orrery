@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -136,17 +135,27 @@ func (s *Service) stopStarted(ctx context.Context, started string, refusal error
 	return refusal
 }
 
-// continuePrompt returns the prompt a continued session starts with: the design's id and title, the conversation it
-// continues, and each line of the design's log, oldest first.
+// continuePrompt points the new Director at the log rather than replaying unbounded conversation text.
 func continuePrompt(record store.DesignRecord, lines []store.DesignLogLine) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder,
-		"You continue the contract stage of design %s, titled %q. The conversation it continues is session %s.\n",
+		"You are the Director continuing design %s, titled %.120q, from session %s. "+
+			"Call design_guide, then design_stage for the summary; read part log and part line by seq for detail.\n",
 		record.ID, record.Title, record.Conversation)
-	builder.WriteString("The design's log so far, oldest first:\n")
-	for _, line := range lines {
-		fmt.Fprintf(&builder, "%d. %s %s %s [%s] %s\n", line.Seq, time.Unix(line.At, 0).UTC().Format(time.RFC3339),
-			line.Maker, line.What, strings.Join(line.IDs, ", "), line.Words)
+	if len(lines) != 0 {
+		last := lines[len(lines)-1]
+		fmt.Fprintf(
+			&builder,
+			"Latest log entry %d (data): %.120s [%.120s] %.120q.\n",
+			last.Seq,
+			last.What,
+			strings.Join(last.IDs, ", "),
+			last.Words,
+		)
 	}
+	builder.WriteString("Use plan_get by design for the agreement, Plan and proof. Compare ownerBody to body and " +
+		"cumulative decisions. Use plan_decide with reasons; never infer owner assent. Owner (2026-12-12): " +
+		"involve me only if acceptance criteria or the agreement are meaningfully changed or threatened, " +
+		"or implementation would go wildly out of scope.\n")
 	return builder.String()
 }

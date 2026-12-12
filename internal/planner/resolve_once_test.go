@@ -33,11 +33,11 @@ func returnOfTasks(n int, gate, judge string) json.RawMessage {
 
 // hostEpic returns an epic stored on the host remote, whose repository's project file defines the gate lint, with the
 // environ that names a role file defining the judge sonnet-high.
-func hostEpic(t *testing.T) (store.EpicRow, []string) {
+func hostEpic(t *testing.T) (store.ChangeRow, []string) {
 	t.Helper()
 	epic, environ := scratchEpic(t)
 	epic.Host = "remote"
-	epic.Requirements = []store.EpicRequirement{{ID: "R1"}}
+	epic.Requirements = []store.ChangeRequirement{{ID: "R1"}}
 	epic.Base = commitScratch(t, epic.Repository, projectLint)
 	return epic, withRoles(t, environ, "sonnet-high")
 }
@@ -45,7 +45,7 @@ func hostEpic(t *testing.T) (store.EpicRow, []string) {
 // hostCallsOfCheck runs the planner return check of epic on plan, with every host read made through a recorder, and
 // returns the check's refusals and the calls the host received.
 func hostCallsOfCheck(
-	t *testing.T, epic store.EpicRow, environ []string, plan json.RawMessage,
+	t *testing.T, epic store.ChangeRow, environ []string, plan json.RawMessage,
 ) ([]string, []hostexectest.Call) {
 	t.Helper()
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
@@ -83,13 +83,13 @@ type countingResolver struct {
 }
 
 // Gate counts the ask of name and refuses it as an unknown gate.
-func (r countingResolver) Gate(_ context.Context, _ store.EpicRow, name string) error {
+func (r countingResolver) Gate(_ context.Context, _ store.ChangeRow, name string) error {
 	r.gates[name]++
 	return fmt.Errorf("resolve gate: %w: %q", gates.ErrUnknown, name)
 }
 
 // Judge counts the ask of name and refuses it as an unknown role.
-func (r countingResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
+func (r countingResolver) Judge(_ context.Context, _ store.ChangeRow, name string) error {
 	r.judges[name]++
 	return fmt.Errorf("resolve judge: %w: %q", roles.ErrNoRole, name)
 }
@@ -99,7 +99,7 @@ func (r countingResolver) Judge(_ context.Context, _ store.EpicRow, name string)
 func TestReturnCheckAsksEachNameOnceAndRefusesEveryTaskThatNamesIt(t *testing.T) {
 	t.Parallel()
 	resolve := countingResolver{gates: map[string]int{}, judges: map[string]int{}}
-	epic := store.EpicRow{ID: "orrery-1234567/demo", Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{ID: "orrery-1234567/demo", Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
 	got := check(t.Context(), returnOfTasks(3, "missing", "nobody"))
 	var want []string

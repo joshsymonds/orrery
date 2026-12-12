@@ -28,7 +28,7 @@ type gapTurnReviewers struct {
 }
 
 // Epic returns the reviewers the fake is given.
-func (r *gapTurnReviewers) Epic(store.EpicRow) []kinds.Reviewer {
+func (r *gapTurnReviewers) Epic(store.ChangeRow) []kinds.Reviewer {
 	return r.enabled
 }
 
@@ -80,7 +80,7 @@ func gapTurnPlanBefore(t *testing.T, s *store.Store) []string {
 
 // gapTurnClaim claims the planner turn the test epic waits on, and completes it with plan. It returns the seq of the
 // claimed turn and the cause of each trigger it claimed.
-func gapTurnClaim(t *testing.T, s *store.Store, plan store.EpicPlan) (int64, []string) {
+func gapTurnClaim(t *testing.T, s *store.Store, plan store.PlannerTurnResult) (int64, []string) {
 	t.Helper()
 	ctx := context.Background()
 	turn, err := s.ClaimTurn(ctx, runEpic, runClock())
@@ -103,8 +103,8 @@ func gapTurnClaim(t *testing.T, s *store.Store, plan store.EpicPlan) (int64, []s
 
 // gapTurnRerunPlan is the planner return of a gap's turn that asks for a rerun of test_parsimony's review, once its cause
 // is fixed.
-func gapTurnRerunPlan() store.EpicPlan {
-	return store.EpicPlan{
+func gapTurnRerunPlan() store.PlannerTurnResult {
+	return store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "the gap's cause is fixed", Outcome: "complete",
 		Actions: []store.EpicActionInput{{
 			Kind: store.ActionRerunReview, Reviewer: testParsimony, Reason: "the gap's cause is fixed",
@@ -284,7 +284,7 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 				return gapTurnPlanBefore(t, s)
 			}
 			planned = true
-			_, causes := gapTurnClaim(t, s, store.EpicPlan{
+			_, causes := gapTurnClaim(t, s, store.PlannerTurnResult{
 				Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("gapped", "internal/interpret/runner.go")},
 				Outline: "one task", Outcome: "complete",
 				Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapTurnFailure}},

@@ -56,7 +56,7 @@ func decisionLoopTurn(askOn string) reviewLoopTurn {
 		for _, trigger := range triggers {
 			causes = append(causes, trigger.Cause)
 		}
-		plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
+		plan := store.PlannerTurnResult{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 		ask := slices.Contains(causes, askOn)
 		if ask {
 			plan.Questions, plan.Outcome = []store.EpicQuestionInput{decisionLoopQuestion()}, "wait"

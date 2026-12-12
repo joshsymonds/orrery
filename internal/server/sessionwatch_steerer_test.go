@@ -35,14 +35,14 @@ func addSteeredEpics(t *testing.T, s *store.Store) {
 		{steerReleaseEpic, "released"},
 		{steerEndEpic, "done"},
 	} {
-		row := store.EpicRow{
+		row := store.ChangeRow{
 			ID: epic.id, Repository: "/work/steer", Title: steerTitle, Phase: epic.phase, Created: at, Changed: at,
 			Steerer: eventEngine,
 		}
 		if err := s.CreateEpic(ctx, row); err != nil {
 			t.Fatalf("CreateEpic %s: %v", epic.id, err)
 		}
-		recorded, err := s.RecordEpicCall(ctx, epic.id, store.EpicCaller{Session: steerCreator}, "epic_create", at)
+		recorded, err := s.RecordEpicCall(ctx, epic.id, store.EpicCaller{Session: steerCreator}, "change_create", at)
 		if err != nil || !recorded {
 			t.Fatalf("RecordEpicCall %s = %v, %v, want true, nil", epic.id, recorded, err)
 		}
@@ -52,7 +52,7 @@ func addSteeredEpics(t *testing.T, s *store.Store) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Outline: "Synthetic outline.",
 		Outcome: "wait",
 		Questions: []store.EpicQuestionInput{{

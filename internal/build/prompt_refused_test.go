@@ -43,7 +43,7 @@ func TestPromptRefusedStepParksWhenNothingChanged(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Step: "unit-step"}
 	first := Decide(View{
-		Epic: decideEpic, Now: faultNow(), Step: promptRefusedStep(), Task: store.EpicTask{Seq: 3, Build: build},
+		Epic: decideEpic, Now: faultNow(), Step: promptRefusedStep(), Task: store.ChangeTask{Seq: 3, Build: build},
 	})
 	if first.Kind != ActFault || first.Fault == nil {
 		t.Fatalf("first prompt fault = %+v, want a free rerun", first)

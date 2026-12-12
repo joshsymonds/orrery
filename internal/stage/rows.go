@@ -183,6 +183,8 @@ func rowWriteError(err error, contract, design string) error {
 		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(enginehost.StateOf(err)))
 	case errors.Is(err, store.ErrNoDesign):
 		return refuse(connect.CodeNotFound, fmt.Sprintf("design: %s not found", design))
+	case errors.Is(err, store.ErrDesignAgreement):
+		return refuse(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrContractExists):
 		return refuse(connect.CodeAlreadyExists,
 			fmt.Sprintf("contract: %s is already held by a contract, an epic or a design", contract))

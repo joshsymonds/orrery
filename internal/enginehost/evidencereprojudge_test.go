@@ -15,7 +15,7 @@ import (
 // reproduction exited 0 with go test -v output that shows one test passing.
 func reproJudgeTestInput() ReproJudgeInput {
 	deliverable := "Rename Widget to Gadget everywhere"
-	task := store.EpicTask{
+	task := store.ChangeTask{
 		Seq: 4, Title: "Rename Widget", Deliverable: deliverable, Version: 2,
 		Versions: []store.TaskVersion{{
 			Version: 2, Source: store.SourceOrchestrator, Reason: "name the test too", State: store.VersionApplied,
@@ -23,7 +23,7 @@ func reproJudgeTestInput() ReproJudgeInput {
 		}},
 	}
 	return ReproJudgeInput{
-		Tasks:      []store.EpicTask{task},
+		Tasks:      []store.ChangeTask{task},
 		Conclusion: "TestGadget passes",
 		Red: &store.EvidenceRun{
 			Revision: "base-1", Verdict: evidence.VerdictFails, JudgeReason: "no TestGadget at the base",

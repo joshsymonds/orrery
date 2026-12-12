@@ -865,6 +865,7 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
         [
           "/orrery.v1.Accounts/List",
           "/orrery.v1.Contracts/List",
+          "/orrery.v1.Delivery/Get",
           epicsGetPath,
           epicsListPath,
           "/orrery.v1.Epics/History",
@@ -1496,7 +1497,7 @@ function viewOn(root: HTMLElement): string {
 
 // epicPageDrawn is whether the epic page section holds the epic page itself.
 function epicPageDrawn(root: HTMLElement): boolean {
-  return root.querySelector('section.page[aria-label="epic"] .epic-page') !== null;
+  return root.querySelector('section.page[aria-label="Change"] .epic-page') !== null;
 }
 
 // answeringServer is a fake server whose Panes.List answers at once. Without a gate, Panes.List waits on a timer, which a
@@ -1610,7 +1611,7 @@ test("HashRoute: a loaded contract address opens its epic's contract page once t
     );
     await until(
       t.signal,
-      () => root.querySelector('section.page[aria-label="epic"] article.contract') !== null,
+      () => root.querySelector('section.page[aria-label="Change"] article.contract') !== null,
       "the contract page",
       { step: settle },
     );

@@ -47,19 +47,19 @@ func checkPlan(ret Return, owned []string) []string {
 }
 
 // checkTasks runs Check on ret against epicRequirements() and tasks, with the gates and judges of testResolver.
-func checkTasks(ret Return, tasks []store.EpicTask) []string {
+func checkTasks(ret Return, tasks []store.ChangeTask) []string {
 	var resolve testResolver
-	gate := func(name string) error { return resolve.Gate(context.Background(), store.EpicRow{}, name) }
-	judge := func(name string) error { return resolve.Judge(context.Background(), store.EpicRow{}, name) }
+	gate := func(name string) error { return resolve.Gate(context.Background(), store.ChangeRow{}, name) }
+	judge := func(name string) error { return resolve.Judge(context.Background(), store.ChangeRow{}, name) }
 	return Check(ret, epicRequirements(), tasks, gate, judge)
 }
 
 // epicTasksOwning returns the epic's tasks for a test that names owned files: one open task, T1, that owns them.
-func epicTasksOwning(owned []string) []store.EpicTask {
+func epicTasksOwning(owned []string) []store.ChangeTask {
 	if len(owned) == 0 {
 		return nil
 	}
-	return []store.EpicTask{{Seq: 1, Status: taskOpen, Files: owned}}
+	return []store.ChangeTask{{Seq: 1, Status: taskOpen, Files: owned}}
 }
 
 func TestCheckRefusesUncleanOrNonRelativeFile(t *testing.T) {

@@ -11,9 +11,9 @@ import (
 // host given.
 const hostedEpic = "orrery-0668c87/epic-hosted"
 
-func hostEpicRow(host string) EpicRow {
+func hostEpicRow(host string) ChangeRow {
 	created := time.Unix(1700000000, 0)
-	return EpicRow{
+	return ChangeRow{
 		ID: hostedEpic, Repository: "/work/synthetic-repo", Base: "main", Title: "Hosted epic",
 		Approved: "Approved sentence", Intent: "Store the host", Care: "serious",
 		Approach: "Read the host back", ReleaseThen: "Then line", Checks: "just check", Phase: "accepted",

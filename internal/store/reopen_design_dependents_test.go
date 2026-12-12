@@ -119,7 +119,7 @@ func endComposingBatch(t *testing.T, s *Store, path, outcome, revision string, c
 }
 
 // taskWithSeq returns the task of tasks with seq.
-func taskWithSeq(t *testing.T, tasks []EpicTask, seq int64) EpicTask {
+func taskWithSeq(t *testing.T, tasks []ChangeTask, seq int64) ChangeTask {
 	t.Helper()
 	for _, task := range tasks {
 		if task.Seq == seq {
@@ -127,11 +127,11 @@ func taskWithSeq(t *testing.T, tasks []EpicTask, seq int64) EpicTask {
 		}
 	}
 	t.Fatalf("epic %s has no task %d", integrateEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // dependentTaskOf returns task seq of integrateEpic as the store reads it.
-func dependentTaskOf(t *testing.T, s *Store, seq int64) EpicTask {
+func dependentTaskOf(t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	return taskWithSeq(t, integrateEpicRow(t, s).Tasks, seq)
 }

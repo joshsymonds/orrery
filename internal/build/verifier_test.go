@@ -17,11 +17,11 @@ const (
 )
 
 // verifierEpic is an epic with three Requirements, the second of which the verified task does not cover.
-func verifierEpic() store.EpicRow {
-	return store.EpicRow{
+func verifierEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID:    "repo/epic-x",
 		Title: "Build the task",
-		Requirements: []store.EpicRequirement{
+		Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "one"},
 			{ID: "R2", Text: "two"},
 			{ID: "R3", Text: "three"},
@@ -30,8 +30,8 @@ func verifierEpic() store.EpicRow {
 }
 
 // verifierTask is task T4 with Requirements R3 and R1 in that order, and one declared gate-needed change.
-func verifierTask() store.EpicTask {
-	return store.EpicTask{
+func verifierTask() store.ChangeTask {
+	return store.ChangeTask{
 		Seq:          4,
 		Title:        "Render brief",
 		Deliverable:  "brief.go",
@@ -159,7 +159,7 @@ func TestVerifierStartEpicSubjectNamesEpicAndEveryRequirement(t *testing.T) {
 	epic.Repository = "/srv/orrery"
 	failed := verifierTask()
 	failed.Seq, failed.Status = 3, "failed"
-	epic.Tasks = []store.EpicTask{failed, verifierTask(), {Seq: 5, Status: "done"}}
+	epic.Tasks = []store.ChangeTask{failed, verifierTask(), {Seq: 5, Status: "done"}}
 	start := VerifierStart(
 		Subject{Epic: epic, Base: "base111", Revision: "rev222"},
 		verifierFinding(), nil, verifyStepID, verifyAgent,

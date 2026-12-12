@@ -37,10 +37,10 @@ func newHostRoutingEvidenceFixture(t *testing.T) hostRoutingEvidenceFixture {
 	repo, head := evidenceRunRepo(t, hostRoutingEvidenceScript)
 	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: hostRoutingEpic, Repository: repo, Host: "b", Title: "Synthetic routing epic.", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
-		Requirements: []store.EpicRequirement{{
+		Requirements: []store.ChangeRequirement{{
 			ID: "R1", Text: "Synthetic requirement.", Evidence: "Synthetic evidence.", Kind: "test",
 			Item: evidenceRunItem("out.txt"),
 		}},

@@ -16,8 +16,8 @@ func dependent(title, file string, names ...string) Task {
 }
 
 // epicTask returns an epic task numbered seq, with its status and the files it owns.
-func epicTask(seq int64, status string, files ...string) store.EpicTask {
-	return store.EpicTask{Seq: seq, Status: status, Files: files}
+func epicTask(seq int64, status string, files ...string) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Status: status, Files: files}
 }
 
 // TestParseDependsOn checks that Parse reads a task's depends_on, a JSON array of strings written as a string: an
@@ -66,7 +66,7 @@ func TestParseRefusesDependsOnThatIsNotAString(t *testing.T) {
 // same return, give no refusal.
 func TestCheckDependsOnAccepts(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		epicTask(1, taskOpen, "internal/store/epics.go"),
 		epicTask(2, "done", "internal/kinds/kinds.go"),
 	}
@@ -83,7 +83,7 @@ func TestCheckDependsOnAccepts(t *testing.T) {
 // included.
 func TestCheckDependsOnRefuses(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		epicTask(1, taskOpen),
 		epicTask(2, taskFailed),
 		epicTask(3, store.TaskGap),
@@ -153,7 +153,7 @@ func TestCheckDependsOnRefuses(t *testing.T) {
 // when depends_on orders the tasks or names the open task by its T<n>, or reaches it through a return task.
 func TestCheckDependsOnSharedFiles(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{epicTask(1, taskOpen, "internal/store/epics.go")}
+	tasks := []store.ChangeTask{epicTask(1, taskOpen, "internal/store/epics.go")}
 	cases := []struct {
 		name string
 		ret  Return
@@ -189,7 +189,7 @@ func TestCheckDependsOnSharedFiles(t *testing.T) {
 // task in the same return passes.
 func TestCheckDependsOnRefusesSplitTask(t *testing.T) {
 	t.Parallel()
-	tasks := []store.EpicTask{
+	tasks := []store.ChangeTask{
 		epicTask(1, taskOpen),
 		epicTask(2, store.TaskSplit),
 	}

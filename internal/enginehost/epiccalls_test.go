@@ -109,7 +109,10 @@ func TestEpicCallCreateRecordsTheContractsEpic(t *testing.T) {
 		t.Fatalf("CreateEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_create", at: epicCallAt(),
+		epic:   epicServiceID,
+		caller: store.EpicCaller{Session: epicCallSession},
+		call:   "change_create",
+		at:     epicCallAt(),
 	})
 }
 
@@ -125,7 +128,7 @@ func TestEpicCallGetRecordsTheSessionOfItsCaller(t *testing.T) {
 		t.Fatalf("GetEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_get", at: epicCallAt(),
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_get", at: epicCallAt(),
 	})
 }
 
@@ -144,7 +147,7 @@ func TestEpicCallAnswerRecordsTheTmuxPaneOfItsCaller(t *testing.T) {
 	wantEpicCall(t, rec.recorded(), epicCall{
 		epic:   epicServiceID,
 		caller: store.EpicCaller{Server: "-S /tmp/tmux-1000/orrery", Pane: "%7"},
-		call:   "epic_answer",
+		call:   "change_answer",
 		at:     epicCallAt(),
 	})
 }
@@ -161,7 +164,7 @@ func TestEpicKickIsRecordedAsEpicKick(t *testing.T) {
 		t.Fatalf("KickEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_kick", at: epicCallAt(),
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_kick", at: epicCallAt(),
 	})
 }
 
@@ -177,7 +180,7 @@ func TestCloseEpicRPCIsRecordedAsEpicClose(t *testing.T) {
 		t.Fatalf("CloseEpic: %v", err)
 	}
 	wantEpicCall(t, rec.recorded(), epicCall{
-		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "epic_close", at: epicCallAt(),
+		epic: epicServiceID, caller: store.EpicCaller{Session: epicCallSession}, call: "change_close", at: epicCallAt(),
 	})
 }
 

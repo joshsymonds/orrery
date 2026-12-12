@@ -17,7 +17,7 @@ type listingFields struct {
 }
 
 // listingFieldsOf returns the listing fields of row.
-func listingFieldsOf(row EpicRow) listingFields {
+func listingFieldsOf(row ChangeRow) listingFields {
 	return listingFields{
 		Steerer: row.Steerer, Paused: row.Paused, PauseSource: row.PauseSource, Parked: row.Parked,
 		OpenQuestions: row.OpenQuestions,

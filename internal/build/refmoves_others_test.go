@@ -33,7 +33,7 @@ func startImplementerStep(t *testing.T, branch string) (*passFixture, string) {
 	f.pass()
 	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 	f.pass()
-	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	buildRun(t, worktree, "checkout", "-q", "--detach", commit)
 	f.setStep(passStep(StageImplement, 1, 0), "done", `{"summary":"done","commit":"`+commit+`"}`)
 	return f, commit

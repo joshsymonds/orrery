@@ -19,8 +19,8 @@ const afterReleaseLine = "- R2 is read after release by the release's last step,
 
 // afterReleaseRequirement returns an invented Requirement of id whose evidence item is a capture, marked read after
 // release when marked is set.
-func afterReleaseRequirement(id string, marked bool) store.EpicRequirement {
-	return store.EpicRequirement{
+func afterReleaseRequirement(id string, marked bool) store.ChangeRequirement {
+	return store.ChangeRequirement{
 		ID: id, Text: "invented " + id, Evidence: "invented evidence", Kind: "capture",
 		Item: evidence.Item{
 			Kind: evidence.KindCapture, Capture: []string{"scripts/check"}, Limit: 60,
@@ -68,13 +68,13 @@ func afterReleaseReturn(t *testing.T, outcome string, tasks ...map[string]any) j
 // Requirement no live task claims is still listed as unclaimed.
 func TestPlannerAfterReleasePromptListsAMarkedRequirementUnderItsOwnSection(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
-		Requirements: []store.EpicRequirement{
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{
 			afterReleaseRequirement("R1", false),
 			afterReleaseRequirement("R2", true),
 			afterReleaseRequirement("R3", false),
 		},
-		Tasks: []store.EpicTask{{Seq: 1, Title: "stored", Status: "open", Requirements: []string{"R1"}}},
+		Tasks: []store.ChangeTask{{Seq: 1, Title: "stored", Status: "open", Requirements: []string{"R1"}}},
 	}
 	prompt, err := Prompt(epic, 2, nil, nil, nil, Held{}, store.ParkHistory{})
 	if err != nil {
@@ -100,7 +100,7 @@ func TestPlannerAfterReleasePromptListsAMarkedRequirementUnderItsOwnSection(t *t
 // captured. A complete return that leaves it unclaimed names no Requirement but the unmarked one as unbuilt.
 func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Requirements: []store.EpicRequirement{
+	epic := store.ChangeRow{Requirements: []store.ChangeRequirement{
 		afterReleaseRequirement("R1", false), afterReleaseRequirement("R2", true),
 	}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
@@ -132,14 +132,14 @@ func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *
 				t.Fatalf("Parse: %v", err)
 			}
 			plan := planOf(ret)
-			tasks := make([]store.EpicTask, 0, len(plan.Tasks))
+			tasks := make([]store.ChangeTask, 0, len(plan.Tasks))
 			for i, task := range plan.Tasks {
-				tasks = append(tasks, store.EpicTask{
+				tasks = append(tasks, store.ChangeTask{
 					Seq: int64(i + 1), Title: task.Title, Status: "open",
 					Requirements: task.Requirements, Contributes: task.Contributes,
 				})
 			}
-			rows := kinds.Rows{Epic: store.EpicRow{Requirements: epic.Requirements, Tasks: tasks}}
+			rows := kinds.Rows{Epic: store.ChangeRow{Requirements: epic.Requirements, Tasks: tasks}}
 			if tc.outcome == "complete" {
 				if got := kinds.Unbuilt(rows); len(got) != 1 || !strings.HasPrefix(got[0], "R1 is not green") {
 					t.Errorf("Unbuilt = %q, want only R1 named as not green", got)

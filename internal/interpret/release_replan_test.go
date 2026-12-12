@@ -34,7 +34,7 @@ type replanWorld struct {
 }
 
 // newReplanWorld returns a replan world whose release has not started, and whose epic declares requirements.
-func newReplanWorld(t *testing.T, requirements ...store.EpicRequirement) replanWorld {
+func newReplanWorld(t *testing.T, requirements ...store.ChangeRequirement) replanWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
 	w.requirements = requirements
@@ -245,7 +245,12 @@ func (w replanWorld) claimReplanTurn() (store.EpicTurn, string) {
 // completeReplanTurn completes turn with outcome and tasks, and passes.
 func (w replanWorld) completeReplanTurn(turn store.EpicTurn, outcome string, tasks ...store.EpicTaskInput) {
 	w.t.Helper()
-	plan := store.EpicPlan{Decisions: []string{}, Tasks: tasks, Outline: "the candidate's README", Outcome: outcome}
+	plan := store.PlannerTurnResult{
+		Decisions: []string{},
+		Tasks:     tasks,
+		Outline:   "the candidate's README",
+		Outcome:   outcome,
+	}
 	if err := w.s.CompleteTurn(w.t.Context(), runEpic, turn.Seq, plan, runClock()); err != nil {
 		w.t.Fatalf("CompleteTurn %d: %v", turn.Seq, err)
 	}

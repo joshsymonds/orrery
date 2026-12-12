@@ -13,7 +13,7 @@ import (
 const TakeMainKind = "take_main"
 
 // MainTake is one request that an epic take origin's default branch, numbered from 1 in the order they were asked for:
-// a planner's take_main action or a call of epic_take_main. Path is the path of the node run that carries it out
+// a planner's take_main action or a call of change_take_main. Path is the path of the node run that carries it out
 // (TakeMainPath), and Created when it was asked for. A request is settled once the node run at its path has ended.
 type MainTake struct {
 	Seq     int64

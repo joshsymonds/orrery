@@ -80,7 +80,7 @@ type View struct {
 	TaskParked   bool
 	ReviewGates  []string
 	NoVerify     bool
-	Task         store.EpicTask
+	Task         store.ChangeTask
 	Branch       string
 	Candidate    string
 	Step         *store.StepRow
@@ -246,8 +246,8 @@ func environmentRerun(view View, unit, earlier, failed string) Action {
 // Store is the store a Runner reads and moves tasks through.
 type Store interface {
 	BuildEpics(ctx context.Context) ([]string, error)
-	Epic(ctx context.Context, id string) (store.EpicRow, error)
-	Epics(ctx context.Context) ([]store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.ChangeRow, error)
+	Epics(ctx context.Context) ([]store.ChangeRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)

@@ -26,7 +26,7 @@ func TestReviewsContinueUndeterminedReviewIsStoredAndMovesOn(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint", "security"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageReview, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
 		}},
 		Step: &store.StepRow{ID: "review-step", End: endGateFailed, Result: "not json", Reason: "limit ran out"},
@@ -59,7 +59,7 @@ func TestReviewsContinueFirstSilentReviewReruns(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageReview, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
 		}},
 		Step: &store.StepRow{ID: "review-step", End: endGateFailed, Result: "not json", Reason: "limit ran out"},
@@ -80,7 +80,7 @@ func TestReviewsContinueFindingStillSendsTheTaskBack(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint", "security"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageVerify, Base: "base", Attempt: 1, FindingPos: 2, Revision: "rev",
 		}, Reviews: verifyReviews(1, "confirmed", "dropped")},
 	}
@@ -101,7 +101,7 @@ func TestReviewsContinueSilentVerifierStoresItsFindingUndecided(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageVerify, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev",
 		}, Reviews: verifyReviews(1, "", "")},
 		Step: &store.StepRow{ID: "verify-step", End: endGateFailed, Reason: "limit ran out"},
@@ -136,7 +136,7 @@ func TestReviewsContinueSilentJudgeProceedsWithANote(t *testing.T) {
 	red := View{
 		Epic: decideEpic, Branch: decideBranch,
 		Run: &store.EvidenceRun{ID: "red-run", Ended: reviewsContinueEnded(), JudgeReason: "judge wrote nothing"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageRed, Base: decideBranch, Rerun: 1,
 		}},
 	}
@@ -154,7 +154,7 @@ func TestReviewsContinueSilentJudgeProceedsWithANote(t *testing.T) {
 	green := View{
 		Epic: decideEpic,
 		Run:  &store.EvidenceRun{ID: "green-run", Ended: reviewsContinueEnded(), JudgeReason: "judge wrote nothing"},
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
+		Task: store.ChangeTask{Seq: 3, Build: store.TaskBuild{
 			Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
 		}},
 	}
@@ -198,7 +198,7 @@ func TestReviewsContinueRedThatDoesNotHoldIsANote(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			run := tc.run
-			view := View{Epic: decideEpic, Branch: decideBranch, Run: &run, Task: store.EpicTask{Seq: 3, Build: red}}
+			view := View{Epic: decideEpic, Branch: decideBranch, Run: &run, Task: store.ChangeTask{Seq: 3, Build: red}}
 			got := Decide(view)
 			want := Action{Kind: ActMove, Next: implement, Notes: []string{tc.note}, Tells: []string{tc.note}}
 			if !reflect.DeepEqual(got, want) {
@@ -216,7 +216,7 @@ func TestReviewsContinueCheckingVersionAppliesWhateverRedSays(t *testing.T) {
 	versions := []store.TaskVersion{{Version: 2, State: store.VersionChecking}}
 	run := &store.EvidenceRun{ID: "red-run", Ended: reviewsContinueEnded(), Verdict: "holds", Exit: 0}
 	note := "T3 red: the conclusion holds at the base (exit 0)"
-	view := View{Epic: decideEpic, Branch: decideBranch, Run: run, Task: store.EpicTask{
+	view := View{Epic: decideEpic, Branch: decideBranch, Run: run, Task: store.ChangeTask{
 		Seq: 3, Build: build, Versions: versions,
 	}}
 	noted := Action{Kind: ActMove, Next: build, Notes: []string{note}, Tells: []string{note}}
@@ -242,13 +242,13 @@ func TestReviewsContinueReproductionExitZeroIsANote(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run"}
 	item := evidence.Item{Kind: evidence.KindTest}
-	repro := RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, unitRepro, 1, 0)
+	repro := RunID(decideEpic, store.ChangeTask{Seq: 3, Evidence: item}, unitRepro, 1, 0)
 	judge := reproJudgeID(decideEpic, 3, build, 0)
 	greenRun := Action{
 		Kind:     ActStartRun,
 		Phase:    StageGreen,
 		Revision: "rev",
-		ID:       RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, StageGreen, 1, 0),
+		ID:       RunID(decideEpic, store.ChangeTask{Seq: 3, Evidence: item}, StageGreen, 1, 0),
 	}
 	tests := []struct {
 		name   string
@@ -286,7 +286,7 @@ func TestReviewsContinueReproductionExitZeroIsANote(t *testing.T) {
 			check := tc.check
 			view := View{
 				Epic: decideEpic, Repro: &check, ReproJudges: tc.judges,
-				Task: store.EpicTask{Seq: 3, Build: build, Evidence: item},
+				Task: store.ChangeTask{Seq: 3, Build: build, Evidence: item},
 			}
 			got := Decide(view)
 			want := Action{Kind: ActMove, Next: build, Notes: []string{tc.note}, Tells: []string{tc.note}}
@@ -342,7 +342,7 @@ func TestReviewsContinueFloorReviewStartCarriesTheGuardFacts(t *testing.T) {
 
 	setup.epic.ReviewGates = []string{"floor"}
 	setup.epic.Reviewers = []reviewers.Reviewer{agentReviewer("floor")}
-	setup.epic.Tasks = []store.EpicTask{{Seq: 4, Status: "open", Evidence: evidence.Item{Tests: []string{guarded}}}}
+	setup.epic.Tasks = []store.ChangeTask{{Seq: 4, Status: "open", Evidence: evidence.Item{Tests: []string{guarded}}}}
 	task := reviewTask(base, revision, 0)
 	id := StepID(setup.epic.ID, task.Seq, StageReview, task.Build.Attempt, task.Build.Rerun, 0, 0)
 	steps := &startSteps{}

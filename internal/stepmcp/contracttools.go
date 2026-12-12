@@ -125,14 +125,15 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 		},
 		{
 			Name: "contract_revise",
-			Description: "Revise a stored contract by id: append the contract in the file at path as a new version, " +
+			Description: "Before Begin only; afterwards use plan_decide. " +
+				"Revise a stored contract by id: append the contract in the file at path as a new version, " +
 				"with the words and the file's decisions. The file has the shape contract_propose reads. " +
 				contractAckReturns,
 			InputSchema: revise,
 			Handler:     contractReviseHandler(contracts),
 		},
 		{
-			Name:        "contract_accept",
+			Name:        contractAcceptTool,
 			Description: "Accept a stored contract by id, with the owner's words. " + contractAckReturns,
 			InputSchema: accept,
 			Handler:     contractAcceptHandler(contracts),

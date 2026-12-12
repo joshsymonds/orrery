@@ -106,7 +106,7 @@ fun ContextBand(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("task-strip")
-                .semantics { contentDescription = "this epic's tasks" }
+                .semantics { contentDescription = "this Change's tasks" }
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
             horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),

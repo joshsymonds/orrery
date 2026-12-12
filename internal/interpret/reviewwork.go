@@ -26,7 +26,7 @@ const (
 // prepareReview freezes the review of epic at its candidate, or at its stored base when it has none, which gives the review
 // run at act's path that revision and sets the epic reviewing. The slowdowns of the epic at that revision are stored for
 // the review before it freezes (recordSlowdowns).
-func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) prepareReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	base, err := reviewRevisionOf(epic)
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Acti
 
 // prepareGapReview freezes the review of epic at its stored base for the gap round's review run at act's path, through
 // the store's FreezeGapReview, which sets the run's revision and leaves the epic's phase as it is.
-func (r *Runner) prepareGapReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) prepareGapReview(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	base, err := storedBaseOf(epic)
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (r *Runner) prepareGapReview(ctx context.Context, epic store.EpicRow, act A
 
 // gapReviewWork carries out the work of a gap round's review run at act's path: its prepare freezes the review at the
 // stored base (prepareGapReview), and its start starts the units its review asks for, as a review run's start does.
-func (r *Runner) gapReviewWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) gapReviewWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
 		return r.prepareGapReview(ctx, epic, act, at)
@@ -70,7 +70,7 @@ func (r *Runner) gapReviewWork(ctx context.Context, epic store.EpicRow, act Acti
 // prepareClosure records the stored base of epic as the revision of the closure run, or of the rerun run, at act's path.
 // Neither takes refs, so none are recorded. A rerun run's revision is the stored base too, as a closure's is, and a
 // rerun is not frozen, so it does not freeze the review.
-func (r *Runner) prepareClosure(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) prepareClosure(ctx context.Context, epic store.ChangeRow, act Action) error {
 	base, err := storedBaseOf(epic)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func (r *Runner) prepareClosure(ctx context.Context, epic store.EpicRow, act Act
 
 // reviewRevisionOf returns the revision the review of epic freezes at: its candidate when it has one, since the candidate
 // holds the epic's composed work over its stored base, and otherwise its stored base (storedBaseOf).
-func reviewRevisionOf(epic store.EpicRow) (string, error) {
+func reviewRevisionOf(epic store.ChangeRow) (string, error) {
 	if epic.Candidate != "" {
 		return epic.Candidate, nil
 	}
@@ -92,7 +92,7 @@ func reviewRevisionOf(epic store.EpicRow) (string, error) {
 
 // storedBaseOf returns the stored base of epic, the revision its closure runs at and the one its review freezes at when it
 // has no candidate. An epic with no stored base has no revision to run at, so it is an error.
-func storedBaseOf(epic store.EpicRow) (string, error) {
+func storedBaseOf(epic store.ChangeRow) (string, error) {
 	if epic.StoredBase == "" {
 		return "", fmt.Errorf("epic %s has no stored base to run at", epic.ID)
 	}
@@ -101,7 +101,7 @@ func storedBaseOf(epic store.EpicRow) (string, error) {
 
 // startReviewUnits starts each unit act asks for under its id, labeled with the epic and the path of act's run, in the
 // order of the units. A start error is returned, and the units after it wait for a later pass.
-func (r *Runner) startReviewUnits(ctx context.Context, epic store.EpicRow, act Action) error {
+func (r *Runner) startReviewUnits(ctx context.Context, epic store.ChangeRow, act Action) error {
 	for _, unit := range act.Units {
 		start, err := r.reviewUnitStart(ctx, epic, act, unit)
 		if err != nil {
@@ -120,7 +120,7 @@ func (r *Runner) startReviewUnits(ctx context.Context, epic store.EpicRow, act A
 // epic's base, and the cost reviewer's is its own (costReviewerStart). A verifier's step runs over the base to that revision.
 // A closure verifier's step runs over the frozen revision to the closure run's revision.
 func (r *Runner) reviewUnitStart(
-	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
+	ctx context.Context, epic store.ChangeRow, act Action, unit kinds.Unit,
 ) (enginehost.StepStart, error) {
 	switch {
 	case strings.HasPrefix(unit.Part, reviewerPart):
@@ -161,7 +161,7 @@ func (r *Runner) reviewUnitStart(
 // the frozen revision. A cost ruling's closure is given the slowdowns epic lists at that revision (slowdownsAt), the
 // durations its verifier reads.
 func (r *Runner) closureUnitStart(
-	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
+	ctx context.Context, epic store.ChangeRow, act Action, unit kinds.Unit,
 ) (enginehost.StepStart, error) {
 	frozen, err := r.frozenRevision(ctx, epic.ID)
 	if err != nil {
@@ -182,7 +182,7 @@ func (r *Runner) closureUnitStart(
 
 // setsGateOutput reports whether the reviewer named name among epic's reviewers sets gate_output. A name epic does not
 // have sets nothing, so a unit of it reads no checks; Start refuses such a reviewer.
-func setsGateOutput(epic store.EpicRow, name string) bool {
+func setsGateOutput(epic store.ChangeRow, name string) bool {
 	rev, ok := namedReviewer(epic.Reviewers, name)
 	return ok && rev.GateOutput
 }

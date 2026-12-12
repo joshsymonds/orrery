@@ -21,7 +21,7 @@ const settledPlan = `{"status":"done","decisions":[],` +
 // settledRows is what a settled turn leaves in the store: the runner epic as stored, and the triggers of each of its
 // turns, turn 0 included.
 type settledRows struct {
-	epic     store.EpicRow
+	epic     store.ChangeRow
 	triggers [][]store.EpicTrigger
 }
 

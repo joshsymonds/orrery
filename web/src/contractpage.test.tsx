@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import type { ContractDesign } from "./contract";
 import { ContractRecord, type ContractRecordProps } from "./contractrecord";
 import { at } from "./fixtures/clock";
+import { proposedDelivery } from "./fixtures/delivery";
 import {
   type ContractDecision,
   ContractDecisionSchema,
@@ -89,7 +90,7 @@ async function rendered(
   const container = document.createElement("div");
   const props: ContractRecordProps = {
     id,
-    clients: { contracts: serveGet(get) },
+    clients: { contracts: serveGet(get), delivery: proposedDelivery(1n) },
     writer: (session) => `writer ${session}`,
     hasEpic: false,
     live: true,

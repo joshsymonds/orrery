@@ -52,7 +52,7 @@ func (c *excCalls) add(call string) { c.log = append(c.log, call) }
 type excStore struct {
 	Store
 	calls *excCalls
-	epic  store.EpicRow
+	epic  store.ChangeRow
 	ends  []excEnd
 
 	mu      sync.Mutex
@@ -103,7 +103,7 @@ type excEnd struct {
 }
 
 // Epic returns the test's epic, as the store holds it now.
-func (s *excStore) Epic(_ context.Context, _ string) (store.EpicRow, error) {
+func (s *excStore) Epic(_ context.Context, _ string) (store.ChangeRow, error) {
 	return s.epic, nil
 }
 
@@ -257,10 +257,10 @@ func newExcFixtureRoles(t *testing.T, names ...string) *excFixture {
 }
 
 // excEpic returns the test's epic: task 3, open at its base with nothing built yet.
-func excEpic() store.EpicRow {
-	return store.EpicRow{
+func excEpic() store.ChangeRow {
+	return store.ChangeRow{
 		ID: excEpicID, Repository: excRepo, StoredBase: excBase, Host: "orrery-a",
-		Tasks: []store.EpicTask{
+		Tasks: []store.ChangeTask{
 			{
 				Seq:         3,
 				Title:       "Start the steps",

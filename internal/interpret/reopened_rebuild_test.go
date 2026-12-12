@@ -28,7 +28,7 @@ func reopenedRebuild() Action {
 func TestReopenedTaskRebuildRestartsEndedBuildRun(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work")}
-	reopened := []store.EpicTask{openTask(1, 1)}
+	reopened := []store.ChangeTask{openTask(1, 1)}
 	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
 	decideCases(t, []decideCase{
 		{
@@ -73,7 +73,7 @@ func TestReopenedTaskRebuildRestartsEndedBuildRun(t *testing.T) {
 func TestReopenedTaskRebuildRunsWhileBatchOpen(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "work")}
-	reopened := []store.EpicTask{openTask(1, 1)}
+	reopened := []store.ChangeTask{openTask(1, 1)}
 	plan := Action{Kind: ActRun, Path: "plan", NodeKind: "plan"}
 	decideCases(t, []decideCase{
 		{
@@ -98,7 +98,7 @@ func TestReopenedTaskRebuildRunsWhileBatchOpen(t *testing.T) {
 func TestReopenedTaskRebuildSkipsEndedPlan(t *testing.T) {
 	t.Parallel()
 	turns := []store.EpicTurn{turnAt(1, "complete")}
-	reopened := []store.EpicTask{openTask(1, 1)}
+	reopened := []store.ChangeTask{openTask(1, 1)}
 	decideCases(t, []decideCase{{
 		name: "ended plan rebuilds no task",
 		flow: planWithChecks(batchNode()),

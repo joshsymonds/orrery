@@ -39,7 +39,7 @@ type hostDriver interface {
 		ctx context.Context, read store.EpicFlow, call string, work func(ctx context.Context) error,
 	) (started bool, err error)
 	hostRead(
-		ctx context.Context, epic store.EpicRow, call, key string,
+		ctx context.Context, epic store.ChangeRow, call, key string,
 		read func(ctx context.Context, host hostexec.Host) ([]byte, error),
 	) (result []byte, ready bool, err error)
 	driving(epic string) bool
@@ -190,7 +190,7 @@ func (r *Runner) movedSince(ctx context.Context, epic string, decided int64) boo
 // the pass. A read that failed stores nothing, so a later pass starts it again. key must not be "", which is work's key,
 // and HostCallResult refuses it.
 func (r *Runner) hostRead(
-	ctx context.Context, epic store.EpicRow, call, key string,
+	ctx context.Context, epic store.ChangeRow, call, key string,
 	read func(ctx context.Context, host hostexec.Host) ([]byte, error),
 ) (result []byte, ready bool, err error) {
 	stored, ok, err := r.store.HostCallResult(ctx, epic.ID, key)

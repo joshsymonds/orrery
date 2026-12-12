@@ -21,7 +21,8 @@ import (
 // requirement, a missing item, and an item evidence.Check refuses are InvalidArgument, the last with one
 // `item.<field>: <reason>` line per refusal joined with `; `.
 // An unknown epic is NotFound. A call from a step of the epic, the planner's turn included, is FailedPrecondition and
-// stores nothing (see ownerCaller): the planner amends through its amend_evidence action, which counts toward its park's
+// stores nothing. Planned Changes require a reasoned agreement revision. Otherwise (see ownerCaller)
+// the planner amends through its amend_evidence action, which counts toward its park's
 // bound and may not change the conclusion or kind. The owner's call and the call of the conversation that steers the
 // epic may change the conclusion and kind, and a conversation that does not steer the epic is refused (see controlMaker).
 // An amendment the store refuses is FailedPrecondition with its text (see store.Store.AmendEvidence).
@@ -36,6 +37,13 @@ func (s *epicService) AmendEvidence(
 		return nil, err
 	}
 	id := req.Msg.GetId()
+	// A step on a planned Change must not be directed to amend_evidence:
+	// the planner action is subject to the same agreement as this RPC.
+	if s.delivery != nil {
+		if err := s.delivery.CheckDeliveryAmendment(ctx, id); err != nil {
+			return nil, epicControlError(id, err)
+		}
+	}
 	if err := s.ownerCaller(ctx, id, req.Header()); err != nil {
 		return nil, err
 	}
@@ -44,7 +52,9 @@ func (s *epicService) AmendEvidence(
 		return nil, err
 	}
 	amended, err := s.epics.AmendEvidence(ctx, id, store.Amendment{
-		Requirement: req.Msg.GetRequirement(), Item: evidenceItemOf(req.Msg.GetItem()), Reason: req.Msg.GetReason(),
+		Requirement: req.Msg.GetRequirement(),
+		Item:        store.EvidenceItemOf(req.Msg.GetItem()),
+		Reason:      req.Msg.GetReason(),
 	}, maker, time.Now())
 	if err != nil {
 		return nil, epicControlError(id, err)
@@ -99,7 +109,7 @@ func checkAmendEvidence(req *v1.AmendEvidenceRequest) error {
 	case req.GetItem() == nil:
 		return refuseEpic(connect.CodeInvalidArgument, "item: "+epicReasonMissing)
 	}
-	lines := evidence.Check(evidenceItemOf(req.GetItem()))
+	lines := evidence.Check(store.EvidenceItemOf(req.GetItem()))
 	if len(lines) == 0 {
 		return nil
 	}

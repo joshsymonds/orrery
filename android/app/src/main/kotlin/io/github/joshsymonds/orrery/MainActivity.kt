@@ -310,6 +310,7 @@ class MainActivity : ComponentActivity() {
                                                     screen = current.copy(epicId = id, row = null)
                                                 },
                                                 onOpenWriter = openSteerer,
+                                                onOpenDesign = { id -> screen = Screen.Design(id, back = current) },
                                                 writerOf = { id -> listedSteerer(id)?.let(::inboxTitleOf) },
                                                 row = current.row,
                                             )

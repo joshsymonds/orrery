@@ -20,7 +20,7 @@ import (
 // is (endEpic), so the landing does not wait on the checks. A run the evidence service refuses for good is recorded as a
 // failed check, with the refusal as its reason, so the release stops on it; any other error is returned, and the start is
 // tried again on the next pass.
-func (r *Runner) startAfterRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) startAfterRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if r.evidence == nil {
 		return missingService("evidence")
 	}
@@ -42,7 +42,7 @@ func (r *Runner) startAfterRelease(ctx context.Context, epic store.EpicRow, act 
 // refused. The release stops on it at its next decision, as a check whose run did not hold does.
 func (r *Runner) failAfterRelease(
 	ctx context.Context,
-	epic store.EpicRow,
+	epic store.ChangeRow,
 	act Action,
 	at time.Time,
 	cause error,
@@ -62,7 +62,7 @@ func (r *Runner) failAfterRelease(
 // check's, and the record keeps the run's id as the evidence it ran. A run that did not pass is recorded failed with the
 // reason afterReleaseReason gives. One whose judge ruled it cannot be told yet keeps that verdict as its end
 // (store.ReleaseEndUndetermined), so the release verifies at its next decision rather than stops (verifyRelease).
-func (r *Runner) recordAfterRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) recordAfterRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	run, err := afterReleaseRun(act, at)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func (r *Runner) recordAfterRelease(ctx context.Context, epic store.EpicRow, act
 
 // verifyRelease moves epic to verifying for the after-release check act's run recorded undetermined, with act's output as
 // the judge's reason (store.VerifyRelease). A repeat changes nothing, since the epic is then verifying already.
-func (r *Runner) verifyRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+func (r *Runner) verifyRelease(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	if err := r.store.VerifyRelease(ctx, epic.ID, act.Run.Attempt, act.Output, at); err != nil {
 		return fmt.Errorf("verify release of epic %s: %w", epic.ID, err)
 	}

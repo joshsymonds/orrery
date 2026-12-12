@@ -92,7 +92,7 @@ func scopeSpecBullet(section string, class ParkClass) string {
 
 // TestTaskParkScopedSpecNamesEachClassScope reads the Park classes section of docs/contract.md and, for every ParkClass
 // constant park.go declares, checks that the section's bullet for the class states the scope ParkClass.HoldsTask gives it:
-// a class that holds a task says it holds its task, and every other class says it holds the epic. The constants are read
+// a class that holds a task says it holds its task, and every other class says it holds the change. The constants are read
 // from park.go, so a class added without its scope in the contract fails here.
 func TestTaskParkScopedSpecNamesEachClassScope(t *testing.T) {
 	t.Parallel()
@@ -106,7 +106,7 @@ func TestTaskParkScopedSpecNamesEachClassScope(t *testing.T) {
 	}
 	section := scopeSpecSection(t, string(raw))
 	for _, class := range classes {
-		scope := "holds the epic"
+		scope := "holds the change"
 		if class.HoldsTask() {
 			scope = "holds its task"
 		}

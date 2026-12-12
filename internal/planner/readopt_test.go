@@ -111,8 +111,8 @@ func (f readoptFailStore) RunningTurns(context.Context) ([]store.EpicTurn, error
 	return f.turns, f.turnsErr
 }
 
-func (f readoptFailStore) Epic(context.Context, string) (store.EpicRow, error) {
-	return store.EpicRow{}, f.epicErr
+func (f readoptFailStore) Epic(context.Context, string) (store.ChangeRow, error) {
+	return store.ChangeRow{}, f.epicErr
 }
 
 func TestReadoptCheckReturnsStoreErrors(t *testing.T) {

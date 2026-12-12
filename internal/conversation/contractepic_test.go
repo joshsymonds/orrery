@@ -37,15 +37,15 @@ func TestContractEpicReadNamesTheWrittenContract(t *testing.T) {
 	}
 }
 
-// TestContractEpicReadNamesTheCreatedEpicFromEitherForm checks that a pane transcript's epic_create item names its epic
-// from the call's id input, and, for a call made before epic_create took an id, from its inline contract's id, and that
+// TestContractEpicReadNamesTheCreatedEpicFromEitherForm checks that a pane transcript's change_create item names its epic
+// from the call's id input, and, for a call made before change_create took an id, from its inline contract's id, and that
 // neither carries a contract.
 func TestContractEpicReadNamesTheCreatedEpicFromEitherForm(t *testing.T) {
 	path := writeTranscript(t,
 		`{"type":"assistant","timestamp":"`+stampAt(1)+`","message":{"content":[`+
-			`{"type":"tool_use","id":"toolu_1","name":"mcp__orrery__epic_create","input":{"id":"demo-0a1b2c3/epic-new","base":"main"}}]}}`,
+			`{"type":"tool_use","id":"toolu_1","name":"mcp__orrery__change_create","input":{"id":"demo-0a1b2c3/epic-new","base":"main"}}]}}`,
 		`{"type":"assistant","timestamp":"`+stampAt(2)+`","message":{"content":[`+
-			`{"type":"tool_use","id":"toolu_2","name":"mcp__orrery__epic_create","input":{"contract":{"id":"demo-0a1b2c3/epic-old"}}}]}}`,
+			`{"type":"tool_use","id":"toolu_2","name":"mcp__orrery__change_create","input":{"contract":{"id":"demo-0a1b2c3/epic-old"}}}]}}`,
 	)
 
 	type named struct{ epic, contract string }
@@ -56,7 +56,7 @@ func TestContractEpicReadNamesTheCreatedEpicFromEitherForm(t *testing.T) {
 	}
 	want := []named{{"demo-0a1b2c3/epic-new", ""}, {"demo-0a1b2c3/epic-old", ""}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("epic_create items = %+v, want %+v", got, want)
+		t.Fatalf("change_create items = %+v, want %+v", got, want)
 	}
 }
 
@@ -70,6 +70,12 @@ func TestContractEpicWrittenContractByToolName(t *testing.T) {
 		input json.RawMessage
 		want  string
 	}{
+		{
+			"a graph decision links to the agreement rather than the first Change",
+			"mcp__orrery__plan_decide",
+			json.RawMessage(`{"contract":"demo-0a1b2c3/contract-login","proposed":{"changes":[{"id":"other"}]}}`),
+			"demo-0a1b2c3/contract-login",
+		},
 		{
 			"mcp contract_propose names its id",
 			"mcp__orrery__contract_propose",
@@ -112,8 +118,8 @@ func TestContractEpicWrittenContractByToolName(t *testing.T) {
 	}
 }
 
-// TestContractEpicCreatedEpicByIDOrInlineContract checks that an epic_create call names its epic from its id input,
-// and from its inline contract's id for a call made before epic_create took an id, with the id input first.
+// TestContractEpicCreatedEpicByIDOrInlineContract checks that an change_create call names its epic from its id input,
+// and from its inline contract's id for a call made before change_create took an id, with the id input first.
 func TestContractEpicCreatedEpicByIDOrInlineContract(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -146,7 +152,7 @@ func TestContractEpicCreatedEpicByIDOrInlineContract(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := CreatedEpic("mcp__orrery__epic_create", tt.input); got != tt.want {
+			if got := CreatedEpic("mcp__orrery__change_create", tt.input); got != tt.want {
 				t.Fatalf("CreatedEpic = %q, want %q", got, tt.want)
 			}
 		})

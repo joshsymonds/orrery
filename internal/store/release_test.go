@@ -26,7 +26,7 @@ func releaseRunAt() time.Time {
 }
 
 // releaseEpicIn returns a synthetic epic with id in phase and repository.
-func releaseEpicIn(id, repository, phase string) store.EpicRow {
+func releaseEpicIn(id, repository, phase string) store.ChangeRow {
 	row := loopEpicRow(id)
 	row.Repository = repository
 	row.Phase = phase
@@ -35,7 +35,7 @@ func releaseEpicIn(id, repository, phase string) store.EpicRow {
 
 // openReleaseStore opens a migrated store with each of epics created, and returns it with a raw handle to the same
 // file.
-func openReleaseStore(t *testing.T, epics ...store.EpicRow) (*store.Store, *sql.DB) {
+func openReleaseStore(t *testing.T, epics ...store.ChangeRow) (*store.Store, *sql.DB) {
 	t.Helper()
 	s, raw := openNodeStore(t)
 	for _, row := range epics {

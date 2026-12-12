@@ -14,7 +14,7 @@ import (
 
 // largeEpicKnown returns the known failures an implementer of a task in epic is shown over the large epic's ledger,
 // read from a store that holds the epic and the ledger under its repository.
-func largeEpicKnown(t *testing.T, epic store.EpicRow) store.LedgerSlice {
+func largeEpicKnown(t *testing.T, epic store.ChangeRow) store.LedgerSlice {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -29,7 +29,7 @@ func largeEpicKnown(t *testing.T, epic store.EpicRow) store.LedgerSlice {
 		}
 	})
 	created := time.Unix(1_765_000_000, 0)
-	if err = s.CreateEpic(ctx, store.EpicRow{
+	if err = s.CreateEpic(ctx, store.ChangeRow{
 		ID: epic.ID, Repository: epic.Repository, Title: "The large epic", Phase: "accepted",
 		Created: created, Changed: created,
 	}); err != nil {

@@ -10,8 +10,8 @@ import (
 )
 
 // contractEpicRow returns the head of an epic created at at under the contract id, with no sections.
-func contractEpicRow(id string, at int64) store.EpicRow {
-	return store.EpicRow{
+func contractEpicRow(id string, at int64) store.ChangeRow {
+	return store.ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Care: "serious", Phase: "accepted",
 		Created: time.Unix(at, 0), Changed: time.Unix(at, 0), PhaseAt: time.Unix(at, 0),
 	}

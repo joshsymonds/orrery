@@ -41,7 +41,9 @@ func answerRoundStop(t *testing.T, s *store.Store, n int) {
 	if err != nil {
 		t.Fatalf("ClaimTurn of round %d: %v", n, err)
 	}
-	plan := store.EpicPlan{Actions: []store.EpicActionInput{{Kind: store.ActionRetryEpic, Reason: chainRoundRetry}}}
+	plan := store.PlannerTurnResult{
+		Actions: []store.EpicActionInput{{Kind: store.ActionRetryEpic, Reason: chainRoundRetry}},
+	}
 	if err = s.CompleteTurn(ctx, runnerEpicID, turn.Seq, plan, at); err != nil {
 		t.Fatalf("CompleteTurn of round %d: %v", n, err)
 	}

@@ -14,10 +14,10 @@ import (
 
 // orchestratorVersionedTask returns task seq at status, at version 2: its planner's version 1 deliverable, overlaid by
 // applied version 2, which changes the deliverable to deliverable, as the store's read overlays it.
-func orchestratorVersionedTask(seq int64, status, deliverable string) store.EpicTask {
+func orchestratorVersionedTask(seq int64, status, deliverable string) store.ChangeTask {
 	created := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	changed := deliverable
-	return store.EpicTask{
+	return store.ChangeTask{
 		Seq: seq, Title: "Versioned", Deliverable: deliverable, Files: []string{"v.go"}, Status: status,
 		Build: store.TaskBuild{Base: "b0se", Stage: StageImplement}, Version: 2,
 		Versions: []store.TaskVersion{{
@@ -32,7 +32,7 @@ func TestTaskVersionOrchestratorTaskLinesRenderTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	const deliverable = "read the second spec"
 	task := orchestratorVersionedTask(1, taskOpen, deliverable)
-	epic := store.EpicRow{Repository: t.TempDir()}
+	epic := store.ChangeRow{Repository: t.TempDir()}
 	runner := &Runner{getenv: func(string) string { return "" }}
 	got, err := runner.requestTaskLines(context.Background(), hostexec.NewLocal(), epic, task)
 	if err != nil {
@@ -56,10 +56,10 @@ func TestTaskVersionOrchestratorTaskLinesRenderTheCurrentVersion(t *testing.T) {
 
 func TestTaskVersionOrchestratorPeerLinesRenderTheCurrentVersion(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 1, Title: "Requester", Status: taskOpen, Build: store.TaskBuild{Base: "b0se"}}
+	task := store.ChangeTask{Seq: 1, Title: "Requester", Status: taskOpen, Build: store.TaskBuild{Base: "b0se"}}
 	open := orchestratorVersionedTask(2, taskOpen, "open peer deliverable")
 	pending := orchestratorVersionedTask(3, taskDone, "pending peer deliverable")
-	plain := store.EpicTask{
+	plain := store.ChangeTask{
 		Seq: 4, Title: "Plain", Deliverable: "plain deliverable", Status: taskOpen, Version: 1,
 		Build: store.TaskBuild{Stage: StageImplement},
 	}
@@ -70,7 +70,7 @@ func TestTaskVersionOrchestratorPeerLinesRenderTheCurrentVersion(t *testing.T) {
 		{Task: plain, State: Pending},
 	}
 	got := peerLines(context.Background(), hostexec.NewLocal(), "", task, peers)
-	for _, peer := range []store.EpicTask{open, pending} {
+	for _, peer := range []store.ChangeTask{open, pending} {
 		var want []string
 		for _, line := range taskspec.Lines(peer) {
 			want = append(want, "  "+line)

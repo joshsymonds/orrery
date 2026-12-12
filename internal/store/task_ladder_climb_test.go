@@ -64,7 +64,7 @@ func climbOnce(
 }
 
 // climbTaskOf reads task seq of climbEpic, and fails the test when the epic has no such task.
-func climbTaskOf(ctx context.Context, t *testing.T, s *Store, seq int64) EpicTask {
+func climbTaskOf(ctx context.Context, t *testing.T, s *Store, seq int64) ChangeTask {
 	t.Helper()
 	epic, err := s.Epic(ctx, climbEpic)
 	if err != nil {
@@ -76,7 +76,7 @@ func climbTaskOf(ctx context.Context, t *testing.T, s *Store, seq int64) EpicTas
 		}
 	}
 	t.Fatalf("epic %s has no task %d", climbEpic, seq)
-	return EpicTask{}
+	return ChangeTask{}
 }
 
 // TestTaskLadderClimbMovesOneRung checks that a finding climbs a task from rung 1 to rung 2 in one write: rung 1 ends

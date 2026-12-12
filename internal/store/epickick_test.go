@@ -109,7 +109,7 @@ func TestEpicKickRefusesQuestionParkNamingAnswerAndRetryAndWritesNothing(t *test
 
 	requireRefusal(t, s.KickEpic(ctx, claimEpic, "Try again", Maker{}, claimedAt()),
 		"epic "+claimEpic+" is parked on a question the planner does not answer, so no turn claims a kick until the "+
-			"park ends; answer the park question with epic_answer, or end the park with orrery epic retry "+claimEpic+
+			"park ends; answer the park question with change_answer, or end the park with orrery change retry "+claimEpic+
 			", then kick it")
 	requireNoKickWrite(t, s, before)
 }

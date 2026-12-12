@@ -144,12 +144,12 @@ fun PhaseOutputScreen(
             when {
                 current == null -> Text("Loading...", modifier = Modifier.padding(OrreryTokens.Space.sixteen))
                 current.isFailure -> Column(modifier = Modifier.padding(OrreryTokens.Space.sixteen)) {
-                    Text("could not load epic", color = OrreryTokens.Role.bad)
+                    Text("could not load Change", color = OrreryTokens.Role.bad)
                     TextButton(onClick = { generation++ }) {
                         Text("Retry")
                     }
                 }
-                else -> Text("epic not found", modifier = Modifier.padding(OrreryTokens.Space.sixteen))
+                else -> Text("Change not found", modifier = Modifier.padding(OrreryTokens.Space.sixteen))
             }
         }
     }

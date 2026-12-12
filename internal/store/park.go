@@ -25,7 +25,7 @@ type ParkClass string
 const (
 	// ParkClassReleaseOwnerStop is a release the owner stopped: the stop is recorded at the attempt it stopped at. Its park
 	// opens no park question and adds no trigger: its reason is added as a tell, so the owner sees the stop it made, and the
-	// owner resumes the release with epic_release or replans it with epic_retry.
+	// owner resumes the release with change_release or replans it with change_retry.
 	ParkClassReleaseOwnerStop ParkClass = "release_owner_stop"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load, or its planner turn cannot start or fails again as the turns before it did. Its park opens no

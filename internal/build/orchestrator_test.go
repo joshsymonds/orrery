@@ -43,7 +43,7 @@ func handOffFor(view View, ret string) string {
 // orchView returns the view of task 3, owning a.go, at orchestrate with decisions made, whose orchestrator step is step,
 // among peers.
 func orchView(decisions int64, step *store.StepRow, peers ...Peer) View {
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: orchBuild(decisions)}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen, Build: orchBuild(decisions)}
 	return View{
 		Epic: decideEpic, Task: task, Step: step, Returned: orchReturned(),
 		Peers: append([]Peer{{Task: task, State: Pending}}, peers...),
@@ -68,14 +68,19 @@ func orchKey(t *testing.T, view View, ret string) string {
 // openPeer returns open task seq owning files, at implement.
 func openPeer(seq int64, files ...string) Peer {
 	return Peer{
-		Task:  store.EpicTask{Seq: seq, Status: taskOpen, Files: files, Build: store.TaskBuild{Stage: StageImplement}},
+		Task: store.ChangeTask{
+			Seq:    seq,
+			Status: taskOpen,
+			Files:  files,
+			Build:  store.TaskBuild{Stage: StageImplement},
+		},
 		State: Pending,
 	}
 }
 
 // acceptedPeer returns accepted task seq, pending integration, whose change touched changed.
 func acceptedPeer(seq int64, changed ...string) Peer {
-	return Peer{Task: store.EpicTask{Seq: seq, Status: taskDone, Files: changed}, State: Pending, Changed: changed}
+	return Peer{Task: store.ChangeTask{Seq: seq, Status: taskDone, Files: changed}, State: Pending, Changed: changed}
 }
 
 // emptyVersion returns the version of a return that changes nothing: every field the schema requires, empty.
@@ -173,9 +178,49 @@ func TestOrchestratorSchemaAcceptsEachDecisionAndUsesTheEngineSubset(t *testing.
 	}
 }
 
+func TestOrchestratorDecidesAgainstTheOwnersBaseline(t *testing.T) {
+	t.Parallel()
+	for _, phrase := range []string{
+		"2026-12-12", "plan_get", "ownerBody", "pendingSeq", "plan_decide", "cumulative",
+		"meaningfully changed or threatened", "wildly out of scope", "plan set to acceptedPlan and no version",
+		`{"id":"repo/ui"}`, "plan_decide revise", "updated Change specification", "neither change_amend nor amend_evidence",
+	} {
+		if !strings.Contains(OrchestratorRole, phrase) {
+			t.Errorf("missing %q", phrase)
+		}
+	}
+	question := askQuestion()
+	question["catastrophe"] = "The only available implementation drops offline access promised by R3."
+	raw := orchReturn(t, map[string]any{"decision": "ask", "question": question})
+	var schema jsonschema.Schema
+	if err := json.Unmarshal([]byte(OrchestratorSchema), &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var instance any
+	if err := json.Unmarshal([]byte(raw), &instance); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolved.Validate(instance); err != nil {
+		t.Fatal(err)
+	}
+	check := OrchestratorCheck(store.ChangeTask{}, nil, recoveryRoles())
+	if got := check(t.Context(), json.RawMessage(raw)); len(got) != 0 {
+		t.Fatal(got)
+	}
+	question["catastrophe"] = " "
+	blank := orchReturn(t, map[string]any{"decision": "ask", "question": question})
+	if got := check(t.Context(), json.RawMessage(blank)); len(got) != 1 || got[0] != "question.catastrophe: empty" {
+		t.Fatal(got)
+	}
+}
+
 func TestOrchestratorCheckShape(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	cases := []struct {
 		name string
@@ -231,7 +276,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 				"recommended": "a", "why": "w", "confidence": "low", "catastrophe": "",
 			}}),
 			[]string{
-				"question.catastrophe: not irreversible-step, contract-cannot-hold, premise-false, cannot-proceed",
+				"question.catastrophe: empty",
 				"question.choices: fewer than two choices",
 			},
 		},
@@ -274,9 +319,9 @@ func TestOrchestratorCheckShape(t *testing.T) {
 
 func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
-	failed := Peer{Task: store.EpicTask{Seq: 6, Status: "failed"}, State: Lost, Why: "failed"}
-	integrated := Peer{Task: store.EpicTask{Seq: 7, Status: taskDone}, State: Integrated, Composed: "c7"}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	failed := Peer{Task: store.ChangeTask{Seq: 6, Status: "failed"}, State: Lost, Why: "failed"}
+	integrated := Peer{Task: store.ChangeTask{Seq: 7, Status: taskDone}, State: Integrated, Composed: "c7"}
 	waiter := openPeer(8, "w.go")
 	waiter.Task.Build.Held, waiter.Task.Build.After = HeldWaiting, "3"
 	chained := openPeer(9, "x.go")
@@ -386,24 +431,24 @@ func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "blocked moves to orchestrate",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: implement}, Step: &store.StepRow{
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: implement}, Step: &store.StepRow{
 				ID: orchImplStep, End: endReturned, Status: "blocked", Result: `{"status":"blocked","summary":"s"}`,
 			}},
 			want: Action{Kind: ActMove, Next: orchestrating},
 		},
 		{
 			name: "checks_failed whose last round failed only owned moves to orchestrate",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: implement}, Step: ownedOnly},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: implement}, Step: ownedOnly},
 			want: Action{Kind: ActMove, Next: orchestrating},
 		},
 		{
 			name: "checks_failed failing owned and another check spends the attempt",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: implement}, Step: ownedAndClean},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: implement}, Step: ownedAndClean},
 			want: Action{Kind: ActFail, Reason: spentBothFailure},
 		},
 		{
 			name: "checks_failed failing only owned after three decisions moves to orchestrate for a fourth",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: decidedThrice}, Step: ownedOnly},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: decidedThrice}, Step: ownedOnly},
 			want: Action{Kind: ActMove, Next: orchestratingAgain},
 		},
 	})
@@ -452,7 +497,7 @@ func TestDecideOrchestrate(t *testing.T) {
 		Choices:     []store.EpicChoice{{ID: "edit", Does: "edit the contract"}, {ID: "end", Does: "end it"}},
 		Recommended: "edit", Why: "nothing in the epic can change the capture", Confidence: "high",
 	}
-	integratedFour := Peer{Task: store.EpicTask{Seq: 4, Status: taskDone}, State: Integrated, Composed: "c4"}
+	integratedFour := Peer{Task: store.ChangeTask{Seq: 4, Status: taskDone}, State: Integrated, Composed: "c4"}
 	waitFourRet := orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{4}})
 	rerun.Decided = withSeen("", "T3-request-1", orchKey(t, orchView(0, orchDone(rerunRet)), rerunRet))
 	waiting.Decided = withSeen("", "T3-request-1", orchKey(t, orchView(0, orchDone(waitRet)), waitRet))
@@ -470,7 +515,7 @@ func TestDecideOrchestrate(t *testing.T) {
 	cycled := orchView(0, orchDone(cycleRet), waiter)
 	lostWait := orchView(0, orchDone(orchReturn(t, map[string]any{
 		"decision": "rerun", "after_tasks": []int64{4},
-	})), Peer{Task: store.EpicTask{Seq: 4, Status: taskFailed}, State: Lost, Why: "failed"})
+	})), Peer{Task: store.ChangeTask{Seq: 4, Status: taskFailed}, State: Lost, Why: "failed"})
 	undecodable := orchView(0, orchDone("not json"))
 	failedStep := orchView(0, &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"})
 	failedAgain := orchView(0, &store.StepRow{ID: "orch-step-2", End: "failed", Reason: "claude exited again"})
@@ -800,11 +845,11 @@ func TestDecideWaitAndAsked(t *testing.T) {
 	wait := func(peers ...Peer) View {
 		return View{
 			Epic: decideEpic, NewBase: "new-base", Peers: peers,
-			Task: store.EpicTask{Seq: 3, Status: taskOpen, Build: waiting},
+			Task: store.ChangeTask{Seq: 3, Status: taskOpen, Build: waiting},
 		}
 	}
 	integrated := func(seq int64) Peer {
-		return Peer{Task: store.EpicTask{Seq: seq, Status: taskDone}, State: Integrated, Composed: "c"}
+		return Peer{Task: store.ChangeTask{Seq: seq, Status: taskDone}, State: Integrated, Composed: "c"}
 	}
 	asked := store.TaskBuild{Stage: StageOrchestrate, Held: HeldAsked, Question: 7, Decisions: 1, Step: orchImplStep}
 	released := asked
@@ -826,31 +871,39 @@ func TestDecideWaitAndAsked(t *testing.T) {
 		},
 		{
 			name: "a waited task that failed keeps the build waiting, and wakes the planner with the loss",
-			view: wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"}, integrated(5)),
-			want: lostWait(t, waiting, store.EpicTask{Seq: 4, Status: "failed"}, "failed",
+			view: wait(
+				Peer{Task: store.ChangeTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
+				integrated(5),
+			),
+			want: lostWait(t, waiting, store.ChangeTask{Seq: 4, Status: "failed"}, "failed",
 				"T3 waits after T4 (after_tasks), which failed"),
 		},
 		{
 			name: "a waited task left out of its batch keeps the build waiting while another is still pending",
 			view: wait(openPeer(4), Peer{
-				Task: store.EpicTask{Seq: 5, Status: taskDone}, State: Lost, Why: "was left out of its batch: overlap",
+				Task: store.ChangeTask{
+					Seq:    5,
+					Status: taskDone,
+				},
+				State: Lost,
+				Why:   "was left out of its batch: overlap",
 			}),
-			want: lostWait(t, waiting, store.EpicTask{Seq: 5, Status: taskDone}, "was left out of its batch: overlap",
+			want: lostWait(t, waiting, store.ChangeTask{Seq: 5, Status: taskDone}, "was left out of its batch: overlap",
 				"T3 waits after T5 (after_tasks), which was left out of its batch: overlap"),
 		},
 		{
 			name: "a waited task that is not stored keeps the build waiting, and wakes the planner",
 			view: wait(integrated(4)),
-			want: lostWait(t, waiting, store.EpicTask{Seq: 5}, "is not a task of the epic",
+			want: lostWait(t, waiting, store.ChangeTask{Seq: 5}, "is not a task of the epic",
 				"T3 waits after T5 (after_tasks), which is not a task of the epic"),
 		},
 		{
 			name: "a loss whose trigger the epic holds has woken the planner: the build waits, moving nothing",
 			view: func() View {
-				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
+				v := wait(Peer{Task: store.ChangeTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
 					integrated(5))
 				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
-				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
+				v.Woken = []string{afterLost(v, store.ChangeTask{Seq: 4, Status: "failed"}, "failed").ID}
 				return v
 			}(),
 			want: Action{Kind: ActNone},
@@ -858,17 +911,17 @@ func TestDecideWaitAndAsked(t *testing.T) {
 		{
 			name: "a loss again for the same reason after the task was reopened wakes the planner again",
 			view: func() View {
-				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, State: Lost,
+				v := wait(Peer{Task: store.ChangeTask{Seq: 4, Status: "failed", Generation: 1}, State: Lost,
 					Why: "failed"}, integrated(5))
 				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
-				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
+				v.Woken = []string{afterLost(v, store.ChangeTask{Seq: 4, Status: "failed"}, "failed").ID}
 				return v
 			}(),
 			want: func() Action {
 				reopened := waiting
 				reopened.Failure = "T3 waits after T4 (after_tasks), which failed"
-				trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: reopened}},
-					store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, "failed")
+				trigger := afterLost(View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: reopened}},
+					store.ChangeTask{Seq: 4, Status: "failed", Generation: 1}, "failed")
 				return Action{Kind: ActMove, Next: reopened, Triggers: []store.NodeTrigger{trigger}}
 			}(),
 		},
@@ -892,12 +945,12 @@ func TestDecideWaitAndAsked(t *testing.T) {
 		},
 		{
 			name: "an open question waits",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: asked}},
+			view: View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: asked}},
 			want: Action{Kind: ActNone},
 		},
 		{
 			name: "an answered question releases the build to orchestrate again",
-			view: View{Epic: decideEpic, Answered: true, Task: store.EpicTask{Seq: 3, Build: asked}},
+			view: View{Epic: decideEpic, Answered: true, Task: store.ChangeTask{Seq: 3, Build: asked}},
 			want: Action{Kind: ActMove, Next: released},
 		},
 	})
@@ -908,9 +961,9 @@ func TestDecideWaitAndAsked(t *testing.T) {
 // lostWait returns the move of a build waiting as waiting, for task 3 of decideEpic, on dep, which is lost for why: the
 // build keeps waiting, with its failure gaining cause, and one trigger with that cause, under the lost-dependency id
 // scheme, wakes the planner.
-func lostWait(t *testing.T, waiting store.TaskBuild, dep store.EpicTask, why, cause string) Action {
+func lostWait(t *testing.T, waiting store.TaskBuild, dep store.ChangeTask, why, cause string) Action {
 	t.Helper()
-	trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: waiting}}, dep, why)
+	trigger := afterLost(View{Epic: decideEpic, Task: store.ChangeTask{Seq: 3, Build: waiting}}, dep, why)
 	if trigger.Cause != cause || !strings.HasPrefix(trigger.ID, "lost:") {
 		t.Fatalf("afterLost = %+v, want the cause %q under a lost: id", trigger, cause)
 	}
@@ -928,19 +981,19 @@ func TestIntegrationOfReadsTheBatchThatClaimedTheTask(t *testing.T) {
 		{Path: "plan/S6/integrate", State: store.NodeEnded, Result: "not json"},
 	}
 	cases := []struct {
-		task  store.EpicTask
+		task  store.ChangeTask
 		state Integration
 		why   string
 	}{
-		{store.EpicTask{Seq: 1, Status: taskDone, Batch: "plan/S2/integrate"}, Integrated, ""},
-		{store.EpicTask{Seq: 2, Status: taskDone, Batch: "plan/S2/integrate"}, Lost,
+		{store.ChangeTask{Seq: 1, Status: taskDone, Batch: "plan/S2/integrate"}, Integrated, ""},
+		{store.ChangeTask{Seq: 2, Status: taskDone, Batch: "plan/S2/integrate"}, Lost,
 			"was left out of its batch: T2 overlaps T1 at a.go"},
-		{store.EpicTask{Seq: 3, Status: taskFailed}, Lost, "failed"},
-		{store.EpicTask{Seq: 4, Status: taskDone}, Pending, ""},
-		{store.EpicTask{Seq: 5, Status: taskDone, Batch: "plan/S5/integrate"}, Pending, ""},
-		{store.EpicTask{Seq: 6, Status: taskDone, Batch: "plan/S6/integrate"}, Lost,
+		{store.ChangeTask{Seq: 3, Status: taskFailed}, Lost, "failed"},
+		{store.ChangeTask{Seq: 4, Status: taskDone}, Pending, ""},
+		{store.ChangeTask{Seq: 5, Status: taskDone, Batch: "plan/S5/integrate"}, Pending, ""},
+		{store.ChangeTask{Seq: 6, Status: taskDone, Batch: "plan/S6/integrate"}, Lost,
 			"was claimed by a batch whose result does not decode"},
-		{store.EpicTask{Seq: 7, Status: taskOpen}, Pending, ""},
+		{store.ChangeTask{Seq: 7, Status: taskOpen}, Pending, ""},
 	}
 	for _, tc := range cases {
 		got := integrationOf(tc.task, runs)
@@ -965,7 +1018,7 @@ func TestAfterSeqsRoundTripsAndSkipsJunk(t *testing.T) {
 
 func TestOrchestratorCheckGrantsAHeldFileWithOrWithoutItsHolders(t *testing.T) {
 	t.Parallel()
-	task := store.EpicTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
+	task := store.ChangeTask{Seq: 3, Files: []string{"a.go"}, Status: taskOpen}
 	behind := openPeer(1, "shared.go")
 	behind.Task.Build.Held, behind.Task.Build.After = HeldWaiting, "2"
 	peers := []Peer{{Task: task}, behind, openPeer(2, "shared.go")}
@@ -986,7 +1039,7 @@ func TestOrchestratorCheckAcceptsAnAskAfterAnyNumberOfDecisions(t *testing.T) {
 	t.Parallel()
 	ask := json.RawMessage(orchReturn(t, map[string]any{"decision": "ask", "question": askQuestion()}))
 	for _, decisions := range []int64{0, 2, 3, 9} {
-		task := store.EpicTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{Decisions: decisions}}
+		task := store.ChangeTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{Decisions: decisions}}
 		if got := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())(t.Context(), ask); len(got) != 0 {
 			t.Errorf("ask after %d decisions: check = %q, want none", decisions, got)
 		}

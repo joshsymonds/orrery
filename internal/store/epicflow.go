@@ -47,7 +47,7 @@ const (
 // of the runs. Underway holds its work that has not ended, as Underway gives it. Waiting reports whether the epic holds
 // a standing wait, as StandingWait reports it.
 type EpicFlow struct {
-	Epic     EpicRow
+	Epic     ChangeRow
 	Review   Review
 	Runs     []NodeRun
 	Checks   []NodeCheck
@@ -326,7 +326,7 @@ func readEvidenceRuns(ctx context.Context, queries *sqlcgen.Queries, epic string
 
 // currentRuns preserves run order and matches specs only within the named Requirement or task.
 // All proofs of a task share its T<seq> label.
-func currentRuns(runs []EvidenceRun, epic EpicRow) []EvidenceRun {
+func currentRuns(runs []EvidenceRun, epic ChangeRow) []EvidenceRun {
 	items := make(map[string][]evidence.Item, len(epic.Requirements)+len(epic.Tasks))
 	for _, requirement := range epic.Requirements {
 		items[requirement.ID] = []evidence.Item{requirement.Item}

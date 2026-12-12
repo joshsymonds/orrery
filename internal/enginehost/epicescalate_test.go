@@ -111,7 +111,7 @@ func TestEpicServiceEscalate_StepOfEpicRefused(t *testing.T) {
 }
 
 // TestEpicServiceEscalate_OtherConversationRefused escalates Q1 from a conversation that does not steer the epic. The call
-// is FailedPrecondition, naming the steerer and epic_steer, and Q1 stays unescalated.
+// is FailedPrecondition, naming the steerer and change_steer, and Q1 stays unescalated.
 func TestEpicServiceEscalate_OtherConversationRefused(t *testing.T) {
 	t.Parallel()
 	client := escalateWorld(t, amendSteps{})

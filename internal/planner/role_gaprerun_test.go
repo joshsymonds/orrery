@@ -27,8 +27,8 @@ func TestGapRoundRerunsReviewRoleText(t *testing.T) {
 	t.Parallel()
 	paragraph := gapRoleParagraph(t)
 	for _, want := range []string{
-		"The reviewer:, verify:, closure: and open: gaps are the end-of-epic review's.",
-		"Once a gap round's plan integrates a correction task and moves the epic's stored base, " +
+		"The reviewer:, verify:, closure: and open: gaps are the final review's.",
+		"Once a gap round's plan integrates a correction task and moves the Change's stored base, " +
 			"the round reruns, at that new stored base,",
 		"each reviewer, verifier and closure part that holds one of its reviewer:, verify:, closure: or open: gaps, " +
 			"and the review part for the review gap.",

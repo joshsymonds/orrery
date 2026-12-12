@@ -15,7 +15,8 @@ func TestRoleSaysACaptureThatRanNoTestIsChangedNotRetried(t *testing.T) {
 		"`R<n> is not green at the stored base <base>: its capture exited <n> and was judged <v>: <reason>`",
 		"A failure whose judge reason shows that its capture ran no test",
 		"or not the tests its conclusion names, is not fixed by running that capture again",
-		"For a Requirement, return amend_evidence with an item whose capture runs the tests its conclusion names.",
+		"For a Requirement, propose an item whose capture runs the tests its conclusion names.",
+		"Route it to the Director for planned work; return amend_evidence only without a Plan.",
 		"For a task, change its evidence item through change_approach's item",
 		"Never retry either as written, by retry_node, retry_epic, send_back or a task with the same item.",
 	} {

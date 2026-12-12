@@ -144,7 +144,7 @@ func leaveAddOtherEpicBrief(t *testing.T, st *store.Store) {
 	t.Helper()
 	repo, base := captureTestRepo(t)
 	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: leaveOtherEpic, Repository: repo, Base: base, Title: "Other leave epic", Intent: "Synthetic intent.",
 		Care: "serious", Phase: "accepted", Created: created, Changed: created,
 	}); err != nil {

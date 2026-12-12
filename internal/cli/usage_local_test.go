@@ -95,20 +95,20 @@ type localTestCost struct {
 func TestUsageLocalOutcomes(t *testing.T) {
 	path := pipelineStore(t)
 	pipelineLedger(t, ledger.Path(path))
-	out, err := runUsage(t, "--local", "--store", path, "--epic", "e", "--json")
+	out, err := runUsage(t, "--local", "--store", path, "--change", "e", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var report struct {
 		Total struct{ Requests, ListNanoUSD, BilledNanoUSD, Unpriced, Unbilled int64 }
 		Rows  []struct {
-			Epic, Phase, Task, Status                                             string
+			Change, Phase, Task, Status                                           string
 			Attempts, Reviews, FailedReviews, CorrectionRounds, MissingUsageSteps int
 			Gates, GateRetries, GateCPUUsec, UnmeasuredGates                      int
 			Profiles, Requirements                                                []string
 			Costs                                                                 []localTestCost
 		}
-		Requirements []struct{ Epic, Requirement, State string }
+		Requirements []struct{ Change, Requirement, State string }
 	}
 	if err = json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -119,14 +119,14 @@ func TestUsageLocalOutcomes(t *testing.T) {
 	}
 	if len(report.Rows) != 3 || len(report.Requirements) != 2 || report.Requirements[0].State != "green" ||
 		report.Requirements[1].State != "pending" {
-		t.Fatalf("expected epic-only, T1 and T2, and current evidence only: %s", out)
+		t.Fatalf("expected change-only, T1 and T2, and current evidence only: %s", out)
 	}
 	overhead, task, failed := report.Rows[0], report.Rows[1], report.Rows[2]
 	if overhead.Task != "" || overhead.Reviews != 1 || overhead.CorrectionRounds != 1 || overhead.GateCPUUsec != 400 ||
 		len(overhead.Costs) != 1 || overhead.Costs[0].ListNanoUSD != 16_000_000_000 {
-		t.Errorf("wrong epic overhead: %+v", overhead)
+		t.Errorf("wrong change overhead: %+v", overhead)
 	}
-	if task.Epic != "e" || task.Phase != "released" || task.Task != "T1" || task.Status != "done" ||
+	if task.Change != "e" || task.Phase != "released" || task.Task != "T1" || task.Status != "done" ||
 		task.Attempts != 2 || task.Reviews != 2 || task.FailedReviews != 1 || task.CorrectionRounds != 1 ||
 		task.Gates != 3 || task.GateRetries != 1 || task.GateCPUUsec != 500 || task.UnmeasuredGates != 1 ||
 		!slices.Equal(
@@ -157,7 +157,7 @@ func TestUsageLocalAttributesRepeatedAttemptsAndGateTime(t *testing.T) {
 	UPDATE process_runs SET run_usec=round*1000 WHERE step IN ('a','b');`)
 	seedUsageSQL(t, ledger.Path(path), `
 	UPDATE requests SET resolved_model='first', reasoning_effort='high' WHERE claude_session='two';`)
-	out, err := runUsage(t, "--local", "--store", path, "--epic", "e", "--json")
+	out, err := runUsage(t, "--local", "--store", path, "--change", "e", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestUsageLocalFilters(t *testing.T) {
 	path := pipelineStore(t)
 	other := filepath.Join(t.TempDir(), "ledger #2.db")
 	pipelineLedger(t, other)
-	args := []string{"--local", "--store", path, "--ledger", other, "--epic", "e"}
+	args := []string{"--local", "--store", path, "--ledger", other, "--change", "e"}
 	for _, filter := range [][]string{{"--profile", "little"}, {"--task", "T1"}, {"--requirement", "R1"}} {
 		out, err := runUsage(t, append(slices.Clone(args), filter...)...)
 		if err != nil {
@@ -214,7 +214,7 @@ func TestUsageLocalFilters(t *testing.T) {
 			}
 		}
 		if strings.Contains(out, "T2") || strings.Contains(out, "last") {
-			t.Errorf("%q: leaked another task or epic overhead: %s", filter, out)
+			t.Errorf("%q: leaked another task or change overhead: %s", filter, out)
 		}
 	}
 	out, err := runUsage(t, append(args, "--task", "T2", "--requirement", "R2", "--profile", "big")...)
@@ -274,11 +274,76 @@ func TestUsageLocalReadOnly(t *testing.T) {
 		storetest.Seed(t, path)
 	}
 	for _, args := range [][]string{
-		{"--local", "--url", "http://serve.invalid"}, {"--local", "--days", "7"},
-		{"--url", "http://serve.invalid", "--epic", "e"}, {"--local", "--task", "bad"},
+		{"--local", "--epic", "e"}, {"--local", "--url", "http://serve.invalid"}, {"--local", "--days", "7"},
+		{"--url", "http://serve.invalid", "--change", "e"}, {"--local", "--task", "bad"},
 	} {
 		if _, err := runUsage(t, args...); !errors.Is(err, cli.ErrUsage) {
 			t.Errorf("Usage(%q) = %v, want a usage error", args, err)
 		}
+	}
+}
+
+// A replan keeps one change and adds a second. Spend belongs to the original authorization once,
+// even on a shared task. Historical work without a Plan keeps its own recorded parent.
+func TestUsageLocalDeliveryAttribution(t *testing.T) {
+	filename := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(filename))
+	seedUsageSQL(t, filename, `
+	INSERT INTO contracts(id,created) VALUES ('agreement',1), ('legacy',1);
+	INSERT INTO contract_versions(contract,version,repository,title,care,body,decisions,open_decisions,words,writer,at,changed_rows,changed_sections)
+	VALUES ('agreement',1,'','','','{}','[]',0,'','',1,'[]','[]'), ('agreement',2,'','','','{}','[]',0,'','',2,'[]','[]');
+	INSERT INTO delivery_agreements(design,contract) VALUES ('project','agreement');
+	INSERT INTO delivery_plans(contract,revision,version,body) VALUES ('agreement',1,1,'{}'),('agreement',2,2,'{}');
+	INSERT INTO delivery_changes(change_id,contract,revision,version,number,colour_index,authorized_version,authorized_plan)
+	VALUES ('e','agreement',1,1,1,0,1,1),('e','agreement',2,2,1,0,1,1),('other','agreement',2,2,2,1,2,2);
+	INSERT INTO epics (id,repository,title,approved,intent,care,approach,release_then,checks,phase,created,changed)
+	VALUES ('legacy','','','','','','','','','released',1,1);
+	UPDATE sessions SET claude_session='extra' WHERE id='d';`)
+	seedUsageSQL(t, ledger.Path(filename), `
+	INSERT INTO requests (started_at,completed_at,account,seat,context,requested_model,resolved_model,
+	reasoning_effort,claude_session,agent_id,agent_type,list_cost_nano_usd,billed_cost_nano_usd)
+	VALUES(1,2,'','','','asked','consumer','','extra','','',1000000000,0);`)
+	args := []string{"--local", "--store", filename, "--json"}
+	for _, filter := range [][]string{{"--design", "project"}, {"--contract", "agreement"}} {
+		out, err := runUsage(t, append(slices.Clone(args), filter...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct {
+			Rows []struct {
+				Design, Contract, Change          string
+				AuthorizedVersion, AuthorizedPlan int
+			}
+			ByDesign, ByContract, ByChange map[string]localTestCost
+			Total                          localTestCost
+		}
+		if err = json.Unmarshal([]byte(out), &report); err != nil {
+			t.Fatal(err)
+		}
+		const sum = 32_000_000_999
+		if len(report.Rows) != 5 || report.Total.ListNanoUSD != sum || report.ByDesign["project"].ListNanoUSD != sum ||
+			report.ByContract["agreement"].ListNanoUSD != sum ||
+			report.ByChange["e"].ListNanoUSD != 31_000_000_999 ||
+			report.ByChange["other"].ListNanoUSD != 1_000_000_000 {
+			t.Fatalf("%v: %s", filter, out)
+		}
+		for _, row := range report.Rows {
+			want := 1
+			if row.Change == "other" {
+				want = 2
+			}
+			if row.Design != "project" || row.Contract != "agreement" || row.AuthorizedVersion != want ||
+				row.AuthorizedPlan != want {
+				t.Errorf("wrong lineage: %+v", row)
+			}
+		}
+	}
+	out, err := runUsage(t, "--local", "--store", filename, "--design", "project", "--contract", "legacy")
+	if err != nil || strings.Contains(out, "R1") || strings.Contains(out, "released") {
+		t.Fatalf("leaked another agreement: %v: %s", err, out)
+	}
+	out, err = runUsage(t, "--local", "--store", filename, "--contract", "legacy")
+	if err != nil || !strings.Contains(out, "released") || strings.Contains(out, "R1") {
+		t.Fatalf("lost historical parent: %v: %s", err, out)
 	}
 }

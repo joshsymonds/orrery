@@ -141,7 +141,7 @@ func startSendSession(t *testing.T, host *sessionHost) string {
 func createSendEpic(t *testing.T, st *store.Store) {
 	t.Helper()
 	created := time.Unix(sendStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.EpicRow{
+	if err := st.CreateEpic(t.Context(), store.ChangeRow{
 		ID: sendEpic, Repository: sendRepo, Title: "Synthetic send title", Phase: store.PhaseStopped,
 		Created: created, Changed: created,
 	}); err != nil {

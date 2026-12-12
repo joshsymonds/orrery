@@ -38,7 +38,7 @@ func newHostRoutingFixture(t *testing.T) hostRoutingFixture {
 	startRun(t, writer)
 	repo := stepGitTestRepo(t)
 	created := time.Unix(turnStarted, 0)
-	if err := rig.store.CreateEpic(t.Context(), store.EpicRow{
+	if err := rig.store.CreateEpic(t.Context(), store.ChangeRow{
 		ID: hostRoutingEpic, Repository: repo, Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

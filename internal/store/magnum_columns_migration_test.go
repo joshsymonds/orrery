@@ -258,7 +258,7 @@ func openMagnumEpic(ctx context.Context, t *testing.T, id string) *Store {
 		}
 	})
 	created := timeUnix(magnumDay)
-	if err := s.CreateEpic(ctx, EpicRow{
+	if err := s.CreateEpic(ctx, ChangeRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Phase: "accepted", Created: created,
 		Changed: created,
 	}); err != nil {

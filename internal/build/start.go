@@ -41,7 +41,7 @@ func (e RoleError) Unwrap() error { return e.Err }
 // a design step runs the design judge read-only at the task's revision; an orchestrate step runs the orchestrator's
 // agent read-only on the implementer's request. An error the engine returns on start is wrapped, so errors.Is still
 // matches it.
-func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, action Action) (string, error) {
+func (r *Runner) startStep(ctx context.Context, epic store.ChangeRow, view View, action Action) (string, error) {
 	var (
 		start enginehost.StepStart
 		err   error
@@ -85,7 +85,7 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 // return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
 // reads it first. A versioned writer takes precedence over the planned one on every try.
 func (r *Runner) implementerStart(
-	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, id string,
 ) (enginehost.StepStart, error) {
 	profiles, err := roles.Read(r.getenv)
 	if err != nil {
@@ -148,7 +148,7 @@ func (r *Runner) implementerStart(
 // previousStepID names. A first attempt names none, and so does a step that is not an implementer's or has not ended,
 // which gives the zero PreviousAttempt.
 func (r *Runner) previousAttempt(
-	ctx context.Context, epic store.EpicRow, task store.EpicTask,
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask,
 ) (PreviousAttempt, error) {
 	id := previousStepID(epic.ID, task)
 	if id == "" {
@@ -171,7 +171,7 @@ func (r *Runner) previousAttempt(
 // decision or fault that reruns it answered that step, and the rerun is one more than it had. A build that has not
 // rerun on a try after the first follows the step whose failure moved it onto that try, which the try's rung stores as
 // its step (store.StartTry copies it from the try the failure ended). The first try's rung names no step.
-func previousStepID(epic string, task store.EpicTask) string {
+func previousStepID(epic string, task store.ChangeTask) string {
 	build := task.Build
 	if build.Rerun > 0 {
 		return StepID(unitScope(epic, task), task.Seq, StageImplement, build.Attempt, build.Rerun-1, 0, 0)
@@ -201,7 +201,7 @@ func previousReturn(row store.StepRow) string {
 // after the implementer step row ended, and "" otherwise: when the step drew no decision, the answer is an older
 // decision on an earlier step. A decision and a step's end are both dated to the second, so a decision recorded in the
 // second the step ended is after it.
-func answerTo(epic store.EpicRow, task store.EpicTask, row store.StepRow) string {
+func answerTo(epic store.ChangeRow, task store.ChangeTask, row store.StepRow) string {
 	prefix := taskLabel(task.Seq) + "-request-"
 	for _, decision := range slices.Backward(epic.Decisions) {
 		if !strings.HasPrefix(decision.ID, prefix) {
@@ -218,7 +218,7 @@ func answerTo(epic store.EpicRow, task store.EpicTask, row store.StepRow) string
 // redEvidence returns the red run of task, the stdout log the run left, and the stderr log it left. A log the run does
 // not have is not read, and a log that cannot be read is logged and left empty, so the brief carries the run without
 // that log.
-func (r *Runner) redEvidence(ctx context.Context, task store.EpicTask) (store.EvidenceRun, []byte, []byte) {
+func (r *Runner) redEvidence(ctx context.Context, task store.ChangeTask) (store.EvidenceRun, []byte, []byte) {
 	if task.Red == nil {
 		return store.EvidenceRun{}, nil, nil
 	}
@@ -250,7 +250,7 @@ func (r *Runner) redEvidence(ctx context.Context, task store.EpicTask) (store.Ev
 // already proved, and the facts guard.Check gives the commit between the task's base and revision, read now; a check
 // that errs fails the start, as a git error does at any other start.
 func (r *Runner) reviewStart(
-	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, id string,
 ) (enginehost.StepStart, error) {
 	pos := task.Build.GatePos
 	if pos < 0 || pos >= int64(len(epic.ReviewGates)) {
@@ -313,7 +313,7 @@ func (r *Runner) reviewStart(
 // passedGate returns the gate check the task's newest implementer step ran last, the gate run its commit passed, with the
 // kept tails of the gate's stdout and stderr. It returns the zero check when no implementer step of the task ran its
 // gate. A store read that fails is logged and returns the zero check, so the review runs without the gate's output.
-func (r *Runner) passedGate(ctx context.Context, epic string, task store.EpicTask) store.StepCheck {
+func (r *Runner) passedGate(ctx context.Context, epic string, task store.ChangeTask) store.StepCheck {
 	rows, err := r.store.LabelledSteps(ctx, epic, taskLabel(task.Seq))
 	if err != nil {
 		r.logger.WarnContext(ctx, "read task steps", "epic", epic, "task", task.Seq, "err", err)
@@ -362,7 +362,7 @@ func checkRuns(checks []store.NodeCheck) []reviewers.GateRun {
 // with the verifier schema and its return check, and its prompt carries the test runs the review's step ran. A read of
 // those runs that fails is an error, and the next pass starts the step again.
 func (r *Runner) verifierStart(
-	ctx context.Context, epic store.EpicRow, view View, id string,
+	ctx context.Context, epic store.ChangeRow, view View, id string,
 ) (enginehost.StepStart, error) {
 	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
@@ -385,7 +385,7 @@ func (r *Runner) verifierStart(
 // designJudgeStart returns the start of the design judge step id for the design task of view in epic. The step runs the
 // roles file's verifier agent read-only at the revision the task's build reached, in the epic's repository, with the
 // design judge's prompt, schema and return check.
-func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (enginehost.StepStart, error) {
+func (r *Runner) designJudgeStart(epic store.ChangeRow, view View, id string) (enginehost.StepStart, error) {
 	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
@@ -413,7 +413,7 @@ func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (eng
 // task's base in the epic's repository, with the orchestrator's prompt, schema and return check, which checks the
 // return against the epic's tasks as they stand at the start.
 func (r *Runner) orchestratorStart(
-	ctx context.Context, epic store.EpicRow, view View, id string,
+	ctx context.Context, epic store.ChangeRow, view View, id string,
 ) (enginehost.StepStart, error) {
 	profiles, err := roles.Read(r.getenv)
 	if err != nil {

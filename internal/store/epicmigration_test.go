@@ -24,7 +24,7 @@ func epicTableColumns() map[string][]string {
 			"phase", "created", "changed", "paused", "parked", "retried", "base", "branch", "workflow",
 			"workflow_text", "workflow_sha256", "pause_source", "stored_base", "candidate", "summary", "phase_at",
 			"report_phase", "report_shipped", "report_not_shipped", "report_why",
-			// R6: closed_by and superseded_by, the closer and the epic that replaces it, are 00048_epic_close.sql.
+			// R6: closed_by and superseded_by, the closer and the epic that replaces it, are 00048_change_close.sql.
 			"closed_by", "superseded_by",
 			// park_class, the class of the park, which says who answers it, is 00050_park_class.sql.
 			"park_class",

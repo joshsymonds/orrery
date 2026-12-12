@@ -440,7 +440,7 @@ func mergeDeclaredFiles(before, declared []store.DeclaredFile) []store.DeclaredF
 // gives them, or "" when it may. A file the task already owns is not refused. A file grantRefusal refuses, or one an
 // orchestrator decision refused on the task, is: the try ends with a text that names each refused file and what the
 // implementer can do instead, so the commit is not guarded.
-func declaredRefusal(task store.EpicTask, declared []store.DeclaredFile) string {
+func declaredRefusal(task store.ChangeTask, declared []store.DeclaredFile) string {
 	var refusals []string
 	for _, file := range declared {
 		if slices.Contains(task.Files, file.Path) {

@@ -26,7 +26,7 @@ func TestTaskSplitDecideEndsParentBuildAndStartsDescendants(t *testing.T) {
 	turns := []store.EpicTurn{turnAt(1, "work"), turnAt(2, "work")}
 	flow := []workflow.Node{planNode()}
 	reg := map[string]kinds.Kind{"plan": kinds.Plan{}, "build": kinds.Build{}}
-	split := []store.EpicTask{
+	split := []store.ChangeTask{
 		{Seq: 1, Turn: 1, Status: "split", Build: store.TaskBuild{Stage: "implement", Attempt: 4}},
 		openTask(2, 2),
 		openTask(3, 2),
@@ -59,7 +59,7 @@ func TestTaskSplitDecideEndsParentBuildAndStartsDescendants(t *testing.T) {
 		{
 			name: "control: the same task still open keeps its build run and no split starts",
 			flow: flow,
-			rows: rowsOf(turns, []store.EpicTask{openTask(1, 1)}, runningPlan(0), parentRun),
+			rows: rowsOf(turns, []store.ChangeTask{openTask(1, 1)}, runningPlan(0), parentRun),
 			reg:  reg,
 			want: []Action{
 				{Kind: ActRun, Path: "plan", NodeKind: "plan"},
@@ -200,13 +200,13 @@ func newTaskSplitWorld(t *testing.T) *taskSplitWorld {
 	s := openRunStore(t)
 	config := t.TempDir()
 	rolestest.Write(t, config, taskSplitRoles()...)
-	if err := s.CreateEpic(ctx, store.EpicRow{
+	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Split a wide task", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(), Gates: taskSplitEpicGates(),
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "one wide task", Outcome: "work",
 		Tasks: []store.EpicTaskInput{runTask("wide", "internal/interpret/runner.go")},
 	}
@@ -278,7 +278,7 @@ func (w *taskSplitWorld) claimTurn() int64 {
 // completeTurn completes the turn seq with actions, and no task or question.
 func (w *taskSplitWorld) completeTurn(seq int64, actions ...store.EpicActionInput) {
 	w.t.Helper()
-	plan := store.EpicPlan{
+	plan := store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "split the task", Outcome: "work", Actions: actions,
 	}
 	if err := w.s.CompleteTurn(context.Background(), runEpic, seq, plan, runClock()); err != nil {
@@ -360,7 +360,7 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 }
 
 // taskSplitTask returns task seq of the world's epic as the store reads it.
-func taskSplitTask(t *testing.T, s *store.Store, seq int64) store.EpicTask {
+func taskSplitTask(t *testing.T, s *store.Store, seq int64) store.ChangeTask {
 	t.Helper()
 	task, ok := taskSplitFind(epicOf(t, s), seq)
 	if !ok {
@@ -370,10 +370,10 @@ func taskSplitTask(t *testing.T, s *store.Store, seq int64) store.EpicTask {
 }
 
 // taskSplitFind returns the task of row with seq, and false when it has none.
-func taskSplitFind(row store.EpicRow, seq int64) (store.EpicTask, bool) {
-	i := slices.IndexFunc(row.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+func taskSplitFind(row store.ChangeRow, seq int64) (store.ChangeTask, bool) {
+	i := slices.IndexFunc(row.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
 	if i < 0 {
-		return store.EpicTask{}, false
+		return store.ChangeTask{}, false
 	}
 	return row.Tasks[i], true
 }
@@ -473,7 +473,7 @@ func TestTaskSplitDescendantsOwnTheParentsFilesAndClaims(t *testing.T) {
 	}
 	parent := taskSplitTask(t, w.s, 1)
 	first, second := taskSplitTask(t, w.s, 2), taskSplitTask(t, w.s, 3)
-	for _, child := range []store.EpicTask{first, second} {
+	for _, child := range []store.ChangeTask{first, second} {
 		if child.SplitFrom != 1 || child.Turn != 2 {
 			t.Errorf("descendant T%d split from T%d on turn %d, want T1 on turn 2",
 				child.Seq, child.SplitFrom, child.Turn)

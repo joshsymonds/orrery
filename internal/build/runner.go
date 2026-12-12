@@ -30,7 +30,7 @@ const maxActions = 8
 // a pass does for each open task of the epic. A seq that is not an open task of the epic moves nothing. It reports
 // whether the pass moved the build: it carried out an action or parked the epic, and reports false when it did neither.
 func (r *Runner) PassTasks(ctx context.Context, id string, seqs []int64) bool {
-	return r.passEpic(ctx, id, func(epic store.EpicRow) []int64 {
+	return r.passEpic(ctx, id, func(epic store.ChangeRow) []int64 {
 		return slices.DeleteFunc(openSeqs(epic), func(seq int64) bool { return !slices.Contains(seqs, seq) })
 	})
 }
@@ -50,7 +50,7 @@ func (r *Runner) pass(ctx context.Context) {
 // passEpic ensures the branch of epic id, then carries out the actions of each task seqs picks from the epic, in the
 // order it picks them. It reports whether the pass moved the epic: it created or adopted the branch, parked the epic,
 // or carried out an action of a task. A read that fails after a write may have moved the epic, so it reports true too.
-func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRow) []int64) bool {
+func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.ChangeRow) []int64) bool {
 	epic, err := r.store.Epic(ctx, id)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
@@ -84,7 +84,12 @@ func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRo
 // changed in a way the pass cannot see. A task whose view cannot be read is logged and waits for the next pass. An
 // action that changed nothing is followed by afterAction, which parks a task whose action failed again with nothing
 // changed.
-func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, tip string) (store.EpicRow, bool, error) {
+func (r *Runner) passTask(
+	ctx context.Context,
+	epic store.ChangeRow,
+	seq int64,
+	tip string,
+) (store.ChangeRow, bool, error) {
 	var acted bool
 	for range maxActions {
 		task, found := taskOf(epic, seq)
@@ -110,7 +115,7 @@ func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, ti
 }
 
 // openSeqs returns the seqs of the open tasks of epic, in order.
-func openSeqs(epic store.EpicRow) []int64 {
+func openSeqs(epic store.ChangeRow) []int64 {
 	var seqs []int64
 	for _, task := range epic.Tasks {
 		if task.Status == taskOpen {
@@ -121,20 +126,20 @@ func openSeqs(epic store.EpicRow) []int64 {
 }
 
 // taskOf returns task seq of epic, and false when epic has no such task.
-func taskOf(epic store.EpicRow, seq int64) (store.EpicTask, bool) {
+func taskOf(epic store.ChangeRow, seq int64) (store.ChangeTask, bool) {
 	for _, task := range epic.Tasks {
 		if task.Seq == seq {
 			return task, true
 		}
 	}
-	return store.EpicTask{}, false
+	return store.ChangeTask{}, false
 }
 
 // ensureBranch returns the tip of BranchRef(epic.ID), or "" when there is none to use. It creates the branch at the
 // epic's base when the epic has none. A paused or parked epic creates nothing: it reads the tip of a created branch and
 // returns "" for any other state. A failure is logged and returns "", so a task that needs the branch waits for the
 // next pass.
-func (r *Runner) ensureBranch(ctx context.Context, epic store.EpicRow) string {
+func (r *Runner) ensureBranch(ctx context.Context, epic store.ChangeRow) string {
 	tip, err := r.branchTip(ctx, epic)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "ensure epic branch", "epic", epic.ID, "err", err)
@@ -145,7 +150,7 @@ func (r *Runner) ensureBranch(ctx context.Context, epic store.EpicRow) string {
 
 // hostOf returns the Host epic lives on, which the Runner's hosts resolves by the epic's Host. A name that resolves to
 // no Host is an error that names the epic.
-func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
+func (r *Runner) hostOf(epic store.ChangeRow) (hostexec.Host, error) {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return nil, fmt.Errorf("host of epic %s: %w", epic.ID, err)
@@ -155,7 +160,7 @@ func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
 
 // branchTip is ensureBranch's work: it returns the tip of epic's branch, creating or adopting the branch as the epic's
 // state allows, and "" with no error when the epic is paused or parked and has no created branch.
-func (r *Runner) branchTip(ctx context.Context, epic store.EpicRow) (string, error) {
+func (r *Runner) branchTip(ctx context.Context, epic store.ChangeRow) (string, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return "", err
@@ -178,7 +183,7 @@ func (r *Runner) branchTip(ctx context.Context, epic store.EpicRow) (string, err
 
 // createdTip returns the tip of the branch of a created epic on host. A branch that is gone parks the epic, unless the
 // epic is parked already, so the owner is told once and not on every pass.
-func (r *Runner) createdTip(ctx context.Context, host hostexec.Host, epic store.EpicRow) (string, error) {
+func (r *Runner) createdTip(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (string, error) {
 	tip, exists, err := BranchTip(ctx, host, epic.Repository, epic.ID)
 	if err != nil {
 		return "", err
@@ -195,7 +200,7 @@ func (r *Runner) createdTip(ctx context.Context, host hostexec.Host, epic store.
 // adopt returns the tip of the existing branch of an epic that has no branch state yet or is creating one. The branch
 // is the epic's only when the epic left it creating at its base and nothing has it checked out; any other existing
 // branch parks the epic.
-func (r *Runner) adopt(ctx context.Context, host hostexec.Host, epic store.EpicRow, tip string) (string, error) {
+func (r *Runner) adopt(ctx context.Context, host hostexec.Host, epic store.ChangeRow, tip string) (string, error) {
 	if epic.Branch != branchCreating || tip != epic.Base {
 		return "", r.park(ctx, epic.ID, "epic/"+Slug(epic.ID)+" exists")
 	}
@@ -211,7 +216,7 @@ func (r *Runner) adopt(ctx context.Context, host hostexec.Host, epic store.EpicR
 
 // create makes the branch of an epic that has none: it marks the branch creating, creates it at the base, and marks it
 // created. A branch that cannot be created parks the epic with the reason it could not.
-func (r *Runner) create(ctx context.Context, host hostexec.Host, epic store.EpicRow) (string, error) {
+func (r *Runner) create(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (string, error) {
 	if err := r.store.SetEpicBranch(ctx, epic.ID, branchCreating); err != nil {
 		return "", fmt.Errorf("mark branch of epic %s creating: %w", epic.ID, err)
 	}
@@ -240,14 +245,14 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // view returns the View of task, which is open in epic, with the epic's branch at tip and the epic's candidate. It
 // reads the evidence run or step of the task's current unit by its derived id, and the reproduction check of a test
 // item's green unit. The run is kept only while its spec is current with the item a run of the unit's phase is held to
-// (store.EpicTask.RunItem), the item the engine started it under. That item is part of the run's derived id (RunID), so
+// (store.ChangeTask.RunItem), the item the engine started it under. That item is part of the run's derived id (RunID), so
 // once it changes the unit's id names another run, and the run started under the earlier item is not read. It also
 // reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide can tell a run that exited
 // store.EnvironmentExit the same way as an earlier one. For an ended implementer step it reads the HEAD of the
 // workspace the step's row records, which is the worktree the step ran in whatever path that has, and when the step's
 // refs snapshot is set, the ref moves since it. It reads what a request needs as readRequest gives, and the Runner's
 // clock as the view's Now.
-func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTask, tip string) (View, error) {
+func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, tip string) (View, error) {
 	view := View{
 		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
 		ReviewGates: epic.ReviewGates,
@@ -278,7 +283,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 // unit, the judge step of an evidence run that ended with no verdict (runJudge), the reproduction check of a test
 // item's green unit with the judge steps of a reproduction that exited 0 without timing out, and the runs of the unit
 // at its earlier reruns (readEarlier).
-func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
+func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task, task.Build)
 	if runID != "" {
 		run, ok, err := r.evidenceRun(ctx, runID)
@@ -327,7 +332,7 @@ func (r *Runner) runJudge(ctx context.Context, view *View) error {
 // waiting build reads the epic's tasks as peers, the base the next integrate batch composes on: the epic's candidate
 // when it has one, and its stored base otherwise, and the ids of the epic's lost-dependency triggers, in any state. An implement unit whose step ended needs_context reads the peers a
 // rule grant of its files is checked against. An orchestrate unit reads what readOrchestrate gives.
-func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
+func (r *Runner) readRequest(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	build := task.Build
 	switch {
 	case build.Held == HeldAsked:
@@ -365,7 +370,7 @@ func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store
 // step, and once its own step has ended, the HEAD of the worktree that implementer step ran in, which the keys of its
 // decision and of an end that decided nothing hold (decisionKey, orchestratorNoDecisionKey), and once it has ended
 // done, the peers its decision is checked against.
-func (r *Runner) readOrchestrate(ctx context.Context, epic store.EpicRow, build store.TaskBuild, view *View) error {
+func (r *Runner) readOrchestrate(ctx context.Context, epic store.ChangeRow, build store.TaskBuild, view *View) error {
 	if build.Step != "" {
 		row, ok, err := r.stepRow(ctx, build.Step)
 		if err != nil {
@@ -408,7 +413,7 @@ func answered(questions []store.EpicQuestion, seq int64) bool {
 }
 
 // peers returns the tasks of epic as a request reads them, with the integration each has by the epic's node runs.
-func (r *Runner) peers(ctx context.Context, epic store.EpicRow) ([]Peer, error) {
+func (r *Runner) peers(ctx context.Context, epic store.ChangeRow) ([]Peer, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return nil, err
@@ -422,7 +427,7 @@ func (r *Runner) peers(ctx context.Context, epic store.EpicRow) ([]Peer, error) 
 
 // noVerify reports whether the task-stage reviewer at task's gate position has verify off. The gate positions are the
 // task-stage reviewers in their merged order, so a position no task-stage reviewer holds has verify on.
-func noVerify(epic store.EpicRow, task store.EpicTask) bool {
+func noVerify(epic store.ChangeRow, task store.ChangeTask) bool {
 	stage := reviewers.ForStage(epic.Reviewers, reviewers.StageTask)
 	pos := task.Build.GatePos
 	return pos >= 0 && pos < int64(len(stage)) && !stage[pos].Verify
@@ -433,7 +438,7 @@ func noVerify(epic store.EpicRow, task store.EpicTask) bool {
 // and no run, and an implement unit a step. A run's id is held to the item its phase is held to (RunID). An orchestrate
 // unit's step counts the decisions made on the task where a review step has its gate position. A unit a build is not on
 // has neither, so both ids are empty.
-func unitIDs(scope string, task store.EpicTask, build store.TaskBuild) (string, string) {
+func unitIDs(scope string, task store.ChangeTask, build store.TaskBuild) (string, string) {
 	seq := task.Seq
 	switch build.Stage {
 	case StageRed:
@@ -480,7 +485,11 @@ func (r *Runner) stepRow(ctx context.Context, id string) (store.StepRow, bool, e
 
 // reproOf returns the reproduction check of a test item's green unit, and false with no error when the task is at no
 // such unit or the check is not stored.
-func (r *Runner) reproOf(ctx context.Context, epic store.EpicRow, task store.EpicTask) (store.NodeCheck, bool, error) {
+func (r *Runner) reproOf(
+	ctx context.Context,
+	epic store.ChangeRow,
+	task store.ChangeTask,
+) (store.NodeCheck, bool, error) {
 	if task.Build.Stage != StageGreen || task.RunItem(StageGreen).Kind != evidence.KindTest {
 		return store.NodeCheck{}, false, nil
 	}
@@ -505,7 +514,7 @@ func (r *Runner) nodeCheck(ctx context.Context, id string) (store.NodeCheck, boo
 // current, as the current run is; and ReproEarlier, a test item's reproductions there. Every earlier rerun is read, so
 // a failure that comes back after another one is caught too. A unit at its first run, a unit whose current run did not
 // exit so, and any other unit read none.
-func (r *Runner) readEarlier(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
+func (r *Runner) readEarlier(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
 	build := task.Build
 	if (build.Stage != StageRed && build.Stage != StageGreen) || build.Rerun == 0 {
 		return nil
@@ -532,8 +541,8 @@ func (r *Runner) readEarlier(ctx context.Context, epic store.EpicRow, task store
 // current one at the same attempt, in rerun order.
 func (r *Runner) earlierRepros(
 	ctx context.Context,
-	epic store.EpicRow,
-	task store.EpicTask,
+	epic store.ChangeRow,
+	task store.ChangeTask,
 ) ([]store.NodeCheck, error) {
 	build := task.Build
 	scope := unitScope(epic.ID, task)
@@ -552,11 +561,11 @@ func (r *Runner) earlierRepros(
 
 // earlierRuns returns the stored evidence runs of the red or green unit task's build is on, at each rerun before its
 // current one at the same attempt, in rerun order, each kept only while its spec is current with the item a run of the
-// unit's phase is held to (store.EpicTask.RunItem).
+// unit's phase is held to (store.ChangeTask.RunItem).
 func (r *Runner) earlierRuns(
 	ctx context.Context,
-	epic store.EpicRow,
-	task store.EpicTask,
+	epic store.ChangeRow,
+	task store.ChangeTask,
 ) ([]store.EvidenceRun, error) {
 	build := task.Build
 	scope := unitScope(epic.ID, task)
@@ -576,7 +585,7 @@ func (r *Runner) earlierRuns(
 
 // head returns the commit HEAD names in the worktree at dir on epic's host. A worktree that cannot be read has no head:
 // the error is logged and "" is returned, so the implementer's return must then name its commit.
-func (r *Runner) head(ctx context.Context, epic store.EpicRow, dir string) string {
+func (r *Runner) head(ctx context.Context, epic store.ChangeRow, dir string) string {
 	var head string
 	host, err := r.hostOf(epic)
 	if err == nil {
@@ -594,7 +603,7 @@ func (r *Runner) head(ctx context.Context, epic store.EpicRow, dir string) strin
 // so an unread tree never matches an earlier key, and two failed reads are never taken for a repeat. A worktree whose
 // tree stays unreadable is gone or broken, so the unit's next start fails, and the infrastructure-failure keys, which
 // compare the fault's kind, settle it (faultRerun).
-func (r *Runner) tree(ctx context.Context, epic store.EpicRow, dir, step string) string {
+func (r *Runner) tree(ctx context.Context, epic store.ChangeRow, dir, step string) string {
 	var tree string
 	host, err := r.hostOf(epic)
 	if err == nil {
@@ -615,7 +624,7 @@ const treeUnread = "unread at step "
 // worktree. ScopeMoves keeps only the moves of the epic's own refs and the moves whose target holds one of those
 // commits, so a move another worktree or the primary checkout made is no move of the step's. Without a head to read the
 // commits from, only the epic's own refs are kept.
-func (r *Runner) refMoves(ctx context.Context, epic store.EpicRow, before, base, head string) ([]RefMove, error) {
+func (r *Runner) refMoves(ctx context.Context, epic store.ChangeRow, before, base, head string) ([]RefMove, error) {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return nil, err
@@ -641,7 +650,7 @@ func (r *Runner) refMoves(ctx context.Context, epic store.EpicRow, before, base,
 // fails, as when origin cannot be reached or its HEAD names no branch, does not stop the step: the snapshot is taken
 // protecting no branch by that name, and the second return is the tell that says so, with the read's error, for the
 // epic's planner and steerer. It is "" when the branch was read or recorded.
-func snapshotOf(ctx context.Context, host hostexec.Host, st Store, epic store.EpicRow) (string, string, error) {
+func snapshotOf(ctx context.Context, host hostexec.Host, st Store, epic store.ChangeRow) (string, string, error) {
 	var tell string
 	if _, ensureErr := hostrepo.EnsureDefaultBranch(ctx, host, epic.Repository); ensureErr != nil {
 		tell = "the ref guard could not read origin's default branch, so this step's ref moves park only on the " +
@@ -658,7 +667,7 @@ func snapshotOf(ctx context.Context, host hostexec.Host, st Store, epic store.Ep
 // localSnapshotOf returns the refs snapshot of epic's repository on host, leaving out the branch of every epic in that
 // repository, with origin's default branch as the repository records it. It reads no remote: the snapshot an
 // implementer's step ends with is compared with the one it started with, which names the branch (Compare).
-func localSnapshotOf(ctx context.Context, host hostexec.Host, s Store, epic store.EpicRow) (string, error) {
+func localSnapshotOf(ctx context.Context, host hostexec.Host, s Store, epic store.ChangeRow) (string, error) {
 	epics, err := s.Epics(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list epics: %w", err)

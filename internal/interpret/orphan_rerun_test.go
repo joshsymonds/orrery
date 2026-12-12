@@ -31,7 +31,7 @@ func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 	w.pass()
 	endCost(t, w.s)
 	w.pass()
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("only", "b.go")}, Outline: "one task",
 		Outcome: "complete",
 	})
@@ -47,7 +47,7 @@ func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 		t.Fatalf("stored base = %q after the first batch, want its candidate %s", epic.StoredBase, stored)
 	}
 
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("next", "c.go")}, Outline: "one more task",
 		Outcome: "work",
 	})
@@ -125,7 +125,7 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, candidate := toFailedSecondBatch(t)
-	completeTurn(t, w.s, store.EpicPlan{
+	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Outline: "the gate failed on load alone; retry the batch", Outcome: "complete",
 		Actions: []store.EpicActionInput{{
 			Kind: store.ActionRetryNode, Node: "integrate", Reason: "the lint gate failed on load alone",
@@ -152,7 +152,11 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 		t.Errorf("plan = %+v once the rerun passed, want running until the planner's next turn", plan)
 	}
 
-	completeTurn(t, w.s, store.EpicPlan{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"})
+	completeTurn(
+		t,
+		w.s,
+		store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
+	)
 	w.pass()
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Errorf("plan = %+v, want ended complete", plan)
@@ -168,7 +172,7 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 func toOrphanedRerun(t *testing.T) (*integrateWorld, string) {
 	t.Helper()
 	w, candidate := toFailedSecondBatch(t)
-	completeTurn(t, w.s, store.EpicPlan{Decisions: []string{}, Outline: "R1 is green", Outcome: "complete"})
+	completeTurn(t, w.s, store.PlannerTurnResult{Decisions: []string{}, Outline: "R1 is green", Outcome: "complete"})
 	w.pass()
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Fatalf("plan = %+v, want ended complete", plan)

@@ -58,7 +58,7 @@ func assertAcknowledgement(t *testing.T, tool string, outcome toolOutcome, want 
 	}
 }
 
-// assertAnswerCalls checks that epic_answer made one AnswerEpic call, and one GetEpic call for testEpicID with its
+// assertAnswerCalls checks that change_answer made one AnswerEpic call, and one GetEpic call for testEpicID with its
 // history left out.
 func assertAnswerCalls(t *testing.T, fake *fakeEpics) {
 	t.Helper()
@@ -75,17 +75,17 @@ func assertAnswerCalls(t *testing.T, fake *fakeEpics) {
 // the stored epic. The acknowledgement fits in acknowledgementByteCap bytes and holds no part of the contract.
 func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 	t.Parallel()
-	const head = "epic " + testEpicID + ": phase accepted\n"
-	t.Run("epic_create", func(t *testing.T) {
+	const head = "change " + testEpicID + ": phase accepted\n"
+	t.Run("change_create", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{createReply: &v1.CreateEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_create", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_create", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_create", outcome, head+"created with 0 requirements and 300 decisions", epic)
+		assertAcknowledgement(t, "change_create", outcome, head+"created with 0 requirements and 300 decisions", epic)
 	})
-	t.Run("epic_answer", func(t *testing.T) {
+	t.Run("change_answer", func(t *testing.T) {
 		t.Parallel()
 		t.Run("question", func(t *testing.T) {
 			t.Parallel()
@@ -96,10 +96,13 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 			}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_answer", `{"epicId":"`+testEpicID+`","id":"D301","question":"Q2","choice":"retry"}`)
+			outcome := p.tool(
+				"change_answer",
+				`{"changeId":"`+testEpicID+`","id":"D301","question":"Q2","choice":"retry"}`,
+			)
 
 			assertAnswerCalls(t, fake)
-			assertAcknowledgement(t, "epic_answer", outcome,
+			assertAcknowledgement(t, "change_answer", outcome,
 				head+"recorded decision D301 answering Q2 with retry", epic)
 		})
 		t.Run("note with warning", func(t *testing.T) {
@@ -114,15 +117,15 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 			}
 			p := newPeer(t, nil, fake)
 
-			outcome := p.tool("epic_answer", `{"epicId":"`+testEpicID+`","id":"D302","text":"A note."}`)
+			outcome := p.tool("change_answer", `{"changeId":"`+testEpicID+`","id":"D302","text":"A note."}`)
 
 			assertAnswerCalls(t, fake)
-			assertAcknowledgement(t, "epic_answer", outcome,
+			assertAcknowledgement(t, "change_answer", outcome,
 				head+"recorded note D302\n"+
 					"warning: recorded as a note: it answers no question, and Q1, Q2 are open", epic)
 		})
 	})
-	t.Run("epic_amend", func(t *testing.T) {
+	t.Run("change_amend", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		fake := &fakeEpics{amendReply: &v1.AmendEvidenceResponse{
@@ -131,40 +134,40 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 		}}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_amend", `{"id":"`+testEpicID+`","requirement":"R2",`+
+		outcome := p.tool("change_amend", `{"id":"`+testEpicID+`","requirement":"R2",`+
 			`"item":{"capture":["/bin/true"],"limit":1,"conclusion":"it holds","judge":"j","kind":"capture"}}`)
 
-		assertAcknowledgement(t, "epic_amend", outcome, head+"amendment A1 of R2 is checking", epic)
+		assertAcknowledgement(t, "change_amend", outcome, head+"amendment A1 of R2 is checking", epic)
 	})
-	t.Run("epic_kick", func(t *testing.T) {
+	t.Run("change_kick", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{kickReply: &v1.KickEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_kick", `{"id":"`+testEpicID+`","text":"Try the sqlite plan first."}`)
+		outcome := p.tool("change_kick", `{"id":"`+testEpicID+`","text":"Try the sqlite plan first."}`)
 
-		assertAcknowledgement(t, "epic_kick", outcome,
+		assertAcknowledgement(t, "change_kick", outcome,
 			head+"kicked; the planner reads the words at its next plan run", epic)
 	})
-	t.Run("epic_take_main", func(t *testing.T) {
+	t.Run("change_take_main", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{takeReply: &v1.TakeMainEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_take_main", `{"id":"`+testEpicID+`","reason":"Main holds the new gate script."}`)
+		outcome := p.tool("change_take_main", `{"id":"`+testEpicID+`","reason":"Main holds the new gate script."}`)
 
-		assertAcknowledgement(t, "epic_take_main", outcome, head+takeMainChange, epic)
+		assertAcknowledgement(t, "change_take_main", outcome, head+takeMainChange, epic)
 	})
-	t.Run("epic_pause", func(t *testing.T) {
+	t.Run("change_pause", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{pauseReply: &v1.PauseEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_pause", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_pause", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_pause", outcome, head+"paused", epic)
+		assertAcknowledgement(t, "change_pause", outcome, head+"paused", epic)
 	})
-	t.Run("epic_resume", func(t *testing.T) {
+	t.Run("change_resume", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		fake := &fakeEpics{resumeReply: &v1.ResumeEpicResponse{
@@ -173,48 +176,48 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 		}}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_resume", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_resume", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_resume", outcome,
+		assertAcknowledgement(t, "change_resume", outcome,
 			head+"resumed 2 limited steps: step-a, step-b", epic)
 	})
-	t.Run("epic_retry", func(t *testing.T) {
+	t.Run("change_retry", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{retryReply: &v1.RetryEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_retry", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_retry", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_retry", outcome, head+"ended the park", epic)
+		assertAcknowledgement(t, "change_retry", outcome, head+"ended the park", epic)
 	})
-	t.Run("epic_release", func(t *testing.T) {
+	t.Run("change_release", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{releaseReply: &v1.ReleaseEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_release", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_release", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_release", outcome, head+"release started", epic)
+		assertAcknowledgement(t, "change_release", outcome, head+"release started", epic)
 	})
-	t.Run("epic_stop", func(t *testing.T) {
+	t.Run("change_stop", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{stopReply: &v1.StopEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_stop", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_stop", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_stop", outcome,
+		assertAcknowledgement(t, "change_stop", outcome,
 			head+"stopped its release, so no further step starts", epic)
 	})
-	t.Run("epic_close", func(t *testing.T) {
+	t.Run("change_close", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		p := newPeer(t, nil, &fakeEpics{closeReply: &v1.CloseEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_close",
+		outcome := p.tool("change_close",
 			`{"id":"`+testEpicID+`","kind":"superseded","by":"demo-0a1b2c3/epic-next"}`)
 
-		assertAcknowledgement(t, "epic_close", outcome,
+		assertAcknowledgement(t, "change_close", outcome,
 			head+"closed as superseded, superseded by demo-0a1b2c3/epic-next", epic)
 	})
 }
@@ -223,16 +226,16 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 // before the acknowledgement passes acknowledgementByteCap bytes.
 func TestEpicByPartWriteAcknowledgementStaysWithinOneKilobyte(t *testing.T) {
 	t.Parallel()
-	t.Run("epic id of 5000 runes", func(t *testing.T) {
+	t.Run("change id of 5000 runes", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
 		epic.Contract.Id = strings.Repeat("é", 5000)
 		p := newPeer(t, nil, &fakeEpics{pauseReply: &v1.PauseEpicResponse{Epic: epic}})
 
-		outcome := p.tool("epic_pause", `{"id":"`+testEpicID+`"}`)
+		outcome := p.tool("change_pause", `{"id":"`+testEpicID+`"}`)
 
-		assertAcknowledgement(t, "epic_pause", outcome,
-			"epic "+strings.Repeat("é", 200)+"…: phase accepted\npaused", epic)
+		assertAcknowledgement(t, "change_pause", outcome,
+			"change "+strings.Repeat("é", 200)+"…: phase accepted\npaused", epic)
 	})
 	t.Run("warning of 5000 runes", func(t *testing.T) {
 		t.Parallel()
@@ -246,10 +249,10 @@ func TestEpicByPartWriteAcknowledgementStaysWithinOneKilobyte(t *testing.T) {
 		}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_answer", `{"epicId":"`+testEpicID+`","id":"D302","text":"A note."}`)
+		outcome := p.tool("change_answer", `{"changeId":"`+testEpicID+`","id":"D302","text":"A note."}`)
 
-		assertAcknowledgement(t, "epic_answer", outcome,
-			"epic "+testEpicID+": phase accepted\nrecorded note D302\nwarning: "+strings.Repeat("é", 300)+"…", epic)
+		assertAcknowledgement(t, "change_answer", outcome,
+			"change "+testEpicID+": phase accepted\nrecorded note D302\nwarning: "+strings.Repeat("é", 300)+"…", epic)
 	})
 	t.Run("long id and long warning together", func(t *testing.T) {
 		t.Parallel()
@@ -264,25 +267,25 @@ func TestEpicByPartWriteAcknowledgementStaysWithinOneKilobyte(t *testing.T) {
 		}
 		p := newPeer(t, nil, fake)
 
-		outcome := p.tool("epic_answer",
-			`{"epicId":"`+longID+`","id":"D303","question":"Q2","choice":"other","text":"Use OIDC."}`)
+		outcome := p.tool("change_answer",
+			`{"changeId":"`+longID+`","id":"D303","question":"Q2","choice":"other","text":"Use OIDC."}`)
 
 		if outcome.isError {
-			t.Fatalf("epic_answer returned an error: %s", outcome.text)
+			t.Fatalf("change_answer returned an error: %s", outcome.text)
 		}
 		// The three lines together pass the cap, so the text is cut on a rune boundary to just under it.
 		n := len(outcome.text)
 		if n > acknowledgementByteCap || n < acknowledgementByteCap-10 {
-			t.Errorf("epic_answer text is %d bytes, want a cut of %d to %d bytes",
+			t.Errorf("change_answer text is %d bytes, want a cut of %d to %d bytes",
 				n, acknowledgementByteCap-10, acknowledgementByteCap)
 		}
 		if !utf8.ValidString(outcome.text) {
-			t.Errorf("epic_answer text is not valid UTF-8: %q", outcome.text)
+			t.Errorf("change_answer text is not valid UTF-8: %q", outcome.text)
 		}
 		if !strings.HasSuffix(outcome.text, "…") {
-			t.Errorf("epic_answer text ends %q, want the cut's ellipsis", outcome.text[max(0, n-10):])
+			t.Errorf("change_answer text ends %q, want the cut's ellipsis", outcome.text[max(0, n-10):])
 		}
-		t.Logf("epic_answer: %d bytes", n)
+		t.Logf("change_answer: %d bytes", n)
 	})
 }
 
@@ -296,15 +299,15 @@ func TestEpicByPartAnswerAcknowledgesWhenThePhaseReadFails(t *testing.T) {
 	fake := &fakeEpics{answerReply: &v1.AnswerEpicResponse{Decision: &v1.EpicDecision{Id: "D3", Question: "Q2"}}}
 	p := newPeer(t, nil, epicsWithFailingGet{fakeEpics: fake, err: refusal})
 
-	outcome := p.tool("epic_answer", `{"epicId":"`+testEpicID+`","id":"D3","question":"Q2","choice":"retry"}`)
+	outcome := p.tool("change_answer", `{"changeId":"`+testEpicID+`","id":"D3","question":"Q2","choice":"retry"}`)
 
 	if outcome.isError {
-		t.Fatalf("epic_answer returned an error: %s", outcome.text)
+		t.Fatalf("change_answer returned an error: %s", outcome.text)
 	}
-	want := "epic " + testEpicID + ": phase not read (not_found: " + strings.Repeat("x", 189) + "…)\n" +
+	want := "change " + testEpicID + ": phase not read (not_found: " + strings.Repeat("x", 189) + "…)\n" +
 		"recorded decision D3 answering Q2 with retry"
 	if outcome.text != want {
-		t.Fatalf("epic_answer text = %q, want %q", outcome.text, want)
+		t.Fatalf("change_answer text = %q, want %q", outcome.text, want)
 	}
 	if n := len(fake.calls().answers); n != 1 {
 		t.Fatalf("AnswerEpic calls = %d, want 1: the answer is recorded", n)
@@ -316,7 +319,7 @@ func TestEpicByPartAnswerAcknowledgesWhenThePhaseReadFails(t *testing.T) {
 // with no warning.
 func TestEpicByPartAcknowledgementNamesEachBranch(t *testing.T) {
 	t.Parallel()
-	const head = "epic " + testEpicID + ": phase accepted\n"
+	const head = "change " + testEpicID + ": phase accepted\n"
 	cases := []struct {
 		name      string
 		tool      string
@@ -325,7 +328,7 @@ func TestEpicByPartAcknowledgementNamesEachBranch(t *testing.T) {
 		fake      func(epic *v1.StoredEpic) *fakeEpics
 	}{
 		{
-			name: "stop of a paused epic", tool: "epic_stop", arguments: `{"id":"` + testEpicID + `"}`,
+			name: "stop of a paused epic", tool: "change_stop", arguments: `{"id":"` + testEpicID + `"}`,
 			want: head + "stopped its running turn and paused it",
 			fake: func(epic *v1.StoredEpic) *fakeEpics {
 				epic.Paused = true
@@ -333,29 +336,29 @@ func TestEpicByPartAcknowledgementNamesEachBranch(t *testing.T) {
 			},
 		},
 		{
-			name: "retry naming a node", tool: "epic_retry", arguments: `{"id":"` + testEpicID + `","node":"check"}`,
+			name: "retry naming a node", tool: "change_retry", arguments: `{"id":"` + testEpicID + `","node":"check"}`,
 			want: head + "reran node check",
 			fake: func(epic *v1.StoredEpic) *fakeEpics {
 				return &fakeEpics{retryReply: &v1.RetryEpicResponse{Epic: epic}}
 			},
 		},
 		{
-			name: "resume with no step limited", tool: "epic_resume", arguments: `{"id":"` + testEpicID + `"}`,
+			name: "resume with no step limited", tool: "change_resume", arguments: `{"id":"` + testEpicID + `"}`,
 			want: head + "resumed 0 limited steps",
 			fake: func(epic *v1.StoredEpic) *fakeEpics {
 				return &fakeEpics{resumeReply: &v1.ResumeEpicResponse{Epic: epic}}
 			},
 		},
 		{
-			name: "close as shipped", tool: "epic_close", arguments: `{"id":"` + testEpicID + `","kind":"shipped"}`,
+			name: "close as shipped", tool: "change_close", arguments: `{"id":"` + testEpicID + `","kind":"shipped"}`,
 			want: head + "closed as shipped",
 			fake: func(epic *v1.StoredEpic) *fakeEpics {
 				return &fakeEpics{closeReply: &v1.CloseEpicResponse{Epic: epic}}
 			},
 		},
 		{
-			name: "note with no warning", tool: "epic_answer",
-			arguments: `{"epicId":"` + testEpicID + `","id":"D4","text":"A note."}`,
+			name: "note with no warning", tool: "change_answer",
+			arguments: `{"changeId":"` + testEpicID + `","id":"D4","text":"A note."}`,
 			want:      head + "recorded note D4",
 			fake: func(_ *v1.StoredEpic) *fakeEpics {
 				return &fakeEpics{answerReply: &v1.AnswerEpicResponse{Decision: &v1.EpicDecision{Id: "D4"}}}
@@ -381,11 +384,20 @@ func TestEpicByPartAcknowledgementNamesEachBranch(t *testing.T) {
 // it returns the acknowledgement, and that the committed fixture describes the tool the same way.
 func TestEpicByPartWriteToolsListSaysTheAcknowledgement(t *testing.T) {
 	t.Parallel()
-	const sentence = "Returns a short acknowledgement, not the stored epic: " +
-		"the epic id, its phase and one line naming what changed."
+	const sentence = "Returns a short acknowledgement, not the stored change: " +
+		"the change id, its phase and one line naming what changed."
 	writeTools := []string{
-		"epic_create", "epic_answer", "epic_amend", "epic_kick", "epic_pause", "epic_resume", "epic_retry",
-		"epic_release", "epic_stop", "epic_close", "epic_take_main",
+		"change_create",
+		"change_answer",
+		"change_amend",
+		"change_kick",
+		"change_pause",
+		"change_resume",
+		"change_retry",
+		"change_release",
+		"change_stop",
+		"change_close",
+		"change_take_main",
 	}
 	raw, err := os.ReadFile(toolsListFixture)
 	if err != nil {

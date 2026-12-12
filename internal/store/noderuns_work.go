@@ -218,7 +218,7 @@ func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node strin
 	for _, run := range runs {
 		if run.Kind == releaseKind && (run.Node == node || run.Path == node) {
 			return RefusalError(fmt.Sprintf(
-				"node %s of epic %s is the release; resume it with orrery epic release %s", node, epic, epic))
+				"node %s of epic %s is the release; resume it with orrery change release %s", node, epic, epic))
 		}
 	}
 	rerun, err := rerunParkedRun(ctx, queries, epic, node)

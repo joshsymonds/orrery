@@ -29,13 +29,13 @@ type releaseReviewers struct {
 }
 
 // Epic returns no reviewers: the release starts do not read them.
-func (*releaseReviewers) Epic(store.EpicRow) []kinds.Reviewer {
+func (*releaseReviewers) Epic(store.ChangeRow) []kinds.Reviewer {
 	return nil
 }
 
 // Start records the call, then returns the release reviewer's read-only step at the revision it was given, or the refusal.
 func (r *releaseReviewers) Start(
-	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, _ []store.NodeCheck,
+	_ context.Context, epic store.ChangeRow, name, base, revision string, doneGates, _ []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	r.calls = append(r.calls, reviewWorkCall{name: name, base: base, revision: revision, doneGates: doneGates})
 	if r.refuse != nil {
@@ -73,7 +73,7 @@ func (w *releaseWorld) createReviewedEpic(reviewerList []reviewers.Reviewer, ste
 	if err != nil {
 		w.t.Fatalf("Load release: %v", err)
 	}
-	if err = w.s.CreateEpic(w.t.Context(), store.EpicRow{
+	if err = w.s.CreateEpic(w.t.Context(), store.ChangeRow{
 		ID:           runEpic,
 		Repository:   w.repo,
 		Base:         runBase,
@@ -440,7 +440,7 @@ func TestReleaseReviewerDisabledLeavesStepOneUngated(t *testing.T) {
 // epic's own change from where the candidate meets origin's main to the candidate.
 func TestReleaseReviewerStartPromptNamesDestination(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
+	epic := store.ChangeRow{
 		ID: "repo/epic-x", Title: "Release the epic", Repository: "/repo/epic-x", Base: "base111",
 		ReleaseSteps: []store.EpicReleaseStep{
 			{Step: "tag the release", Target: "main", Undo: "none"},
@@ -492,7 +492,7 @@ func TestReleaseReviewBaseIsWhereTheCandidateMeetsOrigin(t *testing.T) {
 	origin := mergeRemote(t, repo)
 	tip := nodeEpicBranch(t, repo, "epic.txt")
 	moved := mergeOriginCommit(t, origin, "origin.txt")
-	epic := store.EpicRow{ID: runEpic, Repository: repo}
+	epic := store.ChangeRow{ID: runEpic, Repository: repo}
 	nodeGit(t, repo, "fetch", "-q", "origin", "+main:"+releaseRef(epic, "origin"))
 	nodeGit(t, repo, "checkout", "-q", "--detach", tip)
 	nodeGit(t, repo, "merge", "-q", "--no-edit", moved)

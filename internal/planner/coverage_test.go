@@ -9,15 +9,15 @@ import (
 )
 
 // storedClaim is a stored task of seq and status that claims requirements.
-func storedClaim(seq int64, status string, requirements ...string) store.EpicTask {
-	return store.EpicTask{Seq: seq, Title: "stored", Requirements: requirements, Status: status}
+func storedClaim(seq int64, status string, requirements ...string) store.ChangeTask {
+	return store.ChangeTask{Seq: seq, Title: "stored", Requirements: requirements, Status: status}
 }
 
 func TestUnclaimedLines(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
-		tasks []store.EpicTask
+		tasks []store.ChangeTask
 		want  []string
 	}{
 		{
@@ -26,26 +26,26 @@ func TestUnclaimedLines(t *testing.T) {
 		},
 		{
 			name:  "an open claim is live",
-			tasks: []store.EpicTask{storedClaim(1, "open", "R1")},
+			tasks: []store.ChangeTask{storedClaim(1, "open", "R1")},
 			want:  []string{"- R2 is claimed by no live task"},
 		},
 		{
 			name:  "a done claim is live",
-			tasks: []store.EpicTask{storedClaim(1, "done", "R1", "R2")},
+			tasks: []store.ChangeTask{storedClaim(1, "done", "R1", "R2")},
 		},
 		{
 			name:  "a gapped claim is live: a gap holds its claims",
-			tasks: []store.EpicTask{storedClaim(2, "gap", "R1")},
+			tasks: []store.ChangeTask{storedClaim(2, "gap", "R1")},
 			want:  []string{"- R2 is claimed by no live task"},
 		},
 		{
 			name:  "a failed claim is not live",
-			tasks: []store.EpicTask{storedClaim(2, "failed", "R1")},
+			tasks: []store.ChangeTask{storedClaim(2, "failed", "R1")},
 			want:  []string{"- R1 is claimed by no live task", "- R2 is claimed by no live task"},
 		},
 		{
 			name:  "a claim of a Requirement outside the epic covers none of the epic's",
-			tasks: []store.EpicTask{storedClaim(1, "open", "R9")},
+			tasks: []store.ChangeTask{storedClaim(1, "open", "R9")},
 			want:  []string{"- R1 is claimed by no live task", "- R2 is claimed by no live task"},
 		},
 	}

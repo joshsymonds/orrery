@@ -21,7 +21,7 @@ func claimPlan(outcome string, requirements ...string) string {
 
 func TestPlannerInfoAcceptsAReturnThatLeavesARequirementUnclaimed(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Requirements: []store.EpicRequirement{{ID: "R1"}, {ID: "R2"}}}
+	epic := store.ChangeRow{Requirements: []store.ChangeRequirement{{ID: "R1"}, {ID: "R2"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 	for _, outcome := range []string{"work", "complete"} {
 		if got := check(t.Context(), json.RawMessage(claimPlan(outcome, "R1"))); got != nil {
@@ -32,9 +32,9 @@ func TestPlannerInfoAcceptsAReturnThatLeavesARequirementUnclaimed(t *testing.T) 
 
 func TestPlannerInfoPromptListsEachUnclaimedRequirement(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
-		Requirements: []store.EpicRequirement{{ID: "R1"}, {ID: "R2"}, {ID: "R3"}},
-		Tasks:        []store.EpicTask{{Seq: 1, Title: "stored", Status: "open", Requirements: []string{"R1"}}},
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1"}, {ID: "R2"}, {ID: "R3"}},
+		Tasks:        []store.ChangeTask{{Seq: 1, Title: "stored", Status: "open", Requirements: []string{"R1"}}},
 	}
 	prompt, err := Prompt(epic, 2, nil, nil, nil, Held{}, store.ParkHistory{})
 	if err != nil {
@@ -50,9 +50,9 @@ func TestPlannerInfoPromptListsEachUnclaimedRequirement(t *testing.T) {
 // when the task names a file an open task owns, which the check now accepts.
 func TestPlannerInfoStillRefusesAnUnknownRequirementWithAnOpenTasksFile(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{
-		Requirements: []store.EpicRequirement{{ID: "R1"}},
-		Tasks:        []store.EpicTask{{Seq: 1, Title: "open", Status: "open", Files: []string{"internal/a.go"}}},
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{{ID: "R1"}},
+		Tasks:        []store.ChangeTask{{Seq: 1, Title: "open", Status: "open", Files: []string{"internal/a.go"}}},
 	}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 	want := []string{`tasks[0] "Touch a" requirements[0]: not a Requirement of the epic`}
@@ -65,7 +65,7 @@ func TestPlannerInfoStillRefusesAnUnknownRequirementWithAnOpenTasksFile(t *testi
 // Requirement the epic does not hold is refused, as one claiming it is.
 func TestPlannerInfoStillRefusesAnUnknownContribution(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Requirements: []store.EpicRequirement{{ID: "R1"}}}
+	epic := store.ChangeRow{Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 	plan := strings.Replace(
 		claimPlan("work", "R1"),
@@ -93,7 +93,7 @@ func TestPlannerInfoRoleAsksForOneSentenceConclusionsAndSaysRedIsANote(t *testin
 
 func TestPlannerInfoPromptReadsTheFailuresOfTheRunBeforeIt(t *testing.T) {
 	t.Parallel()
-	epic := store.EpicRow{Turns: []store.EpicTurn{
+	epic := store.ChangeRow{Turns: []store.EpicTurn{
 		{Seq: 1, State: "failed", Reason: "first failure"},
 		{Seq: 2, State: "succeeded"},
 		{Seq: 3, State: "failed", Reason: "second failure"},

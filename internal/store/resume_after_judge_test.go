@@ -10,7 +10,7 @@ import (
 const judgeStopRefusal = "epic " + actionEpic + ": its release judge found the release short of its postconditions, " +
 	"and the planner does not overrule the judge of its own epic; ask the steerer a cannot-proceed question that " +
 	"names each gap the judge listed with your reading of it, and whose choice to resume says the steerer resumes " +
-	"the release with epic_release"
+	"the release with change_release"
 
 // judgeGoalUnmetReason is the reason of a judge whose step ended goal_unmet, as the release stops with it.
 const judgeGoalUnmetReason = "judge ended goal_unmet: the return reports released false with the summary uncovered"

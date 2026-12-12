@@ -70,7 +70,11 @@ func TestFeatureInFlightEpicIntegratesAndReleases(t *testing.T) {
 	seedVerdict(t, w.path, runEpic, store.ReviewVerdict{
 		Position: 1, Reviewer: "security", Step: "review security 1", Verdict: "holds",
 	})
-	completeTurn(t, w.s, store.EpicPlan{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"})
+	completeTurn(
+		t,
+		w.s,
+		store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
+	)
 	reviewLoopDrive(t, w.s, w.runner, nil, reviewLoopPlanTurn)
 	if w.logs.Len() > 0 {
 		t.Fatalf("pass logged an error: %s", w.logs.String())

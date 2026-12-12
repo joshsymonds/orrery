@@ -131,7 +131,7 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	repo := stepGitTestRepo(t)
 	epic := "synthetic-repo-0a1b2c3/epic-released-exit"
 	created := time.Unix(turnStarted, 0)
-	if err := rig.s.CreateEpic(t.Context(), store.EpicRow{
+	if err := rig.s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: epic, Repository: repo, Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
@@ -206,7 +206,7 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	repo := stepGitTestRepo(t)
 	epic := "synthetic-repo-0a1b2c3/epic-released-reconciled"
 	created := time.Unix(turnStarted, 0)
-	if err := rig.s.CreateEpic(t.Context(), store.EpicRow{
+	if err := rig.s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: epic, Repository: repo, Host: "b", Created: created, Changed: created,
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)

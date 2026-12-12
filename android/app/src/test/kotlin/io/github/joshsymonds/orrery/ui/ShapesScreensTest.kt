@@ -349,10 +349,10 @@ class ShapesScreensTest {
             serveStreams(server, streamOf(delta(seq = 1L, items = listOf(epicQuestionItem()), state = stateOf("working"))))
             setScreen(server, onOpenEpic = { opened += it })
 
-            composeRule.awaitExactlyOne(hasContentDescription("Open the epic rota-export"))
+            composeRule.awaitExactlyOne(hasContentDescription("Open the Change rota-export"))
             // The Block clips its content, and a press through that clip misses in Robolectric (as Blocks.kt notes), so the
             // test runs the control's click action, the one a press and a screen reader both run.
-            composeRule.onNodeWithContentDescription("Open the epic rota-export")
+            composeRule.onNodeWithContentDescription("Open the Change rota-export")
                 .performSemanticsAction(SemanticsActions.OnClick)
 
             assertEquals(listOf(EPIC_ID), opened)

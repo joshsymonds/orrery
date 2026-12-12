@@ -29,7 +29,7 @@ const designFailReturn = `{"status":"done","verdict":"fail",` +
 func designView(step *store.StepRow, reviews ...store.TaskReview) View {
 	return View{
 		Epic: decideEpic, ReviewGates: designGates(), Step: step,
-		Task: store.EpicTask{
+		Task: store.ChangeTask{
 			Seq: 3, Kind: store.TaskKindDesign, Title: "Design the store",
 			Deliverable: "Put the Store interface in place",
 			Build:       store.TaskBuild{Stage: StageDesign, Base: "base", Attempt: 1, Revision: "rev", GatePos: 2},
@@ -60,7 +60,7 @@ func TestDesignJudgeDoneEndStartsOneReadOnlyJudgeStepAtRevision(t *testing.T) {
 		t.Fatalf("decideReview past the last gate of a design task = %s at stage %q, want a move to %q",
 			moved.Kind, moved.Next.Stage, StageDesign)
 	}
-	view := View{Epic: setup.epic.ID, ReviewGates: designGates(), Task: store.EpicTask{
+	view := View{Epic: setup.epic.ID, ReviewGates: designGates(), Task: store.ChangeTask{
 		Seq: task.Seq, Kind: task.Kind, Title: task.Title, Deliverable: task.Deliverable, Build: moved.Next,
 	}}
 	started := decideDesign(view)
@@ -166,7 +166,7 @@ func TestDesignJudgeNonDesignTaskIsAcceptedWithNoJudgeStep(t *testing.T) {
 	build := store.TaskBuild{Stage: StageReview, Base: "base", Attempt: 1, Revision: "rev", GatePos: 2}
 	got := decideReview(View{
 		Epic: decideEpic, ReviewGates: designGates(),
-		Task: store.EpicTask{Seq: 3, Build: build},
+		Task: store.ChangeTask{Seq: 3, Build: build},
 	})
 	if got.Kind != ActAccept || got.Reason != ReviewReviewed || got.Next.Stage != StageReview {
 		t.Errorf("decideReview past the last gate of an ordinary task = %s, reason %q, stage %q; "+
@@ -250,7 +250,11 @@ func TestDesignJudgeReturnCheckRefusesFailWithNoReasons(t *testing.T) {
 // TestDesignJudgeUnitIDsGiveStepID: the design unit has a step id derived from its attempt and rerun, and no run.
 func TestDesignJudgeUnitIDsGiveStepID(t *testing.T) {
 	t.Parallel()
-	run, step := unitIDs("acme/epic", store.EpicTask{Seq: 3}, store.TaskBuild{Stage: StageDesign, Attempt: 1, Rerun: 2})
+	run, step := unitIDs(
+		"acme/epic",
+		store.ChangeTask{Seq: 3},
+		store.TaskBuild{Stage: StageDesign, Attempt: 1, Rerun: 2},
+	)
 	if run != "" || step != StepID("acme/epic", 3, StageDesign, 1, 2, 0, 0) {
 		t.Errorf("unitIDs of the design unit = %q, %q; want no run and the design step id", run, step)
 	}
