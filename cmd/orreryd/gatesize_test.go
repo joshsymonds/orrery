@@ -34,7 +34,7 @@ func gateSizeStore(t *testing.T) *store.Store {
 }
 
 // gateSizeRun records run in st as a step gate of gateSizeProject that vermissian ran, was not killed, and ended offset
-// seconds after a fixed time.
+// seconds after a fixed time. A run that names no held time held none of its time.
 func gateSizeRun(t *testing.T, st *store.Store, run store.ProcessRun, offset int64) {
 	t.Helper()
 	killed := false
@@ -42,6 +42,9 @@ func gateSizeRun(t *testing.T, st *store.Store, run store.ProcessRun, offset int
 	run.Ended = time.Unix(1_800_000_000+offset, 0)
 	idle := 50.0
 	run.HostLoadStart, run.HostLoadEnd = &idle, &idle
+	if run.HeldUsec == nil {
+		run.HeldUsec = gateSizePtr[int64](0)
+	}
 	if _, err := st.RecordProcessRun(t.Context(), run); err != nil {
 		t.Fatalf("RecordProcessRun %v: %v", run.Argv, err)
 	}

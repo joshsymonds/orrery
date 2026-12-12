@@ -3,13 +3,14 @@ package store
 import "testing"
 
 // uncrowdedCaptureRun returns a capture run of argv in the orrery project that ran on vermissian and was not killed.
-// It measured cpu microseconds of CPU time and peak bytes of memory, ran for run microseconds, ended offset seconds
-// after the base, and recorded host loads of 50 at its start and at its end, so it is uncrowded.
+// It measured cpu microseconds of CPU time and peak bytes of memory, ran for run microseconds and held none of that
+// time, ended offset seconds after the base, and recorded host loads of 50 at its start and at its end, so it is
+// uncrowded.
 func uncrowdedCaptureRun(argv []string, offset, cpu, peak, run int64) ProcessRun {
 	return ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", RunUsec: run,
 		Cost: &GateCost{CPUUsec: cpu, PeakBytes: peak}, Killed: ptrTo(false), Ended: ledgerTime(offset),
-		HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	}
 }
 
@@ -39,9 +40,10 @@ func TestCommandSizeLargestOfNewestTenUncrowded(t *testing.T) {
 	})
 }
 
-// TestCommandSizeOlderUncrowdedWhenNewestCrowded: when the newest runs of a command were crowded, it is sized from the
-// older uncrowded runs, and the crowded runs, which would otherwise be larger, are left out.
-func TestCommandSizeOlderUncrowdedWhenNewestCrowded(t *testing.T) {
+// TestCommandSizeNewestCrowdedRunSizes: a run whose loads are over 100 sizes its command as an uncrowded run does, so
+// when the newest runs of a command were crowded, they size it, and the larger crowded runs are the size, not the older
+// runs.
+func TestCommandSizeNewestCrowdedRunSizes(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"make", "check"}
@@ -57,13 +59,13 @@ func TestCommandSizeOlderUncrowdedWhenNewestCrowded(t *testing.T) {
 	crowdedMachine.MachineLoadStart, crowdedMachine.MachineLoadEnd = ptrTo(150.0), ptrTo(40.0)
 	recordSizedRun(t, s, crowdedMachine)
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 3_000_000, PeakBytes: 30, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
+		CPUUsec: 90_000_000, PeakBytes: 9_000, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
 	})
 }
 
-// TestCommandSizeCrowdedStartOrEndLeftOut: a run whose load at its start is over 100, and one whose load at its end is
-// over 100, are each left out. A run whose loads are both exactly 100 is uncrowded, so it sizes the command.
-func TestCommandSizeCrowdedStartOrEndLeftOut(t *testing.T) {
+// TestCommandSizeCrowdedStartOrEndSizes: a run whose load at its start is over 100, and one whose load at its end is
+// over 100, size the command as the uncrowded run does, so the largest of them is the size.
+func TestCommandSizeCrowdedStartOrEndSizes(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"go", "vet"}
@@ -77,16 +79,16 @@ func TestCommandSizeCrowdedStartOrEndLeftOut(t *testing.T) {
 	crowdedEnd.HostLoadStart, crowdedEnd.HostLoadEnd = ptrTo(10.0), ptrTo(101.0)
 	recordSizedRun(t, s, crowdedEnd)
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
+		CPUUsec: 90_000_000, PeakBytes: 9_000, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
 	})
 }
 
-// TestCommandSizeUncrowdedReadsMachineLoadWhenRecorded: a run that recorded a machine load reads its machine loads, so
-// machine loads over 100 leave it out even when its host loads are low, and its low machine loads count even when its
-// host loads are over 100. A run that recorded no machine load reads its host loads.
-func TestCommandSizeUncrowdedReadsMachineLoadWhenRecorded(t *testing.T) {
+// TestCommandSizeLoadsNotReadWhenRecorded: the loads a run recorded are not read, so a run whose machine loads are over
+// 100 sizes the command even when its host loads are low, and a run whose host loads are over 100 sizes it even when
+// its machine loads are low, and the largest of them is the size.
+func TestCommandSizeLoadsNotReadWhenRecorded(t *testing.T) {
 	t.Parallel()
-	t.Run("machine loads decide when recorded", func(t *testing.T) {
+	t.Run("recorded machine loads are not read", func(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		argv := []string{"make", "check"}
@@ -101,10 +103,10 @@ func TestCommandSizeUncrowdedReadsMachineLoadWhenRecorded(t *testing.T) {
 		machineCrowded.MachineLoadStart, machineCrowded.MachineLoadEnd = ptrTo(150.0), ptrTo(10.0)
 		recordSizedRun(t, s, machineCrowded)
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-			CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 2_000_000, Measured: true, Machine: "vermissian",
+			CPUUsec: 9_000_000, PeakBytes: 90, RunUsec: 2_000_000, Measured: true, Machine: "vermissian",
 		})
 	})
-	t.Run("host loads decide when no machine load is recorded", func(t *testing.T) {
+	t.Run("recorded host loads are not read", func(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		argv := []string{"make", "lint"}
@@ -115,15 +117,15 @@ func TestCommandSizeUncrowdedReadsMachineLoadWhenRecorded(t *testing.T) {
 		crowdedHost.HostLoadStart, crowdedHost.HostLoadEnd = ptrTo(150.0), ptrTo(20.0)
 		recordSizedRun(t, s, crowdedHost)
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-			CPUUsec: 3_000_000, PeakBytes: 30, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
+			CPUUsec: 9_000_000, PeakBytes: 90, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
 		})
 	})
 }
 
-// TestCommandSizeMissingLoadLeftOut: a run missing a load of the pair it reads sizes nothing. A run that recorded a
-// machine load reads the machine pair, so one with only its host loads is left out, and so is one missing a host load
-// it reads, one with no loads at all, and one whose only machine load is its end.
-func TestCommandSizeMissingLoadLeftOut(t *testing.T) {
+// TestCommandSizeMissingLoadSizes: a run missing a load of the pair it reads sizes its command as a run with both loads
+// does. A run with only its host loads, one missing a host load, one with no loads at all, and one whose only machine
+// load is its end all size it, so the largest of them is the size.
+func TestCommandSizeMissingLoadSizes(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"make", "vet"}
@@ -142,13 +144,13 @@ func TestCommandSizeMissingLoadLeftOut(t *testing.T) {
 	machineEndOnly.MachineLoadEnd = ptrTo(10.0)
 	recordSizedRun(t, s, machineEndOnly)
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
+		CPUUsec: 90_000_000, PeakBytes: 9_000, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
 	})
 }
 
-// TestCommandSizeAllCrowdedIsUnmeasured: a command whose runs are all crowded is unmeasured, as a command with no runs
-// is, and it still names the machine of its newest run of any outcome.
-func TestCommandSizeAllCrowdedIsUnmeasured(t *testing.T) {
+// TestCommandSizeAllCrowdedIsMeasured: a command whose runs are all crowded is measured by them, as a command whose
+// runs are uncrowded is, and it names the machine of its newest run of any outcome.
+func TestCommandSizeAllCrowdedIsMeasured(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"go", "build"}
@@ -159,11 +161,15 @@ func TestCommandSizeAllCrowdedIsUnmeasured(t *testing.T) {
 	crowdedBox.Machine, crowdedBox.WorkUsec = "orrery-gate/64", 3_000_000
 	crowdedBox.MachineLoadStart, crowdedBox.MachineLoadEnd = ptrTo(120.0), ptrTo(120.0)
 	recordSizedRun(t, s, crowdedBox)
-	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Machine: "orrery-gate"})
+	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
+		CPUUsec: 9_000_000, PeakBytes: 900, RunUsec: 6_000_000, WorkUsec: 3_000_000, Measured: true,
+		Machine: "orrery-gate",
+	})
 }
 
-// TestCommandSizeTaskRunsBeforeProject: a task that has an uncrowded run of a command is sized from its own runs,
-// though the project has a newer and larger run of it. A task whose only runs are crowded is sized from the project's.
+// TestCommandSizeTaskRunsBeforeProject: a task that has a run of a command that sizes it is sized from its own runs,
+// though the project has a newer and larger run of it. A task whose only run of the command sizes nothing, as one that
+// held all its time does, is sized from the project's.
 func TestCommandSizeTaskRunsBeforeProject(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
@@ -176,7 +182,7 @@ func TestCommandSizeTaskRunsBeforeProject(t *testing.T) {
 	recordSizedRun(t, s, otherTask)
 	crowdedTask := uncrowdedCaptureRun(argv, 3, 90_000_000, 9_000, 4_000_000)
 	crowdedTask.Epic, crowdedTask.Task = "e1", "t3"
-	crowdedTask.HostLoadStart = ptrTo(120.0)
+	crowdedTask.HeldUsec = ptrTo(int64(4_000_000))
 	recordSizedRun(t, s, crowdedTask)
 	requireCommandSize(t, s, "orrery", "e1", "t1", argv, CommandSize{
 		CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
@@ -226,9 +232,11 @@ func TestCommandSizeNewestRunWithNoMachine(t *testing.T) {
 		argv := []string{"make", "lint"}
 		crowdedHost := uncrowdedCaptureRun(argv, 1, 2_000_000, 20, 4_000_000)
 		crowdedHost.HostLoadStart = ptrTo(120.0)
+		crowdedHost.HeldUsec = ptrTo(int64(4_000_000))
 		recordSizedRun(t, s, crowdedHost)
 		loadless := uncrowdedCaptureRun(argv, 2, 9_000_000, 900, 4_000_000)
 		loadless.HostLoadStart, loadless.HostLoadEnd = nil, nil
+		loadless.HeldUsec = ptrTo(int64(4_000_000))
 		recordSizedRun(t, s, loadless)
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Machine: ""})
 	})

@@ -12,7 +12,7 @@ func ledgerTime(offset int64) time.Time {
 }
 
 // ledgerRecord stores one run of argv in project, of kind, that measured cpu microseconds of CPU time and peak bytes of
-// memory, was killed or not, and ended at offset seconds after the base.
+// memory, held no time of its own, was killed or not, and ended at offset seconds after the base.
 func ledgerRecord(
 	t *testing.T, s *Store, project, kind string, argv []string, cpu, peak int64, killed bool, offset int64,
 ) {
@@ -20,7 +20,7 @@ func ledgerRecord(
 	cost := GateCost{CPUUsec: cpu, PeakBytes: peak}
 	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
 		Kind: kind, Repository: project, Argv: argv, Cost: &cost, Killed: &killed, Ended: ledgerTime(offset),
-		HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
@@ -121,12 +121,12 @@ func TestSizeOfTwoTasksOneArgv(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Epic: "e1", Task: "t1", Argv: argv, Host: "vermissian",
 		RunUsec: 3_000_000, Cost: &GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, Killed: ptrTo(false),
-		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Epic: "e1", Task: "t2", Argv: argv, Host: "vermissian",
 		RunUsec: 8_000_000, Cost: &GateCost{CPUUsec: 9_000_000, PeakBytes: 900}, Killed: ptrTo(false),
-		Ended: ledgerTime(200), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(200), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	requireCommandSize(t, s, "orrery", "e1", "t1", argv, CommandSize{
 		CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 3_000_000, Measured: true, Machine: "vermissian",
@@ -147,17 +147,18 @@ func TestSizeOfFallsBackToProject(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t2", Argv: argv, Host: "vermissian",
 		RunUsec: 2_000_000, Cost: &GateCost{CPUUsec: 1_000_000, PeakBytes: 100}, Killed: ptrTo(false),
-		Ended: ledgerTime(50), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(50), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t3", Argv: argv, Host: "vermissian",
 		RunUsec: 9_000_000, Cost: &GateCost{CPUUsec: 9_000_000, PeakBytes: 900}, Killed: ptrTo(true),
-		Ended: ledgerTime(60),
+		Ended: ledgerTime(60), HeldUsec: ptrTo(int64(0)),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		WorkUsec: 3_000_000, RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
 		Killed: ptrTo(false), Ended: ledgerTime(100), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
+		HeldUsec: ptrTo(int64(0)),
 	})
 	project := CommandSize{
 		CPUUsec:   4_000_000,
@@ -187,7 +188,7 @@ func TestSizeOfBoxRunBeforeReleaseGivesNoSize(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
-		Ended: ledgerTime(100),
+		Ended: ledgerTime(100), HeldUsec: ptrTo(int64(0)),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Machine: "orrery-gate"})
 }
@@ -202,6 +203,7 @@ func TestSizeOfBoxRunWithWorkUsec(t *testing.T) {
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		WorkUsec: 3_000_000, RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
 		Killed: ptrTo(false), Ended: ledgerTime(100), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
+		HeldUsec: ptrTo(int64(0)),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec:   4_000_000,
@@ -221,7 +223,7 @@ func TestSizeOfLocalRun(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian",
 		RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
-		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec: 4_000_000, PeakBytes: 400, RunUsec: 6_000_000, Measured: true, Machine: "vermissian",
@@ -237,12 +239,12 @@ func TestSizeOfMachineSkipsRoutedRuns(t *testing.T) {
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian",
 		RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
-		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "gnomon/16",
 		Runner: "box", RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
-		Ended: ledgerTime(200), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(200), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	})
 	size, err := s.CommandSize(t.Context(), "orrery", "", "", argv)
 	if err != nil {
