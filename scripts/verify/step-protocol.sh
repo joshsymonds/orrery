@@ -23,6 +23,10 @@
 #         a failed "schema" check with the detail "$: missing return value", which the step loop keeps in steps.checks
 #         each time it sends the round back or ends the step on it.
 #       - the pending_work rows of each step, joined by session.
+#     sqlite3 is found this way: the sqlite3 on PATH when there is one; otherwise the sqlite3 of the flake's nixpkgs,
+#     run as `nix shell --inputs-from <checkout> nixpkgs#sqlite --command sqlite3`, which uses the nixpkgs revision the
+#     checkout's flake.nix pins. The script stops with exit 2 when neither sqlite3 nor nix is on PATH, or when the
+#     chosen command does not run.
 #
 # It prints the build and whether it contains the released commit, the tools the build lists against R4's fourteen,
 # the output of orrery tool --help, the pending_work rows started at or after the release (the release starts no
@@ -54,7 +58,7 @@ envOf() {
 
 # query runs the SQL in $1 against the store, read-only, and sets doc to its output, one JSON line.
 query() {
-	doc=$(sqlite3 -readonly "$db" "$1") || die "cannot read the store $db"
+	doc=$("${sqlite[@]}" -readonly "$db" "$1") || die "cannot read the store $db"
 }
 
 # contains succeeds when $1 is one of the rest of its arguments.
@@ -83,11 +87,20 @@ answerTo() {
 if (($# != 0)); then
 	die "usage: step-protocol.sh (no arguments)"
 fi
-for tool in git jq sqlite3 systemctl readlink tr sed; do
+for tool in git jq systemctl readlink tr sed; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH"
 done
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+if command -v sqlite3 >/dev/null 2>&1; then
+	sqlite=(sqlite3)
+elif command -v nix >/dev/null 2>&1; then
+	sqlite=(nix shell --inputs-from "$repo" nixpkgs#sqlite --command sqlite3)
+else
+	die "neither sqlite3 nor nix is on PATH: cannot read the store"
+fi
+sqliteVersion=$("${sqlite[@]}" --version 2>&1) || die "cannot run ${sqlite[*]}: $sqliteVersion"
+
 released=$(git -C "$repo" rev-parse --verify HEAD) || die "$repo has no HEAD commit"
 since=$(git -C "$repo" show -s --format=%ct "$released") || die "cannot read the committer time of $released"
 [[ $since =~ ^[0-9]+$ ]] || die "the committer time of $released is '$since', not a unix time"
