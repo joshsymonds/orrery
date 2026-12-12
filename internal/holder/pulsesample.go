@@ -260,16 +260,7 @@ func (t *pulseTracker) observe(obs pulseObservation) {
 	if len(t.history) == 0 {
 		t.base = baseOf(obs)
 	} else {
-		newest := t.history[len(t.history)-1]
-		if obs.output > newest.output {
-			t.outputAt = obs.at
-		}
-		if obs.waiting != "" || t.progressed(obs) {
-			if newest.waiting == "" {
-				t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
-			}
-			t.base = baseOf(obs)
-		}
+		t.observeProgress(obs)
 	}
 	t.observeWaiting(obs)
 	t.history = append(t.history, obs)
@@ -277,6 +268,23 @@ func (t *pulseTracker) observe(obs pulseObservation) {
 	for len(t.history) > 1 && !t.history[1].at.After(cutoff) {
 		t.history = t.history[1:]
 	}
+}
+
+// observeProgress sets the output time from obs and, when obs makes progress over the base, ends the current stall. The
+// caller holds t.mu, and the history holds at least one observation.
+func (t *pulseTracker) observeProgress(obs pulseObservation) {
+	newest := t.history[len(t.history)-1]
+	if obs.output > newest.output {
+		t.outputAt = obs.at
+	}
+	if obs.waiting == "" && !t.progressed(obs) {
+		return
+	}
+	// A stall that ends in a waiting observation, or in the first observation after one, is not recorded.
+	if newest.waiting == "" {
+		t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
+	}
+	t.base = baseOf(obs)
 }
 
 // observeWaiting sets what the run waits for from obs: the reason of a waiting observation, and since when the first

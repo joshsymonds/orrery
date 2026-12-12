@@ -87,20 +87,20 @@ type pulseSampling struct {
 // holder's own scope, and gives the child its pulse when it has none yet. A malformed file is logged and read as no
 // sample. Until a sample has been read, the holder's own scope is sampled, when the holder has one. It returns the
 // error of that sample.
-func (p *pulseSampling) take(c *Child, at time.Time) error {
+func (p *pulseSampling) take(child *Child, at time.Time) error {
 	sample, fresh, err := p.report.read()
 	if err != nil {
 		p.logger.Warn("holder: read the runner's pulse sample", "err", err)
 	}
 	if fresh {
-		if c.pulse == nil {
-			c.pulse = &pulseTracker{}
+		if child.pulse == nil {
+			child.pulse = &pulseTracker{}
 		}
-		c.observePulse(at, reportedObservation(sample))
+		child.observePulse(at, reportedObservation(sample))
 		return nil
 	}
 	if p.report.seen || p.scope == nil {
 		return nil
 	}
-	return p.scope.sample(c, at)
+	return p.scope.sample(child, at)
 }
