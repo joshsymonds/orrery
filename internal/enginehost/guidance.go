@@ -374,13 +374,13 @@ func (m *GuidanceMatcher) commonDir(ctx context.Context, host, repository string
 	if ok {
 		return dir, nil
 	}
-	h, err := m.hosts.Host(host)
+	gitHost, err := m.hosts.Host(host)
 	if err != nil {
 		return "", fmt.Errorf("find host %q: %w", host, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, orClearTimeout(m.bound))
 	defer cancel()
-	dir, err = stepGit(ctx, h, repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	dir, err = stepGit(ctx, gitHost, repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", fmt.Errorf("find common git directory of %s: %w", repository, err)
 	}

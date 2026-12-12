@@ -98,8 +98,14 @@ func TestWardenGuidance_FleetSilentHostLeftOut(t *testing.T) {
 	repoA := guidanceRepo(t, map[string]string{guidancePath: "Ship small.\n"}, true)
 	repoSilent := guidanceRepo(t, map[string]string{guidancePath: "Test first.\n"}, true)
 	first := []grants.BoardWait{
-		{Request: "req-1", Ref: "gate-1", Repository: repoA, RepositoryHost: "box", Kind: grants.KindCapture},
-		{Request: "req-2", Ref: "gate-2", Repository: repoSilent, RepositoryHost: silentHostName, Kind: grants.KindCapture},
+		{
+			Request: "req-1", Ref: "gate-1", Repository: repoA, RepositoryHost: "box",
+			Kind: grants.KindCapture,
+		},
+		{
+			Request: "req-2", Ref: "gate-2", Repository: repoSilent, RepositoryHost: silentHostName,
+			Kind: grants.KindCapture,
+		},
 	}
 
 	got := fleetGuidancePrompt(t, f, repoA, first)
