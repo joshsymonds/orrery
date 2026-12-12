@@ -5904,6 +5904,8 @@ orrery run pulse sampling (run-pulse-sampling) added, additively: a gate's holde
 
 orrery gatherer status (gatherer-status) changed what a gatherer's return must hold, and this change is not additive: `enginehost.gathererSchema` requires `status`, whose one value is `done`, beside `note`, where it required `note` alone. A return with no status or another status fails its schema check and the step is asked again, so a gatherer's end always passes its judge and the bar on briefs no capture answers.
 
+orrery gateway subagents take public selectors first (subagent-selectors) changed how the gateway chooses a marked subagent's seat, and this change is not additive: a context's exact model binding now comes first for every request, as patchbay's selection does, so a subagent that inherits a public selector's model, such as `chatgpt/astra`, goes through that selector's seat instead of the subagents' default seat, which does not serve it. A marked request no selector binds is routed by the context's `subagents` as before (`gateway.Resolve`).
+
 ## 14. Magnum
 
 Magnum is the field: every conversation, design and epic of a project drawn in its place, each with its state, the blueprints a design is judged by, the slim contract that replaces `EpicContract`, and the clients that draw them. The owner unfroze this document for Magnum (his call 1 of 2026-12-07). This section names what the interfaces epic `orrery-0668c87/magnum-interfaces` (stage 1) built, the stage 2 epic that fills in each part and the path it owns, and what the stage 3 epic `orrery-0668c87/magnum-retire` deletes. Stage 3 also rewrites this document as built. Until then the sections above describe the contract as it stands, and this section says what Magnum adds to it.

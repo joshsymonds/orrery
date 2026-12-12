@@ -179,14 +179,16 @@ func servedBy(reg llmroutes.Registry, res Resolution, seatID string) (Resolution
 }
 
 // choose returns the id of the seat a request goes through, the selector that chose it, and whether subagent routing
-// chose it. A marked subagent is routed by its context's Subagents when the context has them, and any other request
-// takes the context's exact model binding, then its default seat.
+// chose it, in patchbay's precedence. The context's exact model binding comes first for every request, so a subagent
+// that inherits a public selector's model goes through that selector's seat. A marked subagent the binding does not
+// take is routed by its context's Subagents when the context has them, and any other request takes the context's
+// default seat.
 func choose(ctx llmroutes.Context, model string, obs *Observation) (seatID, selector string, subagent bool) {
-	if obs != nil && ctx.Subagents != nil {
-		return chooseSubagent(*ctx.Subagents, model, obs.AgentType)
-	}
 	if id, ok := ctx.Models[model]; ok {
 		return id, model, false
+	}
+	if obs != nil && ctx.Subagents != nil {
+		return chooseSubagent(*ctx.Subagents, model, obs.AgentType)
 	}
 	return ctx.DefaultSeat, "", false
 }

@@ -268,7 +268,7 @@ A context has these fields.
 - **id**: the id a request names. It follows the id grammar.
 - **default_seat**: the seat the context's requests go to when no binding names another. Required, and it names a seat.
 - **models**: the model bindings, a map from a model selector to a seat id. Each selector is non-empty and each seat exists.
-- **subagents**: optional. Unset means the context keeps no subagent routing. Set, it has its own `default_seat` (required, naming a seat), an `agent_types` map from an agent type to a seat id, and a `models` map from a model selector to a seat id. The gateway applies these to the requests it marks as subagent traffic.
+- **subagents**: optional. Unset means the context keeps no subagent routing. Set, it has its own `default_seat` (required, naming a seat), an `agent_types` map from an agent type to a seat id, and a `models` map from a model selector to a seat id. The gateway applies these to the requests it marks as subagent traffic, after the context's `models`: a request whose model a `models` selector binds goes through that selector's seat whether or not it is marked, as patchbay's selection does, and a marked request the selectors do not bind takes the subagents' `agent_types` binding for its agent type, then their `models` binding for its model, then their `default_seat`.
 
 A context has no account. Which account a request uses is decided by its directory, its pin and the default, as section "How a request picks its account" says. The context's account and Routes.SetContextAccount are retired (section "Tables and the carry-over").
 

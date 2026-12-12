@@ -161,15 +161,31 @@ func TestGatewayRoutesResolveSubagentDefaultSeat(t *testing.T) {
 	assertResolution(t, res, wantResolution{context: "main", seat: "delta", subagent: true})
 }
 
-func TestGatewayRoutesResolveMarkedSkipsPublicBinding(t *testing.T) {
+// TestGatewayRoutesResolveMarkedTakesPublicBindingFirst: a marked subagent whose model a public selector binds goes
+// through that selector's seat, ahead of the subagent routing, as patchbay's selection does. model-one is bound to bravo
+// publicly, so a subagent that inherits it reaches bravo, not the subagents' default seat delta, which does not serve
+// it.
+func TestGatewayRoutesResolveMarkedTakesPublicBindingFirst(t *testing.T) {
 	t.Parallel()
-	// model-one is bound to bravo publicly, but a marked subagent takes the subagent routing instead.
 	obs := &gateway.Observation{AgentID: "agent-one"}
 	res, err := gateway.Resolve(testRegistry(), "main", "model-one", obs)
 	if err != nil {
 		t.Fatalf("Resolve() = %v", err)
 	}
-	assertResolution(t, res, wantResolution{context: "main", seat: "delta", subagent: true})
+	assertResolution(t, res, wantResolution{context: "main", seat: "bravo", selector: "model-one"})
+}
+
+// TestGatewayRoutesResolveMarkedAgentTypeYieldsToPublicBinding: a subagent of a bound agent type whose model a public
+// selector binds still goes through the public selector's seat. The agent type binding chooses among the subagent
+// routes only.
+func TestGatewayRoutesResolveMarkedAgentTypeYieldsToPublicBinding(t *testing.T) {
+	t.Parallel()
+	obs := &gateway.Observation{AgentID: "agent-one", AgentType: "explorer"}
+	res, err := gateway.Resolve(testRegistry(), "main", "model-one", obs)
+	if err != nil {
+		t.Fatalf("Resolve() = %v", err)
+	}
+	assertResolution(t, res, wantResolution{context: "main", seat: "bravo", selector: "model-one"})
 }
 
 func TestGatewayRoutesResolveMarkedWithoutSubagents(t *testing.T) {
