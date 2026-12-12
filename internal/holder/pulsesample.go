@@ -89,7 +89,10 @@ func (s *pulseSampler) sample(c *Child, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	c.observePulse(at, reading)
+	c.observePulse(at, pulseObservation{
+		procs: reading.procs, memory: reading.memory,
+		hasIO: true, ioBytes: reading.ioBytes, ioUnreadable: int64(reading.ioUnreadable),
+	})
 	return nil
 }
 
@@ -210,8 +213,9 @@ func readUptimeUsec(procfs string) (int64, error) {
 }
 
 // pulseObservation is one sample of a gate's scope as the tracker takes it: when it was taken, the processes it kept,
-// the child's output so far and the scope's memory. A sample that has a running byte total of the processes sets hasIO,
-// ioBytes and ioUnreadable.
+// the child's output so far and the scope's memory. A sample that has a running byte total of the processes sets
+// hasIO, ioBytes and ioUnreadable, the total and the number of processes whose I/O could not be read. A waiting
+// observation sets waiting, the reason the run's command has not started, and has no processes.
 type pulseObservation struct {
 	at     time.Time
 	procs  []sampledProc
@@ -220,8 +224,10 @@ type pulseObservation struct {
 	hasIO  bool
 	// ioBytes is the running byte total of the processes, when hasIO is set.
 	ioBytes int64
-	// ioUnreadable is the number of the processes whose io file could not be read, when hasIO is set.
-	ioUnreadable int
+	// ioUnreadable is the number of processes whose I/O could not be read, when hasIO is set.
+	ioUnreadable int64
+	// waiting is why the run's command has not started, or empty when it has started or the sample says nothing of it.
+	waiting string
 }
 
 // pulseBase is the state at a run's last progress: when it was, and the processes, their CPU time, the output and the
@@ -249,30 +255,59 @@ type pulseTracker struct {
 	longestEarlierUsec int64
 	// outputAt is when output last came.
 	outputAt time.Time
+	// waitingFor is the reason the run's command has not started, from the newest observation, and empty once it has.
+	waitingFor string
+	// waitingSince is when the first waiting observation with waitingFor arrived.
+	waitingSince time.Time
 }
 
-// observe takes one observation. The first one sets the base. Each later one makes progress when its output has risen,
-// its processes are not those of the base, its CPU time has risen by pulseCPUStepUsec since the base, or its byte total
-// has risen by pulseIOStepBytes since the base. Progress ends the current stall, which becomes an earlier stall, and
-// makes the observation the new base.
+// observe takes one observation. The first one sets the base. Each later one makes progress when its output has
+// risen, its processes are not those of the base, its CPU time has risen by pulseCPUStepUsec since the base, or its
+// byte total has risen by pulseIOStepBytes since the base. A waiting observation always makes progress, since a run
+// whose command has not started is not stalled. Progress ends the current stall, which becomes an earlier stall, and
+// makes the observation the new base. A stall that ends in a waiting observation, or in the first observation after
+// one, is not recorded: no stall is counted while the run waits. Each observation then sets what the run waits for.
 func (t *pulseTracker) observe(obs pulseObservation) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if len(t.history) == 0 {
 		t.base = baseOf(obs)
 	} else {
-		if obs.output > t.history[len(t.history)-1].output {
-			t.outputAt = obs.at
-		}
-		if t.progressed(obs) {
-			t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
-			t.base = baseOf(obs)
-		}
+		t.observeProgress(obs)
 	}
+	t.observeWaiting(obs)
 	t.history = append(t.history, obs)
 	cutoff := obs.at.Add(-pulseWindow)
 	for len(t.history) > 1 && !t.history[1].at.After(cutoff) {
 		t.history = t.history[1:]
+	}
+}
+
+// observeProgress sets the output time from obs and, when obs makes progress over the base, ends the current stall. The
+// caller holds t.mu, and the history holds at least one observation.
+func (t *pulseTracker) observeProgress(obs pulseObservation) {
+	newest := t.history[len(t.history)-1]
+	if obs.output > newest.output {
+		t.outputAt = obs.at
+	}
+	if obs.waiting == "" && !t.progressed(obs) {
+		return
+	}
+	// A stall that ends in a waiting observation, or in the first observation after one, is not recorded.
+	if newest.waiting == "" {
+		t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
+	}
+	t.base = baseOf(obs)
+}
+
+// observeWaiting sets what the run waits for from obs: the reason of a waiting observation, and since when the first
+// waiting observation with that reason arrived. Any other observation clears it. The caller holds t.mu.
+func (t *pulseTracker) observeWaiting(obs pulseObservation) {
+	switch {
+	case obs.waiting == "":
+		t.waitingFor, t.waitingSince = "", time.Time{}
+	case obs.waiting != t.waitingFor:
+		t.waitingFor, t.waitingSince = obs.waiting, obs.at
 	}
 }
 
@@ -303,9 +338,10 @@ func (t *pulseTracker) longestStall() (int64, bool) {
 	return max(current, t.longestEarlierUsec), true
 }
 
-// snapshot returns the pulse the tracker's newest observation shows: the current stall and the longest earlier one, the
-// CPU and byte total over the last minute, the output, the memory, and the processes, most CPU time first and at most
-// MaxPulseProcesses. It returns the zero Pulse before any observation.
+// snapshot returns the pulse the tracker's newest observation shows: the current stall and the longest earlier one,
+// what the run waits for and since when, the CPU and byte total over the last minute, the unreadable count of the
+// newest observation, the output, the memory, and the processes, most CPU time first and at most MaxPulseProcesses. It
+// returns the zero Pulse before any observation.
 func (t *pulseTracker) snapshot() Pulse {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -317,7 +353,10 @@ func (t *pulseTracker) snapshot() Pulse {
 		StallUsec:               newest.at.Sub(t.base.at).Microseconds(),
 		LongestEarlierStallUsec: t.longestEarlierUsec,
 		SampledAt:               newest.at,
+		WaitingFor:              t.waitingFor,
+		WaitingSince:            t.waitingSince,
 		CPUMinuteUsec:           cpuSince(minuteBase.procs, newest.procs),
+		IOUnreadable:            int(newest.ioUnreadable),
 		MemoryBytes:             newest.memory,
 		OutputBytes:             newest.output,
 		OutputAt:                t.outputAt,
@@ -327,20 +366,18 @@ func (t *pulseTracker) snapshot() Pulse {
 	if newest.hasIO && minuteBase.hasIO {
 		pulse.IOMinuteBytes = newest.ioBytes - minuteBase.ioBytes
 	}
-	pulse.IOUnreadable = newest.ioUnreadable
 	return pulse
 }
 
-// observePulse observes one sample of the child's scope, reading, taken at at, in the child's pulse tracker with the
-// child's stdout and stderr bytes so far. The child must have a tracker, which startPulse gives a gate child whose holder
-// has a scope.
-func (c *Child) observePulse(at time.Time, reading pulseReading) {
+// observePulse observes obs, taken at at, in the child's pulse tracker, with the child's stdout and stderr bytes so
+// far, since output is counted from the child's streams whoever took the sample. The child must have a tracker, which
+// startPulse gives a gate child whose holder has a scope, and which a reported sample gives when it is first read.
+func (c *Child) observePulse(at time.Time, obs pulseObservation) {
 	_, stdoutBytes := c.proc.StdoutTailCounted()
 	_, stderrBytes := c.proc.StderrCounted()
-	c.pulse.observe(pulseObservation{
-		at: at, procs: reading.procs, output: stdoutBytes + stderrBytes, memory: reading.memory,
-		hasIO: true, ioBytes: reading.ioBytes, ioUnreadable: reading.ioUnreadable,
-	})
+	obs.at = at
+	obs.output = stdoutBytes + stderrBytes
+	c.pulse.observe(obs)
 }
 
 // baseOf returns the base an observation makes.

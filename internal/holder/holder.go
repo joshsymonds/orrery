@@ -397,28 +397,31 @@ func (h *holder) watchDir() {
 	}
 }
 
-// startPulse readies the pulse of a gate child whose holder runs in a scope: the child's pulse tracker starts, and the
-// sampler it returns takes one sample of the scope each liveEvery, as publishLive writes the child's live output. The
-// sample is taken on the same tick as the write, so the pulse a write carries is that tick's. It returns nil for a child
-// that is no gate, and for a holder that runs in no scope, since no pulse is published then.
-func (h *holder) startPulse() *pulseSampler {
+// startPulse readies the pulse of a gate child: the sampling publishLive takes each tick. It reads the samples the
+// child's runner reports and, for a holder with a scope of its own, samples that scope until a sample is read. A
+// holder with a scope starts the child's pulse tracker here. A holder with no scope starts it once a sample is read,
+// so it publishes no pulse before then. It returns nil for a child that is no gate.
+func (h *holder) startPulse() *pulseSampling {
 	if !h.child.gate {
 		return nil
 	}
-	scope, ok := h.cfg.memory.dir()
-	if !ok {
-		return nil
+	pulse := &pulseSampling{
+		report: pulseReport{path: filepath.Join(h.cfg.Dir, PulseFileName)},
+		logger: h.cfg.Logger,
 	}
-	h.child.pulse = &pulseTracker{}
-	return &pulseSampler{procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
+	if scope, ok := h.cfg.memory.dir(); ok {
+		h.child.pulse = &pulseTracker{}
+		pulse.scope = &pulseSampler{procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
+	}
+	return pulse
 }
 
-// publishLive writes a running gate child's output to LiveFileName in the holder's directory once each liveEvery on the
-// holder's clock, until the child ends. Each tick first takes the sample of the child's scope that pulse gives, when
-// pulse is not nil, so the write carries the sample of its own tick. A write is made only while the directory is the
-// holder's own, so a directory that is gone or replaced never gets this holder's file. A failed sample or write is
-// logged, and the child runs on. A child that is no gate publishes nothing.
-func (h *holder) publishLive(pulse *pulseSampler) {
+// publishLive writes a running gate child's output to LiveFileName in the holder's directory once each liveEvery on
+// the holder's clock, until the child ends. Each tick first takes the child's pulse sample, which pulse gives, so the
+// write carries the sample of its own tick. A write is made, and a pulse sample taken, only while the directory is the
+// holder's own: a directory that is gone or replaced never gets this holder's file, nor a pulse read from another
+// holder's. A failed sample or write is logged, and the child runs on. A child that is no gate publishes nothing.
+func (h *holder) publishLive(pulse *pulseSampling) {
 	if !h.child.gate {
 		return
 	}
@@ -432,13 +435,11 @@ func (h *holder) publishLive(pulse *pulseSampler) {
 				return
 			default:
 			}
-			if pulse != nil {
-				if err := pulse.sample(h.child, at); err != nil {
-					h.cfg.Logger.Debug("holder: sample pulse", "err", err)
-				}
-			}
 			if !h.ownsDir() {
 				continue
+			}
+			if err := pulse.take(h.child, at); err != nil {
+				h.cfg.Logger.Debug("holder: sample pulse", "err", err)
 			}
 			if err := writeLive(h.cfg.Dir, h.child.live(at)); err != nil {
 				h.cfg.Logger.Warn("holder: write live output", "dir", h.cfg.Dir, "err", err)

@@ -864,7 +864,8 @@ func gateHeld(
 	defer stopLaunch()
 	plan.started = run.Ledger.clock()
 	runInfo := filepath.Join(plan.dir, gateRunInfoName)
-	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo), plan.report)
+	pulse := hostexec.PulseFilePath(plan.dir)
+	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
 		StateDir:       plan.stateDir,
@@ -1424,15 +1425,17 @@ func gateGrantGone(ctx context.Context, call *gateCall) error {
 	return nil
 }
 
-// gateEnviron returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE and ORRERY_RUN_INFO entries, then with
-// ORRERY_GATE_BASE=base when base is not empty, and with ORRERY_RUN_INFO=runInfo, the file the gate's run writes its
-// machine information to. Those variables come only from base and runInfo, so a gate never runs with a value orreryd's
-// own environment carries. An empty base leaves the gate with no ORRERY_GATE_BASE.
-func gateEnviron(environ []string, base, runInfo string) []string {
-	kept := make([]string, 0, len(environ)+2)
+// gateEnviron returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE, ORRERY_RUN_INFO and ORRERY_RUN_PULSE
+// entries, then with ORRERY_GATE_BASE=base when base is not empty, with ORRERY_RUN_INFO=runInfo, the file the gate's
+// run writes its machine information to, and with ORRERY_RUN_PULSE=pulse, the file the gate's run writes its pulse
+// samples to. Those variables come only from base, runInfo and pulse, so a gate never runs with a value orreryd's own
+// environment carries. An empty base leaves the gate with no ORRERY_GATE_BASE.
+func gateEnviron(environ []string, base, runInfo, pulse string) []string {
+	kept := make([]string, 0, len(environ)+3)
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" || name == runinfo.Env {
+		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" || name == runinfo.Env ||
+			name == runinfo.PulseEnv {
 			continue
 		}
 		kept = append(kept, entry)
@@ -1440,5 +1443,5 @@ func gateEnviron(environ []string, base, runInfo string) []string {
 	if base != "" {
 		kept = append(kept, "ORRERY_GATE_BASE="+base)
 	}
-	return append(kept, runinfo.Env+"="+runInfo)
+	return append(kept, runinfo.Env+"="+runInfo, runinfo.PulseEnv+"="+pulse)
 }
