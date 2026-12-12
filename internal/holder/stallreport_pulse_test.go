@@ -27,9 +27,9 @@ func awaitLiveWritten(t *testing.T, dir string) LiveOutput {
 	return live
 }
 
-// TestStallReportPulseGateLaunchedWithStallPointPublishesIt launches a gate with a stall point and its run count
-// through Launch. The holder's live output carries a pulse that holds the point and the count, and nothing is sampled
-// into it yet, so its stall and the time of its sample are zero.
+// TestStallReportPulseGateLaunchedWithStallPointPublishesIt launches a gate with a stall point and its run count through
+// Launch, with no scope of its own. The holder's live output carries no pulse: a holder publishes one only from a scope
+// of its own, which its samples fill. The stall point a sampled pulse carries is shown by the HolderPulse tests.
 func TestStallReportPulseGateLaunchedWithStallPointPublishesIt(t *testing.T) {
 	root := launchRoot(t)
 	child := launchGateChild(t, "exit 0")
@@ -43,19 +43,8 @@ func TestStallReportPulseGateLaunchedWithStallPointPublishesIt(t *testing.T) {
 	})
 
 	live := awaitLiveWritten(t, sessionDirOf(t, root))
-	if live.Pulse == nil {
-		t.Fatalf("live output %+v has no pulse, want one that holds the stall point", live)
-	}
-	pulse := live.Pulse
-	if want := stallReportPoint.Microseconds(); pulse.StallPointUsec != want {
-		t.Errorf("pulse StallPointUsec = %d, want %d", pulse.StallPointUsec, want)
-	}
-	if pulse.StallPointRuns != stallReportRuns {
-		t.Errorf("pulse StallPointRuns = %d, want %d", pulse.StallPointRuns, stallReportRuns)
-	}
-	if pulse.StallUsec != 0 || !pulse.SampledAt.IsZero() {
-		t.Errorf("pulse StallUsec = %d, SampledAt = %v; want zero, since nothing samples the pulse yet",
-			pulse.StallUsec, pulse.SampledAt)
+	if live.Pulse != nil {
+		t.Errorf("pulse = %+v, want none for a gate launched with a stall point and no scope of its own", *live.Pulse)
 	}
 }
 
