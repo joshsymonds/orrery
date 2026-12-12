@@ -860,16 +860,18 @@ func gateHeld(
 	runInfo := filepath.Join(plan.dir, gateRunInfoName)
 	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
-		Scope:       run.Scope,
-		StateDir:    plan.stateDir,
-		Session:     plan.session,
-		Path:        plan.program,
-		Args:        run.Argv[1:],
-		Dir:         plan.workdir,
-		Env:         env,
-		Limit:       run.Limit,
-		LimitSignal: run.limitSignal,
-		Tail:        plan.tail,
+		Scope:          run.Scope,
+		StateDir:       plan.stateDir,
+		Session:        plan.session,
+		Path:           plan.program,
+		Args:           run.Argv[1:],
+		Dir:            plan.workdir,
+		Env:            env,
+		Limit:          run.Limit,
+		LimitSignal:    run.limitSignal,
+		Tail:           plan.tail,
+		StallPoint:     time.Duration(held.Expected.StallPointUsec) * time.Microsecond,
+		StallPointRuns: held.Expected.StallPointRuns,
 	})
 	if err != nil {
 		exit, ended := gateLaunchExit(plan.host, plan.dir)

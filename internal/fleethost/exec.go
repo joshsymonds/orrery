@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"time"
 
@@ -294,7 +295,8 @@ func (e *Exec) SessionDir(holders, session string) (string, error) {
 
 // Launch starts the child cfg describes under a holder on the host, and returns it once the gate's follow is queued after the
 // launch. A launch needs a state directory, which the holder's directory is computed from, and it fails on a LimitSignal, which
-// is a test seam that does not travel to the host. A host whose gate holder of the session is live already answers
+// is a test seam that does not travel to the host, or on a stall point run count the GateSpec cannot carry. The stall point
+// travels in the GateSpec, in microseconds and as a count. A host whose gate holder of the session is live already answers
 // RESULT_CODE_HOLDER_LIVE, and Launch follows that holder under cfg's scope rather than failing.
 func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	host := e.host
@@ -304,6 +306,9 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 	case cfg.LimitSignal != "":
 		return nil, fmt.Errorf("fleethost: launch of %s on %s names a limit signal, which a remote launch cannot carry",
 			cfg.Session, host.cfg.Name)
+	case cfg.StallPointRuns < 0 || cfg.StallPointRuns > math.MaxInt32:
+		return nil, fmt.Errorf("fleethost: launch of %s on %s names %d stall point runs, outside the range of int32",
+			cfg.Session, host.cfg.Name, cfg.StallPointRuns)
 	}
 	dir, err := holder.SessionDir(filepath.Join(cfg.StateDir, holdersName), cfg.Session)
 	if err != nil {
@@ -313,15 +318,17 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 		return nil, clearErr
 	}
 	spec := &fleetv1.GateSpec{
-		Scope:    cfg.Scope,
-		StateDir: cfg.StateDir,
-		Session:  cfg.Session,
-		Path:     cfg.Path,
-		Args:     cfg.Args,
-		Dir:      cfg.Dir,
-		Env:      cfg.Env,
-		Limit:    int64(cfg.Limit),
-		Tail:     int64(cfg.Tail),
+		Scope:          cfg.Scope,
+		StateDir:       cfg.StateDir,
+		Session:        cfg.Session,
+		Path:           cfg.Path,
+		Args:           cfg.Args,
+		Dir:            cfg.Dir,
+		Env:            cfg.Env,
+		Limit:          int64(cfg.Limit),
+		Tail:           int64(cfg.Tail),
+		StallPointUsec: cfg.StallPoint.Microseconds(),
+		StallPointRuns: int32(cfg.StallPointRuns),
 	}
 	work := &fleetv1.Work{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}}}
 	res, err := host.call(ctx, "gate launch", work)
