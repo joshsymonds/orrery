@@ -39,16 +39,17 @@ func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]Measur
 	return durations, nil
 }
 
-// commandSizeRuns is how many of a command's newest uncrowded measured runs size it.
+// commandSizeRuns is how many of a command's newest measured runs that recorded a held time size it.
 const commandSizeRuns = 10
 
-// CommandSize is the size of a command of a project, as its newest uncrowded measured runs read: the largest peak
-// memory of them, the largest peak video memory, the cores of the run that kept the most cores busy, with that run's
-// CPU time, run time, work and GPUs, and the machine and instance the command's newest run of any outcome ran on.
-// Measured is false when the command has no uncrowded measured run, and then its peak, video memory, CPU time, run
-// time, work and GPUs are zero. When Measured is true, Machine is that run's machine, or its host when the machine is
-// empty; when Measured is false, Machine is the name of that run's machine only, with no host, so it is empty when the
-// run's machine is empty. Instance is the machine_instance of that newest run, empty when it reported none.
+// CommandSize is the size of a command of a project, as its newest measured runs read: the largest peak memory of
+// them, the largest peak video memory, the cores of the run that kept the most cores busy, with that run's CPU time,
+// run time and work, each less the time that run was held, and its GPUs, and the machine and instance the command's
+// newest run of any outcome ran on. Measured is false when the command has no run that sizes it, and then its peak,
+// video memory, CPU time, run time, work and GPUs are zero. When Measured is true, Machine is that run's machine, or
+// its host when the machine is empty; when Measured is false, Machine is the name of that run's machine only, with no
+// host, so it is empty when the run's machine is empty. Instance is the machine_instance of that newest run, empty
+// when it reported none.
 type CommandSize struct {
 	PeakBytes, CPUUsec, RunUsec, WorkUsec int64
 	Measured                              bool
@@ -59,20 +60,22 @@ type CommandSize struct {
 }
 
 // CommandSize returns the size of the command argv of project. Its measured runs are the runs of kind capture, node
-// check or step gate, of the same project and argv, that were not killed, that measured a cost, and whose machine is
-// empty, names their host, or reported work_usec. A run ran uncrowded when both its loads are at most 100 percent of
-// its machine's CPUs: its machine loads when it recorded either of them, else its host loads. A run missing a load of
-// the pair it reads is no size. When task is set the runs are of that task of epic, and when that task has no uncrowded
-// measured run they are of the project. The newest 10 uncrowded runs, by ended and then by id, size the command:
-// PeakBytes is the largest peak_bytes of them, VRAMBytes the largest peak_vram_bytes, and CPUUsec, RunUsec, WorkUsec
-// and GPU are those of the run with the largest cores, its CPU time over its work_usec when work_usec is set, else over
-// its run_usec when run_usec is set, else zero, as grants.Expectation.Cores computes them, and its gpu. A run that
-// recorded no gpu or peak_vram_bytes reads as zero of it. The first such run wins a tie, so the newest of equal cores
-// is kept. Measured is then set, and Machine is the machine the command's newest run of any outcome ran on, in the task
-// when the task has any run, else in the project: that run's machine, or its host when that run's machine is empty. An
-// unmeasured command's Machine is only the name of that run's machine, the part of it before its first slash, and is
-// empty when that run's machine is empty: it never takes the host. Instance is the machine_instance of that same newest
-// run, measured or not. A command that never ran has an empty Machine and Instance.
+// check or step gate, of the same project and argv, that were not killed, that measured a cost and a held time, and
+// whose machine is empty, names their host, or reported work_usec. The loads a run recorded are not read. When task is
+// set the runs are of that task of epic, and when that task has no run that sizes the command the runs are of the
+// project. The newest 10 measured runs, by ended and then by id, are considered, and each that sizes the command
+// counts. A run's time is its work_usec when set, else its run_usec: a run whose held time is at least that time sizes
+// nothing, and a run whose time is zero, unmeasured, is held for none of it. Each sizing run's RunUsec and WorkUsec are
+// taken less its held time, so its cores are its CPU time over the time it was free to work. PeakBytes is the largest
+// peak_bytes of the sizing runs, VRAMBytes the largest peak_vram_bytes, and CPUUsec, RunUsec, WorkUsec and GPU are
+// those of the run with the largest cores, as grants.Expectation.Cores computes them, and its gpu. A run that recorded
+// no gpu or peak_vram_bytes reads as zero of it. The first such run wins a tie, so the newest of equal cores is kept.
+// Measured is then set, and Machine is the machine the command's newest run of any outcome ran on, in the task when the
+// task has any run, else in the project: that run's machine, or its host when that run's machine is empty. A command
+// none of whose runs sizes it is unmeasured, and its Machine is only the name of that run's machine, the part of it
+// before its first slash, and is empty when that run's machine is empty: it never takes the host. Instance is the
+// machine_instance of that same newest run, measured or not. A command that never ran has an empty Machine and
+// Instance.
 func (s *Store) CommandSize(ctx context.Context, project, epic, task string, argv []string) (CommandSize, error) {
 	encoded, err := encodeList(argv)
 	if err != nil {
@@ -85,33 +88,58 @@ func (s *Store) CommandSize(ctx context.Context, project, epic, task string, arg
 	if err != nil {
 		return CommandSize{}, fmt.Errorf("command size in project %s: %w", project, err)
 	}
-	if len(runs) == 0 && task != "" {
+	size, sized := sizeOfRuns(runs)
+	if !sized && task != "" {
 		runs, err = queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
 			Repository: project, Argv: encoded, MaxRuns: commandSizeRuns,
 		})
 		if err != nil {
 			return CommandSize{}, fmt.Errorf("command size in project %s: %w", project, err)
 		}
+		size, sized = sizeOfRuns(runs)
 	}
 	machine, host, instance, err := latestCommandMachine(ctx, queries, project, epic, task, encoded)
 	if err != nil {
 		return CommandSize{}, err
 	}
-	if len(runs) == 0 {
+	if !sized {
 		return CommandSize{Machine: machineName(machine), Instance: instance}, nil
 	}
-	size := CommandSize{Measured: true, Machine: runMachine(machine, host), Instance: instance}
+	size.Measured, size.Machine, size.Instance = true, runMachine(machine, host), instance
+	return size, nil
+}
+
+// sizeOfRuns returns the size the measured runs of a command give, newest first, and true, or false when none of them
+// sizes it: a run that held its whole time sizes nothing. A run whose time is zero, its time not measured, is held for
+// none of it, so it sizes as it always did. The size is as CommandSize documents it, without its machine and instance,
+// which are not read from the runs.
+func sizeOfRuns(runs []sqlcgen.MeasuredCommandSizeRow) (CommandSize, bool) {
+	var size CommandSize
+	sized := false
 	bestCores := -1.0
 	for _, run := range runs {
+		held := run.HeldUsec.Int64
+		elapsed := run.RunUsec
+		if run.WorkUsec.Valid {
+			elapsed = run.WorkUsec.Int64
+		}
+		if elapsed > 0 && held >= elapsed {
+			continue
+		}
+		sized = true
+		cpu, runFree, workFree := run.CpuUsec.Int64, run.RunUsec-held, int64(0)
+		if run.WorkUsec.Valid {
+			workFree = run.WorkUsec.Int64 - held
+		}
 		size.PeakBytes = max(size.PeakBytes, run.PeakBytes.Int64)
 		size.VRAMBytes = max(size.VRAMBytes, run.PeakVramBytes.Int64)
-		if cores := runCores(run.CpuUsec.Int64, run.RunUsec, run.WorkUsec.Int64); cores > bestCores {
+		if cores := runCores(cpu, runFree, workFree); cores > bestCores {
 			bestCores = cores
-			size.CPUUsec, size.RunUsec, size.WorkUsec = run.CpuUsec.Int64, run.RunUsec, run.WorkUsec.Int64
+			size.CPUUsec, size.RunUsec, size.WorkUsec = cpu, runFree, workFree
 			size.GPU = run.Gpu.Float64
 		}
 	}
-	return size, nil
+	return size, sized
 }
 
 // runCores returns the cores a measured run kept busy: its CPU time over its work when work is set, else over its run

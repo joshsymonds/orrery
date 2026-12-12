@@ -19363,15 +19363,13 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 }
 
 const measuredCommandSize = `-- name: MeasuredCommandSize :many
-SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes, held_usec FROM process_runs
 WHERE repository = ?1 AND argv = ?2 AND killed = 0
     AND kind IN ('capture', 'node check', 'step gate', 'command') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND held_usec IS NOT NULL
     AND (CAST(?3 AS TEXT) = '' OR (epic = CAST(?4 AS TEXT) AND task = CAST(?3 AS TEXT)))
     AND (machine = '' OR work_usec IS NOT NULL
         OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
-    AND CASE WHEN machine_load_start IS NOT NULL OR machine_load_end IS NOT NULL
-        THEN machine_load_start <= 100 AND machine_load_end <= 100
-        ELSE host_load_start <= 100 AND host_load_end <= 100 END
 ORDER BY ended DESC, id DESC
 LIMIT ?5
 `
@@ -19391,6 +19389,7 @@ type MeasuredCommandSizeRow struct {
 	WorkUsec      sql.NullInt64
 	Gpu           sql.NullFloat64
 	PeakVramBytes sql.NullInt64
+	HeldUsec      sql.NullInt64
 }
 
 func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSizeParams) ([]MeasuredCommandSizeRow, error) {
@@ -19415,6 +19414,7 @@ func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSi
 			&i.WorkUsec,
 			&i.Gpu,
 			&i.PeakVramBytes,
+			&i.HeldUsec,
 		); err != nil {
 			return nil, err
 		}

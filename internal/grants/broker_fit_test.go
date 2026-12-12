@@ -355,13 +355,13 @@ func TestBrokerAdmitUnsizedRemoteGatesWaitForARulingUntilSized(t *testing.T) {
 	fitQueue(t.Context(), t, b, ends, fitRequest(def, "l", "local-check"))
 	wantRuns(t, b, "with the local gate judged by the host's reading", "a", "l")
 
-	idle := 50.0
+	idle, held := 50.0, int64(0)
 	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{
 		Kind: store.ProcessRunStepGate, Repository: fitProject, Argv: remote, Host: testHost,
 		Machine: fitBox + "/64", RunUsec: 9_000_000, WorkUsec: 2_000_000,
 		Cost:   &store.GateCost{CPUUsec: 48_000_000, PeakBytes: 8 << 30},
 		Killed: &notKilled, Ended: fixedNow().Add(time.Second), MachineCPUs: fitBoxCPUs, MachineMemBytes: fitBoxMem,
-		MachineLoadStart: &idle, MachineLoadEnd: &idle,
+		MachineLoadStart: &idle, MachineLoadEnd: &idle, HeldUsec: &held,
 	}); err != nil {
 		t.Fatalf("RecordProcessRun of the box run after the release: %v", err)
 	}

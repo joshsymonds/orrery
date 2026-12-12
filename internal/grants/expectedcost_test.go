@@ -50,15 +50,15 @@ func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
 	}
 }
 
-// expectRun records in s's ledger of gate runs a run of argv in expectProject, of kind, that measured cost and was
-// killed or not, and ended offset seconds after fixedNow.
+// expectRun records in s's ledger of gate runs a run of argv in expectProject, of kind, that measured cost and held
+// none of its time, and was killed or not, and ended offset seconds after fixedNow.
 func expectRun(t *testing.T, s *store.Store, kind Kind, argv []string, cost store.GateCost, killed bool, offset int64) {
 	t.Helper()
-	idle := 50.0
+	idle, held := 50.0, int64(0)
 	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{
 		Kind: string(kind), Repository: expectProject, Argv: argv, Cost: &cost, Killed: &killed,
 		Ended:         fixedNow().Add(time.Duration(offset) * time.Second),
-		HostLoadStart: &idle, HostLoadEnd: &idle,
+		HostLoadStart: &idle, HostLoadEnd: &idle, HeldUsec: &held,
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %v: %v", kind, argv, err)
 	}

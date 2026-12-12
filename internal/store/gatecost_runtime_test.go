@@ -6,7 +6,7 @@ import (
 )
 
 // recordRunTime stores one run of argv in project, of kind, that measured cost and ran for runUsec microseconds of
-// wall-clock time, was killed or not, and ended at offset seconds after the base.
+// wall-clock time, held none of that time, was killed or not, and ended at offset seconds after the base.
 func recordRunTime(
 	t *testing.T,
 	s *Store,
@@ -20,7 +20,7 @@ func recordRunTime(
 	t.Helper()
 	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
 		Kind: kind, Repository: project, Argv: argv, Cost: &cost, RunUsec: runUsec, Killed: &killed,
-		Ended: ledgerTime(offset), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+		Ended: ledgerTime(offset), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0), HeldUsec: ptrTo(int64(0)),
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}

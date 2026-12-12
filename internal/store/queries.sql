@@ -3098,15 +3098,13 @@ ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredCommandSize :many
-SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes, held_usec FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND killed = 0
     AND kind IN ('capture', 'node check', 'step gate', 'command') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND held_usec IS NOT NULL
     AND (CAST(sqlc.arg(task) AS TEXT) = '' OR (epic = CAST(sqlc.arg(epic) AS TEXT) AND task = CAST(sqlc.arg(task) AS TEXT)))
     AND (machine = '' OR work_usec IS NOT NULL
         OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
-    AND CASE WHEN machine_load_start IS NOT NULL OR machine_load_end IS NOT NULL
-        THEN machine_load_start <= 100 AND machine_load_end <= 100
-        ELSE host_load_start <= 100 AND host_load_end <= 100 END
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(max_runs);
 

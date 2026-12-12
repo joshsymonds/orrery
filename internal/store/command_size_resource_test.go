@@ -11,8 +11,8 @@ func resourceRun(argv []string, offset, cpu, peak int64, gpus float64, vram int6
 }
 
 // TestResourceCommandSizeFourResourcesFromUncrowdedRuns: a command is sized in cores, memory, GPU and video memory from
-// its newest uncrowded runs only. The video memory is the largest of the runs, and the GPU is the GPU of the run with
-// the most cores, not the largest GPU of them, and a crowded run larger in all four is left out.
+// its newest runs that size it. The video memory is the largest of the runs, and the GPU is the GPU of the run with the
+// most cores, not the largest GPU of them, and a run that held all its time, larger in all four, is left out.
 func TestResourceCommandSizeFourResourcesFromUncrowdedRuns(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
@@ -20,9 +20,9 @@ func TestResourceCommandSizeFourResourcesFromUncrowdedRuns(t *testing.T) {
 	recordSizedRun(t, s, resourceRun(argv, 1, 8_000_000, 10, 1, 300, "i-a"))
 	recordSizedRun(t, s, resourceRun(argv, 2, 12_000_000, 40, 2, 100, "i-b"))
 	recordSizedRun(t, s, resourceRun(argv, 3, 4_000_000, 50, 4, 200, "i-c"))
-	crowded := resourceRun(argv, 0, 90_000_000, 9_000, 8, 9_000, "i-x")
-	crowded.HostLoadStart = ptrTo(120.0)
-	recordSizedRun(t, s, crowded)
+	held := resourceRun(argv, 0, 90_000_000, 9_000, 8, 9_000, "i-x")
+	held.HeldUsec = ptrTo(int64(4_000_000))
+	recordSizedRun(t, s, held)
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec: 12_000_000, PeakBytes: 50, RunUsec: 4_000_000, GPU: 2, VRAMBytes: 300, Measured: true,
 		Machine: "vermissian", Instance: "i-c",
