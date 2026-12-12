@@ -51,6 +51,11 @@ type Pulse struct {
 	WaitingSince time.Time `json:"waitingSince,omitzero"`
 	// CPUMinuteUsec is the CPU time in microseconds the scope used over the last minute.
 	CPUMinuteUsec int64 `json:"cpuMinuteUsec"`
+	// IOMinuteBytes is the bytes the scope's processes read and wrote over the last minute.
+	IOMinuteBytes int64 `json:"ioMinuteBytes"`
+	// IOUnreadable is the number of the scope's processes whose /proc/<pid>/io could not be read at the newest sample. It
+	// is zero, and absent from the file, when every process could be read.
+	IOUnreadable int `json:"ioUnreadable,omitempty"`
 	// MemoryBytes is the scope's memory in bytes.
 	MemoryBytes int64 `json:"memoryBytes"`
 	// OutputBytes is the number of output bytes the run has written so far.
