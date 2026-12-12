@@ -1,13 +1,12 @@
 package enginehost
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -38,7 +37,7 @@ func LongestStallText(usec *int64) string {
 // pulseLine returns the pulse line of pulse at now: the stall or the wait, the CPU and the bytes over the last minute,
 // the bytes of any processes that could not be read, the memory, how long since output came, and how old the newest
 // sample is when the pulse carries one.
-func pulseLine(pulse holder.Pulse, now time.Time) string {
+func pulseLine(pulse hostexec.Pulse, now time.Time) string {
 	cpuMinute := time.Duration(pulse.CPUMinuteUsec) * time.Microsecond
 	parts := []string{
 		pulseStallText(pulse),
@@ -57,7 +56,7 @@ func pulseLine(pulse holder.Pulse, now time.Time) string {
 
 // pulseStallText returns what the pulse says of progress: what the run waits for and since when while it waits, and
 // otherwise how long it has gone with no progress and the longest stall of the run before it.
-func pulseStallText(pulse holder.Pulse) string {
+func pulseStallText(pulse hostexec.Pulse) string {
 	if pulse.WaitingFor != "" {
 		text := "waiting for " + pulse.WaitingFor
 		if !pulse.WaitingSince.IsZero() {
@@ -74,7 +73,7 @@ func pulseStallText(pulse holder.Pulse) string {
 }
 
 // pulseOutputText returns how long since the run last printed output, at now, or that it has printed none yet.
-func pulseOutputText(pulse holder.Pulse, now time.Time) string {
+func pulseOutputText(pulse hostexec.Pulse, now time.Time) string {
 	if pulse.OutputAt.IsZero() {
 		return "no output yet"
 	}
@@ -83,13 +82,13 @@ func pulseOutputText(pulse holder.Pulse, now time.Time) string {
 
 // pulseProcessesLine returns the processes line of pulse: the count of processes and the most CPU-using of them, at
 // most pulseTopProcesses, each with its age and its CPU time. A pulse with no processes says so.
-func pulseProcessesLine(pulse holder.Pulse) string {
+func pulseProcessesLine(pulse hostexec.Pulse) string {
 	total := max(pulse.ProcessCount, len(pulse.Processes))
 	if total == 0 {
 		return "Processes: none."
 	}
 	procs := slices.Clone(pulse.Processes)
-	slices.SortStableFunc(procs, func(a, b holder.PulseProcess) int { return cmp.Compare(b.CPUUsec, a.CPUUsec) })
+	sort.SliceStable(procs, func(i, j int) bool { return procs[i].CPUUsec > procs[j].CPUUsec })
 	if len(procs) > pulseTopProcesses {
 		procs = procs[:pulseTopProcesses]
 	}
