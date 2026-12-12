@@ -63,8 +63,8 @@ func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest
 	now := r.Now()
 	if res.Instance {
 		res.NoReadings = fmt.Sprintf("no node runs on %s, so it has no readings", name)
-	} else if err = r.readHost(ctx, name, now, res); err != nil {
-		return nil, err
+	} else if readErr := r.readHost(ctx, name, now, res); readErr != nil {
+		return nil, readErr
 	}
 	res.Runs = r.machineRuns(ctx, name, now)
 	return res, nil
@@ -186,21 +186,21 @@ func machineUnknown(name string, board grants.FleetBoard, fleet []store.FleetHos
 	return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("no machine %q: %s", name, known))
 }
 
-// int32Clamped returns n as an int32, clamped to the int32 range. No count a machine reports reaches the range's ends.
-func int32Clamped(n int64) int32 {
-	if n > math.MaxInt32 {
+// int32Clamped returns value as an int32, clamped to the int32 range. No count a machine reports reaches either end.
+func int32Clamped(value int64) int32 {
+	if value > math.MaxInt32 {
 		return math.MaxInt32
 	}
-	if n < math.MinInt32 {
+	if value < math.MinInt32 {
 		return math.MinInt32
 	}
-	return int32(n)
+	return int32(value)
 }
 
-// int64Clamped returns u as an int64, clamped to the int64 range. No byte count a machine reports reaches the range's end.
-func int64Clamped(u uint64) int64 {
-	if u > math.MaxInt64 {
+// int64Clamped returns value as an int64, clamped to the int64 range. No byte count a machine reports reaches that end.
+func int64Clamped(value uint64) int64 {
+	if value > math.MaxInt64 {
 		return math.MaxInt64
 	}
-	return int64(u)
+	return int64(value)
 }
