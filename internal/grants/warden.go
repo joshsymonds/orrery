@@ -20,13 +20,39 @@ const (
 	WakeHostUnread     WakeReason = "host unread"
 )
 
+// WakeFor is what an exceptional wake is for a run: WakeForStall a run that has stalled, WakeForFailure a run that has
+// passed its failure point, WakeForDisaster a run that has passed its disaster point, and WakeForLook a run the watch was
+// asked to look at again.
+type WakeFor string
+
+// The things an exceptional wake is for a run.
+const (
+	WakeForStall    WakeFor = "stall"
+	WakeForFailure  WakeFor = "failure point"
+	WakeForDisaster WakeFor = "disaster point"
+	WakeForLook     WakeFor = "look"
+)
+
+// WokenRun is one run an exceptional wake is for, and For is what it is for. Grant is the run's grant id. Stall is how
+// long the run has stalled, StallPoint the stall point its command is read to have, and StallPointRuns how many runs that
+// point is read from; they are set for a stall. LookAt is the time the run was asked to be looked at, set for a look.
+type WokenRun struct {
+	Grant          string
+	For            WakeFor
+	Stall          time.Duration
+	StallPoint     time.Duration
+	StallPointRuns int
+	LookAt         time.Time
+}
+
 // WardenWake is one wake of the warden for Host, at At. Reasons holds the reasons that fired, and Why holds one line per
-// fact that fired, each naming the requests that fact concerns.
+// fact that fired, each naming the requests that fact concerns. Runs holds the runs the wake is for, one WokenRun each.
 type WardenWake struct {
 	Host    string
 	At      time.Time
 	Reasons []WakeReason
 	Why     []string
+	Runs    []WokenRun
 }
 
 // Board is a host's board at At: the requests running on the host, the requests waiting for it in queue order, and the
@@ -47,7 +73,8 @@ type Board struct {
 // run began. Limit is the time limit the run was given, zero for none. Machine is the machine the run reported it runs
 // on, empty until it reports one. Normal is the normal run time of its command, NormalRuns how many runs that normal
 // time is read from, and Point and Disaster are the exceptional points of the run as offsets from Since, zero when
-// the run has no point. Mark is the mark the watch has put on the run, empty when none. Admit is the ruling that admitted
+// the run has no point. Mark is the mark the watch has put on the run, empty when none. Stalled reports whether the run
+// bears the stall mark, and Stall is the stall last reported for it, zero when none was. Admit is the ruling that admitted
 // the run's request although its host's state could not be read, the zero UnreadAdmit when none did.
 type BoardRun struct {
 	Grant       string
@@ -70,6 +97,8 @@ type BoardRun struct {
 	Point       time.Duration
 	Disaster    time.Duration
 	Mark        RunMark
+	Stalled     bool
+	Stall       time.Duration
 	Admit       UnreadAdmit
 }
 

@@ -90,7 +90,9 @@ type HostProcesses interface {
 // them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake
 // is called with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal
 // run time of a NormalQuery: the median run time of its past runs and how many runs that median is read from. A nil
-// Normal watches no run for exceeding its exceptional points.
+// Normal watches no run for exceeding its exceptional points. StallPoint is read with the project, argv and workspace of
+// each request with a Kind: the largest longest stall among the newest passing runs of its command that recorded one, and
+// how many runs that is (see Expectation.StallPointUsec). A nil StallPoint gives no point.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -108,6 +110,10 @@ type Config struct {
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
 	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
+
+	StallPoint func(
+		ctx context.Context, project string, argv []string, workspace string,
+	) (point time.Duration, runs int, err error)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.

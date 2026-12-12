@@ -37,7 +37,8 @@ const (
 // runs of its command, newest first, and HistoryErr says why the history was not read. Newest is the newest line the run
 // has printed. KeyLines are the lines of its output that name what it is doing. Load is the load of its host, and LoadErr
 // says why the load could not be read. AttachWait is the wait of a re-adopted gate whose holder holds its lock and has not
-// answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out.
+// answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out. Woken
+// is what the run was woken for in the wake that hands it to its ruling, as a WokenRun holds it.
 type ExceptionalRun struct {
 	Host       string
 	Run        grants.BoardRun
@@ -50,6 +51,7 @@ type ExceptionalRun struct {
 	LoadErr    string
 	AttachWait hostexec.AttachWait
 	Choices    []ExceptionalChoice
+	Woken      []grants.WokenRun
 }
 
 // ExceptionalTasks carries out the ruling on an exceptional run. Exceptional asks the planner what to do with run and
