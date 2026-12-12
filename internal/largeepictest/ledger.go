@@ -22,6 +22,10 @@ const (
 	ledgerAreas     = 40
 )
 
+// LedgerListed is how many of the items the large epic reported a slice of its ledger lists whole: the first
+// store.KnownFailuresShown of them. The rest of its open items are counted, not listed.
+const LedgerListed = min(LedgerReported, store.KnownFailuresShown)
+
 // FailingPackage is the package the large epic's failing gate fails in, as the ledger keys it: its directory under the
 // module. FailingImport is its import path, as the gate's output prints it.
 const (
