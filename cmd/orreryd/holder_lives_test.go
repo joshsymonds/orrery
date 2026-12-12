@@ -11,8 +11,9 @@ import (
 // A holder takes the lock before it starts its child and writes its pids record only after, so a dir whose lock is held
 // and that has no record yet is a running holder, as a gate's holder is when its script has run and orreryd restarts at
 // once. Once the lock is free, the holder has ended.
+// The test runs alone, not in parallel: a child that a parallel test forks holds an inherited copy of this test's lock
+// fd until it execs, so the lock would stay held after Close and the last check would fail.
 func TestHolderLivesWhileItsLockIsHeld(t *testing.T) {
-	t.Parallel()
 	dir := t.TempDir()
 	live := func() bool {
 		t.Helper()
