@@ -8,9 +8,10 @@
 # output. It reads:
 #
 #   - The running build. The orreryd user unit is found, not named: it is the one active systemd user service whose
-#     ExecStart runs an executable named orreryd. The unit's main process names an executable, and the commit file two
-#     directories above that executable (share/orrery/commit, which flake.nix writes into each build) names the build's
-#     commit, as after-release-precapture.sh reads it. The build must contain the released commit, or the script stops.
+#     main process's executable is named orreryd, which holds when the unit starts orreryd through a wrapper that execs
+#     it. The commit file two directories above that executable (share/orrery/commit, which flake.nix writes into each
+#     build) names the build's commit, as after-release-precapture.sh reads it. The build must contain the released
+#     commit, or the script stops.
 #   - The step tools of the build. The orrery beside orreryd, in the same bin directory, is started as `orrery mcp
 #     --step`. It is sent initialize on stdin and reads its reply; then it is sent notifications/initialized and
 #     tools/list, and reads the tools/list reply. The names it lists are compared with R4's fourteen step-protocol tools.
@@ -106,24 +107,27 @@ since=$(git -C "$repo" show -s --format=%ct "$released") || die "cannot read the
 [[ $since =~ ^[0-9]+$ ]] || die "the committer time of $released is '$since', not a unix time"
 sinceText=$(jq -rn --argjson t "$since" '$t | todate')
 
-execRe='path=[^[:space:]]*/orreryd[[:space:]];'
 found=()
+foundPid=()
+foundExe=()
 while read -r unit _; do
 	[[ $unit == *.service ]] || continue
-	props=$(systemctl --user show --property=ActiveState --property=ExecStart "$unit") || die "cannot read unit $unit"
-	[[ $(prop ActiveState) == active && $(prop ExecStart) =~ $execRe ]] || continue
+	props=$(systemctl --user show --property=ActiveState --property=MainPID "$unit") || die "cannot read unit $unit"
+	[[ $(prop ActiveState) == active ]] || continue
+	pid=$(prop MainPID)
+	[[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+	exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+	[[ ${exe##*/} == orreryd ]] || continue
 	found+=("$unit")
+	foundPid+=("$pid")
+	foundExe+=("$exe")
 done < <(systemctl --user list-units --type=service --plain --no-legend)
 case ${#found[@]} in
 0) die "no active systemd user service runs orreryd" ;;
-1) unit=${found[0]} ;;
+1) unit=${found[0]} pid=${foundPid[0]} exe=${foundExe[0]} ;;
 *) die "several active systemd user services run orreryd: ${found[*]}" ;;
 esac
 
-props=$(systemctl --user show --property=ActiveState --property=MainPID "$unit") || die "cannot read unit $unit"
-pid=$(prop MainPID)
-[[ $pid =~ ^[1-9][0-9]*$ ]] || die "unit $unit names no main process (MainPID $pid)"
-exe=$(readlink "/proc/$pid/exe") || die "cannot read the executable of pid $pid"
 bin=$(dirname "$exe")
 commitFile="$(dirname "$bin")/share/orrery/commit"
 [[ -r $commitFile ]] || die "the build of $exe records no commit: $commitFile is not readable"
