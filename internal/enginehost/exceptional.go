@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -54,7 +53,7 @@ type ExceptionalRun struct {
 	Load       node.Load
 	LoadErr    string
 	AttachWait hostexec.AttachWait
-	Pulse      *holder.Pulse
+	Pulse      *hostexec.Pulse
 	Choices    []ExceptionalChoice
 	Woken      []grants.WokenRun
 }

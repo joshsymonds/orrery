@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -33,7 +32,7 @@ type LiveRun struct {
 	Newest     string
 	KeyLines   []string
 	AttachWait hostexec.AttachWait
-	Pulse      *holder.Pulse
+	Pulse      *hostexec.Pulse
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes

@@ -50,6 +50,9 @@ type Exit = holder.Exit
 // VersionError means a holder speaks a wire version this controller does not attach. It is holder.VersionError.
 type VersionError = holder.VersionError
 
+// Pulse is the pulse a gate's holder publishes in its live file. It is holder.Pulse.
+type Pulse = holder.Pulse
+
 // Host is one machine that engine work runs on: its git, its file system and the session holders that run gates and
 // sessions. Its methods are safe for concurrent use.
 type Host interface {
