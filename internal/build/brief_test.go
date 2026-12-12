@@ -496,22 +496,26 @@ func TestReviewersHaveNoRepository_TaskStageNoRunSaysSo(t *testing.T) {
 }
 
 // TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputGetsNoSection: a reviewer that does not set
-// gate_output gets no gate output section, whatever gate check and base runs it is given, and the prompt is the one it
-// has with neither.
+// gate_output gets no gate output section, whatever gate check and base runs it is given. The prompt is the one it has
+// with neither, except that the floor reviewer's ends with the line that the gate passed, and none of its output.
 func TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputGetsNoSection(t *testing.T) {
 	t.Parallel()
 	epic := reviewEpic("rigor", false)
 	gate := store.StepCheck{Name: "gate", OK: true, Stdout: "test-budget: internal/store 212 cpu-s > 160 (+33%)\n"}
 	base := []reviewers.GateRun{{Label: "cost", Stdout: "test-budget: cost internal/store 190.0\n"}}
-	for _, name := range []string{"floor", "rigor"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct{ name, gateLines string }{
+		{"floor", "\n" + floorProvenHeading + "\n- the task's gate check passed on the implementer's commit in round 0"},
+		{"rigor", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", gate, base)
-			if strings.Contains(got, "Gate output:") {
-				t.Fatalf("review prompt of %s carries the gate output section:\n%s", name, got)
+			got := ReviewPrompt(epic, briefTask(), tc.name, "base1", "rev1", gate, base)
+			if strings.Contains(got, "Gate output:") || strings.Contains(got, "test-budget") {
+				t.Fatalf("review prompt of %s carries the gate output:\n%s", tc.name, got)
 			}
-			if want := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", store.StepCheck{}, nil); got != want {
-				t.Fatalf("review prompt of %s depends on the gate and base runs\n got:\n%s\nwant:\n%s", name, got, want)
+			want := ReviewPrompt(epic, briefTask(), tc.name, "base1", "rev1", store.StepCheck{}, nil) + tc.gateLines
+			if got != want {
+				t.Fatalf("review prompt of %s with the gate and base runs\n got:\n%s\nwant:\n%s", tc.name, got, want)
 			}
 		})
 	}
