@@ -1166,6 +1166,7 @@ type sessionHost struct {
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
 	runs       enginehost.RunStore
+	machines   enginehost.MachineReader
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1697,6 +1698,7 @@ func (h *sessionHost) serveConfig(
 		Accounts:    h.accounts,
 		Failures:    h.failures,
 		Runs:        h.runs,
+		Machines:    h.machines,
 		PaneSends:   h.paneSends,
 		ClientInbox: h.clientHandlers,
 		Host:        hostName,
@@ -1867,6 +1869,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		h.broker.SetStoredInstances(stored)
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
+	h.machines = &enginehost.MachineReads{Broker: h.broker, Store: st, Live: h.live, Now: time.Now}
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
