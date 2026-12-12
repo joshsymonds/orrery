@@ -10,6 +10,7 @@ import io.github.joshsymonds.orrery.api.DesignChoiceRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
 import io.github.joshsymonds.orrery.api.DesignDecisionRow
 import io.github.joshsymonds.orrery.api.DesignDelegationRow
+import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignLedgerItemRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
@@ -320,6 +321,47 @@ class DesignWordsTest {
         )
 
         assertEquals("waits for change-feed", standOf(contracts[1], contracts, emptyMap()).words)
+    }
+
+    @Test
+    fun aHeldContractThatStartsAfterADraftWaitsForItByName() {
+        val contracts = listOf(
+            contract("o/change-feed", "accepted", epicPhase = "released"),
+            contract("o/alerts", "accepted", position = 2L, after = listOf("o/change-feed", "o/port-names"), epicPhase = "held"),
+        )
+
+        assertEquals("waits for port-names", standOf(contracts[1], contracts, emptyMap()).words)
+        assertEquals(
+            listOf(
+                AfterChip("o/change-feed", "change-feed", met = true, broken = false),
+                AfterChip("o/port-names", "port-names", met = false, broken = false),
+            ),
+            afterChipsOf(contracts[1], contracts),
+        )
+    }
+
+    @Test
+    fun aDraftsAfterChipsNameWhatItStartsAfterWithEachReason() {
+        val contracts = listOf(contract("o/change-feed", "accepted", epicPhase = "released"))
+        val draft = DesignDraftRow(
+            id = "o/quiet-hours",
+            title = "Quiet hours",
+            repository = "example-repo",
+            care = "",
+            created = BASE,
+            updated = BASE,
+            after = listOf("o/change-feed", "o/port-names"),
+            startsAfter = listOf(DesignStartAfterRow("o/change-feed", "it holds the feed's changes overnight"), DesignStartAfterRow("o/port-names")),
+        )
+
+        assertEquals(
+            listOf(
+                AfterChip("o/change-feed", "change-feed", met = true, broken = false, reason = "it holds the feed's changes overnight"),
+                AfterChip("o/port-names", "port-names", met = false, broken = false, reason = ""),
+            ),
+            afterChipsOf(draft, contracts),
+        )
+        assertEquals(emptyList<AfterChip>(), afterChipsOf(draft.copy(after = emptyList(), startsAfter = emptyList()), contracts))
     }
 
     @Test

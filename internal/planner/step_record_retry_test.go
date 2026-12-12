@@ -66,7 +66,7 @@ func TestStartStepRecordsAStepTheStoreRefusesBusyOnceItTakesIt(t *testing.T) {
 	}
 	done := make(chan started, 1)
 	go func() {
-		id, startErr := runner.startStep(ctx, runnerEpicID, turn, runnerAgent)
+		id, startErr := runner.startStep(ctx, runnerEpicID, turn, runnerAgent, originRead{})
 		done <- started{id: id, err: startErr}
 	}()
 	for range 2 {

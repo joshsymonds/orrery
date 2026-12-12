@@ -175,17 +175,16 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
 		},
 		{
-			name:  "a host whose state was not read holds a sized request with a Kind, and grants an unsized one",
+			name:  "a host whose state was not read holds each request with a Kind, sized or not",
 			pools: []PoolView{hostPool("a", "x", 5, members...)},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 				kindRequest("r2", "q", KindNodeCheck, Expectation{}, poolNeed("a", "x")),
 			},
 			hosts: []HostView{{Host: "a", Unread: "no sample yet"}},
-			want: Decision{
-				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r1", Reason: WaitHostUnread}},
-			},
+			want: Decision{Waits: []Wait{
+				{Request: "r1", Reason: WaitHostUnread}, {Request: "r2", Reason: WaitHostUnread},
+			}},
 		},
 		{
 			name:    "a request with no Kind is planned as before on a stalled host",
@@ -206,7 +205,7 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 	})
 }
 
-func TestPlanAdmitWhenItFitsHoldsAnUnmeasuredRequestWhileOneSettles(t *testing.T) {
+func TestPlanAdmitWhenItFitsPacesUnmeasuredRequestsByReadings(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
 			name: "an unmeasured run settling on the host does not hold an unmeasured request",
@@ -222,7 +221,7 @@ func TestPlanAdmitWhenItFitsHoldsAnUnmeasuredRequestWhileOneSettles(t *testing.T
 			}},
 		},
 		{
-			name: "a second unmeasured request waits while the first one granted in the call settles",
+			name: "a second unmeasured request waits for a fresh reading once the first is granted in the call",
 			pools: []PoolView{hostPool("a", "x", 5,
 				free("x1", Admitted), free("x2", Admitted))},
 			waiting: []Waiting{
@@ -232,7 +231,7 @@ func TestPlanAdmitWhenItFitsHoldsAnUnmeasuredRequestWhileOneSettles(t *testing.T
 			hosts: []HostView{readHost("a", 1000)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r2", Reason: WaitSettling}},
+				Waits:  []Wait{{Request: "r2", Reason: WaitFreshReading}},
 			},
 		},
 		{

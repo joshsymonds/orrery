@@ -1316,6 +1316,25 @@ message GateCost {
 
   // The most memory the scope reached, in bytes.
   int64 peak_bytes = 2;
+
+  // The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
+  optional int64 longest_stall_usec = 3;
+
+  // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
+  optional int64 held_usec = 4;
+
+  // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
+  GPUUse gpu = 5;
+}
+
+// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
+message GPUUse {
+  // The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
+  // summed.
+  int64 gpu_usec = 1;
+
+  // The most video memory the scope's processes held at once, in bytes.
+  int64 peak_vram_bytes = 2;
 }
 
 // GitAnswer is the answer of a git Work: what git wrote and how it ended. started is false when git could not start, and

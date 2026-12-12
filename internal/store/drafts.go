@@ -15,10 +15,11 @@ var ErrNoDraft = errors.New("no contract draft")
 
 // DraftContract stores draft under its ID, or replaces in place the draft already stored under that ID. A replaced
 // draft keeps the created time of the draft first stored, and draft.Created is then ignored. The draft joins the design
-// draft.Design names, or no design when it is "". It returns an error that matches ErrContractExists when a contract,
-// an epic or a design already holds the ID, an error that matches ErrNoDesign when draft.Design is not "" and no
-// design has it, and a *WorkingConversationError when draft.Design is not "" and draft.Writer is not its working
-// conversation. It stores nothing on an error.
+// draft.Design names, or no design when it is "". A replaced draft keeps the starts-after edges it has in that design,
+// and the edges it had in a design it leaves are deleted in the same write (deleteEdgesOutsideDesign). It returns an
+// error that matches ErrContractExists when a contract, an epic or a design already holds the ID, an error that matches
+// ErrNoDesign when draft.Design is not "" and no design has it, and a *WorkingConversationError when draft.Design is
+// not "" and draft.Writer is not its working conversation. It stores nothing on an error.
 func (s *Store) DraftContract(ctx context.Context, draft ContractDraft) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		held, err := contractIDHeld(ctx, queries, draft.ID)
@@ -47,7 +48,7 @@ func (s *Store) DraftContract(ctx context.Context, draft ContractDraft) error {
 		}); err != nil {
 			return fmt.Errorf("store draft %s: %w", draft.ID, err)
 		}
-		return nil
+		return deleteEdgesOutsideDesign(ctx, queries, draft.Design, draft.ID)
 	})
 }
 

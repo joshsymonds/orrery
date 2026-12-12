@@ -144,7 +144,7 @@ func TestKnownFailuresSlice_FirstTurnListsNone(t *testing.T) {
 	steps := newFakeSteps()
 	var reads atomic.Int64
 	runner := New(runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
-	if _, err := runner.startStep(ctx, runnerEpicID, turn, runnerAgent); err != nil {
+	if _, err := runner.startStep(ctx, runnerEpicID, turn, runnerAgent, originRead{}); err != nil {
 		t.Fatalf("startStep: %v", err)
 	}
 	if len(steps.starts) != 1 {

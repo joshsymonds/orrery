@@ -18,15 +18,14 @@ const (
 	callerEventCaller  = "caller-wiring-step-caller"
 	callerEventCreator = "caller-wiring-epic-creator"
 	callerEventHost    = "synthetic-host"
-	// callerEventParkPasses bounds the rounds the test runs while it waits for the flow to park the epic.
-	callerEventParkPasses = 1000
 )
 
 // TestCallerEventPassesRunInSessionsHost checks that a --sessions orreryd runs the pending-work caller-event pass and
-// the epic caller-event pass over its store on its start, and on each wake of its caller-event delivery. The
-// synthetic step has ended under a caller whose sessions row is of kind step. The synthetic epic parks for want of a
-// role file, under a steerer of kind step, which also created the epic. A step caller receives nothing, so each pass
-// shows its work as the event's mark for its caller. The host then stops without error.
+// the epic caller-event pass over its store on its start, and on a wake of its caller-event delivery. The synthetic
+// step has ended under a caller whose sessions row is of kind step. The synthetic epic parks for want of a role file,
+// under a steerer of kind step, which also created the epic. A step caller receives nothing, so each pass shows its
+// work as the event's mark for its caller. The host then stops without error. A delivery that never marks the park's
+// tell leaves the test waiting for a pass, which the test binary's timeout ends.
 func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 	ctx := t.Context()
 	st, getenv := openCallerWiringStore(t)
@@ -34,13 +33,18 @@ func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 	seedCallerEvents(t, st)
 
 	passed := make(chan struct{}, 16)
-	host := startCallerWiringHost(t, st, getenv, passed)
+	written, epicWrites := newEpicWritesSeam()
+	host := startCallerWiringHost(t, st, getenv, passed, epicWrites)
 	// The start round sends the seeded step end.
 	awaitCallerRound(passed)
+	stepEvent := "step:" + callerEventStep
+	if !markedIn(t, st, stepEvent, callerEventCaller) {
+		t.Errorf("event %s not marked delivered to %s by the start round", stepEvent, callerEventCaller)
+	}
 
-	// The flow parks the epic on its own pass, so the wakes run rounds until the park is stored. Each wake returns once
-	// its round has finished, so the loop needs no timer and no tick from the flow.
-	for rounds := 0; ; rounds++ {
+	// The flow parks the epic on its own pass. Each write that moves the epic signals written after it commits, so the
+	// check reruns after every such write, and the wait runs no round and counts none.
+	for {
 		row, err := st.Epic(ctx, attentionWiringEpic)
 		if err != nil {
 			t.Fatalf("read epic %s: %v", attentionWiringEpic, err)
@@ -48,24 +52,16 @@ func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 		if row.Parked != "" {
 			break
 		}
-		if rounds == callerEventParkPasses {
-			t.Fatalf("the flow did not park epic %s within %d caller-event rounds",
-				attentionWiringEpic, callerEventParkPasses)
-		}
-		wakeCallerRound(host, passed)
+		<-written
 	}
-	// This round began after the park was stored, so it sends the park's tell to the steerer.
-	wakeCallerRound(host, passed)
 
-	stepEvent := "step:" + callerEventStep
+	// The park is stored, so the round this wake asks for begins after it and sends the park's tell to the steerer. The
+	// park's own write wakes the delivery too, and a round that began before the park may still be running, so the
+	// passes that return next need not be that round's: the test checks the mark after each pass.
+	host.callerEvents.Wake()
 	epicEvent := store.EpicTellEvent(attentionWiringEpic, tellSeq(t, st))
-	for _, mark := range []struct{ event, session string }{
-		{stepEvent, callerEventCaller},
-		{epicEvent, callerEventCreator},
-	} {
-		if !markedIn(t, st, mark.event, mark.session) {
-			t.Errorf("event %s not marked delivered to %s", mark.event, mark.session)
-		}
+	for !markedIn(t, st, epicEvent, callerEventCreator) {
+		<-passed
 	}
 
 	if err := host.stop(); err != nil {
@@ -83,7 +79,7 @@ func TestStepEndPushWiringNoTicker(t *testing.T) {
 	endWiringStep(t, st, callerEventStep, "all green")
 
 	passed := make(chan struct{}, 16)
-	host := startCallerWiringHost(t, st, getenv, passed)
+	host := startCallerWiringHost(t, st, getenv, passed, nil)
 	awaitCallerRound(passed)
 	if !markedIn(t, st, "step:"+callerEventStep, callerEventCaller) {
 		t.Fatalf("seeded step end not delivered by the start pass")
@@ -127,7 +123,7 @@ func TestEpicEventPushWiringNoTicker(t *testing.T) {
 	endAttentionEpic(t, st, "done")
 
 	passed := make(chan struct{}, 16)
-	host := startCallerWiringHost(t, st, getenv, passed)
+	host := startCallerWiringHost(t, st, getenv, passed, nil)
 	awaitCallerRound(passed)
 	if !markedIn(t, st, store.EpicPhaseEvent(attentionWiringEpic, "done"), callerEventCreator) {
 		t.Fatalf("seeded epic event not delivered by the start pass")
@@ -168,14 +164,16 @@ func openCallerWiringStore(t *testing.T) (*store.Store, func(string) string) {
 }
 
 // startCallerWiringHost starts a --sessions host over st. Each of its caller-event passes sends on passed when it
-// returns, so a test counts the passes.
+// returns, so a test counts the passes. epicWrites is the host's epics-written seam (see newEpicWritesSeam), and nil
+// sets none.
 func startCallerWiringHost(
-	t *testing.T, st *store.Store, getenv func(string) string, passed chan<- struct{},
+	t *testing.T, st *store.Store, getenv func(string) string, passed chan<- struct{}, epicWrites func(epics []string),
 ) *sessionHost {
 	t.Helper()
 	opts := options{
 		socket:            filepath.Join(t.TempDir(), "orreryd.sock"),
 		callerEventPassed: func() { passed <- struct{}{} },
+		epicWrites:        epicWrites,
 	}
 	opts.fleet = controllerNodeFleet(t, st, callerEventHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, callerEventHost, st, nil, slog.New(slog.DiscardHandler), getenv)

@@ -8,6 +8,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// answeredWhat is what the design's log calls an answer, to a question or to a decision of a contract.
+const answeredWhat = "answered"
+
 // loggedCall is what a Stage call logs: what it did, the ids it touched and the words it was given. Maker is the maker
 // the call names, the zero StageMaker when it names none. Session is the sessions row id of the caller, "" when the
 // caller resolves to none.

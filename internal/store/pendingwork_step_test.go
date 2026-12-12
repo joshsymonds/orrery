@@ -9,8 +9,8 @@ import (
 )
 
 // pendingStepsVersion is the version the migration of the pending rows of steps walks up from: the store as
-// 00222_gate_starting.sql left it, which has no pending_work table.
-const pendingStepsVersion = 222
+// 00224_run_pulse.sql left it, which has no pending_work table.
+const pendingStepsVersion = 224
 
 // pendingStepRows returns every pending_work row of s, in order of work.
 func pendingStepRows(t *testing.T, s *Store) []PendingWork {

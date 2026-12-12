@@ -93,18 +93,24 @@ func moreLine(left int) string {
 
 // taskLine returns the task count, then the count of each status in status-name order.
 func taskLine(tasks []*v1.EpicTask) string {
-	if len(tasks) == 0 {
-		return "tasks: 0"
+	return countsLine("tasks", mapItems(tasks, (*v1.EpicTask).GetStatus))
+}
+
+// countsLine returns name with the count of keys, then in parentheses the count of each distinct key in key order.
+// With no keys it is name with 0.
+func countsLine(name string, keys []string) string {
+	if len(keys) == 0 {
+		return name + ": 0"
 	}
-	byStatus := map[string]int{}
-	for _, task := range tasks {
-		byStatus[task.GetStatus()]++
+	byKey := map[string]int{}
+	for _, key := range keys {
+		byKey[key]++
 	}
-	counts := make([]string, 0, len(byStatus))
-	for _, status := range slices.Sorted(maps.Keys(byStatus)) {
-		counts = append(counts, fmt.Sprintf("%s %d", status, byStatus[status]))
+	counts := make([]string, 0, len(byKey))
+	for _, key := range slices.Sorted(maps.Keys(byKey)) {
+		counts = append(counts, fmt.Sprintf("%s %d", key, byKey[key]))
 	}
-	return fmt.Sprintf("tasks: %d (%s)", len(tasks), strings.Join(counts, ", "))
+	return fmt.Sprintf("%s: %d (%s)", name, len(keys), strings.Join(counts, ", "))
 }
 
 // partLines returns the summary's line of each part of epic, in the order contract, workflow, tasks, turns, decisions,

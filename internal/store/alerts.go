@@ -116,6 +116,49 @@ func (s *Store) OpenAlerts(ctx context.Context) ([]AlertRow, error) {
 	return out, nil
 }
 
+// NewestAlert returns the newest alert of key, open or cleared, and ErrNoAlert when key has none.
+func (s *Store) NewestAlert(ctx context.Context, key NoticeHistoryKey) (AlertRow, error) {
+	row, err := sqlcgen.New(s.read).GetNewestAlertNoticeHistory(ctx, sqlcgen.GetNewestAlertNoticeHistoryParams{
+		Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
+		Account: key.Account, Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
+		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AlertRow{}, fmt.Errorf("newest alert of %+v: %w", key, ErrNoAlert)
+	}
+	if err != nil {
+		return AlertRow{}, fmt.Errorf("read the newest alert of %+v: %w", key, err)
+	}
+	return alertRowOf(row), nil
+}
+
+// ChangeAlertBody sets the body of the alert with id to body, in one write, and returns the alert as it then is. Its
+// time, its read mark and its clear are left as they were. ErrNoAlert is returned when no alert has that id.
+func (s *Store) ChangeAlertBody(ctx context.Context, id, body string) (AlertRow, error) {
+	var changed AlertRow
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.GetAlertNoticeHistory(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("alert %s: %w", id, ErrNoAlert)
+		}
+		if err != nil {
+			return fmt.Errorf("read alert %s: %w", id, err)
+		}
+		if err = queries.SetAlertNoticeHistoryBody(ctx, sqlcgen.SetAlertNoticeHistoryBodyParams{
+			Body: body, AlertID: id,
+		}); err != nil {
+			return fmt.Errorf("change the body of alert %s: %w", id, err)
+		}
+		row.Body = body
+		changed = alertRowOf(row)
+		return nil
+	})
+	if err != nil {
+		return AlertRow{}, err
+	}
+	return changed, nil
+}
+
 // ClearAlert records the alert with id as cleared at at for reason, and reports whether it changed an open alert.
 // ErrNoAlert is returned when no alert has that id. When reason is seen, the alert's row is marked read in the same
 // write.

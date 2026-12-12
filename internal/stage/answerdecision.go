@@ -51,7 +51,7 @@ func (s *Service) AnswerDecision(
 		return nil, answerDecisionError(err, contract, decision)
 	}
 	err = s.logCall(ctx, stored.Design, loggedCall{
-		Maker: maker, Session: session, What: "answered", IDs: []string{contract, decision}, Words: stored.Answer,
+		Maker: maker, Session: session, What: answeredWhat, IDs: []string{contract, decision}, Words: stored.Answer,
 	})
 	if err != nil {
 		return nil, err

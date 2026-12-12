@@ -14,7 +14,8 @@ import (
 // uncrowded, each load at most 100 percent of its machine's CPUs: a measured command gives its peak, its video memory,
 // the CPU time, run time, work and GPUs of its run with the most cores, and the machine and instance its newest run of
 // any outcome ran on, which is the machine the gate is judged on. An unmeasured command, one with no uncrowded measured
-// run, gives only that machine and instance, empty when it never ran, so the gate takes that machine's unsized turn.
+// run, gives only that machine and instance, empty when it never ran, so the gate is judged there as an unsized
+// request is, by that machine's reading (see grants.Plan).
 func gateExpect(
 	st *store.Store,
 ) func(ctx context.Context, project, epic, task string, kind grants.Kind, argv []string) (grants.Expectation, error) {

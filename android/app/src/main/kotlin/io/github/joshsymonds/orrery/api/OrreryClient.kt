@@ -834,16 +834,16 @@ data class ContractRow(
 )
 
 /**
- * One contract a design's contract starts [after], with the [reason] it starts after it, "" when none was given. The after
- * chip of the contract's line draws the reason as its tip (O.afterChips in design.js).
+ * One contract or draft a design's contract or draft starts [after], with the [reason] it starts after it, "" when none
+ * was given. The after chip of the contract's line draws the reason as its tip (O.afterChips in design.js).
  */
 data class DesignStartAfterRow(val after: String, val reason: String = "")
 
 /**
  * One contract of a design, as Designs.List serves it: its [position] in the design's start order, counted from 1,
- * the ids of the contracts it starts [after], and the [epic] made from it with that epic's [epicPhase], both "" when
- * none has been made. [startsAfter] holds the same contracts as [after], each with the reason it starts after it, and is
- * empty for a contract ordered with none.
+ * the ids of the contracts and drafts it starts [after], and the [epic] made from it with that epic's [epicPhase], both
+ * "" when none has been made. [startsAfter] holds the same contracts as [after], each with the reason it starts after it,
+ * and is empty for a contract ordered with none.
  */
 data class DesignContractRow(
     val id: String,
@@ -883,7 +883,8 @@ data class DesignRow(
 /**
  * A contract a design's stage is writing and has not yet proposed, as Designs.List serves it in the design's drafts: its
  * [id], [title], the [repository] it changes and its level of [care], empty until it is rated. [created] is when it was
- * first written and [updated] when it was last written, in unix seconds.
+ * first written and [updated] when it was last written, in unix seconds. [after] is the ids of the contracts and drafts
+ * it starts after, and [startsAfter] the same with the reason of each, both empty for a draft ordered with none.
  */
 data class DesignDraftRow(
     val id: String,
@@ -892,6 +893,8 @@ data class DesignDraftRow(
     val care: String = "",
     val created: Long = 0L,
     val updated: Long = 0L,
+    val after: List<String> = emptyList(),
+    val startsAfter: List<DesignStartAfterRow> = emptyList(),
 )
 
 /** One decision a contract's version asks the owner to answer. [answer] is "" while the decision is open. */
@@ -2502,7 +2505,16 @@ class OrreryClient(
         )
 
     private fun DesignDraftProto.toDesignDraftRow(): DesignDraftRow =
-        DesignDraftRow(id = id, title = title, repository = repository, care = care, created = created, updated = updated)
+        DesignDraftRow(
+            id = id,
+            title = title,
+            repository = repository,
+            care = care,
+            created = created,
+            updated = updated,
+            after = afterList.toList(),
+            startsAfter = startsAfterList.map { DesignStartAfterRow(after = it.after, reason = it.reason) },
+        )
 
     private fun DesignContractProto.toDesignContractRow(): DesignContractRow =
         DesignContractRow(

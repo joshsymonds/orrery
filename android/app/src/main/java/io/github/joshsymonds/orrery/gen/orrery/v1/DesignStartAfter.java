@@ -7,7 +7,8 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+ * DesignStartAfter is one contract or draft a design's contract or draft starts after, with the reason it starts after
+ * it.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.DesignStartAfter}
@@ -26,7 +27,7 @@ public  final class DesignStartAfter extends
   private java.lang.String after_;
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -38,7 +39,7 @@ public  final class DesignStartAfter extends
   }
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -51,7 +52,7 @@ public  final class DesignStartAfter extends
   }
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -65,7 +66,7 @@ public  final class DesignStartAfter extends
   }
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -76,7 +77,7 @@ public  final class DesignStartAfter extends
   }
   /**
    * <pre>
-   * The id of the contract the design's contract starts after.
+   * The id of the contract or draft it starts after.
    * </pre>
    *
    * <code>string after = 1 [json_name = "after"];</code>
@@ -241,7 +242,8 @@ public  final class DesignStartAfter extends
 
   /**
    * <pre>
-   * DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+   * DesignStartAfter is one contract or draft a design's contract or draft starts after, with the reason it starts after
+   * it.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.DesignStartAfter}
@@ -259,7 +261,7 @@ public  final class DesignStartAfter extends
 
     /**
      * <pre>
-     * The id of the contract the design's contract starts after.
+     * The id of the contract or draft it starts after.
      * </pre>
      *
      * <code>string after = 1 [json_name = "after"];</code>
@@ -271,7 +273,7 @@ public  final class DesignStartAfter extends
     }
     /**
      * <pre>
-     * The id of the contract the design's contract starts after.
+     * The id of the contract or draft it starts after.
      * </pre>
      *
      * <code>string after = 1 [json_name = "after"];</code>
@@ -284,7 +286,7 @@ public  final class DesignStartAfter extends
     }
     /**
      * <pre>
-     * The id of the contract the design's contract starts after.
+     * The id of the contract or draft it starts after.
      * </pre>
      *
      * <code>string after = 1 [json_name = "after"];</code>
@@ -299,7 +301,7 @@ public  final class DesignStartAfter extends
     }
     /**
      * <pre>
-     * The id of the contract the design's contract starts after.
+     * The id of the contract or draft it starts after.
      * </pre>
      *
      * <code>string after = 1 [json_name = "after"];</code>
@@ -312,7 +314,7 @@ public  final class DesignStartAfter extends
     }
     /**
      * <pre>
-     * The id of the contract the design's contract starts after.
+     * The id of the contract or draft it starts after.
      * </pre>
      *
      * <code>string after = 1 [json_name = "after"];</code>

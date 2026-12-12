@@ -21,6 +21,7 @@ const (
 	fleetWiringRole       = "fleet-wiring-agent"
 	fleetWiringHome       = "/state/orrery/fleet-wiring/warden"
 	fleetWiringWords      = "gates are out of quota"
+	fleetWiringCause      = "quota"
 )
 
 // fleetWiringSteps is the Steps the fleet warden starts its steps on in the test. Start gives each step its id, records its
@@ -105,7 +106,8 @@ func TestFleetWardenWiringRunsOneStepAtATime(t *testing.T) {
 	steps := &fleetWiringSteps{starts: make(chan string, 8), subs: map[string]*enginehost.StepSubscription{}}
 	home := func(context.Context) (string, error) { return fleetWiringHome, nil }
 	never := func(time.Duration) <-chan time.Time { return make(chan time.Time) }
-	h.startFleetWarden(ctx, st, steps, nil, fleetWiringController, env["XDG_STATE_HOME"], home, getenv, never, logger)
+	owner := wardenOwner{logger: logger}
+	h.startFleetWarden(ctx, st, steps, owner, fleetWiringController, env["XDG_STATE_HOME"], home, getenv, never, logger)
 	t.Cleanup(h.fleetWarden.Close)
 
 	first := <-steps.starts
@@ -131,11 +133,15 @@ func TestFleetWardenWiringRunsOneStepAtATime(t *testing.T) {
 }
 
 // TestFleetWardenWiringTellIsOneNotice checks that a fleet warden's tell reaches the notice router as one notice, keyed by
-// the controller the fleet's warden runs on, holding the warden's words and the board it read.
+// the controller the fleet's warden runs on and titled with its cause, holding the warden's words and the board it read.
 func TestFleetWardenWiringTellIsOneNotice(t *testing.T) {
 	router := &wardenWiringRouter{told: make(chan struct{}, 1)}
-	owner := fleetOwner{router: router, controller: fleetWiringController}
-	owner.Tell(t.Context(), fleetWiringWords, "Fleet board, read at 2026-12-11T10:00:00Z.")
+	owner := wardenOwner{router: router, logger: slog.New(slog.DiscardHandler)}
+	name := enginehost.FleetWardenName(fleetWiringController)
+	text := fleetWiringWords + "\nFleet board, read at 2026-12-11T10:00:00Z."
+	if !owner.Tell(t.Context(), name, fleetWiringCause, text) {
+		t.Errorf("the tell did not alert the owner, with no notice standing")
+	}
 	<-router.told
 	notices := router.snapshot()
 	if len(notices) != 1 {
@@ -147,6 +153,9 @@ func TestFleetWardenWiringTellIsOneNotice(t *testing.T) {
 	desk, err := notices[0].Desk(t.Context())
 	if err != nil {
 		t.Fatalf("desk notice: %v", err)
+	}
+	if want := "fleet warden on " + fleetWiringController + ": " + fleetWiringCause; desk.Title != want {
+		t.Errorf("notice title = %q, want %q", desk.Title, want)
 	}
 	for _, want := range []string{fleetWiringWords, "Fleet board, read at"} {
 		if !strings.Contains(desk.Body, want) {

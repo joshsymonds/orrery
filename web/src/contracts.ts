@@ -408,7 +408,9 @@ function lost(contract: DesignContract): boolean {
 }
 
 // epicState is where an accepted contract's epic stands, by its phase: waiting its turn after the contracts it starts
-// after, or unable to start when one of them will not ship; building; releasing; released; ended with gaps; stopped.
+// after, or unable to start when one of them will not ship; building; releasing; released; ended with gaps; stopped. A
+// held epic waits for each contract it starts after that has not shipped, and for each draft, which the design's
+// contracts do not hold and which has no epic to ship.
 function epicState(contract: DesignContract, design: Design): ChipState {
   const phase = contract.epicPhase;
   if (phase === "held") {
@@ -416,9 +418,12 @@ function epicState(contract: DesignContract, design: Design): ChipState {
     if (before.some(lost)) {
       return { word: "cannot start", tone: "attention" };
     }
-    const waiting = before.filter((predecessor) => !shippedPhases.includes(predecessor.epicPhase));
+    const waiting = contract.after.filter((id) => {
+      const predecessor = design.contracts.find((candidate) => candidate.id === id);
+      return predecessor === undefined || !shippedPhases.includes(predecessor.epicPhase);
+    });
     if (waiting.length === 1) {
-      return { word: `waits for ${contractSlug(waiting[0].id)}`, tone: "" };
+      return { word: `waits for ${contractSlug(waiting[0])}`, tone: "" };
     }
     return { word: waiting.length > 1 ? `waits for ${numberWords[waiting.length] ?? waiting.length}` : "waits its turn", tone: "" };
   }
@@ -535,7 +540,7 @@ export interface AfterChip {
 }
 
 // afterChipsOf is what a contract of a design starts after, as chips in its after's order, each with the reason its
-// startsAfter gives. A contract the design does not hold is named by its id, neither met nor broken.
+// startsAfter gives. A draft, which the design's contracts do not hold, is named by its id, neither met nor broken.
 export function afterChipsOf(contract: DesignContract, design: Design): AfterChip[] {
   return contract.after.map((id) => {
     const predecessor = design.contracts.find((candidate) => candidate.id === id);

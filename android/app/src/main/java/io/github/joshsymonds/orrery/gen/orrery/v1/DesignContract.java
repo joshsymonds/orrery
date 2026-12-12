@@ -338,7 +338,7 @@ public  final class DesignContract extends
   private com.google.protobuf.Internal.ProtobufList<java.lang.String> after_;
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -350,7 +350,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -362,7 +362,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -375,7 +375,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -397,7 +397,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -412,7 +412,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -426,7 +426,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -440,7 +440,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -450,7 +450,7 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The ids of the contracts this one starts after, all of the same design. Empty names none.
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
    * </pre>
    *
    * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -601,8 +601,8 @@ public  final class DesignContract extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> startsAfter_;
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -613,8 +613,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -625,8 +625,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -637,8 +637,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -649,8 +649,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -669,8 +669,8 @@ public  final class DesignContract extends
 
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -683,8 +683,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -696,8 +696,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -710,8 +710,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -724,8 +724,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -735,8 +735,8 @@ public  final class DesignContract extends
   }
   /**
    * <pre>
-   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-   * none.
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
    * </pre>
    *
    * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1165,7 +1165,7 @@ public  final class DesignContract extends
 
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1179,7 +1179,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1191,7 +1191,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1204,7 +1204,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1218,7 +1218,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1234,7 +1234,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1249,7 +1249,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1264,7 +1264,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1277,7 +1277,7 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The ids of the contracts this one starts after, all of the same design. Empty names none.
+     * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
      * </pre>
      *
      * <code>repeated string after = 6 [json_name = "after"];</code>
@@ -1431,8 +1431,8 @@ public  final class DesignContract extends
 
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1444,8 +1444,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1455,8 +1455,8 @@ public  final class DesignContract extends
       return instance.getStartsAfterCount();
     }/**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1467,8 +1467,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1481,8 +1481,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1496,8 +1496,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1509,8 +1509,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1523,8 +1523,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1537,8 +1537,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1552,8 +1552,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1566,8 +1566,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
@@ -1579,8 +1579,8 @@ public  final class DesignContract extends
     }
     /**
      * <pre>
-     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-     * none.
+     * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+     * ordered with none.
      * </pre>
      *
      * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
