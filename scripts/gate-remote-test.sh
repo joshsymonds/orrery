@@ -6,7 +6,8 @@
 # not answer, cannot be prepared or cannot set up its checkout, a run with no destination being refused, the box cache
 # wrapping a run, a box lost mid-run, connections that drop mid-run while the box stays up (the run's status and its whole
 # output, once, after one drop or many), a run that cannot be collected or never records its exit, and stopping the script
-# and killing it outright.
+# and killing it outright, and the pulse samples: a waiting sample before the command starts, the box's samples while the
+# command runs with the script's own samplers left out, and samples that go on after a dropped connection.
 #
 # Usage: scripts/gate-remote-test.sh   (exits 0 when every case passes)
 
@@ -84,7 +85,7 @@ mkdir -p "$root/bin" "$root/boxbin" "$root/box" "$root/run"
 #   $root/down-<dest> connections to that destination fail with 255;
 #   $root/drop-run    every connection that streams the run's output fails with 255 before it carries anything; with
 #                     "box-gone" in the file the box is gone afterwards too, otherwise it still answers;
-#   $root/cut-stream  lines of "<out|err> <bytes> [box-gone]": the next connection that streams that log passes on its
+#   $root/cut-stream  lines of "<out|err|pulse> <bytes> [box-gone]": the next connection that streams that log passes on its
 #                     first line and then that many bytes, then drops (255), using up the line; with "box-gone" the box
 #                     is gone afterwards too;
 #   $root/no-push     git's connection fails; with "and-down" in the file its destination is gone afterwards too, and
@@ -132,7 +133,7 @@ if [[ $cmd != *orrery-gate-stream* ]]; then
     cd "$FAKE_ROOT/box" && HOME="$FAKE_ROOT/box" PATH="$FAKE_ROOT/boxbin:$PATH" exec bash -c "$cmd"
 fi
 cut="" gone=""
-if [ -s "$FAKE_ROOT/cut-stream" ] && [[ $cmd =~ \ (out|err)\ [0-9]+$ ]]; then
+if [ -s "$FAKE_ROOT/cut-stream" ] && [[ $cmd =~ \ (out|err|pulse)\ [0-9]+$ ]]; then
     read -r log bytes then <"$FAKE_ROOT/cut-stream"
     if [ "$log" = "${BASH_REMATCH[1]}" ]; then
         cut="$bytes"
@@ -1160,6 +1161,103 @@ for i in 0 1; do
     expect_line "$root/$tree.err" '^gate-remote: running bash .* on orrery@fake-box \(' "a run that prepared the fresh box alongside another runs there ($tree)"
     expect_no_line "$root/$tree.err" 'could not be prepared| here \(' "a run that prepared the fresh box alongside another never runs here ($tree)"
 done
+
+# Pulse samples (ORRERY_RUN_PULSE). The cgroup the samples read is the test's own: its memory.current says 4096 bytes, and its
+# cgroup.procs is what the command writes. The command writes its pid to $root/pulse-pid, then holds until the test writes
+# $root/pulse-release. pulse_n: the count of the pulse file's sample; pulse_past <n>: the file's sample counts past n.
+cgroup_pulse="$root/cgroup-pulse"
+mkdir -p "$cgroup_pulse"
+echo 4096 >"$cgroup_pulse/memory.current"
+mkfifo "$root/pulse-release" "$root/lock-release"
+pulse_n() {
+    local n
+    n="$(sed -n 's/^n=//p' "$root/pulse" 2>/dev/null | head -n 1 || true)"
+    echo "${n:-0}"
+}
+pulse_past() {
+    [ "$(pulse_n)" -gt "$1" ]
+}
+pulse_cmd=$(cat <<'EOF'
+echo "$$" >"$FAKE_ROOT/pulse-pid"
+echo "$$" >"$FAKE_ROOT/cgroup-pulse/cgroup.procs"
+cat "$FAKE_ROOT/pulse-release" >/dev/null
+EOF
+)
+
+# A run that waits for the work tree's lock writes a waiting sample before its command starts: the lock is held here by the
+# test until the test releases it, so the command cannot have started while the sample is there.
+rm -f "$root/lock-held" "$root/cmd-started" "$root/pulse"
+flock "$root/run/orrery-gate-$sub.lock" sh -c ': >"$FAKE_ROOT/lock-held" && exec cat "$FAKE_ROOT/lock-release" >/dev/null' &
+lock_holder=$!
+appears "$root/lock-held" || fail "the work tree's lock was never held"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" scripts/gate-remote.sh bash -c 'touch "$FAKE_ROOT/cmd-started"'
+pulse_run=$spawned
+appears "$root/pulse" '^waiting=' || fail "the run never wrote a waiting sample"
+expect "a waiting sample is written before the command starts" test ! -e "$root/cmd-started"
+echo go >"$root/lock-release"
+wait "$lock_holder" || true
+ends "$pulse_run"
+expect_status 0 "a run that waited for the work tree's lock"
+
+# The command's samples come from the destination while it runs: a sample of its scope has the memory the test gives it,
+# and a proc line for the command's own pid, read while the command is still held.
+pulse_shows() {
+    holds "$root/pulse" '^memory=4096$' && holds "$root/pulse" "^proc=$1 "
+}
+rm -f "$root/pulse" "$root/pulse-pid" "$cgroup_pulse/cgroup.procs"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_pulse" \
+    scripts/gate-remote.sh bash -c "$pulse_cmd"
+pulse_run=$spawned
+appears "$root/pulse-pid" || fail "the command never started on the box"
+expect "samples reach ORRERY_RUN_PULSE while the command runs on the destination" \
+    await "$root" -- pulse_shows "$(cat "$root/pulse-pid")"
+echo go >"$root/pulse-release"
+ends "$pulse_run"
+expect_status 0 "a run whose samples reach ORRERY_RUN_PULSE"
+
+# The script's own samplers, the pulse watch and gpu_watch, are started by the command's shell beside it. The command
+# lists its siblings, which are those two, and writes them with its own pid to the scope's cgroup.procs: a sample shows the
+# command and none of its siblings.
+samplers_absent() {
+    local p
+    [ -s "$root/siblings" ] || return 1
+    while read -r p; do
+        if holds "$root/pulse" "^proc=$p "; then return 1; fi
+    done <"$root/siblings"
+    return 0
+}
+samplers_cmd=$(cat <<'EOF'
+pgrep -P "$PPID" | grep -vx "$$" >"$FAKE_ROOT/siblings"
+{ echo "$$"; cat "$FAKE_ROOT/siblings"; } >"$FAKE_ROOT/cgroup-pulse/cgroup.procs"
+echo "$$" >"$FAKE_ROOT/pulse-pid"
+cat "$FAKE_ROOT/pulse-release" >/dev/null
+EOF
+)
+rm -f "$root/pulse" "$root/pulse-pid" "$root/siblings" "$cgroup_pulse/cgroup.procs"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_pulse" \
+    ORRERY_GATE_NVIDIA_SMI="$root/nvidia-smi-invented" scripts/gate-remote.sh bash -c "$samplers_cmd"
+pulse_run=$spawned
+appears "$root/pulse-pid" || fail "the command never started on the box with its samplers"
+appears "$root/pulse" "^proc=$(cat "$root/pulse-pid") " || fail "the command's samples never showed its own process"
+expect "the script's own samplers are absent from the samples" samplers_absent
+echo go >"$root/pulse-release"
+ends "$pulse_run"
+expect_status 0 "a run whose samplers were listed"
+
+# The pulse connection drops while the command runs on: the run reconnects, and the samples go on past the count the test
+# saw at the drop.
+echo "pulse 10" >"$root/cut-stream"
+rm -f "$root/pulse" "$root/pulse-pid" "$cgroup_pulse/cgroup.procs"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_pulse" \
+    ORRERY_GATE_COLLECT_SECS="$recover_secs" scripts/gate-remote.sh bash -c "$pulse_cmd"
+pulse_run=$spawned
+appears "$root/pulse-pid" || fail "the command never started on the box before the drop"
+appears "$root/err" "$dropped_line\$" || fail "the run never said its connection dropped"
+drop_n="$(pulse_n)"
+expect "samples go on after a dropped connection" await "$root" -- pulse_past "$drop_n"
+echo go >"$root/pulse-release"
+ends "$pulse_run"
+expect_status 0 "a run whose pulse connection dropped"
 
 if [ "$failures" -ne 0 ]; then
     echo "gate-remote-test: $failures failed" >&2
