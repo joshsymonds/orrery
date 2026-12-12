@@ -438,11 +438,13 @@ func findFailureItemID(
 }
 
 // FailureFilter names the ledger items FailureItems lists: those of Repository, or of every repository when it is
-// empty; only those in state FailureOpen when Open is set; and, when Search is not empty, only those whose package,
-// test, file, sign, kind or description holds it, compared without case.
+// empty; only those in state FailureOpen when Open is set; when Kind is not empty, only those of that kind, compared
+// without case; and, when Search is not empty, only those whose package, test, file, sign, kind or description holds
+// it, compared without case.
 type FailureFilter struct {
 	Repository string
 	Open       bool
+	Kind       string
 	Search     string
 }
 
@@ -460,6 +462,11 @@ func (s *Store) FailureItems(ctx context.Context, filter FailureFilter) ([]Failu
 		})
 		if err != nil {
 			return fmt.Errorf("list failure items of %s: %w", filter.Repository, err)
+		}
+		if filter.Kind != "" {
+			rows = slices.DeleteFunc(rows, func(row sqlcgen.FailureItem) bool {
+				return !strings.EqualFold(row.Kind, filter.Kind)
+			})
 		}
 		if filter.Search != "" {
 			rows = slices.DeleteFunc(rows, func(row sqlcgen.FailureItem) bool {
