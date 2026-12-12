@@ -23,6 +23,7 @@ const liveRunInterval = 30 * time.Second
 // host it runs on, and Dir is the directory it runs in. Machine is the machine it reported, empty until it reports one.
 // Newest is the newest line it has printed, and KeyLines are the lines of its output that name what it is doing.
 // AttachWait is the attach wait of the gate's holder as the gate's process reports it, zero when it reports none.
+// Pulse is the pulse the gate's holder publishes in its live file, nil when the live file holds none.
 type LiveRun struct {
 	Grant      string
 	Host       string
@@ -31,6 +32,7 @@ type LiveRun struct {
 	Newest     string
 	KeyLines   []string
 	AttachWait hostexec.AttachWait
+	Pulse      *hostexec.Pulse
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
@@ -110,6 +112,7 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	}
 	run.Newest = liveNewest(live.Stdout, live.Stderr)
 	run.KeyLines = live.KeyLines
+	run.Pulse = live.Pulse
 	return run, true
 }
 

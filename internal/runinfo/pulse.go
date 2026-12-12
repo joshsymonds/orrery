@@ -22,12 +22,17 @@ type SampleProcess struct {
 
 // Sample is one pulse sample of a run. N is the sample's count, which rises with each sample. A run whose command has
 // not started has Waiting, why it has not started, and no memory or processes. A run whose command has started has
-// MemoryBytes, the bytes of its command's scope, and one entry in Processes for each of its processes.
+// MemoryBytes, the bytes of its command's scope, and one entry in Processes for each of its processes. A sample with an
+// io line has HasIO, IOBytes, the bytes the scope's processes have moved since the command started, and IOUnreadable,
+// the number of its processes whose I/O could not be read; a sample with no io line has HasIO false.
 type Sample struct {
-	N           int64
-	Waiting     string
-	MemoryBytes int64
-	Processes   []SampleProcess
+	N            int64
+	Waiting      string
+	MemoryBytes  int64
+	Processes    []SampleProcess
+	IOBytes      int64
+	IOUnreadable int64
+	HasIO        bool
 }
 
 // ParseSample reads the pulse sample in data and returns it.
@@ -39,12 +44,14 @@ type Sample struct {
 //	memory   the bytes of the command's scope, a non-negative integer
 //	proc     one process of the scope: its pid, its age in seconds at the sample, its CPU time in microseconds and
 //	         its name, which is the rest of the line and may hold spaces
+//	io       the bytes the scope's processes have moved since the command started, and the number of them whose I/O
+//	         could not be read: two non-negative integers, separated by a space
 //
-// A sample has an n line and either a waiting line or a memory line. It may have proc lines only beside a memory line,
-// one for each process, and a waiting line may not be beside a memory or proc line. A later memory or n line replaces
-// an earlier one. Blank lines and unknown keys are ignored, and so is a line with no equals sign. A line that is not
-// what its key needs is an error naming its line number and the line, and so is a sample that has no n line, or neither
-// a waiting line nor a memory line.
+// A sample has an n line and either a waiting line or a memory line. It may have proc lines and an io line only beside a
+// memory line, one proc line for each process, and a waiting line may not be beside a memory, proc or io line. A later
+// memory, io or n line replaces an earlier one. Blank lines and unknown keys are ignored, and so is a line with no equals
+// sign. A line that is not what its key needs is an error naming its line number and the line, and so is a sample that
+// has no n line, or neither a waiting line nor a memory line.
 func ParseSample(data []byte) (Sample, error) {
 	var reader sampleReader
 	for index, raw := range strings.Split(string(data), "\n") {
@@ -62,7 +69,7 @@ type sampleReader struct {
 	hasN       bool
 	hasWaiting bool
 	hasMemory  bool
-	// first is the first memory or proc line, the one a waiting line may not be beside.
+	// first is the first memory, proc or io line, the one a waiting line may not be beside.
 	first *sampleLine
 }
 
@@ -91,6 +98,8 @@ func (r *sampleReader) line(number int, text string) error {
 		return r.memory(number, text, value)
 	case "proc":
 		return r.proc(number, text, value)
+	case "io":
+		return r.io(number, text, value)
 	}
 	return nil
 }
@@ -139,7 +148,32 @@ func (r *sampleReader) proc(number int, text, value string) error {
 	return nil
 }
 
-// noteStarted records the line as the first memory or proc line, when none is recorded yet.
+// ioFields is the number of fields an io line's value holds: the bytes moved and the count of unreadable processes.
+const ioFields = 2
+
+// io reads an io line's value as the bytes the scope's processes have moved and the number of them whose I/O could not
+// be read: exactly two fields, each a non-negative integer.
+func (r *sampleReader) io(number int, text, value string) error {
+	fields := strings.Fields(value)
+	if len(fields) != ioFields {
+		return sampleLineError(number, text, errors.New("an io line needs two fields: bytes and unreadable count"))
+	}
+	bytes, err := nonNegative(fields[0])
+	if err != nil {
+		return sampleLineError(number, text, fmt.Errorf("bytes: %w", err))
+	}
+	unreadable, err := nonNegative(fields[1])
+	if err != nil {
+		return sampleLineError(number, text, fmt.Errorf("unreadable: %w", err))
+	}
+	r.sample.IOBytes = bytes
+	r.sample.IOUnreadable = unreadable
+	r.sample.HasIO = true
+	r.noteStarted(number, text, "io")
+	return nil
+}
+
+// noteStarted records the line as the first memory, proc or io line, when none is recorded yet.
 func (r *sampleReader) noteStarted(number int, text, key string) {
 	if r.first == nil {
 		r.first = &sampleLine{number: number, text: text, key: key}

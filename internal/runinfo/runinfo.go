@@ -31,6 +31,9 @@ const ReportEnv = "ORRERY_GATE_REPORT"
 // bytes. GPUBusy is the GPUs in use, GPUUsec the GPU time of the run's scope and PeakVRAMBytes its video memory
 // peak. Each is zero when the run did not report it. HasGPU is whether the run reported both GPUUsec and PeakVRAMBytes,
 // which is when it reports a GPU use.
+//
+// HeldUsec is the time in microseconds the run's scope's cpu.pressure counts as full. It is nil when the run did not
+// report it.
 type Info struct {
 	Machine       string
 	Instance      string
@@ -49,6 +52,7 @@ type Info struct {
 	PeakVRAMBytes int64
 	GPUBusy       float64
 	HasGPU        bool
+	HeldUsec      *int64
 }
 
 // setNumber sets the number key of info to value: a load, or the GPUs in use. It is an error when value is not a number,
@@ -88,6 +92,7 @@ func (info *Info) setNumber(key, value string) error {
 //	vram_used        the part of the machine's video memory in use, in bytes
 //	gpu_usec         the GPU time of the run's scope, in microseconds
 //	peak_vram_bytes  the video memory peak of the run's scope, in bytes
+//	held_usec        the time the run's scope's cpu.pressure counts as full, in microseconds
 //
 // A load is a number, the same figure hostload.Read computes as LoadPercent, and gpu_busy is a number of GPUs. The other
 // measures are integers. A later line for a key replaces an earlier one. Blank lines and unknown keys are ignored. A
@@ -132,6 +137,12 @@ func Parse(data []byte) (Info, error) {
 			if err := info.setNumber(key, value); err != nil {
 				return Info{}, err
 			}
+		case "held_usec":
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				return Info{}, fmt.Errorf("runinfo: %s: %w", key, err)
+			}
+			info.HeldUsec = &n
 		}
 	}
 	info.HasCost = given["cpu_usec"] && given["peak_bytes"]
