@@ -8424,6 +8424,7 @@ func (q *Queries) LastTurnEnds(ctx context.Context) ([]LastTurnEndsRow, error) {
 
 const latestCommandMachine = `-- name: LatestCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs WHERE repository = ?1 AND argv = ?2
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1
 `
@@ -8489,6 +8490,7 @@ func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, 
 const latestTaskCommandMachine = `-- name: LatestTaskCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs
 WHERE repository = ?1 AND argv = ?2 AND epic = ?3 AND task = ?4
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1
 `

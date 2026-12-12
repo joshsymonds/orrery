@@ -3113,11 +3113,13 @@ LIMIT sqlc.arg(max_runs);
 -- name: LatestTaskCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND epic = sqlc.arg(epic) AND task = sqlc.arg(task)
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: LatestCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
