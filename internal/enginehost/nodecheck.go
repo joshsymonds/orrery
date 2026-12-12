@@ -623,9 +623,9 @@ func (n *NodeChecks) checkGate(
 }
 
 // end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result
-// when its gate ran to one, with its tails and key lines, else reason as the reason it did not run. A failure to clean
-// up is logged and changes nothing the check found: what the gate left is already in hand, so a check that passed still
-// passes.
+// when its gate ran to one, with its tails and key lines, and the reason of the ruling that ended the gate when one did,
+// else reason as the reason it did not run. A failure to clean up is logged and changes nothing the check found: what
+// the gate left is already in hand, so a check that passed still passes.
 func (n *NodeChecks) end(
 	ctx context.Context, host hostexec.Host, repo, worktree string, result *gateResult, reason string,
 ) store.NodeCheckEnd {
@@ -639,6 +639,7 @@ func (n *NodeChecks) end(
 		ended.Stderr = result.Stderr
 		ended.KeyLines = result.KeyLines
 		ended.Cost = result.Cost
+		ended.Stopped = result.stopReason
 	}
 	cleanErr := errors.Join(
 		removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),

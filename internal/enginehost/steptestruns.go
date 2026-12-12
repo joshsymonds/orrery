@@ -349,14 +349,16 @@ func testRunCommand(argv []string) string {
 	return strings.Join(argv, " ")
 }
 
-// testRunEnd renders how a test run check ended: that it did not run and why, that it has not ended, that it ran past
-// its limit and was killed, or its exit status.
+// testRunEnd renders how a test run check ended: that it did not run and why, that it has not ended, that a ruling
+// stopped it and why, that it ran past its limit and was killed, or its exit status.
 func testRunEnd(check store.NodeCheck) string {
 	switch {
 	case check.NotRun != "":
 		return "Did not run: " + check.NotRun
 	case check.State != store.NodeEnded:
 		return "Has not ended: it was left running for orreryd's next restart."
+	case check.Stopped != "":
+		return check.StoppedLine()
 	case check.TimedOut:
 		return fmt.Sprintf("Ran past its limit of %d seconds and was killed.", check.Limit)
 	}
