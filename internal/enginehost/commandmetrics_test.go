@@ -18,9 +18,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// cmArgv is the argv of the command the CommandMetrics tests read, cmProject the project it runs in and cmWorkspace the
-// directory its runs ran in.
-var cmArgv = []string{"go", "test", "./..."}
+// cmArgv returns the argv of the command the CommandMetrics tests read, a fresh slice each call. cmProject is the project
+// it runs in and cmWorkspace the directory its runs ran in.
+func cmArgv() []string {
+	return []string{"go", "test", "./..."}
+}
 
 const (
 	cmProject   = "orrery"
@@ -53,7 +55,7 @@ func (r *cmRig) record(t *testing.T, run store.ProcessRun) {
 	}
 }
 
-// grant grants a run of cmArgv in cmProject under cmWorkspace on the broker, and returns the grant's id. The grant is held
+// grant grants a run of cmArgv() in cmProject under cmWorkspace on the broker, and returns the grant's id. The grant is held
 // until the test ends.
 func (r *cmRig) grant(t *testing.T) string {
 	t.Helper()
@@ -65,8 +67,13 @@ func (r *cmRig) grant(t *testing.T) string {
 		Wake: []string{"true"}, WakeLimit: time.Minute, Admit: []string{"true"}, AdmitLimit: time.Minute,
 	}
 	req := grants.Request{
-		Project: cmProject, Kind: grants.KindStepGate, Command: cmArgv, Workspace: cmWorkspace, ClientPID: os.Getpid(),
-		Pools: []pools.Pool{def}, Needs: []grants.Need{{Pool: def.Name, Count: 1}},
+		Project:   cmProject,
+		Kind:      grants.KindStepGate,
+		Command:   cmArgv(),
+		Workspace: cmWorkspace,
+		ClientPID: os.Getpid(),
+		Pools:     []pools.Pool{def},
+		Needs:     []grants.Need{{Pool: def.Name, Count: 1}},
 	}
 	go func() {
 		done <- r.broker.Acquire(ctx, req, func(e grants.Event) error {
@@ -85,10 +92,10 @@ func (r *cmRig) grant(t *testing.T) string {
 	return ""
 }
 
-// cmRun returns run as a run of cmArgv in cmProject under cmWorkspace. A test sets the rest of the run.
+// cmRun returns run as a run of cmArgv() in cmProject under cmWorkspace. A test sets the rest of the run.
 func cmRun(run store.ProcessRun) store.ProcessRun {
 	run.Kind = store.ProcessRunStepGate
-	run.Repository, run.Argv, run.Workspace = cmProject, cmArgv, cmWorkspace
+	run.Repository, run.Argv, run.Workspace = cmProject, cmArgv(), cmWorkspace
 	return run
 }
 
@@ -177,13 +184,13 @@ func TestCommandMetricsRunsNewestFirstWithEveryField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CommandMetrics by grant %s: %v", grant, err)
 	}
-	if byGrant.GetProject() != cmProject || !slices.Equal(byGrant.GetArgv(), cmArgv) {
+	if byGrant.GetProject() != cmProject || !slices.Equal(byGrant.GetArgv(), cmArgv()) {
 		t.Fatalf(
 			"CommandMetrics by grant names %s %v, want %s %v",
 			byGrant.GetProject(),
 			byGrant.GetArgv(),
 			cmProject,
-			cmArgv,
+			cmArgv(),
 		)
 	}
 	cmRunsEqual(t, byGrant.GetRuns(), want)
@@ -191,7 +198,7 @@ func TestCommandMetricsRunsNewestFirstWithEveryField(t *testing.T) {
 		t.Errorf("rulings by a grant none made = %v, want none", byGrant.GetRulings())
 	}
 
-	byArgv, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv, Project: cmProject})
+	byArgv, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv(), Project: cmProject})
 	if err != nil {
 		t.Fatalf("CommandMetrics by argv: %v", err)
 	}
@@ -238,7 +245,7 @@ func TestCommandMetricsRunAStopCarriesTheRuling(t *testing.T) {
 		},
 	}
 
-	byArgv, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv, Project: cmProject})
+	byArgv, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv(), Project: cmProject})
 	if err != nil {
 		t.Fatalf("CommandMetrics by argv: %v", err)
 	}
@@ -310,7 +317,7 @@ func TestCommandMetricsCountBoundedAt100(t *testing.T) {
 
 	bounded, err := r.reads.CommandMetrics(
 		t.Context(),
-		&v1.CommandMetricsRequest{Argv: cmArgv, Project: cmProject, Count: 150},
+		&v1.CommandMetricsRequest{Argv: cmArgv(), Project: cmProject, Count: 150},
 	)
 	if err != nil {
 		t.Fatalf("CommandMetrics with count 150: %v", err)
@@ -322,7 +329,7 @@ func TestCommandMetricsCountBoundedAt100(t *testing.T) {
 		t.Errorf("first run started %d, want the newest %d", got, newest)
 	}
 
-	defaulted, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv, Project: cmProject})
+	defaulted, err := r.reads.CommandMetrics(t.Context(), &v1.CommandMetricsRequest{Argv: cmArgv(), Project: cmProject})
 	if err != nil {
 		t.Fatalf("CommandMetrics with no count: %v", err)
 	}
@@ -354,7 +361,7 @@ func TestCommandMetricsNeedsGrantOrArgvWithProject(t *testing.T) {
 	r := newCMRig(t)
 	for name, req := range map[string]*v1.CommandMetricsRequest{
 		"neither":              {},
-		"argv without project": {Argv: cmArgv},
+		"argv without project": {Argv: cmArgv()},
 		"project without argv": {Project: cmProject},
 	} {
 		_, err := r.reads.CommandMetrics(t.Context(), req)
