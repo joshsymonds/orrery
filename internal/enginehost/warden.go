@@ -29,9 +29,9 @@ type WardenChoice string
 // later. WardenTell tells the owner of the host what is the owner's call, under the cause it names. WardenReport records
 // a fault of the engine in the failure ledger, under the cause it names, and tells the owner nothing. WardenLetRun,
 // WardenRerun and WardenMove rule on an exceptional run the wake names, with no task: the run goes on, reruns on its
-// host, or reruns on the host Host names. WardenStop ends an exceptional command run the wake names, with no task, as
-// stopped, with the reason. WardenAdmit admits requests that admission holds, each on the machines it is judged on,
-// whatever room the engine counts there.
+// host, or reruns on the host Host names. WardenStop ends an exceptional command run or node check the wake names, with
+// no task, as stopped, with the reason. WardenAdmit admits requests that admission holds, each on the machines it is
+// judged on, whatever room the engine counts there.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
@@ -684,9 +684,17 @@ func (w *Warden) carryOutRun(ret WardenReturn) string {
 	}
 }
 
-// stopRun carries out ret, a stop of the command run ret names on host, as stopped with the reason ret gives. The
-// command run is named by its ref, which is read from host's board. It returns what happened, as carryOut does.
+// stopRun carries out ret, a stop of the command run or node check ret names on host, as stopped with the reason ret
+// gives. A node check ends as stopped by a ruling, its grant ended with no rerun. A command run is named by its ref,
+// which is read from host's board. It returns what happened, as carryOut does.
 func (w *Warden) stopRun(ctx context.Context, host string, ret WardenReturn) string {
+	if run, ok := runOnBoard(w.cfg.Broker.Board(host), ret.Run); ok && run.Kind == grants.KindNodeCheck {
+		stop := grants.RunStop{Grant: ret.Run, End: true, Reason: ret.Reason}
+		if err := w.cfg.Broker.StopRun(stop); err != nil {
+			return "stop refused: " + err.Error()
+		}
+		return fmt.Sprintf("stop: node check run %s ended as stopped by a ruling", ret.Run)
+	}
 	if w.cfg.Commands == nil {
 		return "stop refused: no command runs to stop " + ret.Run + " with"
 	}
@@ -904,11 +912,12 @@ func wardenRunFailures(
 	return failures
 }
 
-// wardenKindFailures returns the faults of choosing ret on run, a run the wake names, for the kind of run it is. A stop is for a
-// command run alone, and a command run is ruled by let_run or stop alone, as exceptionalChoices offers it.
+// wardenKindFailures returns the faults of choosing ret on run, a run the wake names, for the kind of run it is. A stop
+// is for a command run or a node check, and a command run is ruled by let_run or stop alone, as exceptionalChoices
+// offers it.
 func wardenKindFailures(ret WardenReturn, run grants.BoardRun) []string {
 	switch {
-	case ret.Choice == WardenStop && run.Kind != grants.KindCommand:
+	case ret.Choice == WardenStop && run.Kind != grants.KindCommand && run.Kind != grants.KindNodeCheck:
 		return []string{fmt.Sprintf("stop is for a command run, and run %s is a %s run", ret.Run, run.Kind)}
 	case run.Kind == grants.KindCommand && ret.Choice != WardenLetRun && ret.Choice != WardenStop:
 		return []string{fmt.Sprintf(

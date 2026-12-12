@@ -205,14 +205,12 @@ func (p *unansweredPlanner) Exceptional(_ context.Context, run ExceptionalRun) e
 	switch p.choice {
 	case ExceptionalRerun:
 		return p.control.StopRun(grants.RunStop{Grant: grant, Reason: "past its failure point"})
-	case ExceptionalSendBack:
-		return p.control.StopRun(grants.RunStop{Grant: grant, End: true, Reason: "its try is sent back"})
+	case ExceptionalStop:
+		return p.control.StopRun(grants.RunStop{Grant: grant, End: true, Reason: "the run is stopped"})
 	case ExceptionalLetRun:
 		return p.control.LookAgain(grant, time.Minute)
 	case ExceptionalMove:
 		return fmt.Errorf("the test planner rules no move on %s", grant)
-	case ExceptionalStop:
-		return fmt.Errorf("the test planner rules no stop on %s", grant)
 	}
 	return fmt.Errorf("the planner offers no choice %s", p.choice)
 }
@@ -260,7 +258,7 @@ func unansweredCounter(t *testing.T, counter string) int {
 // holder holds its lock and withholds its answer. The reclaimed grant is a granted run of its kind on its host's board,
 // with its points counted from its grant. Moving the broker's clock past the failure point marks the run and wakes the
 // warden, and the ExceptionalRun its task's planner is handed, or the warden's step for a run with no task, says the
-// holder holds its lock and has not answered its re-attach, and since when. A rerun or send_back ruling ends the wait and
+// holder holds its lock and has not answered its re-attach, and since when. A rerun or stop ruling ends the wait and
 // the gate, as it ends a running gate. A let_run leaves the gate waiting until its holder answers.
 func TestGateUnansweredRuled(t *testing.T) {
 	t.Parallel()
@@ -268,9 +266,9 @@ func TestGateUnansweredRuled(t *testing.T) {
 		t.Parallel()
 		runUnansweredRuled(t, true, ExceptionalRerun)
 	})
-	t.Run("task send back", func(t *testing.T) {
+	t.Run("task stop", func(t *testing.T) {
 		t.Parallel()
-		runUnansweredRuled(t, true, ExceptionalSendBack)
+		runUnansweredRuled(t, true, ExceptionalStop)
 	})
 	t.Run("task let run", func(t *testing.T) {
 		t.Parallel()
@@ -465,20 +463,20 @@ func unansweredRuling(
 		if got.err != nil || got.result.Exit != 3 || !strings.Contains(got.result.Stdout, "done") {
 			t.Fatalf("rerun outcome = %+v, %v, want the rerun's exit 3 and its output", got.result, got.err)
 		}
-	case ExceptionalSendBack:
+	case ExceptionalStop:
 		got := <-readopted
 		if got.err != nil || !got.result.TimedOut || !strings.Contains(got.result.Reason, "killed by a ruling") {
-			t.Fatalf("send back outcome = %+v, %v, want the gate killed by its ruling", got.result, got.err)
+			t.Fatalf("stop outcome = %+v, %v, want the gate killed by its ruling", got.result, got.err)
 		}
 		requireEnded(t, g)
 		if live, err := holder.Live(g.dir); err != nil || live {
-			t.Fatalf("holder of %s live = %v, err %v after send back, want none", g.dir, live, err)
+			t.Fatalf("holder of %s live = %v, err %v after stop, want none", g.dir, live, err)
 		}
 		if _, ok := unansweredRunOf(broker); ok {
-			t.Fatalf("the send back ended the gate, but its run is still granted on the board")
+			t.Fatalf("the stop ended the gate, but its run is still granted on the board")
 		}
 		if unansweredCounter(t, g.counter) != 1 {
-			t.Fatalf("the gate ran again after the send back ended it")
+			t.Fatalf("the gate ran again after the stop ended it")
 		}
 	case ExceptionalLetRun:
 		// The look is set and the gate waits: its holder still holds its lock, and its run is still granted and marked.
@@ -509,7 +507,7 @@ func unansweredRuling(
 		if got.err != nil || got.result.Exit != 3 || !strings.Contains(got.result.Stdout, "done") {
 			t.Fatalf("let_run outcome = %+v, %v, want the gate's exit 3 and its output", got.result, got.err)
 		}
-	case ExceptionalMove, ExceptionalStop:
+	case ExceptionalMove:
 		t.Fatalf("%s is not a ruling on a run that waits on its holder in this test", choice)
 	}
 }
