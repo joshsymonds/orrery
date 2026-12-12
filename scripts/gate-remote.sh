@@ -69,15 +69,17 @@
 #                          and vram_used=, the memory they use in bytes; none without nvidia-smi), then load_end= when
 #                          the command ends; a box's machine is orrery-gate/<nproc>;
 #                          a file that cannot be written is said so, and the run goes on. A box run also gets run_usec=
-#                          (the command's wall-clock time, in microseconds), cpu_usec= and peak_bytes= (its scope's CPU
-#                          usage and memory peak, in microseconds and bytes, read inside the scope), cpus= (the box's
+#                          (the command's wall-clock time, in microseconds), cpu_usec=, peak_bytes= and held_usec= (its
+#                          scope's CPU usage, memory peak and full CPU pressure total, read inside the scope; held_usec
+#                          is the time every task of the scope was held back for CPU, in microseconds), cpus= (the box's
 #                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; with nvidia-smi on the
 #                          box also gpu_usec= (the GPU time of the command's own processes, in microseconds, sampled
 #                          while it runs) and peak_vram_bytes= (the most memory those processes used at once, in bytes);
 #                          a value that cannot be read is left out, with one line on stderr, and the command's status is
 #                          unchanged
-#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, gpu_usec= and peak_vram_bytes=
-#                          are read from (default: the cgroup of the command's scope, under /sys/fs/cgroup)
+#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, held_usec=, gpu_usec= and
+#                          peak_vram_bytes= are read from (default: the cgroup of the command's scope, under
+#                          /sys/fs/cgroup)
 #   ORRERY_GATE_NVIDIA_SMI the nvidia-smi the box reads its GPUs with and samples the command's GPU use with (default:
 #                          nvidia-smi on its PATH); a box without one writes none of the GPU keys
 #   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: passed
@@ -193,9 +195,9 @@ run_info_begin() {
     fi
 }
 
-# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus,
-# mem_bytes and, with nvidia-smi on the box, gpu_usec and peak_vram_bytes), then load_end, once the command has ended,
-# read from the box it ran on. Nothing is appended when the box no longer answers.
+# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes,
+# held_usec, cpus, mem_bytes and, with nvidia-smi on the box, gpu_usec and peak_vram_bytes), then load_end, once the
+# command has ended, read from the box it ran on. Nothing is appended when the box no longer answers.
 run_info_end() {
     [ -n "$run_info_file" ] || return 0
     local pair="" one cpus end usage=""
@@ -204,7 +206,7 @@ run_info_end() {
         printf '%s\n' "$usage" >>"$run_info_file" 2>/dev/null \
             || echo "gate-remote: cannot append the run's measures to $run_info_file" >&2
     else
-        echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus, mem_bytes, gpu_usec or peak_vram_bytes" >&2
+        echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, held_usec, cpus, mem_bytes, gpu_usec or peak_vram_bytes" >&2
     fi
     pair="$("${ssh_cmd[@]}" "$run_info_box" "$(box_load)" </dev/null 2>/dev/null)" || pair=""
     read -r one cpus <<<"$pair" || return 0
@@ -320,9 +322,10 @@ fi
 if [ -n "$cache_root" ] && [ -x scripts/box-cache.sh ]; then
     set -- scripts/box-cache.sh run "$cache_root" "$@"
 fi
-# wrap is the scope's shell: it times the command, then reads the scope's CPU usage and memory peak (cgroup v2, of the
-# cgroup this shell is in, unless ORRERY_GATE_CGROUP names it) before the scope is removed, and writes each measure it
-# could read to $usage. A measure it cannot read is left out with a line on stderr. Its status is the command's.
+# wrap is the scope's shell: it times the command, then reads the scope's CPU usage, memory peak and full CPU pressure
+# total (cgroup v2, of the cgroup this shell is in, unless ORRERY_GATE_CGROUP names it) before the scope is removed, and
+# writes each measure it could read to $usage. A measure it cannot read is left out with a line on stderr. Its status is
+# the command's.
 # With nvidia-smi on the box, a sampler runs beside the command (gpu_watch in wrap) and is stopped once the command has
 # ended, before the scope is removed; its totals are the GPU measures, gpu_usec and peak_vram_bytes.
 wrap='usage=$1
@@ -409,6 +412,7 @@ measure() {
 measure run_usec $((end - start)) "wall-clock time"
 measure cpu_usec "$(sed -n "s/^usage_usec //p" "$cg/cpu.stat" 2>/dev/null)" "the scope CPU usage"
 measure peak_bytes "$(cat "$cg/memory.peak" 2>/dev/null)" "the scope memory peak"
+measure held_usec "$(sed -n "s/^full .* total=//p" "$cg/cpu.pressure" 2>/dev/null)" "the full CPU pressure total of the scope"
 measure cpus "$(nproc)" "the CPU count"
 mem="$(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo 2>/dev/null)"
 [[ $mem =~ ^[0-9]+$ ]] && mem=$((mem * 1024))

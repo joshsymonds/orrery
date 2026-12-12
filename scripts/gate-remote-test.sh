@@ -688,6 +688,8 @@ has_measures() {
 mkdir -p "$root/cgroup"
 printf 'usage_usec 4321\nuser_usec 4000\nsystem_usec 321\n' >"$root/cgroup/cpu.stat"
 echo 123456789 >"$root/cgroup/memory.peak"
+printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=1111\n' >"$root/cgroup/cpu.pressure"
+printf 'full avg10=0.00 avg60=0.00 avg300=0.00 total=2468\n' >>"$root/cgroup/cpu.pressure"
 rm -f "$root/run-info"
 ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_CGROUP="$root/cgroup" gate "$root/out" "$root/err" bash -c 'exit 6'
 expect_status 6 "a box run whose measures are read returns the command's status"
@@ -695,6 +697,7 @@ expect "a box run's run info gains run_usec, cpu_usec, peak_bytes, cpus and mem_
     has_measures "$root/run-info"
 expect_line "$root/run-info" '^cpu_usec=4321$' "a box run's run info takes cpu_usec from the scope's CPU usage"
 expect_line "$root/run-info" '^peak_bytes=123456789$' "a box run's run info takes peak_bytes from the scope's memory peak"
+expect_line "$root/run-info" '^held_usec=2468$' "the destination scope's held time is in the run info as held_usec"
 expect_line "$root/run-info" "^cpus=$(nproc)\$" "a box run's run info takes cpus from the box's CPU count"
 expect_line "$root/run-info" '^load_end=' "a box run's run info is finished when its command ends"
 
