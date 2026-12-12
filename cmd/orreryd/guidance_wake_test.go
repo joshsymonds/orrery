@@ -16,29 +16,36 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
+// guidanceWakeStart is one start the warden made through guidanceWakeSteps: the id the start returned and its error.
+type guidanceWakeStart struct {
+	id  string
+	err error
+}
+
 // guidanceWakeSteps is the Steps the warden of the test's host starts its steps through. It delegates every call to
-// the daemon's real Steps, and after each Start tells wake, a one-slot channel, without blocking, so the test's wait
-// reads the open steps once per start the warden makes.
+// the daemon's real Steps, and hands each Start's id and error to starts, so the test reads every start the warden
+// makes and none is dropped. A start whose context ends before the test reads it is not handed on, which happens only
+// when the warden is closed.
 type guidanceWakeSteps struct {
 	enginehost.EvidenceSteps
-	wake chan<- struct{}
+	starts chan<- guidanceWakeStart
 }
 
 func (s guidanceWakeSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {
 	id, err := s.EvidenceSteps.Start(ctx, start)
 	select {
-	case s.wake <- struct{}{}:
-	default:
+	case s.starts <- guidanceWakeStart{id: id, err: err}:
+	case <-ctx.Done():
 	}
 	return id, err
 }
 
 // startGuidanceWakeHost starts a --sessions host over st as startFlowWakeStepsHost does, with router as its notice
 // router. The warden's step ends with a tell, which the warden routes as a notice, so the host needs a router to route
-// it to. Each step the warden starts tells wake (see guidanceWakeSteps).
+// it to. Each step the warden starts hands its id and error to starts (see guidanceWakeSteps).
 func startGuidanceWakeHost(
 	t *testing.T, st *store.Store, getenv func(string) string, path string,
-	router enginehost.Router, wake chan<- struct{},
+	router enginehost.Router, starts chan<- guidanceWakeStart,
 ) *sessionHost {
 	t.Helper()
 	opts := options{
@@ -49,7 +56,7 @@ func startGuidanceWakeHost(
 		callerEventTimer: neverFiringTimer,
 	}
 	opts.wardenSteps = func(steps enginehost.EvidenceSteps) enginehost.EvidenceSteps {
-		return guidanceWakeSteps{EvidenceSteps: steps, wake: wake}
+		return guidanceWakeSteps{EvidenceSteps: steps, starts: starts}
 	}
 	opts.fleet = controllerNodeFleet(t, st, flowWiringHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, flowWiringHost, st, router, slog.New(slog.DiscardHandler), getenv)
@@ -162,14 +169,28 @@ func guidanceWakeWaits(t *testing.T, host *sessionHost, repo string) {
 	}
 }
 
-// guidanceWakeWait returns once ok holds. It checks ok, then blocks until wake is sent, which a warden step's start
-// does, and checks ok again after each wake. guard ends the wait: it fails t, naming what it waited for, before the
-// test binary's timeout ends the run.
-func guidanceWakeWait(t *testing.T, wake <-chan struct{}, guard <-chan time.Time, what string, ok func() bool) {
+// guidanceWakeAwait returns the row of the first step the warden starts that ok holds for. It reads each start as it is
+// handed on: a start that returned an error fails t at once, naming the error, and any other start's id is read with
+// st.Step, whatever state the step is in. guard ends the wait: it fails t, naming what it waited for, before the test
+// binary's timeout ends the run.
+func guidanceWakeAwait(
+	t *testing.T, st *store.Store, starts <-chan guidanceWakeStart, guard <-chan time.Time, what string,
+	ok func(store.StepRow) bool,
+) store.StepRow {
 	t.Helper()
-	for !ok() {
+	for {
 		select {
-		case <-wake:
+		case start := <-starts:
+			if start.err != nil {
+				t.Fatalf("warden start of a step failed: %v", start.err)
+			}
+			row, err := st.Step(t.Context(), start.id)
+			if err != nil {
+				t.Fatalf("read warden step %s: %v", start.id, err)
+			}
+			if ok(row) {
+				return row
+			}
 		case <-guard:
 			t.Fatalf("%s never happened before the test binary's deadline", what)
 		}
@@ -184,41 +205,40 @@ const (
 	guidanceWakeHoldAfter  = "Ship boldly. HANG\n"
 )
 
-// guidanceWakeOpenStep returns an open step of task whose prompt holds want, and false until one is open. An empty want
-// matches any prompt. A read that fails fails t, since a store that cannot be read is not a step that is not open yet.
-func guidanceWakeOpenStep(t *testing.T, st *store.Store, task, want string) (store.StepRow, bool) {
+// guidanceWakeStopOpen stops each step the test's store holds as open, so no step the test started outlives the test.
+// Steps.Stop returns nil for a step that has ended, so a step the warden already ended is left as it is. It runs at
+// cleanup, after the test's context is canceled, so it reads with a context that is not.
+func guidanceWakeStopOpen(t *testing.T, st *store.Store, host *sessionHost) {
 	t.Helper()
-	rows, err := st.OpenSteps(t.Context())
+	ctx := context.WithoutCancel(t.Context())
+	rows, err := st.OpenSteps(ctx)
 	if err != nil {
-		t.Fatalf("list open steps: %v", err)
+		t.Errorf("list open steps: %v", err)
+		return
 	}
 	for _, row := range rows {
-		if row.Task == task && strings.Contains(row.Prompt, want) {
-			return row, true
+		if err := host.steps.Stop(ctx, row.ID); err != nil {
+			t.Errorf("stop open step %s: %v", row.ID, err)
 		}
 	}
-	return store.StepRow{}, false
 }
 
-// guidanceWakeHeld drives the scenario up to the woken warden step, and returns that step with the why line its prompt
-// holds. The queued request's step is held open by HANG until the test stops it, and the woken step is held open until
-// the test stops it, so the test reads each step while it is open. Each wait reads its step once per start of a warden
-// step, as told on wake, and guard ends it.
+// guidanceWakeHeld drives the scenario up to the woken warden step, and returns that step. The first wait holds once a
+// warden step of the test's host has started, and the test stops that step, so the warden's next wake starts its own.
+// The second holds once a started warden step's prompt names the owner guidance change in the repository's common git
+// directory. Each wait reads the steps the warden starts by id, whatever their state, and guard ends it.
 func guidanceWakeHeld(
-	t *testing.T, st *store.Store, host *sessionHost, repo string, wake <-chan struct{}, guard <-chan time.Time,
-) (store.StepRow, string) {
+	t *testing.T, st *store.Store, host *sessionHost, repo string,
+	starts <-chan guidanceWakeStart, guard <-chan time.Time,
+) store.StepRow {
 	t.Helper()
 	task := "warden:" + flowWiringHost
 	guidanceWakeMove(t, repo, guidanceWakeHoldBefore)
 	guidanceWakeJudge(t, host, repo)
 	guidanceWakeWaits(t, host, repo)
 
-	var queued store.StepRow
-	guidanceWakeWait(t, wake, guard, "the warden's step for the queued request is open", func() bool {
-		var ok bool
-		queued, ok = guidanceWakeOpenStep(t, st, task, "")
-		return ok
-	})
+	queued := guidanceWakeAwait(t, st, starts, guard, "a warden step of "+task+" has started",
+		func(row store.StepRow) bool { return row.Task == task })
 	if err := host.steps.Stop(t.Context(), queued.ID); err != nil {
 		t.Fatalf("stop warden step %s: %v", queued.ID, err)
 	}
@@ -228,13 +248,8 @@ func guidanceWakeHeld(
 
 	gitDir := buildWiringGit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	why := "owner guidance changed in " + gitDir
-	var row store.StepRow
-	guidanceWakeWait(t, wake, guard, "the warden's step names the owner guidance change in "+gitDir, func() bool {
-		var ok bool
-		row, ok = guidanceWakeOpenStep(t, st, task, why)
-		return ok
-	})
-	return row, why
+	return guidanceWakeAwait(t, st, starts, guard, "the warden's step names the owner guidance change in "+gitDir,
+		func(row store.StepRow) bool { return row.Task == task && strings.Contains(row.Prompt, why) })
 }
 
 // TestGuidanceWake_DaemonWarden checks that a change to a repository's owner guidance, read at a judging step's start on
@@ -243,9 +258,9 @@ func guidanceWakeHeld(
 //
 // Each guidance text the test writes holds HANG, so the fake session holds the turn of every warden step that reads it
 // open until the step is stopped. Without that, a warden step whose turn ends with no structured return fails its checks
-// and ends on its own, between two polls of an open step. So the queued request's step stays open until the test stops
-// it, and the woken step stays open until the test reads it. Every wait is bounded by guard, which fails it with what it
-// waited for before the test binary's timeout ends the run.
+// and ends on its own. Each wait reads each step the warden starts by its id, whatever its state, so a step that has
+// ended by the time it is read still satisfies the wait, and a start that failed fails the test at once. Every wait is
+// bounded by guard, which fails it with what it waited for before the test binary's timeout ends the run.
 func TestGuidanceWake_DaemonWarden(t *testing.T) {
 	t.Parallel()
 	st, getenv, path := openEventWakeStore(t)
@@ -254,20 +269,24 @@ func TestGuidanceWake_DaemonWarden(t *testing.T) {
 	writeRoutingFile(t, filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "roles.toml"),
 		"warden = \"general-purpose\"\n")
 	repo := guidanceDaemonRepo(t)
-	wake := make(chan struct{}, 1)
-	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)}, wake)
+	starts := make(chan guidanceWakeStart)
+	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)}, starts)
+	// The cleanup runs before the host stops. It closes the warden first, so no step starts after the open ones are read.
+	t.Cleanup(func() {
+		host.warden.Close()
+		guidanceWakeStopOpen(t, st, host)
+	})
 	guard, stopGuard := waittest.Guard(t)
 	t.Cleanup(stopGuard)
 
-	row, _ := guidanceWakeHeld(t, st, host, repo, wake, guard)
+	row := guidanceWakeHeld(t, st, host, repo, starts, guard)
 	_, woken, found := strings.Cut(row.Prompt, "Woken at ")
 	if !found {
 		t.Fatalf("warden step prompt %q holds no wake line", row.Prompt)
 	}
-	if line, _, _ := strings.Cut(woken, "\n"); !strings.Contains(line, "owner guidance") {
+	line, _, _ := strings.Cut(woken, "\n")
+	t.Logf("woken warden step %s: Woken at %s", row.ID, line)
+	if !strings.Contains(line, "owner guidance") {
 		t.Errorf("warden step woke with %q, want the reason owner guidance", line)
-	}
-	if err := host.steps.Stop(t.Context(), row.ID); err != nil {
-		t.Fatalf("stop woken warden step %s: %v", row.ID, err)
 	}
 }
