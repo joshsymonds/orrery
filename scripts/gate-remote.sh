@@ -45,9 +45,11 @@
 #          the run end. A signal to this script (TERM, INT, HUP) stops the run on the box too, and a run left going by
 #          a script killed outright is stopped by the next run from the work tree before it syncs (host_prepare);
 #          while the command runs, a pulse watcher beside gpu_watch samples its scope once a second into the checkout's
-#          .meta, as a pulse log: one whole sample each second, its count on an n= line, then its memory and one proc=
-#          line for each process, and a blank line. The sample leaves out the watcher and gpu_watch and what they start. A
-#          third connection follows that log as the out and err logs are followed, and writes the newest whole sample to
+#          .meta, as a pulse log: one whole sample each second, its count on an n= line, its memory, one proc= line for
+#          each process, an io= line (the bytes those processes have read and written since the command started, counted
+#          once when a reaped child's bytes pass to its parent, and how many of their io files could not be read), and a
+#          blank line. The sample leaves out the watcher and gpu_watch and what they start. A third connection follows
+#          that log as the out and err logs are followed, and writes the newest whole sample to
 #          ORRERY_RUN_PULSE. Before the command starts the script writes a waiting sample there each time it waits: for
 #          the work tree's lock, for the destination to answer, and for the work tree's copy to be prepared and to start.
 #       When steps 2-4 fail because the box stopped answering, it goes back to step 1 once; when they fail on a box that
@@ -86,11 +88,13 @@
 #   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, held_usec=, gpu_usec= and
 #                          peak_vram_bytes= are read from, and whose cgroup.procs and memory.current the pulse samples
 #                          read (default: the cgroup of the command's scope, under /sys/fs/cgroup)
-#   ORRERY_GATE_PROC       the proc root on the box that the pulse samples read each process's stat under (default /proc)
+#   ORRERY_GATE_PROC       the proc root on the box that the pulse samples read each process's stat and io under (default
+#                          /proc)
 #   ORRERY_RUN_PULSE       file the run keeps its newest pulse sample in, in the format runinfo.ParseSample reads: an n=
 #                          count line, then waiting=<why the command has not started> or memory=<bytes of the command's
-#                          scope> with one proc=<pid> <age in seconds> <cpu_usec> <name> line for each process. Each
-#                          sample replaces the file whole, written to a temporary file that is renamed over it. A
+#                          scope> with one proc=<pid> <age in seconds> <cpu_usec> <name> line for each process and an
+#                          io=<bytes moved> <unreadable count> line. Each sample replaces the file whole, written to a
+#                          temporary file that is renamed over it. A
 #                          waiting sample is written while the run waits; the box's samples follow once the command
 #                          runs. A sample that cannot be written is said on stderr, and the run goes on
 #   ORRERY_GATE_NVIDIA_SMI the nvidia-smi the box reads its GPUs with and samples the command's GPU use with (default:
@@ -359,6 +363,11 @@ clk=$(getconf CLK_TCK 2>/dev/null)
 [[ $clk =~ ^[1-9][0-9]*$ ]] || clk=100
 stat_tail=") [^)]*\$"
 sample_text=""
+# The bytes the processes of the scope have moved since the command started (pulse_sample): io_kept is the bytes of
+# departed processes that no process of a sample has taken up. io_parent holds each process the samples have listed, by
+# pid, with the pid of its parent, and io_last its last readable bytes; a departed process is dropped from both.
+io_kept=0
+declare -A io_last=() io_parent=()
 # gpu_read reads the GPU use of the run now. It takes the pids of the scope from its cgroup.procs and those of its child
 # cgroups, reads the compute apps and pmon reports, and keeps only the rows of those pids. It sets own_sm to the sm
 # percent of those rows summed and own_mib to their used memory in MiB summed. It fails, and the sample is skipped, when
@@ -418,11 +427,30 @@ pulse_sampler() {
     done
     return 1
 }
-# pulse_sample: sets sample_text to one sample of the scope, its memory from memory.current and a proc line for each
-# process listed in cgroup.procs of the scope or of its child cgroups, but not the samplers, its name from comm and its
-# times from stat. It fails, and the sample is skipped, when memory.current or the process list of the scope cannot be read.
+# pulse_io <pid>: sets io_bytes to the bytes the process has moved, its rchar and wchar read from its io file under the proc
+# root, and fails when the file does not read.
+pulse_io() {
+    local key val rchar="" wchar=""
+    while read -r key val; do
+        case $key in
+            rchar:) rchar=$val ;;
+            wchar:) wchar=$val ;;
+        esac
+    done 2>/dev/null <"$proc/$1/io"
+    [[ $rchar =~ ^[0-9]+$ && $wchar =~ ^[0-9]+$ ]] || return 1
+    io_bytes=$((rchar + wchar))
+}
+# pulse_sample: sets sample_text to one sample of the scope: its memory from memory.current, a proc line for each process
+# listed in cgroup.procs of the scope or of its child cgroups, but not the samplers, its name from comm and its times from
+# stat, and an io line: the bytes those processes have moved since the command started, and how many of them had an
+# unreadable io file. It fails, and the sample is skipped, when memory.current or the process list of the scope cannot be
+# read.
+# The kernel adds the io of a reaped child to the io of its parent, so the bytes of a departed process are counted once:
+# they are taken up by its parent when the parent is in the sample, whose io has them, and they stay in io_kept when the
+# parent is outside the scope or gone.
 pulse_sample() {
-    local p pids st name age cpu mem up utime stime started
+    local p pids st name age cpu mem up utime stime started ppid parent unreadable=0 total q
+    local -A now=() now_ppid=() now_bytes=()
     read -r mem 2>/dev/null <"$cg/memory.current" || return 1
     [[ $mem =~ ^[0-9]+$ ]] || return 1
     pids="$(find "$cg" -name cgroup.procs -exec cat {} + 2>/dev/null)" || return 1
@@ -436,13 +464,39 @@ pulse_sample() {
         read -r st 2>/dev/null <"$proc/$p/stat" || continue
         read -r name 2>/dev/null <"$proc/$p/comm" || continue
         [[ $st =~ $stat_tail ]] || continue
-        read -r _ _ _ _ _ _ _ _ _ _ _ _ utime stime _ _ _ _ _ _ started _ <<<"$BASH_REMATCH"
-        [[ $utime =~ ^[0-9]+$ && $stime =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]] && [ -n "$name" ] || continue
+        read -r _ _ ppid _ _ _ _ _ _ _ _ _ utime stime _ _ _ _ _ _ started _ <<<"$BASH_REMATCH"
+        [[ $ppid =~ ^[0-9]+$ && $utime =~ ^[0-9]+$ && $stime =~ ^[0-9]+$ ]] || continue
+        [[ $started =~ ^[0-9]+$ ]] && [ -n "$name" ] || continue
         age=$((up - started / clk))
         [ "$age" -ge 0 ] || age=0
         cpu=$(((utime + stime) * 1000000 / clk))
         printf -v sample_text "%sproc=%s %s %s %s\n" "$sample_text" "$p" "$age" "$cpu" "$name"
+        now[$p]=1
+        now_ppid[$p]=$ppid
+        if pulse_io "$p"; then
+            now_bytes[$p]=$io_bytes
+        else
+            now_bytes[$p]=""
+            unreadable=$((unreadable + 1))
+        fi
     done <<<"$pids"
+    for q in "${!io_parent[@]}"; do
+        [ -z "${now[$q]:-}" ] || continue
+        parent=${io_parent[$q]}
+        if [ -z "${now[$parent]:-}" ] && [ -n "${io_last[$q]:-}" ]; then
+            io_kept=$((io_kept + ${io_last[$q]}))
+        fi
+        unset "io_parent[$q]" "io_last[$q]"
+    done
+    for q in "${!now[@]}"; do
+        io_parent[$q]=${now_ppid[$q]}
+        if [ -n "${now_bytes[$q]}" ]; then io_last[$q]=${now_bytes[$q]}; fi
+    done
+    total=$io_kept
+    for q in "${!now[@]}"; do
+        if [ -n "${now_bytes[$q]}" ]; then total=$((total + ${now_bytes[$q]})); fi
+    done
+    printf -v sample_text "%sio=%s %s\n" "$sample_text" "$total" "$unreadable"
 }
 # pulse_watch runs beside gpu_watch, in a shell of its own. Each second it appends one sample to the pulse log: its count
 # on an n= line, the sample, and a blank line, which ends it, so a reader takes each sample whole. A sample that cannot be

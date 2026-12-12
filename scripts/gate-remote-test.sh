@@ -7,7 +7,9 @@
 # wrapping a run, a box lost mid-run, connections that drop mid-run while the box stays up (the run's status and its whole
 # output, once, after one drop or many), a run that cannot be collected or never records its exit, and stopping the script
 # and killing it outright, and the pulse samples: a waiting sample before the command starts, the box's samples while the
-# command runs with the script's own samplers left out, and samples that go on after a dropped connection.
+# command runs with the script's own samplers left out, samples that go on after a dropped connection, the byte totals in
+# the samples (a reaped child's bytes counted once or kept when its parent is outside the scope, and a process whose io
+# file cannot be read counted as unreadable).
 #
 # Usage: scripts/gate-remote-test.sh   (exits 0 when every case passes)
 
@@ -1261,6 +1263,156 @@ expect "samples go on after a dropped connection" await "$root" -- pulse_past "$
 echo go >"$root/pulse-release"
 ends "$pulse_run"
 expect_status 0 "a run whose pulse connection dropped"
+
+# The byte totals in the samples. io_total is the total on the pulse file's io line, empty when the sample has none.
+io_total() {
+    sed -n 's/^io=\([0-9]*\) [0-9]*$/\1/p' "$root/pulse" 2>/dev/null | head -n 1 || true
+}
+# io_shows: the sample has an io line that counts no unreadable process, and a total of at least the megabyte the command
+# wrote to /dev/null before it was listed.
+io_shows() {
+    local total
+    total="$(io_total)"
+    holds "$root/pulse" '^io=[0-9]+ 0$' && [ -n "$total" ] && [ "$total" -ge 1048576 ]
+}
+io_cmd=$(cat <<'EOF'
+printf '%1048576s' '' >/dev/null
+echo "$$" >"$FAKE_ROOT/pulse-pid"
+echo "$$" >"$FAKE_ROOT/cgroup-pulse/cgroup.procs"
+cat "$FAKE_ROOT/pulse-release" >/dev/null
+EOF
+)
+rm -f "$root/pulse" "$root/pulse-pid" "$cgroup_pulse/cgroup.procs"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_pulse" \
+    scripts/gate-remote.sh bash -c "$io_cmd"
+io_run=$spawned
+appears "$root/pulse-pid" || fail "the command never started on the box for its byte totals"
+expect "the destination's byte totals are in its samples" await "$root" -- io_shows
+echo go >"$root/pulse-release"
+ends "$io_run"
+expect_status 0 "a run whose samples carry byte totals"
+
+# A reaped child's bytes. The command lists itself and a child that writes 2 MiB to /dev/null and holds. Once the sample
+# counts the child, the command reaps it, which the kernel answers by adding the child's bytes to the command's io, and
+# lists the command alone. From then on the total holds the 2 MiB once: not twice, and not dropped.
+fold_base_ready() {
+    holds "$root/pulse" "^proc=$(cat "$root/pulse-pid") " && [ -n "$(io_total)" ]
+}
+fold_counted() {
+    local total
+    total="$(io_total)"
+    holds "$root/pulse" "^proc=$1 " && [ -n "$total" ] && [ "$total" -ge $(($2 + 2097152)) ]
+}
+fold_reaped() {
+    holds "$root/pulse" "^proc=$1 " && ! holds "$root/pulse" "^proc=$2 "
+}
+fold_once() {
+    local total delta
+    total="$(io_total)"
+    delta=$((total - $1))
+    [ "$delta" -ge 2097152 ] && [ "$delta" -lt 4194304 ]
+}
+cgroup_fold="$root/cgroup-fold"
+mkdir -p "$cgroup_fold"
+echo 4096 >"$cgroup_fold/memory.current"
+fold_cmd=$(cat <<'EOF'
+echo "$$" >"$FAKE_ROOT/pulse-pid"
+echo "$$" >"$FAKE_ROOT/cgroup-fold/cgroup.procs"
+cat "$FAKE_ROOT/child-go" >/dev/null
+bash -c 'printf "%2097152s" "" >/dev/null; cat "$FAKE_ROOT/child-release" >/dev/null' &
+child=$!
+echo "$child" >"$FAKE_ROOT/child-pid"
+printf '%s\n%s\n' "$$" "$child" >"$FAKE_ROOT/cgroup-fold/cgroup.procs"
+wait "$child"
+echo "$$" >"$FAKE_ROOT/cgroup-fold/cgroup.procs"
+cat "$FAKE_ROOT/pulse-release" >/dev/null
+EOF
+)
+rm -f "$root/pulse" "$root/pulse-pid" "$root/child-pid" "$root/child-go" "$root/child-release" "$cgroup_fold/cgroup.procs"
+mkfifo "$root/child-go" "$root/child-release"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_fold" \
+    scripts/gate-remote.sh bash -c "$fold_cmd"
+fold_run=$spawned
+appears "$root/pulse-pid" || fail "the command never started on the box for a reaped child"
+await "$root" -- fold_base_ready
+base="$(io_total)"
+echo go >"$root/child-go"
+appears "$root/child-pid" || fail "the command never started its child"
+child="$(cat "$root/child-pid")"
+await "$root" -- fold_counted "$child" "$base"
+echo go >"$root/child-release"
+await "$root" -- fold_reaped "$(cat "$root/pulse-pid")" "$child"
+expect "a reaped child's 2 MiB is added to the reported total once" fold_once "$base"
+echo go >"$root/pulse-release"
+ends "$fold_run"
+expect_status 0 "a run whose reaped child was counted"
+
+# A child whose parent is outside the scope: the command reaps the child but does not list itself, so the child's 2 MiB is
+# not taken up by any process of the sample. Once the child has departed, the total keeps its bytes.
+kept_cmd=$(cat <<'EOF'
+bash -c 'printf "%2097152s" "" >/dev/null; cat "$FAKE_ROOT/child-release" >/dev/null' &
+child=$!
+echo "$child" >"$FAKE_ROOT/child-pid"
+echo "$child" >"$FAKE_ROOT/cgroup-kept/cgroup.procs"
+wait "$child"
+: >"$FAKE_ROOT/cgroup-kept/cgroup.procs"
+cat "$FAKE_ROOT/pulse-release" >/dev/null
+EOF
+)
+kept_counted() {
+    local total
+    total="$(io_total)"
+    holds "$root/pulse" "^proc=$1 " && [ -n "$total" ] && [ "$total" -ge 2097152 ]
+}
+kept_departed() {
+    [ -n "$(io_total)" ] && ! holds "$root/pulse" "^proc=$1 "
+}
+kept_once() {
+    local total
+    total="$(io_total)"
+    [ -n "$total" ] && [ "$total" -ge 2097152 ] && [ "$total" -lt 4194304 ]
+}
+cgroup_kept="$root/cgroup-kept"
+mkdir -p "$cgroup_kept"
+echo 4096 >"$cgroup_kept/memory.current"
+rm -f "$root/pulse" "$root/pulse-pid" "$root/child-pid" "$root/child-release" "$cgroup_kept/cgroup.procs"
+mkfifo "$root/child-release"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_kept" \
+    scripts/gate-remote.sh bash -c "$kept_cmd"
+kept_run=$spawned
+appears "$root/child-pid" || fail "the command never started its child outside the scope"
+kept_child="$(cat "$root/child-pid")"
+await "$root" -- kept_counted "$kept_child"
+echo go >"$root/child-release"
+await "$root" -- kept_departed "$kept_child"
+expect "a child whose parent is outside the scope keeps its 2 MiB in the reported total" kept_once
+echo go >"$root/pulse-release"
+ends "$kept_run"
+expect_status 0 "a run whose departed child was kept"
+
+# A process whose io file cannot be read counts no bytes, and is counted in the unreadable count. ORRERY_GATE_PROC names a
+# fake proc root: one listed process reads 1000 bytes and writes 2000, the other has no io file.
+proc_fake="$root/proc-fake"
+mkdir -p "$proc_fake/4101" "$proc_fake/4102"
+echo "1000.00 0.00" >"$proc_fake/uptime"
+echo "4101 (worker) S 1 4101 4101 0 -1 0 0 0 0 0 0 10 20 0 0 20 0 1 0 100 0 0" >"$proc_fake/4101/stat"
+echo "4102 (idle) S 1 4102 4102 0 -1 0 0 0 0 0 0 10 20 0 0 20 0 1 0 100 0 0" >"$proc_fake/4102/stat"
+echo worker >"$proc_fake/4101/comm"
+echo idle >"$proc_fake/4102/comm"
+printf 'rchar: 1000\nwchar: 2000\n' >"$proc_fake/4101/io"
+cgroup_unread="$root/cgroup-unread"
+mkdir -p "$cgroup_unread"
+echo 4096 >"$cgroup_unread/memory.current"
+printf '4101\n4102\n' >"$cgroup_unread/cgroup.procs"
+rm -f "$root/pulse"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_PULSE="$root/pulse" ORRERY_GATE_CGROUP="$cgroup_unread" \
+    ORRERY_GATE_PROC="$proc_fake" scripts/gate-remote.sh bash -c "cat '$root/pulse-release' >/dev/null"
+unread_run=$spawned
+expect "a process whose io file cannot be read counts no bytes and is counted unreadable" \
+    await "$root" -- holds "$root/pulse" '^io=3000 1$'
+echo go >"$root/pulse-release"
+ends "$unread_run"
+expect_status 0 "a run with a process whose io file cannot be read"
 
 if [ "$failures" -ne 0 ]; then
     echo "gate-remote-test: $failures failed" >&2
