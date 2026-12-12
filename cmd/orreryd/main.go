@@ -1447,7 +1447,6 @@ func startSessions(
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
-		host.machines = &enginehost.MachineReads{Broker: host.broker, Store: st, Live: host.live, Now: time.Now}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
@@ -1870,6 +1869,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		h.broker.SetStoredInstances(stored)
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
+	h.machines = &enginehost.MachineReads{Broker: h.broker, Store: st, Live: h.live, Now: time.Now}
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
