@@ -54,6 +54,10 @@ in the owner's words, and your choice is measured against it. The code wakes and
 An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
 A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
 be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.
+Judge a run's progress from its pulse before its age. The pulse is the run's own processes sampled as it runs, and it
+counts only those, not the host's other work. A run's age says how long it has run, not whether it moves. A client
+waiting on a daemon such as nix-daemon shows as idle while the daemon works, its bytes as well as its CPU, so a
+binary-cache download that nix-daemon makes reads as idle.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
@@ -186,8 +190,8 @@ func wardenAdmitText(admit grants.AdmitRuling) string {
 
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
 // what woke the step for it, what the run is for, its machine, its normal time and points, how long it has run, whether
-// its holder holds its lock and has not answered its re-attach, since when, its command's history, its newest output and
-// key lines, and the choices it may take. It returns "" when the step rules on no run.
+// its holder holds its lock and has not answered its re-attach, since when, its pulse, its command's history, its
+// newest output and key lines, and the choices it may take. It returns "" when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
@@ -206,6 +210,9 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		if ex.AttachWait.Waiting {
 			fmt.Fprintf(&out, "  Its holder holds its lock and has not answered its re-attach, since %s.\n",
 				ex.AttachWait.Since.UTC().Format(time.RFC3339))
+		}
+		for _, line := range PulseLines(ex.Pulse, at) {
+			fmt.Fprintf(&out, "  %s\n", line)
 		}
 		out.WriteString(wardenHistoryText(ex))
 		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
@@ -298,9 +305,9 @@ func wardenHistoryText(ex ExceptionalRun) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "  History of this command, newest first (%d):\n", len(ex.History))
 	for _, past := range ex.History {
-		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s\n", wardenStartedText(past.Started),
+		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s, %s\n", wardenStartedText(past.Started),
 			wardenExitText(past.Exit), wardenDuration(time.Duration(past.RunUsec)*time.Microsecond),
-			wardenMachineText(past.Machine), wardenKilledText(past.Killed))
+			wardenMachineText(past.Machine), wardenKilledText(past.Killed), LongestStallText(past.LongestStallUsec))
 	}
 	return out.String()
 }

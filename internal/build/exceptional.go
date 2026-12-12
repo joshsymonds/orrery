@@ -479,7 +479,7 @@ func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
 }
 
 // exceptionalPrompt renders the prompt of the ruling on run, of epic and task (nil when the run is for no task),
-// offering offered: the role text, then the sections Task, Run, History, Newest output, Key lines, Host load and
+// offering offered: the role text, then the sections Task, Run, Pulse, History, Newest output, Key lines, Host load and
 // Choices, each under a `## ` heading and None. when it has no lines (planner.WriteSection).
 func exceptionalPrompt(
 	epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
@@ -493,6 +493,7 @@ func exceptionalPrompt(
 	}
 	planner.WriteSection(&out, "Task", taskLines)
 	planner.WriteSection(&out, "Run", runLines(epic, run, now))
+	planner.WriteSection(&out, "Pulse", enginehost.PulseLines(run.Pulse, now))
 	planner.WriteSection(&out, "History", historyLines(run.History))
 	planner.WriteSection(&out, "Newest output", newestLines(run.Newest))
 	planner.WriteSection(&out, "Key lines", run.KeyLines)
@@ -551,7 +552,8 @@ func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) 
 	return lines
 }
 
-// historyLines returns one line for each past run of the run's command, newest first, as history holds them.
+// historyLines returns one line for each past run of the run's command, newest first, as history holds them, each with
+// the longest stall the run measured.
 func historyLines(history []store.ProcessRun) []string {
 	lines := make([]string, 0, len(history))
 	for _, past := range history {
@@ -563,13 +565,14 @@ func historyLines(history []store.ProcessRun) []string {
 			outcome += ", killed"
 		}
 		lines = append(lines, fmt.Sprintf(
-			"- started %s on %s, ran %s, %s",
+			"- started %s on %s, ran %s, %s, %s",
 			past.Started.Format(
 				time.RFC3339,
 			),
 			valueOrNone(past.Host),
 			time.Duration(past.RunUsec)*time.Microsecond,
 			outcome,
+			enginehost.LongestStallText(past.LongestStallUsec),
 		))
 	}
 	return lines
