@@ -32,7 +32,8 @@ func (s *Store) KnownHangs(ctx context.Context, repository string, limit int) (H
 		}
 		items := []FailureItem{}
 		if limit > 0 {
-			rows, err := queries.ListOpenHangItems(ctx, sqlcgen.ListOpenHangItemsParams{
+			var rows []sqlcgen.FailureItem
+			rows, err = queries.ListOpenHangItems(ctx, sqlcgen.ListOpenHangItemsParams{
 				Repository: repository, Kind: FailureKindHang, Items: int64(limit),
 			})
 			if err != nil {
