@@ -88,17 +88,15 @@ func TestStallInRulingPromptSaysNoneWhenNothingWokeIt(t *testing.T) {
 	}
 }
 
-// stallInRulingRoleBanned are the words no role text holds: the owner's words the owner did not give the role, and the
-// names of the fleet's machines the tests use.
-var stallInRulingRoleBanned = []string{
-	"it should have woken immediately", "it shouldn't have let it continue", "vermissian", "gnomon", "orrery-gate",
-}
-
 // TestStallInRulingRoleTextWeighsPrioritiesAndDescribesAStall: the ruling's role text tells the ruling to weigh the owner's
 // priorities first, says the code wakes and informs while the ruling decides, says what a stall is and when a run let go
-// on is asked about again, and holds none of the banned words.
+// on is asked about again, and holds none of the banned words: the owner's words the owner did not give the role, and the
+// names of the fleet's machines the tests use.
 func TestStallInRulingRoleTextWeighsPrioritiesAndDescribesAStall(t *testing.T) {
 	t.Parallel()
+	banned := []string{
+		"it should have woken immediately", "it shouldn't have let it continue", "vermissian", "gnomon", "orrery-gate",
+	}
 	for _, want := range []string{
 		`Weigh the section "Your owner's priorities" first when the prompt has one`,
 		"The code wakes and informs; the ruling decides.",
@@ -110,9 +108,9 @@ func TestStallInRulingRoleTextWeighsPrioritiesAndDescribesAStall(t *testing.T) {
 			t.Errorf("role text does not hold %q", want)
 		}
 	}
-	for _, banned := range stallInRulingRoleBanned {
-		if strings.Contains(exceptionalRole, banned) {
-			t.Errorf("role text holds %q, which no role text holds", banned)
+	for _, word := range banned {
+		if strings.Contains(exceptionalRole, word) {
+			t.Errorf("role text holds %q, which no role text holds", word)
 		}
 	}
 }
