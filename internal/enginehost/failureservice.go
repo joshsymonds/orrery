@@ -43,7 +43,8 @@ func (s *failureService) ready() error {
 
 // ListFailures returns the items of the repository the request names, or of every repository when it names none, only
 // the open ones when the request sets open, and only those whose package, test, file, sign, kind or description holds
-// the request's search, compared without case, when it gives one, most recently changed first (store.FailureFilter).
+// the request's search, compared without case, when it gives one, only those of the request's kind, compared without
+// case, when it gives one, most recently changed first (store.FailureFilter).
 func (s *failureService) ListFailures(
 	ctx context.Context,
 	req *connect.Request[v1.ListFailuresRequest],
@@ -52,7 +53,8 @@ func (s *failureService) ListFailures(
 		return nil, err
 	}
 	items, err := s.ledger.FailureItems(ctx, store.FailureFilter{
-		Repository: req.Msg.GetRepository(), Open: req.Msg.GetOpen(), Search: req.Msg.GetSearch(),
+		Repository: req.Msg.GetRepository(), Open: req.Msg.GetOpen(), Kind: req.Msg.GetKind(),
+		Search: req.Msg.GetSearch(),
 	})
 	if err != nil {
 		return nil, epicStoreError(err)
