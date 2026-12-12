@@ -363,6 +363,21 @@ func (s startSpawnWardenStore) CommandRuns(context.Context, string, string, int)
 	return nil, nil
 }
 
+// AddRunRuling records no ruling, and returns no id.
+func (startSpawnWardenStore) AddRunRuling(context.Context, store.RunRuling) (int64, error) {
+	return 0, nil
+}
+
+// RunRulings returns no rulings.
+func (startSpawnWardenStore) RunRulings(context.Context, string) ([]store.RunRuling, error) {
+	return nil, nil
+}
+
+// KnownHangs returns no hang items.
+func (startSpawnWardenStore) KnownHangs(context.Context, string, int) (store.HangSlice, error) {
+	return store.HangSlice{}, nil
+}
+
 // startSpawnWardenOwner is the WardenOwner of the start test. Telling the owner of a host writes to the host's pane through the
 // remote host, and the error the host's answer gives is sent on told.
 type startSpawnWardenOwner struct {

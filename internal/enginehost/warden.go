@@ -111,11 +111,16 @@ type WardenGatherers interface {
 
 // WardenStore is the part of the store the warden reads its open steps and the process runs of a command from, and
 // the failure ledger it records its faults in (WardenLedger). CommandRuns reads the runs of a command in a repository,
-// newest first, which the exceptional-run watch compares a run with.
+// newest first, which the exceptional-run watch compares a run with. AddRunRuling records a ruling made on a grant's
+// run and RunRulings reads the rulings made on a grant, newest first. KnownHangs reads the open hang items of a
+// repository, newest occurrence first, at most the limit asked.
 type WardenStore interface {
 	WardenLedger
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
 	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
+	AddRunRuling(ctx context.Context, ruling store.RunRuling) (int64, error)
+	RunRulings(ctx context.Context, grant string) ([]store.RunRuling, error)
+	KnownHangs(ctx context.Context, repository string, limit int) (store.HangSlice, error)
 }
 
 // WardenLive is the part of the live runs the warden reads a granted run's newest output and key lines from: Live

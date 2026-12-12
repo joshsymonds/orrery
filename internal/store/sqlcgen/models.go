@@ -896,6 +896,7 @@ type EpicNodeCheck struct {
 	Gate         string
 	Module       string
 	Build        string
+	Stopped      string
 }
 
 type EpicNodeRun struct {
@@ -1829,6 +1830,12 @@ type ProcessRun struct {
 	LongestStallUsec sql.NullInt64
 	HeldUsec         sql.NullInt64
 	Grant            string
+	StopChoice       string
+	StopReason       string
+	NoOutput         int64
+	KeyLines         string
+	Stdout           string
+	Stderr           string
 }
 
 type ProcessRunTest struct {

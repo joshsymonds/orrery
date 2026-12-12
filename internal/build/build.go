@@ -316,6 +316,8 @@ type Store interface {
 	) error
 	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
+	AddRunRuling(ctx context.Context, ruling store.RunRuling) (int64, error)
+	StoppedRun(ctx context.Context, grant string) (store.ProcessRun, bool, error)
 }
 
 // Steps starts the steps of a task's units and reads their rows. It also answers a step held by an escalation: a
