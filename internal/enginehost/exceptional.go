@@ -74,6 +74,13 @@ type ExceptionalTasks interface {
 // exceptionalHistoryRuns is how many past runs of its command a run's history holds: the newest that many.
 const exceptionalHistoryRuns = 10
 
+// exceptionalRulingsShown is how many earlier rulings on a run its ruling reads: the newest that many.
+const exceptionalRulingsShown = 5
+
+// exceptionalHangsShown is how many open hang items of a run's repository its ruling reads: the newest occurrences that
+// many.
+const exceptionalHangsShown = 10
+
 // errNoExceptionalTasks is what the warden logs for a run with a task when it has no Tasks to hand the run to.
 var errNoExceptionalTasks = errors.New("no tasks carry out the ruling on an exceptional run with a task")
 
@@ -174,6 +181,8 @@ func (w *Warden) exceptionalRun(
 		Choices: exceptionalChoices(run), Woken: wokenBy(wake, run.Grant),
 	}
 	ex.History, ex.HistoryErr = w.history(ctx, run)
+	ex.Rulings, ex.RulingsMore, ex.RulingsErr = w.rulings(ctx, run.Grant)
+	ex.Hangs, ex.HangsErr = w.hangs(ctx, run.Project)
 	live := w.liveRun(ctx, run.Grant)
 	ex.Newest, ex.KeyLines = live.Newest, live.KeyLines
 	ex.AttachWait = live.AttachWait
@@ -190,6 +199,29 @@ func (w *Warden) history(ctx context.Context, run grants.BoardRun) ([]store.Proc
 		return nil, err.Error()
 	}
 	return runs, ""
+}
+
+// rulings reads the rulings made on grant, newest first, and returns the newest exceptionalRulingsShown of them and how
+// many more the grant has. When the store cannot read them, it returns no rulings and says why.
+func (w *Warden) rulings(ctx context.Context, grant string) ([]store.RunRuling, int, string) {
+	rulings, err := w.cfg.Store.RunRulings(ctx, grant)
+	if err != nil {
+		return nil, 0, err.Error()
+	}
+	if len(rulings) <= exceptionalRulingsShown {
+		return rulings, 0, ""
+	}
+	return rulings[:exceptionalRulingsShown], len(rulings) - exceptionalRulingsShown, ""
+}
+
+// hangs reads the open hang items of repository, the newest exceptionalHangsShown of them with the counts the ruling's
+// text needs. When the store cannot read them, it returns no items and says why.
+func (w *Warden) hangs(ctx context.Context, repository string) (store.HangSlice, string) {
+	hangs, err := w.cfg.Store.KnownHangs(ctx, repository, exceptionalHangsShown)
+	if err != nil {
+		return store.HangSlice{}, err.Error()
+	}
+	return hangs, ""
 }
 
 // liveRun returns the live run that holds grant. A run that is not live, and a warden with no live runs to read, give the

@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Byte sizes wardenBytesText writes in.
@@ -204,10 +205,140 @@ func wardenAdmitText(admit grants.AdmitRuling) string {
 	return fmt.Sprintf("; admitted whatever room the engine counts by %s: %s", admit.Maker, admit.Reason)
 }
 
+// hangDescriptionRunes is how many characters of a hang item's description the ruling's text shows.
+const hangDescriptionRunes = 200
+
+// RulingLines returns the lines of the Earlier rulings section of a ruling on ex's run: one line for each ruling in
+// ex.Rulings, newest first, and then, when ex.RulingsMore counts more rulings on the grant, the line that says how many
+// and that command_metrics reads them. It returns the line that says why the rulings were not read in their place when
+// ex.RulingsErr is set, and no line when the run has no earlier ruling.
+func RulingLines(ex ExceptionalRun) []string {
+	if ex.RulingsErr != "" {
+		return []string{"The earlier rulings on this run could not be read: " + ex.RulingsErr + "."}
+	}
+	lines := make([]string, 0, len(ex.Rulings)+1)
+	for _, ruling := range ex.Rulings {
+		lines = append(lines, "- "+rulingLine(ruling))
+	}
+	if ex.RulingsMore > 0 {
+		count := fmt.Sprintf("%d more rulings on this run are", ex.RulingsMore)
+		if ex.RulingsMore == 1 {
+			count = "1 more ruling on this run is"
+		}
+		lines = append(lines, fmt.Sprintf("%s not listed here; command_metrics with {\"run\":%q} reads them.",
+			count, ex.Run.Grant))
+	}
+	return lines
+}
+
+// rulingLine returns one ruling as a ruling's lines name it: its time in UTC, its choice, the delay of its look for a
+// let_run, and its reason, quoted.
+func rulingLine(ruling store.RunRuling) string {
+	choice := ruling.Choice
+	if ruling.Choice == string(ExceptionalLetRun) && !ruling.NextLook.IsZero() {
+		choice = fmt.Sprintf("%s for %ds", choice, int64(ruling.NextLook.Sub(ruling.At)/time.Second))
+	}
+	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, ruling.Reason)
+}
+
+// HangLines returns the lines of the Known hangs section of a ruling on ex's run: a head that says how many of the open
+// hang items are shown, one line for each item (hangLine), and the ledger's line of the other open items. With no open
+// hang item it says so and gives the ledger's line alone. It returns the line that says why the items were not read in
+// their place when ex.HangsErr is set.
+func HangLines(ex ExceptionalRun) []string {
+	if ex.HangsErr != "" {
+		return []string{"The known hangs could not be read: " + ex.HangsErr + "."}
+	}
+	if ex.Hangs.Open == 0 {
+		return []string{"No hang item is open.", ex.Hangs.Ledger.OthersLine()}
+	}
+	lines := []string{fmt.Sprintf("(%d of %d open, newest first)", len(ex.Hangs.Items), ex.Hangs.Open)}
+	for _, item := range ex.Hangs.Items {
+		lines = append(lines, "- "+hangLine(item))
+	}
+	return append(lines, ex.Hangs.Ledger.OthersLine())
+}
+
+// hangLine returns one open hang item: its id, its package, its test when it has one, its occurrence count, when it last
+// occurred in UTC, and its description cut to hangDescriptionRunes characters.
+func hangLine(item store.FailureItem) string {
+	id := item.Identity
+	fields := []string{fmt.Sprintf("#%d %s", item.ID, orNoneText(id.Package))}
+	if id.Test != "" {
+		fields = append(fields, id.Test)
+	}
+	description := strings.Join(strings.Fields(id.Description), " ")
+	return strings.Join(append(fields,
+		fmt.Sprintf("%d occurrences", item.Occurrences),
+		"last "+hangTimeText(item.Newest.Created),
+		fmt.Sprintf("%q", firstRunes(description, hangDescriptionRunes)),
+	), ", ")
+}
+
+// hangTimeText returns when a hang item last occurred, as 01-02 15:04 UTC, or unknown when it is not known.
+func hangTimeText(at time.Time) string {
+	if at.IsZero() {
+		return "unknown"
+	}
+	return at.UTC().Format("01-02 15:04") + " UTC"
+}
+
+// firstRunes returns the first limit characters of text, or all of it when it holds no more.
+func firstRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+// orNoneText returns text, or "none" when text is empty.
+func orNoneText(text string) string {
+	if text == "" {
+		return "none"
+	}
+	return text
+}
+
+// RunEndText returns how a past run of a command ended by a ruling, as a history row says it: the ruling that stopped it
+// with its choice, its time and its reason, and that no output was kept when it kept none; and the last ruling made on its
+// grant while it ran, unless that is the ruling that stopped it. It returns "" for a run no ruling touched.
+func RunEndText(run store.ProcessRun) string {
+	var parts []string
+	stopped := run.StopChoice != ""
+	if stopped {
+		parts = append(parts, fmt.Sprintf("stopped by a ruling (%s) at %s, %q",
+			run.StopChoice, wardenStartedText(run.Ended), run.StopReason))
+		if run.NoOutput {
+			parts = append(parts, "no output was kept")
+		}
+	}
+	last := run.LastRuling
+	if last != nil && !(stopped && last.Choice == run.StopChoice && last.Reason == run.StopReason) {
+		parts = append(parts, fmt.Sprintf("last ruling %s, %q", last.Choice, last.Reason))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// wardenMemorySection returns a section of the ruling's memory, such as the earlier rulings or the known hangs, under its
+// head: each line indented under it, or the head with none when there are no lines.
+func wardenMemorySection(head string, lines []string) string {
+	if len(lines) == 0 {
+		return fmt.Sprintf("  %s: none.\n", head)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "  %s:\n", head)
+	for _, line := range lines {
+		fmt.Fprintf(&out, "  %s\n", line)
+	}
+	return out.String()
+}
+
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
 // what woke the step for it, what the run is for, its machine, its normal time and points, how long it has run, whether
-// its holder holds its lock and has not answered its re-attach, since when, its command's history, its newest output and
-// key lines, and the choices it may take. It returns "" when the step rules on no run.
+// its holder holds its lock and has not answered its re-attach, since when, its command's history, the earlier rulings on
+// its grant, the known hangs of its repository, its newest output and key lines, and the choices it may take. It returns ""
+// when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
@@ -228,6 +359,8 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 				ex.AttachWait.Since.UTC().Format(time.RFC3339))
 		}
 		out.WriteString(wardenHistoryText(ex))
+		out.WriteString(wardenMemorySection("Earlier rulings on this run", RulingLines(ex)))
+		out.WriteString(wardenMemorySection("Known hangs", HangLines(ex)))
 		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
 		out.WriteString(wardenKeyLinesText(ex.KeyLines))
 		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceNames(ex.Choices))
@@ -307,7 +440,8 @@ func wardenNewestText(newest string) string {
 }
 
 // wardenHistoryText returns the history of the command of ex: its past runs, newest first, each with when it started,
-// its exit, how long it ran, its machine and whether it was killed. It says why the history was not read when it was not.
+// its exit, how long it ran, its machine, whether it was killed, and how a ruling ended it (RunEndText). It says why the
+// history was not read when it was not.
 func wardenHistoryText(ex ExceptionalRun) string {
 	if ex.HistoryErr != "" {
 		return fmt.Sprintf("  History not read: %s.\n", ex.HistoryErr)
@@ -318,9 +452,13 @@ func wardenHistoryText(ex ExceptionalRun) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "  History of this command, newest first (%d):\n", len(ex.History))
 	for _, past := range ex.History {
-		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s\n", wardenStartedText(past.Started),
+		ending := RunEndText(past)
+		if ending != "" {
+			ending = ", " + ending
+		}
+		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s%s\n", wardenStartedText(past.Started),
 			wardenExitText(past.Exit), wardenDuration(time.Duration(past.RunUsec)*time.Microsecond),
-			wardenMachineText(past.Machine), wardenKilledText(past.Killed))
+			wardenMachineText(past.Machine), wardenKilledText(past.Killed), ending)
 	}
 	return out.String()
 }

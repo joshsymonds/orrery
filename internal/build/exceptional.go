@@ -479,8 +479,9 @@ func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
 }
 
 // exceptionalPrompt renders the prompt of the ruling on run, of epic and task (nil when the run is for no task),
-// offering offered: the role text, then the sections Task, Run, History, Newest output, Key lines, Host load and
-// Choices, each under a `## ` heading and None. when it has no lines (planner.WriteSection).
+// offering offered: the role text, then the sections Task, Run, History, Earlier rulings on this run, Known hangs, Newest
+// output, Key lines, Host load and Choices, each under a `## ` heading and None. when it has no lines
+// (planner.WriteSection).
 func exceptionalPrompt(
 	epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice, now time.Time,
@@ -494,6 +495,8 @@ func exceptionalPrompt(
 	planner.WriteSection(&out, "Task", taskLines)
 	planner.WriteSection(&out, "Run", runLines(epic, run, now))
 	planner.WriteSection(&out, "History", historyLines(run.History))
+	planner.WriteSection(&out, "Earlier rulings on this run", enginehost.RulingLines(run))
+	planner.WriteSection(&out, "Known hangs", enginehost.HangLines(run))
 	planner.WriteSection(&out, "Newest output", newestLines(run.Newest))
 	planner.WriteSection(&out, "Key lines", run.KeyLines)
 	planner.WriteSection(&out, "Host load", loadLines(run))
@@ -551,7 +554,8 @@ func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) 
 	return lines
 }
 
-// historyLines returns one line for each past run of the run's command, newest first, as history holds them.
+// historyLines returns one line for each past run of the run's command, newest first, as history holds them. Each says
+// how the run ended, and whether a ruling stopped it or was the last ruling on it (enginehost.RunEndText).
 func historyLines(history []store.ProcessRun) []string {
 	lines := make([]string, 0, len(history))
 	for _, past := range history {
@@ -561,6 +565,9 @@ func historyLines(history []store.ProcessRun) []string {
 		}
 		if past.Killed != nil && *past.Killed {
 			outcome += ", killed"
+		}
+		if ending := enginehost.RunEndText(past); ending != "" {
+			outcome += ", " + ending
 		}
 		lines = append(lines, fmt.Sprintf(
 			"- started %s on %s, ran %s, %s",
