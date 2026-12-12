@@ -14,8 +14,9 @@ func TestHeldTimeRunInfoHeldUsecStored(t *testing.T) {
 	cost := gateCostKeptHolderCost()
 	cost.HeldUsec = stallUsec(9_000)
 	run := costLedgerHeldGate(t, costedHost{Host: gateTestHost(), cost: cost})
-	run.Argv = []string{"/bin/sh", "-c", gpuRunInfoScript(
-		`machine=orrery-gate/64\ninstance=orrery-gate-rdy\ncpus=64\ncpu_usec=4200\npeak_bytes=8388608\nheld_usec=750000\n`)}
+	lines := `machine=orrery-gate/64\ninstance=orrery-gate-rdy\ncpus=64\n` +
+		`cpu_usec=4200\npeak_bytes=8388608\nheld_usec=750000\n`
+	run.Argv = []string{"/bin/sh", "-c", gpuRunInfoScript(lines)}
 	req := costLedgerRequest(grants.KindCapture, run.Argv)
 	req.Host = "engine-a"
 	clock, runs := enterLongestStallRun(t, run, req)
@@ -50,8 +51,9 @@ func TestHeldTimeRunInfoCostWithoutHeldStoresNone(t *testing.T) {
 func TestHeldTimeSentRunKeepsLongestStall(t *testing.T) {
 	t.Parallel()
 	run := costLedgerHeldGate(t, costedHost{Host: gateTestHost(), cost: longestStallHolderCost()})
-	run.Argv = []string{"/bin/sh", "-c", gpuRunInfoScript(
-		`machine=orrery-gate/64\ninstance=orrery-gate-rdy\ncpus=64\ncpu_usec=4200\npeak_bytes=8388608\nheld_usec=750000\n`)}
+	lines := `machine=orrery-gate/64\ninstance=orrery-gate-rdy\ncpus=64\n` +
+		`cpu_usec=4200\npeak_bytes=8388608\nheld_usec=750000\n`
+	run.Argv = []string{"/bin/sh", "-c", gpuRunInfoScript(lines)}
 	req := costLedgerRequest(grants.KindCapture, run.Argv)
 	req.Host = "engine-a"
 	clock, runs := enterLongestStallRun(t, run, req)
