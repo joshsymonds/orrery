@@ -232,8 +232,8 @@ type options struct {
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
-	// wardenSteps is a test seam: startSessions passes the warden the Steps that this returns for the daemon's own, so a
-	// test is told of each step the warden starts. Production leaves it nil, which passes the daemon's Steps as they are.
+	// wardenSteps is a test seam: startSessions passes the warden the Steps this returns for the daemon's own, so a
+	// test is told of each step the warden starts. Production leaves it nil, which passes the daemon's Steps as is.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
 	// rehomeNow is a test seam: the clock the park-question rehome at start stamps its closes and parks with. Production
 	// leaves it nil, which is time.Now.
@@ -1455,11 +1455,9 @@ func startSessions(
 		host.startEvidence(
 			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, getenv, logger,
 		)
-		var wardenSteps enginehost.EvidenceSteps = host.steps
-		if opts.wardenSteps != nil {
-			wardenSteps = opts.wardenSteps(wardenSteps)
-		}
-		host.startWarden(ctx, st, wardenSteps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
+		host.startWarden(
+			ctx, st, wardenStepsOf(opts, host.steps), router, hostLoadOf(remotes), getenv, hostName, stateDir, logger,
+		)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -2210,6 +2208,15 @@ func (h *sessionHost) startWarden(
 	}
 	h.wardenWake.set(ctx, h.warden)
 	h.startFleetWarden(ctx, st, steps, router, controller, stateDir, home, getenv, time.After, logger)
+}
+
+// wardenStepsOf returns the Steps the warden is started with: steps, or what opts.wardenSteps returns for them when a
+// test sets that seam. Production leaves the seam nil, so the warden gets steps as they are.
+func wardenStepsOf(opts options, steps enginehost.EvidenceSteps) enginehost.EvidenceSteps {
+	if opts.wardenSteps != nil {
+		return opts.wardenSteps(steps)
+	}
+	return steps
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and

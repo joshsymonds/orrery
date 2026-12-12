@@ -16,9 +16,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// guidanceWakeSteps is the Steps the warden of the test's host starts its steps through. It delegates every call to the
-// daemon's real Steps, and after each Start tells wake, a one-slot channel, without blocking, so the test's wait reads the
-// open steps once per start the warden makes.
+// guidanceWakeSteps is the Steps the warden of the test's host starts its steps through. It delegates every call to
+// the daemon's real Steps, and after each Start tells wake, a one-slot channel, without blocking, so the test's wait
+// reads the open steps once per start the warden makes.
 type guidanceWakeSteps struct {
 	enginehost.EvidenceSteps
 	wake chan<- struct{}
@@ -33,11 +33,12 @@ func (s guidanceWakeSteps) Start(ctx context.Context, start enginehost.StepStart
 	return id, err
 }
 
-// startGuidanceWakeHost starts a --sessions host over st as startFlowWakeStepsHost does, with router as its notice router.
-// The warden's step ends with a tell, which the warden routes as a notice, so the host needs a router to route it to. Each
-// step the warden starts tells wake (see guidanceWakeSteps).
+// startGuidanceWakeHost starts a --sessions host over st as startFlowWakeStepsHost does, with router as its notice
+// router. The warden's step ends with a tell, which the warden routes as a notice, so the host needs a router to route
+// it to. Each step the warden starts tells wake (see guidanceWakeSteps).
 func startGuidanceWakeHost(
-	t *testing.T, st *store.Store, getenv func(string) string, path string, router enginehost.Router, wake chan<- struct{},
+	t *testing.T, st *store.Store, getenv func(string) string, path string,
+	router enginehost.Router, wake chan<- struct{},
 ) *sessionHost {
 	t.Helper()
 	opts := options{
@@ -161,9 +162,9 @@ func guidanceWakeWaits(t *testing.T, host *sessionHost, repo string) {
 	}
 }
 
-// guidanceWakeWait returns once ok holds. It checks ok, then blocks until wake is sent, which a warden step's start does,
-// and checks ok again after each wake. guard ends the wait: it fails t, naming what it waited for, before the test binary's
-// timeout ends the run.
+// guidanceWakeWait returns once ok holds. It checks ok, then blocks until wake is sent, which a warden step's start
+// does, and checks ok again after each wake. guard ends the wait: it fails t, naming what it waited for, before the
+// test binary's timeout ends the run.
 func guidanceWakeWait(t *testing.T, wake <-chan struct{}, guard <-chan time.Time, what string, ok func() bool) {
 	t.Helper()
 	for !ok() {
