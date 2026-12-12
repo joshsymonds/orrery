@@ -14,7 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -146,7 +146,7 @@ func (r *MachineReads) machineRuns(ctx context.Context, machine string, now time
 }
 
 // runPulseOf returns pulse as the Machines answer carries it, with every process it holds.
-func runPulseOf(pulse *holder.Pulse) *v1.RunPulse {
+func runPulseOf(pulse *hostexec.Pulse) *v1.RunPulse {
 	out := &v1.RunPulse{
 		StallUsec:               pulse.StallUsec,
 		LongestEarlierStallUsec: pulse.LongestEarlierStallUsec,
