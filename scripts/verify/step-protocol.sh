@@ -32,10 +32,12 @@
 # It prints the build and whether it contains the released commit, the tools the build lists against R4's fourteen,
 # the output of orrery tool --help, the pending_work rows started at or after the release (the release starts no
 # earlier than the released commit's committer time), each with its kind and whether its end is marked, and the steps
-# started since then that a missing return sent back or that ended while pending work was open. A step is listed when
-# it ended while one of its pending_work rows was open, or when it kept a missing return and one of its rows overlapped
-# its run. The step loop records no time for a send-back, so an overlap cannot say whether the row was open when the
-# return was sent back. Each listed row prints its start and end, so the reader can tell.
+# started since then that a missing return sent back or that ended, without returning done, while pending work was open.
+# A step is listed when it ended without returning done while one of its pending_work rows was open, or when it kept a
+# missing return and one of its rows overlapped its run. A step that returned done is not listed, because a done
+# return is never held (R6) and its work may end after it; it is printed apart, one line each, with the work that was
+# open at its end. The step loop records no time for a send-back, so an overlap cannot say whether the row was open when
+# the return was sent back. Each listed row prints its start and end, so the reader can tell.
 #
 # It exits 2 when it cannot read what it needs, or when the running build does not contain the released commit. It
 # exits 1 when such a step exists, and 0 otherwise. A tool name that differs from R4's is printed, not a failure.
@@ -207,7 +209,7 @@ sql="SELECT json_object(
     FROM pending_work pw WHERE pw.started >= $since),
   'steps', (SELECT json_group_array(json_object(
       'id', st.id, 'agent', st.agent, 'started', st.started, 'ended', st.ended, 'status', st.status,
-      'checks', st.checks))
+      'doneValue', st.done_value, 'checks', st.checks))
     FROM steps st WHERE st.started >= $since),
   'stepWork', (SELECT json_group_array(json_object(
       'session', pw.session, 'kind', pw.kind, 'work', pw.work, 'started', pw.started, 'ended', pw.ended))
@@ -230,20 +232,35 @@ def returnMissing: (.checks | fromjson // [] | map(select(.name == "schema" and 
 | [ $steps[] as $s
     | ($s.ended) as $end
     | [ $work[] | select(.session == $s.id) ] as $mine
+    | ($s.status == $s.doneValue) as $done
     | ($s | returnMissing) as $missing
     | [ $mine[] | select(.started <= (if $end > 0 then $end else infinite end)
         and (.ended == 0 or .ended > $s.started)) ] as $live
     | [ $mine[] | select($end > 0 and .started <= $end and (.ended == 0 or .ended > $end)) ] as $open
-    | select(($missing and ($live | length) > 0) or ($open | length) > 0)
+    | (($open | length) > 0 and ($done | not)) as $endedOpen
+    | select(($missing and ($live | length) > 0) or $endedOpen)
     | { id: $s.id, agent: $s.agent, status: $s.status, started: $s.started, ended: $s.ended,
-        missingReturn: $missing, endedWithOpen: (($open | length) > 0), work: $live } ]
+        missingReturn: $missing, endedWithOpen: $endedOpen, work: $live } ]
 JQ
 read -r -d '' flaggedLines <<'JQ' || true
 def iso: if . > 0 then todate else "running" end;
 .[] | "step \(.id) (agent \(.agent)): started \(.started | todate), ended \(.ended | iso), status \(.status)",
   (if .missingReturn and (.work | length) > 0 then "    a missing return was sent back while pending work overlapped the run (the send-back has no time)" else empty end),
-  (if .endedWithOpen then "    the step ended while pending work was open" else empty end),
+  (if .endedWithOpen then "    the step ended without returning done while pending work was open" else empty end),
   (.work[] | "    work \(.kind) \(.work): started \(.started | todate), ended \(.ended | iso)")
+JQ
+read -r -d '' doneFilter <<'JQ' || true
+(.steps // []) as $steps
+| (.stepWork // []) as $work
+| [ $steps[] as $s
+    | ($s.ended) as $end
+    | select($s.status == $s.doneValue and $end > 0)
+    | [ $work[] | select(.session == $s.id and .started <= $end and (.ended == 0 or .ended > $end)) ] as $open
+    | select(($open | length) > 0)
+    | { id: $s.id, agent: $s.agent, work: $open } ]
+JQ
+read -r -d '' doneLines <<'JQ' || true
+.[] | "step \(.id) (agent \(.agent)) returned done while its work ran, which R6 allows: \([.work[] | "\(.kind) \(.work)"] | join(", "))"
 JQ
 stepCount=$(jq '(.steps // []) | length' <<<"$doc")
 flagged=$(jq -c "$flaggedFilter" <<<"$doc") || die "cannot read the steps of $db"
@@ -251,9 +268,16 @@ flaggedCount=$(jq 'length' <<<"$flagged")
 printf 'steps started at or after the release: %d\n' "$stepCount"
 jq -r "$flaggedLines" <<<"$flagged"
 
+doneReturned=$(jq -c "$doneFilter" <<<"$doc") || die "cannot read the steps of $db"
+printf 'steps since the release that returned done while their work ran (not a failure): %d\n' \
+	"$(jq 'length' <<<"$doneReturned")"
+jq -r "$doneLines" <<<"$doneReturned"
+
 if ((flaggedCount > 0)); then
-	printf 'FAIL: %d step(s) since the release were sent back for a missing return or ended while pending work was open\n' \
+	printf 'FAIL: %d step(s) since the release were sent back for a missing return or ended without returning done while ' \
 		"$flaggedCount"
+	printf 'pending work was open\n'
 	exit 1
 fi
-printf 'OK: no step since the release was sent back for a missing return or ended while pending work was open\n'
+printf 'OK: no step since the release was sent back for a missing return or ended without returning done while '
+printf 'pending work was open\n'
