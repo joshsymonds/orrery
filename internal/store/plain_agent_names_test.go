@@ -96,11 +96,21 @@ func TestPlainAgentNamesMigrationRewritesLiveNames(t *testing.T) {
 			[]any{"ro-run-waiting"}},
 		{"ended run spec", `SELECT spec FROM evidence_runs WHERE id = ?`, `{"judge":"haiku-high-ro"}`,
 			[]any{"ro-run-ended"}},
-		{"requirement item", `SELECT item FROM epic_requirements WHERE epic = 'ro/epic'`, `{"judge":"opus-xhigh"}`, nil},
+		{
+			"requirement item",
+			`SELECT item FROM epic_requirements WHERE epic = 'ro/epic'`,
+			`{"judge":"opus-xhigh"}`,
+			nil,
+		},
 		{"task evidence", `SELECT evidence FROM epic_tasks WHERE epic = 'ro/epic'`,
 			`[{"judge":"fable-high"},{"judge":"sonnet-low"}]`, nil},
 		{"epic checks", `SELECT checks FROM epics WHERE id = 'ro/epic'`, "judged by haiku-medium", nil},
-		{"planner action item", `SELECT item FROM planner_actions WHERE epic = 'ro/epic'`, `{"judge":"opus-high"}`, nil},
+		{
+			"planner action item",
+			`SELECT item FROM planner_actions WHERE epic = 'ro/epic'`,
+			`{"judge":"opus-high"}`,
+			nil,
+		},
 	}
 	for _, c := range cases {
 		if got := readText(t, s, c.query, c.args...); got != c.want {

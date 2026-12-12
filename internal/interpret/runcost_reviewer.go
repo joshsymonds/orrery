@@ -149,8 +149,13 @@ func costPrompt(epic store.EpicRow, revision string, slowdowns []runcost.Slowdow
 // costTasksPointer returns the line after the cost prompt's tasks: where each task's files are read, the epic_get tool
 // through the shell, and the command that prints its change from base to revision over them.
 func costTasksPointer(epic, base, revision string) string {
-	return fmt.Sprintf("Each task's files: `orrery tool epic_get` with {\"id\":%q,\"part\":\"task\",\"task\":\"T<n>\"} on "+
-		"stdin. Its change: `git diff %s %s -- <its files>`.", epic, base, revision)
+	return fmt.Sprintf(
+		"Each task's files: `orrery tool epic_get` with {\"id\":%q,\"part\":\"task\",\"task\":\"T<n>\"} on "+
+			"stdin. Its change: `git diff %s %s -- <its files>`.",
+		epic,
+		base,
+		revision,
+	)
 }
 
 // costTasks returns each task the slowdowns name, by seq, with its title. A task named by several slowdowns is one

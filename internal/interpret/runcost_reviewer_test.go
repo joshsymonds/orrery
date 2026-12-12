@@ -136,7 +136,10 @@ func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 	}
 	shown := 0
 	for i, id := range seeded.history {
-		if strings.Contains(prompt, fmt.Sprintf("- run %d: %d.0 s, load not recorded", id, runCostHistorySeconds()[i])) {
+		if strings.Contains(
+			prompt,
+			fmt.Sprintf("- run %d: %d.0 s, load not recorded", id, runCostHistorySeconds()[i]),
+		) {
 			shown++
 		}
 	}
