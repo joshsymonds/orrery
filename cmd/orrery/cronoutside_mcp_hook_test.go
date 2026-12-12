@@ -7,8 +7,8 @@ import (
 )
 
 // TestCronOutsideMCPHookCreateStillStored runs `orrery hook cron` on a CronCreate call and checks that the job is
-// stored under ORRERY_SESSION, and that the deny reason names the orrery MCP tool cron_delete and `orrery cron delete`
-// with the job's id, and does not name CronDelete.
+// stored under ORRERY_SESSION, and that the deny reason names the orrery MCP tool cron_delete and `orrery tool
+// cron_delete` with the job's id, and does not name CronDelete.
 func TestCronOutsideMCPHookCreateStillStored(t *testing.T) {
 	t.Parallel()
 	st := openCronStore(t)
@@ -23,7 +23,8 @@ func TestCronOutsideMCPHookCreateStillStored(t *testing.T) {
 		t.Fatalf("reason = %q, want it to start with the scheduled job %s", reason, id)
 	}
 	want := fmt.Sprintf(
-		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery cron delete %s`.", id, id,
+		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery tool cron_delete` and {\"id\":%q} "+
+			"on stdin.", id, id,
 	)
 	if !strings.Contains(reason, want) {
 		t.Errorf("reason = %q, want it to contain %q", reason, want)

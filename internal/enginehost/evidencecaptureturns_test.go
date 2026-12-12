@@ -129,11 +129,11 @@ func turnsWaiting(c *Captures, key captureTurnKey) int {
 	return len(lane.queue)
 }
 
-// turnsDelivered waits until the end of the capture with promptID is delivered to the step that asked for it.
-func turnsDelivered(t *testing.T, c *Captures, d *captureTestDeliveries, promptID string) {
+// turnsRecorded waits until the end of the capture id is recorded in its pending work, which is after its briefs are settled.
+func turnsRecorded(t *testing.T, c *Captures, st captureTestStore, id string) {
 	t.Helper()
-	waittest.UntilIdle(t, c.workFinished, "the end of "+promptID+" is delivered", func() bool {
-		return slices.ContainsFunc(d.requests(), func(req DeliverRequest) bool { return req.PromptID == promptID })
+	waittest.UntilIdle(t, c.workFinished, "the end of capture "+id+" is recorded", func() bool {
+		return captureEndRecorded(t.Context(), st, id)
 	})
 }
 
@@ -162,7 +162,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 	rig := captureTestNewRig(t, st, "")
 	clock := &turnsClock{at: created}
 	c := NewCaptures(CapturesConfig{
-		Store: st, Steps: rig.steps, Briefs: turnsSettler{st: st, clock: clock}, Deliver: rig.deliveries.deliver,
+		Store: st, Steps: rig.steps, Briefs: turnsSettler{st: st, clock: clock},
 		Pools: rig.pools, Environ: rig.environ, StateDir: rig.stateDir, GateStateDir: rig.gateRoot,
 		Now: clock.now, NewTimer: turnsTimer,
 	})
@@ -254,7 +254,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 
 	// Capture 3 ends, and its brief is settled. Nothing else needs the worktree, so it is removed before the step is told.
 	turnsRelease(t, rel3)
-	turnsDelivered(t, c, rig.deliveries, "capture:"+capture3.ID)
+	turnsRecorded(t, c, st, capture3.ID)
 	settled, err := st.EvidenceRun(t.Context(), briefs[2])
 	if err != nil || settled.State != "judging" {
 		t.Fatalf("brief %s after capture 3 ended = %q, %v, want it settled to judging", briefs[2], settled.State, err)
@@ -264,7 +264,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 	}
 
 	turnsRelease(t, rel4)
-	turnsDelivered(t, c, rig.deliveries, "capture:"+capture4.ID)
+	turnsRecorded(t, c, st, capture4.ID)
 
 	want := []string{
 		"start-1", "seen-1 head", "start-4", "seen-4 second", "end-1",

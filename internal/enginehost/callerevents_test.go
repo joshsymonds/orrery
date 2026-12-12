@@ -130,13 +130,15 @@ func newStepEndSender(t *testing.T, m *Manager, marks CallerEventStore) *CallerS
 	})
 }
 
-// stepEndPass returns a StepCallerEvents over steps that sends through sender.
-func stepEndPass(sender *CallerSender, steps StepCallerStore) *StepCallerEvents {
-	return NewStepCallerEvents(StepCallerEventsConfig{Store: steps, Sender: sender})
+// stepEndPass returns a PendingWorkEvents over the owed work of s, with the step work kind, that sends through sender.
+func stepEndPass(sender *CallerSender, s *store.Store) *PendingWorkEvents {
+	return NewPendingWorkEvents(PendingWorkEventsConfig{
+		Store: s, Sender: sender, Kinds: []WorkKind{StepWorkKind(s)},
+	})
 }
 
 // passStep runs pass once over the test's context, and fails the test on its error.
-func passStep(t *testing.T, pass *StepCallerEvents) {
+func passStep(t *testing.T, pass *PendingWorkEvents) {
 	t.Helper()
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("step caller-event pass: %v", err)
@@ -385,7 +387,7 @@ func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 		Store: s,
 		Now:   fixedClock,
 	})
-	pass := NewStepCallerEvents(StepCallerEventsConfig{Store: s, Sender: sender})
+	pass := stepEndPass(sender, s)
 
 	passStep(t, pass)
 	if len(woken) != 1 {

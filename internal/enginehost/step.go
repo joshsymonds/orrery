@@ -36,7 +36,9 @@ var ErrBadGate = errors.New("step gate is refused")
 
 // ErrNoCaller reports a step start whose caller resolves to no orrery session, or a call that carries no caller header,
 // so the step's end would have nowhere to go.
-var ErrNoCaller = errors.New("step caller resolves to no orrery session, so the step's end would have nowhere to go")
+var ErrNoCaller = errors.New(
+	"a step is started from an Orrery session, a pane or a headless session, where the step's end can return; " +
+		"the step's end would have nowhere to go")
 
 // ErrBadStepID reports a StepStart whose ID is not exactly 32 lowercase hex digits.
 var ErrBadStepID = errors.New("step id must be 32 lowercase hex digits")
@@ -187,10 +189,11 @@ type StepGateVerdict struct {
 
 // StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored,
 // whether their sessions did work (see store.Store.StepWorked), and the rate limits their sessions were rejected with,
-// the running steps a caller started, the listings of the steps a caller started, the sessions row a caller names,
-// which Start checks a caller against before it stores a step, and the host the stored epic a step starts under lives
-// on. It also stores a step's purpose once, when the step has none (see SetStepPurpose), and reads the newest runs of a
-// command in a repository, which the step watch shows its monitor (see watchJudge). *store.Store satisfies it.
+// the work a session waits on (see store.Store.OpenWork), the listings of the steps a caller started, the sessions row
+// a caller names, which Start checks a caller against before it stores a step, and the host the stored epic a step
+// starts under lives on. It also stores a step's purpose once, when the step has none (see SetStepPurpose), and reads
+// the newest runs of a command in a repository, which the step watch shows its monitor (see watchJudge).
+// *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
@@ -204,7 +207,7 @@ type StepStore interface {
 	StepWorked(ctx context.Context, id string) (bool, error)
 	StepBlocks(ctx context.Context, id string, limit int) ([]store.StepBlock, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
-	RunningCallerSteps(ctx context.Context, caller string) ([]store.StepRow, error)
+	OpenWork(ctx context.Context, session string) ([]store.PendingWork, error)
 	CallerStepListings(ctx context.Context, caller, epic string) ([]store.StepListing, error)
 	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
 	EpicHost(ctx context.Context, epic string) (string, error)

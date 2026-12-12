@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -495,7 +496,7 @@ type LedgerSlice struct {
 }
 
 // OthersLine returns the line a ledger section ends with: how many open items of the repository it leaves out, and the
-// commands of the orrery CLI that search them and read one whole, or that no other item is open.
+// calls of the failure tools that search them and read one whole, or that no other item is open.
 func (s LedgerSlice) OthersLine() string {
 	if s.Others == 0 {
 		return "No other item of the failure ledger of " + s.Repository + " is open."
@@ -504,22 +505,11 @@ func (s LedgerSlice) OthersLine() string {
 	if s.Others == 1 {
 		count = "1 other open item of the failure ledger of " + s.Repository + " is not listed here."
 	}
-	return count + " To search them, `orrery failures --repository " + shellWord(s.Repository) +
-		" --open --search <word>` prints each open item whose package, test, file, sign, kind or description holds the " +
-		"word, with its description, and `orrery failures show <item>` prints one item whole, with its occurrences."
-}
-
-// shellPlain is the characters a word of a shell line may hold unquoted: letters, digits and the characters a path
-// needs.
-const shellPlain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@,="
-
-// shellWord returns word as one word of a shell line: as it is when it holds only shellPlain characters, and
-// single-quoted otherwise.
-func shellWord(word string) string {
-	if word != "" && strings.Trim(word, shellPlain) == "" {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+	return count + " To search them, failure_list with {\"repository\":" + strconv.Quote(s.Repository) +
+		",\"open\":true,\"search\":\"<word>\"} prints each open item whose package, test, file, sign, kind or " +
+		"description holds the word, with its description, and failure_get with {\"item\":<n>} prints one item whole, " +
+		"with its occurrences. Both are reached as the MCP tool of their name or as `orrery tool NAME` with their JSON " +
+		"arguments on stdin."
 }
 
 // KnownFailures returns the slice of the ledger a step of epic is shown, whether a planner turn, an implementer or a

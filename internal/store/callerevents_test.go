@@ -71,22 +71,22 @@ func endCallerStep(t *testing.T, s *store.Store, id string, at time.Time) {
 	}
 }
 
-// callerStepIDs returns the step ids of steps in order.
-func callerStepIDs(steps []store.CallerStep) []string {
-	ids := make([]string, 0, len(steps))
-	for _, step := range steps {
-		ids = append(ids, step.Step.ID)
+// owedWorkIDs returns the work ids of rows in order.
+func owedWorkIDs(rows []store.OwedWork) []string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.Work.Work)
 	}
 	return ids
 }
 
-func listCallerSteps(t *testing.T, s *store.Store) []store.CallerStep {
+func listOwedWork(t *testing.T, s *store.Store) []store.OwedWork {
 	t.Helper()
-	steps, err := s.CallerSteps(context.Background())
+	rows, err := s.OwedWork(context.Background())
 	if err != nil {
-		t.Fatalf("CallerSteps: %v", err)
+		t.Fatalf("OwedWork: %v", err)
 	}
-	return steps
+	return rows
 }
 
 func TestCallerEventStoreEpicSteererReturnsSteererRow(t *testing.T) {
@@ -150,7 +150,7 @@ func TestCallerEventStoreEpicSteererReturnsPaneRowUntilItIsGone(t *testing.T) {
 	}
 }
 
-func TestCallerEventStoreCallerStepsListsUnreadStepWithItsCaller(t *testing.T) {
+func TestCallerEventStoreOwedWorkListsUnreadStepWithItsCaller(t *testing.T) {
 	t.Parallel()
 	s, _ := openEpicCallStore(t)
 	addCallerEngines(t, s, "engine-1")
@@ -165,19 +165,19 @@ func TestCallerEventStoreCallerStepsListsUnreadStepWithItsCaller(t *testing.T) {
 	endCallerStep(t, s, "step-none", callerLater())
 	startCallerStep(t, s, "step-running", caller)
 
-	got := listCallerSteps(t, s)
-	if ids := callerStepIDs(got); !reflect.DeepEqual(ids, []string{"step-b", "step-a"}) {
-		t.Fatalf("CallerSteps = %v, want [step-b step-a]", ids)
+	got := listOwedWork(t, s)
+	if ids := owedWorkIDs(got); !reflect.DeepEqual(ids, []string{"step-b", "step-a"}) {
+		t.Fatalf("OwedWork = %v, want [step-b step-a]", ids)
 	}
 	wantCaller := store.CallerSession{ID: "engine-1", Kind: "engine", State: "idle"}
-	for _, step := range got {
-		if step.Caller != wantCaller {
-			t.Errorf("caller of %s = %+v, want %+v", step.Step.ID, step.Caller, wantCaller)
+	for _, row := range got {
+		if row.Caller != wantCaller {
+			t.Errorf("caller of %s = %+v, want %+v", row.Work.Work, row.Caller, wantCaller)
 		}
 	}
 }
 
-func TestCallerEventStoreCallerStepsDropsReadAndMarkedSteps(t *testing.T) {
+func TestCallerEventStoreOwedWorkDropsReadAndMarkedSteps(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := openEpicCallStore(t)
@@ -196,8 +196,8 @@ func TestCallerEventStoreCallerStepsDropsReadAndMarkedSteps(t *testing.T) {
 		t.Fatalf("MarkCallerEvent to another session: %v", err)
 	}
 
-	if got := callerStepIDs(listCallerSteps(t, s)); !reflect.DeepEqual(got, []string{"step-kept"}) {
-		t.Fatalf("CallerSteps = %v, want [step-kept]", got)
+	if got := owedWorkIDs(listOwedWork(t, s)); !reflect.DeepEqual(got, []string{"step-kept"}) {
+		t.Fatalf("OwedWork = %v, want [step-kept]", got)
 	}
 }
 

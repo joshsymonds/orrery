@@ -225,7 +225,7 @@ func TestCaptureResumeWaitsOnNoHost(t *testing.T) {
 	host := unansweringHost{entered: make(chan string, 16)}
 	rig := captureTestNewRig(t, st, "")
 	c := NewCaptures(CapturesConfig{
-		Store: rig.st, Steps: rig.steps, Deliver: rig.deliveries.deliver, Pools: rig.pools, Environ: rig.environ,
+		Store: rig.st, Steps: rig.steps, Pools: rig.pools, Environ: rig.environ,
 		StateDir: rig.stateDir, GateStateDir: rig.gateRoot, Hosts: hostexec.Map{"b": host},
 	})
 	t.Cleanup(c.Close)

@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // TestEpicSteerMoveSendsTheIDInOneCall checks that `orrery epic steer ID` makes one MoveEpic call carrying the id and an
@@ -54,12 +53,12 @@ func TestEpicSteerMoveReachesTheEpicSteerTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode arguments: %v", err)
 	}
-	result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, "epic_steer", input)
+	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_steer", input)
 	if err != nil {
-		t.Fatalf("CallEpicTool(epic_steer) = %v, want nil", err)
+		t.Fatalf("Table.Call(epic_steer) = %v, want nil", err)
 	}
 	if result.IsError {
-		t.Fatalf("CallEpicTool(epic_steer) returned an error result: %v", result.Content)
+		t.Fatalf("Table.Call(epic_steer) returned an error result: %v", result.Content)
 	}
 
 	got, want := cliFake.recorded(), mcpFake.recorded()

@@ -11,8 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepEventPrefix heads the event id of a step's end: the prefix and the step id. The store's CallerSteps lists the
-// steps whose end has no mark under this id.
+// stepEventPrefix heads the event id of a step's end: the prefix and the step id. The store's pending work of the step
+// kind carries this id as its event, and OwedWork lists the step's end until it is marked under this id.
 const stepEventPrefix = "step:"
 
 // callerEventRetry is how long a CallerEvents waits before it runs a round again after a round failed, when its Retry
@@ -42,7 +42,7 @@ type CallerSenderConfig struct {
 }
 
 // CallerSender sends an event to the session that called for it, and marks the event finished once it is done. Both
-// the step-end pass and the epic pass send through it.
+// the pending-work pass and the epic pass send through it.
 type CallerSender struct {
 	deliver     func(context.Context, DeliverRequest) error
 	deliverStep func(context.Context, DeliverRequest) error
@@ -196,55 +196,6 @@ func (s *CallerSender) mark(ctx context.Context, session, event string) (bool, e
 		return false, fmt.Errorf("mark %s delivered to session %s: %w", event, session, err)
 	}
 	return true, nil
-}
-
-// StepCallerStore is the store a StepCallerEvents reads the ended steps of their callers through. *store.Store
-// satisfies it.
-type StepCallerStore interface {
-	CallerSteps(ctx context.Context) ([]store.CallerStep, error)
-}
-
-// StepCallerEventsConfig configures a StepCallerEvents. Store lists the ended steps, and Sender sends each step's end.
-type StepCallerEventsConfig struct {
-	Store  StepCallerStore
-	Sender *CallerSender
-}
-
-// StepCallerEvents tells the caller of each step that has ended, once, that the step has ended. A step caller is told
-// through the step it started, while that step is open (see CallerSender.SendStepEnd).
-type StepCallerEvents struct {
-	store  StepCallerStore
-	sender *CallerSender
-}
-
-// NewStepCallerEvents returns a StepCallerEvents for cfg.
-func NewStepCallerEvents(cfg StepCallerEventsConfig) *StepCallerEvents {
-	return &StepCallerEvents{store: cfg.Store, sender: cfg.Sender}
-}
-
-// Pass sends the end of each listed step to its caller. It returns the read error of the steps, or else the errors of
-// the sends that failed, joined. A send that holds the end is no error. A failed send does not stop the pass: it goes on
-// to the next step.
-func (e *StepCallerEvents) Pass(ctx context.Context) error {
-	steps, err := e.store.CallerSteps(ctx)
-	if err != nil {
-		return fmt.Errorf("read caller steps: %w", err)
-	}
-	errs := make([]error, 0, len(steps))
-	for _, step := range steps {
-		errs = append(errs, e.send(ctx, step))
-	}
-	return errors.Join(errs...)
-}
-
-// send sends the end of step to its caller as a step_end event through SendStepEnd, and returns the error of the send.
-func (e *StepCallerEvents) send(ctx context.Context, step store.CallerStep) error {
-	event := stepEventPrefix + step.Step.ID
-	text := store.StepEndBlock(step.Step)
-	if err := e.sender.SendStepEnd(ctx, step.Caller, event, text); err != nil {
-		return fmt.Errorf("send step end of %s to caller %s: %w", step.Step.ID, step.Caller.ID, err)
-	}
-	return nil
 }
 
 // CallerPass is one pass over the caller events. It sends what is due, and returns the read error or the joined send

@@ -230,14 +230,24 @@ func runNodeCLI(t *testing.T, getenv func(string) string, args ...string) (int, 
 	return code, stdout.String(), stderr.String()
 }
 
-// stepStatusProcedure is the procedure of the Steps call that `orrery step status` and step_status make.
+// runNodeStepStatus runs `orrery tool step_status` for the step id on agent b, with getenv as its environment. It
+// returns the exit code and what the command wrote to stdout and stderr.
+func runNodeStepStatus(t *testing.T, getenv func(string) string, id string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"tool", "step_status"}, toolStdin(t, `{"id":"`+id+`"}`), &stdout, &stderr, getenv)
+	return code, stdout.String(), stderr.String()
+}
+
+// stepStatusProcedure is the procedure of the Steps call that step_status makes, through `orrery tool` or over MCP.
 const stepStatusProcedure = enginev1connect.StepsStepStatusProcedure
 
-// TestNodeRelayCLIStepArrivesAsHost checks that `orrery step status` run on agent b reaches the controller as host b.
+// TestNodeRelayCLIStepArrivesAsHost checks that step_status run through `orrery tool` on agent b reaches the controller
+// as host b.
 func TestNodeRelayCLIStepArrivesAsHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, stdout, stderr := runNodeCLI(t, r.getenv(""), "step", "status", nodeStepID)
+	code, stdout, stderr := runNodeStepStatus(t, r.getenv(""), nodeStepID)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
@@ -280,7 +290,7 @@ func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 
 // TestNodeRelayRefusesSessionClaimOnOtherHost checks that a CLI call from agent b in a session that runs on host c
 // fails as permission_denied, and that the controller sees no call. `orrery epic get` sends the session as its
-// Orrery-Session, which `orrery step` does not.
+// Orrery-Session, which `orrery tool step_status` sends only when its environment names a session.
 func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
@@ -299,7 +309,7 @@ func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 func TestNodeRelayServesTargetOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)
-	code, stdout, stderr := runNodeCLI(t, r.getenv(""), "step", "status", nodeStepC)
+	code, stdout, stderr := runNodeStepStatus(t, r.getenv(""), nodeStepC)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
