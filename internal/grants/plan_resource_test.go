@@ -37,7 +37,7 @@ func TestPlanResourceFreeGPUAndVRAMAreTotalLessTheLargerOfInUseAndGranted(t *tes
 			hosts:   []HostView{gpuReading(4, 1, 0, 0)},
 			running: []Running{{Grant: runGrant, Machine: "a", Expected: gpuExp(2, 0)}},
 			waiting: []Waiting{placeRequest("r1", gpuExp(2.5, 0))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitGPU}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitGPU, Machine: "a"}}},
 		},
 		{
 			name:    "a GPU request as large as the free GPU is granted, when the busy GPUs are more than the granted ones",
@@ -55,7 +55,7 @@ func TestPlanResourceFreeGPUAndVRAMAreTotalLessTheLargerOfInUseAndGranted(t *tes
 			hosts:   []HostView{gpuReading(4, 3, 0, 0)},
 			running: []Running{{Grant: runGrant, Machine: "a", Expected: gpuExp(1, 0)}},
 			waiting: []Waiting{placeRequest("r1", gpuExp(1.5, 0))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitGPU}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitGPU, Machine: "a"}}},
 		},
 		{
 			name:    "a video memory request as large as the free video memory is granted, when granted is more than used",
@@ -73,7 +73,7 @@ func TestPlanResourceFreeGPUAndVRAMAreTotalLessTheLargerOfInUseAndGranted(t *tes
 			hosts:   []HostView{gpuReading(4, 0, 80*gib, 10*gib)},
 			running: []Running{{Grant: runGrant, Machine: "a", Expected: gpuExp(0, 20*gib)}},
 			waiting: []Waiting{placeRequest("r1", gpuExp(0, 60*gib+1))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM, Machine: "a"}}},
 		},
 		{
 			name:    "a video memory request as large as the free video memory is granted, when used is more than granted",
@@ -91,7 +91,7 @@ func TestPlanResourceFreeGPUAndVRAMAreTotalLessTheLargerOfInUseAndGranted(t *tes
 			hosts:   []HostView{gpuReading(4, 0, 80*gib, 50*gib)},
 			running: []Running{{Grant: runGrant, Machine: "a", Expected: gpuExp(0, 20*gib)}},
 			waiting: []Waiting{placeRequest("r1", gpuExp(0, 30*gib+1))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM, Machine: "a"}}},
 		},
 	})
 }
@@ -146,7 +146,7 @@ func TestPlanResourceVRAMRequestRefusedWithoutRoom(t *testing.T) {
 			pools:   placePool(),
 			hosts:   []HostView{gpuReading(2, 0, 16*gib, 12*gib)},
 			waiting: []Waiting{placeRequest("r1", gpuExp(0, 8*gib))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM, Machine: "a"}}},
 		},
 	})
 }

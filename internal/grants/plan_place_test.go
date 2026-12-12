@@ -116,7 +116,7 @@ func TestPlanPlaceUnsizedInstanceTakesOneRun(t *testing.T) {
 			},
 			want: Decision{
 				Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())},
-				Waits:  []Wait{{Request: "r2", Reason: WaitSettling}},
+				Waits:  []Wait{{Request: "r2", Reason: WaitSettling, Machine: "gnomon"}},
 			},
 		},
 		{
@@ -130,7 +130,7 @@ func TestPlanPlaceUnsizedInstanceTakesOneRun(t *testing.T) {
 			pools:   placePool(),
 			running: []Running{{Grant: runGrant, Machine: "gnomon", Expected: Expectation{}}},
 			waiting: []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), gnomonCandidate())},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling, Machine: "gnomon"}}},
 		},
 	})
 }
@@ -152,7 +152,7 @@ func TestPlanPlaceUnmeasuredCommandsOnePerReading(t *testing.T) {
 					placedGrant("r1", "x1", fixedCandidate()),
 					placedGrant("r2", "x2", requestingCandidate()),
 				},
-				Waits: []Wait{{Request: "r3", Reason: WaitFreshReading}},
+				Waits: []Wait{{Request: "r3", Reason: WaitFreshReading, Machine: "vermissian"}},
 			},
 		},
 	})
@@ -173,7 +173,7 @@ func TestPlanPlaceNoFitWaitsWithItsReason(t *testing.T) {
 			},
 			waiting: []Waiting{placeRequest("r1", gateRun("", 4*gib, 16),
 				requestingCandidate(), fixedCandidate())},
-			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "vermissian"}}},
 		},
 		{
 			name:  "the reason is the most free candidate's even when it is not the first candidate",
@@ -187,7 +187,7 @@ func TestPlanPlaceNoFitWaitsWithItsReason(t *testing.T) {
 				}},
 			},
 			waiting: []Waiting{placeRequest("r1", gateRun("", 4*gib, 16), fixedCandidate(), requestingCandidate())},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 	})
 }

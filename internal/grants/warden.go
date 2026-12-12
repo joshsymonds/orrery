@@ -114,7 +114,8 @@ type BoardRun struct {
 // BoardWait is a request waiting for the host of a Board. Request is the id the broker queued it under, and Epic, Ref,
 // Project, Kind, Command and Expected say what it runs for, as they do on a BoardRun. Repository and RepositoryHost name
 // the repository it belongs to, as they do on a BoardRun. Since is when it queued, and Reason is why it does not run yet.
-// Admit is the ruling that admits it whatever room its machines have, the zero AdmitRuling when none does.
+// ReasonOn is the machine Reason was judged on, empty for a reason no one machine holds (see Wait). Admit is the ruling
+// that admits it whatever room its machines have, the zero AdmitRuling when none does.
 type BoardWait struct {
 	Request        string
 	Epic           string
@@ -127,5 +128,6 @@ type BoardWait struct {
 	Expected       Expectation
 	Since          time.Time
 	Reason         WaitReason
+	ReasonOn       string
 	Admit          AdmitRuling
 }

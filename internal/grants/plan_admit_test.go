@@ -114,7 +114,7 @@ func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 			hosts: []HostView{readHost("a", 500)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r1", Reason: WaitMemory}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}},
 			},
 		},
 		{
@@ -128,7 +128,7 @@ func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 			hosts: []HostView{readHost("a", 500)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r1", Reason: WaitMemory}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}},
 			},
 		},
 		{
@@ -145,7 +145,7 @@ func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 			hosts: []HostView{readHost("a", 1000), readHost("b", 300)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r1", Reason: WaitMemory}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitMemory, Machine: "b"}},
 			},
 		},
 	})
@@ -172,7 +172,7 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 			pools:   []PoolView{hostPool("a", "x", 5, members...)},
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(2000), poolNeed("a", "x"))},
 			hosts:   []HostView{stalledHost("a", 1000)},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:  "a host whose state was not read holds each request with a Kind, sized or not",
@@ -183,7 +183,8 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 			},
 			hosts: []HostView{{Host: "a", Unread: "no sample yet"}},
 			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitHostUnread}, {Request: "r2", Reason: WaitHostUnread},
+				{Request: "r1", Reason: WaitHostUnread, Machine: "a"},
+				{Request: "r2", Reason: WaitHostUnread, Machine: "a"},
 			}},
 		},
 		{
@@ -231,7 +232,7 @@ func TestPlanAdmitWhenItFitsPacesUnmeasuredRequestsByReadings(t *testing.T) {
 			hosts: []HostView{readHost("a", 1000)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r2", Reason: WaitFreshReading}},
+				Waits:  []Wait{{Request: "r2", Reason: WaitFreshReading, Machine: "a"}},
 			},
 		},
 		{
@@ -269,7 +270,7 @@ func TestPlanAdmitWhenItFitsCountsTheSettlingRuns(t *testing.T) {
 			waiting:  []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(501), poolNeed("a", "x"))},
 			hosts:    []HostView{readHost("a", 1000)},
 			settling: []Settling{settlingRun(measuredPeak(700), 200, true)},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:     "a measured run whose memory is not seen yet holds its whole peak",
@@ -277,7 +278,7 @@ func TestPlanAdmitWhenItFitsCountsTheSettlingRuns(t *testing.T) {
 			waiting:  []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(301), poolNeed("a", "x"))},
 			hosts:    []HostView{readHost("a", 1000)},
 			settling: []Settling{settlingRun(measuredPeak(700), 900, false)},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:     "a run past its peak holds back nothing, rather than a negative amount",
@@ -285,7 +286,7 @@ func TestPlanAdmitWhenItFitsCountsTheSettlingRuns(t *testing.T) {
 			waiting:  []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(1100), poolNeed("a", "x"))},
 			hosts:    []HostView{readHost("a", 1000)},
 			settling: []Settling{settlingRun(measuredPeak(700), 900, true)},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:  "the peak of a request granted earlier in the call is held back from a later one",
@@ -297,7 +298,7 @@ func TestPlanAdmitWhenItFitsCountsTheSettlingRuns(t *testing.T) {
 			hosts: []HostView{readHost("a", 1000)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r2", Reason: WaitMemory}},
+				Waits:  []Wait{{Request: "r2", Reason: WaitMemory, Machine: "a"}},
 			},
 		},
 		{
@@ -334,8 +335,8 @@ func TestPlanAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "b", Pool: "y", Name: "y1"}}}},
 				Waits: []Wait{
-					{Request: "r1", Reason: WaitMemory},
-					{Request: "r3", Reason: WaitHostUnread},
+					{Request: "r1", Reason: WaitMemory, Machine: "a"},
+					{Request: "r3", Reason: WaitHostUnread, Machine: "c"},
 				},
 			},
 		},

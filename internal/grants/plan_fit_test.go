@@ -58,7 +58,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 					{Request: "r3", Members: []Member{{Host: "a", Pool: gatePool, Name: "g3"}}},
 					{Request: "r4", Members: []Member{{Host: "a", Pool: gatePool, Name: "g4"}}},
 				},
-				Waits: []Wait{{Request: "r5", Reason: WaitCores}},
+				Waits: []Wait{{Request: "r5", Reason: WaitCores, Machine: "orrery-gate"}},
 			},
 		},
 		{
@@ -77,7 +77,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 					{Request: "r2", Members: []Member{{Host: "a", Pool: gatePool, Name: "g2"}}},
 					{Request: "r3", Members: []Member{{Host: "a", Pool: gatePool, Name: "g3"}}},
 				},
-				Waits: []Wait{{Request: "r4", Reason: WaitMemory}},
+				Waits: []Wait{{Request: "r4", Reason: WaitMemory, Machine: "orrery-gate"}},
 			},
 		},
 		{
@@ -93,7 +93,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 			machines: []MachineSize{gateBox()},
 			want: Decision{
 				Grants: []Assignment{{Request: "r1", Members: []Member{{Host: "a", Pool: gatePool, Name: "g1"}}}},
-				Waits:  []Wait{{Request: "r2", Reason: WaitCores}},
+				Waits:  []Wait{{Request: "r2", Reason: WaitCores, Machine: "orrery-gate"}},
 			},
 		},
 		{
@@ -106,7 +106,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 				kindRequest("r1", "p", KindStepGate, gateRun(gateMachine, 16*gib, 64), poolNeed("a", gatePool)),
 			},
 			machines: []MachineSize{gateBox()},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "orrery-gate"}}},
 		},
 		{
 			name:  "an agent machine's cores are read from its host view's CPUs",
@@ -124,7 +124,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 					{Request: "r1", Members: []Member{{Host: "b", Pool: "x", Name: "b1"}}},
 					{Request: "r2", Members: []Member{{Host: "b", Pool: "x", Name: "b2"}}},
 				},
-				Waits: []Wait{{Request: "r3", Reason: WaitCores}},
+				Waits: []Wait{{Request: "r3", Reason: WaitCores, Machine: "b"}},
 			},
 		},
 	})
@@ -142,7 +142,7 @@ func TestPlanAdmitFitsElsewhere(t *testing.T) {
 				kindRequest("r1", "p", KindStepGate, Expectation{Machine: gateMachine}, poolNeed("a", gatePool)),
 			},
 			machines: []MachineSize{gateBox()},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading, Machine: "orrery-gate"}}},
 		},
 		{
 			name: "an unsized gate on a machine with no reading and no size waits, and an unsized local one is granted",
@@ -155,7 +155,7 @@ func TestPlanAdmitFitsElsewhere(t *testing.T) {
 			},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
-				Waits:  []Wait{{Request: "r1", Reason: WaitNoReading}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitNoReading, Machine: "orrery-gate"}},
 			},
 		},
 		{
@@ -164,7 +164,7 @@ func TestPlanAdmitFitsElsewhere(t *testing.T) {
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindStepGate, gateRun(gateMachine, 8*gib, 4), poolNeed("a", gatePool)),
 			},
-			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread}}},
+			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread, Machine: "orrery-gate"}}},
 		},
 	})
 }

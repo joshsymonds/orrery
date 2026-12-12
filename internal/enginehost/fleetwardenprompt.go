@@ -185,7 +185,7 @@ func fleetWaitingText(board grants.FleetBoard) string {
 	for _, wait := range board.First {
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, purpose %s, argv %s. Expected %s; waited %s; reason %s.\n",
 			wait.Request, wait.Ref, wait.Epic, fleetPurposeText(wait.Kind), argvText(wait.Command),
-			fleetExpectedText(wait.Expected), wardenAgeText(board.At, wait.Since), wait.Reason)
+			fleetExpectedText(wait.Expected), wardenAgeText(board.At, wait.Since), wardenReasonText("", wait))
 	}
 	if more := total - len(board.First); more > 0 {
 		fmt.Fprintf(&out, "- and %d more waiting.\n", more)

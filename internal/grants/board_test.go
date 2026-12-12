@@ -62,7 +62,7 @@ func positioned(t *testing.T, c *call, want int) {
 // TestBrokerBoard checks the board of a host. The host has room for one request's peak, so a is granted and b waits for
 // memory. The sample of the host reads 150 bytes of memory in a's scope, so a's run is shown with that memory now. The
 // board lists a running with its epic, unit, kind, argv, expected cost, memory now and the time it was granted, and b
-// waiting with its wait reason and the time it queued, and it shows the host's last sample. A request granted on
+// waiting with its wait reason, the machine that reason was judged on and the time it queued, and it shows the host's last sample. A request granted on
 // another host is on that host's board alone.
 func TestBrokerBoard(t *testing.T) {
 	s := openStore(t)
@@ -114,7 +114,7 @@ func TestBrokerBoard(t *testing.T) {
 	wantWait := BoardWait{
 		Request: ids[0], Epic: "epic b", Ref: "unit b", Project: admitProject, Kind: KindCapture,
 		Command: []string{"orrery", "capture", "b"}, Expected: queueShownExpected(), Since: at(5), Reason: WaitMemory,
-		RepositoryHost: testHost,
+		ReasonOn: testHost, RepositoryHost: testHost,
 	}
 	if !reflect.DeepEqual(board.Waiting, []BoardWait{wantWait}) {
 		t.Fatalf("waiting on %s = %+v, want only %+v", testHost, board.Waiting, wantWait)

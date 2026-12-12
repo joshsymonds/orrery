@@ -36,7 +36,8 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 			want: Decision{
 				Grants: []Assignment{{Request: "r1", Members: member("x1")}},
 				Waits: []Wait{
-					{Request: "r2", Reason: WaitFreshReading}, {Request: "r3", Reason: WaitFreshReading},
+					{Request: "r2", Reason: WaitFreshReading, Machine: "a"},
+					{Request: "r3", Reason: WaitFreshReading, Machine: "a"},
 				},
 			},
 		},
@@ -48,7 +49,7 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 			waiting: []Waiting{unsizedRequest("r2"), unsizedRequest("r3")},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: member("x1")}},
-				Waits:  []Wait{{Request: "r3", Reason: WaitFreshReading}},
+				Waits:  []Wait{{Request: "r3", Reason: WaitFreshReading, Machine: "a"}},
 			},
 		},
 		{
@@ -57,7 +58,7 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 			hosts:   []HostView{idleHost()},
 			running: []Running{unsizedRun("a", true)},
 			waiting: []Waiting{unsizedRequest("r2")},
-			want:    Decision{Waits: []Wait{{Request: "r2", Reason: WaitFreshReading}}},
+			want:    Decision{Waits: []Wait{{Request: "r2", Reason: WaitFreshReading, Machine: "a"}}},
 		},
 		{
 			name:    "a sized request is not paced: it is granted by room beside an unsized run no reading has shown",
@@ -73,7 +74,7 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 				Grants: []Assignment{
 					{Request: "r3", Members: member("x1")}, {Request: "r4", Members: member("x2")},
 				},
-				Waits: []Wait{{Request: "r2", Reason: WaitFreshReading}},
+				Waits: []Wait{{Request: "r2", Reason: WaitFreshReading, Machine: "a"}},
 			},
 		},
 		{
@@ -82,7 +83,7 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 			hosts:    []HostView{idleHost()},
 			settling: []Settling{settlingRun(measuredPeak(70*gib), 0, false)},
 			waiting:  []Waiting{unsizedRequest("r1")},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:    "an unsized request waits for cores when the cores counted pass the machine's",
@@ -90,7 +91,7 @@ func TestPlanUnsizedRequestsArePacedByReadings(t *testing.T) {
 			hosts:   []HostView{idleHost()},
 			running: []Running{{Grant: runGrant, Machine: "a", Expected: gateRun("", 8*gib, 40)}},
 			waiting: []Waiting{unsizedRequest("r1")},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores, Machine: "a"}}},
 		},
 	})
 }
@@ -110,26 +111,26 @@ func TestPlanUnsizedRequestsNeedAReading(t *testing.T) {
 			pools:    pool,
 			machines: []MachineSize{gateBox()},
 			waiting:  []Waiting{onBox},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading}}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading, Machine: "orrery-gate"}}},
 		},
 		{
 			name:    "on a machine with neither a reading nor a size, it waits for a ruling",
 			pools:   pool,
 			waiting: []Waiting{onBox},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading, Machine: "orrery-gate"}}},
 		},
 		{
 			name:    "on a host whose state was not read, it waits for the host",
 			pools:   pool,
 			hosts:   []HostView{{Host: "a", Unread: "agent does not answer"}},
 			waiting: []Waiting{unsizedRequest("r1")},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread, Machine: "a"}}},
 		},
 		{
 			name:    "on a host whose first sample is not in yet, it waits for the host",
 			pools:   pool,
 			waiting: []Waiting{awaited},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitHostUnread, Machine: "a"}}},
 		},
 	})
 }
@@ -158,7 +159,7 @@ func TestPlanAdmitRulingWaivesEveryAdmissionWait(t *testing.T) {
 			pools:   pool,
 			hosts:   []HostView{idleHost()},
 			waiting: []Waiting{sized(61*gib, 4)},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory, Machine: "a"}}},
 		},
 		{
 			name:    "a ruling waives the wait for memory",

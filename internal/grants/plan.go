@@ -243,10 +243,14 @@ const (
 	WaitNoReading    WaitReason = "unsized with no reading"
 )
 
-// Wait says why the request named Request waits.
+// Wait says why the request named Request waits. Machine is the machine its Reason was judged on, for a reason admission
+// judges on a machine: for a request with candidates, the candidate place gives the reason of (see place), and for any
+// other, the first machine it is judged on that does not fit it (see admit). It is empty for cap, members and listing,
+// which no one machine holds.
 type Wait struct {
 	Request string
 	Reason  WaitReason
+	Machine string
 }
 
 // Refusal is a request no machine it may run on could fit, even when idle: Request names it, and Reason says what it
@@ -326,7 +330,7 @@ func Plan(
 			continue
 		}
 		if overCap(byKey, request, reservedFor) {
-			decision.waitFor(request, WaitCap)
+			decision.waitFor(request, WaitCap, "")
 			continue
 		}
 		// The needs are picked on a copy, so a request that does not fit on its host reserves nothing.
@@ -335,14 +339,15 @@ func Plan(
 		var placed Candidate
 		if taken.granted && request.Kind != "" {
 			var reason WaitReason
-			placed, reason = ledgers.admit(request, unlisted)
+			var machine string
+			placed, reason, machine = ledgers.admit(request, unlisted)
 			if reason != "" {
-				decision.waitFor(request, reason)
+				decision.waitFor(request, reason, machine)
 				continue
 			}
 		}
 		if !taken.granted {
-			decision.waitFor(request, WaitMembers)
+			decision.waitFor(request, WaitMembers, "")
 		}
 		reserved = trial
 		for key, n := range taken.counts {
@@ -361,11 +366,11 @@ func Plan(
 	return decision
 }
 
-// waitFor records that request waits for reason. Only a request with a Kind waits: a request with no Kind is planned as
-// it always was, with no Wait.
-func (d *Decision) waitFor(request Waiting, reason WaitReason) {
+// waitFor records that request waits for reason, judged on machine, which is empty for a reason no one machine holds.
+// Only a request with a Kind waits: a request with no Kind is planned as it always was, with no Wait.
+func (d *Decision) waitFor(request Waiting, reason WaitReason, machine string) {
 	if request.Kind != "" {
-		d.Waits = append(d.Waits, Wait{Request: request.ID, Reason: reason})
+		d.Waits = append(d.Waits, Wait{Request: request.ID, Reason: reason, Machine: machine})
 	}
 }
 
@@ -504,24 +509,25 @@ func (a admission) of(machine string) *hostLedger {
 
 // admit judges a request with a Kind on the machines it may run on. A request with candidates is placed (see place).
 // Any other request is judged on the machines it is judged on (see judgedOn): it returns why the request does not fit,
-// or the empty reason when it does, and when it does it records the request's expectation on each of those machines.
-// The candidate it returns is the one the request is placed on, and it is zero for a request without candidates. A
-// request that does not fit holds no other request: a later request that fits is granted past it. unlisted is the set of
-// classes whose list stands for no further run to an idle instance (see place).
-func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, WaitReason) {
+// and the first of those machines that does not fit it, or the empty reason when it fits, and when it does it records
+// the request's expectation on each of those machines. The candidate it returns is the one the request is placed on,
+// and it is zero for a request without candidates. A request that does not fit holds no other request: a later request
+// that fits is granted past it. unlisted is the set of classes whose list stands for no further run to an idle instance
+// (see place).
+func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, WaitReason, string) {
 	if len(request.Candidates) > 0 {
 		return a.place(request, unlisted)
 	}
 	machines := judgedOn(request)
 	for _, machine := range machines {
 		if reason := a.of(machine).fits(request.Expected, request.Admitted, false); reason != "" {
-			return Candidate{}, reason
+			return Candidate{}, reason, machine
 		}
 	}
 	for _, machine := range machines {
 		a.of(machine).grant(request.Expected)
 	}
-	return Candidate{}, ""
+	return Candidate{}, "", ""
 }
 
 // place judges a request with candidates on each candidate's machine, and grants it on the one with the most free cores
@@ -530,11 +536,14 @@ func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, 
 // before a run goes to one with nothing running on it: when such an instance would otherwise fit and no candidate does,
 // the request waits for listing. Granting on an instance of a class takes its list, so unlisted gains the class for the
 // requests judged after it in the call. When no candidate fits, it grants nothing and returns the reason of the
-// candidate with the most free cores, ties to the earliest.
-func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, WaitReason) {
+// candidate with the most free cores, ties to the earliest, and that candidate's machine. An admitted request fits every
+// candidate but an idle instance of an unlisted class, so an admit places it on that same candidate unless that is
+// such an instance. A request that waits for listing returns no machine.
+func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, WaitReason, string) {
 	chosen := -1
 	var chosenCores, mostCores float64
 	var mostReason WaitReason
+	var mostMachine string
 	listing := false
 	for i, candidate := range request.Candidates {
 		l := a.of(candidate.Machine)
@@ -544,7 +553,7 @@ func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, 
 			reason, listing = WaitListing, true
 		}
 		if i == 0 || spare.cores > mostCores {
-			mostCores, mostReason = spare.cores, reason
+			mostCores, mostReason, mostMachine = spare.cores, reason, candidate.Machine
 		}
 		if reason == "" && (chosen < 0 || spare.cores > chosenCores) {
 			chosen, chosenCores = i, spare.cores
@@ -552,16 +561,16 @@ func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, 
 	}
 	if chosen < 0 {
 		if listing {
-			return Candidate{}, WaitListing
+			return Candidate{}, WaitListing, ""
 		}
-		return Candidate{}, mostReason
+		return Candidate{}, mostReason, mostMachine
 	}
 	placed := request.Candidates[chosen]
 	a.of(placed.Machine).grant(request.Expected)
 	if placed.Instance != "" {
 		unlisted[placed.Class] = true
 	}
-	return placed, ""
+	return placed, "", ""
 }
 
 // judgedOn returns the machines a request with a Kind is judged on when it has no candidates: the machine its

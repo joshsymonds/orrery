@@ -80,7 +80,7 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
 			Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
 			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-			Reason: entry.reason, Admit: entry.admit,
+			Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,
 		})
 	}
 	return waits

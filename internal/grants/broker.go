@@ -382,8 +382,10 @@ type waiter struct {
 	// counts on its machine (see countedOnLocked). The store keeps no place, so a grant Restore kept has none.
 	placed Candidate
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
-	// wait (see recordReasonsLocked).
-	reason WaitReason
+	// wait, and reasonOn is the machine that decision judged the reason on, empty for a reason no one machine holds
+	// (see recordReasonsLocked and Wait).
+	reason   WaitReason
+	reasonOn string
 	// waitedFor is the last reason the request waited for, kept once it is granted (see recordReasonsLocked).
 	waitedFor WaitReason
 	// afterLoss is the loss a request requeued after its run was lost carries, and nil for any other request (see
@@ -2158,16 +2160,17 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 	return views
 }
 
-// recordReasonsLocked records on each queued request the reason the last Plan decision gave it, which is empty for a
-// request the decision did not wait, granted or left unjudged. It runs after each Plan, so a request keeps the reason
-// of the latest decision only.
+// recordReasonsLocked records on each queued request the reason the last Plan decision gave it and the machine it was
+// judged on (see Wait). The reason is empty for a request the decision did not wait, granted or left unjudged. It runs
+// after each Plan, so a request keeps the reason of the latest decision only.
 func (b *Broker) recordReasonsLocked(waits []Wait) {
-	reasons := make(map[string]WaitReason, len(waits))
+	reasons := make(map[string]Wait, len(waits))
 	for _, wait := range waits {
-		reasons[wait.Request] = wait.Reason
+		reasons[wait.Request] = wait
 	}
 	for _, entry := range b.waiting {
-		entry.reason = reasons[entry.id]
+		wait := reasons[entry.id]
+		entry.reason, entry.reasonOn = wait.Reason, wait.Machine
 		if entry.reason != "" {
 			entry.waitedFor = entry.reason
 		}

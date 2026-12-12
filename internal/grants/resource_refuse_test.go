@@ -101,7 +101,7 @@ func TestResourceRefusedHeldWhileAHostIsUnsampled(t *testing.T) {
 			pools:   placePool(),
 			hosts:   hosts,
 			waiting: []Waiting{unsampled},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores, Machine: "a"}}},
 		},
 		{
 			name:    "the same request is refused once every host it is read on is sampled",

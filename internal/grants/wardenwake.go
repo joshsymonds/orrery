@@ -200,8 +200,8 @@ func (b *Broker) preparingLocked(waiting *waiter) bool {
 	})
 }
 
-// unusedRoom is a waiting request that waits for room while the reading of machine, one it is judged on, holds it: spare
-// is the room that reading shows.
+// unusedRoom is a waiting request that waits for room while the reading of machine, the one its wait was judged on,
+// holds it: spare is the room that reading shows.
 type unusedRoom struct {
 	request *waiter
 	machine string
@@ -209,8 +209,8 @@ type unusedRoom struct {
 }
 
 // roomUnusedLocked returns the requests of view that wait for room, with the reason WaitMemory, WaitCores, WaitGPU,
-// WaitVRAM or WaitSettling, while the reading of a machine they are judged on holds them (see readingHoldsLocked), and
-// that have not woken the warden of host for it. Admission counts each run at its size from its grant on, and a run may
+// WaitVRAM or WaitSettling, while the reading of the machine that reason was judged on holds them (see
+// readingHoldsLocked), and that have not woken the warden of host for it. Admission counts each run at its size from its grant on, and a run may
 // use far less than its size, so a machine can stand underused behind requests it would hold: the reading shows that,
 // and what to do about it is the warden's to judge. A request wakes the warden once for room unused while it waits for
 // one reason, and again only when it waits for another: neither a reading that changes nor a run that starts or ends
@@ -282,21 +282,24 @@ func waitsForRoom(reason WaitReason) bool {
 	return false
 }
 
-// readingHoldsLocked returns the first machine the waiting request is judged on (see judgedOnLocked) whose reading holds
-// what the request is expected to cost, with the room that reading shows, and whether there is one. A reading's room is
-// what its sample read with nothing counted against it (see readingRoom), so a machine with no sample read holds no
-// request here.
+// readingHoldsLocked returns the machine the waiting request's reason was judged on (see Wait) when its reading holds
+// what the request is expected to cost, with the room that reading shows, and whether it does. That machine alone is
+// read: it is the one the reason names, and the one an admit places the request on, so the fact, the wait and what the
+// warden can do about it name one machine. Another machine the request may run on, whose reading shows room its count
+// withholds, is left out: the reason is not that machine's, and an admit would not place the request there. A
+// reading's room is what its sample read with nothing counted against it (see readingRoom), so a machine with no
+// sample read holds no request here.
 func (b *Broker) readingHoldsLocked(waiting *waiter) (string, room, bool) {
-	for _, machine := range b.judgedOnLocked(waiting) {
-		sample, ok := b.samples[machine]
-		if !ok || !sample.read {
-			continue
-		}
-		if spare := readingRoom(sample.state); spare.lacks(waiting.expected) == "" {
-			return machine, spare, true
-		}
+	machine := waiting.reasonOn
+	sample, ok := b.samples[machine]
+	if machine == "" || !ok || !sample.read {
+		return "", room{}, false
 	}
-	return "", room{}, false
+	spare := readingRoom(sample.state)
+	if spare.lacks(waiting.expected) != "" {
+		return "", room{}, false
+	}
+	return machine, spare, true
 }
 
 // roomUnusedWhy is the Why line of the room-unused fact on host: each request of unused, with what it is expected to

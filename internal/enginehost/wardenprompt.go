@@ -172,7 +172,7 @@ func wardenBoardText(in WardenPromptInput) string {
 		expected := wardenExpectedText(board.Host, wait.Expected)
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s%s.\n",
 			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), expected,
-			wardenAgeText(board.At, wait.Since), wait.Reason, wardenAdmitText(wait.Admit))
+			wardenAgeText(board.At, wait.Since), wardenReasonText(board.Host, wait), wardenAdmitText(wait.Admit))
 	}
 	sample := board.Sample
 	switch {
@@ -551,6 +551,17 @@ func wardenExpectedText(host string, expected grants.Expectation) string {
 		text += fmt.Sprintf(", judged on machine %s, not this host", expected.Machine)
 	}
 	return text
+}
+
+// wardenReasonText returns why a waiting request on the board of host does not run yet: its reason, and the machine
+// the engine judged that reason on when that is not host, such as a gate box the request may also run on. A request
+// with routes waits for the reason of one of its places, so the reason alone would read as this host's when it is
+// another's. An empty host names any machine the reason was judged on.
+func wardenReasonText(host string, wait grants.BoardWait) string {
+	if wait.ReasonOn == "" || wait.ReasonOn == host {
+		return string(wait.Reason)
+	}
+	return fmt.Sprintf("%s on machine %s", wait.Reason, wait.ReasonOn)
 }
 
 // wardenAgeText returns how long before now since was, to the second. A since after now reads as 0s.

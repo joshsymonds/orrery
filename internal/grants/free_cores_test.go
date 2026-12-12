@@ -19,7 +19,7 @@ func TestFreeCoresBusyHostRefusesWhatGrantedCoresAdmit(t *testing.T) {
 			hosts:   []HostView{freeCoresHost(27)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 6), poolNeed("h1", "x"))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores, Machine: "h1"}}},
 		},
 		{
 			name:    "the same 6-core request is admitted on granted cores alone when no CPU is busy",
@@ -54,7 +54,7 @@ func TestFreeCoresGrantedOverBusyJudgedByGranted(t *testing.T) {
 			hosts:   []HostView{freeCoresHost(2)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 13), poolNeed("h1", "x"))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores, Machine: "h1"}}},
 		},
 		{
 			name:    "with 20 cores granted over 2 busy CPUs on 32, a 12-core request is admitted",
@@ -86,7 +86,7 @@ func TestFreeCoresSizeOnlyMachineAsBefore(t *testing.T) {
 				Grants: []Assignment{
 					{Request: "r1", Members: []Member{{Host: "m", Pool: "x", Name: "m1"}}},
 				},
-				Waits: []Wait{{Request: "r2", Reason: WaitCores}},
+				Waits: []Wait{{Request: "r2", Reason: WaitCores, Machine: "m"}},
 			},
 		},
 	})
@@ -108,7 +108,7 @@ func TestFreeCoresGrantedThisSettleCounts(t *testing.T) {
 					{Request: "r1", Members: []Member{{Host: "h1", Pool: "x", Name: "m1"}}},
 					{Request: "r3", Members: []Member{{Host: "h1", Pool: "x", Name: "m2"}}},
 				},
-				Waits: []Wait{{Request: "r2", Reason: WaitCores}},
+				Waits: []Wait{{Request: "r2", Reason: WaitCores, Machine: "h1"}},
 			},
 		},
 	})
