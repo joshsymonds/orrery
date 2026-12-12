@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
@@ -865,7 +864,7 @@ func gateHeld(
 	defer stopLaunch()
 	plan.started = run.Ledger.clock()
 	runInfo := filepath.Join(plan.dir, gateRunInfoName)
-	pulse := filepath.Join(plan.dir, holder.PulseFileName)
+	pulse := hostexec.PulseFilePath(plan.dir)
 	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
