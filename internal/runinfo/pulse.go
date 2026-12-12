@@ -148,11 +148,14 @@ func (r *sampleReader) proc(number int, text, value string) error {
 	return nil
 }
 
+// ioFields is the number of fields an io line's value holds: the bytes moved and the count of unreadable processes.
+const ioFields = 2
+
 // io reads an io line's value as the bytes the scope's processes have moved and the number of them whose I/O could not
 // be read: exactly two fields, each a non-negative integer.
 func (r *sampleReader) io(number int, text, value string) error {
 	fields := strings.Fields(value)
-	if len(fields) != 2 {
+	if len(fields) != ioFields {
 		return sampleLineError(number, text, errors.New("an io line needs two fields: bytes and unreadable count"))
 	}
 	bytes, err := nonNegative(fields[0])
