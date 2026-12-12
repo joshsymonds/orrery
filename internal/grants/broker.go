@@ -1455,7 +1455,28 @@ func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
 			"kind", req.Kind, "err", err)
 		expected = Expectation{}
 	}
-	return startingOf(req.Starting, expected)
+	return b.ownMachineLocked(req, startingOf(req.Starting, expected))
+}
+
+// ownMachineLocked returns exp for req, with its machine cleared when req has no routes and exp names a host of this
+// broker's fleet other than the hosts req's needs name. Only routes send a request to another fleet host, so such a
+// machine is where an earlier run of the same command went through another request's routes, not where req will run:
+// req is judged and counted on its own hosts. A machine outside the fleet, such as a gate box req's command sends it
+// to, is kept.
+func (b *Broker) ownMachineLocked(req Request, exp Expectation) Expectation {
+	if len(req.Routes) > 0 || exp.Machine == "" {
+		return exp
+	}
+	if _, followed := b.hosts[exp.Machine]; !followed && exp.Machine != b.host {
+		return exp
+	}
+	for _, host := range hostsOf(req.Needs) {
+		if b.hostOr(host) == exp.Machine {
+			return exp
+		}
+	}
+	exp.Machine = ""
+	return exp
 }
 
 // startingWorkUsec is the work, in microseconds, a starting requirement's cores are read over: one second of work, so the
@@ -1517,7 +1538,7 @@ func (b *Broker) CommandRecorded(project string, argv []string) {
 				"kind", entry.req.Kind, "err", err)
 			continue
 		}
-		entry.expected = startingOf(entry.req.Starting, expected)
+		entry.expected = b.ownMachineLocked(entry.req, startingOf(entry.req.Starting, expected))
 	}
 	machines, err := b.readMachines(ctx)
 	if err != nil {
