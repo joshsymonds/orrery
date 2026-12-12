@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -294,14 +295,7 @@ func (h *awaitHolder) listen(t *testing.T) {
 // refused.
 func (h *awaitHolder) refuse(t *testing.T) {
 	t.Helper()
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: h.sock, Net: "unix"})
-	if err != nil {
-		t.Fatalf("listen on %s: %v", h.sock, err)
-	}
-	listener.SetUnlinkOnClose(false)
-	if err = listener.Close(); err != nil {
-		t.Fatalf("stop listening on %s: %v", h.sock, err)
-	}
+	exectest.StaleSocket(t, h.sock)
 }
 
 // writeSpool spools awaitFirst and awaitRest as the holder's stdout, so that a follow of an ended holder reads them.

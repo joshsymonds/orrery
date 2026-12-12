@@ -229,14 +229,7 @@ func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 	relayAddr, calls := startNodeForwardController(t)
 	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
 	sock := protocol.SessionSocketPath(daemonSocket)
-	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
-	if err != nil {
-		t.Fatalf("listen for the stale socket: %v", err)
-	}
-	stale.SetUnlinkOnClose(false)
-	if err := stale.Close(); err != nil {
-		t.Fatalf("close the stale socket: %v", err)
-	}
+	exectest.StaleSocket(t, sock)
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
 		t.Fatalf("orrery node over a stale socket: %v", err)
 	}

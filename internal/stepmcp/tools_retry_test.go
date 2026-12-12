@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/exectest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
@@ -198,14 +198,7 @@ func serveSteps(t *testing.T, path string, handler http.Handler) {
 func refusedSocket(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sessions.sock")
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	ln.SetUnlinkOnClose(false)
-	if err = ln.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
+	exectest.StaleSocket(t, path)
 	return path
 }
 

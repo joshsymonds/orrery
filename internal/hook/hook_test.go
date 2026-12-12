@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -72,15 +73,7 @@ func TestReportSeenNoSocketFile(t *testing.T) {
 
 func TestReportSeenStaleSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stale.sock")
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatalf("listen %s: %v", path, err)
-	}
-	// Closing leaves the socket file behind, so the path exists with no listener behind it.
-	ln.SetUnlinkOnClose(false)
-	if err := ln.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
+	exectest.StaleSocket(t, path)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("stale socket file missing: %v", err)
 	}
@@ -162,15 +155,7 @@ func TestReportInputNoSocketFile(t *testing.T) {
 
 func TestReportInputStaleSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stale.sock")
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatalf("listen %s: %v", path, err)
-	}
-	// Closing leaves the socket file behind, so the path exists with no listener behind it.
-	ln.SetUnlinkOnClose(false)
-	if err := ln.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
+	exectest.StaleSocket(t, path)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("stale socket file missing: %v", err)
 	}

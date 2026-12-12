@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -722,14 +723,7 @@ func TestListen(t *testing.T) {
 
 	t.Run("stale", func(t *testing.T) {
 		socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
-		stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
-		if err != nil {
-			t.Fatalf("ListenUnix: %v", err)
-		}
-		stale.SetUnlinkOnClose(false)
-		if err := stale.Close(); err != nil {
-			t.Fatalf("close stale listener: %v", err)
-		}
+		exectest.StaleSocket(t, socketPath)
 
 		ln, err := daemon.Listen(socketPath)
 		if err != nil {
