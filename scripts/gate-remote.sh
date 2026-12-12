@@ -347,13 +347,15 @@ nvidia=${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}
 gpu_state="$usage.gpu"
 gpu_stop=""
 # The pulse samples: the log they are appended to, the proc root and the clock ticks per second that their ages and CPU
-# times are read with (USER_HZ, 100 where getconf does not say), the newline a name is cut of, and the sample in making.
-pulse_log="${usage%/usage}/pulse"
+# times are read with (USER_HZ, 100 where getconf does not say), the pattern of what follows a name in a stat line (from
+# the ")" that closes the name, since no later field holds one), and the sample in making. systemd-run expands each
+# brace-form variable in its arguments, this wrap among them, so the pulse code reads fields with read and patterns.
+pulse_log="$(dirname "$usage")/pulse"
 pulse_stop=""
 proc=${ORRERY_GATE_PROC:-/proc}
 clk=$(getconf CLK_TCK 2>/dev/null)
 [[ $clk =~ ^[1-9][0-9]*$ ]] || clk=100
-nl="$(printf "\n")"
+stat_tail=") [^)]*\$"
 sample_text=""
 # gpu_read reads the GPU use of the run now. It takes the pids of the scope from its cgroup.procs and those of its child
 # cgroups, reads the compute apps and pmon reports, and keeps only the rows of those pids. It sets own_sm to the sm
@@ -405,41 +407,38 @@ gpu_watch() {
 # pulse_sampler <pid>: true when the process is the pulse watch or gpu_watch, or was started by one of them at any depth.
 # Its parents are read under the proc root until one of those is found, or the chain reaches init.
 pulse_sampler() {
-    local q="$1" st f
+    local q="$1" st
     while [ -n "$q" ] && [ "$q" -gt 1 ]; do
         if [ "$q" = "$BASHPID" ] || [ "$q" = "$gpu_pid" ]; then return 0; fi
         read -r st 2>/dev/null <"$proc/$q/stat" || return 1
-        st="${st##*) }"
-        read -ra f <<<"$st"
-        q="${f[1]}"
+        [[ $st =~ $stat_tail ]] || return 1
+        read -r _ _ q _ <<<"$BASH_REMATCH"
     done
     return 1
 }
 # pulse_sample: sets sample_text to one sample of the scope, its memory from memory.current and a proc line for each
-# process listed in cgroup.procs of the scope or of its child cgroups, but not the samplers. It fails, and the sample is
-# skipped, when memory.current or the process list of the scope cannot be read.
+# process listed in cgroup.procs of the scope or of its child cgroups, but not the samplers, its name from comm and its
+# times from stat. It fails, and the sample is skipped, when memory.current or the process list of the scope cannot be read.
 pulse_sample() {
-    local p pids st rest name age cpu mem up
-    local -a f
+    local p pids st name age cpu mem up utime stime started
     read -r mem 2>/dev/null <"$cg/memory.current" || return 1
     [[ $mem =~ ^[0-9]+$ ]] || return 1
     pids="$(find "$cg" -name cgroup.procs -exec cat {} + 2>/dev/null)" || return 1
     read -r up _ 2>/dev/null <"$proc/uptime" || return 1
-    up="${up%%.*}"
+    [[ $up =~ ^[0-9]+ ]] || return 1
+    up=$BASH_REMATCH
     printf -v sample_text "memory=%s\n" "$mem"
     while read -r p; do
         [ -n "$p" ] || continue
         pulse_sampler "$p" && continue
         read -r st 2>/dev/null <"$proc/$p/stat" || continue
-        name="${st#*(}"
-        name="${name%) *}"
-        name="${name//"$nl"/}"
-        rest="${st##*) }"
-        read -ra f <<<"$rest"
-        [ "${#f[@]}" -ge 20 ] && [ -n "$name" ] || continue
-        age=$((up - ${f[19]} / clk))
+        read -r name 2>/dev/null <"$proc/$p/comm" || continue
+        [[ $st =~ $stat_tail ]] || continue
+        read -r _ _ _ _ _ _ _ _ _ _ _ _ utime stime _ _ _ _ _ _ started _ <<<"$BASH_REMATCH"
+        [[ $utime =~ ^[0-9]+$ && $stime =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]] && [ -n "$name" ] || continue
+        age=$((up - started / clk))
         [ "$age" -ge 0 ] || age=0
-        cpu=$(((${f[11]} + ${f[12]}) * 1000000 / clk))
+        cpu=$(((utime + stime) * 1000000 / clk))
         printf -v sample_text "%sproc=%s %s %s %s\n" "$sample_text" "$p" "$age" "$cpu" "$name"
     done <<<"$pids"
 }
