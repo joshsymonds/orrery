@@ -173,7 +173,7 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		out.WriteString(wardenHistoryText(ex))
 		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
 		out.WriteString(wardenKeyLinesText(ex.KeyLines))
-		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceNames(ex.Choices))
+		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceList(ex.Choices))
 	}
 	return out.String()
 }
@@ -266,8 +266,8 @@ func wardenKeyLinesText(lines []string) string {
 	return out.String()
 }
 
-// wardenChoiceNames returns the names of the choices a run may take, in order.
-func wardenChoiceNames(choices []ExceptionalChoice) string {
+// wardenChoiceList returns the names of the choices a run may take, in order.
+func wardenChoiceList(choices []ExceptionalChoice) string {
 	names := make([]string, len(choices))
 	for i, choice := range choices {
 		names[i] = string(choice)
