@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -32,6 +33,15 @@ const guidancePath = ".orrery/guidance.md"
 // guidanceBound is the most bytes of the guidance file a section gives. A longer file is cut back to its last whole
 // line within the bound (see guidanceBody), and recorded in the failure ledger (see recordLongGuidance).
 const guidanceBound = 2000
+
+// orClearTimeout returns bound, or clearTimeout when bound is zero. It is the bound a guidance read or a guidance
+// resolution on a host runs under, unless a test sets another (see Steps.readBound and GuidanceMatcher.bound).
+func orClearTimeout(bound time.Duration) time.Duration {
+	if bound > 0 {
+		return bound
+	}
+	return clearTimeout
+}
 
 // guidanceHeading is the heading of the section a judging step's prompt ends with, which names the owner's priorities.
 const guidanceHeading = "## Your owner's priorities"
@@ -75,8 +85,11 @@ type guidanceRead struct {
 // readGuidance reads the guidance of the repository at dir on host. The file is read at the tracking ref of origin's
 // default branch that the repository records (hostrepo.DefaultBranch), not at the commit the repository's own checkout
 // is at, and nothing is fetched. A missing file is not found, and so is a repository with no recorded default branch.
-// A read that fails is an error.
-func readGuidance(ctx context.Context, host hostexec.Host, dir string) (guidanceRead, error) {
+// A read that fails is an error, and so is a read that runs past bound: its git calls all run under a context that
+// bound ends.
+func readGuidance(ctx context.Context, host hostexec.Host, dir string, bound time.Duration) (guidanceRead, error) {
+	ctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
 	gitDir, err := stepGit(ctx, host, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("find common git directory of %s: %w", dir, err)
@@ -150,8 +163,9 @@ func guidanceSection(body string) string {
 
 // withGuidance returns start with the owner's guidance section added to its prompt, for a judging step (see
 // judgesWithGuidance). A start with no Guidance reads the guidance of its workspace repository, on host; a start with
-// Guidance reads the repositories it lists (see sourcesGuidance). A guidance read that fails is logged with the step's
-// id, and the step starts with its prompt as given, as does a step with no guidance text to show.
+// Guidance reads the repositories it lists (see sourcesGuidance). A guidance read that fails, or runs past its bound
+// (see readGuidance), is logged with the step's id, and the step starts with its prompt as given, as does a step with
+// no guidance text to show.
 func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec.Host, start StepStart) StepStart {
 	if !judgesWithGuidance(start.Role) {
 		return start
@@ -159,9 +173,9 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	var body string
 	if start.Guidance != nil {
 		// Each repository's body is already bounded by sourcesGuidance, so the joined result is not cut again.
-		body = s.sourcesGuidance(ctx, start.Guidance.Repositories)
+		body = s.sourcesGuidance(ctx, start.ID, start.Guidance.Repositories)
 	} else {
-		read, err := readGuidance(ctx, host, start.Workspace)
+		read, err := readGuidance(ctx, host, start.Workspace, orClearTimeout(s.readBound))
 		if err != nil {
 			s.logger.WarnContext(ctx, "read owner guidance", "step", start.ID, "err", err)
 			return start
@@ -181,27 +195,43 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	return start
 }
 
-// sourcesGuidance returns the guidance text of the repositories a start lists in StepStart.Guidance. Each source's
-// host is resolved as hostNamed resolves it, and its repository is read (see readGuidance). A read that fails, or a
-// host that resolves to none, is logged and the source is left out. Each read is noted and recorded, and one entry is
-// kept per common git directory on a host, the first source naming it, so the worktrees of one repository give their
-// guidance once. An entry with a body is a line naming the repository and its host, then the body, which is cut to
-// its own bound (see guidanceBody). It returns "" when no source has a body.
-func (s *Steps) sourcesGuidance(ctx context.Context, sources []GuidanceSource) string {
+// sourcesGuidance returns the guidance text of the repositories the start id lists in StepStart.Guidance. Each
+// source's host is resolved as hostNamed resolves it, and its repository is read (see readGuidance). The reads run at
+// once, each under its own bound, so a start waits for guidance at most about one bound however many hosts are silent.
+// A read that fails, runs past its bound, or whose host resolves to none, is logged with the id and the source's host
+// and repository, and the source is left out. Each read that succeeds is noted and recorded, in the order of the
+// sources, and one entry is kept per common git directory on a host, the first source naming it, so the worktrees of
+// one repository give their guidance once. An entry with a body is a line naming the repository and its host, then the
+// body, which is cut to its own bound (see guidanceBody). It returns "" when no source has a body.
+func (s *Steps) sourcesGuidance(ctx context.Context, id string, sources []GuidanceSource) string {
+	type sourceRead struct {
+		read guidanceRead
+		err  error
+	}
+	reads := make([]sourceRead, len(sources))
+	var wg sync.WaitGroup
+	for i, source := range sources {
+		host, err := s.hostNamed(source.Host)
+		if err != nil {
+			reads[i].err = err
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			reads[i].read, reads[i].err = readGuidance(ctx, host, source.Repository, orClearTimeout(s.readBound))
+		}()
+	}
+	wg.Wait()
+
 	type repositoryOn struct{ host, gitDir string }
 	seen := make(map[repositoryOn]bool, len(sources))
 	var entries []string
-	for _, source := range sources {
-		host, err := s.hostNamed(source.Host)
+	for i, source := range sources {
+		read, err := reads[i].read, reads[i].err
 		if err != nil {
-			s.logger.WarnContext(ctx, "read owner guidance", "host", source.Host, "repository", source.Repository,
-				"err", err)
-			continue
-		}
-		read, err := readGuidance(ctx, host, source.Repository)
-		if err != nil {
-			s.logger.WarnContext(ctx, "read owner guidance", "host", source.Host, "repository", source.Repository,
-				"err", err)
+			s.logger.WarnContext(ctx, "read owner guidance", "step", id, "host", source.Host,
+				"repository", source.Repository, "err", err)
 			continue
 		}
 		s.noteGuidance(ctx, source.Host, read)
@@ -290,10 +320,12 @@ type guidancePair struct {
 
 // GuidanceMatcher matches the repositories a change to owner guidance reaches. Its Match is the match the broker wakes
 // its wardens with (see grants.Broker.WakeOwnerGuidance). It remembers the common git directory of each repository it
-// resolves, so a repository is resolved once however many changes it is matched against.
+// resolves, so a repository is resolved once however many changes it is matched against. bound is how long one
+// resolution may run (see commonDir); zero is clearTimeout.
 type GuidanceMatcher struct {
 	hosts  hostexec.Hosts
 	logger *slog.Logger
+	bound  time.Duration
 
 	mu     sync.Mutex
 	common map[guidancePair]string
@@ -314,8 +346,8 @@ func NewGuidanceMatcher(hosts hostexec.Hosts, logger *slog.Logger) *GuidanceMatc
 // Match returns the match for a change to the owner guidance of the repository whose common git directory is gitDir
 // on host. The match reports whether a (host, repository) pair is that repository: the pair's host is host, and the
 // pair's repository resolves on host, through git rev-parse --path-format=absolute --git-common-dir, to gitDir. So the
-// worktrees of one repository all match. A pair whose repository does not resolve matches nothing, and the failure is
-// logged; it is not remembered, so the next change tries it again.
+// worktrees of one repository all match. A pair whose repository does not resolve, or does not resolve within the bound
+// (see commonDir), matches nothing, and the failure is logged; it is not remembered, so the next change tries it again.
 func (m *GuidanceMatcher) Match(ctx context.Context, host, gitDir string) func(pairHost, repository string) bool {
 	return func(pairHost, repository string) bool {
 		if pairHost != host {
@@ -332,7 +364,8 @@ func (m *GuidanceMatcher) Match(ctx context.Context, host, gitDir string) func(p
 }
 
 // commonDir returns the common git directory of repository on host, from the remembered resolutions when it is there.
-// A failed resolution is an error and is not remembered.
+// The resolution runs under the matcher's bound, so a host that does not answer in time fails it. A failed resolution
+// is an error and is not remembered.
 func (m *GuidanceMatcher) commonDir(ctx context.Context, host, repository string) (string, error) {
 	pair := guidancePair{host: host, repository: repository}
 	m.mu.Lock()
@@ -341,11 +374,13 @@ func (m *GuidanceMatcher) commonDir(ctx context.Context, host, repository string
 	if ok {
 		return dir, nil
 	}
-	h, err := m.hosts.Host(host)
+	gitHost, err := m.hosts.Host(host)
 	if err != nil {
 		return "", fmt.Errorf("find host %q: %w", host, err)
 	}
-	dir, err = stepGit(ctx, h, repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	ctx, cancel := context.WithTimeout(ctx, orClearTimeout(m.bound))
+	defer cancel()
+	dir, err = stepGit(ctx, gitHost, repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", fmt.Errorf("find common git directory of %s: %w", repository, err)
 	}

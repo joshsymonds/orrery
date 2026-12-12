@@ -370,6 +370,8 @@ type Steps struct {
 	lost         *MachineLoss
 	roots        map[string]hostrepo.RootLister
 	guidanceWake func(ctx context.Context, host, repository string)
+	// readBound bounds each guidance read of a host (see readGuidance); zero is clearTimeout.
+	readBound time.Duration
 
 	// guidanceMu guards guidanceSeen, the text of the owner guidance last read for each host and common git directory
 	// (see noteGuidance).
