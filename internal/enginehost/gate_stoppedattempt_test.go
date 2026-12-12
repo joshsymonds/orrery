@@ -24,8 +24,9 @@ const stoppedAttemptScript = `trap 'echo "` + stoppedAttemptDump + `"; exit 0' Q
 	`if [ -e "$MARKER" ]; then echo done; exit 0; fi; ` +
 	`echo running > "$MARKER"; sleep 3600 >/dev/null 2>&1 & wait`
 
-// stoppedAttemptNow is the time the stopped-attempt tests read the ledger's clock at, so a test reads no real clock.
-var stoppedAttemptNow = time.Unix(1700000000, 0)
+// stoppedAttemptSeconds is the Unix time the stopped-attempt tests read the ledger's clock at, so no test reads a real
+// clock.
+const stoppedAttemptSeconds = 1700000000
 
 // unrecordedHost is a host whose holders leave no readable exit record, as a holder killed before it wrote one leaves
 // none. It launches and stops its holders as the local host does.
@@ -38,9 +39,10 @@ func (unrecordedHost) ExitRecord(string) (hostexec.Exit, bool) {
 	return hostexec.Exit{}, false
 }
 
-// stoppedAttemptLedger returns the gate ledger the stopped-attempt tests enter runs in: ledger, at stoppedAttemptNow.
+// stoppedAttemptLedger returns the gate ledger the stopped-attempt tests enter runs in: ledger, at
+// stoppedAttemptSeconds.
 func stoppedAttemptLedger(ledger *costLedgerFake) gateLedger {
-	return gateLedger{ledger: ledger, now: func() time.Time { return stoppedAttemptNow }}
+	return gateLedger{ledger: ledger, now: func() time.Time { return time.Unix(stoppedAttemptSeconds, 0) }}
 }
 
 // stoppedAttemptGate returns the gate the stopped-attempt tests run: stoppedAttemptScript on host in dir, with
@@ -209,7 +211,8 @@ func TestStoppedAttemptEndedByRulingHoldsItsOutput(t *testing.T) {
 	dumped := strings.Contains(out.result.Stdout, stoppedAttemptDump) &&
 		slices.Contains(out.result.KeyLines, stoppedAttemptDump)
 	if !dumped {
-		t.Errorf("result stdout %q and key lines %q, want the dump line in both", out.result.Stdout, out.result.KeyLines)
+		t.Errorf("result stdout %q and key lines %q, want the dump line in both",
+			out.result.Stdout, out.result.KeyLines)
 	}
 	if !out.result.outputKept || out.result.stopReason != "over its budget" {
 		t.Errorf("result outputKept %t and stop reason %q, want the output kept and the ruling's reason",

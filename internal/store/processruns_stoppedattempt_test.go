@@ -37,8 +37,9 @@ func TestStoppedAttemptRoundTripsItsColumns(t *testing.T) {
 	}
 	if got.StopChoice != "rerun" || got.StopReason != "past its failure point" || got.NoOutput ||
 		!slices.Equal(got.KeyLines, stopped.KeyLines) || got.Stdout != stopped.Stdout || got.Stderr != stopped.Stderr {
-		t.Errorf("stopped run reads back choice %q, reason %q, no output %t, key lines %q, stdout %q, stderr %q; "+
-			"want the values written", got.StopChoice, got.StopReason, got.NoOutput, got.KeyLines, got.Stdout, got.Stderr)
+		t.Errorf("stopped run reads back choice %q, reason %q, no output %t, key lines %q, stdout %q, "+
+			"stderr %q; want the values written",
+			got.StopChoice, got.StopReason, got.NoOutput, got.KeyLines, got.Stdout, got.Stderr)
 	}
 
 	got, _, err = s.ProcessRun(ctx, unrecordedID)
