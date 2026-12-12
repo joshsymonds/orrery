@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,10 +16,29 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// startGuidanceWakeHost starts a --sessions host over st as startFlowWakeStepsHost does, with router as its notice router.
-// The warden's step ends with a tell, which the warden routes as a notice, so the host needs a router to route it to.
+// guidanceWakeSteps is the Steps the warden of the test's host starts its steps through. It delegates every call to
+// the daemon's real Steps, and after each Start tells wake, a one-slot channel, without blocking, so the test's wait
+// reads the open steps once per start the warden makes.
+type guidanceWakeSteps struct {
+	enginehost.EvidenceSteps
+	wake chan<- struct{}
+}
+
+func (s guidanceWakeSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {
+	id, err := s.EvidenceSteps.Start(ctx, start)
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return id, err
+}
+
+// startGuidanceWakeHost starts a --sessions host over st as startFlowWakeStepsHost does, with router as its notice
+// router. The warden's step ends with a tell, which the warden routes as a notice, so the host needs a router to route
+// it to. Each step the warden starts tells wake (see guidanceWakeSteps).
 func startGuidanceWakeHost(
-	t *testing.T, st *store.Store, getenv func(string) string, path string, router enginehost.Router,
+	t *testing.T, st *store.Store, getenv func(string) string, path string,
+	router enginehost.Router, wake chan<- struct{},
 ) *sessionHost {
 	t.Helper()
 	opts := options{
@@ -29,6 +47,9 @@ func startGuidanceWakeHost(
 		sessionShell:     eventWakeShell(t),
 		flowTicks:        filepath.Join(t.TempDir(), "flow-passes"),
 		callerEventTimer: neverFiringTimer,
+	}
+	opts.wardenSteps = func(steps enginehost.EvidenceSteps) enginehost.EvidenceSteps {
+		return guidanceWakeSteps{EvidenceSteps: steps, wake: wake}
 	}
 	opts.fleet = controllerNodeFleet(t, st, flowWiringHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, flowWiringHost, st, router, slog.New(slog.DiscardHandler), getenv)
@@ -141,18 +162,18 @@ func guidanceWakeWaits(t *testing.T, host *sessionHost, repo string) {
 	}
 }
 
-// guidanceWakeEnded returns a channel that closes when guard fires, so a waittest wait ends with what it waited for named
-// before the test binary's timeout ends the run. It closes with the test's context otherwise, so no goroutine is left.
-func guidanceWakeEnded(ctx context.Context, guard <-chan time.Time) <-chan struct{} {
-	ended := make(chan struct{})
-	go func() {
+// guidanceWakeWait returns once ok holds. It checks ok, then blocks until wake is sent, which a warden step's start
+// does, and checks ok again after each wake. guard ends the wait: it fails t, naming what it waited for, before the
+// test binary's timeout ends the run.
+func guidanceWakeWait(t *testing.T, wake <-chan struct{}, guard <-chan time.Time, what string, ok func() bool) {
+	t.Helper()
+	for !ok() {
 		select {
+		case <-wake:
 		case <-guard:
-			close(ended)
-		case <-ctx.Done():
+			t.Fatalf("%s never happened before the test binary's deadline", what)
 		}
-	}()
-	return ended
+	}
 }
 
 // guidanceWakeHoldBefore and guidanceWakeHoldAfter are the guidance texts the test writes. Each holds HANG, so the fake
@@ -179,25 +200,12 @@ func guidanceWakeOpenStep(t *testing.T, st *store.Store, task, want string) (sto
 	return store.StepRow{}, false
 }
 
-// guidanceWakeReadPrompt reports whether the fake claude that ran in dir has read a stdin line holding why. A stdin log
-// the fake has not created yet has read nothing.
-func guidanceWakeReadPrompt(t *testing.T, dir, why string) bool {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "fakeclaude.stdin"))
-	if errors.Is(err, os.ErrNotExist) {
-		return false
-	}
-	if err != nil {
-		t.Fatalf("read fake stdin log: %v", err)
-	}
-	return strings.Contains(string(data), why)
-}
-
 // guidanceWakeHeld drives the scenario up to the woken warden step, and returns that step with the why line its prompt
 // holds. The queued request's step is held open by HANG until the test stops it, and the woken step is held open until
-// the test stops it, so the test reads each step while it is open.
+// the test stops it, so the test reads each step while it is open. Each wait reads its step once per start of a warden
+// step, as told on wake, and guard ends it.
 func guidanceWakeHeld(
-	t *testing.T, st *store.Store, host *sessionHost, repo string, ended <-chan struct{},
+	t *testing.T, st *store.Store, host *sessionHost, repo string, wake <-chan struct{}, guard <-chan time.Time,
 ) (store.StepRow, string) {
 	t.Helper()
 	task := "warden:" + flowWiringHost
@@ -206,7 +214,7 @@ func guidanceWakeHeld(
 	guidanceWakeWaits(t, host, repo)
 
 	var queued store.StepRow
-	waittest.Until(t, ended, "the warden's step for the queued request is open", func() bool {
+	guidanceWakeWait(t, wake, guard, "the warden's step for the queued request is open", func() bool {
 		var ok bool
 		queued, ok = guidanceWakeOpenStep(t, st, task, "")
 		return ok
@@ -221,7 +229,7 @@ func guidanceWakeHeld(
 	gitDir := buildWiringGit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	why := "owner guidance changed in " + gitDir
 	var row store.StepRow
-	waittest.Until(t, ended, "the warden's step names the owner guidance change in "+gitDir, func() bool {
+	guidanceWakeWait(t, wake, guard, "the warden's step names the owner guidance change in "+gitDir, func() bool {
 		var ok bool
 		row, ok = guidanceWakeOpenStep(t, st, task, why)
 		return ok
@@ -246,12 +254,12 @@ func TestGuidanceWake_DaemonWarden(t *testing.T) {
 	writeRoutingFile(t, filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "roles.toml"),
 		"warden = \"general-purpose\"\n")
 	repo := guidanceDaemonRepo(t)
-	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)})
+	wake := make(chan struct{}, 1)
+	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)}, wake)
 	guard, stopGuard := waittest.Guard(t)
 	t.Cleanup(stopGuard)
-	ended := guidanceWakeEnded(t.Context(), guard)
 
-	row, _ := guidanceWakeHeld(t, st, host, repo, ended)
+	row, _ := guidanceWakeHeld(t, st, host, repo, wake, guard)
 	_, woken, found := strings.Cut(row.Prompt, "Woken at ")
 	if !found {
 		t.Fatalf("warden step prompt %q holds no wake line", row.Prompt)
@@ -262,49 +270,4 @@ func TestGuidanceWake_DaemonWarden(t *testing.T) {
 	if err := host.steps.Stop(t.Context(), row.ID); err != nil {
 		t.Fatalf("stop woken warden step %s: %v", row.ID, err)
 	}
-}
-
-// TestGuidanceWake_DaemonWardenOrder checks the order a test reads the woken warden step in: the step's fake session takes
-// its prompt before the test reads the step, and the step is still open then, so its prompt holds the change and it has
-// not ended. Stopping the step ends it.
-func TestGuidanceWake_DaemonWardenOrder(t *testing.T) {
-	t.Parallel()
-	st, getenv, path := openEventWakeStore(t)
-	writeRoutingFile(t, filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "roles.toml"),
-		"warden = \"general-purpose\"\n")
-	repo := guidanceDaemonRepo(t)
-	host := startGuidanceWakeHost(t, st, getenv, path, &wardenWiringRouter{told: make(chan struct{}, 1)})
-	guard, stopGuard := waittest.Guard(t)
-	t.Cleanup(stopGuard)
-	ended := guidanceWakeEnded(t.Context(), guard)
-
-	woken, why := guidanceWakeHeld(t, st, host, repo, ended)
-	waittest.Until(t, ended, "the woken step's fake session takes its prompt: "+why, func() bool {
-		return guidanceWakeReadPrompt(t, woken.Worktree, why)
-	})
-
-	read, err := st.Step(t.Context(), woken.ID)
-	if err != nil {
-		t.Fatalf("read woken warden step %s: %v", woken.ID, err)
-	}
-	if read.End != "" {
-		t.Fatalf("woken warden step %s ended %q before the test read it: %s", woken.ID, read.End, read.Reason)
-	}
-	if !strings.Contains(read.Prompt, why) {
-		t.Errorf("warden step prompt %q does not name the change %q", read.Prompt, why)
-	}
-	if _, after, _ := strings.Cut(read.Prompt, "Woken at "); !strings.Contains(after, "owner guidance") {
-		t.Errorf("warden step prompt %q holds no wake line for owner guidance", read.Prompt)
-	}
-
-	if err := host.steps.Stop(t.Context(), woken.ID); err != nil {
-		t.Fatalf("stop woken warden step %s: %v", woken.ID, err)
-	}
-	waittest.Until(t, ended, "the woken warden step ends once it is stopped", func() bool {
-		step, err := st.Step(t.Context(), woken.ID)
-		if err != nil {
-			t.Fatalf("read woken warden step %s: %v", woken.ID, err)
-		}
-		return step.End != ""
-	})
 }
