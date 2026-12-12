@@ -37,7 +37,7 @@ func stallFeedOf(t *testing.T, feed fleethost.FollowFeed) fleethost.StallFeed {
 	return stalling
 }
 
-// requireOpen fails the test unless changed is open: a change in the stall has not been signalled yet.
+// requireOpen fails the test unless changed is open: a change in the stall has not been signaled yet.
 func requireOpen(t *testing.T, changed <-chan struct{}) {
 	t.Helper()
 	select {
@@ -114,7 +114,10 @@ func TestStallReportFeedNoFeedRegistered(t *testing.T) {
 
 	report := &fleetv1.StallReport{StallUsec: 7_000_000, PointUsec: 3_000_000, PointRuns: 2}
 	if resp := followStallReport(t, keeper, follow, report); resp.GetHold() || resp.GetNeed() != 0 {
-		t.Fatalf("stall report with no feed answered hold %v need %d, want an empty answer", resp.GetHold(), resp.GetNeed())
+		t.Fatalf(
+			"stall report with no feed answered hold %v need %d, want an empty answer",
+			resp.GetHold(), resp.GetNeed(),
+		)
 	}
 
 	feed := stallFeedOf(t, keeper.Feed(followHost, follow, 0))

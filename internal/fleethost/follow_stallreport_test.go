@@ -3,7 +3,6 @@ package fleethost_test
 import (
 	"context"
 	"io"
-	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -12,10 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
-
-// stallReads bounds how many times awaitGateStall reads a gate's stall before it fails the test.
-const stallReads = 1 << 20
 
 // stallGateFeed is the feed of one follow of a gate in the stall tests. It reports the stall that the test sets, and it settles
 // with the Result that the test gives it, as a Keeper's feed of a follow does.
@@ -111,17 +108,21 @@ func (k *stallKeeper) Feed(_ string, follow string, _ int64) fleethost.FollowFee
 	return k.feeds[follow]
 }
 
-// awaitGateStall reads the stall of watcher until it reads as want. A hold reads its feed as no stall from the settle of one follow
-// until the follow queued after it is registered, so each read yields to the goroutine that registers it.
+// awaitGateStall waits until watcher reads as want. Each read that is not want waits for the change channel the read returned, which
+// closes when the gate's hold queues its follow again and the follow queued now replaces the settled one.
 func awaitGateStall(t *testing.T, watcher hostexec.StallWatcher, want hostexec.Stall) {
 	t.Helper()
-	for range stallReads {
-		if got, _ := watcher.Stall(); got == want {
-			return
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	got, changed := watcher.Stall()
+	for got != want {
+		select {
+		case <-changed:
+		case <-guard:
+			t.Fatalf("the gate's stall never read %+v; it read %+v", want, got)
 		}
-		runtime.Gosched()
+		got, changed = watcher.Stall()
 	}
-	t.Fatalf("the gate's stall never read %+v", want)
 }
 
 // TestStallReportFeedGateHoldQueuedNow checks that the stall a gate's hold reads is the stall of the follow queued now. The first
@@ -131,7 +132,8 @@ func TestStallReportFeedGateHoldQueuedNow(t *testing.T) {
 	t.Parallel()
 	first, second := newStallGateFeed(), newStallGateFeed()
 	keeper := &stallKeeper{feeds: map[string]*stallGateFeed{"1": first, "2": second}}
-	held, err := fleethost.New(fleethost.Config{Name: "b", Keeper: keeper}).Exec().Reattach(t.Context(), "/gates/review", "")
+	host := fleethost.New(fleethost.Config{Name: "b", Keeper: keeper})
+	held, err := host.Exec().Reattach(t.Context(), "/gates/review", "")
 	if err != nil {
 		t.Fatalf("Reattach: %v", err)
 	}

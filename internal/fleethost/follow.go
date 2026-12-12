@@ -503,13 +503,18 @@ func feedAttachWait(feed FollowFeed) (hostexec.AttachWait, <-chan struct{}) {
 }
 
 // Stall returns the stall of the follow's gate that the node reports, read from the feed the process takes its pushes from, and the
-// channel that closes at its next change. Once queueAgain replaces the feed, it reads the stall of the follow queued again. A follow
-// with no report reads as no stall.
+// channel that closes at its next change. A feed that has settled reads as no stall with no channel, so the channel is then the
+// process's own, which closes once queueAgain replaces the feed with the follow queued again, and that follow's stall is read. A
+// follow with no report reads as no stall.
 func (p *followProcess) Stall() (hostexec.Stall, <-chan struct{}) {
 	p.mu.Lock()
-	feed := p.feed
+	feed, changed := p.feed, p.changed
 	p.mu.Unlock()
-	return feedStall(feed)
+	stall, feedChanged := feedStall(feed)
+	if feedChanged == nil {
+		return stall, changed
+	}
+	return stall, feedChanged
 }
 
 // feedStall returns the stall of feed, when feed reports one as a StallFeed does, and reads as no stall otherwise, with no channel,
@@ -672,11 +677,13 @@ type gateHold struct {
 	// mu guards every field below.
 	mu sync.Mutex
 	// feed is the feed of the follow queued now, which Detach closes. ended is set once the follow has settled or Detach has begun.
-	feed  FollowFeed
-	ended bool
-	err   error
-	exit  holder.Exit
-	found bool
+	// changed closes, and is replaced, whenever feed is replaced or the hold settles (see wakeLocked).
+	feed    FollowFeed
+	changed chan struct{}
+	ended   bool
+	err     error
+	exit    holder.Exit
+	found   bool
 }
 
 // Compile-time checks that a gateHold is a hostexec.Held, and that it reports the attach wait and the stall of its follow.
@@ -695,7 +702,14 @@ func (h *Host) startGateFollow(ctx context.Context, dir string) (*gateHold, erro
 		return nil, fmt.Errorf("fleethost: follow gate %s on %s: %w", dir, name, err)
 	}
 	feed := h.cfg.Keeper.Feed(name, follow, 0)
-	hold := &gateHold{host: h, dir: dir, settled: make(chan struct{}), detached: make(chan struct{}), feed: feed}
+	hold := &gateHold{
+		host:     h,
+		dir:      dir,
+		settled:  make(chan struct{}),
+		detached: make(chan struct{}),
+		feed:     feed,
+		changed:  make(chan struct{}),
+	}
 	// The watch outlives ctx, which is the launch's or the re-attach's, so it carries ctx's values but not its cancel.
 	go hold.watch(context.WithoutCancel(ctx), feed)
 	return hold, nil
@@ -737,12 +751,17 @@ func (g *gateHold) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
 }
 
 // Stall returns the stall of the gate that the follow's node reports, read from the feed of the follow queued now, and the channel
-// that closes at its next change. A follow with no report reads as no stall.
+// that closes at its next change. A feed that has settled reads as no stall with no channel, so the channel is then the hold's own,
+// which closes once the follow queued again replaces the feed. A follow with no report reads as no stall.
 func (g *gateHold) Stall() (hostexec.Stall, <-chan struct{}) {
 	g.mu.Lock()
-	feed := g.feed
+	feed, changed := g.feed, g.changed
 	g.mu.Unlock()
-	return feedStall(feed)
+	stall, feedChanged := feedStall(feed)
+	if feedChanged == nil {
+		return stall, changed
+	}
+	return stall, feedChanged
 }
 
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns no
@@ -796,6 +815,7 @@ func (g *gateHold) queueAgain(ctx context.Context) {
 		return
 	}
 	g.feed = feed
+	g.wakeLocked()
 	g.mu.Unlock()
 	go g.watch(ctx, feed)
 }
@@ -807,6 +827,13 @@ func (g *gateHold) finish(err error, exit holder.Exit, found bool) {
 	g.ended = true
 	g.err, g.exit, g.found = err, exit, found
 	close(g.settled)
+	g.wakeLocked()
+}
+
+// wakeLocked wakes each reader that waits on a change in the hold's feed or on its settling. The caller holds mu.
+func (g *gateHold) wakeLocked() {
+	close(g.changed)
+	g.changed = make(chan struct{})
 }
 
 // writeWork returns the write Work that writes data to the stdin of the follow named follow, under writeID.

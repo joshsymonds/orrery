@@ -373,13 +373,13 @@ func (k *Keeper) recordStallLocked(key feedKey, report *fleetv1.StallReport) {
 // dropWaitLocked forgets the attach wait and the stall of the follow key, once the follow has settled, and wakes each reader of
 // them. The caller holds k.feedsMu.
 func (k *Keeper) dropWaitLocked(key feedKey) {
-	w := k.waits[key]
-	if w == nil {
+	entry := k.waits[key]
+	if entry == nil {
 		return
 	}
 	delete(k.waits, key)
-	close(w.changed)
-	close(w.stallChanged)
+	close(entry.changed)
+	close(entry.stallChanged)
 }
 
 // finishFeedLocked settles the feed of the follow of item id on host with result, when a reader has registered one, and reports
