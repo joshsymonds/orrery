@@ -263,7 +263,7 @@ func HangLines(ex ExceptionalRun) []string {
 // occurred in UTC, and its description cut to hangDescriptionRunes characters.
 func hangLine(item store.FailureItem) string {
 	id := item.Identity
-	fields := []string{fmt.Sprintf("#%d %s", item.ID, orNoneText(id.Package))}
+	fields := []string{fmt.Sprintf("#%d %s", item.ID, orNone(id.Package))}
 	if id.Test != "" {
 		fields = append(fields, id.Test)
 	}
@@ -292,14 +292,6 @@ func firstRunes(text string, limit int) string {
 	return string(runes[:limit])
 }
 
-// orNoneText returns text, or "none" when text is empty.
-func orNoneText(text string) string {
-	if text == "" {
-		return "none"
-	}
-	return text
-}
-
 // RunEndText returns how a past run of a command ended by a ruling, as a history row says it: the ruling that stopped it
 // with its choice, its time and its reason, and that no output was kept when it kept none; and the last ruling made on its
 // grant while it ran, unless that is the ruling that stopped it. It returns "" for a run no ruling touched.
@@ -314,7 +306,8 @@ func RunEndText(run store.ProcessRun) string {
 		}
 	}
 	last := run.LastRuling
-	if last != nil && !(stopped && last.Choice == run.StopChoice && last.Reason == run.StopReason) {
+	sameAsStop := stopped && last != nil && last.Choice == run.StopChoice && last.Reason == run.StopReason
+	if last != nil && !sameAsStop {
 		parts = append(parts, fmt.Sprintf("last ruling %s, %q", last.Choice, last.Reason))
 	}
 	return strings.Join(parts, "; ")

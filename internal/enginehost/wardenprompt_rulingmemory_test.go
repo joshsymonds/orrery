@@ -12,8 +12,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// rulingMemoryAt is the time the ruling memory tests read their warden text at.
-var rulingMemoryAt = time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+// rulingMemoryNow is the time the ruling memory tests read their warden text at.
+func rulingMemoryNow() time.Time {
+	return time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+}
 
 // rulingMemoryStore is the WardenStore of the ruling memory tests: the warden fake store, with the rulings and the hang
 // items it returns, and the grant, repository and limit each read was asked for.
@@ -43,13 +45,15 @@ func (s *rulingMemoryStore) KnownHangs(_ context.Context, repository string, lim
 // rulingMemoryRun returns a command run of grant g-memory in /work/orrery, past its failure point, with no task.
 func rulingMemoryRun() grants.BoardRun {
 	return grants.BoardRun{
-		Grant: "g-memory", Epic: "epic-a", Ref: "step-4", Kind: grants.KindCommand, Project: "/work/orrery",
-		Workspace: "/work/orrery", Command: []string{"go", "test", "./..."}, Since: rulingMemoryAt.Add(-40 * time.Minute),
+		Grant: "g-memory", Epic: "epic-a", Ref: "step-4", Kind: grants.KindCommand,
+		Project: "/work/orrery", Workspace: "/work/orrery", Command: []string{"go", "test", "./..."},
+		Since: rulingMemoryNow().Add(-40 * time.Minute),
 		Point: 4 * time.Minute, Disaster: 25 * time.Minute, Mark: grants.MarkFailure,
 	}
 }
 
-// rulingMemoryExceptional returns the exceptional run a warden reads of run from fake, as the warden reads it on host box.
+// rulingMemoryExceptional returns the exceptional run a warden reads of run from fake, as the warden reads it on host
+// box.
 func rulingMemoryExceptional(t *testing.T, fake WardenStore, run grants.BoardRun) ExceptionalRun {
 	t.Helper()
 	w := NewWarden(WardenConfig{Store: fake})
@@ -84,21 +88,22 @@ func rulingMemoryLine(t *testing.T, text, sub string) string {
 	return ""
 }
 
-// TestRulingMemoryWardenListsBothRulingsNewestFirst: a run ruled twice has both rulings in its warden text, newest first,
-// and the warden reads its grant's rulings from the store.
+// TestRulingMemoryWardenListsBothRulingsNewestFirst: a run ruled twice has both rulings in its warden text, newest
+// first, and the warden reads its grant's rulings from the store.
 func TestRulingMemoryWardenListsBothRulingsNewestFirst(t *testing.T) {
 	t.Parallel()
+	now := rulingMemoryNow()
 	fake := &rulingMemoryStore{wardenFakeStore: &wardenFakeStore{}, rulings: []store.RunRuling{
-		{Grant: "g-memory", Choice: "let_run", Reason: "its output still moves on", At: rulingMemoryAt.Add(-20 * time.Minute),
-			NextLook: rulingMemoryAt.Add(-15 * time.Minute)},
+		{Grant: "g-memory", Choice: "let_run", Reason: "its output still moves on",
+			At: now.Add(-20 * time.Minute), NextLook: now.Add(-15 * time.Minute)},
 		{Grant: "g-memory", Choice: "rerun", Reason: "the host was loaded by another run",
-			At: rulingMemoryAt.Add(-50 * time.Minute)},
+			At: now.Add(-50 * time.Minute)},
 	}}
 	ex := rulingMemoryExceptional(t, fake, rulingMemoryRun())
 	if fake.rulingsGrant != "g-memory" {
 		t.Errorf("rulings read for grant %q, want g-memory", fake.rulingsGrant)
 	}
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(now, []ExceptionalRun{ex})
 	newest := `  - 14:40 let_run for 300s, "its output still moves on"`
 	older := `  - 14:10 rerun, "the host was loaded by another run"`
 	if !strings.Contains(text, newest) || !strings.Contains(text, older) {
@@ -109,15 +114,16 @@ func TestRulingMemoryWardenListsBothRulingsNewestFirst(t *testing.T) {
 	}
 }
 
-// TestRulingMemoryWardenListsFiveAndSaysTwoMore: a run ruled seven times has the newest five of its rulings in its warden
-// text, and the text says two more exist and that command_metrics reads them.
+// TestRulingMemoryWardenListsFiveAndSaysTwoMore: a run ruled seven times has the newest five of its rulings in its
+// warden text, and the text says two more exist and that command_metrics reads them.
 func TestRulingMemoryWardenListsFiveAndSaysTwoMore(t *testing.T) {
 	t.Parallel()
+	now := rulingMemoryNow()
 	rulings := make([]store.RunRuling, 0, 7)
 	for i := range 7 {
 		rulings = append(rulings, store.RunRuling{
 			Grant: "g-memory", Choice: "rerun", Reason: fmt.Sprintf("reason %d", i),
-			At: rulingMemoryAt.Add(-time.Duration(i+1) * time.Minute),
+			At: now.Add(-time.Duration(i+1) * time.Minute),
 		})
 	}
 	fake := &rulingMemoryStore{wardenFakeStore: &wardenFakeStore{}, rulings: rulings}
@@ -125,7 +131,7 @@ func TestRulingMemoryWardenListsFiveAndSaysTwoMore(t *testing.T) {
 	if len(ex.Rulings) != 5 || ex.RulingsMore != 2 {
 		t.Fatalf("run has %d rulings and %d more, want 5 and 2", len(ex.Rulings), ex.RulingsMore)
 	}
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(now, []ExceptionalRun{ex})
 	for i := range 5 {
 		if !strings.Contains(text, fmt.Sprintf(`"reason %d"`, i)) {
 			t.Errorf("warden text does not list ruling %d:\n%s", i, text)
@@ -154,10 +160,13 @@ func TestRulingMemoryWardenHistoryRowShowsStopAndNoneForRerun(t *testing.T) {
 		store.CommandKey(run.Command, run.Workspace): {
 			{Host: "box", Started: time.Date(2026, 12, 6, 14, 15, 0, 0, time.UTC),
 				RunUsec: (2 * time.Minute).Microseconds(), Exit: &exit},
-			{Host: "box", Started: time.Date(2026, 12, 6, 14, 0, 0, 0, time.UTC),
-				Ended: time.Date(2026, 12, 6, 14, 10, 0, 0, time.UTC), RunUsec: (10 * time.Minute).Microseconds(),
+			{
+				Host: "box", Started: time.Date(2026, 12, 6, 14, 0, 0, 0, time.UTC),
+				Ended:      time.Date(2026, 12, 6, 14, 10, 0, 0, time.UTC),
+				RunUsec:    (10 * time.Minute).Microseconds(),
 				StopChoice: "rerun", StopReason: reason, NoOutput: true,
-				LastRuling: &store.RunRuling{Choice: "rerun", Reason: reason}},
+				LastRuling: &store.RunRuling{Choice: "rerun", Reason: reason},
+			},
 		},
 	}}
 	ex := rulingMemoryExceptional(t, history, run)
@@ -186,7 +195,7 @@ func TestRulingMemoryWardenSaysWhyRulingsCouldNotBeRead(t *testing.T) {
 		rulingsErr:      errors.New("list rulings of grant g-memory: gone"),
 	}
 	ex := rulingMemoryExceptional(t, fake, rulingMemoryRun())
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(rulingMemoryNow(), []ExceptionalRun{ex})
 	want := "The earlier rulings on this run could not be read: list rulings of grant g-memory: gone."
 	if !strings.Contains(text, want) {
 		t.Errorf("warden text does not say why the rulings were not read, want %q:\n%s", want, text)
@@ -210,9 +219,9 @@ func rulingMemoryHangs(n int) []store.FailureItem {
 	return items
 }
 
-// TestKnownHangsWardenAsksTheTenNewestAndSaysTenOfThirteen: a run's warden text lists the 10 hang items the store gives
-// under a head that says 10 of 13 are open, and ends the list with the ledger's others line. The warden asks the store for
-// the run's repository and 10 items.
+// TestKnownHangsWardenAsksTheTenNewestAndSaysTenOfThirteen: a run's warden text lists the 10 hang items the store
+// gives under a head that says 10 of 13 are open, and ends the list with the ledger's others line. The warden asks the
+// store for the run's repository and 10 items.
 func TestKnownHangsWardenAsksTheTenNewestAndSaysTenOfThirteen(t *testing.T) {
 	t.Parallel()
 	ledger := store.LedgerSlice{Repository: "/work/orrery", Others: 3}
@@ -223,7 +232,7 @@ func TestKnownHangsWardenAsksTheTenNewestAndSaysTenOfThirteen(t *testing.T) {
 	if fake.hangsRepo != "/work/orrery" || fake.hangsLimit != 10 {
 		t.Errorf("hangs read of %q limit %d, want /work/orrery limit 10", fake.hangsRepo, fake.hangsLimit)
 	}
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(rulingMemoryNow(), []ExceptionalRun{ex})
 	if !strings.Contains(text, "  Known hangs:\n  (10 of 13 open, newest first)\n") {
 		t.Errorf("warden text does not head its hang list as 10 of 13:\n%s", text)
 	}
@@ -252,7 +261,7 @@ func TestKnownHangsWardenCutsDescriptionWhenThereIsNoTest(t *testing.T) {
 		}},
 	}}
 	ex := rulingMemoryExceptional(t, fake, rulingMemoryRun())
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(rulingMemoryNow(), []ExceptionalRun{ex})
 	want := `  - #7 internal/pkg, 1 occurrences, last 12-05 09:30 UTC, "` + strings.Repeat("x", 200) + `"`
 	if line := rulingMemoryLine(t, text, "#7 internal/pkg"); line != want {
 		t.Errorf("hang line = %q, want %q", line, want)
@@ -266,7 +275,7 @@ func TestKnownHangsWardenSaysNoneOpenAndEndsWithTheLedgerLine(t *testing.T) {
 	ledger := store.LedgerSlice{Repository: "/work/orrery", Others: 2}
 	fake := &rulingMemoryStore{wardenFakeStore: &wardenFakeStore{}, hangs: store.HangSlice{Ledger: ledger}}
 	ex := rulingMemoryExceptional(t, fake, rulingMemoryRun())
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(rulingMemoryNow(), []ExceptionalRun{ex})
 	if !strings.Contains(text, "  Known hangs:\n  No hang item is open.\n") {
 		t.Errorf("warden text does not say no hang item is open:\n%s", text)
 	}
@@ -277,8 +286,8 @@ func TestKnownHangsWardenSaysNoneOpenAndEndsWithTheLedgerLine(t *testing.T) {
 	}
 }
 
-// TestKnownHangsWardenSaysWhyItCouldNotBeRead: when the store cannot read a repository's hang items, the warden text says
-// why in place of them.
+// TestKnownHangsWardenSaysWhyItCouldNotBeRead: when the store cannot read a repository's hang items, the warden text
+// says why in place of them.
 func TestKnownHangsWardenSaysWhyItCouldNotBeRead(t *testing.T) {
 	t.Parallel()
 	fake := &rulingMemoryStore{
@@ -286,7 +295,7 @@ func TestKnownHangsWardenSaysWhyItCouldNotBeRead(t *testing.T) {
 		hangsErr:        errors.New("known hangs of /work/orrery: unsupported"),
 	}
 	ex := rulingMemoryExceptional(t, fake, rulingMemoryRun())
-	text := wardenExceptionalText(rulingMemoryAt, []ExceptionalRun{ex})
+	text := wardenExceptionalText(rulingMemoryNow(), []ExceptionalRun{ex})
 	want := "  Known hangs:\n  The known hangs could not be read: known hangs of /work/orrery: unsupported.\n"
 	if !strings.Contains(text, want) {
 		t.Errorf("warden text does not say why the hangs were not read, want %q:\n%s", want, text)

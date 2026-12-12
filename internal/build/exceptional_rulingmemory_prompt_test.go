@@ -40,10 +40,15 @@ func TestRulingMemoryPromptListsBothRulingsNewestFirst(t *testing.T) {
 	t.Parallel()
 	run := excRun(excAllChoices()...)
 	run.Rulings = []store.RunRuling{
-		{Grant: excGrant, Choice: "let_run", Reason: "its output still moves on",
-			At: time.Date(2026, 12, 6, 16, 40, 0, 0, time.UTC), NextLook: time.Date(2026, 12, 6, 16, 45, 0, 0, time.UTC)},
-		{Grant: excGrant, Choice: "rerun", Reason: "the host was loaded by another run",
-			At: time.Date(2026, 12, 6, 16, 10, 0, 0, time.UTC)},
+		{
+			Grant: excGrant, Choice: "let_run", Reason: "its output still moves on",
+			At:       time.Date(2026, 12, 6, 16, 40, 0, 0, time.UTC),
+			NextLook: time.Date(2026, 12, 6, 16, 45, 0, 0, time.UTC),
+		},
+		{
+			Grant: excGrant, Choice: "rerun", Reason: "the host was loaded by another run",
+			At: time.Date(2026, 12, 6, 16, 10, 0, 0, time.UTC),
+		},
 	}
 	section := planSection(t, rulingMemoryPrompt(t, run), "Earlier rulings on this run", "Known hangs")
 	newest := memoryLine(t, section, `16:40 let_run for 300s, "its output still moves on"`)
@@ -56,8 +61,8 @@ func TestRulingMemoryPromptListsBothRulingsNewestFirst(t *testing.T) {
 	}
 }
 
-// TestRulingMemoryPromptListsFiveAndSaysTwoMore: a run ruled seven times has five of its rulings listed, and the section
-// says two more exist and that command_metrics with the run's grant reads them.
+// TestRulingMemoryPromptListsFiveAndSaysTwoMore: a run ruled seven times has five of its rulings listed, and the
+// section says two more exist and that command_metrics with the run's grant reads them.
 func TestRulingMemoryPromptListsFiveAndSaysTwoMore(t *testing.T) {
 	t.Parallel()
 	run := excRun(excAllChoices()...)
