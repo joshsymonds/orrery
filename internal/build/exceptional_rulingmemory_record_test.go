@@ -49,6 +49,9 @@ func (refusingRuns) StopRun(grants.RunStop) error { return errRunNotRunning }
 // LookAgain refuses the look, as a run that is not running is refused.
 func (refusingRuns) LookAgain(string, time.Duration) error { return errRunNotRunning }
 
+// Running reports that the grant does not run, as the broker refuses every ruling on it.
+func (refusingRuns) Running(string) bool { return false }
+
 // newRulingRecordFixture returns an exceptional-run fixture whose Runner writes its run rulings to the rulingRecords it
 // returns.
 func newRulingRecordFixture(t *testing.T) (*excFixture, *rulingRecords) {
