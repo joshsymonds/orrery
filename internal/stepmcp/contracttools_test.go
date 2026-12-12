@@ -582,15 +582,26 @@ func wantContractAck(t *testing.T, text, rest string) {
 	}
 }
 
-// TestContractRecordCallContractToolRunsTheNamedTool checks that CallContractTool runs the contract tool it names, and
-// refuses a name that no contract tool has.
+// contractTableForTest returns the table whose contract tools call contracts, with its step tools timing their retries
+// on a fake clock. A test calls the contract tools through its Call.
+func contractTableForTest(t *testing.T, contracts enginev1connect.ContractsClient) *Table {
+	t.Helper()
+	table, err := newTable(nil, nil, contracts, nil, nil, nil, nil, newTestClock())
+	if err != nil {
+		t.Fatalf("newTable: %v", err)
+	}
+	return table
+}
+
+// TestContractRecordCallContractToolRunsTheNamedTool checks that Table.Call runs the contract tool it names, and
+// refuses a name that no tool has.
 func TestContractRecordCallContractToolRunsTheNamedTool(t *testing.T) {
 	t.Parallel()
 	fake := &fakeContracts{}
-	result, err := CallContractTool(t.Context(), fake, "contract_accept",
+	result, err := contractTableForTest(t, fake).Call(t.Context(), "contract_accept",
 		json.RawMessage(`{"id":"`+contractTestID+`","words":"Synthetic accept."}`))
 	if err != nil {
-		t.Fatalf("CallContractTool contract_accept: %v", err)
+		t.Fatalf("Table.Call contract_accept: %v", err)
 	}
 	if result.IsError {
 		t.Fatalf("contract_accept result is an error: %+v", result.Content)
@@ -600,8 +611,9 @@ func TestContractRecordCallContractToolRunsTheNamedTool(t *testing.T) {
 		t.Errorf("accept requests = %v, want one for %s", accepts, contractTestID)
 	}
 
-	if _, err := CallContractTool(t.Context(), fake, "epic_create", json.RawMessage(`{}`)); err == nil {
-		t.Error("CallContractTool of an epic tool succeeded, want an unknown contract tool error")
+	_, err = contractTableForTest(t, fake).Call(t.Context(), "no_such_tool", json.RawMessage(`{}`))
+	if !errors.Is(err, ErrUnknownTool) {
+		t.Errorf("Table.Call of no_such_tool error = %v, want ErrUnknownTool", err)
 	}
 }
 

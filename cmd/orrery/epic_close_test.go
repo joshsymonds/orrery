@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/proto"
-
-	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // TestCloseEpicCLISendsTheToolsRequest checks that `orrery epic close` sends, for each kind, the request the epic_close
@@ -46,12 +44,12 @@ func TestCloseEpicCLISendsTheToolsRequest(t *testing.T) {
 			}
 
 			mcpFake := newRecordingEpics()
-			result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, "epic_close", json.RawMessage(tc.input))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_close", json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("CallEpicTool(epic_close) = %v, want nil", err)
+				t.Fatalf("Table.Call(epic_close) = %v, want nil", err)
 			}
 			if result.IsError {
-				t.Fatalf("CallEpicTool(epic_close) returned an error result: %v", result.Content)
+				t.Fatalf("Table.Call(epic_close) returned an error result: %v", result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()

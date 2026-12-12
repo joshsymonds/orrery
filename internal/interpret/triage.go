@@ -41,7 +41,7 @@ const TriageSchema = `{
     "reason": {"type": "string", "description": "Why, in one or two sentences."},
     "item": {
       "type": "integer",
-      "description": "The id of the open ledger item of the repository this failure is, whether the Open ledger items section lists it or the orrery failures search found it. Leave out when it is none of them."
+      "description": "The id of the open ledger item of the repository this failure is, whether the Open ledger items section lists it or the failure_list search found it. Leave out when it is none of them."
     },
     "identity": {
       "type": "object",

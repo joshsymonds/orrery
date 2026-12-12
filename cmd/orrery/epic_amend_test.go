@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // amendItemJSON is the evidence item the amend tests ask R2 to hold, as the --item JSON gives it.
@@ -49,12 +48,12 @@ func TestAmendEpicCLISendsTheToolsRequest(t *testing.T) {
 			}
 
 			mcpFake := newRecordingEpics()
-			result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, "epic_amend", json.RawMessage(tc.input))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_amend", json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("CallEpicTool(epic_amend) = %v, want nil", err)
+				t.Fatalf("Table.Call(epic_amend) = %v, want nil", err)
 			}
 			if result.IsError {
-				t.Fatalf("CallEpicTool(epic_amend) returned an error result: %v", result.Content)
+				t.Fatalf("Table.Call(epic_amend) returned an error result: %v", result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()

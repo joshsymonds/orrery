@@ -145,7 +145,7 @@ func TestWardenChoiceCarriedOutCancelCapture(t *testing.T) {
 		if err = c.Cancel(t.Context(), second.ID, wardenCancelReason); err != nil {
 			t.Fatalf("Cancel of the queued capture: %v", err)
 		}
-		got := captureTestDelivered(t, c, rig.deliveries, 1)
+		got := captureTestDelivered(t, c, rig.ends, 1)
 		if len(got) != 1 || got[0].ID != captureTestStep || got[0].PromptID != captureEventPrefix+second.ID ||
 			!strings.Contains(got[0].Text, "not captured: "+cancelled+"\n") {
 			t.Fatalf("delivered = %+v, want one block to %s for the cancelled capture, not captured %q",
@@ -168,7 +168,7 @@ func TestWardenChoiceCarriedOutCancelCapture(t *testing.T) {
 
 		// Releasing the first capture ends it alone: the cancelled capture never ran its gate.
 		turnsRelease(t, release)
-		got = captureTestDelivered(t, c, rig.deliveries, 2)
+		got = captureTestDelivered(t, c, rig.ends, 2)
 		if len(got) != 2 || got[1].PromptID != captureEventPrefix+first.ID ||
 			!strings.Contains(got[1].Text, "exit: 0\n") || !strings.Contains(got[1].Text, "not captured: none\n") {
 			t.Fatalf(
@@ -215,7 +215,7 @@ func TestWardenChoiceCarriedOutCancelCapture(t *testing.T) {
 		if err = c.Cancel(t.Context(), capture.ID, wardenCancelReason); err != nil {
 			t.Fatalf("Cancel of the running capture: %v", err)
 		}
-		got := captureTestDelivered(t, c, rig.deliveries, 1)
+		got := captureTestDelivered(t, c, rig.ends, 1)
 		if len(got) != 1 || got[0].ID != captureTestStep || got[0].PromptID != captureEventPrefix+capture.ID ||
 			!strings.Contains(got[0].Text, "not captured: "+cancelled+"\n") {
 			t.Fatalf("delivered = %+v, want one block to %s for the cancelled capture, not captured %q",

@@ -460,18 +460,6 @@ SELECT epic, task, COUNT(*) AS steps FROM steps WHERE epic <> '' GROUP BY epic, 
 -- name: ListLimitedSteps :many
 SELECT * FROM steps WHERE end_value = '' AND loop_limited = 1 ORDER BY started, id;
 
--- name: ListCallerSteps :many
-SELECT sqlc.embed(steps), sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
-       sessions.pane AS caller_pane, sessions.state AS caller_state
-FROM steps
-JOIN sessions ON sessions.id = steps.caller
-WHERE steps.end_value <> '' AND steps.caller <> ''
-  AND NOT EXISTS (
-      SELECT 1 FROM caller_events
-      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
-  )
-ORDER BY steps.ended, steps.id;
-
 -- name: ListPendingCallerSteps :many
 SELECT * FROM steps
 WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
@@ -480,9 +468,6 @@ WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
       WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
   )
 ORDER BY steps.ended, steps.id;
-
--- name: ListRunningCallerSteps :many
-SELECT * FROM steps WHERE end_value = '' AND caller = ? ORDER BY started, id;
 
 -- name: InsertStepCallerWakeOnce :exec
 INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?);
@@ -1614,17 +1599,17 @@ UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash
     stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
--- name: MarkEvidenceCaptureDelivered :exec
-UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
-
 -- name: MarkEvidenceCaptureSettled :exec
 UPDATE evidence_captures SET settled = 1 WHERE id = ?;
 
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
--- name: ListUndeliveredEvidenceCaptures :many
-SELECT * FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id;
+-- name: ListUnrecordedEvidenceCaptureEnds :many
+SELECT * FROM evidence_captures WHERE state = 'ended' AND EXISTS (
+    SELECT 1 FROM pending_work WHERE pending_work.kind = 'capture' AND pending_work.work = evidence_captures.id
+    AND pending_work.ended = 0)
+ORDER BY ended, id;
 
 -- name: ListEvidenceCapturesAt :many
 SELECT * FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id;
@@ -1659,7 +1644,8 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended = 0))))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1668,7 +1654,8 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended = 0))))
 ORDER BY r.created, r.id;
 
 -- name: ListWaitingBriefsPastFailedStart :many
@@ -1992,6 +1979,33 @@ ON CONFLICT (event, session) DO NOTHING;
 
 -- name: CountCallerEvent :one
 SELECT COUNT(*) FROM caller_events WHERE event = ? AND session = ?;
+
+-- name: InsertPendingWork :exec
+INSERT INTO pending_work (session, kind, work, event, started, ended)
+VALUES (sqlc.arg(session), sqlc.arg(kind), sqlc.arg(work), sqlc.arg(event), sqlc.arg(started), 0);
+
+-- name: EndPendingWork :exec
+UPDATE pending_work SET ended = sqlc.arg(ended)
+WHERE kind = sqlc.arg(kind) AND work = sqlc.arg(work) AND ended = 0;
+
+-- name: ListOpenPendingWork :many
+SELECT * FROM pending_work
+WHERE pending_work.session = sqlc.arg(session) AND (pending_work.ended = 0 OR NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+))
+ORDER BY started, kind, work;
+
+-- name: ListOwedPendingWork :many
+SELECT sqlc.embed(pending_work), sessions.id AS caller_id, sessions.kind AS caller_kind,
+       sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM pending_work
+JOIN sessions ON sessions.id = pending_work.session
+WHERE pending_work.ended <> 0 AND NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+)
+ORDER BY pending_work.ended, pending_work.kind, pending_work.work;
 
 -- name: UpsertEpicSeen :exec
 INSERT INTO epic_seen (epic, at) VALUES (?, ?)

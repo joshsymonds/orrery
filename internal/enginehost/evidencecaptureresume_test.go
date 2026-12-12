@@ -29,7 +29,7 @@ func resumeTestAt(n int) time.Time {
 func resumeTestCaptures(t *testing.T, rig captureTestRig, st captureTestStore, clock *turnsClock) *Captures {
 	t.Helper()
 	c := NewCaptures(CapturesConfig{
-		Store: st, Steps: rig.steps, Deliver: rig.deliveries.deliver, Pools: rig.pools, Environ: rig.environ,
+		Store: st, Steps: rig.steps, Pools: rig.pools, Environ: rig.environ,
 		StateDir: rig.stateDir, GateStateDir: rig.gateRoot, GateScope: rig.scope, Now: clock.now, NewTimer: turnsTimer,
 	})
 	t.Cleanup(c.Close)
@@ -285,7 +285,7 @@ func TestCaptureResumeTakesTurns(t *testing.T) {
 		}
 
 		// Every capture is delivered, and the worktree of each commit is removed once nothing needs it.
-		captureTestDelivered(t, c, rig.deliveries, 15)
+		captureTestDelivered(t, c, rig.ends, 15)
 		want := []string{"start-G", "start-SC1 clean none", "end-SC1", "start-SC2 clean none", "end-SC2", "end-G"}
 		for i := 1; i <= 12; i++ {
 			want = append(want, fmt.Sprintf("start-U%d clean kept", i), fmt.Sprintf("end-U%d", i))
@@ -415,7 +415,7 @@ func TestCaptureResumeTakesTurns(t *testing.T) {
 		turnsRelease(t, release("L2"))
 		resumeRequireStart(t, c, log, "U0", "clean none")
 		turnsRelease(t, release("U0"))
-		captureTestDelivered(t, c, rig.deliveries, 3)
+		captureTestDelivered(t, c, rig.ends, 3)
 		want := []string{"start-L1", "start-L2", "end-L1", "end-L2", "start-U0 clean none", "end-U0"}
 		if got := turnsLog(t, log); !slices.Equal(got, want) {
 			t.Fatalf("log = %q, want %q", got, want)

@@ -7,7 +7,7 @@ import (
 )
 
 // TestCronOutsideMCPCreateAnswerNamesOutsideTools checks that the answer to a CronCreate names the orrery MCP tool
-// cron_delete and `orrery cron delete` with the stored job's id, and does not name CronDelete, which Claude Code
+// cron_delete and `orrery tool cron_delete` with the stored job's id, and does not name CronDelete, which Claude Code
 // never reaches orrery with.
 func TestCronOutsideMCPCreateAnswerNamesOutsideTools(t *testing.T) {
 	t.Parallel()
@@ -20,7 +20,8 @@ func TestCronOutsideMCPCreateAnswerNamesOutsideTools(t *testing.T) {
 	}
 	id := jobs[0].ID
 	want := fmt.Sprintf(
-		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery cron delete %s`.", id, id,
+		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery tool cron_delete` "+
+			"and {\"id\":%q} on stdin.", id, id,
 	)
 	if !strings.Contains(got, want) {
 		t.Errorf("answer %q does not contain %q", got, want)
@@ -31,7 +32,7 @@ func TestCronOutsideMCPCreateAnswerNamesOutsideTools(t *testing.T) {
 }
 
 // TestCronOutsideMCPDeleteRefusalNamesOutsideTools checks that the refusal to a CronDelete of an unknown id begins
-// with the refusal prefix, names the orrery MCP tool cron_list and `orrery cron list`, and does not name CronList.
+// with the refusal prefix, names the orrery MCP tool cron_list and `orrery tool cron_list`, and does not name CronList.
 func TestCronOutsideMCPDeleteRefusalNamesOutsideTools(t *testing.T) {
 	t.Parallel()
 	answers := NewCronAnswers(CronAnswersConfig{Store: epicTestStore(t), Now: cronTestNow})
@@ -39,7 +40,7 @@ func TestCronOutsideMCPDeleteRefusalNamesOutsideTools(t *testing.T) {
 	if !strings.HasPrefix(got, cronRefusalPrefix) {
 		t.Fatalf("answer %q, want a refusal", got)
 	}
-	for _, want := range []string{"cron_list", "`orrery cron list`"} {
+	for _, want := range []string{"cron_list", "`orrery tool cron_list`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q does not contain %q", got, want)
 		}

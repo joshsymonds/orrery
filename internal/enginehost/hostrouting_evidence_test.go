@@ -17,7 +17,7 @@ const hostRoutingEvidenceScript = "printf kept > out.txt\n"
 
 // hostRoutingEvidenceFixture is an Evidence, the Captures that answer its briefs and a NodeChecks over one store, in which
 // hostRoutingEpic is stored on host b. Hosts a and b are recorders over the local host. captureTestStep is the running
-// step that asks for captures, and the end of each capture is delivered to deliveries. Each node check's end is reported
+// step that asks for captures, and the end of each capture is told to ends. Each node check's end is reported
 // on ended.
 type hostRoutingEvidenceFixture struct {
 	repo, head string
@@ -25,7 +25,7 @@ type hostRoutingEvidenceFixture struct {
 	a, b       *hostexectest.Recorder
 	ev         *Evidence
 	captures   *Captures
-	deliveries *captureTestDeliveries
+	ends       *captureTestEnds
 	checks     *NodeChecks
 	ended      chan error
 }
@@ -51,10 +51,9 @@ func newHostRoutingEvidenceFixture(t *testing.T) hostRoutingEvidenceFixture {
 	stepGateWriteFile(t, filepath.Join(home, "orrery", "pools.toml"), stepGatePoolsText("gate"))
 	f := hostRoutingEvidenceFixture{
 		repo: repo, head: head, stateDir: t.TempDir(),
-		a:          hostexectest.NewRecorder(hostexec.NewLocal()),
-		b:          hostexectest.NewRecorder(hostexec.NewLocal()),
-		deliveries: &captureTestDeliveries{},
-		ended:      make(chan error, 4),
+		a:     hostexectest.NewRecorder(hostexec.NewLocal()),
+		b:     hostexectest.NewRecorder(hostexec.NewLocal()),
+		ended: make(chan error, 4),
 	}
 	hosts := hostexec.Map{"a": f.a, "b": f.b}
 	now := func() time.Time { return created }
@@ -66,10 +65,11 @@ func newHostRoutingEvidenceFixture(t *testing.T) hostRoutingEvidenceFixture {
 		Now:      now,
 	})
 	t.Cleanup(f.ev.Close)
+	captureTestSession(t, captureTestStore{Store: st}, captureTestStep)
+	f.ends = newCaptureTestEnds(st, f.stateDir)
 	f.captures = NewCaptures(CapturesConfig{
 		Store:        st,
 		Steps:        captureTestSteps{captureTestStep: {ID: captureTestStep}},
-		Deliver:      f.deliveries.deliver,
 		Hosts:        hosts,
 		Pools:        &fakeGatePools{},
 		Environ:      gateEnv("XDG_CONFIG_HOME=" + home),
@@ -92,7 +92,7 @@ func newHostRoutingEvidenceFixture(t *testing.T) hostRoutingEvidenceFixture {
 }
 
 // hostRoutingRunEvidence files a red brief of Requirement R1 at HEAD through f's Evidence, captures its item at the
-// brief's commit through f's Captures, and waits until the capture's end is delivered, by which time its artifacts are
+// brief's commit through f's Captures, and waits until the capture's end is sent, by which time its artifacts are
 // read and kept. It returns the capture as Capture stored it.
 func hostRoutingRunEvidence(t *testing.T, f *hostRoutingEvidenceFixture) store.Capture {
 	t.Helper()
@@ -106,7 +106,7 @@ func hostRoutingRunEvidence(t *testing.T, f *hostRoutingEvidenceFixture) store.C
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	captureTestDelivered(t, f.captures, f.deliveries, 1)
+	captureTestDelivered(t, f.captures, f.ends, 1)
 	return capture
 }
 

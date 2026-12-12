@@ -367,7 +367,8 @@ func stuckLimitBody(epic string, row store.DueResume) string {
 	}
 	held := fmt.Sprintf("the epic's planner is paused; orrery epic resume %s resumes it", epic)
 	if row.Kind == "step" {
-		held = fmt.Sprintf("step %s is held; orrery step resume %s resumes it", row.Target, row.Target)
+		held = fmt.Sprintf("step %s is held; step_resume with {\"id\":\"%s\"} resumes it, as the MCP tool or as "+
+			"orrery tool step_resume with that JSON on stdin", row.Target, row.Target)
 	}
 	resumes := "its last resume"
 	if row.Chain > stuckOnSecond {

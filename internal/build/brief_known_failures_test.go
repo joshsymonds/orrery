@@ -281,8 +281,8 @@ func TestKnownFailuresSlice_BriefLargeLedger(t *testing.T) {
 	}
 	for _, want := range []string{
 		"999 other open items of the failure ledger of " + knownBriefRepo + " are not listed here.",
-		"`orrery failures --repository " + knownBriefRepo + " --open --search <word>`",
-		"`orrery failures show <item>`",
+		"failure_list with {\"repository\":\"" + knownBriefRepo + "\",\"open\":true,\"search\":\"<word>\"}",
+		"failure_get with {\"item\":<n>}",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("block lacks %q:\n%s", want, block)

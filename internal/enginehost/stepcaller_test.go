@@ -28,8 +28,13 @@ func requireRefusedStart(
 	if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
 		t.Fatalf("StartStep code = %v, want %v (error %v)", got, connect.CodeFailedPrecondition, err)
 	}
-	if !strings.Contains(err.Error(), "nowhere to go") {
-		t.Fatalf("StartStep error = %v, want it to name the reason, nowhere to go", err)
+	for _, want := range []string{
+		"an Orrery session, a pane or a headless session",
+		"where the step's end can return",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("StartStep error = %v, want it to name the reason, %q", err, want)
+		}
 	}
 	open, err := f.store.OpenSteps(t.Context())
 	if err != nil {

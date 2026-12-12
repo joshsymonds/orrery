@@ -85,9 +85,10 @@ func TestKnownFailuresSlice_NoneListedCountsOthers(t *testing.T) {
 	t.Parallel()
 	checkKnownSection(t, Held{Known: store.LedgerSlice{Repository: knownRepo, Others: 1000}}, []string{
 		"1000 other open items of the failure ledger of " + knownRepo + " are not listed here. To search them, " +
-			"`orrery failures --repository " + knownRepo + " --open --search <word>` prints each open item whose " +
-			"package, test, file, sign, kind or description holds the word, with its description, and " +
-			"`orrery failures show <item>` prints one item whole, with its occurrences.",
+			"failure_list with {\"repository\":\"" + knownRepo + "\",\"open\":true,\"search\":\"<word>\"} prints " +
+			"each open item whose package, test, file, sign, kind or description holds the word, with its description, " +
+			"and failure_get with {\"item\":<n>} prints one item whole, with its occurrences. Both are reached as the " +
+			"MCP tool of their name or as `orrery tool NAME` with their JSON arguments on stdin.",
 	})
 }
 
@@ -209,15 +210,15 @@ func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
 }
 
 // TestKnownFailuresSlice_RoleNamesTheSearch asserts that the role text tells the planner the section counts the other
-// open items, and to search them with the listing's --open and --search flags, and read one with show, when a task's
-// gate or capture runs code the section does not cover.
+// open items, and to search them with failure_list's open and search arguments, and read one with failure_get, when a
+// task's gate or capture runs code the section does not cover.
 func TestKnownFailuresSlice_RoleNamesTheSearch(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"and ends with how many other items of the repository are open",
 		"When a task's gate or capture runs code the section does not cover, search those others first:",
-		"`orrery failures --repository <path> --open --search <word>`",
-		"`orrery failures show <item>`",
+		"failure_list with {\"repository\":\"<path>\",\"open\":true,\"search\":\"<word>\"}",
+		"failure_get with {\"item\":<n>}",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)

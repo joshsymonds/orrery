@@ -10,8 +10,8 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// TestStepByPartStatusCommandCutsReason checks that `orrery step status` prints a reason's first line cut to 200 runes,
-// with a limit reported beside it, and leaves out the rest of the reason, the result and the check's output.
+// TestStepByPartStatusCommandCutsReason checks that `orrery tool step_status` prints a reason's first line cut to 200
+// runes, with a limit reported beside it, and leaves out the rest of the reason, the result and the check's output.
 func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	t.Parallel()
 	row := &v1.Step{
@@ -41,9 +41,9 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	}
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	serveStepsFake(t, daemon, &stepsFake{rows: map[string]*v1.Step{"s1": row}})
-	code, stdout, stderr := runStepCapture(t, newHoldClock(), daemon, "status", "s1")
-	if code != exitOK {
-		t.Fatalf("exit status %d, want %d; stderr %q", code, exitOK, stderr)
+	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_status")
+	if res.code != exitOK {
+		t.Fatalf("exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
 	}
 	var got struct {
 		Reason      string `json:"reason"`
@@ -51,10 +51,10 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 		LimitKind   string `json:"limitKind"`
 		LimitResets int64  `json:"limitResets"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
-		t.Fatalf("orrery step status printed %q, want one JSON object: %v", stdout, err)
+	if err := json.Unmarshal([]byte(res.stdout), &got); err != nil {
+		t.Fatalf("orrery tool step_status printed %q, want one JSON object: %v", res.stdout, err)
 	}
-	t.Logf("orrery step status printed: %s", strings.TrimSuffix(stdout, "\n"))
+	t.Logf("orrery tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
 
 	wantReason := strings.Repeat("é", 199) + "…"
 	if got.Reason != wantReason {
@@ -62,24 +62,25 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	} else if n := utf8.RuneCountInString(got.Reason); n != 200 {
 		t.Errorf("reason is %d runes, want 200", n)
 	} else {
-		t.Logf("orrery step status reason is the 250-rune first line cut to 200 runes (199 + …)")
+		t.Logf("orrery tool step_status reason is the 250-rune first line cut to 200 runes (199 + …)")
 	}
 
 	if !got.Limited || got.LimitKind != "invented-limit-kind" || got.LimitResets != 1700003600 {
 		t.Errorf("limited = %t, limitKind = %q, limitResets = %d; want true, invented-limit-kind, 1700003600",
 			got.Limited, got.LimitKind, got.LimitResets)
 	} else {
-		t.Logf("orrery step status limited = true, limitKind = invented-limit-kind, limitResets = 1700003600")
+		t.Logf("orrery tool step_status limited = true, limitKind = invented-limit-kind, limitResets = 1700003600")
 	}
 
 	for _, leaked := range []string{
 		"invented-reason-tail", "invented-result", "invented-detail", "invented-stdout", "invented-stderr",
 		"/invented/gate.log",
 	} {
-		if strings.Contains(stdout, leaked) {
-			t.Errorf("orrery step status prints %q, want the reason cut and the state only: %s", leaked, stdout)
+		if strings.Contains(res.stdout, leaked) {
+			t.Errorf("orrery tool step_status prints %q, want the reason cut and the state only: %s",
+				leaked, res.stdout)
 		} else {
-			t.Logf("orrery step status prints no %q", leaked)
+			t.Logf("orrery tool step_status prints no %q", leaked)
 		}
 	}
 }
