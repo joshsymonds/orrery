@@ -1364,7 +1364,6 @@ type EvidenceCapture struct {
 	LogBytes     int64
 	StderrHash   string
 	StderrBytes  int64
-	Delivered    int64
 	Created      int64
 	Ended        int64
 	Started      int64
@@ -1717,6 +1716,15 @@ type PendingNoticeID struct {
 	High int64
 }
 
+type PendingWork struct {
+	Session string
+	Kind    string
+	Work    string
+	Event   string
+	Started int64
+	Ended   int64
+}
+
 type PlannerAction struct {
 	Epic        string
 	Turn        int64
@@ -1793,6 +1801,9 @@ type ProcessRun struct {
 	Runner           string
 	Gpu              sql.NullFloat64
 	PeakVramBytes    sql.NullInt64
+	LongestStallUsec sql.NullInt64
+	HeldUsec         sql.NullInt64
+	Grant            string
 }
 
 type ProcessRunTest struct {
@@ -1896,6 +1907,19 @@ type RouteSeat struct {
 	StrictStructuredOutput int64
 	MaxInputTokens         int64
 	StripBetas             string
+}
+
+type RunRuling struct {
+	ID       int64
+	Grant    string
+	Epic     string
+	Task     string
+	At       int64
+	Who      string
+	Woke     string
+	Choice   string
+	Reason   string
+	NextLook sql.NullInt64
 }
 
 type Session struct {

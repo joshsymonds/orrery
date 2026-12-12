@@ -269,8 +269,10 @@ func previousTryLines(task store.EpicTask, failure string) []string {
 		return []string{note}
 	}
 	return []string{note, fmt.Sprintf("That failure came from step %s, whose checks keep its whole output: "+
-		"`orrery step status %s` lists them, and `orrery step check %s <check>` reads one, 40 lines at a time from "+
-		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
+		"step_status with {\"id\":\"%s\"} lists them, and step_check with {\"id\":\"%s\",\"check\":\"<check>\"} reads "+
+		"one, 40 lines at a time from its end; its before argument pages back and its match argument keeps only the "+
+		"lines that hold its text. Each is the MCP tool of its name, or `orrery tool step_status` or "+
+		"`orrery tool step_check` with that JSON on stdin.", step, step, step)}
 }
 
 // previousAttemptLines returns the brief's lines on the implementer step before the task's current one: `Your previous

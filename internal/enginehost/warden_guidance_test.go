@@ -73,6 +73,8 @@ func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []
 	fleet := NewFleetWarden(FleetWardenConfig{
 		Broker:     guidanceFleetBroker{board: grants.FleetBoard{First: first}},
 		Steps:      steps,
+		Store:      f.store,
+		Owner:      &wardenFakeOwner{at: wardenTestTime()},
 		Home:       func(context.Context) (string, error) { return home, nil },
 		Controller: wardenTestController,
 		Getenv:     wardenTestGetenv(t),

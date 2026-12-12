@@ -281,7 +281,7 @@ func TestGathererDeliversABriefFiledWhileItRuns(t *testing.T) {
 	}
 	step := steps.startedSteps()[0].ID
 	head := "Commit " + base + ":\n  captures at " + base + ": listed earlier in this conversation; " +
-		"`orrery evidence captures --commit " + base + "` lists them as they are now\n  Brief brief-2:\n"
+		"evidence_captures {\"commit\":\"" + base + "\"} lists them as they are now\n  Brief brief-2:\n"
 	if reqs[0].ID != step || reqs[0].PromptID != "brief:brief-2" || !strings.HasPrefix(reqs[0].Text, head) {
 		t.Fatalf("delivered %+v, want brief-2's block under its commit as an event to %s under brief:brief-2",
 			reqs[0], step)
@@ -291,8 +291,8 @@ func TestGathererDeliversABriefFiledWhileItRuns(t *testing.T) {
 // TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules starts a gatherer for two briefs, with an ended capture
 // at the first brief's commit and a running capture there too, and a project file committed at the epic's base with a
 // runner. It checks the prompt holds each brief, the ended capture with its command, the runner with its note and
-// local, the orrery commands the gatherer captures and attaches with from its shell, and the rules. It names no MCP
-// tool: a step has none.
+// local, the evidence tools the gatherer captures, lists, attaches, leaves and gets with, each as the MCP tool of its
+// name or as `orrery tool NAME`, and the rules. It names each tool by its own name, not with Claude's mcp__ prefix.
 func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
@@ -356,23 +356,24 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		"fake: argv prefix [\"/bin/sh\",\"runner.sh\"]; note: Echoes a line, then runs the argv it is given.",
 		"Before starting a capture, look at the captures at the commit",
 		"When the capture ends, orrery attaches it to each of those briefs still open, so do not wait for it",
-		"Finish once every brief has a capture started, attached or joined, or is left with `orrery evidence leave`,",
+		"Finish once every brief has a capture started, attached or joined, or is left with evidence_leave,",
 		"Run the narrowest command that shows each conclusion.",
 		"Run a heavy command on the runner whose note favors it.",
 		"An earlier capture at a brief's commit may be attached to that brief when it shows the conclusion",
-		"Commands, run from your shell:",
-		"  orrery evidence capture --commit SHA --brief RUN [--brief RUN]... [--runner NAME] [--file PATH]... -- " +
-			"ARGV...: runs ARGV at SHA under the runner",
-		"  orrery evidence attach CAPTURE RUN...: attaches a capture to the briefs it answers and prints each run it " +
-			"moved. The capture may be queued or running as well as ended",
+		"Tools, each reached as the MCP tool of its name or as `orrery tool NAME` with its JSON arguments on stdin:",
+		"  evidence_capture {\"commit\":\"SHA\",\"argv\":[\"ARG\",...],\"briefs\":[\"RUN\",...],\"runner\":\"NAME\"," +
+			"\"files\":[\"PATH\",...]}: runs argv at SHA under the runner",
+		"  evidence_captures {\"commit\":\"SHA\"}: lists every capture at SHA",
+		"  evidence_attach {\"capture\":\"CAPTURE\",\"briefs\":[\"RUN\",...]}: attaches a capture to the briefs it answers " +
+			"and prints each run it moved. The capture may be queued or running as well as ended",
+		"  evidence_leave {\"briefs\":[\"RUN\",...],\"reason\":\"TEXT\"}: leaves each brief RUN without a capture",
+		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: writes an evidence run's kept file NAME",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	for _, tool := range []string{"evidence_capture", "evidence_attach", "mcp__"} {
-		if strings.Contains(prompt, tool) {
-			t.Errorf("prompt names the MCP tool %q, which a step does not have:\n%s", tool, prompt)
-		}
+	if strings.Contains(prompt, "mcp__") {
+		t.Errorf("prompt names a tool with Claude's mcp__ prefix:\n%s", prompt)
 	}
 }

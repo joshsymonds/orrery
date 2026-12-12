@@ -133,18 +133,19 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 func TestPlanAdmitFitsElsewhere(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name:  "an unsized gate is held with settling while another unsized run is in running on its machine",
+			name:  "an unsized gate on a machine known only by its size waits for a ruling, whatever runs there",
 			pools: []PoolView{hostPool("a", gatePool, 5, free("g1", Admitted))},
 			running: []Running{
-				{Grant: runGrant, Machine: gateMachine, Expected: Expectation{}},
+				{Grant: runGrant, Machine: gateMachine, Expected: Expectation{}, Unseen: true},
 			},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindStepGate, Expectation{Machine: gateMachine}, poolNeed("a", gatePool)),
 			},
-			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling}}},
+			machines: []MachineSize{gateBox()},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitNoReading}}},
 		},
 		{
-			name: "an unsized gate on a machine with no reading and no size is granted beside an unsized local one",
+			name: "an unsized gate on a machine with no reading and no size waits, and an unsized local one is granted",
 			pools: []PoolView{hostPool("a", "x", 5,
 				free("x1", Admitted), free("x2", Admitted))},
 			hosts: []HostView{readHost("a", 1000)},
@@ -152,10 +153,10 @@ func TestPlanAdmitFitsElsewhere(t *testing.T) {
 				kindRequest("r1", "p", KindStepGate, Expectation{Machine: gateMachine}, poolNeed("a", "x")),
 				kindRequest("r2", "q", KindCapture, Expectation{}, poolNeed("a", "x")),
 			},
-			want: Decision{Grants: []Assignment{
-				{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}},
-				{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x2"}}},
-			}},
+			want: Decision{
+				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitNoReading}},
+			},
 		},
 		{
 			name:  "a sized gate on a machine with neither a reading nor a size waits for the host",

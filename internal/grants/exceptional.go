@@ -69,16 +69,22 @@ type RunStop struct {
 // until it reports one. Normal is the normal run time its points are read from, runs how many past runs that normal is
 // read from, and halfLimit whether it is half the run's limit instead. Failure and disaster are its points as offsets
 // from its grant, zero when it has none. Mark is the mark the watch has put on it, and lookAt is when the look LookAgain
-// asked for falls due, zero when none is asked. A granted run starts with the zero watchedRun.
+// asked for falls due, zero when none is asked. stalled is whether the run bears the stall mark, stall the stall last
+// reported for it, stalledBefore whether any stall has been reported for it, and longestStall the longest of those. A
+// granted run starts with the zero watchedRun.
 type watchedRun struct {
-	machine   string
-	normal    time.Duration
-	runs      int
-	halfLimit bool
-	failure   time.Duration
-	disaster  time.Duration
-	mark      RunMark
-	lookAt    time.Time
+	machine       string
+	normal        time.Duration
+	runs          int
+	halfLimit     bool
+	failure       time.Duration
+	disaster      time.Duration
+	mark          RunMark
+	lookAt        time.Time
+	stalled       bool
+	stall         time.Duration
+	stalledBefore bool
+	longestStall  time.Duration
 }
 
 // setNormal sets the normal run time the run is judged by, and the points that normal gives. A history of normalHistory
@@ -141,9 +147,9 @@ func (b *Broker) finishNormal(
 	b.judgeExceptionalLocked(b.now())
 }
 
-// exceptionalWhy is the Why line of a wake for run, granted as grant, at now: the labels of the run, how long it has run,
-// its normal run time on machine, and its mark.
-func exceptionalWhy(grant string, run *waiter, machine string, now time.Time) string {
+// exceptionalWhy is the Why line of a wake for run, granted as grant, at now, for the run woken: the labels of the run, how
+// long it has run, its stall when the wake is for a stall, its normal run time on machine, and its mark.
+func exceptionalWhy(grant string, run *waiter, machine string, now time.Time, woken WokenRun) string {
 	labels := []string{"grant " + grant}
 	for _, label := range []struct{ name, value string }{
 		{"ref", run.req.Ref}, {"kind", string(run.req.Kind)}, {"epic", run.req.Epic}, {"task", run.req.Task},
@@ -152,8 +158,15 @@ func exceptionalWhy(grant string, run *waiter, machine string, now time.Time) st
 			labels = append(labels, label.name+" "+label.value)
 		}
 	}
-	return fmt.Sprintf("exceptional run: %s, running %v; %s; %s", strings.Join(labels, ", "), now.Sub(run.grantedAt),
-		normalWhy(&run.watch, machine), markWhy(&run.watch))
+	parts := []string{
+		fmt.Sprintf("exceptional run: %s, running %v", strings.Join(labels, ", "), now.Sub(run.grantedAt)),
+	}
+	if woken.For == WakeForStall {
+		parts = append(parts, fmt.Sprintf(
+			"stalled %v, past its stall point %v, the longest stall of its newest %d passing runs",
+			woken.Stall, woken.StallPoint, woken.StallPointRuns))
+	}
+	return strings.Join(append(parts, normalWhy(&run.watch, machine), markWhy(&run.watch)), "; ")
 }
 
 // normalWhy names the normal run time of watch on machine, with the runs it is read from, or that it is half the run's

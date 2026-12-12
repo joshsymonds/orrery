@@ -56,6 +56,10 @@ type Store interface {
 	Alert(ctx context.Context, id string) (store.AlertRow, error)
 	// OpenAlerts returns the alerts not yet cleared.
 	OpenAlerts(ctx context.Context) ([]store.AlertRow, error)
+	// NewestAlert returns the newest alert of key, open or cleared, and store.ErrNoAlert when key has none.
+	NewestAlert(ctx context.Context, key store.NoticeHistoryKey) (store.AlertRow, error)
+	// ChangeAlertBody sets the body of the alert with id and returns the alert as it then is.
+	ChangeAlertBody(ctx context.Context, id, body string) (store.AlertRow, error)
 	// ClearAlert clears the alert with id at at for reason, and reports whether it changed an open alert.
 	ClearAlert(ctx context.Context, id string, at int64, reason string) (cleared bool, err error)
 	// AckAlert records a device's ack of an alert and reports whether it changed the stored ack.

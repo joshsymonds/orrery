@@ -90,7 +90,9 @@ type HostProcesses interface {
 // them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake
 // is called with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal
 // run time of a NormalQuery: the median run time of its past runs and how many runs that median is read from. A nil
-// Normal watches no run for exceeding its exceptional points.
+// Normal watches no run for exceeding its exceptional points. StallPoint is read with the project, argv and workspace of
+// each request with a Kind: the largest longest stall among the newest passing runs of its command that recorded one, and
+// how many runs that is (see Expectation.StallPointUsec). A nil StallPoint gives no point.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -108,6 +110,10 @@ type Config struct {
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
 	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
+
+	StallPoint func(
+		ctx context.Context, project string, argv []string, workspace string,
+	) (point time.Duration, runs int, err error)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.
@@ -215,6 +221,10 @@ type Broker struct {
 	sampleHost func(ctx context.Context, host string) (HostState, error)
 	// normal reads the normal run time of a run, and nil means no run is watched (see exceptional.go).
 	normal func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
+	// stallPoint reads the stall point of a request's command, and nil means no request has one (see readExpectation).
+	stallPoint func(
+		ctx context.Context, project string, argv []string, workspace string,
+	) (point time.Duration, runs int, err error)
 
 	// commands counts the member commands, host samples and warden wakes in flight, which Close waits for.
 	commands sync.WaitGroup
@@ -276,14 +286,16 @@ type sampleArm struct {
 	stop func() bool
 }
 
-// hostSample is one sample of a host: when it was taken, and either the state it read, when read is true, or why the
-// state could not be read. A sample that failed ends a run of failed samples of its host: unreadSince is when the first
-// sample of that run was taken, which is its own time when the sample before it read or there was none, and unreadBefore
-// is when the failed sample just before it was taken, zero when it is the first of its run (see unreadWaitsLocked).
+// hostSample is one sample of a host: when it was taken, when it began, and either the state it read, when read is
+// true, or why the state could not be read. A sample that failed ends a run of failed samples of its host: unreadSince
+// is when the first sample of that run was taken, which is its own time when the sample before it read or there was
+// none, and unreadBefore is when the failed sample just before it was taken, zero when it is the first of its run (see
+// unreadWaitsLocked).
 // gateSliceCPUPercent is the gate slice's CPU share over the interval from the host's sample before this one (see
 // gateSliceCPUPercent).
 type hostSample struct {
 	at                  time.Time
+	began               time.Time
 	read                bool
 	state               HostState
 	unread              string
@@ -404,9 +416,13 @@ type waiter struct {
 	// unreadWoken holds, by host, the unreadSince of the run of failed samples of that host that the request has woken
 	// the warden for, so it wakes the warden once for each such run (see unreadWaitsLocked).
 	unreadWoken map[string]time.Time
-	// unreadAdmit is the ruling that admits the request on its hosts although their state cannot be read, the zero
-	// UnreadAdmit when none does (see AdmitUnread).
-	unreadAdmit UnreadAdmit
+	// woken holds what the request has woken the warden for, by host, fact and the reason the request waited for then,
+	// so a fact that is the request's own wakes the warden again only when its own wait changes (see wokenFor). The
+	// value is the forecast the request was behind, for the behind-forecast fact, and zero for any other.
+	woken map[wokenFor]time.Duration
+	// admit is the ruling that admits the request on the machines it is judged on whatever room they have, the zero
+	// AdmitRuling when none does (see Admit).
+	admit AdmitRuling
 }
 
 // storedPool is a pool definition as a grant row records it. Its JSON names are the ones a restore reads back.
@@ -452,6 +468,7 @@ func NewBroker(cfg Config) *Broker {
 		clock:      cfg.Clock,
 		expect:     cfg.Expect,
 		normal:     cfg.Normal,
+		stallPoint: cfg.StallPoint,
 		sampleHost: cfg.Sample,
 		hosts:      cfg.Hosts,
 		done:       make(chan struct{}),
@@ -1460,30 +1477,54 @@ const startingWorkUsec = 1_000_000
 // requirement declares, as a measured expectation, so the request is judged as a sized one. The declared size keeps the
 // machine and instance expected names, and it is what a request is judged by until a run of its command is measured,
 // which then replaces it. Memory is the declared peak, cores the CPU time of one second of work, and the GPUs and video
-// memory are as declared. A zero requirement declares no size, and expected is returned as it is.
+// memory are as declared. The stall point is a fact of the command's past runs, so it is kept whatever the size.
+// A zero requirement declares no size, and expected is returned as it is.
 func startingOf(starting Requirement, expected Expectation) Expectation {
 	if expected.Measured || starting.IsZero() {
 		return expected
 	}
 	return Expectation{
-		PeakBytes: starting.MemBytes,
-		CPUUsec:   int64(math.Round(starting.Cores * startingWorkUsec)),
-		WorkUsec:  startingWorkUsec,
-		Measured:  true,
-		Machine:   expected.Machine,
-		GPU:       starting.GPU,
-		VRAMBytes: starting.VRAMBytes,
-		Instance:  expected.Instance,
+		PeakBytes:      starting.MemBytes,
+		CPUUsec:        int64(math.Round(starting.Cores * startingWorkUsec)),
+		WorkUsec:       startingWorkUsec,
+		Measured:       true,
+		Machine:        expected.Machine,
+		GPU:            starting.GPU,
+		VRAMBytes:      starting.VRAMBytes,
+		Instance:       expected.Instance,
+		StallPointUsec: expected.StallPointUsec,
+		StallPointRuns: expected.StallPointRuns,
 	}
 }
 
-// readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic. A
-// request with no Kind, and every request of a broker with no Expect, is unmeasured.
+// readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic, and,
+// through Config.StallPoint, the stall point of its command. A request with no Kind is unmeasured and has no stall
+// point, and every request of a broker with no Expect is unmeasured. A stall point that cannot be read is logged, and
+// the request keeps its size with no stall point.
 func (b *Broker) readExpectation(ctx context.Context, req Request) (Expectation, error) {
-	if b.expect == nil || req.Kind == "" {
+	if req.Kind == "" {
 		return Expectation{}, nil
 	}
-	return b.expect(ctx, req.Project, req.Epic, req.Task, req.Kind, req.Command)
+	var expected Expectation
+	if b.expect != nil {
+		var err error
+		expected, err = b.expect(ctx, req.Project, req.Epic, req.Task, req.Kind, req.Command)
+		if err != nil {
+			return expected, err
+		}
+	}
+	if b.stallPoint != nil {
+		point, runs, err := b.stallPoint(ctx, req.Project, req.Command, req.Workspace)
+		if err != nil {
+			b.logger.WarnContext(ctx, "stall point unread; request keeps its size with no stall point",
+				"project", req.Project, "epic", req.Epic, "task", req.Task, "kind", req.Kind, "command", req.Command,
+				"workspace", req.Workspace, "err", err)
+			expected.StallPointUsec, expected.StallPointRuns = 0, 0
+		} else {
+			expected.StallPointUsec, expected.StallPointRuns = point.Microseconds(), runs
+		}
+	}
+	return expected, nil
 }
 
 // CommandRecorded tells the broker that a run of the command argv of project was recorded in the store. The broker
@@ -1893,24 +1934,26 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 			continue
 		}
 		b.sampling[host] = true
+		began := b.now()
 		b.commands.Go(func() {
 			state, err := b.sampleHost(ctx, host)
-			b.finishSample(ctx, host, state, err)
+			b.finishSample(ctx, host, began, state, err)
 		})
 	}
 }
 
-// finishSample ends the sample of host, which read state or failed with err. A sample that read is kept with its time,
-// and one that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
+// finishSample ends the sample of host, which began at began and read state or failed with err. A sample that read is
+// kept with its time and with when it began, which is the earliest its reading can be from (see unseenLocked), and one
+// that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
 // keeps that one's unreadSince and names its time as unreadBefore. Then the broker settles, so Plan runs on the new state
 // and the warden is woken for the requests that wait on an unread host (see unreadWaitsLocked), and the ended hook runs.
-func (b *Broker) finishSample(ctx context.Context, host string, state HostState, err error) {
+func (b *Broker) finishSample(ctx context.Context, host string, began time.Time, state HostState, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sampling, host)
 	if !b.closed {
 		prev, sampled := b.samples[host]
-		sample := hostSample{at: b.now()}
+		sample := hostSample{at: b.now(), began: began}
 		if err != nil {
 			sample.unread = err.Error()
 			sample.unreadSince = sample.at
@@ -1991,7 +2034,7 @@ func (b *Broker) settlingLocked() []Settling {
 // runningLocked returns the granted runs with a Kind for admission, as Plan reads them, in grant id order. Each counts
 // on the machine countedOnLocked names, from its grant on: a run that later reports another machine still counts where
 // it was granted. A run Restore kept counts from Restore, before its client reclaims it, as a run granted now does (see
-// countedLocked).
+// countedLocked). Each says whether the reading of its machine can show it yet (see unseenLocked).
 func (b *Broker) runningLocked() []Running {
 	var running []Running
 	counted := b.countedLocked()
@@ -2002,9 +2045,19 @@ func (b *Broker) runningLocked() []Running {
 			continue
 		}
 		machine := b.countedOnLocked(run, live)
-		running = append(running, Running{Grant: id, Machine: machine, Expected: run.expected})
+		running = append(running, Running{
+			Grant: id, Machine: machine, Expected: run.expected, Unseen: b.unseenLocked(machine, run),
+		})
 	}
 	return running
+}
+
+// unseenLocked reports whether the reading of machine cannot show the granted run yet: machine has no sample read, or
+// the one it has began no later than the run was granted. A sample reads its host after it begins, so one that began
+// after the grant was taken after it, and one in flight at the grant may have read the host before it.
+func (b *Broker) unseenLocked(machine string, run *waiter) bool {
+	sample, ok := b.samples[machine]
+	return !ok || !sample.read || !sample.began.After(run.grantedAt)
 }
 
 // countedLocked returns the granted runs admission counts, by grant id: the grants a call holds, and the grants Restore
@@ -2090,7 +2143,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
-			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "", Candidates: candidates,
+			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})
 	}

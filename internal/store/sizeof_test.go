@@ -227,3 +227,28 @@ func TestSizeOfLocalRun(t *testing.T) {
 		CPUUsec: 4_000_000, PeakBytes: 400, RunUsec: 6_000_000, Measured: true, Machine: "vermissian",
 	})
 }
+
+// TestSizeOfMachineSkipsRoutedRuns: a run that routes placed on another machine does not name the machine the command is
+// judged on, since a request with no routes never goes there; the newest run the command placed itself does.
+func TestSizeOfMachineSkipsRoutedRuns(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	argv := []string{"make", "check"}
+	recordSizedRun(t, s, ProcessRun{
+		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian",
+		RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
+		Ended: ledgerTime(100), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
+	})
+	recordSizedRun(t, s, ProcessRun{
+		Kind: ProcessRunStepGate, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "gnomon/16",
+		Runner: "box", RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400}, Killed: ptrTo(false),
+		Ended: ledgerTime(200), MachineLoadStart: ptrTo(50.0), MachineLoadEnd: ptrTo(50.0),
+	})
+	size, err := s.CommandSize(t.Context(), "orrery", "", "", argv)
+	if err != nil {
+		t.Fatalf("CommandSize: %v", err)
+	}
+	if size.Machine != "vermissian" {
+		t.Fatalf("CommandSize machine = %q, want vermissian: the routed run on gnomon names no machine", size.Machine)
+	}
+}

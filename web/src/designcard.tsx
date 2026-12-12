@@ -219,9 +219,10 @@ function ContractMark({ stand, epic }: { stand: Stand; epic: EpicNode | undefine
 
 // DraftRow draws a draft, a contract the design's stage is writing and has not yet proposed (round 8's drafting row): its
 // document mark in the node's dashed colour, its short id and title, its level of care, and its foot, when it was first
-// written and that it is not proposed yet. It has no start-order position and no after-edges, so its starts cell is
-// empty. It opens its contract as a row does.
-function DraftRow({ draft, onOpen }: { draft: DesignDraft; onOpen: (id: string) => void }): JSX.Element {
+// written and that it is not proposed yet. It has no start-order position. Its starts cell holds chips, what it starts
+// after, as a contract's row draws them, and is empty for a draft ordered after nothing, whose order is not said yet. It
+// opens its contract as a row does.
+function DraftRow({ draft, chips, onOpen }: { draft: DesignDraft; chips: AfterChip[]; onOpen: (id: string) => void }): JSX.Element {
   return (
     <button type="button" class="tr design-contract" data-contract={draft.id} onClick={() => onOpen(draft.id)}>
       <span class="cmark2 draft">
@@ -239,7 +240,7 @@ function DraftRow({ draft, onOpen }: { draft: DesignDraft; onOpen: (id: string) 
           <span class={`chip care ${ratingTone(draft.care)}`}>{draft.care}</span>
         )}
       </span>
-      <span class="wide" />
+      <span class="wide">{chips.length > 0 && <AfterChips chips={chips} />}</span>
       <span class="end full">
         <span class="pill" data-tone="live">
           being drafted
@@ -337,7 +338,7 @@ export function DesignCard(props: DesignCardProps): JSX.Element {
           );
         })}
         {design.drafts.map((draft) => (
-          <DraftRow key={draft.id} draft={draft} onOpen={onOpenContract} />
+          <DraftRow key={draft.id} draft={draft} chips={afterChipsOf(draft, ordered, gets)} onOpen={onOpenContract} />
         ))}
       </div>
     </div>

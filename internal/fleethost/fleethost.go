@@ -91,6 +91,12 @@ type AttachWaitFeed interface {
 	AttachWait() (hostexec.AttachWait, <-chan struct{})
 }
 
+// StallFeed is a FollowFeed that also reports the stall of its follow's gate, as hostexec.StallWatcher describes. A
+// FollowFeed that is not one reports no stall.
+type StallFeed interface {
+	Stall() (hostexec.Stall, <-chan struct{})
+}
+
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
 // Work and reports its reachability and heartbeat. Clock supplies the timers the holder operations wait on. Logger
 // receives what the Host logs.

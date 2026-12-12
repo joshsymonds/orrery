@@ -130,7 +130,9 @@ func (r *unreadRig) reasonOf(t *testing.T, project string) WaitReason {
 }
 
 // waitBehindHolder runs the holder, then queues capture "b" of epic-b, unit cap-b, task T3, which waits for memory
-// behind it on the readable host. It returns b's call and its request id.
+// behind it on the readable host, and takes the room-unused wake that wait gives: the holder's whole peak is counted,
+// and the host's reading, which never shows the holder's scope, still has room for b. It returns b's call and its
+// request id.
 func (r *unreadRig) waitBehindHolder(t *testing.T) (*call, string) {
 	t.Helper()
 	r.runHolder(t)
@@ -139,7 +141,7 @@ func (r *unreadRig) waitBehindHolder(t *testing.T) (*call, string) {
 	if reason := r.reasonOf(t, "b"); reason != WaitMemory {
 		t.Fatalf("b waits for %q, want memory behind the holder's peak", reason)
 	}
-	r.none(t)
+	wantReasons(t, r.next(t), WakeRoomUnused)
 	return waiter, waitingID(t, r.b, "b")
 }
 
@@ -284,11 +286,11 @@ func TestUnreadHostWaitAdmitRulingGrantsOnUnreadHost(t *testing.T) {
 		}
 	}
 
-	ruling := UnreadAdmit{
+	ruling := AdmitRuling{
 		Request: waitingID(t, r.b, "c"), Maker: "warden", Reason: "the host runs work; only its readings are missing",
 	}
-	if err := r.b.AdmitUnread(ruling); err != nil {
-		t.Fatalf("AdmitUnread: %v", err)
+	if err := r.b.Admit([]AdmitRuling{ruling}); err != nil {
+		t.Fatalf("Admit: %v", err)
 	}
 	awaitGrant(t, admitted)
 	r.quiet()
@@ -297,15 +299,15 @@ func TestUnreadHostWaitAdmitRulingGrantsOnUnreadHost(t *testing.T) {
 		t.Fatalf("running on %s = %+v, want cap-c alone, admitted by %+v", testHost, board.Running, ruling)
 	}
 	if len(board.Waiting) != 1 || board.Waiting[0].Ref != "cap-b" || board.Waiting[0].Reason != WaitHostUnread ||
-		board.Waiting[0].Admit != (UnreadAdmit{}) {
+		board.Waiting[0].Admit != (AdmitRuling{}) {
 		t.Fatalf("waiting on %s = %+v, want cap-b alone, still on host unread with no ruling", testHost, board.Waiting)
 	}
 	if board.Sample.Read {
 		t.Fatalf("sample of %s = %+v, want it still unread: the ruling reads nothing", testHost, board.Sample)
 	}
 
-	err := r.b.AdmitUnread(UnreadAdmit{Request: "999", Maker: "warden", Reason: "no such request"})
+	err := r.b.Admit([]AdmitRuling{{Request: "999", Maker: "warden", Reason: "no such request"}})
 	if !errors.Is(err, ErrNotWaiting) {
-		t.Fatalf("AdmitUnread of a request that does not wait = %v, want ErrNotWaiting", err)
+		t.Fatalf("Admit of a request that does not wait = %v, want ErrNotWaiting", err)
 	}
 }

@@ -418,8 +418,10 @@ func TestPassMakesNoHostCallCarry(t *testing.T) {
 		if run := lintRunOf(t, s, driveHeld); run.State == store.NodeEnded || run.Outcome != "" {
 			t.Errorf("lint run = %+v, want not ended while its call hangs", run)
 		}
-		// The stall check, which an idle epic would be parked by, leaves an epic with a call under way alone.
-		if err = rig.runner.stallCheck(ctx, stallable{epic: driveHeld}, false); err != nil {
+		// The stall check, which an idle epic would be parked by, leaves an epic with a call under way alone. It is
+		// given the epic at the revision it has, so the call alone keeps it from being judged.
+		candidate := stallable{epic: driveHeld, revision: flow.Epic.Revision}
+		if err = rig.runner.stallCheck(ctx, candidate, false); err != nil {
 			t.Fatalf("stallCheck: %v", err)
 		}
 		if _, stalled, err := s.LatestStall(ctx, driveHeld); err != nil || stalled {

@@ -460,18 +460,6 @@ SELECT epic, task, COUNT(*) AS steps FROM steps WHERE epic <> '' GROUP BY epic, 
 -- name: ListLimitedSteps :many
 SELECT * FROM steps WHERE end_value = '' AND loop_limited = 1 ORDER BY started, id;
 
--- name: ListCallerSteps :many
-SELECT sqlc.embed(steps), sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
-       sessions.pane AS caller_pane, sessions.state AS caller_state
-FROM steps
-JOIN sessions ON sessions.id = steps.caller
-WHERE steps.end_value <> '' AND steps.caller <> ''
-  AND NOT EXISTS (
-      SELECT 1 FROM caller_events
-      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
-  )
-ORDER BY steps.ended, steps.id;
-
 -- name: ListPendingCallerSteps :many
 SELECT * FROM steps
 WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
@@ -480,9 +468,6 @@ WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
       WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
   )
 ORDER BY steps.ended, steps.id;
-
--- name: ListRunningCallerSteps :many
-SELECT * FROM steps WHERE end_value = '' AND caller = ? ORDER BY started, id;
 
 -- name: InsertStepCallerWakeOnce :exec
 INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?);
@@ -1614,17 +1599,17 @@ UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash
     stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
--- name: MarkEvidenceCaptureDelivered :exec
-UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
-
 -- name: MarkEvidenceCaptureSettled :exec
 UPDATE evidence_captures SET settled = 1 WHERE id = ?;
 
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
--- name: ListUndeliveredEvidenceCaptures :many
-SELECT * FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id;
+-- name: ListUnrecordedEvidenceCaptureEnds :many
+SELECT * FROM evidence_captures WHERE state = 'ended' AND EXISTS (
+    SELECT 1 FROM pending_work WHERE pending_work.kind = 'capture' AND pending_work.work = evidence_captures.id
+    AND pending_work.ended = 0)
+ORDER BY ended, id;
 
 -- name: ListEvidenceCapturesAt :many
 SELECT * FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id;
@@ -1659,7 +1644,8 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended = 0))))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1668,7 +1654,8 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended = 0))))
 ORDER BY r.created, r.id;
 
 -- name: ListWaitingBriefsPastFailedStart :many
@@ -1992,6 +1979,33 @@ ON CONFLICT (event, session) DO NOTHING;
 
 -- name: CountCallerEvent :one
 SELECT COUNT(*) FROM caller_events WHERE event = ? AND session = ?;
+
+-- name: InsertPendingWork :exec
+INSERT INTO pending_work (session, kind, work, event, started, ended)
+VALUES (sqlc.arg(session), sqlc.arg(kind), sqlc.arg(work), sqlc.arg(event), sqlc.arg(started), 0);
+
+-- name: EndPendingWork :exec
+UPDATE pending_work SET ended = sqlc.arg(ended)
+WHERE kind = sqlc.arg(kind) AND work = sqlc.arg(work) AND ended = 0;
+
+-- name: ListOpenPendingWork :many
+SELECT * FROM pending_work
+WHERE pending_work.session = sqlc.arg(session) AND (pending_work.ended = 0 OR NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+))
+ORDER BY started, kind, work;
+
+-- name: ListOwedPendingWork :many
+SELECT sqlc.embed(pending_work), sessions.id AS caller_id, sessions.kind AS caller_kind,
+       sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM pending_work
+JOIN sessions ON sessions.id = pending_work.session
+WHERE pending_work.ended <> 0 AND NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+)
+ORDER BY pending_work.ended, pending_work.kind, pending_work.work;
 
 -- name: UpsertEpicSeen :exec
 INSERT INTO epic_seen (epic, at) VALUES (?, ?)
@@ -2576,6 +2590,11 @@ UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(cont
 DELETE FROM design_edges
 WHERE design = sqlc.arg(design) AND contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
+-- name: DeleteEdgesOutsideDesign :exec
+-- Deletes every edge that names member on either side and belongs to a design other than design.
+DELETE FROM design_edges
+WHERE (contract = sqlc.arg(member) OR after = sqlc.arg(member)) AND design <> sqlc.arg(design);
+
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
 FROM design_edges AS edges
@@ -2584,15 +2603,16 @@ WHERE edges.contract = ?
 ORDER BY edges.after;
 
 -- name: ListPredecessorStates :many
+-- A predecessor that is still a draft has no contract_states row: it reads as state 'draft' since the draft's created.
 SELECT edges.after AS contract,
        CAST(COALESCE((
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), '') AS TEXT) AS state,
+       ), (SELECT 'draft' FROM contract_drafts AS drafts WHERE drafts.id = edges.after), '') AS TEXT) AS state,
        CAST(COALESCE((
            SELECT newest.at FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS state_at,
+       ), (SELECT drafts.created FROM contract_drafts AS drafts WHERE drafts.id = edges.after), 0) AS INTEGER) AS state_at,
        CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
        CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
@@ -3047,8 +3067,8 @@ ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
     machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu,
-    peak_vram_bytes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    peak_vram_bytes, grant, longest_stall_usec, held_usec)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetProcessRun :one
@@ -3093,11 +3113,13 @@ LIMIT sqlc.arg(max_runs);
 -- name: LatestTaskCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND epic = sqlc.arg(epic) AND task = sqlc.arg(task)
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: LatestCommandMachine :one
 SELECT machine, host, machine_instance FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
+  AND runner = ''
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
@@ -3118,6 +3140,13 @@ ORDER BY g.ended DESC, g.id DESC;
 SELECT run_usec FROM process_runs
 WHERE repository = sqlc.arg(repository) AND kind = sqlc.arg(kind) AND command_key = sqlc.arg(command_key)
     AND machine = sqlc.arg(machine) AND exit = 0 AND killed = 0 AND run_usec > 0
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
+
+-- name: NewestPassingStalls :many
+SELECT longest_stall_usec FROM process_runs
+WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
+    AND exit = 0 AND killed = 0 AND longest_stall_usec IS NOT NULL
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
 
@@ -3525,6 +3554,15 @@ SELECT * FROM notice_history WHERE alert_id = ? AND alert_id <> '';
 
 -- name: ListOpenAlertNoticeHistory :many
 SELECT * FROM notice_history WHERE alert_id <> '' AND cleared = 0 ORDER BY time, id;
+
+-- name: GetNewestAlertNoticeHistory :one
+SELECT * FROM notice_history
+WHERE alert_id <> '' AND host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+ORDER BY id DESC LIMIT 1;
+
+-- name: SetAlertNoticeHistoryBody :exec
+UPDATE notice_history SET body = ? WHERE alert_id = ? AND alert_id <> '';
 
 -- name: MarkAlertNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1 WHERE alert_id = ? AND cleared = 0;

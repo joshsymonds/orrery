@@ -2369,7 +2369,12 @@ type DesignDraft struct {
 	// The unix seconds the draft was first written.
 	Created int64 `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
 	// The unix seconds the draft was last written.
-	Updated       int64 `protobuf:"varint,9,opt,name=updated,proto3" json:"updated,omitempty"`
+	Updated int64 `protobuf:"varint,9,opt,name=updated,proto3" json:"updated,omitempty"`
+	// The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+	After []string `protobuf:"bytes,10,rep,name=after,proto3" json:"after,omitempty"`
+	// The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+	// ordered with none.
+	StartsAfter   []*DesignStartAfter `protobuf:"bytes,11,rep,name=starts_after,json=startsAfter,proto3" json:"starts_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2467,10 +2472,25 @@ func (x *DesignDraft) GetUpdated() int64 {
 	return 0
 }
 
-// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+func (x *DesignDraft) GetAfter() []string {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+func (x *DesignDraft) GetStartsAfter() []*DesignStartAfter {
+	if x != nil {
+		return x.StartsAfter
+	}
+	return nil
+}
+
+// DesignStartAfter is one contract or draft a design's contract or draft starts after, with the reason it starts after
+// it.
 type DesignStartAfter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The id of the contract the design's contract starts after.
+	// The id of the contract or draft it starts after.
 	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
 	// Why the contract starts after it. Empty when none is given.
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -2535,14 +2555,14 @@ type DesignContract struct {
 	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	// The contract's place in its design's start order, counted from 1.
 	Position int64 `protobuf:"varint,5,opt,name=position,proto3" json:"position,omitempty"`
-	// The ids of the contracts this one starts after, all of the same design. Empty names none.
+	// The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
 	After []string `protobuf:"bytes,6,rep,name=after,proto3" json:"after,omitempty"`
 	// The id of the epic made from the contract, or empty when none has been made.
 	Epic string `protobuf:"bytes,7,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The phase of that epic, or empty when none has been made.
 	EpicPhase string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
-	// The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-	// none.
+	// The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+	// ordered with none.
 	StartsAfter   []*DesignStartAfter `protobuf:"bytes,9,rep,name=starts_after,json=startsAfter,proto3" json:"starts_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3322,7 +3342,7 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\n" +
 	"_place_colB\f\n" +
 	"\n" +
-	"_place_row\"\xdd\x01\n" +
+	"_place_row\"\xb3\x02\n" +
 	"\vDesignDraft\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
@@ -3334,7 +3354,10 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x05words\x18\x06 \x01(\tR\x05words\x12\x16\n" +
 	"\x06writer\x18\a \x01(\tR\x06writer\x12\x18\n" +
 	"\acreated\x18\b \x01(\x03R\acreated\x12\x18\n" +
-	"\aupdated\x18\t \x01(\x03R\aupdated\"@\n" +
+	"\aupdated\x18\t \x01(\x03R\aupdated\x12\x14\n" +
+	"\x05after\x18\n" +
+	" \x03(\tR\x05after\x12>\n" +
+	"\fstarts_after\x18\v \x03(\v2\x1b.orrery.v1.DesignStartAfterR\vstartsAfter\"@\n" +
 	"\x10DesignStartAfter\x12\x14\n" +
 	"\x05after\x18\x01 \x01(\tR\x05after\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x91\x02\n" +
@@ -3469,24 +3492,25 @@ var file_orrery_v1_designs_proto_depIdxs = []int32{
 	16, // 27: orrery.v1.DesignStage.ledger:type_name -> orrery.v1.DesignLedgerItem
 	26, // 28: orrery.v1.Design.contracts:type_name -> orrery.v1.DesignContract
 	24, // 29: orrery.v1.Design.drafts:type_name -> orrery.v1.DesignDraft
-	25, // 30: orrery.v1.DesignContract.starts_after:type_name -> orrery.v1.DesignStartAfter
-	23, // 31: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
-	16, // 32: orrery.v1.DesignsDisposeResponse.item:type_name -> orrery.v1.DesignLedgerItem
-	0,  // 33: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
-	2,  // 34: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
-	29, // 35: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
-	31, // 36: orrery.v1.Designs.Dispose:input_type -> orrery.v1.DesignsDisposeRequest
-	33, // 37: orrery.v1.Designs.Begin:input_type -> orrery.v1.DesignsBeginRequest
-	1,  // 38: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
-	3,  // 39: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
-	30, // 40: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
-	32, // 41: orrery.v1.Designs.Dispose:output_type -> orrery.v1.DesignsDisposeResponse
-	34, // 42: orrery.v1.Designs.Begin:output_type -> orrery.v1.DesignsBeginResponse
-	38, // [38:43] is the sub-list for method output_type
-	33, // [33:38] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	25, // 30: orrery.v1.DesignDraft.starts_after:type_name -> orrery.v1.DesignStartAfter
+	25, // 31: orrery.v1.DesignContract.starts_after:type_name -> orrery.v1.DesignStartAfter
+	23, // 32: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
+	16, // 33: orrery.v1.DesignsDisposeResponse.item:type_name -> orrery.v1.DesignLedgerItem
+	0,  // 34: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
+	2,  // 35: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
+	29, // 36: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
+	31, // 37: orrery.v1.Designs.Dispose:input_type -> orrery.v1.DesignsDisposeRequest
+	33, // 38: orrery.v1.Designs.Begin:input_type -> orrery.v1.DesignsBeginRequest
+	1,  // 39: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
+	3,  // 40: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
+	30, // 41: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
+	32, // 42: orrery.v1.Designs.Dispose:output_type -> orrery.v1.DesignsDisposeResponse
+	34, // 43: orrery.v1.Designs.Begin:output_type -> orrery.v1.DesignsBeginResponse
+	39, // [39:44] is the sub-list for method output_type
+	34, // [34:39] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_designs_proto_init() }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -8,6 +9,7 @@ import { DesignCard, type DesignCardProps } from "./designcard";
 import { DesignPage, type DesignPageProps } from "./designpage";
 import { at } from "./fixtures/clock";
 import {
+  acceptedAll,
   designOf,
   draftsOf,
   feed,
@@ -21,6 +23,7 @@ import {
   quietHours,
   recordOf,
 } from "./fixtures/design";
+import { DesignStartAfterSchema } from "./gen/orrery/v1/designs_pb";
 import { noticeClock } from "./noticewords";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
@@ -104,7 +107,7 @@ test("DraftRowWeb: a draft's row follows the proposed contracts, and the drafts 
     assert.deepEqual(rowIds(container), [feed, office, pilots, history, portNames, quietHours]);
   }));
 
-test("DraftRowWeb: a draft's row is being drafted in the live tone, with a dashed mark, and no start-order position or after-edges", () =>
+test("DraftRowWeb: a draft's row is being drafted in the live tone, with a dashed mark, no start-order position and, ordered after nothing, no after-edges", () =>
   withCard({ design: proposedWithDrafts, contracts: listed, gets: proposedGets(), onOpenContract: () => undefined }, (container) => {
     const row = draftRowOf(container, portNames);
     assert.equal(textOf(row.querySelector(".pill")), "being drafted");
@@ -119,6 +122,42 @@ test("DraftRowWeb: a draft's row is being drafted in the live tone, with a dashe
       "the order map does not hold exactly the four proposed contracts",
     );
   }));
+
+test("DraftRowWeb: a draft ordered after a contract and a draft draws a chip for each in its starts cell, with the edge's reason as its tip", () => {
+  const [ports, quiet] = draftsOf();
+  quiet.after = [feed, portNames];
+  quiet.startsAfter = [
+    create(DesignStartAfterSchema, { after: feed, reason: "it holds the feed's changes overnight" }),
+    create(DesignStartAfterSchema, { after: portNames }),
+  ];
+  return withCard(
+    { design: designOf(acceptedAll(["released", "built", "built", "held"]), [ports, quiet]), onOpenContract: () => undefined },
+    (container) => {
+      const row = draftRowOf(container, quietHours);
+      assert.equal(textOf(row.querySelector(".afters .ink-3")), "after");
+      const chips = [...row.querySelectorAll<HTMLElement>(".afters .chip.after")];
+      assert.deepEqual(chips.map(textOf), ["change-feed", "port-names"]);
+      assert.equal(chips[0].title, "it holds the feed's changes overnight");
+      assert.ok(chips[0].classList.contains("ok"), "a chip of a released contract is not met");
+      assert.ok(!chips[1].classList.contains("ok") && !chips[1].classList.contains("attention"), "a chip of a draft is met or broken");
+      assertNone(draftRowOf(container, portNames).querySelector(".afters"), "a draft ordered after nothing holds after-edges");
+    },
+  );
+});
+
+test("DraftRowWeb: a held contract that starts after a draft waits for it by name, and its chip is neither met nor broken", () => {
+  const design = designOf(acceptedAll(["released", "released", "released", "held"]), draftsOf());
+  const held = design.contracts.find((contract) => contract.id === history);
+  assert.ok(held, "the fixture holds alert-history");
+  held.after = [...held.after, portNames];
+  return withCard({ design, onOpenContract: () => undefined }, (container) => {
+    const row = draftRowOf(container, history);
+    assert.equal(textOf(row.querySelector(".pill")), "waits for port-names");
+    const chip = [...row.querySelectorAll<HTMLElement>(".afters .chip.after")].find((found) => textOf(found) === "port-names");
+    assert.ok(chip, "the draft it starts after is not a chip");
+    assert.ok(!chip.classList.contains("ok") && !chip.classList.contains("attention"), "a chip of a draft is met or broken");
+  });
+});
 
 test("DraftRowWeb: a draft's foot reads being drafted since its time, formatted as the card's other times, and not proposed yet", () =>
   withCard({ design: designOf({}, draftsOf()), onOpenContract: () => undefined }, (container) => {

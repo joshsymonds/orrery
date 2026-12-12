@@ -353,8 +353,18 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	}); err != nil {
 		return fmt.Errorf("insert step %s: %w", op.ID, err)
 	}
+	// A step whose caller resolves to a sessions row is work that row's session waits on. Its pending row is written in
+	// this write, so the step's row and its pending row commit or roll back together.
+	if caller != "" {
+		return BeginWork(ctx, queries, PendingWork{
+			Session: caller, Kind: stepWorkKind, Work: op.ID, Event: stepEventPrefix + op.ID, Started: now,
+		})
+	}
 	return nil
 }
+
+// stepWorkKind is the kind of pending work a step is: the work of a step whose caller waits on it until the step ends.
+const stepWorkKind = "step"
 
 func (op StepReturn) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
 	row, err := requireStep(ctx, queries, op.ID)
@@ -517,6 +527,12 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
 	}
+	// A step with a caller has a pending row that ends with the step, in this write. EndWork keeps the first end.
+	if row.Caller != "" {
+		if workErr := EndWork(ctx, queries, stepWorkKind, op.ID, now); workErr != nil {
+			return workErr
+		}
+	}
 	// A step's first end is logged to its design, when the step is a design step. A repeated end logs nothing.
 	if row.EndValue == "" {
 		err = appendStepEndLine(ctx, queries, op, row, now)
@@ -657,16 +673,6 @@ func (s *Store) LimitedSteps(ctx context.Context) ([]StepRow, error) {
 	rows, err := sqlcgen.New(s.read).ListLimitedSteps(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list limited steps: %w", err)
-	}
-	return toStepRows(rows)
-}
-
-// RunningCallerSteps returns the steps still running whose caller is the sessions row caller, ordered by start time
-// then id.
-func (s *Store) RunningCallerSteps(ctx context.Context, caller string) ([]StepRow, error) {
-	rows, err := sqlcgen.New(s.read).ListRunningCallerSteps(ctx, caller)
-	if err != nil {
-		return nil, fmt.Errorf("list running caller steps: %w", err)
 	}
 	return toStepRows(rows)
 }

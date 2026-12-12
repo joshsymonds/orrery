@@ -720,6 +720,48 @@
     }
   },
   {
+    "name": "evidence_captures",
+    "description": "List the captures at a commit for this session, one line per capture as orrery renders it. No lines come back when the commit has none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "the commit whose captures are listed"
+        }
+      },
+      "required": [
+        "commit"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_leave",
+    "description": "Leave evidence runs unattached for the reason given, instead of attaching a capture to them. Returns the runs left, one line each: id, item, phase and state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "briefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the ids of the evidence runs to leave unattached; at least one"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why the runs are left unattached"
+        }
+      },
+      "required": [
+        "briefs",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "contract_accept",
     "description": "Accept a stored contract by id, with the owner's words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
@@ -1022,7 +1064,7 @@
   },
   {
     "name": "design_get",
-    "description": "Return a design by id, with its contracts, the contracts each starts after and its state. The id of a contract returns the design of one that holds it, a contract proposed with no design.",
+    "description": "Return a design by id, with its contracts and drafts, what each starts after and its state. The id of a contract returns the design of one that holds it, a contract proposed with no design.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1039,7 +1081,7 @@
   },
   {
     "name": "design_list",
-    "description": "List every design, with its contracts, sorted by id. A contract proposed with no design is listed as a design of one.",
+    "description": "List every design, with its contracts and drafts, sorted by id. A contract proposed with no design is listed as a design of one.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
@@ -1049,16 +1091,16 @@
   },
   {
     "name": "design_order",
-    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. With remove true, the stored edge that contract starts after after is removed instead and reason is ignored; removing an edge that is not stored is an error naming both contracts. An edge is read when the contract's epic is created, and again at each check while that epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it starts when the contracts it still starts after have shipped, at once when none is left. No edge holds an epic that has started. Returns the design as it now stands.",
+    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Either may be a draft of the design, so a design's order can be recorded before its contracts are proposed, and a draft proposed under its id keeps its edges. Ordering an edge that is already stored replaces its reason when reason is given. With remove true, the stored edge that contract starts after after is removed instead and reason is ignored; removing an edge that is not stored is an error naming both contracts. An edge is read when the contract's epic is created, and again at each check while that epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it starts when the contracts it still starts after have shipped, at once when none is left. No edge holds an epic that has started. Returns the design as it now stands.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "after": {
-          "description": "the id of the contract that the contract starts after",
+          "description": "the id of the contract or draft that the contract starts after",
           "type": "string"
         },
         "contract": {
-          "description": "the id of the contract that starts after the other",
+          "description": "the id of the contract or draft that starts after the other",
           "type": "string"
         },
         "design": {
@@ -1084,7 +1126,7 @@
   },
   {
     "name": "design_research",
-    "description": "Start a read-only scout step that answers question about repository at revision, for design, and store the step on the design. The scout reads in a temporary worktree at that commit, so later edits and branch switches in the checkout it came from do not change what it reads. Returns the step, whose revision is the commit read; its report is in design_stage once the step returns, and says how far that commit is behind origin's default branch.",
+    "description": "Start a read-only scout step that answers question about repository at revision, for design, and store the step on the design. The scout reads in a temporary worktree at that commit, so later edits and branch switches in the checkout it came from do not change what it reads. Returns the step, whose revision is the commit read; design_stage reads its report, with part report and the step's id, once the step returns, and the report says how far that commit is behind origin's default branch.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1115,7 +1157,7 @@
   },
   {
     "name": "design_reproduce",
-    "description": "Run command in repository at revision through a read-only test runner step, and store the step on design. Returns the step; its output is in design_stage once the step returns.",
+    "description": "Run command in repository at revision through a read-only test runner step, and store the step on design. Returns the step; design_stage reads its output, with part report and the step's id, once the step returns.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1147,12 +1189,44 @@
   },
   {
     "name": "design_stage",
-    "description": "Return the contract stage of a design: the research and reproduction steps it started, each with its status and its report once it returns, and each contract's and draft's counted steelman passes.",
+    "description": "Read the contract stage of a design, by part. Without part, it returns the one-screen text summary: its steps, the running ones first and then the newest, each as one line with its id, kind and status, a steelman pass's verdict and whether it counted, the size of its report and its subject; each contract and draft with its counted passes; the open ledger items and the unanswered questions, each as its id and one line; and each part with its item count and byte size. With part, it returns that part, one of steps, passes, ledger, questions, approaches, log, delegations, choice, step, report, item, question, approach, line and delegation. steps, passes, ledger, questions, approaches, log and delegations give one line per item, 50 from offset by default, and an offset <n> continues line when items remain past them; open narrows steps to the running steps, ledger to the open items and questions to the unanswered ones. step (with step) returns one step's record as protobuf JSON, with a steelman pass's whole return and without its report, and report (with step) returns that step's report as text. item (with item such as S2), question (with question such as 3), and approach, line and delegation (each with seq) return that item whole as protobuf JSON, and choice returns the chosen approach. choice, step, report, item, question, approach, line and delegation return limit runes from offset, 8000 by default, and name the offset that continues when text remains past them.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "design": {
           "description": "the id of the design or contract whose stage to read",
+          "type": "string"
+        },
+        "item": {
+          "description": "the id of the ledger item to read, such as S2: required with part item, and refused with any other part",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items of a list part, or runes of choice or of an item, to read: 50 items or 8000 runes when omitted or 0; needs a part",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "the first item of a list part, or the first rune of choice or of an item, to read: 0 when omitted; needs a part",
+          "type": "integer"
+        },
+        "open": {
+          "description": "true to list only what is still open: the running steps with part steps, the open items with part ledger, or the unanswered questions with part questions; refused with any other part",
+          "type": "boolean"
+        },
+        "part": {
+          "description": "the part of the stage to read: steps, passes, ledger, questions, approaches, log or delegations, one line per item; choice, the chosen approach; or step, report, item, question, approach, line or delegation, one item. Omit it for the one-screen summary",
+          "type": "string"
+        },
+        "question": {
+          "description": "the id of the question to read, as design_ask gave it, such as 3: required with part question, and refused with any other part",
+          "type": "integer"
+        },
+        "seq": {
+          "description": "the seq of the approach, log line or delegation to read, such as 2: required with part approach, line or delegation, and refused with any other part",
+          "type": "integer"
+        },
+        "step": {
+          "description": "the id of the step to read, as part steps lists it: required with part step and with part report, and refused with any other part",
           "type": "string"
         }
       },
@@ -1387,7 +1461,7 @@
   },
   {
     "name": "design_steelman",
-    "description": "Run one steelman pass on the contract or draft named by contract, of design; a design of one may leave contract empty. Each pass tests one contract, whole, with its siblings in brief. A call is a discovery pass when that contract has no counted discovery or fresh is set, and its findings join the ledger open; otherwise it is the closure pass on delta against the frozen ledger's items that name the contract or none, and delta is required. Passes have no budget: each call runs one, and a design may run as many as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass of the same contract is still running.",
+    "description": "Run one steelman pass on the contract or draft named by contract, of design; a design of one may leave contract empty. Each pass tests one contract, whole, with its siblings in brief. A call is a discovery pass when that contract has no counted discovery or fresh is set, and its findings join the ledger open; otherwise it is the closure pass on delta against the frozen ledger's items that name the contract or none, and delta is required. Passes have no budget: each call runs one, and a design may run as many as its work needs. Returns the step; design_stage lists its verdict once it returns, and reads its whole return with part step and the step's id. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass of the same contract is still running.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

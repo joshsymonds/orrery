@@ -38,7 +38,9 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 // again on the agent's clock, until it answers, its lock is free, or it speaks another wire version. No attempt is stopped
 // and no holder is sent a stop for it. When the follow's first attempt fails so, the follow pushes an attach wait that starts
 // at that attempt, before any output, and once it attaches after that, it pushes an attach wait that says so. A push's
-// answer does not hold or restart the follow (see attachAwaiting).
+// answer does not hold or restart the follow (see attachAwaiting). Once the follow has attached its holder, the tender reads the
+// holder's pulse on each tick of the agent's clock until the follow ends, and pushes the stall reports the pulse calls for (see
+// watchStall).
 func (a *Agent) Follow(
 	ctx context.Context,
 	work *fleetv1.Work,
@@ -234,6 +236,12 @@ type tender struct {
 	// reported has not been reported as attached (see reportWait). Only the follow's run reads and sets them.
 	attempts int
 	waiting  bool
+	// watching is set once the follow has attached its holder, and stopWatch ends the stall watch that the attach starts (see
+	// startWatch). Only the follow's run reads and sets them.
+	watching  bool
+	stopWatch func()
+	// stall is the stall the follow has reported of its holder's run, which guards its own fields (see stallWatch).
+	stall stallWatch
 
 	// mu guards every field below.
 	mu sync.Mutex
@@ -300,11 +308,12 @@ type streamEnd struct {
 // holder's lock, and a later holder of the session may hold that lock before the stop is due, so the follow does not wait on it.
 func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 	defer t.finish()
+	defer t.endWatch()
 	from := t.from
 	for {
 		end, err := t.follow(ctx, from)
 		if err != nil {
-			return nil, err
+			return nil, t.runErr(err)
 		}
 		if end.done {
 			go t.stopScope(ctx)
@@ -355,7 +364,7 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 	case err != nil:
 		return streamEnd{}, err
 	}
-	if err = t.reportAttached(ctx); err != nil {
+	if err = t.reportAttach(ctx); err != nil {
 		t.detach(conn)
 		return streamEnd{}, err
 	}

@@ -592,7 +592,7 @@ func (read restRead) resting(epic store.EpicRow, flow workflow.Workflow, reg map
 // waits for the drive to end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's
 // (hostexec.WithPass), so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been
 // passed, each epic that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk
-// last decided on.
+// last decided on and the revision the pass left it at.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	ctx = hostexec.WithPass(ctx)
 	r.passHeld(ctx)
@@ -622,9 +622,15 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 			planned[epic.ID] = true
 		}
 		// An epic that started nothing and may stall is checked for one: an idle one is parked or woken (see stallCheck),
-		// whether or not a plan run is running. Any other epic is not read for a stall.
+		// whether or not a plan run is running. Any other epic is not read for a stall. The check judges the epic only
+		// at the revision the pass left it at: the one its walk last decided on, or the one it was listed at when the
+		// pass did not walk it.
 		if !walked.started && mayStall(epic) {
-			candidates = append(candidates, stallable{epic: epic.ID, decided: walked.decided})
+			revision := epic.Revision
+			if walked.decided != nil {
+				revision = walked.decided.Epic.Revision
+			}
+			candidates = append(candidates, stallable{epic: epic.ID, revision: revision, decided: walked.decided})
 		}
 	}
 	r.planner.PassOnly(ctx, func(epic string) bool { return planned[epic] })

@@ -104,7 +104,7 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 			rootFS: nodeHealthFS(cpus),
 			now:    func() time.Time { return at },
 			gpus: func(context.Context) (hostload.GPUs, error) {
-				return hostload.GPUs{}, nil
+				return hostload.GPUs{Count: 2, Busy: 37.5, VRAMTotal: 8589934592, VRAMUsed: 2147483648}, nil
 			},
 		})
 
@@ -133,6 +133,10 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 			MemTotal:          16384000,
 			MemAvailable:      4096000,
 			Cpus:              int64(cpus),
+			Gpus:              2,
+			GpuBusy:           37.5,
+			VramTotal:         8589934592,
+			VramUsed:          2147483648,
 			GateSliceCpuUsec:  5000,
 			GateSliceMemory:   1048576,
 			Scopes:            map[string]uint64{"run-1.scope": 2097152},

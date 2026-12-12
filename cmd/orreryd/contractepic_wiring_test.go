@@ -20,7 +20,7 @@ func TestContractEpicOwnerAcceptWiringNoTicker(t *testing.T) {
 	proposeWiringContract(t, st)
 
 	passed := make(chan struct{}, 16)
-	host := startCallerWiringHost(t, st, getenv, passed)
+	host := startCallerWiringHost(t, st, getenv, passed, nil)
 	awaitCallerRound(passed)
 	requireNoCallerRound(t, passed)
 

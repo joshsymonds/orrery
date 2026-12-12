@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestNoStepWaitVerb refuses `orrery step wait` with and without --all as a usage error that carries stepUsage. Each
-// exits 2 and sends orreryd nothing.
+// TestNoStepWaitVerb refuses `orrery step wait` with and without --all as the usage error that says
+// `orrery tool --help` lists the tools. Each exits 2 and sends orreryd nothing.
 func TestNoStepWaitVerb(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -29,8 +29,8 @@ func TestNoStepWaitVerb(t *testing.T) {
 			if res.code != exitUsage {
 				t.Errorf("exit status %d, want %d; stderr %q", res.code, exitUsage, res.stderr)
 			}
-			if !strings.HasPrefix(res.stderr, "orrery: "+stepUsage+"\n") {
-				t.Errorf("stderr %q, want a usage error carrying %q", res.stderr, stepUsage)
+			if !strings.Contains(res.stderr, "`orrery tool --help` lists the tools") {
+				t.Errorf("stderr %q, want the usage error saying `orrery tool --help` lists the tools", res.stderr)
 			}
 			if got := fake.received(); len(got) != 0 {
 				t.Errorf("orreryd received %q, want nothing", got)

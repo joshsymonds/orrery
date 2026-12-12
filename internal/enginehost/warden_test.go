@@ -31,7 +31,7 @@ func wardenTestQueue() []string {
 
 // wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, the
 // host's last sample, the checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the
-// waiting requests as the broker does. A refuse set makes StopRun, LookAgain and AdmitUnread fail with it, recording
+// waiting requests as the broker does. A refuse set makes StopRun, LookAgain and Admit fail with it, recording
 // nothing.
 type wardenFakeBroker struct {
 	mu      sync.Mutex
@@ -41,23 +41,23 @@ type wardenFakeBroker struct {
 	checks  []time.Duration
 	stops   []grants.RunStop
 	looks   []wardenLookAgain
-	admits  []grants.UnreadAdmit
+	admits  []grants.AdmitRuling
 	refuse  error
 }
 
-// AdmitUnread records the admit ruling it is given and returns nil, or the refusal set.
-func (b *wardenFakeBroker) AdmitUnread(ruling grants.UnreadAdmit) error {
+// Admit records the admit rulings it is given and returns nil, or the refusal set.
+func (b *wardenFakeBroker) Admit(rulings []grants.AdmitRuling) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.refuse != nil {
 		return b.refuse
 	}
-	b.admits = append(b.admits, ruling)
+	b.admits = append(b.admits, rulings...)
 	return nil
 }
 
 // admitted returns the admit rulings the broker was given, in order.
-func (b *wardenFakeBroker) admitted() []grants.UnreadAdmit {
+func (b *wardenFakeBroker) admitted() []grants.AdmitRuling {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.admits)
@@ -215,39 +215,133 @@ func (g *wardenFakeGatherers) asked() []wardenAsk {
 	return slices.Clone(g.asks)
 }
 
-// wardenTell is one notice the owner was given: the host, the warden's words and the board.
+// wardenTell is one word the owner was given: the warden it is from, its cause, its words, its whole text, which ends
+// with the board, and whether it alerted the owner. A tell that alerted the owner was told under a new cause, or says
+// that the standing notice cleared (cleared). One that did not changed the standing notice in place.
 type wardenTell struct {
-	host  string
-	words string
-	board string
+	warden  string
+	cause   string
+	words   string
+	text    string
+	alerted bool
+	cleared bool
 }
 
-// wardenFakeOwner records the notices the owner is given.
+// wardenFakeOwner is the owner of the warden tests. It keeps the notice that stands for each warden as the owner's
+// notices do: a tell under the standing cause changes that notice and alerts no one, any other tell replaces it and
+// alerts the owner, and a clear of a standing notice alerts the owner and leaves none standing. It records every word
+// it is given, in order. at is when a notice it keeps was told.
 type wardenFakeOwner struct {
-	mu    sync.Mutex
-	tells []wardenTell
+	mu       sync.Mutex
+	tells    []wardenTell
+	standing map[string]WardenTold
+	at       time.Time
 }
 
-// Tell records the notice for host.
-func (o *wardenFakeOwner) Tell(_ context.Context, host, words, board string) {
+// Told returns the notice that stands for warden.
+func (o *wardenFakeOwner) Told(_ context.Context, warden string) (WardenTold, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.tells = append(o.tells, wardenTell{host: host, words: words, board: board})
+	told, ok := o.standing[warden]
+	return told, ok
 }
 
-// told returns the notices the owner was given, in order.
+// Tell records the tell, and reports whether it alerted the owner: it did unless cause stands for warden.
+func (o *wardenFakeOwner) Tell(_ context.Context, warden, cause, text string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	told, standing := o.standing[warden]
+	alerted := !standing || told.Cause != cause
+	if alerted {
+		told = WardenTold{Cause: cause, At: o.at}
+	}
+	told.Text = text
+	if o.standing == nil {
+		o.standing = map[string]WardenTold{}
+	}
+	o.standing[warden] = told
+	o.tells = append(o.tells, wardenTell{
+		warden: warden, cause: cause, words: wardenToldWords(text, wardenBoardHead), text: text, alerted: alerted,
+	})
+	return alerted
+}
+
+// Clear records that the notice that stands for warden cleared, and reports whether one stood.
+func (o *wardenFakeOwner) Clear(_ context.Context, warden, text string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	told, standing := o.standing[warden]
+	if !standing {
+		return false
+	}
+	delete(o.standing, warden)
+	o.tells = append(o.tells, wardenTell{
+		warden: warden, cause: told.Cause, words: wardenToldWords(text, wardenBoardHead), text: text, alerted: true,
+		cleared: true,
+	})
+	return true
+}
+
+// told returns the words the owner was given, in order.
 func (o *wardenFakeOwner) told() []wardenTell {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return slices.Clone(o.tells)
 }
 
+// wardenNoLedger is the failure ledger of a warden test that reads none: it records nothing and holds no item.
+type wardenNoLedger struct{}
+
+// RecordFailure records nothing.
+func (wardenNoLedger) RecordFailure(context.Context, store.FailureRecord, time.Time) error {
+	return nil
+}
+
+// FailureItems returns no item.
+func (wardenNoLedger) FailureItems(context.Context, store.FailureFilter) ([]store.FailureItem, error) {
+	return nil, nil
+}
+
 // wardenFakeStore is the store of the warden tests: it holds no open step. It records the command runs it is asked for,
-// and returns the history seeded for each command key, newest first, up to the limit asked.
+// and returns the history seeded for each command key, newest first, up to the limit asked. It records each fault the
+// warden records, and hands it on to ledger, the failure ledger a test sets to read the faults back from, when it has
+// one.
 type wardenFakeStore struct {
 	mu       sync.Mutex
 	commands []wardenCommandRuns
 	history  map[string][]store.ProcessRun
+	faults   []store.FailureRecord
+	ledger   WardenLedger
+}
+
+// RecordFailure records rec, and hands it on to the ledger when the store has one.
+func (s *wardenFakeStore) RecordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) error {
+	s.mu.Lock()
+	s.faults = append(s.faults, rec)
+	ledger := s.ledger
+	s.mu.Unlock()
+	if ledger == nil {
+		return nil
+	}
+	return ledger.RecordFailure(ctx, rec, at)
+}
+
+// FailureItems returns the items of the ledger the store has, and none when it has no ledger.
+func (s *wardenFakeStore) FailureItems(ctx context.Context, filter store.FailureFilter) ([]store.FailureItem, error) {
+	s.mu.Lock()
+	ledger := s.ledger
+	s.mu.Unlock()
+	if ledger == nil {
+		return nil, nil
+	}
+	return ledger.FailureItems(ctx, filter)
+}
+
+// recorded returns the faults the warden recorded, in order.
+func (s *wardenFakeStore) recorded() []store.FailureRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.faults)
 }
 
 // seed sets the history CommandRuns returns for commandKey to runs, newest first.
@@ -441,7 +535,7 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 		},
 		captures:    &wardenFakeCaptures{},
 		gatherers:   &wardenFakeGatherers{},
-		owner:       &wardenFakeOwner{},
+		owner:       &wardenFakeOwner{at: at},
 		steps:       newWardenFakeSteps(),
 		wardenStore: &wardenFakeStore{history: map[string][]store.ProcessRun{}},
 		live:        &wardenFakeLive{runs: map[string]LiveRun{}},
@@ -570,8 +664,8 @@ func checkWardenStart(t *testing.T, start StepStart, result string) {
 // by the warden with its reason; the broker's cancel, which gives its briefs back to waiting and wakes its epic's
 // gatherer, is checked by TestWardenChoiceCarriedOutCancelCapture. Ask sends the named epic's gatherer the briefs and
 // the question. Wait keeps the queue, and a choice may name the warden's next check. Tell gives the owner one notice
-// with the warden's words and the board. Each row also checks that its step is started as a read-only step on the
-// controller, and that its return passes the step's check and schema.
+// with the warden's words and the board, under its cause. Each row also checks that its step is started as a read-only
+// step on the controller, and that its return passes the step's check and schema.
 func TestWardenChoiceCarriedOut(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -614,8 +708,8 @@ func TestWardenChoiceCarriedOut(t *testing.T) {
 		},
 		{
 			name: "tell",
-			result: `{"status":"done","choice":"tell","words":"cap-1 has run past its forecast; stopping it is the ` +
-				`owner's call","reason":"no choice of the engine's fixes it"}`,
+			result: `{"status":"done","choice":"tell","cause":"cap-1 past forecast","words":"cap-1 has run past its ` +
+				`forecast; stopping it is the owner's call","reason":"giving up on a capture is the owner's call"}`,
 			want: wardenEffects{queue: wardenTestQueue(), tells: []string{
 				"cap-1 has run past its forecast; stopping it is the owner's call",
 			}},
@@ -637,32 +731,58 @@ func TestWardenChoiceCarriedOut(t *testing.T) {
 				t.Errorf("effects = %+v, want %+v", got, tt.want)
 			}
 			for _, tell := range f.owner.told() {
-				if !strings.Contains(tell.board, "Board of host box") {
-					t.Errorf("owner's notice holds no board of host box:\n%s", tell.board)
+				if !strings.Contains(tell.text, "Board of host box") {
+					t.Errorf("owner's notice holds no board of host box:\n%s", tell.text)
+				}
+				if tell.warden != "queue warden on box" || tell.cause != "cap-1 past forecast" || !tell.alerted {
+					t.Errorf("tell = %+v, want the first tell of queue warden on box under its cause to alert", tell)
 				}
 			}
 		})
 	}
 }
 
-// TestWardenNoChoiceTellsOwner checks that a step that ends without a done return carries out no choice, and tells the
-// owner that the warden gave none, with how the step ended.
+// TestWardenNoChoiceTellsOwner checks that a step that ends without a done return carries out no choice, records the
+// fault in the failure ledger under the cause no choice, and tells the owner that the warden gave none, with how the
+// step ended. A second such step records a second occurrence and changes the standing notice, alerting no one.
 func TestWardenNoChoiceTellsOwner(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
-	f.steps.queue(store.StepRow{End: stepLoopEndFailed, Reason: "its session ended before it returned"})
+	failed := store.StepRow{
+		End: stepLoopEndFailed, Reason: "its session ended before it returned", Workspace: wardenTestHome,
+	}
+	f.steps.queue(failed)
+	f.steps.queue(failed)
 	w.Wake(t.Context(), wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-1 waits"))
 	w.drives.Wait()
-	want := wardenEffects{
-		queue: wardenTestQueue(),
-		tells: []string{"the warden gave no choice: its step ended failed: its session ended before it returned"},
-	}
+	w.Wake(t.Context(), wardenTestWake(grants.WakeCheck, "the check the warden named"))
+	w.drives.Wait()
+	words := "the warden gave no choice: its step ended failed: its session ended before it returned"
+	want := wardenEffects{queue: wardenTestQueue(), tells: []string{words, words}}
 	if got := f.effects(); !reflect.DeepEqual(got, want) {
 		t.Errorf("effects = %+v, want %+v", got, want)
 	}
-	for _, tell := range f.owner.told() {
-		if !strings.Contains(tell.board, "Board of host box") {
-			t.Errorf("owner's notice holds no board of host box:\n%s", tell.board)
+	told := f.owner.told()
+	for i, tell := range told {
+		if !strings.Contains(tell.text, "Board of host box") {
+			t.Errorf("owner's notice holds no board of host box:\n%s", tell.text)
+		}
+		if tell.cause != wardenNoChoiceCause || tell.alerted != (i == 0) {
+			t.Errorf("tell %d = cause %q, alerted %v; want cause %q, and only the first to alert",
+				i, tell.cause, tell.alerted, wardenNoChoiceCause)
+		}
+	}
+	faults := f.wardenStore.recorded()
+	if len(faults) != 2 {
+		t.Fatalf("%d faults recorded, want one for each step with no choice", len(faults))
+	}
+	for i, fault := range faults {
+		wantSource := fmt.Sprintf("step-%d", i+1)
+		if fault.Identity.Sign != "queue warden on box: no choice" || fault.Identity.Description != words ||
+			fault.Source != wantSource || fault.Repository != wardenTestHome ||
+			fault.Ruling != store.FailureRulingWarden {
+			t.Errorf("fault %d = %+v, want the no choice fault of queue warden on box from %s under %s",
+				i, fault, wantSource, wardenTestHome)
 		}
 	}
 }
@@ -767,8 +887,31 @@ func TestWardenReturnCheckRefuses(t *testing.T) {
 		},
 		{
 			name:   "tell has no words",
-			result: `{"status":"done","choice":"tell","reason":"r"}`,
+			result: `{"status":"done","choice":"tell","cause":"c","reason":"r"}`,
 			want:   "tell has no words",
+		},
+		{
+			name:   "tell names no cause",
+			result: `{"status":"done","choice":"tell","words":"w","reason":"r"}`,
+			want:   "tell names no cause",
+		},
+		{
+			name:   "report names no cause",
+			result: `{"status":"done","choice":"report","words":"w","reason":"r"}`,
+			want:   "report names no cause",
+		},
+		{
+			name:   "report has no words",
+			result: `{"status":"done","choice":"report","cause":"c","reason":"r"}`,
+			want:   "report has no words",
+		},
+		{
+			name:   "sound report is accepted",
+			result: `{"status":"done","choice":"report","cause":"c","words":"w","reason":"r"}`,
+		},
+		{
+			name:   "sound cleared wait is accepted",
+			result: `{"status":"done","choice":"wait","cleared":true,"reason":"r"}`,
 		},
 		{
 			name:   "next check is negative",

@@ -121,13 +121,25 @@ func (f *recordingContracts) recorded() []proto.Message {
 }
 
 // runContractCommand runs contractCommand with args against contracts and returns what it wrote to stdout and its error.
+// The contract tools it calls are those of contractToolTable(t, contracts).
 func runContractCommand(
 	t *testing.T, contracts enginev1connect.ContractsClient, args ...string,
 ) (string, error) {
 	t.Helper()
 	var stdout strings.Builder
-	err := contractCommand(t.Context(), contracts, args, &stdout)
+	err := contractCommand(t.Context(), contractToolTable(t, contracts), args, &stdout)
 	return stdout.String(), err
+}
+
+// contractToolTable returns a table whose contract tools call contracts, so a test calls each contract tool through
+// Table.Call as the MCP server does.
+func contractToolTable(t *testing.T, contracts enginev1connect.ContractsClient) *stepmcp.Table {
+	t.Helper()
+	table, err := stepmcp.NewTable(nil, nil, contracts, nil)
+	if err != nil {
+		t.Fatalf("NewTable: %v", err)
+	}
+	return table
 }
 
 // contractRecordCase is one CLI form, the contract tool it calls and the input that tool takes for the same form.
@@ -238,12 +250,12 @@ func TestContractRecordVerbsSendTheMCPToolsRequest(t *testing.T) {
 			}
 
 			mcpFake := &recordingContracts{}
-			result, err := stepmcp.CallContractTool(t.Context(), mcpFake, tc.tool, json.RawMessage(tc.input))
+			result, err := contractToolTable(t, mcpFake).Call(t.Context(), tc.tool, json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("CallContractTool(%s) = %v, want nil", tc.tool, err)
+				t.Fatalf("Table.Call(%s) = %v, want nil", tc.tool, err)
 			}
 			if result.IsError {
-				t.Fatalf("CallContractTool(%s) returned an error result: %v", tc.tool, result.Content)
+				t.Fatalf("Table.Call(%s) returned an error result: %v", tc.tool, result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
@@ -304,12 +316,12 @@ func TestContractRecordRefusalReturnsTheToolsTextAndPrintsNothing(t *testing.T) 
 			}
 
 			mcpFake := &recordingContracts{err: refusal}
-			result, callErr := stepmcp.CallContractTool(t.Context(), mcpFake, tc.tool, json.RawMessage(tc.input))
+			result, callErr := contractToolTable(t, mcpFake).Call(t.Context(), tc.tool, json.RawMessage(tc.input))
 			if callErr != nil {
-				t.Fatalf("CallContractTool(%s) = %v, want a refusal result", tc.tool, callErr)
+				t.Fatalf("Table.Call(%s) = %v, want a refusal result", tc.tool, callErr)
 			}
 			if !result.IsError {
-				t.Fatalf("CallContractTool(%s) returned no error result", tc.tool)
+				t.Fatalf("Table.Call(%s) returned no error result", tc.tool)
 			}
 			if want := result.Content[0].Text; err.Error() != want {
 				t.Errorf("contractCommand(%v) error = %q, want the MCP refusal %q", tc.args, err, want)

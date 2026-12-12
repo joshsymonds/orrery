@@ -54,6 +54,12 @@ type LaunchConfig struct {
 	// GateLimitSignal is the FIFO whose opening for writing reaches the gate's limit, as ChildConfig.GateLimitSignal takes
 	// it. It is a test seam, and the holder is passed it only with a positive GateLimit.
 	GateLimitSignal string
+	// StallPoint is the stall point of the gate's command, as ChildConfig.StallPoint takes it. It is passed only with a
+	// positive GateLimit.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from, as ChildConfig.StallPointRuns takes it. It is
+	// passed only with a positive GateLimit.
+	StallPointRuns int
 }
 
 // Launch starts the session's child under orrery holder and returns the child as a Process. When cfg.Scope is set, the
@@ -157,8 +163,9 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 }
 
 // holderCommand returns the program and argument vector that start the holder: orrery holder, with the session, the
-// state directory, a positive gate limit as --gate-limit with a non-empty gate limit signal as --gate-limit-signal and
-// a positive gate tail as --gate-tail, and the child's path and arguments after the separator. When cfg.Scope is set,
+// state directory, a positive gate limit as --gate-limit with a non-empty gate limit signal as --gate-limit-signal, a
+// positive gate tail as --gate-tail, and a positive stall point with its run count as --stall-point and
+// --stall-point-runs, and the child's path and arguments after the separator. When cfg.Scope is set,
 // the program is the scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the
 // host's: a systemd drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue
 // keeps the scope, and with it the holder, running past a kill at that cap, so the holder records it in the exit
@@ -174,6 +181,11 @@ func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []s
 		}
 		if cfg.GateTail > 0 {
 			argv = append(argv, "--gate-tail", strconv.Itoa(cfg.GateTail))
+		}
+		if cfg.StallPoint > 0 {
+			argv = append(argv,
+				"--stall-point", strconv.FormatInt(stallPointMicros(cfg.StallPoint), 10),
+				"--stall-point-runs", strconv.Itoa(cfg.StallPointRuns))
 		}
 	}
 	argv = append(argv, "--", cfg.Child.Path)
@@ -212,6 +224,15 @@ func gateSeconds(limit time.Duration) int64 {
 		seconds++
 	}
 	return seconds
+}
+
+// stallPointMicros returns point in whole microseconds, rounded up, as --stall-point takes it.
+func stallPointMicros(point time.Duration) int64 {
+	micros := int64(point / time.Microsecond)
+	if point%time.Microsecond != 0 {
+		micros++
+	}
+	return micros
 }
 
 // Binary returns the absolute path of the orrery binary that runs a holder. An empty orrery takes the default.

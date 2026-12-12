@@ -29,10 +29,10 @@ func ShellArgs(login bool, argv0, program string, args ...string) []string {
 // Name orrery's name for the session, Agent the claude agent to run or empty, Agents the JSON object of
 // inline agent definitions claude takes as its --agents argument or empty, Schema the JSON schema
 // claude must return its result in or empty, Settings the JSON settings claude takes as its one
-// --settings argument or empty, HolderScope the absolute path of systemd-run that runs the session's
-// holder in its own user scope or empty to start the holder plainly, StateDir the state directory that
-// holds the session's holder or empty for a private directory per session, and Environ the daemon's
-// environment.
+// --settings argument or empty, MCPConfig the JSON MCP config claude takes as its --mcp-config argument
+// or empty, HolderScope the absolute path of systemd-run that runs the session's holder in its own user
+// scope or empty to start the holder plainly, StateDir the state directory that holds the session's
+// holder or empty for a private directory per session, and Environ the daemon's environment.
 type Config struct {
 	Shell          string
 	Claude         string
@@ -44,6 +44,7 @@ type Config struct {
 	Agents         string
 	Schema         string
 	Settings       string
+	MCPConfig      string
 	Name           string
 	HolderScope    string
 	StateDir       string
@@ -53,8 +54,9 @@ type Config struct {
 // Command returns the process that starts a headless session: the owner's login shell execs claude in
 // the stream-json form with the permission prompt tool on stdio and the configured permission mode. It
 // takes Settings as its --settings argument when set, resumes Resume when set, runs Model when set,
-// takes Agents as its --agents argument when set, and runs Agent with a strict MCP config and returns
-// Schema as its result when set. The environment is Environ without the names dropsEnv drops, then the
+// takes Agents as its --agents argument when set, takes MCPConfig as its --mcp-config argument with a
+// strict MCP config when set, runs Agent with a strict MCP config when set, and returns Schema as its
+// result when set. The environment is Environ without the names dropsEnv drops, then the
 // session marker. An error is returned, with no Command, when Shell or Claude is not absolute, or when
 // Dir, PermissionMode or Name is empty.
 func Command(cfg Config) (proc.Config, error) {
@@ -95,8 +97,9 @@ func Command(cfg Config) (proc.Config, error) {
 		args = append(args, "--agents", cfg.Agents)
 	}
 	if cfg.Agent != "" {
-		args = append(args, "--agent", cfg.Agent, "--strict-mcp-config")
+		args = append(args, "--agent", cfg.Agent)
 	}
+	args = append(args, mcpArgs(cfg)...)
 	if cfg.Schema != "" {
 		args = append(args, "--json-schema", cfg.Schema)
 	}
@@ -113,6 +116,18 @@ func Command(cfg Config) (proc.Config, error) {
 		Dir:  cfg.Dir,
 		Env:  env,
 	}, nil
+}
+
+// mcpArgs returns the MCP arguments of cfg: with an MCP config, --strict-mcp-config and --mcp-config with it; otherwise,
+// with an agent, a lone --strict-mcp-config, which keeps the agent's MCP servers off. Without either, none.
+func mcpArgs(cfg Config) []string {
+	switch {
+	case cfg.MCPConfig != "":
+		return []string{"--strict-mcp-config", "--mcp-config", cfg.MCPConfig}
+	case cfg.Agent != "":
+		return []string{"--strict-mcp-config"}
+	}
+	return nil
 }
 
 // Start starts a headless session in cfg: it builds the process with Command, starts it under its holder

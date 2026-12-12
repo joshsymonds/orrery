@@ -39,10 +39,39 @@ type designReproduceArgs struct {
 	Command    string `json:"command"    jsonschema:"the command to run"`
 }
 
-// designStageArgs is the arguments of design_stage, described for its input schema.
+// designStageArgs is the arguments of design_stage, described for its input schema. Without part, the call returns the
+// stage's one-screen summary. Part names one part of the stage, Step, Item, Question and Seq the one item a one-item
+// part reads, and Open narrows a list to what is still open. Offset and Limit page a part and are pointers so that an
+// absent one differs from zero: both need a part.
 type designStageArgs struct {
-	Design string `json:"design" jsonschema:"the id of the design or contract whose stage to read"`
+	Design   string `json:"design"             jsonschema:"the id of the design or contract whose stage to read"`
+	Part     string `json:"part,omitempty"     jsonschema:"the part of the stage to read: steps, passes, ledger, questions, approaches, log or delegations, one line per item; choice, the chosen approach; or step, report, item, question, approach, line or delegation, one item. Omit it for the one-screen summary"`
+	Step     string `json:"step,omitempty"     jsonschema:"the id of the step to read, as part steps lists it: required with part step and with part report, and refused with any other part"`
+	Item     string `json:"item,omitempty"     jsonschema:"the id of the ledger item to read, such as S2: required with part item, and refused with any other part"`
+	Question int64  `json:"question,omitempty" jsonschema:"the id of the question to read, as design_ask gave it, such as 3: required with part question, and refused with any other part"`
+	Seq      int64  `json:"seq,omitempty"      jsonschema:"the seq of the approach, log line or delegation to read, such as 2: required with part approach, line or delegation, and refused with any other part"`
+	Open     bool   `json:"open,omitempty"     jsonschema:"true to list only what is still open: the running steps with part steps, the open items with part ledger, or the unanswered questions with part questions; refused with any other part"`
+	Offset   *int   `json:"offset,omitempty"   jsonschema:"the first item of a list part, or the first rune of choice or of an item, to read: 0 when omitted; needs a part"`
+	Limit    *int   `json:"limit,omitempty"    jsonschema:"the most items of a list part, or runes of choice or of an item, to read: 50 items or 8000 runes when omitted or 0; needs a part"`
 }
+
+// designStageDescription is the description of design_stage: its summary, its parts and how each is paged.
+const designStageDescription = "Read the contract stage of a design, by part. Without part, it returns the " +
+	"one-screen text summary: its steps, the running ones first and then the newest, each as one line with its id, kind " +
+	"and status, a steelman pass's verdict and whether it counted, the size of its report and its " +
+	"subject; each contract and draft with its counted passes; the open ledger items and the unanswered " +
+	"questions, each as its id and one line; and each part with its item count and byte size. With " +
+	"part, it returns that part, one of steps, passes, ledger, questions, approaches, log, delegations, " +
+	"choice, step, report, item, question, approach, line and delegation. steps, passes, ledger, " +
+	"questions, approaches, log and delegations give one line per item, 50 from offset by default, and " +
+	"an offset <n> continues line when items remain past them; open narrows steps to the running " +
+	"steps, ledger to the open items and questions to the unanswered ones. step (with step) returns " +
+	"one step's record as protobuf JSON, with a steelman pass's whole return and without its report, " +
+	"and report (with step) returns that step's report as text. item (with item such as S2), question " +
+	"(with question such as 3), and approach, line and delegation (each with seq) return that item " +
+	"whole as protobuf JSON, and choice returns the chosen approach. choice, step, report, item, " +
+	"question, approach, line and delegation return limit runes from offset, 8000 by default, and name " +
+	"the offset that continues when text remains past them."
 
 // designAskArgs is the arguments of design_ask, described for its input schema. Options and Choices are the two ways a
 // question offers its options: bare labels, or labels with what each means. Reason and Concerns say why the
@@ -164,23 +193,22 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 			Description: "Start a read-only scout step that answers question about repository at revision, for design, " +
 				"and store the step on the design. The scout reads in a temporary worktree at that commit, so later " +
 				"edits and branch switches in the checkout it came from do not change what it reads. Returns the step, " +
-				"whose revision is the commit read; its report is in design_stage once the step returns, and says how " +
-				"far that commit is behind origin's default branch.",
+				"whose revision is the commit read; design_stage reads its report, with part report and the step's " +
+				"id, once the step returns, and the report says how far that commit is behind origin's default branch.",
 			InputSchema: research,
 			Handler:     designResearchHandler(stage),
 		},
 		{
 			Name: "design_reproduce",
 			Description: "Run command in repository at revision through a read-only test runner step, and store the step " +
-				"on design. Returns the step; its output is in design_stage once the step returns.",
+				"on design. Returns the step; design_stage reads its output, with part report and the step's id, " +
+				"once the step returns.",
 			InputSchema: reproduce,
 			Handler:     designReproduceHandler(stage),
 		},
 		{
-			Name: "design_stage",
-			Description: "Return the contract stage of a design: the research and reproduction steps it started, each " +
-				"with its status and its report once it returns, and each contract's and draft's counted steelman " +
-				"passes.",
+			Name:        "design_stage",
+			Description: designStageDescription,
 			InputSchema: read,
 			Handler:     designStageHandler(stage),
 		},
@@ -209,9 +237,10 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 				"is a discovery pass when that contract has no counted discovery or fresh is set, and its findings " +
 				"join the ledger open; otherwise it is the closure pass on delta against the frozen ledger's items " +
 				"that name the contract or none, and delta is required. Passes have no budget: each call runs one, " +
-				"and a design may run as many as its work needs. Returns the step; its verdict is in design_stage " +
-				"once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass " +
-				"is refused only while another pass of the same contract is still running.",
+				"and a design may run as many as its work needs. Returns the step; design_stage lists its verdict " +
+				"once it returns, and reads its whole return with part step and the step's id. A pass whose " +
+				"verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another " +
+				"pass of the same contract is still running.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
 		},
@@ -304,10 +333,15 @@ func designReproduceHandler(stage enginev1connect.StageClient) ToolHandler {
 	}
 }
 
+// designStageHandler answers design_stage with the summary of the design's stage, or with the one part the call
+// names. It reads the stage with GetStage once, after the arguments are checked, so a refused call reads nothing.
 func designStageHandler(stage enginev1connect.StageClient) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var args designStageArgs
 		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if err := checkDesignStageArgs(args); err != nil {
 			return ToolResult{}, err
 		}
 		if stage == nil {
@@ -317,7 +351,11 @@ func designStageHandler(stage enginev1connect.StageClient) ToolHandler {
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(got.Msg)
+		text, err := designStageText(args, got.Msg.GetStage())
+		if err != nil {
+			return ToolResult{}, err
+		}
+		return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 	}
 }
 

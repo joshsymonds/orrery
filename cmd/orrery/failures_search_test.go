@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -73,11 +77,10 @@ func recordSearchItem(t *testing.T, st *store.Store, repository, pkg, test, desc
 	return items[0].ID
 }
 
-// TestTriageLedgerSlice_CLISearchPrintsMatchingOpenItems runs `orrery failures --repository PATH --open --search WORD`
-// against orreryd's Failures service over a store: it prints only the open items of PATH whose package, test, file,
-// sign, kind or description holds WORD, compared without case, each on its line with its description indented under
-// it. A closed item that matches, an open item that does not, and a matching item of another repository are not
-// printed.
+// TestTriageLedgerSlice_CLISearchPrintsMatchingOpenItems runs `orrery tool failure_list` with repository, open and
+// search against orreryd's Failures service over a store: it lists only the open items of the repository whose package,
+// test, file, sign, kind or description holds the search text, compared without case, each with its description. A
+// closed item that matches, an open item that does not, and a matching item of another repository are not listed.
 func TestTriageLedgerSlice_CLISearchPrintsMatchingOpenItems(t *testing.T) {
 	t.Parallel()
 	st, daemon := startSearchRig(t)
@@ -93,44 +96,51 @@ func TestTriageLedgerSlice_CLISearchPrintsMatchingOpenItems(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := run(
-		[]string{"--socket", daemon, "failures", "--repository", searchTestRepo, "--open", "--search", "SOCKET"},
-		nil,
-		&stdout,
-		&stderr,
-		envFrom(nil),
+	code := runWithClock(
+		[]string{"--socket", daemon, "tool", "failure_list"},
+		toolStdin(t, `{"repository":"`+searchTestRepo+`","open":true,"search":"SOCKET"}`),
+		&stdout, &stderr, envFrom(nil), newHoldClock(),
 	)
 	if code != exitOK {
-		t.Fatalf("search exit status %d, want %d; stderr %q", code, exitOK, stderr.String())
+		t.Fatalf("failure_list exit status %d, want %d; stderr %q", code, exitOK, stderr.String())
 	}
-	when := time.Unix(searchTestUnix, 0).UTC().Format(time.RFC3339)
-	want := fmt.Sprintf("%d internal/socketd TestBeta - assertion open 1 - upkeep %s\n", inPackage, when) +
-		"  description wrong count\n" +
-		fmt.Sprintf("%d internal/alpha TestAlpha - assertion open 1 - upkeep %s\n", inDescription, when) +
-		"  description waits on the Socket forever\n"
-	if got := stdout.String(); got != want {
-		t.Errorf("search stdout:\n%s\nwant:\n%s", got, want)
+	var listed v1.ListFailuresResponse
+	if err := protojson.Unmarshal(stdout.Bytes(), &listed); err != nil {
+		t.Fatalf("decode failure_list %q: %v", stdout.String(), err)
+	}
+	got := make(map[int64]string, len(listed.GetItems()))
+	for _, item := range listed.GetItems() {
+		got[item.GetId()] = item.GetIdentity().GetDescription()
+	}
+	want := map[int64]string{inPackage: "wrong count", inDescription: "waits on the Socket\n\tforever"}
+	if len(listed.GetItems()) != len(want) || !maps.Equal(got, want) {
+		t.Errorf("failure_list items (id: description) = %v, want %v; stdout %q", got, want, stdout.String())
 	}
 }
 
-// TestTriageLedgerSlice_CLIListFlagsAreUsage: --search wants a word, and an argument after the flags is a usage error,
-// exiting 2.
+// TestTriageLedgerSlice_CLIListFlagsAreUsage: failure_list takes its arguments as one JSON object on stdin, so an
+// argument after its name is refused with a usage error, exit 2, its text on stderr, and nothing is written to stdout.
 func TestTriageLedgerSlice_CLIListFlagsAreUsage(t *testing.T) {
 	t.Parallel()
+	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	for _, args := range [][]string{
-		{"failures", "--search"},
-		{"failures", "--open", "extra"},
-		{"failures", "--open=maybe"},
+		{"failure_list", "--search"},
+		{"failure_list", "extra"},
 	} {
-		if _, err := parseFailures(args[1:]); err == nil {
-			t.Errorf("parseFailures(%q) = nil error, want a usage error", args[1:])
+		var stdout, stderr bytes.Buffer
+		code := runWithClock(
+			append([]string{"--socket", daemon, "tool"}, args...), toolStdin(t, "{}"),
+			&stdout, &stderr, envFrom(nil), newHoldClock(),
+		)
+		if code != exitUsage {
+			t.Errorf("tool %v exit status %d, want %d", args, code, exitUsage)
 		}
-	}
-	cmd, err := parseFailures([]string{"--repository", searchTestRepo, "--open", "--search", "word"})
-	if err != nil {
-		t.Fatalf("parseFailures: %v", err)
-	}
-	if req := cmd.list; req.GetRepository() != searchTestRepo || !req.GetOpen() || req.GetSearch() != "word" {
-		t.Errorf("listing request = %+v, want repository %s, open and search word", req, searchTestRepo)
+		want := "tool failure_list: takes its arguments as one JSON object on stdin"
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("tool %v stderr %q, want it to hold %q", args, stderr.String(), want)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("tool %v stdout %q, want none", args, stdout.String())
+		}
 	}
 }

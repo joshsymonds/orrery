@@ -159,7 +159,7 @@ func (c *CronAnswers) cancelJob(ctx context.Context, session, toolInput string) 
 	if !deleted {
 		return cronRefusal(fmt.Sprintf(
 			"orrery has no job %s in this session, so nothing was canceled. "+
-				"The orrery MCP tool cron_list, or `orrery cron list`, lists this session's jobs.",
+				"The orrery MCP tool cron_list, or `orrery tool cron_list` with {} on stdin, lists this session's jobs.",
 			in.ID,
 		)), nil
 	}
@@ -204,7 +204,8 @@ func scheduledAnswer(job store.CronJob, loc *time.Location) string {
 	return fmt.Sprintf(
 		"orrery scheduled this job as %s. Cron %s, prompt %q, next run %s. %s orreryd fires it into this session, "+
 			"resuming the session if it is asleep. The job is scheduled; this is not an error, so do not call CronCreate "+
-			"again for it. Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery cron delete %s`.",
+			"again for it. Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery tool cron_delete` "+
+			"and {\"id\":%q} on stdin.",
 		job.ID, job.Cron, job.Prompt, cronTime(due, loc), fires, job.ID, job.ID,
 	)
 }

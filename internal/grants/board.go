@@ -46,7 +46,7 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 			Kind: run.req.Kind, Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen,
 			Since: run.grantedAt, Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal,
 			NormalRuns: watch.runs, Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark,
-			Admit: run.unreadAdmit,
+			Stalled: watch.stalled, Stall: watch.stall, Admit: run.admit,
 		})
 	}
 	return runs
@@ -63,7 +63,7 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
 			Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
 			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-			Reason: entry.reason, Admit: entry.unreadAdmit,
+			Reason: entry.reason, Admit: entry.admit,
 		})
 	}
 	return waits

@@ -2,6 +2,7 @@ package gateway_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -303,12 +304,79 @@ func TestGatewayRoutesInjectSendsKeyFromFile(t *testing.T) {
 	if v := got.header.Get("Authorization"); v != "Bearer "+exampleInjectedKey {
 		t.Errorf("upstream Authorization = %q; want the bearer key the key file holds", v)
 	}
-	if string(got.body) != injectBody {
-		t.Errorf("upstream got body %q; want the caller's %q", got.body, injectBody)
+	if model := bodyField(t, got.body, "model"); model != `"example-model"` {
+		t.Errorf("upstream got model %s; want the seat's \"example-model\" in place of the caller's model-one", model)
+	}
+	if tokens := bodyField(t, got.body, "max_tokens"); tokens != "16" {
+		t.Errorf("upstream got max_tokens %s; want the caller's 16 kept", tokens)
 	}
 	if rec.Code != http.StatusOK || rec.Body.String() != upstreamReply {
 		t.Errorf("caller got %d %q; want the upstream's 200 and body", rec.Code, rec.Body.String())
 	}
+}
+
+// TestGatewayRoutesInjectAppliesSeatRewrites: an inject seat sends its upstream the request rewritten as the seat says,
+// as a forward seat does. The seat's model replaces the one the caller named, its speed tier is written in, and a seat
+// that strips cache control sends no cache_control marker, while the rest of the request goes as the caller sent it.
+func TestGatewayRoutesInjectAppliesSeatRewrites(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeAnthropic(t, replyWith(t, http.StatusOK))
+	registry := callerKeyRegistry(fake.url())
+	for i := range registry.Seats {
+		if registry.Seats[i].ID == "bravo" {
+			registry.Seats[i].Speed = "fast"
+			registry.Seats[i].StripCacheControl = true
+		}
+	}
+	env := seatEnv(t)
+	gw, err := gateway.New(gateway.Config{
+		Routes:            fakeRoutes{snapshot: store.RoutesSnapshot{Routes: registry}},
+		Ledger:            fakeRecorder{},
+		AnthropicUpstream: fake.url(),
+		Logger:            discardLogger(),
+		CallerKeyFile:     writeKeyFile(t, exampleCallerKey),
+		Getenv:            func(name string) string { return env[name] },
+	})
+	if err != nil {
+		t.Fatalf("New() = %v", err)
+	}
+	if err := gw.Load(t.Context()); err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	body := `{"model":"model-one","max_tokens":16,` +
+		`"system":[{"type":"text","text":"example system","cache_control":{"type":"ephemeral"}}],"messages":[]}`
+	rec := postWithHeaders(t, gw, body, map[string]string{patchbayKeyHeader: exampleCallerKey})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; want the upstream's 200", rec.Code)
+	}
+	got := onlyRequest(t, fake)
+	if model := bodyField(t, got.body, "model"); model != `"example-model"` {
+		t.Errorf("upstream got model %s; want the seat's \"example-model\"", model)
+	}
+	if speed := bodyField(t, got.body, "speed"); speed != `"fast"` {
+		t.Errorf("upstream got speed %s; want the seat's \"fast\"", speed)
+	}
+	if bytes.Contains(got.body, []byte("cache_control")) {
+		t.Errorf("upstream got body %s; want every cache_control marker stripped", got.body)
+	}
+	if !bytes.Contains(got.body, []byte(`"example system"`)) {
+		t.Errorf("upstream got body %s; want the caller's system text kept", got.body)
+	}
+}
+
+// bodyField returns the raw JSON of the top-level field name in body, or "" when body has no such field.
+func bodyField(t *testing.T, body []byte, name string) string {
+	t.Helper()
+
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(body, &document); err != nil {
+		t.Fatalf("decode upstream body %q: %v", body, err)
+	}
+
+	return string(document[name])
 }
 
 func TestGatewayRoutesInjectMissingKeyFileRefused(t *testing.T) {

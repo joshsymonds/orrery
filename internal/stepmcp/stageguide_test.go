@@ -83,8 +83,8 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 	}
 }
 
-// TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
-// their recommendations, the steelman's passes and their refusal, the split of a design at its shared interfaces, the
+// TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the stage's reads by
+// part with the owner's words on small context, the questions with their recommendations, the steelman's passes and their refusal, the split of a design at its shared interfaces, the
 // question of whether any design, a design of one included, ships its interfaces first and builds its parts at once,
 // that an edge is only for behavior the later contract needs, the check of a draft against the principles its repository
 // states, the approach, choice, delegation
@@ -110,7 +110,16 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		{name: "research", phrases: []string{
 			"design_research asks one question",
 			"design_reproduce runs a command",
-			"design_stage reads a design's stage",
+			"design_stage reads a design's stage, by part",
+		}},
+		{name: "the stage by part", phrases: []string{
+			`"Keeping prompts and context sizes small, with querying tools if the model wants to dig in further"`,
+			"With no part it gives a one-screen summary",
+			"open narrows steps to the running steps, ledger to the open items and questions to the unanswered questions",
+			"part report with step reads one step's report as text",
+			"part step with step reads the step's record, and for a steelman pass its whole return",
+			"part item with item reads one ledger item whole",
+			"ends with a line that names the offset that continues it",
 		}},
 		{name: "questions with recommendations", phrases: []string{
 			"design_ask stores a question",
@@ -162,6 +171,12 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"Contracts with no edge between them build at once",
 			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then",
 			"An edge whose reason is not a behavior the later contract needs is a finding there",
+		}},
+		{name: "edges of drafts", phrases: []string{
+			"Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side",
+			"a draft proposed under its id keeps them",
+			"An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped",
+			"then the edges of the design's order that name the contract, the edges of drafts included",
 		}},
 		{name: "the repository's stated principles", phrases: []string{
 			"Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, " +

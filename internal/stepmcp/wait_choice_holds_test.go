@@ -18,11 +18,11 @@ func TestWaitChoiceHoldsEpicAnswer(t *testing.T) {
 	t.Run("times_passed_through", func(t *testing.T) {
 		t.Parallel()
 		fake := &fakeEpics{answerReply: &v1.AnswerEpicResponse{Decision: &v1.EpicDecision{Id: "D3", Question: "Q2"}}}
-		result, err := CallEpicTool(ctx, fake, "epic_answer", json.RawMessage(
+		result, err := epicTableForTest(t, fake).Call(ctx, "epic_answer", json.RawMessage(
 			`{"epicId":"`+testEpicID+`","id":"D3","question":"Q2","choice":"hold","check":"5m","max":"1h"}`,
 		))
 		if err != nil {
-			t.Fatalf("CallEpicTool: %v", err)
+			t.Fatalf("Table.Call: %v", err)
 		}
 		if result.IsError {
 			t.Fatalf("epic_answer returned an error: %s", result.Content[0].Text)
@@ -41,11 +41,11 @@ func TestWaitChoiceHoldsEpicAnswer(t *testing.T) {
 			"question 2 of epic "+testEpicID+": choice plain holds no wait, so its answer names no check or max",
 		))
 		fake := &fakeEpics{err: refusal}
-		result, err := CallEpicTool(ctx, fake, "epic_answer", json.RawMessage(
+		result, err := epicTableForTest(t, fake).Call(ctx, "epic_answer", json.RawMessage(
 			`{"epicId":"`+testEpicID+`","id":"D3","question":"Q2","choice":"plain","check":"5m"}`,
 		))
 		if err != nil {
-			t.Fatalf("CallEpicTool = %v, want a refusal result", err)
+			t.Fatalf("Table.Call = %v, want a refusal result", err)
 		}
 		want := "failed_precondition: question 2 of epic " + testEpicID +
 			": choice plain holds no wait, so its answer names no check or max"

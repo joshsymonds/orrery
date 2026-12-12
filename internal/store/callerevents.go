@@ -22,8 +22,8 @@ const (
 	CallerKindTell     = "tell"
 )
 
-// stepEventPrefix heads the id of a step's end event: the prefix and the step id. ListCallerSteps and
-// ListPendingCallerSteps list the steps whose end has no mark under this id.
+// stepEventPrefix heads the id of a step's end event: the prefix and the step id. ListPendingCallerSteps lists the
+// steps whose end has no mark under this id.
 const stepEventPrefix = "step:"
 
 // CallerSession is the sessions row of a caller: its id, kind, server, pane and state.
@@ -35,36 +35,9 @@ type CallerSession struct {
 	State  string
 }
 
-// CallerStep is an ended step together with the sessions row of the caller that started it.
-type CallerStep struct {
-	Step   StepRow
-	Caller CallerSession
-}
-
-// CallerSteps returns the ended steps whose caller has a sessions row, and that have no caller_events mark for the
-// event "step:" followed by the step id, under the caller's row id. It orders them by ended time, then id.
-func (s *Store) CallerSteps(ctx context.Context) ([]CallerStep, error) {
-	rows, err := sqlcgen.New(s.read).ListCallerSteps(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list caller steps: %w", err)
-	}
-	out := make([]CallerStep, 0, len(rows))
-	for _, row := range rows {
-		step, stepErr := toStepRow(row.Step)
-		if stepErr != nil {
-			return nil, stepErr
-		}
-		out = append(out, CallerStep{Step: step, Caller: CallerSession{
-			ID: row.CallerID, Kind: row.CallerKind, Server: row.CallerServer, Pane: row.CallerPane,
-			State: row.CallerState,
-		}})
-	}
-	return out, nil
-}
-
 // CallerWake is a wake a step with no epic stored for its caller, as CallerWakes lists it. Event is the wake's id, the
-// event the wake is marked under once it is delivered, and Cause is the text the caller is told. Step and Caller are as
-// CallerStep gives them.
+// event the wake is marked under once it is delivered, and Cause is the text the caller is told. Step is the step the
+// wake is for, and Caller is the sessions row of its caller.
 type CallerWake struct {
 	Event  string
 	Cause  string
