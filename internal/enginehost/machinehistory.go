@@ -19,6 +19,9 @@ import (
 // machineHistoryMinutes is the window a request that gives neither minutes nor from and to reads: the last hour.
 const machineHistoryMinutes = 60
 
+// historyDay is a day, the unit the store's kept days are counted in.
+const historyDay = 24 * time.Hour
+
 // machineHistoryBuckets is how many equal buckets a window folds its readings into. A window has at most this many
 // rows.
 const machineHistoryBuckets = 60
@@ -102,7 +105,7 @@ func (m *MachineReads) historyWindow(req *v1.MachineHistoryRequest) (time.Time, 
 	}
 	keptMinutes := int64(store.EventRetention / time.Minute)
 	if minutes > keptMinutes {
-		return time.Time{}, time.Time{}, historyTooOld(now.Add(-time.Duration(minutes) * time.Minute))
+		return time.Time{}, time.Time{}, historyBeforeKept(now.Add(-time.Duration(minutes) * time.Minute))
 	}
 	to := now
 	if toMs != 0 {
@@ -122,14 +125,14 @@ func (m *MachineReads) historyWindow(req *v1.MachineHistoryRequest) (time.Time, 
 				from.Format(time.RFC3339)))
 	}
 	if from.Before(now.Add(-store.EventRetention)) {
-		return time.Time{}, time.Time{}, historyTooOld(from)
+		return time.Time{}, time.Time{}, historyBeforeKept(from)
 	}
 	return from, to, nil
 }
 
-// historyTooOld is the refusal of a window that starts at from, before the days the store keeps. It names those days.
-func historyTooOld(from time.Time) error {
-	days := int(store.EventRetention / (24 * time.Hour))
+// historyBeforeKept is the refusal of a window that starts at from, before the days the store keeps. It names those days.
+func historyBeforeKept(from time.Time) error {
+	days := int(store.EventRetention / historyDay)
 	return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf(
 		"the window starts at %s, before the kept days: the store keeps %d days of host health",
 		from.Format(time.RFC3339),
@@ -148,7 +151,7 @@ func (m *MachineReads) boardMachine(name string) (grants.FleetBoardMachine, erro
 		}
 		names = append(names, machine.Name)
 	}
-	machineList := "none"
+	machineList := epicReasonNone
 	if len(names) > 0 {
 		machineList = strings.Join(names, ", ")
 	}
@@ -187,19 +190,19 @@ type spread struct {
 }
 
 // add gives s the value v.
-func (s *spread) add(v float64) {
-	if s.n == 0 || v < s.low {
-		s.low = v
+func (s *spread) add(value float64) {
+	if s.n == 0 || value < s.low {
+		s.low = value
 	}
-	if s.n == 0 || v > s.high {
-		s.high = v
+	if s.n == 0 || value > s.high {
+		s.high = value
 	}
-	s.sum += v
+	s.sum += value
 	s.n++
 }
 
 // message returns s as a Spread, which is all zeros when s holds no value.
-func (s spread) message() *v1.Spread {
+func (s *spread) message() *v1.Spread {
 	if s.n == 0 {
 		return &v1.Spread{}
 	}

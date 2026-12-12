@@ -194,14 +194,14 @@ func TestMachineHistoryInstanceAnswersItsRuns(t *testing.T) {
 func TestMachineHistoryRefusesKeptDays(t *testing.T) {
 	t.Parallel()
 	st := epicTestStore(t)
-	tooOld := historyNow().Add(-15 * 24 * time.Hour)
+	beforeKept := historyNow().Add(-15 * 24 * time.Hour)
 	for _, tc := range []struct {
 		name string
 		req  *v1.MachineHistoryRequest
 	}{
 		{name: "minutes past the kept days", req: &v1.MachineHistoryRequest{Machine: historyHost, Minutes: 15 * 24 * 60}},
 		{name: "from before the kept days", req: &v1.MachineHistoryRequest{
-			Machine: historyHost, FromMs: tooOld.UnixMilli(),
+			Machine: historyHost, FromMs: beforeKept.UnixMilli(),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
