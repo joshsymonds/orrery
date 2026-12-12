@@ -161,9 +161,16 @@ type Exit struct {
 	StdoutEnd int64
 	// Stdout is the tail of the child's stdout, kept apart from Stderr. Only a gate keeps one.
 	Stdout string
+	// StdoutBytes is the total number of bytes the child wrote to its stdout, of which Stdout holds the newest. Only a gate
+	// keeps a stdout tail, so a child that is no gate reads zero, and so does a record that holds none, as an older
+	// holder's does.
+	StdoutBytes int64
 	// Stderr is the tail of the child's stderr. When the scope's memory cap killed a process while the child ran, its
 	// last line names the cap and MemoryKills.
 	Stderr string
+	// StderrBytes is the total number of bytes the child wrote to its stderr, of which Stderr holds the newest. It counts
+	// the child's own output only, not a fault the holder appends to Stderr, and a record that holds none reads zero.
+	StderrBytes int64
 	// KeyLines are the key lines of the child's stdout and stderr, read from the whole of each stream before its tail
 	// is cut, in the order the child wrote them, as a keylines.Collector keeps them. Only a gate keeps them, and a
 	// record that holds none, as an older holder's does, has none.
@@ -374,7 +381,9 @@ func exitMessage(exit *Exit) *holderv1.Exit {
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
 		Stdout:      exit.Stdout,
+		StdoutBytes: exit.StdoutBytes,
 		Stderr:      exit.Stderr,
+		StderrBytes: exit.StderrBytes,
 		KeyLines:    exit.KeyLines,
 		MemoryKills: int64(exit.MemoryKills),
 		CostUnread:  exit.CostUnread,
@@ -418,7 +427,9 @@ func exitFromMessage(msg *holderv1.Exit) *Exit {
 		Signal:      msg.GetSignal(),
 		StdoutEnd:   msg.GetStdoutEnd(),
 		Stdout:      msg.GetStdout(),
+		StdoutBytes: msg.GetStdoutBytes(),
 		Stderr:      msg.GetStderr(),
+		StderrBytes: msg.GetStderrBytes(),
 		KeyLines:    msg.GetKeyLines(),
 		MemoryKills: int(msg.GetMemoryKills()),
 		CostUnread:  msg.GetCostUnread(),

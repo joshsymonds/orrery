@@ -220,7 +220,7 @@ type ProcessRun struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The run's id.
 	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The kind of run: step gate, node check, capture, release step or implementer command.
+	// The kind of run: step gate, node check, capture, release step, implementer command or command.
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The repository the run belongs to.
 	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`

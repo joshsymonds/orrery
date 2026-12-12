@@ -8,9 +8,10 @@
 # output. It reads:
 #
 #   - The running build. The orreryd user unit is found, not named: it is the one active systemd user service whose
-#     ExecStart runs an executable named orreryd. The unit's main process names an executable, and the commit file two
-#     directories above that executable (share/orrery/commit, which flake.nix writes into each build) names the build's
-#     commit, as after-release-precapture.sh reads it. The build must contain the released commit, or the script stops.
+#     main process's executable is named orreryd, which holds when the unit starts orreryd through a wrapper that execs
+#     it. The commit file two directories above that executable (share/orrery/commit, which flake.nix writes into each
+#     build) names the build's commit, as after-release-precapture.sh reads it. The build must contain the released
+#     commit, or the script stops.
 #   - The step tools of the build. The orrery beside orreryd, in the same bin directory, is started as `orrery mcp
 #     --step`. It is sent initialize on stdin and reads its reply; then it is sent notifications/initialized and
 #     tools/list, and reads the tools/list reply. The names it lists are compared with R4's fourteen step-protocol tools.
@@ -23,14 +24,20 @@
 #         a failed "schema" check with the detail "$: missing return value", which the step loop keeps in steps.checks
 #         each time it sends the round back or ends the step on it.
 #       - the pending_work rows of each step, joined by session.
+#     sqlite3 is found this way: the sqlite3 on PATH when there is one; otherwise the sqlite3 of the flake's nixpkgs,
+#     run as `nix shell --inputs-from <checkout> nixpkgs#sqlite --command sqlite3`, which uses the nixpkgs revision the
+#     checkout's flake.nix pins. The script stops with exit 2 when neither sqlite3 nor nix is on PATH, or when the
+#     chosen command does not run.
 #
 # It prints the build and whether it contains the released commit, the tools the build lists against R4's fourteen,
 # the output of orrery tool --help, the pending_work rows started at or after the release (the release starts no
 # earlier than the released commit's committer time), each with its kind and whether its end is marked, and the steps
-# started since then that a missing return sent back or that ended while pending work was open. A step is listed when
-# it ended while one of its pending_work rows was open, or when it kept a missing return and one of its rows overlapped
-# its run. The step loop records no time for a send-back, so an overlap cannot say whether the row was open when the
-# return was sent back. Each listed row prints its start and end, so the reader can tell.
+# started since then that a missing return sent back or that ended, without returning done, while pending work was open.
+# A step is listed when it ended without returning done while one of its pending_work rows was open, or when it kept a
+# missing return and one of its rows overlapped its run. A step that returned done is not listed, because a done
+# return is never held (R6) and its work may end after it; it is printed apart, one line each, with the work that was
+# open at its end. The step loop records no time for a send-back, so an overlap cannot say whether the row was open when
+# the return was sent back. Each listed row prints its start and end, so the reader can tell.
 #
 # It exits 2 when it cannot read what it needs, or when the running build does not contain the released commit. It
 # exits 1 when such a step exists, and 0 otherwise. A tool name that differs from R4's is printed, not a failure.
@@ -54,7 +61,7 @@ envOf() {
 
 # query runs the SQL in $1 against the store, read-only, and sets doc to its output, one JSON line.
 query() {
-	doc=$(sqlite3 -readonly "$db" "$1") || die "cannot read the store $db"
+	doc=$("${sqlite[@]}" -readonly "$db" "$1") || die "cannot read the store $db"
 }
 
 # contains succeeds when $1 is one of the rest of its arguments.
@@ -83,34 +90,46 @@ answerTo() {
 if (($# != 0)); then
 	die "usage: step-protocol.sh (no arguments)"
 fi
-for tool in git jq sqlite3 systemctl readlink tr sed; do
+for tool in git jq systemctl readlink tr sed; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH"
 done
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+if command -v sqlite3 >/dev/null 2>&1; then
+	sqlite=(sqlite3)
+elif command -v nix >/dev/null 2>&1; then
+	sqlite=(nix shell --inputs-from "$repo" nixpkgs#sqlite --command sqlite3)
+else
+	die "neither sqlite3 nor nix is on PATH: cannot read the store"
+fi
+sqliteVersion=$("${sqlite[@]}" --version 2>&1) || die "cannot run ${sqlite[*]}: $sqliteVersion"
+
 released=$(git -C "$repo" rev-parse --verify HEAD) || die "$repo has no HEAD commit"
 since=$(git -C "$repo" show -s --format=%ct "$released") || die "cannot read the committer time of $released"
 [[ $since =~ ^[0-9]+$ ]] || die "the committer time of $released is '$since', not a unix time"
 sinceText=$(jq -rn --argjson t "$since" '$t | todate')
 
-execRe='path=[^[:space:]]*/orreryd[[:space:]];'
 found=()
+foundPid=()
+foundExe=()
 while read -r unit _; do
 	[[ $unit == *.service ]] || continue
-	props=$(systemctl --user show --property=ActiveState --property=ExecStart "$unit") || die "cannot read unit $unit"
-	[[ $(prop ActiveState) == active && $(prop ExecStart) =~ $execRe ]] || continue
+	props=$(systemctl --user show --property=ActiveState --property=MainPID "$unit") || die "cannot read unit $unit"
+	[[ $(prop ActiveState) == active ]] || continue
+	pid=$(prop MainPID)
+	[[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+	exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+	[[ ${exe##*/} == orreryd ]] || continue
 	found+=("$unit")
+	foundPid+=("$pid")
+	foundExe+=("$exe")
 done < <(systemctl --user list-units --type=service --plain --no-legend)
 case ${#found[@]} in
 0) die "no active systemd user service runs orreryd" ;;
-1) unit=${found[0]} ;;
+1) unit=${found[0]} pid=${foundPid[0]} exe=${foundExe[0]} ;;
 *) die "several active systemd user services run orreryd: ${found[*]}" ;;
 esac
 
-props=$(systemctl --user show --property=ActiveState --property=MainPID "$unit") || die "cannot read unit $unit"
-pid=$(prop MainPID)
-[[ $pid =~ ^[1-9][0-9]*$ ]] || die "unit $unit names no main process (MainPID $pid)"
-exe=$(readlink "/proc/$pid/exe") || die "cannot read the executable of pid $pid"
 bin=$(dirname "$exe")
 commitFile="$(dirname "$bin")/share/orrery/commit"
 [[ -r $commitFile ]] || die "the build of $exe records no commit: $commitFile is not readable"
@@ -190,7 +209,7 @@ sql="SELECT json_object(
     FROM pending_work pw WHERE pw.started >= $since),
   'steps', (SELECT json_group_array(json_object(
       'id', st.id, 'agent', st.agent, 'started', st.started, 'ended', st.ended, 'status', st.status,
-      'checks', st.checks))
+      'doneValue', st.done_value, 'checks', st.checks))
     FROM steps st WHERE st.started >= $since),
   'stepWork', (SELECT json_group_array(json_object(
       'session', pw.session, 'kind', pw.kind, 'work', pw.work, 'started', pw.started, 'ended', pw.ended))
@@ -213,20 +232,35 @@ def returnMissing: (.checks | fromjson // [] | map(select(.name == "schema" and 
 | [ $steps[] as $s
     | ($s.ended) as $end
     | [ $work[] | select(.session == $s.id) ] as $mine
+    | ($s.status == $s.doneValue) as $done
     | ($s | returnMissing) as $missing
     | [ $mine[] | select(.started <= (if $end > 0 then $end else infinite end)
         and (.ended == 0 or .ended > $s.started)) ] as $live
     | [ $mine[] | select($end > 0 and .started <= $end and (.ended == 0 or .ended > $end)) ] as $open
-    | select(($missing and ($live | length) > 0) or ($open | length) > 0)
+    | (($open | length) > 0 and ($done | not)) as $endedOpen
+    | select(($missing and ($live | length) > 0) or $endedOpen)
     | { id: $s.id, agent: $s.agent, status: $s.status, started: $s.started, ended: $s.ended,
-        missingReturn: $missing, endedWithOpen: (($open | length) > 0), work: $live } ]
+        missingReturn: $missing, endedWithOpen: $endedOpen, work: $live } ]
 JQ
 read -r -d '' flaggedLines <<'JQ' || true
 def iso: if . > 0 then todate else "running" end;
 .[] | "step \(.id) (agent \(.agent)): started \(.started | todate), ended \(.ended | iso), status \(.status)",
   (if .missingReturn and (.work | length) > 0 then "    a missing return was sent back while pending work overlapped the run (the send-back has no time)" else empty end),
-  (if .endedWithOpen then "    the step ended while pending work was open" else empty end),
+  (if .endedWithOpen then "    the step ended without returning done while pending work was open" else empty end),
   (.work[] | "    work \(.kind) \(.work): started \(.started | todate), ended \(.ended | iso)")
+JQ
+read -r -d '' doneFilter <<'JQ' || true
+(.steps // []) as $steps
+| (.stepWork // []) as $work
+| [ $steps[] as $s
+    | ($s.ended) as $end
+    | select($s.status == $s.doneValue and $end > 0)
+    | [ $work[] | select(.session == $s.id and .started <= $end and (.ended == 0 or .ended > $end)) ] as $open
+    | select(($open | length) > 0)
+    | { id: $s.id, agent: $s.agent, work: $open } ]
+JQ
+read -r -d '' doneLines <<'JQ' || true
+.[] | "step \(.id) (agent \(.agent)) returned done while its work ran, which R6 allows: \([.work[] | "\(.kind) \(.work)"] | join(", "))"
 JQ
 stepCount=$(jq '(.steps // []) | length' <<<"$doc")
 flagged=$(jq -c "$flaggedFilter" <<<"$doc") || die "cannot read the steps of $db"
@@ -234,9 +268,16 @@ flaggedCount=$(jq 'length' <<<"$flagged")
 printf 'steps started at or after the release: %d\n' "$stepCount"
 jq -r "$flaggedLines" <<<"$flagged"
 
+doneReturned=$(jq -c "$doneFilter" <<<"$doc") || die "cannot read the steps of $db"
+printf 'steps since the release that returned done while their work ran (not a failure): %d\n' \
+	"$(jq 'length' <<<"$doneReturned")"
+jq -r "$doneLines" <<<"$doneReturned"
+
 if ((flaggedCount > 0)); then
-	printf 'FAIL: %d step(s) since the release were sent back for a missing return or ended while pending work was open\n' \
+	printf 'FAIL: %d step(s) since the release were sent back for a missing return or ended without returning done while ' \
 		"$flaggedCount"
+	printf 'pending work was open\n'
 	exit 1
 fi
-printf 'OK: no step since the release was sent back for a missing return or ended while pending work was open\n'
+printf 'OK: no step since the release was sent back for a missing return or ended without returning done while '
+printf 'pending work was open\n'

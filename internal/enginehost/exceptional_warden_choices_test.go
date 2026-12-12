@@ -24,12 +24,16 @@ func choiceRun(grant string, command []string) grants.BoardRun {
 	}
 }
 
-// wakeExceptionalRun wakes box for the exceptional run grant, which has passed its failure point, and waits for the
-// warden's steps to end.
-func wakeExceptionalRun(t *testing.T, w *Warden, grant string) {
+// wakeExceptionalRun wakes box for the exceptional runs named, each of which has passed its failure point, and waits
+// for the warden's steps to end.
+func wakeExceptionalRun(t *testing.T, w *Warden, named ...string) {
 	t.Helper()
-	w.Wake(t.Context(),
-		wardenTestWake(grants.WakeExceptional, "exceptional run on box: "+grant+" passed its failure point"))
+	runs := make([]grants.WokenRun, 0, len(named))
+	for _, grant := range named {
+		runs = append(runs, grants.WokenRun{Grant: grant, For: grants.WakeForFailure})
+	}
+	w.Wake(t.Context(), exceptionalWakeOf(
+		"exceptional run on box: "+strings.Join(named, ", ")+" passed its failure point", runs...))
 	w.drives.Wait()
 }
 
@@ -169,7 +173,10 @@ func TestExceptionalRunChoicesReleaseStepOnlyLetRunOrRerun(t *testing.T) {
 	}
 
 	f.steps.queue(wardenDoneRow(rerunRun))
-	started = wakeCheck(t, w, f)
+	w.Wake(t.Context(), exceptionalWakeOf("exceptional run on box: g-release is due a look",
+		grants.WokenRun{Grant: "g-release", For: grants.WakeForLook}))
+	w.drives.Wait()
+	started = f.steps.stepStarts()
 	if len(started) != 2 {
 		t.Fatalf("%d steps started, want 2", len(started))
 	}
@@ -197,7 +204,7 @@ func TestExceptionalRunChoicesWardenRefusesRunWithTask(t *testing.T) {
 	taskRun.Task = "T2"
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."}), taskRun}
 	f.steps.queue(wardenDoneRow(exceptionalWaitReturn))
-	wakeExceptionalRun(t, w, "g-warden")
+	wakeExceptionalRun(t, w, "g-warden", "g-task")
 
 	if handed := f.tasks.handed(); len(handed) != 1 || handed[0].Run.Grant != "g-task" {
 		t.Fatalf("runs handed to tasks = %d, want only g-task", len(handed))

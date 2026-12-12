@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -21,7 +22,7 @@ type RunControl interface {
 
 // ExceptionalChoice is what the owner or the planner decides to do with a run that has passed an exceptional point.
 // ExceptionalLetRun lets the run go on. ExceptionalRerun reruns it on its own host, ExceptionalMove reruns it on
-// another host, and ExceptionalSendBack sends its task back.
+// another host, ExceptionalSendBack sends its task back, and ExceptionalStop ends a command run as stopped.
 type ExceptionalChoice string
 
 // The choices made on an exceptional run.
@@ -30,6 +31,7 @@ const (
 	ExceptionalRerun    ExceptionalChoice = "rerun"
 	ExceptionalMove     ExceptionalChoice = "move"
 	ExceptionalSendBack ExceptionalChoice = "send_back"
+	ExceptionalStop     ExceptionalChoice = "stop"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -37,7 +39,8 @@ const (
 // runs of its command, newest first, and HistoryErr says why the history was not read. Newest is the newest line the run
 // has printed. KeyLines are the lines of its output that name what it is doing. Load is the load of its host, and LoadErr
 // says why the load could not be read. AttachWait is the wait of a re-adopted gate whose holder holds its lock and has not
-// answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out.
+// answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out. Woken
+// is what the run was woken for in the wake that hands it to its ruling, as a WokenRun holds it.
 type ExceptionalRun struct {
 	Host       string
 	Run        grants.BoardRun
@@ -50,6 +53,7 @@ type ExceptionalRun struct {
 	LoadErr    string
 	AttachWait hostexec.AttachWait
 	Choices    []ExceptionalChoice
+	Woken      []grants.WokenRun
 }
 
 // ExceptionalTasks carries out the ruling on an exceptional run. Exceptional asks the planner what to do with run and
@@ -65,25 +69,63 @@ const exceptionalHistoryRuns = 10
 // errNoExceptionalTasks is what the warden logs for a run with a task when it has no Tasks to hand the run to.
 var errNoExceptionalTasks = errors.New("no tasks carry out the ruling on an exceptional run with a task")
 
-// exceptionalMarked reports whether the exceptional-run watch has marked run: it passed its failure or its disaster point.
-func exceptionalMarked(run grants.BoardRun) bool {
-	return run.Mark == grants.MarkFailure || run.Mark == grants.MarkDisaster
+// runOnBoard returns the run of board with grant, and whether board holds one.
+func runOnBoard(board grants.Board, grant string) (grants.BoardRun, bool) {
+	i := slices.IndexFunc(board.Running, func(run grants.BoardRun) bool { return run.Grant == grant })
+	if i < 0 {
+		return grants.BoardRun{}, false
+	}
+	return board.Running[i], true
 }
 
-// ruledRuns returns the runs of board the warden rules itself: each marked run with no task, in board order.
-func ruledRuns(board grants.Board) []grants.BoardRun {
+// namedRuns returns the runs of board that wake rules on, each once and in the order wake names them. A run the wake
+// names is ruled while it is on board, whether or not a mark stands on it, except that a run named for a stall is ruled
+// only while it is still stalled, since its stall may have ended before its ruling began. A run that is gone from board
+// is skipped. A run no wake names is not ruled.
+func namedRuns(board grants.Board, wake grants.WardenWake) []grants.BoardRun {
 	var runs []grants.BoardRun
-	for _, run := range board.Running {
-		if exceptionalMarked(run) && run.Task == "" {
-			runs = append(runs, run)
+	seen := make(map[string]bool, len(wake.Runs))
+	for _, woken := range wake.Runs {
+		if seen[woken.Grant] {
+			continue
 		}
+		run, ok := runOnBoard(board, woken.Grant)
+		if !ok || (woken.For == grants.WakeForStall && !run.Stalled) {
+			continue
+		}
+		seen[woken.Grant] = true
+		runs = append(runs, run)
 	}
 	return runs
 }
 
+// ruledRuns returns the runs the warden rules itself for wake: the runs namedRuns gives that have no task.
+func ruledRuns(board grants.Board, wake grants.WardenWake) []grants.BoardRun {
+	return slices.DeleteFunc(namedRuns(board, wake), func(run grants.BoardRun) bool { return run.Task != "" })
+}
+
+// taskRuns returns the runs wake hands to their tasks' orchestrators: the runs namedRuns gives that have a task.
+func taskRuns(board grants.Board, wake grants.WardenWake) []grants.BoardRun {
+	return slices.DeleteFunc(namedRuns(board, wake), func(run grants.BoardRun) bool { return run.Task == "" })
+}
+
+// wokenBy returns the WokenRuns wake names for grant, in the order wake names them.
+func wokenBy(wake grants.WardenWake, grant string) []grants.WokenRun {
+	var woken []grants.WokenRun
+	for _, run := range wake.Runs {
+		if run.Grant == grant {
+			woken = append(woken, run)
+		}
+	}
+	return woken
+}
+
 // exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with send_back for a run with
-// a task. A release step may only let_run or rerun.
+// a task. A release step may only let_run or rerun. A command run may only let_run or stop.
 func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
+	if run.Kind == grants.KindCommand {
+		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalStop}
+	}
 	if releaseStepArgv(run.Command) {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun}
 	}
@@ -113,14 +155,15 @@ func orNone(s string) string {
 	return s
 }
 
-// exceptionalRun builds the ExceptionalRun of run on host, read from in: its purpose, its command's history, the newest
-// line and key lines it has printed, the attach wait of its gate's holder, and the load of host.
+// exceptionalRun builds the ExceptionalRun of run on host, read from in, for wake: its purpose, its command's history,
+// the newest line and key lines it has printed, the attach wait of its gate's holder, the load of host, and the wakes
+// wake names for run.
 func (w *Warden) exceptionalRun(
-	ctx context.Context, host string, in WardenPromptInput, run grants.BoardRun,
+	ctx context.Context, host string, in WardenPromptInput, run grants.BoardRun, wake grants.WardenWake,
 ) ExceptionalRun {
 	ex := ExceptionalRun{
 		Host: host, Run: run, Purpose: exceptionalPurpose(run), Load: in.Load, LoadErr: in.LoadErr,
-		Choices: exceptionalChoices(run),
+		Choices: exceptionalChoices(run), Woken: wokenBy(wake, run.Grant),
 	}
 	ex.History, ex.HistoryErr = w.history(ctx, run)
 	live := w.liveRun(ctx, run.Grant)
@@ -154,19 +197,16 @@ func (w *Warden) liveRun(ctx context.Context, grant string) LiveRun {
 	return live
 }
 
-// handExceptional hands each marked run of in's board that names a task to the task's orchestrator, which rules on it
-// before the drive goes on. A run with a task and no Tasks to hand it to is logged, and is ruled by no one.
-func (w *Warden) handExceptional(ctx context.Context, host string, in WardenPromptInput) {
-	for _, run := range in.Board.Running {
-		if !exceptionalMarked(run) || run.Task == "" {
-			continue
-		}
+// handExceptional hands each run of wake that names a task to the task's orchestrator, which rules on it before the
+// drive goes on (see taskRuns). A run with a task and no Tasks to hand it to is logged, and is ruled by no one.
+func (w *Warden) handExceptional(ctx context.Context, host string, in WardenPromptInput, wake grants.WardenWake) {
+	for _, run := range taskRuns(in.Board, wake) {
 		if w.cfg.Tasks == nil {
 			w.logFailure(ctx, errNoExceptionalTasks, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
 			continue
 		}
-		ex := w.exceptionalRun(ctx, host, in, run)
+		ex := w.exceptionalRun(ctx, host, in, run, wake)
 		if err := w.cfg.Tasks.Exceptional(ctx, ex); err != nil {
 			w.logFailure(ctx, err, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
@@ -174,12 +214,14 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 	}
 }
 
-// ruledExceptional returns the runs of in's board the warden rules, each built as its ruling reads it.
-func (w *Warden) ruledExceptional(ctx context.Context, host string, in WardenPromptInput) []ExceptionalRun {
-	ruled := ruledRuns(in.Board)
+// ruledExceptional returns the runs wake leaves to the warden, each built as its ruling reads it (see ruledRuns).
+func (w *Warden) ruledExceptional(
+	ctx context.Context, host string, in WardenPromptInput, wake grants.WardenWake,
+) []ExceptionalRun {
+	ruled := ruledRuns(in.Board, wake)
 	runs := make([]ExceptionalRun, 0, len(ruled))
 	for _, run := range ruled {
-		runs = append(runs, w.exceptionalRun(ctx, host, in, run))
+		runs = append(runs, w.exceptionalRun(ctx, host, in, run, wake))
 	}
 	return runs
 }

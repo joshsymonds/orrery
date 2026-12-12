@@ -15,7 +15,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/proc"
 )
 
-// DefaultGrace is how long a stopped child may run after SIGTERM before SIGKILL.
+// DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before
+// SIGTERM, and after SIGTERM before SIGKILL.
 const DefaultGrace = 5 * time.Second
 
 // gateTailBytes is the newest stdout and stderr a gate child keeps in its exit record by default.
@@ -32,7 +33,8 @@ type ChildConfig struct {
 	Args []string
 	// Dir is the working directory, or the holder's when empty.
 	Dir string
-	// Grace is how long Stop waits after SIGTERM before SIGKILL. Zero takes DefaultGrace.
+	// Grace is how long Stop waits after each signal before the next: SIGTERM follows SIGQUIT once Grace has passed, and
+	// SIGKILL follows SIGTERM once Grace has passed again. Zero takes DefaultGrace.
 	Grace time.Duration
 	// GateLimit makes the child a gate when positive: its stdin is closed at start, its stdout and stderr each keep a
 	// newest-tail carried in the exit record's Stdout and Stderr, the key lines of both, read from the whole of each
@@ -42,12 +44,20 @@ type ChildConfig struct {
 	// GateTail is the number of newest bytes a gate keeps of each of its stdout and stderr in its exit record, from 1 to
 	// MaxGateTail. Zero takes 8 KiB. It is read only when GateLimit is positive.
 	GateTail int
+	// StallPoint is the stall point of the gate's command: the stall past which its run is exceptional. Zero for none. It
+	// is read only when GateLimit is positive.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from. It is read only when GateLimit is positive.
+	StallPointRuns int
 	// GateLimitSignal is a test seam that replaces the timer of GateLimit: with it set and GateLimit positive, the limit
 	// is reached when a process opens the FIFO at this path for writing, and Clock never times it. Clock still times the
 	// grace. A path that cannot be opened stops the child, and the failure is reported in Exit. Empty takes the timer.
 	GateLimitSignal string
 	// Clock times the grace and the gate limit. Nil takes SystemClock{}.
 	Clock Clock
+	// kill sends a signal to a process group, and nil takes syscall.Kill. It is a test seam: a test records each signal
+	// a stop sends through it.
+	kill func(pgid int, sig syscall.Signal) error
 }
 
 // Child is the holder's child: a process group whose stdout is spooled and whose stdin the controller writes.
@@ -58,6 +68,14 @@ type Child struct {
 	grace time.Duration
 	gate  bool
 	done  chan struct{}
+	// kill sends each signal of the stop to the child's group, and is syscall.Kill in production.
+	kill func(pgid int, sig syscall.Signal) error
+	// escalated closes when the stop's escalation returns, so a test can wait for the escalation to end.
+	escalated chan struct{}
+	// stallPoint and stallPointRuns are the stall point the child was started with and its run count, as its live pulse
+	// publishes them.
+	stallPoint     time.Duration
+	stallPointRuns int
 
 	stopOnce sync.Once
 
@@ -74,6 +92,9 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
+	}
+	if cfg.kill == nil {
+		cfg.kill = syscall.Kill
 	}
 	gate := cfg.GateLimit > 0
 	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
@@ -96,12 +117,16 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 		}
 	}
 	child := &Child{
-		proc:  started,
-		spool: spool,
-		clock: cfg.Clock,
-		grace: cfg.Grace,
-		gate:  gate,
-		done:  make(chan struct{}),
+		proc:           started,
+		spool:          spool,
+		clock:          cfg.Clock,
+		grace:          cfg.Grace,
+		gate:           gate,
+		done:           make(chan struct{}),
+		kill:           cfg.kill,
+		escalated:      make(chan struct{}),
+		stallPoint:     cfg.StallPoint,
+		stallPointRuns: cfg.StallPointRuns,
 	}
 	if gate {
 		// The limit is armed here, before the child is observed to run, so it counts from the child's start.
@@ -128,18 +153,27 @@ func (c *Child) Pid() int {
 	return c.proc.Pid()
 }
 
-// Stop sends SIGTERM to the child's process group and returns at once. Unless the child is reaped first, SIGKILL
-// follows once Grace has passed on the clock. Stop is idempotent, and it signals nothing once the child is reaped.
+// Stop sends SIGQUIT to the child's process group and returns at once, so a child that writes a dump on QUIT has it kept.
+// Unless the child is reaped first, SIGTERM follows once Grace has passed on the clock, and SIGKILL once Grace has passed
+// again. Each signal is skipped once the child is reaped. Stop is idempotent.
 func (c *Child) Stop() {
 	c.stopOnce.Do(func() {
-		select {
-		case <-c.proc.Done():
+		if c.reaped() {
 			return
-		default:
 		}
-		c.signal(syscall.SIGTERM)
-		go c.killAfterGrace()
+		c.signal(syscall.SIGQUIT)
+		go c.escalate()
 	})
+}
+
+// reaped reports whether the child has been reaped.
+func (c *Child) reaped() bool {
+	select {
+	case <-c.proc.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 // Done returns a channel that closes once the child is reaped and every stdout byte it wrote is spooled.
@@ -169,21 +203,35 @@ func (c *Child) Exit(reason string) Exit {
 		exit.Reason = ReasonLimit
 	}
 	c.mu.Unlock()
-	exit.Stdout = c.proc.StdoutTail()
-	exit.Stderr = stderrWith(c.proc.Stderr(), faults)
+	stdout, stdoutBytes := c.proc.StdoutTailCounted()
+	stderr, stderrBytes := c.proc.StderrCounted()
+	exit.Stdout, exit.StdoutBytes = stdout, stdoutBytes
+	exit.Stderr, exit.StderrBytes = stderrWith(stderr, faults), stderrBytes
 	exit.KeyLines = c.proc.KeyLines()
 	return exit
 }
 
 // live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
-// of its stdout and of its stderr, and the key lines of both so far.
+// of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far. A child
+// started with a stall point carries a pulse that holds the point and its run count, and no other sample yet.
 func (c *Child) live(at time.Time) LiveOutput {
-	return LiveOutput{
-		Stdout:   newestBytes(c.proc.StdoutTail(), liveTailBytes),
-		Stderr:   newestBytes(c.proc.Stderr(), liveTailBytes),
-		KeyLines: c.proc.KeyLines(),
-		At:       at,
+	stdout, stdoutBytes := c.proc.StdoutTailCounted()
+	stderr, stderrBytes := c.proc.StderrCounted()
+	live := LiveOutput{
+		Stdout:      newestBytes(stdout, liveTailBytes),
+		StdoutBytes: stdoutBytes,
+		Stderr:      newestBytes(stderr, liveTailBytes),
+		StderrBytes: stderrBytes,
+		KeyLines:    c.proc.KeyLines(),
+		At:          at,
 	}
+	if c.stallPoint > 0 {
+		live.Pulse = &Pulse{
+			StallPointUsec: c.stallPoint.Microseconds(),
+			StallPointRuns: c.stallPointRuns,
+		}
+	}
+	return live
 }
 
 // limitAfter stops the child once limit fires, unless the child is reaped first. A child that is stopped this way
@@ -227,13 +275,20 @@ func (c *Child) reachLimit() {
 	c.Stop()
 }
 
-// killAfterGrace sends SIGKILL to the child's group once Grace has passed on the clock, unless the child is reaped
-// first.
-func (c *Child) killAfterGrace() {
-	select {
-	case <-c.clock.After(c.grace):
-		c.signal(syscall.SIGKILL)
-	case <-c.proc.Done():
+// escalate sends SIGTERM to the child's group once Grace has passed on the clock, then SIGKILL once Grace has passed
+// again. Each signal is skipped, and nothing further is sent, once the child is reaped.
+func (c *Child) escalate() {
+	defer close(c.escalated)
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		select {
+		case <-c.clock.After(c.grace):
+		case <-c.proc.Done():
+			return
+		}
+		if c.reaped() {
+			return
+		}
+		c.signal(sig)
 	}
 }
 
@@ -297,7 +352,7 @@ func (c *Child) copyStdout(reaped <-chan struct{}) error {
 
 // signal sends sig to the child's process group. A group that is already gone is not an error.
 func (c *Child) signal(sig syscall.Signal) {
-	if err := syscall.Kill(-c.Pid(), sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := c.kill(-c.Pid(), sig); err != nil && !errors.Is(err, syscall.ESRCH) {
 		c.fail(fmt.Errorf("holder: signal child group %d with %v: %w", c.Pid(), sig, err))
 	}
 }

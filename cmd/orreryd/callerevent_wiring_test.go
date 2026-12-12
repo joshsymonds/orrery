@@ -43,7 +43,8 @@ func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 	}
 
 	// The flow parks the epic on its own pass. Each write that moves the epic signals written after it commits, so the
-	// check reruns after every such write, and the wait runs no round and counts none.
+	// check reruns after every such write, and the wait runs no round and counts none. Passes are drained while it
+	// waits, so a round that a store write wakes never blocks on passed.
 	for {
 		row, err := st.Epic(ctx, attentionWiringEpic)
 		if err != nil {
@@ -52,7 +53,10 @@ func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 		if row.Parked != "" {
 			break
 		}
-		<-written
+		select {
+		case <-written:
+		case <-passed:
+		}
 	}
 
 	// The park is stored, so the round this wake asks for begins after it and sends the park's tell to the steerer. The

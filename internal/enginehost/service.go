@@ -90,6 +90,9 @@ type ServeConfig struct {
 	// Machines is the machine reads the Machines service answers with. A nil Machines refuses every Machines RPC as
 	// unavailable.
 	Machines MachineReader
+	// CommandRuns is the command runs the Commands service answers with. A nil CommandRuns refuses every Commands RPC as
+	// unavailable, and any other answers each RPC as unimplemented until its behavior lands.
+	CommandRuns CommandRunner
 	// ClientInbox is the client inbox's handler parts, which serve the Devices and Inbox services. A nil ClientInbox
 	// refuses every Devices and Inbox RPC as unavailable.
 	ClientInbox *clientinbox.Handlers
@@ -212,6 +215,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
 	machinesPath, machinesHandler := enginev1connect.NewMachinesHandler(
 		&machineService{reader: cfg.Machines}, opts...)
+	commandsPath, commandsHandler := enginev1connect.NewCommandsHandler(
+		&commandService{runs: cfg.CommandRuns}, opts...)
 	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
 	straysPath, straysHandler := enginev1connect.NewStraysHandler(straysStub{}, opts...)
 	mux := http.NewServeMux()
@@ -231,6 +236,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(failuresPath, failuresHandler)
 	mux.Handle(runsPath, runsHandler)
 	mux.Handle(machinesPath, machinesHandler)
+	mux.Handle(commandsPath, commandsHandler)
 	mux.Handle(draftingPath, draftingHandler)
 	mux.Handle(straysPath, straysHandler)
 	return mux

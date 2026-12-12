@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -36,21 +37,25 @@ type LiveRun struct {
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
 // when the gate is unregistered and ends its watch. attach is the attach wait of the gate's process, nil until the
-// gate has a process (see LiveRuns.attachTo). logger is the logger the registration was made with, which logs the reads
-// Live makes of the run's live file.
+// gate has a process (see LiveRuns.attachTo). stallDone is closed when the stall watch of the gate's process ends, nil
+// until the process is a hostexec.StallWatcher. logger is the logger the registration was made with, which logs the
+// reads Live makes of the run's live file.
 type liveRunEntry struct {
 	LiveRun
-	exec   hostexec.Host
-	attach hostexec.AttachWaiter
-	stop   chan struct{}
-	logger *slog.Logger
+	exec      hostexec.Host
+	attach    hostexec.AttachWaiter
+	stop      chan struct{}
+	stallDone chan struct{}
+	logger    *slog.Logger
 }
 
 // LiveRuns keeps the runs that are live on the engine's hosts, so that the exceptional-run watch can read each one's
 // newest output as it runs. It passes the machine a run reports to the report function it was made with. Each gate is
-// registered by its grant while it runs (see register), and its watch reports the machine its run-info file names.
+// registered by its grant while it runs (see register), and its watch reports the machine its run-info file names. The
+// stall reports of a gate's process go to reportStall, once set (see ReportStalls).
 type LiveRuns struct {
-	report func(grant, machine string)
+	report      func(grant, machine string)
+	reportStall func(grant string, stall grants.StallReport) error
 
 	mu   sync.Mutex
 	runs map[string]*liveRunEntry
@@ -59,6 +64,14 @@ type LiveRuns struct {
 // NewLiveRuns returns a LiveRuns that calls report with the grant and the machine of each run that reports its machine.
 func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 	return &LiveRuns{report: report, runs: map[string]*liveRunEntry{}}
+}
+
+// ReportStalls sets the function each gate's stall report is passed to, with the grant of the gate and the report it
+// makes. A LiveRuns with no function passes nothing.
+func (l *LiveRuns) ReportStalls(report func(grant string, stall grants.StallReport) error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reportStall = report
 }
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output, its key lines and
@@ -130,20 +143,80 @@ func (run gateRun) watchAttach(grant string, held hostexec.Held) {
 	run.Live.attachTo(grant, held)
 }
 
-// attachTo records held as the attach source of the gate registered under grant, when held is a hostexec.AttachWaiter. A
-// nil LiveRuns, a held process that reports no attach wait, and a grant no gate is registered under record nothing.
+// attachTo records held as the attach source of the gate registered under grant, when held is a hostexec.AttachWaiter,
+// and starts the stall watch of held when held is a hostexec.StallWatcher (see watchStall). A nil LiveRuns, a held
+// process that reports neither, and a grant no gate is registered under record and start nothing.
 func (l *LiveRuns) attachTo(grant string, held hostexec.Held) {
 	if l == nil {
 		return
 	}
-	waiter, ok := held.(hostexec.AttachWaiter)
-	if !ok {
+	waiter, waits := held.(hostexec.AttachWaiter)
+	watcher, stalls := held.(hostexec.StallWatcher)
+	if !waits && !stalls {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if entry, registered := l.runs[grant]; registered {
+	entry, registered := l.runs[grant]
+	if !registered {
+		return
+	}
+	if waits {
 		entry.attach = waiter
+	}
+	if stalls {
+		_, changed := watcher.Stall()
+		done := make(chan struct{})
+		entry.stallDone = done
+		go l.watchStall(entry, watcher, changed, done)
+	}
+}
+
+// watchStall passes the stall report of watcher, the process of the gate registered as entry, to the function set by
+// ReportStalls each time the report changes, until the gate is unregistered, and closes done when it ends. changed is
+// the change channel of the report as attachTo read it, so that a change made after that read is not missed. A report
+// is passed once the gate's process has stalled: a stalled report as it stands, and the first report after a stall that
+// is not stalled as Ended. Reports before any stall are not passed, and nothing is passed once the gate is unregistered.
+func (l *LiveRuns) watchStall(
+	entry *liveRunEntry,
+	watcher hostexec.StallWatcher,
+	changed <-chan struct{},
+	done chan<- struct{},
+) {
+	defer close(done)
+	stalled := false
+	for {
+		select {
+		case <-entry.stop:
+			return
+		case <-changed:
+		}
+		select {
+		case <-entry.stop:
+			return
+		default:
+		}
+		var stall hostexec.Stall
+		stall, changed = watcher.Stall()
+		if !stall.Stalled && !stalled {
+			continue
+		}
+		report := grants.StallReport{
+			Stall:     stall.Stall,
+			Point:     stall.Point,
+			PointRuns: stall.PointRuns,
+			Ended:     !stall.Stalled,
+		}
+		stalled = stall.Stalled
+		l.mu.Lock()
+		passStall := l.reportStall
+		l.mu.Unlock()
+		if passStall == nil {
+			continue
+		}
+		if err := passStall(entry.Grant, report); err != nil {
+			entry.logger.Warn("stall report not passed", "grant", entry.Grant, "err", err)
+		}
 	}
 }
 

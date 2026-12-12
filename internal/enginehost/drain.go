@@ -49,7 +49,7 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 		}
 		return m.settleEnded(recordCtx, place.host, row.ID)
 	}
-	stopCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	stopCtx, cancel := context.WithTimeout(ctx, holderStopWait)
 	defer cancel()
 	if err = place.host.StopOrphan(stopCtx, row.ID); err != nil {
 		m.logger.WarnContext(ctx, "stop orphan of session", "session", row.ID, "err", err)

@@ -874,7 +874,13 @@ type Exit struct {
 	// What the gate cost its holder's scope, when the cost could be read.
 	Cost *GateCost `protobuf:"bytes,9,opt,name=cost,proto3" json:"cost,omitempty"`
 	// Why the cost could not be read for a gate, or empty when it was read.
-	CostUnread    string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
+	CostUnread string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
+	// The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
+	// record that holds none reads 0.
+	StdoutBytes int64 `protobuf:"varint,11,opt,name=stdout_bytes,json=stdoutBytes,proto3" json:"stdout_bytes,omitempty"`
+	// The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
+	// A record that holds none reads 0.
+	StderrBytes   int64 `protobuf:"varint,12,opt,name=stderr_bytes,json=stderrBytes,proto3" json:"stderr_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -977,6 +983,20 @@ func (x *Exit) GetCostUnread() string {
 		return x.CostUnread
 	}
 	return ""
+}
+
+func (x *Exit) GetStdoutBytes() int64 {
+	if x != nil {
+		return x.StdoutBytes
+	}
+	return 0
+}
+
+func (x *Exit) GetStderrBytes() int64 {
+	if x != nil {
+		return x.StderrBytes
+	}
+	return 0
 }
 
 // GateCost is what a gate cost its holder's scope while it ran.
@@ -1242,7 +1262,7 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\x04exit\x18\x01 \x01(\v2\x16.orrery.holder.v1.ExitR\x04exit\"1\n" +
 	"\x05Error\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xaa\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xf0\x02\n" +
 	"\x04Exit\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
@@ -1256,7 +1276,9 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\x04cost\x18\t \x01(\v2\x1a.orrery.holder.v1.GateCostR\x04cost\x12\x1f\n" +
 	"\vcost_unread\x18\n" +
 	" \x01(\tR\n" +
-	"costUnread\"\xea\x01\n" +
+	"costUnread\x12!\n" +
+	"\fstdout_bytes\x18\v \x01(\x03R\vstdoutBytes\x12!\n" +
+	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"\xea\x01\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +

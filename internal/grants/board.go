@@ -62,7 +62,8 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 			Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind,
 			Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen, Since: run.grantedAt,
 			Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal, NormalRuns: watch.runs,
-			Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark, Admit: run.admit,
+			Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark, Stalled: watch.stalled,
+			Stall: watch.stall, Admit: run.admit,
 		})
 	}
 	return runs

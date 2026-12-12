@@ -113,6 +113,9 @@ type Kind string
 // KindCapture is a request for a capture.
 const KindCapture Kind = "capture"
 
+// KindCommand is a request for a command run, which orreryd runs for orrery command run.
+const KindCommand Kind = "command"
+
 // KindNodeCheck is a request for a node check.
 const KindNodeCheck Kind = "node check"
 
@@ -126,17 +129,21 @@ const KindStepGate Kind = "step gate"
 // time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
 // on, with no /cpus suffix; empty means each host the request's needs name. GPU is the GPUs the command is expected to
 // keep busy and VRAMBytes its video memory in bytes, both zero when not measured. Instance is the instance of a
-// launched class's machine that the command's newest run reported, empty when none did.
+// launched class's machine that the command's newest run reported, empty when none did. StallPointUsec is the largest
+// longest stall, in microseconds, among the newest 10 passing runs of the command that recorded one, and StallPointRuns
+// is how many runs that is; both are zero when none did.
 type Expectation struct {
-	PeakBytes int64   `json:"peakBytes"`
-	CPUUsec   int64   `json:"cpuUsec"`
-	RunUsec   int64   `json:"runUsec"`
-	WorkUsec  int64   `json:"workUsec"`
-	Measured  bool    `json:"measured"`
-	Machine   string  `json:"machine"`
-	GPU       float64 `json:"gpu,omitempty"`
-	VRAMBytes int64   `json:"vramBytes,omitempty"`
-	Instance  string  `json:"instance,omitempty"`
+	PeakBytes      int64   `json:"peakBytes"`
+	CPUUsec        int64   `json:"cpuUsec"`
+	RunUsec        int64   `json:"runUsec"`
+	WorkUsec       int64   `json:"workUsec"`
+	Measured       bool    `json:"measured"`
+	Machine        string  `json:"machine"`
+	GPU            float64 `json:"gpu,omitempty"`
+	VRAMBytes      int64   `json:"vramBytes,omitempty"`
+	Instance       string  `json:"instance,omitempty"`
+	StallPointUsec int64   `json:"stallPointUsec,omitempty"`
+	StallPointRuns int     `json:"stallPointRuns,omitempty"`
 }
 
 // Cores is the number of cores the command was expected to keep busy: its CPU time over WorkUsec when WorkUsec is set,
