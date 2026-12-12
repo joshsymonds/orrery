@@ -221,6 +221,10 @@ type Broker struct {
 	sampleHost func(ctx context.Context, host string) (HostState, error)
 	// normal reads the normal run time of a run, and nil means no run is watched (see exceptional.go).
 	normal func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
+	// stallPoint reads the stall point of a request's command, and nil means no request has one (see readExpectation).
+	stallPoint func(
+		ctx context.Context, project string, argv []string, workspace string,
+	) (point time.Duration, runs int, err error)
 
 	// commands counts the member commands, host samples and warden wakes in flight, which Close waits for.
 	commands sync.WaitGroup
@@ -458,6 +462,7 @@ func NewBroker(cfg Config) *Broker {
 		clock:      cfg.Clock,
 		expect:     cfg.Expect,
 		normal:     cfg.Normal,
+		stallPoint: cfg.StallPoint,
 		sampleHost: cfg.Sample,
 		hosts:      cfg.Hosts,
 		done:       make(chan struct{}),
@@ -1466,30 +1471,54 @@ const startingWorkUsec = 1_000_000
 // requirement declares, as a measured expectation, so the request is judged as a sized one. The declared size keeps the
 // machine and instance expected names, and it is what a request is judged by until a run of its command is measured,
 // which then replaces it. Memory is the declared peak, cores the CPU time of one second of work, and the GPUs and video
-// memory are as declared. A zero requirement declares no size, and expected is returned as it is.
+// memory are as declared. The stall point is a fact of the command's past runs, so it is kept whatever the size.
+// A zero requirement declares no size, and expected is returned as it is.
 func startingOf(starting Requirement, expected Expectation) Expectation {
 	if expected.Measured || starting.IsZero() {
 		return expected
 	}
 	return Expectation{
-		PeakBytes: starting.MemBytes,
-		CPUUsec:   int64(math.Round(starting.Cores * startingWorkUsec)),
-		WorkUsec:  startingWorkUsec,
-		Measured:  true,
-		Machine:   expected.Machine,
-		GPU:       starting.GPU,
-		VRAMBytes: starting.VRAMBytes,
-		Instance:  expected.Instance,
+		PeakBytes:      starting.MemBytes,
+		CPUUsec:        int64(math.Round(starting.Cores * startingWorkUsec)),
+		WorkUsec:       startingWorkUsec,
+		Measured:       true,
+		Machine:        expected.Machine,
+		GPU:            starting.GPU,
+		VRAMBytes:      starting.VRAMBytes,
+		Instance:       expected.Instance,
+		StallPointUsec: expected.StallPointUsec,
+		StallPointRuns: expected.StallPointRuns,
 	}
 }
 
-// readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic. A
-// request with no Kind, and every request of a broker with no Expect, is unmeasured.
+// readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic, and,
+// through Config.StallPoint, the stall point of its command. A request with no Kind is unmeasured and has no stall
+// point, and every request of a broker with no Expect is unmeasured. A stall point that cannot be read is logged, and
+// the request keeps its size with no stall point.
 func (b *Broker) readExpectation(ctx context.Context, req Request) (Expectation, error) {
-	if b.expect == nil || req.Kind == "" {
+	if req.Kind == "" {
 		return Expectation{}, nil
 	}
-	return b.expect(ctx, req.Project, req.Epic, req.Task, req.Kind, req.Command)
+	var expected Expectation
+	if b.expect != nil {
+		var err error
+		expected, err = b.expect(ctx, req.Project, req.Epic, req.Task, req.Kind, req.Command)
+		if err != nil {
+			return expected, err
+		}
+	}
+	if b.stallPoint != nil {
+		point, runs, err := b.stallPoint(ctx, req.Project, req.Command, req.Workspace)
+		if err != nil {
+			b.logger.WarnContext(ctx, "stall point unread; request keeps its size with no stall point",
+				"project", req.Project, "epic", req.Epic, "task", req.Task, "kind", req.Kind, "command", req.Command,
+				"workspace", req.Workspace, "err", err)
+			expected.StallPointUsec, expected.StallPointRuns = 0, 0
+		} else {
+			expected.StallPointUsec, expected.StallPointRuns = point.Microseconds(), runs
+		}
+	}
+	return expected, nil
 }
 
 // CommandRecorded tells the broker that a run of the command argv of project was recorded in the store. The broker

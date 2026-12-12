@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -30,5 +31,17 @@ func gateExpect(
 			Measured: size.Measured, Machine: size.Machine, GPU: size.GPU, VRAMBytes: size.VRAMBytes,
 			Instance: size.Instance,
 		}, nil
+	}
+}
+
+// gateStallPoint returns the StallPoint the grants broker reads a request's command with: the largest stall of the
+// newest passing runs of its command, on any machine, as st's process runs recorded it (see
+// store.Store.CommandStallPoint). The command is keyed by its argv and workspace as its runs were recorded, and the
+// stall point of a command never run is zero.
+func gateStallPoint(
+	st *store.Store,
+) func(ctx context.Context, project string, argv []string, workspace string) (time.Duration, int, error) {
+	return func(ctx context.Context, project string, argv []string, workspace string) (time.Duration, int, error) {
+		return st.CommandStallPoint(ctx, project, store.CommandKey(argv, workspace))
 	}
 }

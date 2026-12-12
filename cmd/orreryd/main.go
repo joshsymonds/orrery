@@ -1851,9 +1851,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			}
 			return remote.HostState(ctx)
 		},
-		Expect: gateExpect(st),
-		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
-		Normal: normalRunTime(st),
+		Expect:     gateExpect(st),
+		StallPoint: gateStallPoint(st),
+		Wake:       func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Normal:     normalRunTime(st),
 	})
 	broker := h.broker
 	st.OnProcessRunRecorded(func(run store.ProcessRun) { broker.CommandRecorded(run.Repository, run.Argv) })
