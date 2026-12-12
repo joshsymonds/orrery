@@ -64,10 +64,10 @@ func judgesWithGuidance(role string) bool {
 // repository records no default branch or the file is missing. Commit is the commit of the tracking ref the file was
 // read at, empty in the same cases.
 type guidanceRead struct {
-	CommonDir string
-	Commit    string
-	Blob      string
-	Text      string
+	GitDir string
+	Commit string
+	Blob   string
+	Text   string
 }
 
 // readGuidance reads the guidance of the repository at dir on host. The file is read at the tracking ref of origin's
@@ -79,7 +79,7 @@ func readGuidance(ctx context.Context, host hostexec.Host, dir string) (guidance
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("find common git directory of %s: %w", dir, err)
 	}
-	read := guidanceRead{CommonDir: gitDir}
+	read := guidanceRead{GitDir: gitDir}
 	branch, err := hostrepo.DefaultBranch(ctx, host, dir)
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("read the default branch of %s: %w", dir, err)
@@ -154,21 +154,25 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	if !judgesWithGuidance(start.Role) {
 		return start
 	}
-	var read guidanceRead
+	var body string
 	if start.Guidance != nil {
-		read.Text = s.sourcesGuidance(ctx, start.Guidance.Repositories)
+		// Each repository's body is already bounded by sourcesGuidance, so the joined result is not cut again.
+		body = s.sourcesGuidance(ctx, start.Guidance.Repositories)
 	} else {
-		var err error
-		read, err = readGuidance(ctx, host, start.Workspace)
+		read, err := readGuidance(ctx, host, start.Workspace)
 		if err != nil {
 			s.logger.WarnContext(ctx, "read owner guidance", "step", start.ID, "err", err)
 			return start
 		}
-		s.noteGuidance(ctx, hostName, read.CommonDir, read.Text)
+		s.noteGuidance(ctx, hostName, read)
 		s.recordLongGuidance(ctx, read)
+		shown, ok := guidanceBody(read)
+		if !ok {
+			return start
+		}
+		body = shown
 	}
-	body, ok := guidanceBody(read)
-	if !ok {
+	if body == "" {
 		return start
 	}
 	start.Prompt += guidanceSection(body)
@@ -179,8 +183,8 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 // host is resolved as hostNamed resolves it, and its repository is read (see readGuidance). A read that fails, or a
 // host that resolves to none, is logged and the source is left out. Each read is noted and recorded, and one entry is
 // kept per common git directory on a host, the first source naming it, so the worktrees of one repository give their
-// guidance once. An entry with a body is a line naming the repository and its host, then the body. It returns "" when
-// no source has a body.
+// guidance once. An entry with a body is a line naming the repository and its host, then the body, which is cut to
+// its own bound (see guidanceBody). It returns "" when no source has a body.
 func (s *Steps) sourcesGuidance(ctx context.Context, sources []GuidanceSource) string {
 	type repositoryOn struct{ host, gitDir string }
 	seen := make(map[repositoryOn]bool, len(sources))
@@ -198,14 +202,14 @@ func (s *Steps) sourcesGuidance(ctx context.Context, sources []GuidanceSource) s
 				"err", err)
 			continue
 		}
-		s.noteGuidance(ctx, source.Host, read.GitDir, read.Text)
-		s.recordLongGuidance(ctx, source.Host, read.GitDir, read.Text)
+		s.noteGuidance(ctx, source.Host, read)
+		s.recordLongGuidance(ctx, read)
 		key := repositoryOn{host: source.Host, gitDir: read.GitDir}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		body, ok := guidanceBody(read.Text)
+		body, ok := guidanceBody(read)
 		if !ok {
 			continue
 		}
@@ -250,9 +254,9 @@ func (g *GuidanceSources) add(host, repository string) {
 	g.Repositories = append(g.Repositories, GuidanceSource{Host: host, Repository: repository})
 }
 
-// noteGuidance notes the guidance text read from the repository whose common git directory is gitDir on host. It is a
-// stub until the guidance wake is built.
-func (s *Steps) noteGuidance(_ context.Context, _, _, _ string) {}
+// noteGuidance notes the guidance read as read on the host named hostName. It is a stub until the guidance wake is
+// built.
+func (s *Steps) noteGuidance(_ context.Context, _ string, _ guidanceRead) {}
 
 // recordLongGuidance records the guidance file read as read in the failure ledger of its repository when the file is
 // longer than guidanceBound or is not text, as one occurrence of an item keyed by the file. The occurrence's source is
@@ -267,7 +271,7 @@ func (s *Steps) recordLongGuidance(ctx context.Context, read guidanceRead) {
 		return
 	}
 	rec := store.FailureRecord{
-		Repository: guidanceRepository(read.CommonDir),
+		Repository: guidanceRepository(read.GitDir),
 		Source:     "guidance:" + read.Blob,
 		Commit:     read.Commit,
 		Ruling:     store.FailureRulingUpkeep,
