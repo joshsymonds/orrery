@@ -1340,6 +1340,14 @@ func (b *Broker) LookAgain(grant string, after time.Duration) error {
 	return nil
 }
 
+// Running reports whether grant is still running: a call holds it, or Restore kept it for its client to reclaim. It is
+// false for a grant the broker does not hold, a grant whose call has ended, and every grant after Close.
+func (b *Broker) Running(grant string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.closed && b.holderLocked(grant) != nil
+}
+
 // ReportMachine records machine as the machine the granted run grant says it runs on, so that the run's BoardRun names
 // that machine from then on. A run with a Kind has its normal run time read again for that machine, and its points are
 // judged afresh once that read ends. It does nothing for a grant that is not granted, or after Close.

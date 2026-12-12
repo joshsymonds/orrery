@@ -48,7 +48,8 @@ func (c *excCalls) add(call string) { c.log = append(c.log, call) }
 
 // excStore is the Store of an exceptional-run test: it holds one epic whose task 3 is open at its base, records each
 // decision the epic gains, and records each try a ruling ends. Calls it does not make panic, since its Store is nil.
-// stopped is the process run a stop ended, which the test records once the ruling waits for it (recordStopped).
+// stopped is the process run a stop ended, which the test records once the ruling waits for it (recordStopped), and
+// granted is the newest process run of the grant, which the test records for a run that ended on its own (recordGranted).
 type excStore struct {
 	Store
 	calls *excCalls
@@ -57,6 +58,7 @@ type excStore struct {
 
 	mu      sync.Mutex
 	stopped *store.ProcessRun
+	granted *store.ProcessRun
 }
 
 // StoppedRun returns the process run the test recorded as the stop's, and whether it has recorded one.
@@ -69,11 +71,28 @@ func (s *excStore) StoppedRun(_ context.Context, _ string) (store.ProcessRun, bo
 	return *s.stopped, true, nil
 }
 
+// GrantRun returns the process run the test recorded as the grant's newest, and whether it has recorded one.
+func (s *excStore) GrantRun(_ context.Context, _ string) (store.ProcessRun, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.granted == nil {
+		return store.ProcessRun{}, false, nil
+	}
+	return *s.granted, true, nil
+}
+
 // recordStopped records run as the process run the stop ended, as the store records it once the run's end is written.
 func (s *excStore) recordStopped(run store.ProcessRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopped = &run
+}
+
+// recordGranted records run as the grant's newest process run, as the store holds it once the run has ended.
+func (s *excStore) recordGranted(run store.ProcessRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.granted = &run
 }
 
 // excEnd is one EndTry a ruling made: the build the try moved from and to, the failure it ended with, and the decision.
@@ -109,11 +128,30 @@ func (s *excStore) EndTry(
 	return nil
 }
 
-// excRuns is the run control of an exceptional-run test: it records each ruling the run control carries out.
+// excRuns is the run control of an exceptional-run test: it records each ruling the run control carries out. The grant
+// runs until the test ends it (endGrant), as a granted run does until its call ends.
 type excRuns struct {
 	calls *excCalls
+
+	mu    sync.Mutex
+	ended bool
+
 	stops []grants.RunStop
 	looks []excLook
+}
+
+// Running reports whether the test's grant still runs, which it does until the test ends it.
+func (r *excRuns) Running(string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.ended
+}
+
+// endGrant ends the test's grant, as its call ends: it no longer runs.
+func (r *excRuns) endGrant() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ended = true
 }
 
 // excLook is one LookAgain: the grant looked at again and the delay before it.

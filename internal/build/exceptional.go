@@ -53,8 +53,9 @@ type exceptionalReturn struct {
 // under the orchestrator role's agent (the planner's when the role file names none) in the epic's repository at its
 // stored base, waits for the step to end, and carries out the choice the step returns. The schema offers only the
 // choices run offers, with stop offered only for a run of a task. A let_run, rerun or move is carried out through the
-// run control. A stop ends the run as stopped through the run control, and once the stopped run's end is recorded, it
-// ends the run's task's try, handing the task to the planner with the reason and the run's output (sendBack). Each
+// run control. A stop ends the run as stopped through the run control, and once the stopped run's end is recorded, or
+// the granted run has ended on its own, it ends the run's task's try, handing the task to the planner with the reason
+// and the run's output (sendBack). Each
 // ruling is recorded as an epic decision (rulingID) naming the run, the choice and the reason. A step that
 // ends with no choice is recorded the same way, as no choice with why, and nothing is stopped. A call for a grant whose
 // ruling is under way waits for that ruling and returns its error, so one step rules on the run.
@@ -130,12 +131,13 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 		return r.recordRuling(ctx, epic.ID, decision)
 	}
 	decision.Text = rulingText(run, ret)
+	asked := r.now()
 	if err = r.carryRuling(run.Run.Grant, ret); err != nil {
 		return fmt.Errorf("carry out the ruling on run %s: %w", run.Run.Grant, err)
 	}
 	r.recordRunRuling(ctx, epic.ID, run, ret)
 	if ret.Choice == enginehost.ExceptionalStop {
-		return r.sendBack(ctx, epic, task, decision, run.Run.Grant, ret.Reason)
+		return r.sendBack(ctx, epic, task, decision, run.Run.Grant, ret.Reason, asked)
 	}
 	return r.recordRuling(ctx, epic.ID, decision)
 }
@@ -342,18 +344,19 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 	return nil
 }
 
-// sendBack ends the try of task, whose run grant a ruling stopped with reason, as the orchestrator's fail decision ends
-// one (ActFail with MovedByFailDecision). It waits until the stopped run's end is recorded (awaitStopped), and then the
-// try fails with the reason and the stopped run's output (stoppedFailure), the task is handed to the planner with it,
-// and decision is written with the try. The view is read with no branch tip, since only Decide reads the tip and a fail
-// does not reach it.
+// sendBack ends the try of task, whose run grant a ruling stopped with reason at asked, as the orchestrator's fail
+// decision ends one (ActFail with MovedByFailDecision). It waits until the stopped run's end is known (awaitStopped), and
+// then the try fails with the reason and the stopped run's output (stoppedFailure), the task is handed to the planner
+// with it, and decision is written with the try. The view is read with no branch tip, since only Decide reads the tip
+// and a fail does not reach it.
 func (r *Runner) sendBack(
 	ctx context.Context, epic store.EpicRow, task *store.EpicTask, decision store.TaskDecision, grant, reason string,
+	asked time.Time,
 ) error {
 	if task == nil {
 		return errors.New("the run has no task whose try a stop ends")
 	}
-	stopped, err := r.awaitStopped(ctx, grant)
+	stopped, onItsOwn, err := r.awaitStopped(ctx, grant, asked)
 	if err != nil {
 		return err
 	}
@@ -361,7 +364,7 @@ func (r *Runner) sendBack(
 	if err != nil {
 		return fmt.Errorf("read %s to end its try: %w", taskLabel(task.Seq), err)
 	}
-	text := stoppedFailure(reason, stopped)
+	text := stoppedFailure(reason, stopped, onItsOwn)
 	action := Action{
 		Kind: ActFail, Reason: text, Park: text, Decision: &decision,
 		Move: store.RungMove{MovedBy: store.MovedByFailDecision},
@@ -372,36 +375,67 @@ func (r *Runner) sendBack(
 	return nil
 }
 
-// awaitStopped returns the process run that the stop of grant ended, once the store records its end. While the store
-// does not hold it, each read is followed by a wait of exceptionalPoll through the Runner's afterFunc, as awaitStep
-// does. It fails when ctx ends first, or when the store cannot be read.
-func (r *Runner) awaitStopped(ctx context.Context, grant string) (store.ProcessRun, error) {
+// awaitStopped returns the process run that the stop of grant, asked at asked, ended, and whether that run ended on its
+// own before the stop reached it. The stopped run's row is returned once the store records it. While the store does not
+// hold it and the run control says grant still runs, each read is followed by a wait of exceptionalPoll through the
+// Runner's afterFunc, as awaitStep does. Once grant no longer runs, the wait ends at once (endedRun): the grant's end is
+// the only way out of it besides the row, so no count or time limit ends it. It fails when ctx ends first, or when the
+// store or the run control cannot be read.
+func (r *Runner) awaitStopped(ctx context.Context, grant string, asked time.Time) (store.ProcessRun, bool, error) {
 	for {
 		stopped, ok, err := r.store.StoppedRun(ctx, grant)
 		if err != nil {
-			return store.ProcessRun{}, fmt.Errorf("read the stopped run of grant %s: %w", grant, err)
+			return store.ProcessRun{}, false, fmt.Errorf("read the stopped run of grant %s: %w", grant, err)
 		}
 		if ok {
-			return stopped, nil
+			return stopped, false, nil
+		}
+		if !r.runs.Running(grant) {
+			return r.endedRun(ctx, grant, asked)
 		}
 		woke := make(chan struct{})
 		r.afterFunc(exceptionalPoll, func() { close(woke) })
 		select {
 		case <-ctx.Done():
-			return store.ProcessRun{}, fmt.Errorf("wait for the stopped run of grant %s: %w", grant, ctx.Err())
+			return store.ProcessRun{}, false, fmt.Errorf("wait for the stopped run of grant %s: %w", grant, ctx.Err())
 		case <-woke:
 		}
 	}
 }
 
-// stoppedFailure returns the failure a try ends with when a stop ended its run with reason: the reason, then the
-// stopped run's key lines, its newest stdout and its newest stderr, each part that holds any. A run that kept no output
-// says that no output was kept instead, and a run that kept none of those is the reason alone.
-func stoppedFailure(reason string, stopped store.ProcessRun) string {
-	if stopped.NoOutput {
-		return reason + "\nNo output was kept from the stopped run."
+// endedRun returns how the stop of grant, asked at asked, ended once grant no longer runs. It reads the stopped run's row
+// once more, and when the store holds none, the grant's newest run: a run that ended at or after asked ended on its own
+// as the stop arrived, and is returned with true. Otherwise the run kept no output, and is returned as NoOutput.
+func (r *Runner) endedRun(ctx context.Context, grant string, asked time.Time) (store.ProcessRun, bool, error) {
+	stopped, ok, err := r.store.StoppedRun(ctx, grant)
+	if err != nil {
+		return store.ProcessRun{}, false, fmt.Errorf("read the stopped run of grant %s: %w", grant, err)
 	}
+	if ok {
+		return stopped, false, nil
+	}
+	last, ok, err := r.store.GrantRun(ctx, grant)
+	if err != nil {
+		return store.ProcessRun{}, false, fmt.Errorf("read the newest run of grant %s: %w", grant, err)
+	}
+	if ok && !last.Ended.Before(asked) {
+		return last, true, nil
+	}
+	return store.ProcessRun{NoOutput: true}, false, nil
+}
+
+// stoppedFailure returns the failure a try ends with when a stop ended its run with reason: the reason, then, when the
+// run ended on its own before the stop reached it (onItsOwn), a line that says so with its exit, then the stopped run's
+// key lines, its newest stdout and its newest stderr, each part that holds any. A run that kept no output says that no
+// output was kept instead, and a run that kept none of those is the reason alone.
+func stoppedFailure(reason string, stopped store.ProcessRun, onItsOwn bool) string {
 	parts := []string{reason}
+	if onItsOwn {
+		parts = append(parts, endedOnItsOwnLine(stopped))
+	}
+	if stopped.NoOutput {
+		return strings.Join(append(parts, "No output was kept from the stopped run."), "\n")
+	}
 	if len(stopped.KeyLines) > 0 {
 		parts = append(parts, "Key lines:\n"+strings.Join(stopped.KeyLines, "\n"))
 	}
@@ -412,6 +446,16 @@ func stoppedFailure(reason string, stopped store.ProcessRun) string {
 		parts = append(parts, "Newest stderr:\n"+stopped.Stderr)
 	}
 	return strings.Join(parts, "\n")
+}
+
+// endedOnItsOwnLine returns the line a failure carries when the stopped run ended on its own before the stop reached it:
+// the run's exit, or that none was recorded.
+func endedOnItsOwnLine(stopped store.ProcessRun) string {
+	exit := "no exit recorded"
+	if stopped.Exit != nil {
+		exit = fmt.Sprintf("exit %d", *stopped.Exit)
+	}
+	return fmt.Sprintf("The run ended on its own before the stop reached it, with %s.", exit)
 }
 
 // recordRuling writes decision as a decision of epic, which moves no task.
