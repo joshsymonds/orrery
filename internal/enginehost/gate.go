@@ -190,7 +190,8 @@ func gateRunUsec(started, ended time.Time) int64 {
 // the record measured (see gpuOfRun); and the engine host's load at the start and at the end. The machine is the one
 // the run reported in its run-info file, and the engine host when it reported none, and the run-info file may also
 // replace the cost and the GPU use and set the work the run did (see reportedMachine). The entry also keeps the grant
-// the gate ran under, the longest stall and the held time its exit record measured, the held time with the cost. A failed
+// the gate ran under and the longest stall its exit record measured, and the held time it measured, which the run-info
+// file's held time replaces when the file replaces the cost (see reportedMachine). A failed
 // write is logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none
 // was.
 func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
@@ -253,10 +254,11 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // The file's cost and work are the run's own, and they replace the holder scope's cost: a file that gives both cpu_usec
 // and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). Its GPU use replaces the
 // holder's in the same way, when it gives both gpu_usec and peak_vram_bytes, and records none otherwise. The held time
-// goes with the cost: a file that replaces the cost, or that names a machine other than engineHost, the host the run was
-// requested on, and gives no cost, leaves the run with no held time, as it leaves the holder scope's cost out. The longest
-// stall is not the cost's and is kept whatever the file gives. The machine's name is the part before its first slash, and
-// the file's GPUs and video memory are the machine's.
+// goes with the cost: a file that replaces the cost stores its held_usec as the run's held time, and none when it gives
+// none, even where the holder's exit record measured one. A file that names a machine other than engineHost, the host
+// the run was requested on, and gives no cost leaves the run with no held time, as it leaves the holder scope's cost
+// out. The longest stall is not the cost's and is kept whatever the file gives. The machine's name is the part before
+// its first slash, and the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
@@ -293,7 +295,7 @@ func (l gateLedger) reportedMachine(
 	switch {
 	case info.HasCost:
 		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
-		entry.HeldUsec = nil
+		entry.HeldUsec = info.HeldUsec
 		entry.WorkUsec = info.RunUsec
 		entry.GPU, entry.PeakVRAMBytes = gpuOfRun(infoGPU(info), entry.RunUsec)
 	case info.Machine != "" && machineHost(info.Machine) != engineHost:
