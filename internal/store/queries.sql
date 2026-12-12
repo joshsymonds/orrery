@@ -1832,7 +1832,7 @@ UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'r
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, ended = ?
+    cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, stopped = ?, ended = ?
 WHERE id = ? AND state = 'running';
 
 -- name: InsertEpicReview :exec
@@ -3067,8 +3067,8 @@ ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
     machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu,
-    peak_vram_bytes, grant, longest_stall_usec, held_usec)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    peak_vram_bytes, grant, longest_stall_usec, held_usec, stop_choice, stop_reason, no_output, key_lines, stdout, stderr)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetProcessRun :one
@@ -3153,6 +3153,20 @@ SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_k
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
 
+-- name: GetGrantRun :one
+SELECT * FROM process_runs WHERE grant = sqlc.arg(grant)
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1;
+
+-- name: GetStoppedRun :one
+SELECT * FROM process_runs WHERE grant = sqlc.arg(grant) AND stop_choice = 'stop'
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1;
+
+-- name: ListInstanceRuns :many
+SELECT * FROM process_runs WHERE machine_instance = sqlc.arg(instance) AND started >= sqlc.arg(from_ms) AND started <= sqlc.arg(to_ms)
+ORDER BY started, id;
+
 -- name: AddCommandRun :one
 INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
     launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
@@ -3197,6 +3211,10 @@ SELECT * FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1;
 
 -- name: ListNewestHostHealth :many
 SELECT * FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host;
+
+-- name: ListHostHealthBetween :many
+SELECT * FROM host_health WHERE host = sqlc.arg(host) AND received >= sqlc.arg(from_unix) AND received <= sqlc.arg(to_unix)
+ORDER BY received, id;
 
 -- name: InsertInboxItem :one
 INSERT INTO host_inbox (host, kind, work, queued, owner_epic, owner_seq) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;

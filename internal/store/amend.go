@@ -1050,6 +1050,8 @@ func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeChec
 	switch {
 	case repro.NotRun != "":
 		return outcome + "did not run: " + repro.NotRun
+	case repro.Stopped != "":
+		return outcome + "was stopped by a ruling: " + repro.Stopped
 	case repro.TimedOut:
 		return outcome + "timed out"
 	}

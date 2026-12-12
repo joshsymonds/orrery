@@ -316,6 +316,16 @@ type Store interface {
 	) error
 	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
+	AddRunRuling(ctx context.Context, ruling store.RunRuling) (int64, error)
+	StoppedRun(ctx context.Context, grant string) (store.ProcessRun, bool, error)
+	GrantRun(ctx context.Context, grant string) (store.ProcessRun, bool, error)
+}
+
+// RunControl is the run control the rulings on exceptional runs are carried out through, with whether a granted run
+// still runs, which a stop reads to know its run has ended (awaitStopped). *grants.Broker satisfies it.
+type RunControl interface {
+	enginehost.RunControl
+	Running(grant string) bool
 }
 
 // Steps starts the steps of a task's units and reads their rows. It also answers a step held by an escalation: a
@@ -404,7 +414,7 @@ type Config struct {
 	Now      func() time.Time
 	Logger   *slog.Logger
 	Wake     func(epics []string)
-	Runs     enginehost.RunControl
+	Runs     RunControl
 }
 
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
@@ -425,7 +435,7 @@ type Runner struct {
 	wake      func(epics []string)
 	afterFunc func(time.Duration, func())
 	stuck     stuckBook
-	runs      enginehost.RunControl
+	runs      RunControl
 
 	waitMu sync.Mutex
 	waking map[string]bool

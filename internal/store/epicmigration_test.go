@@ -154,6 +154,8 @@ func epicTableColumns() map[string][]string {
 			"module",
 			// The build of the orreryd that ended the check, from 00215_node_check_build.sql.
 			"build",
+			// The reason of the ruling that ended the check, from 00229_ruling_memory.sql.
+			"stopped",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",

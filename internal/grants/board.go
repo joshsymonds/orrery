@@ -26,6 +26,23 @@ func (b *Broker) Board(host string) Board {
 	}
 }
 
+// GrantedRun returns the granted run with grant id as a BoardRun, and whether one is granted: a grant a call holds, or one
+// Restore kept. It returns false for a grant that is not granted. Only the run's identity is set (its grant, epic, ref,
+// project, task, repository, workspace, kind and command); its measured fields are zero. It reads under the broker's lock
+// and changes nothing.
+func (b *Broker) GrantedRun(grant string) (BoardRun, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	run := b.holderLocked(grant)
+	if run == nil {
+		return BoardRun{}, false
+	}
+	return BoardRun{
+		Grant: grant, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
+		Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind, Command: run.req.Command,
+	}, true
+}
+
 // runningOnLocked returns the granted requests with a member on host, in grant id order. Those are the grants a call
 // holds and the grants Restore kept, since each holds its members until its client or holder ends it.
 func (b *Broker) runningOnLocked(host string) []BoardRun {
@@ -42,11 +59,11 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 		watch := run.watch
 		runs = append(runs, BoardRun{
 			Grant: id, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
-			Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind,
-			Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen, Since: run.grantedAt,
-			Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal, NormalRuns: watch.runs,
-			Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark, Stalled: watch.stalled,
-			Stall: watch.stall, Admit: run.admit,
+			Repository: run.req.Repository, RepositoryHost: b.hostOr(run.req.Host), Workspace: run.req.Workspace,
+			Kind: run.req.Kind, Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen,
+			Since: run.grantedAt, Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal,
+			NormalRuns: watch.runs, Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark,
+			Stalled: watch.stalled, Stall: watch.stall, Admit: run.admit,
 		})
 	}
 	return runs
@@ -61,6 +78,7 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 		}
 		waits = append(waits, BoardWait{
 			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
+			Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
 			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
 			Reason: entry.reason, Admit: entry.admit,
 		})

@@ -417,14 +417,16 @@ type roundFailure struct {
 }
 
 // gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
-// `timed out` or `exit <n>`, then, in brackets, the failures its output names (failtext.FailingNames). Its output's
-// other lines, timings and ids, the triage's wording and the commit are not part of it, so a round that fixed one
-// failing test and met another in the same gate is not read as a repeat.
+// `stopped by a ruling`, `timed out` or `exit <n>`, then, in brackets, the failures its output names
+// (failtext.FailingNames). Its output's other lines, timings and ids, the triage's wording and the commit are not part
+// of it, so a round that fixed one failing test and met another in the same gate is not read as a repeat.
 func gateSignature(gate failedGate) string {
 	var how string
 	switch {
 	case gate.check.NotRun != "":
 		how = "not run"
+	case gate.check.Stopped != "":
+		how = "stopped by a ruling"
 	case gate.check.TimedOut:
 		how = "timed out"
 	default:
@@ -461,6 +463,8 @@ func gateFailure(revision string, gate failedGate, triages []store.GateTriage) s
 	switch {
 	case check.NotRun != "":
 		how = "it did not run: " + check.NotRun
+	case check.Stopped != "":
+		how = "it was stopped by a ruling: " + check.Stopped
 	case check.TimedOut:
 		how = "it ran past its limit and was killed"
 	default:

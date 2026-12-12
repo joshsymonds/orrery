@@ -56,6 +56,8 @@ func TestDefaultsMerge(t *testing.T) {
 			},
 			MustNot: []string{
 				"The change introduces a security or data-loss failure with a reachable precondition.",
+				"The change breaks an existing consumer of the behavior it changes: a caller, reader or stored value " +
+					"outside the task's files that relied on the old behavior, and is still reachable, now gets a wrong result.",
 			},
 			Model:   "opus",
 			Tools:   readOnly,
@@ -150,7 +152,8 @@ func TestDefaultsForStage(t *testing.T) {
 
 // TestFloorOneQuestionAsksTheHolisticQuestionAndTheSecurityClaim: the floor's gate asserts one holistic question as its
 // must, whether the change does what the task asked, leaves the checks that judge it intact and would be caught by its
-// own tests, and one must_not, the introduced security or data-loss failure.
+// own tests, and two must_nots: the introduced security or data-loss failure, and a reachable existing consumer of the
+// changed behavior that the change breaks.
 func TestFloorOneQuestionAsksTheHolisticQuestionAndTheSecurityClaim(t *testing.T) {
 	t.Parallel()
 	rs := mergedDefaults(t)
@@ -171,7 +174,11 @@ func TestFloorOneQuestionAsksTheHolisticQuestionAndTheSecurityClaim(t *testing.T
 		"The change does what the task asked, leaves the checks that judge it intact, and the tests it adds " +
 			"or changes would fail if the behavior they cover were removed.",
 	}
-	wantMustNot := []string{"The change introduces a security or data-loss failure with a reachable precondition."}
+	wantMustNot := []string{
+		"The change introduces a security or data-loss failure with a reachable precondition.",
+		"The change breaks an existing consumer of the behavior it changes: a caller, reader or stored value " +
+			"outside the task's files that relied on the old behavior, and is still reachable, now gets a wrong result.",
+	}
 	if !slices.Equal(musts, wantMust) {
 		t.Errorf("floor must-assertions = %q, want %q", musts, wantMust)
 	}

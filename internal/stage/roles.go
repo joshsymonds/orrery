@@ -1,7 +1,7 @@
 // Package stage holds the contract stage's roles, which any conversation runs through Orrery's own tools, records and
 // rules: the scout, which answers one question read-only about a repository, and the steelman, which tests a draft
 // contract in a discovery pass and a closure pass. Each role runs under the agent the role file names for it, with no
-// fallback.
+// fallback, except the closure pass, whose steelman_closure key falls back to steelman's.
 package stage
 
 import (
@@ -13,10 +13,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 )
 
-// scoutRole and steelmanRole are the role file keys the scout's and the steelman's agents are read from.
+// scoutRole, steelmanRole and steelmanClosureRole are the role file keys the scout's, the steelman's discovery pass's
+// and its closure pass's agents are read from. A file with no steelmanClosureRole key runs the closure pass under the
+// steelman's agent.
 const (
-	scoutRole    = "scout"
-	steelmanRole = "steelman"
+	scoutRole           = "scout"
+	steelmanRole        = "steelman"
+	steelmanClosureRole = "steelman_closure"
 )
 
 // scoutContract is the role text of a scout, from scout.md.
@@ -78,14 +81,30 @@ func scoutPrompt(checkout, question string) string {
 	return scoutContract + "\n## Checkout\n\n" + checkout + "\n\n## Question\n\n" + question
 }
 
-// SteelmanStart returns the start of a steelman step that tests the draft contract in prompt against repository. The
-// step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman contract, then
-// prompt. It runs under the agent the role file names for steelman, and its role is steelman.
+// SteelmanStart returns the start of a steelman discovery pass that tests the draft contract in prompt against
+// repository. The step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman
+// contract, then prompt. It runs under the agent the role file names for steelman, and its role is steelman.
 func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
+	return steelmanStep(agent, repository, prompt), nil
+}
+
+// SteelmanClosureStart returns the start of a steelman closure pass, as SteelmanStart does for discovery, except that it
+// runs under the agent the role file names for steelman_closure, or for steelman when it has no steelman_closure key.
+// Its role is steelman.
+func SteelmanClosureStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
+	agent, err := roles.AgentOr(getenv, steelmanClosureRole, steelmanRole)
+	if err != nil {
+		return enginehost.StepStart{}, fmt.Errorf("%s role: %w", steelmanClosureRole, err)
+	}
+	return steelmanStep(agent, repository, prompt), nil
+}
+
+// steelmanStep returns the start of a steelman pass under agent on prompt in repository.
+func steelmanStep(agent, repository, prompt string) enginehost.StepStart {
 	return enginehost.StepStart{
 		Agent:     agent,
 		Prompt:    steelmanContract + prompt,
@@ -94,7 +113,7 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 		ReadOnly:  true,
 		DoneValue: "done",
 		Role:      "steelman",
-	}, nil
+	}
 }
 
 // SteelmanReturn is the decoded return of one steelman pass. A list the return does not hold is empty, and a text it

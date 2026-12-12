@@ -238,14 +238,14 @@ func TestReadoptGateRebuildsReviewGateOfTaskStep(t *testing.T) {
 func TestReadoptGateRebuildsReproductionJudgeGate(t *testing.T) {
 	t.Parallel()
 	epic := store.EpicRow{ID: "acme/epic", Tasks: []store.EpicTask{
-		{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high-ro"}},
+		{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high"}},
 	}}
 	row := store.StepRow{ID: "s1", Epic: epic.ID, Task: "T3", ReadOnly: true, GateName: enginehost.ReproJudgeGateName}
 	gate, err := ReadoptGate(fakeEpics{epic.ID: epic})(context.Background(), row)
 	if err != nil {
 		t.Fatalf("ReadoptGate(reproduction judge) error = %v, want nil", err)
 	}
-	if want := enginehost.ReproJudgeGate("sonnet-high-ro"); gate == nil || !reflect.DeepEqual(*gate, want) {
+	if want := enginehost.ReproJudgeGate("sonnet-high"); gate == nil || !reflect.DeepEqual(*gate, want) {
 		t.Errorf("ReadoptGate(reproduction judge) = %+v, want %+v", gate, want)
 	}
 	row.Task = "T4"

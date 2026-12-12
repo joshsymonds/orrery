@@ -32,18 +32,22 @@ func Agent(getenv func(string) string, role string) (string, error) {
 	return file.agent(role)
 }
 
-// AgentOr returns the agent that role runs under, as Agent does, or the agent that fallback runs under when the role
-// file has no key for role. A role file that sets role to a value that names no agent is an error, as it is for Agent,
-// and so is every error Agent returns for fallback.
-func AgentOr(getenv func(string) string, role, fallback string) (string, error) {
+// AgentOr returns the agent that role runs under, as Agent does, or, when the role file has no key for role, the agent
+// of the first of fallbacks, in order, that it has a key for. A key that is present and names no agent is an error, as
+// it is for Agent, and is not passed over. A file with none of the keys is the error Agent returns for the last of
+// fallbacks, or for role when there are none.
+func AgentOr(getenv func(string) string, role string, fallbacks ...string) (string, error) {
 	file, err := readRoleFile(getenv)
 	if err != nil {
 		return "", err
 	}
-	if _, present := file.roles[role]; !present {
-		return file.agent(fallback)
+	chain := append([]string{role}, fallbacks...)
+	for _, key := range chain {
+		if _, present := file.roles[key]; present {
+			return file.agent(key)
+		}
 	}
-	return file.agent(role)
+	return file.agent(chain[len(chain)-1])
 }
 
 // readRoleFile reads and decodes the role file. An absent file and a file that does not parse are errors that name it.

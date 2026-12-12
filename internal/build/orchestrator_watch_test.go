@@ -66,7 +66,7 @@ func TestOrchestratorWatchShowsTheEscalatedStepInTheRequestPrompt(t *testing.T) 
 		"- periodic trip, verdict progressing, doing: editing the parser",
 		"- tool_stuck trip, verdict long_command, doing: running go test ./internal/build",
 	}
-	block := "\n## Watch\n" + strings.Join(want, "\n") + "\n\n## Requested files\n"
+	block := "\n## Watch\n" + strings.Join(want, "\n") + "\nMeasured run times: "
 	if !strings.Contains(got, block) {
 		t.Errorf("prompt lacks the Watch section %q:\n%s", strings.Join(want, "\n"), got)
 	}
@@ -98,7 +98,7 @@ func TestOrchestratorWatchShowsTheHeldEscalation(t *testing.T) {
 		"Commits from the base: 0, newest first: None.",
 		"Escalation: " + evidence,
 		"Monitor verdicts: None.",
-	}, "\n") + "\n\n## Requested files\n"
+	}, "\n") + "\nMeasured run times: "
 	if !strings.Contains(got, want) {
 		t.Errorf("prompt lacks the held step's Watch section %q:\n%s", want, got)
 	}
@@ -106,7 +106,7 @@ func TestOrchestratorWatchShowsTheHeldEscalation(t *testing.T) {
 
 // TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave: a step that did not end escalated gives None. for its
 // escalation even when its end has a reason, and a step with no commits, no start or end and no monitor verdict gives
-// None. for each of those parts. A request with no step has a Watch section of None. alone.
+// None. for each of those parts. A request with no step has a Watch section of the measured run times' pointer alone.
 func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 	t.Parallel()
 	f, _ := watchFixture(t)
@@ -128,7 +128,7 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 		"Commits from the base: 0, newest first: None.",
 		"Escalation: None.",
 		"Monitor verdicts: None.",
-	}, "\n") + "\n\n## Requested files\n"
+	}, "\n") + "\nMeasured run times: "
 	if !strings.Contains(got, want) {
 		t.Errorf("prompt lacks the Watch section %q:\n%s", want, got)
 	}
@@ -136,14 +136,14 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("orchestratorPrompt without a step: %v", err)
 	}
-	if !strings.Contains(got, "\n## Watch\nNone.\n\n## Requested files\n") {
-		t.Errorf("prompt without a step lacks a None. Watch section:\n%s", got)
+	if !strings.Contains(got, "\n## Watch\nMeasured run times: ") {
+		t.Errorf("prompt without a step lacks a Watch section of the measured run times' pointer alone:\n%s", got)
 	}
 }
 
 // TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch: the role text puts the epic's speed first,
-// says which steps churn, that a long command is judged against the measured durations and the earlier rulings the
-// Watch section gives, and that a churning step is cut and re-specified by a re_brief or a fail, and says an unchanged
+// says which steps churn, that a long command is judged against the measured run times command_metrics gives and the
+// earlier rulings the Watch section gives, and that a churning step is cut and re-specified by a re_brief or a fail, and says an unchanged
 // rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal command,
 // with its reason saying which.
 func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *testing.T) {
@@ -152,11 +152,11 @@ func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *te
 		"The epic's speed comes first.",
 		"The Watch section gives the step's start, end and wall time, its commits from the base, the long commands and " +
 			"the watch's evidence of an escalation, and each monitor verdict on the step with its trip and doing line.",
-		"When this repository has measured its commands, the Watch section gives the measured run time of each, and " +
-			"when the epic has ruled on escalated requests, it gives those rulings.",
+		"The Watch section names the command_metrics tool, which gives how long each of this repository's commands has " +
+			"run, and when the epic has ruled on escalated requests, it gives those rulings.",
 		"Churning means a long time, few or no commits, or repeated commands or tests.",
-		"A long command is judged against the Watch section's measured durations and earlier rulings: a command near " +
-			"what this repository measured for it is normal.",
+		"A long command is judged against its measured run times, which command_metrics gives, and the earlier " +
+			"rulings: a command near what this repository measured for it is normal.",
 		"A step that the Watch section shows churning is cut and re-specified: by a re_brief that narrows the task",
 		"or by a fail that hands the task to the planner to split it.",
 		"An escalation is a request whose implementer step the step watch stopped:",

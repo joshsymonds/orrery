@@ -24,12 +24,14 @@ type Option func(*serverOptions)
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
 // error, a nil designs leaves the design tools to answer each call with a tool error, a nil stage leaves the stage
 // tools to answer each call with a tool error, a nil failures leaves the failure tools to answer each call that the
-// ledger is unavailable, and clock is the clock the retries of the step and evidence tools wait on.
+// ledger is unavailable, a nil machines leaves the machine tools to answer each call that the machine reads are
+// unavailable, and clock is the clock the retries of the step and evidence tools wait on.
 type serverOptions struct {
 	crons    enginev1connect.CronsClient
 	designs  enginev1connect.DesignsClient
 	stage    enginev1connect.StageClient
 	failures enginev1connect.FailuresClient
+	machines enginev1connect.MachinesClient
 	clock    rpcretry.Clock
 }
 
@@ -71,10 +73,18 @@ func WithFailures(failures enginev1connect.FailuresClient) Option {
 	}
 }
 
+// WithMachines returns the option that makes the machine tools call machines.
+func WithMachines(machines enginev1connect.MachinesClient) Option {
+	return func(opts *serverOptions) {
+		opts.machines = machines
+	}
+}
+
 // NewServer returns the MCP server "orrery" whose step tools call steps, whose epic tools call epics, whose contract
 // tools call contracts, whose evidence tools call evidence, whose cron tools call the crons that opts set, whose
-// design tools call the designs that opts set, whose stage tools call the stage that opts set and whose failure tools
-// call the failures that opts set. It serves the tools of the table NewTable builds with the same arguments.
+// design tools call the designs that opts set, whose stage tools call the stage that opts set, whose failure tools
+// call the failures that opts set and whose machine tools call the machines that opts set. It serves the tools of the
+// table NewTable builds with the same arguments.
 func NewServer(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,
@@ -92,7 +102,8 @@ func NewServer(
 // newServer returns the MCP server "orrery" whose step tools call steps and time their retries on clock, whose epic
 // tools call epics, whose contract tools call contracts, whose evidence tools call evidence, whose cron tools call
 // crons, whose design tools call designs, whose stage tools call stage, and whose record tools call stage and
-// contracts. Its failure tools answer that the ledger is unavailable, since it has no failures client.
+// contracts. Its failure tools answer that the ledger is unavailable, since it has no failures client, and its machine
+// tools answer that the machine reads are unavailable, since it has no machines client.
 func newServer(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,

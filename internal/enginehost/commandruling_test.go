@@ -111,7 +111,7 @@ func TestCommandRunAdmissionRulingStopWithoutCommandsRefused(t *testing.T) {
 }
 
 // TestCommandRunAdmissionRulingCaptureChoicesUnchanged checks that a marked capture still offers let_run, rerun and
-// move, the return check refuses a stop of it, which is for a command run alone, and accepts a sound rerun.
+// move, the return check refuses a stop of it, which is for a command run or a node check, and accepts a sound rerun.
 func TestCommandRunAdmissionRulingCaptureChoicesUnchanged(t *testing.T) {
 	t.Parallel()
 	capture := choiceRun("g-cap", []string{"gradle", "test"})
@@ -135,7 +135,7 @@ func TestCommandRunAdmissionRulingCaptureChoicesUnchanged(t *testing.T) {
 	}
 	check := started[0].ReturnCheck
 	stop := `{"status":"done","choice":"stop","run":"g-cap","reason":"r"}`
-	wantFailure := "stop is for a command run, and run g-cap is a capture run"
+	wantFailure := "stop is for a command run or a node check, and run g-cap is a capture run"
 	if failures := check(t.Context(), json.RawMessage(stop)); !slices.Equal(failures, []string{wantFailure}) {
 		t.Errorf("return check of a stop of a capture = %v, want [%q]", failures, wantFailure)
 	}

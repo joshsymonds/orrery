@@ -25,10 +25,11 @@ import (
 var OrchestratorRole string
 
 // The roles in the role file an orchestrator step runs under: orchestrator, or the planner's agent when the role file
-// names no orchestrator.
+// names no orchestrator. An exceptional run's ruling runs under exceptional, which falls back to those two in turn.
 const (
 	roleOrchestrator = "orchestrator"
 	rolePlanner      = "planner"
+	roleExceptional  = "exceptional"
 )
 
 // The decisions an orchestrator's return makes. A rerun, grant or re_brief decision reruns the implementer on a request,
@@ -456,50 +457,6 @@ func waitsOn(peers []Peer, seq, target int64) bool {
 		}
 	}
 	return false
-}
-
-// holding is who holds a file a task asks for: Text says it as the Requested files section does, and Tasks are the seqs
-// of the tasks whose ownership or change keeps it from a grant, none for a free file. Own is a file of the task, and
-// Refused a file no task may own.
-type holding struct {
-	Text    string
-	Tasks   []int64
-	Own     bool
-	Refused bool
-}
-
-// holderOf returns who holds file for task among peers. A file planner.FileRefusal refuses is refused. A file of the
-// task is its own. A file that open tasks own, or accepted pending tasks changed, is held by each of them, as when a
-// task waiting behind another was granted the other's file. Any other is free.
-func holderOf(file string, task store.EpicTask, peers []Peer) holding {
-	if reason := planner.FileRefusal(file); reason != "" {
-		return holding{Text: "refused: " + reason, Refused: true}
-	}
-	if slices.Contains(task.Files, file) {
-		return holding{Text: "already this task's", Own: true}
-	}
-	var held holding
-	var texts []string
-	for _, peer := range peers {
-		other := peer.Task
-		if other.Seq == task.Seq {
-			continue
-		}
-		switch {
-		case other.Status == taskOpen && slices.Contains(other.Files, file):
-			texts = append(texts, fmt.Sprintf("owned by open %s (%s)", taskLabel(other.Seq), unitOf(other)))
-		case other.Status == taskDone && peer.State == Pending && slices.Contains(peer.Changed, file):
-			texts = append(texts, fmt.Sprintf("changed by accepted %s, not yet integrated", taskLabel(other.Seq)))
-		default:
-			continue
-		}
-		held.Tasks = append(held.Tasks, other.Seq)
-	}
-	if len(texts) == 0 {
-		return holding{Text: "free"}
-	}
-	held.Text = strings.Join(texts, " and ")
-	return held
 }
 
 // unitOf names the unit an open task's build is on, with its hold when it has one, and `not started` before red.

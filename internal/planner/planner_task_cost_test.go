@@ -150,16 +150,25 @@ func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 	}
 }
 
-// TestPlannerTaskCostRoleGuidance: the role text says a task's implementer time grows with its file count, so tasks
-// stay small, and that restating existing tests a change moves is its own task naming each test and its assertion.
+// TestPlannerTaskCostRoleGuidance: the role text sizes tasks by the owner's dated words on parallel fan-out, with the
+// measured cost of a task and of a dependency link, and says that restating existing tests a change moves is its own
+// task naming each test and its assertion. It sets no file-count rule.
 func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 	t.Parallel()
-	t.Run("implementer time grows with the file count", func(t *testing.T) {
+	t.Run("sized by the owner's words and the measured cost", func(t *testing.T) {
 		t.Parallel()
-		want := "A task's implementer time grows with its file count: in one epic, tasks of 9 files or fewer took " +
-			"9-21 minutes and tasks of 20 or more took 46-124, so keep tasks small."
-		if !strings.Contains(role, want) {
-			t.Errorf("role text lacks %q", want)
+		for _, want := range []string{
+			"The owner said on 2026-12-11: \"Creating epics in parallel with interfaces and structures first, and " +
+				"then everything fanning out afterwards.\" Size each task by that.",
+			"Each task costs about 16 model steps and $3.50 (measured 2026-12-11), and each link of a depends_on " +
+				"chain adds a whole build, gate, review and serial integrate to the epic's critical path",
+		} {
+			if !strings.Contains(role, want) {
+				t.Errorf("role text lacks %q", want)
+			}
+		}
+		if strings.Contains(role, "9 files or fewer") || strings.Contains(role, "keep tasks small") {
+			t.Errorf("role text still holds the file-count rule")
 		}
 	})
 	t.Run("restating existing tests is its own task", func(t *testing.T) {

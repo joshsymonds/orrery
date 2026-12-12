@@ -22,16 +22,15 @@ type RunControl interface {
 
 // ExceptionalChoice is what the owner or the planner decides to do with a run that has passed an exceptional point.
 // ExceptionalLetRun lets the run go on. ExceptionalRerun reruns it on its own host, ExceptionalMove reruns it on
-// another host, ExceptionalSendBack sends its task back, and ExceptionalStop ends a command run as stopped.
+// another host, and ExceptionalStop ends it as stopped, with no rerun.
 type ExceptionalChoice string
 
 // The choices made on an exceptional run.
 const (
-	ExceptionalLetRun   ExceptionalChoice = "let_run"
-	ExceptionalRerun    ExceptionalChoice = "rerun"
-	ExceptionalMove     ExceptionalChoice = "move"
-	ExceptionalSendBack ExceptionalChoice = "send_back"
-	ExceptionalStop     ExceptionalChoice = "stop"
+	ExceptionalLetRun ExceptionalChoice = "let_run"
+	ExceptionalRerun  ExceptionalChoice = "rerun"
+	ExceptionalMove   ExceptionalChoice = "move"
+	ExceptionalStop   ExceptionalChoice = "stop"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -41,21 +40,28 @@ const (
 // says why the load could not be read. AttachWait is the wait of a re-adopted gate whose holder holds its lock and has not
 // answered, as its follow reports it. Pulse is the pulse of the run's live file, nil when it holds none. Choices are the
 // choices the ruling may make, and only those are carried out. Woken is what the run was woken for in the wake that hands
-// it to its ruling, as a WokenRun holds it.
+// it to its ruling, as a WokenRun holds it. Rulings are the earlier rulings made on the run's grant, newest first, as many
+// as the prompt shows, RulingsMore how many more rulings the grant has, and RulingsErr says why they were not read. Hangs
+// are the open hang items of the run's repository, and HangsErr says why they were not read.
 type ExceptionalRun struct {
-	Host       string
-	Run        grants.BoardRun
-	Purpose    string
-	History    []store.ProcessRun
-	HistoryErr string
-	Newest     string
-	KeyLines   []string
-	Load       node.Load
-	LoadErr    string
-	AttachWait hostexec.AttachWait
-	Pulse      *hostexec.Pulse
-	Choices    []ExceptionalChoice
-	Woken      []grants.WokenRun
+	Host        string
+	Run         grants.BoardRun
+	Purpose     string
+	History     []store.ProcessRun
+	HistoryErr  string
+	Newest      string
+	KeyLines    []string
+	Load        node.Load
+	LoadErr     string
+	AttachWait  hostexec.AttachWait
+	Pulse       *hostexec.Pulse
+	Choices     []ExceptionalChoice
+	Woken       []grants.WokenRun
+	Rulings     []store.RunRuling
+	RulingsMore int
+	RulingsErr  string
+	Hangs       store.HangSlice
+	HangsErr    string
 }
 
 // ExceptionalTasks carries out the ruling on an exceptional run. Exceptional asks the planner what to do with run and
@@ -67,6 +73,13 @@ type ExceptionalTasks interface {
 
 // exceptionalHistoryRuns is how many past runs of its command a run's history holds: the newest that many.
 const exceptionalHistoryRuns = 10
+
+// exceptionalRulingsShown is how many earlier rulings on a run its ruling reads: the newest that many.
+const exceptionalRulingsShown = 5
+
+// exceptionalHangsShown is how many open hang items of a run's repository its ruling reads: the newest occurrences that
+// many.
+const exceptionalHangsShown = 10
 
 // errNoExceptionalTasks is what the warden logs for a run with a task when it has no Tasks to hand the run to.
 var errNoExceptionalTasks = errors.New("no tasks carry out the ruling on an exceptional run with a task")
@@ -122,8 +135,10 @@ func wokenBy(wake grants.WardenWake, grant string) []grants.WokenRun {
 	return woken
 }
 
-// exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with send_back for a run with
-// a task. A release step may only let_run or rerun. A command run may only let_run or stop.
+// exceptionalChoices returns the choices a ruling on run may make. A release step may only let_run or rerun. A command
+// run may only let_run or stop. A run with a task, and a node check with no task, may let_run, rerun, move or stop. A
+// capture or a step gate with no task may let_run, rerun or move, since neither a task's try nor a node check can end
+// with a stop of it.
 func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 	if run.Kind == grants.KindCommand {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalStop}
@@ -132,8 +147,8 @@ func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun}
 	}
 	choices := []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun, ExceptionalMove}
-	if run.Task != "" {
-		choices = append(choices, ExceptionalSendBack)
+	if run.Task != "" || run.Kind == grants.KindNodeCheck {
+		choices = append(choices, ExceptionalStop)
 	}
 	return choices
 }
@@ -168,6 +183,8 @@ func (w *Warden) exceptionalRun(
 		Choices: exceptionalChoices(run), Woken: wokenBy(wake, run.Grant),
 	}
 	ex.History, ex.HistoryErr = w.history(ctx, run)
+	ex.Rulings, ex.RulingsMore, ex.RulingsErr = w.rulings(ctx, run.Grant)
+	ex.Hangs, ex.HangsErr = w.hangs(ctx, run.Project)
 	live := w.liveRun(ctx, run.Grant)
 	ex.Newest, ex.KeyLines = live.Newest, live.KeyLines
 	ex.AttachWait = live.AttachWait
@@ -185,6 +202,29 @@ func (w *Warden) history(ctx context.Context, run grants.BoardRun) ([]store.Proc
 		return nil, err.Error()
 	}
 	return runs, ""
+}
+
+// rulings reads the rulings made on grant, newest first, and returns the newest exceptionalRulingsShown of them and how
+// many more the grant has. When the store cannot read them, it returns no rulings and says why.
+func (w *Warden) rulings(ctx context.Context, grant string) ([]store.RunRuling, int, string) {
+	rulings, err := w.cfg.Store.RunRulings(ctx, grant)
+	if err != nil {
+		return nil, 0, err.Error()
+	}
+	if len(rulings) <= exceptionalRulingsShown {
+		return rulings, 0, ""
+	}
+	return rulings[:exceptionalRulingsShown], len(rulings) - exceptionalRulingsShown, ""
+}
+
+// hangs reads the open hang items of repository, the newest exceptionalHangsShown of them with the counts the ruling's
+// text needs. When the store cannot read them, it returns no items and says why.
+func (w *Warden) hangs(ctx context.Context, repository string) (store.HangSlice, string) {
+	hangs, err := w.cfg.Store.KnownHangs(ctx, repository, exceptionalHangsShown)
+	if err != nil {
+		return store.HangSlice{}, err.Error()
+	}
+	return hangs, ""
 }
 
 // liveRun returns the live run that holds grant. A run that is not live, and a warden with no live runs to read, give the

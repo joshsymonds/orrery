@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// TestStepMCPServerCommandListsTheFourteenStepTools drives `orrery --socket S mcp --step` through the handshake and a
-// tool listing, each answered before the next is sent. The listing must name exactly the fourteen step tools, the
+// TestStepMCPServerCommandListsTheNineteenStepTools drives `orrery --socket S mcp --step` through the handshake and a
+// tool listing, each answered before the next is sent. The listing must name exactly the nineteen step tools, the
 // command must write nothing else to stdout, and it must exit 0 once stdin closes.
-func TestStepMCPServerCommandListsTheFourteenStepTools(t *testing.T) {
+func TestStepMCPServerCommandListsTheNineteenStepTools(t *testing.T) {
 	socket := startMCPDaemon(t, mcpSteps{})
 	cmd := startRun(t, "--socket", socket, "mcp", "--step")
 
@@ -37,6 +37,7 @@ func TestStepMCPServerCommandListsTheFourteenStepTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
+		"command_metrics",
 		"epic_get",
 		"evidence_attach",
 		"evidence_capture",
@@ -44,6 +45,10 @@ func TestStepMCPServerCommandListsTheFourteenStepTools(t *testing.T) {
 		"evidence_get",
 		"evidence_leave",
 		"evidence_list",
+		"failure_get",
+		"failure_list",
+		"machine_history",
+		"machine_now",
 		"step_check",
 		"step_list",
 		"step_result",

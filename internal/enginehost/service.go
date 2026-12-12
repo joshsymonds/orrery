@@ -58,9 +58,9 @@ func Listen(socketPath string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures and Runs is
-// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures,
-// Runs and ClientInbox are served by ServeWith alone. Options apply to each handler.
+// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures, Runs and
+// Machines is one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet,
+// Failures, Runs, Machines and ClientInbox are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
@@ -87,6 +87,9 @@ type ServeConfig struct {
 	Failures FailureStore
 	// Runs is the process run record the Runs service reads. A nil Runs refuses every Runs RPC as unavailable.
 	Runs RunStore
+	// Machines is the machine reads the Machines service answers with. A nil Machines refuses every Machines RPC as
+	// unavailable.
+	Machines MachineReader
 	// CommandRuns is the command runs the Commands service answers with. A nil CommandRuns refuses every Commands RPC as
 	// unavailable, and any other answers each RPC as unimplemented until its behavior lands.
 	CommandRuns CommandRunner
@@ -123,7 +126,8 @@ type ServeConfig struct {
 // refuses every RPC as unavailable, no accounts, so the Accounts service refuses every RPC as unavailable, no designs,
 // so the Designs service refuses every RPC as unavailable, no fleet, so the Fleet and Hosts services refuse every RPC
 // they serve as unavailable, no failure ledger, so the Failures service refuses every RPC as unavailable, and no
-// process run store, so the Runs service refuses every RPC as unavailable.
+// process run store, so the Runs service refuses every RPC as unavailable, and no machine reader, so the Machines
+// service refuses every RPC as unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -209,6 +213,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
+	machinesPath, machinesHandler := enginev1connect.NewMachinesHandler(
+		&machineService{reader: cfg.Machines}, opts...)
 	commandsPath, commandsHandler := enginev1connect.NewCommandsHandler(
 		&commandService{runs: cfg.CommandRuns}, opts...)
 	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
@@ -229,6 +235,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(failuresPath, failuresHandler)
 	mux.Handle(runsPath, runsHandler)
+	mux.Handle(machinesPath, machinesHandler)
 	mux.Handle(commandsPath, commandsHandler)
 	mux.Handle(draftingPath, draftingHandler)
 	mux.Handle(straysPath, straysHandler)
@@ -237,16 +244,16 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 
 // ServeWith answers the services that cfg describes on ln until ctx ends, as Serve does, and also answers the PaneSends
 // service with cfg.PaneSends, the Accounts service with cfg.Accounts, the Designs service with cfg.Designs, the Stage
-// service with cfg.Stage, the Fleet service with cfg.Fleet, the Failures service with cfg.Failures and the Runs service
-// with cfg.Runs. It then shuts down within shutdownWait and returns nil. A nil cfg.PaneSends refuses every PaneSends RPC
-// as unavailable, a nil cfg.Accounts refuses every Accounts RPC as unavailable, a nil cfg.Designs refuses every Designs
-// RPC as unavailable, a nil cfg.Failures refuses every Failures RPC as unavailable, a nil cfg.Runs refuses every Runs RPC
-// as unavailable, and a nil cfg.Stage answers every Stage RPC as
-// unimplemented. A nil cfg.Fleet refuses ReportSeen and WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses
-// Take, Report and the Hosts RPCs as unavailable. A nil cfg.Captures refuses
-// CaptureEvidence as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister
-// refuses ListCaptures as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields
-// keep Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
+// service with cfg.Stage, the Fleet service with cfg.Fleet, the Failures service with cfg.Failures, the Runs service
+// with cfg.Runs and the Machines service with cfg.Machines. It then shuts down within shutdownWait and returns nil. A nil
+// cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as unavailable,
+// a nil cfg.Designs refuses every Designs RPC as unavailable, a nil cfg.Failures refuses every Failures RPC as
+// unavailable, a nil cfg.Runs refuses every Runs RPC as unavailable, a nil cfg.Machines refuses every Machines RPC as
+// unavailable, and a nil cfg.Stage answers every Stage RPC as unimplemented. A nil cfg.Fleet refuses ReportSeen and
+// WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses Take, Report and the Hosts RPCs as unavailable. A nil
+// cfg.Captures refuses CaptureEvidence as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A
+// nil cfg.Lister refuses ListCaptures as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The
+// other fields keep Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
 // cfg.CallerHost sets it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{

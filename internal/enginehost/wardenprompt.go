@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Byte sizes wardenBytesText writes in.
@@ -47,10 +48,31 @@ yet, so room a reading shows may already be spoken for. Underpacking is yours to
 while the readings show room that the running work will not take, admit them, as many as that room holds. Judge the
 board below. Act when a choice fixes what you see; look again with nextCheckSeconds when you need a later reading to
 judge. You are read-only: you change nothing except through the choice you return, and the engine carries it out. Each
-wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+wake is a new step with no memory of earlier ones, so judge from this prompt and from what the query tools read, not
+from earlier steps.
+
+The owner's words (2026-12-11): "give it some sensible default data, but give it a way to query for both the box
+performance currently, historically, and performance metrics for that command." So this prompt carries a small default
+slice of the board and the runs, enough to judge it, and five query tools read the rest. Each is reached as the MCP tool
+of its name, or as orrery tool NAME with its JSON arguments on stdin. None of them changes anything.
+- machine_now {"machine":...}: the newest readings of a machine and every run counted on it, each with its whole pulse.
+  It reads the rest of a run's processes beyond the five the prompt shows.
+- machine_history {"machine":...,"minutes":...}: at most 60 rows of low, mean and high busy CPUs, memory and gate CPU
+  over a window of the 14 days kept.
+- command_metrics with {"grant":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the
+  past runs the prompt shows, and every ruling on a grant beyond the five shown.
+- failure_list with {"kind":"hang","open":true}, and failure_get with {"item":<n>}: the known hangs beyond those the
+  prompt lists. failure_get reads one item whole, with its occurrences.
+
+A class's instance, a box such as the gate box, has no readings because no node runs there. For it, machine_now gives
+its size and its runs, and machine_history gives only its runs' loads at start and end.
+
+The slice is meant to be enough to judge the board. Query only for what it does not show, since requests wait on the
+machine while you read.
 
 Weigh the section "Your owner's priorities" first when this prompt has one: it holds what the owner wants of this work,
-in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides.
+in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides. A step
+woken for owner guidance says once, through tell, what in the guidance its choices cannot carry out.
 An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
 A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
 be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.
@@ -58,6 +80,9 @@ Judge a run's progress from its pulse before its age. The pulse is the run's own
 counts only those, not the host's other work. A run's age says how long it has run, not whether it moves. A client
 waiting on a daemon such as nix-daemon shows as idle while the daemon works, its bytes as well as its CPU, so a
 binary-cache download that nix-daemon makes reads as idle.
+Stop is for a run that is broken, whoever broke it, and not for one that is only slow. A stop ends the run now and keeps
+its output. A node check ends as stopped by a ruling, with the reason and its output, which its triage reads. An
+integrate's reproduction ends unjudged, and its integrate goes on. A command run ends stopped.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
@@ -87,8 +112,8 @@ alerts the owner once that it cleared, with your reason and this board.
   host.
 - move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
   engine stops the run to rerun it on that host.
-- stop: run, the grant of an exceptional command run listed above, and reason. The engine ends that command run as
-  stopped, with the reason as its end, and nothing reruns it.
+- stop: run, the grant of an exceptional command run or node check listed above, and reason. The engine ends that run
+  now, with the reason as its end, and nothing reruns it.
 - admit: requests, the ids of waiting requests, and reason. It waives what the engine judges on a machine: the reasons
   memory, cores, gpu, vram, settling, host unread, awaiting a fresh reading, and unsized with no reading. Host unread
   means the engine could not read this host's figures, not that the host cannot run work. Unsized with no reading
@@ -188,10 +213,133 @@ func wardenAdmitText(admit grants.AdmitRuling) string {
 	return fmt.Sprintf("; admitted whatever room the engine counts by %s: %s", admit.Maker, admit.Reason)
 }
 
+// hangDescriptionRunes is how many characters of a hang item's description the ruling's text shows.
+const hangDescriptionRunes = 200
+
+// RulingLines returns the lines of the Earlier rulings section of a ruling on ex's run: one line for each ruling in
+// ex.Rulings, newest first, and then, when ex.RulingsMore counts more rulings on the grant, the line that says how many
+// and that command_metrics reads them. It returns the line that says why the rulings were not read in their place when
+// ex.RulingsErr is set, and no line when the run has no earlier ruling.
+func RulingLines(ex ExceptionalRun) []string {
+	if ex.RulingsErr != "" {
+		return []string{"The earlier rulings on this run could not be read: " + ex.RulingsErr + "."}
+	}
+	lines := make([]string, 0, len(ex.Rulings)+1)
+	for _, ruling := range ex.Rulings {
+		lines = append(lines, "- "+rulingLine(ruling))
+	}
+	if ex.RulingsMore > 0 {
+		count := fmt.Sprintf("%d more rulings on this run are", ex.RulingsMore)
+		if ex.RulingsMore == 1 {
+			count = "1 more ruling on this run is"
+		}
+		lines = append(lines, fmt.Sprintf("%s not listed here; command_metrics with {\"run\":%q} reads them.",
+			count, ex.Run.Grant))
+	}
+	return lines
+}
+
+// rulingLine returns one ruling as a ruling's lines name it: its time in UTC, its choice, the delay of its look for a
+// let_run, and its reason, quoted.
+func rulingLine(ruling store.RunRuling) string {
+	choice := ruling.Choice
+	if ruling.Choice == string(ExceptionalLetRun) && !ruling.NextLook.IsZero() {
+		choice = fmt.Sprintf("%s for %ds", choice, int64(ruling.NextLook.Sub(ruling.At)/time.Second))
+	}
+	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, ruling.Reason)
+}
+
+// HangLines returns the lines of the Known hangs section of a ruling on ex's run: a head that says how many of the open
+// hang items are shown, one line for each item (hangLine), and the ledger's line of the other open items. With no open
+// hang item it says so and gives the ledger's line alone. It returns the line that says why the items were not read in
+// their place when ex.HangsErr is set.
+func HangLines(ex ExceptionalRun) []string {
+	if ex.HangsErr != "" {
+		return []string{"The known hangs could not be read: " + ex.HangsErr + "."}
+	}
+	if ex.Hangs.Open == 0 {
+		return []string{"No hang item is open.", ex.Hangs.Ledger.OthersLine()}
+	}
+	lines := []string{fmt.Sprintf("(%d of %d open, newest first)", len(ex.Hangs.Items), ex.Hangs.Open)}
+	for _, item := range ex.Hangs.Items {
+		lines = append(lines, "- "+hangLine(item))
+	}
+	return append(lines, ex.Hangs.Ledger.OthersLine())
+}
+
+// hangLine returns one open hang item: its id, its package, its test when it has one, its occurrence count, when it last
+// occurred in UTC, and its description cut to hangDescriptionRunes characters.
+func hangLine(item store.FailureItem) string {
+	id := item.Identity
+	fields := []string{fmt.Sprintf("#%d %s", item.ID, orNone(id.Package))}
+	if id.Test != "" {
+		fields = append(fields, id.Test)
+	}
+	description := strings.Join(strings.Fields(id.Description), " ")
+	return strings.Join(append(fields,
+		fmt.Sprintf("%d occurrences", item.Occurrences),
+		"last "+hangTimeText(item.Newest.Created),
+		fmt.Sprintf("%q", firstRunes(description, hangDescriptionRunes)),
+	), ", ")
+}
+
+// hangTimeText returns when a hang item last occurred, as 01-02 15:04 UTC, or unknown when it is not known.
+func hangTimeText(at time.Time) string {
+	if at.IsZero() {
+		return "unknown"
+	}
+	return at.UTC().Format("01-02 15:04") + " UTC"
+}
+
+// firstRunes returns the first limit characters of text, or all of it when it holds no more.
+func firstRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+// RunEndText returns how a past run of a command ended by a ruling, as a history row says it: the ruling that stopped it
+// with its choice, its time and its reason, and that no output was kept when it kept none; and the last ruling made on its
+// grant while it ran, unless that is the ruling that stopped it. It returns "" for a run no ruling touched.
+func RunEndText(run store.ProcessRun) string {
+	var parts []string
+	stopped := run.StopChoice != ""
+	if stopped {
+		parts = append(parts, fmt.Sprintf("stopped by a ruling (%s) at %s, %q",
+			run.StopChoice, wardenStartedText(run.Ended), run.StopReason))
+		if run.NoOutput {
+			parts = append(parts, "no output was kept")
+		}
+	}
+	last := run.LastRuling
+	sameAsStop := stopped && last != nil && last.Choice == run.StopChoice && last.Reason == run.StopReason
+	if last != nil && !sameAsStop {
+		parts = append(parts, fmt.Sprintf("last ruling %s, %q", last.Choice, last.Reason))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// wardenMemorySection returns a section of the ruling's memory, such as the earlier rulings or the known hangs, under its
+// head: each line indented under it, or the head with none when there are no lines.
+func wardenMemorySection(head string, lines []string) string {
+	if len(lines) == 0 {
+		return fmt.Sprintf("  %s: none.\n", head)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "  %s:\n", head)
+	for _, line := range lines {
+		fmt.Fprintf(&out, "  %s\n", line)
+	}
+	return out.String()
+}
+
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
 // what woke the step for it, what the run is for, its machine, its normal time and points, how long it has run, whether
-// its holder holds its lock and has not answered its re-attach, since when, its pulse, its command's history, its
-// newest output and key lines, and the choices it may take. It returns "" when the step rules on no run.
+// its holder holds its lock and has not answered its re-attach, since when, its pulse, its command's history, the
+// earlier rulings on its grant, the known hangs of its repository, its newest output and key lines, and the choices it
+// may take. It returns "" when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
@@ -215,6 +363,8 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 		out.WriteString(wardenHistoryText(ex))
+		out.WriteString(wardenMemorySection("Earlier rulings on this run", RulingLines(ex)))
+		out.WriteString(wardenMemorySection("Known hangs", HangLines(ex)))
 		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
 		out.WriteString(wardenKeyLinesText(ex.KeyLines))
 		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceNames(ex.Choices))
@@ -294,7 +444,8 @@ func wardenNewestText(newest string) string {
 }
 
 // wardenHistoryText returns the history of the command of ex: its past runs, newest first, each with when it started,
-// its exit, how long it ran, its machine and whether it was killed. It says why the history was not read when it was not.
+// its exit, how long it ran, its machine, whether it was killed, and how a ruling ended it (RunEndText). It says why the
+// history was not read when it was not.
 func wardenHistoryText(ex ExceptionalRun) string {
 	if ex.HistoryErr != "" {
 		return fmt.Sprintf("  History not read: %s.\n", ex.HistoryErr)
@@ -305,9 +456,14 @@ func wardenHistoryText(ex ExceptionalRun) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "  History of this command, newest first (%d):\n", len(ex.History))
 	for _, past := range ex.History {
-		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s, %s\n", wardenStartedText(past.Started),
+		ending := RunEndText(past)
+		if ending != "" {
+			ending = ", " + ending
+		}
+		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s%s, %s\n", wardenStartedText(past.Started),
 			wardenExitText(past.Exit), wardenDuration(time.Duration(past.RunUsec)*time.Microsecond),
-			wardenMachineText(past.Machine), wardenKilledText(past.Killed), LongestStallText(past.LongestStallUsec))
+			wardenMachineText(past.Machine), wardenKilledText(past.Killed), ending,
+			LongestStallText(past.LongestStallUsec))
 	}
 	return out.String()
 }

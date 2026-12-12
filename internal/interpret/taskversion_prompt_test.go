@@ -10,10 +10,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
-// TestTaskVersionReleaseIntegratorRendersTheCurrentVersion: an accepted task at version 2 is listed with the lines
-// taskspec.Lines gives it, each indented two spaces, consecutively between its title line and its deliverable, and one
-// of them says version 2 governs.
-func TestTaskVersionReleaseIntegratorRendersTheCurrentVersion(t *testing.T) {
+// TestTaskVersionReleaseIntegratorPointsToTheCurrentVersion: an accepted task at version 2 is listed by its title and
+// composed commit alone, and the Tasks section points to epic_get for its current spec version rather than carrying it:
+// none of the lines taskspec.Lines gives it, nor its deliverable, is in the section.
+func TestTaskVersionReleaseIntegratorPointsToTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	created := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 	deliverable := "a cache that expires"
@@ -26,21 +26,14 @@ func TestTaskVersionReleaseIntegratorRendersTheCurrentVersion(t *testing.T) {
 		}},
 	}
 	got := integratorTaskLines([]store.EpicTask{task}, nil)
-
-	spec := taskspec.Lines(task)
-	block := make([]string, 0, 2+len(spec))
-	block = append(block, "- T1 add the cache")
-	for _, line := range spec {
-		block = append(block, "  "+line)
+	want := []string{"- T1 add the cache, composed as None.", integratorTaskPointer}
+	if !slices.Equal(got, want) {
+		t.Errorf("integratorTaskLines = %q, want %q", got, want)
 	}
-	block = append(block, "  deliverable: a cache that expires")
-	if !strings.Contains("\n"+strings.Join(got, "\n")+"\n", "\n"+strings.Join(block, "\n")+"\n") {
-		t.Errorf("integratorTaskLines lack the version-2 block %q in %q", block, got)
-	}
-
-	governs := "  Spec: version 2 of T1 is this task's current spec, which every agent on the task reads. " +
-		"Where it differs from an earlier version, version 2 governs."
-	if !slices.Contains(got, governs) {
-		t.Errorf("integratorTaskLines lack the line %q in %q", governs, got)
+	text := strings.Join(got, "\n")
+	for _, line := range append(taskspec.Lines(task), deliverable) {
+		if line = strings.TrimSpace(line); line != "" && strings.Contains(text, line) {
+			t.Errorf("integratorTaskLines carry %q, want only the pointer to epic_get", line)
+		}
 	}
 }

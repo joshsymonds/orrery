@@ -52,9 +52,11 @@ type exceptionalReturn struct {
 // Exceptional rules on run, a granted run that has passed one of its exceptional points. It starts one read-only step
 // under the orchestrator role's agent (the planner's when the role file names none) in the epic's repository at its
 // stored base, waits for the step to end, and carries out the choice the step returns. The schema offers only the
-// choices run offers, with send_back offered only for a run of a task. A let_run, rerun or move is carried out through
-// the run control, and a send_back stops the run and ends its task's try, handing the task to the planner with the
-// reason. Each ruling is recorded as an epic decision (rulingID) naming the run, the choice and the reason. A step that
+// choices run offers, with stop offered only for a run of a task. A let_run, rerun or move is carried out through the
+// run control. A stop ends the run as stopped through the run control, and once the stopped run's end is recorded, or
+// the granted run has ended on its own, it ends the run's task's try, handing the task to the planner with the reason
+// and the run's output (sendBack). Each
+// ruling is recorded as an epic decision (rulingID) naming the run, the choice and the reason. A step that
 // ends with no choice is recorded the same way, as no choice with why, and nothing is stopped. A call for a grant whose
 // ruling is under way waits for that ruling and returns its error, so one step rules on the run.
 func (r *Runner) Exceptional(ctx context.Context, run enginehost.ExceptionalRun) error {
@@ -129,11 +131,13 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 		return r.recordRuling(ctx, epic.ID, decision)
 	}
 	decision.Text = rulingText(run, ret)
+	asked := r.now()
 	if err = r.carryRuling(run.Run.Grant, ret); err != nil {
 		return fmt.Errorf("carry out the ruling on run %s: %w", run.Run.Grant, err)
 	}
-	if ret.Choice == enginehost.ExceptionalSendBack {
-		return r.sendBack(ctx, epic, task, decision, ret.Reason)
+	r.recordRunRuling(ctx, epic.ID, run, ret)
+	if ret.Choice == enginehost.ExceptionalStop {
+		return r.sendBack(ctx, epic, task, decision, run.Run.Grant, ret.Reason, asked)
 	}
 	return r.recordRuling(ctx, epic.ID, decision)
 }
@@ -164,14 +168,14 @@ func (r *Runner) rulingEpic(
 	)
 }
 
-// offeredChoices returns the choices a ruling on run may make, in the order run gives them. A send_back is offered only
-// when the run is for a task, since only a task's try can end. A choice run does not name among the four is an error,
-// and so is a run that offers none, since its ruling would have no choice to return.
+// offeredChoices returns the choices a ruling on run may make, in the order run gives them. A stop is offered only
+// when the run is for a task, since only a task's try can end with it. A choice run does not name among the four is an
+// error, and so is a run that offers none, since its ruling would have no choice to return.
 func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.ExceptionalChoice, error) {
 	var offered []enginehost.ExceptionalChoice
 	for _, choice := range run.Choices {
 		switch choice {
-		case enginehost.ExceptionalSendBack:
+		case enginehost.ExceptionalStop:
 			if !hasTask {
 				continue
 			}
@@ -190,13 +194,13 @@ func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.E
 }
 
 // startRuling starts the ruling step on run, which offers the choices offered, and returns its id. The step runs the
-// orchestrator's agent, or the planner's when the role file names none, read-only at the epic's stored base in the
+// exceptional role's agent, or the orchestrator's when the role file names none, or the planner's when it names neither, read-only at the epic's stored base in the
 // epic's repository, with the prompt, a schema that offers only offered, and the check of its return.
 func (r *Runner) startRuling(
 	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice,
 ) (string, error) {
-	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	agent, err := roles.AgentOr(r.getenv, roleExceptional, roleOrchestrator, rolePlanner)
 	if err != nil {
 		return "", fmt.Errorf("ruling agent of run %s: %w", run.Run.Grant, err)
 	}
@@ -264,12 +268,16 @@ func exceptionalCheck(
 	}
 }
 
-// exceptionalRefusals returns the reasons ret is not a ruling on run that offers offered: a choice that is not offered,
-// a reason that is empty, a let_run that names no delay above zero, or a move that names no host, names the run's own
-// host, or names a host the Runner does not resolve. It returns nil when ret is a ruling the run offers.
+// exceptionalRefusals returns the reasons ret is not a ruling on run that offers offered: a send_back, which is no
+// longer a choice, a choice that is not offered, a reason that is empty, a let_run that names no delay above zero, or a
+// move that names no host, names the run's own host, or names a host the Runner does not resolve. It returns nil when
+// ret is a ruling the run offers.
 func exceptionalRefusals(
 	ret exceptionalReturn, run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
 ) []string {
+	if ret.Choice == retiredSendBack {
+		return []string{"send_back is no longer a choice: stop ends the run now and hands the task to the planner"}
+	}
 	if !slices.Contains(offered, ret.Choice) {
 		return []string{fmt.Sprintf("choice %q is not one the run offers", ret.Choice)}
 	}
@@ -287,11 +295,15 @@ func exceptionalRefusals(
 		}
 	case enginehost.ExceptionalMove:
 		refusals = append(refusals, moveRefusals(ret.Host, run.Host, hosts)...)
-	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack, enginehost.ExceptionalStop:
+	case enginehost.ExceptionalRerun, enginehost.ExceptionalStop:
 		// None names an argument, so a reason is all any needs.
 	}
 	return refusals
 }
+
+// retiredSendBack is the choice send_back, which a ruling may no longer return: a stop ends the run and hands its task
+// to the planner in its place. Its return is refused (exceptionalRefusals).
+const retiredSendBack = "send_back"
 
 // moveRefusals returns why host, the host a move names, is not a host a run on runHost can move to: no host is named,
 // it is the run's own host, or the Runner's hosts does not resolve it. It returns nil when host is one the run can move
@@ -311,7 +323,7 @@ func moveRefusals(host, runHost string, hosts hostexec.Hosts) []string {
 
 // carryRuling carries out ret, the ruling on the run granted as grant, through the run control: let_run looks at the
 // run again after its delay, rerun stops it to run again on its own host, move stops it to run again on the host ret
-// names, and send_back ends it for good.
+// names, and stop ends it for good as stopped.
 func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 	var err error
 	switch ret.Choice {
@@ -321,11 +333,8 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, Reason: ret.Reason})
 	case enginehost.ExceptionalMove:
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, Host: ret.Host, Reason: ret.Reason})
-	case enginehost.ExceptionalSendBack:
-		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
 	case enginehost.ExceptionalStop:
-		return fmt.Errorf(
-			"choice %q has no carry-out for a run of a task, which command runs alone are offered", ret.Choice)
+		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
 	default:
 		return fmt.Errorf("choice %q has no carry-out", ret.Choice)
 	}
@@ -335,28 +344,118 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 	return nil
 }
 
-// sendBack ends the try of task, whose run was ruled sent back, as the orchestrator's fail decision ends one (ActFail
-// with MovedByFailDecision): the try fails with reason, the task is handed to the planner with it, and decision is
-// written with the try. The view is read with no branch tip, since only Decide reads the tip and a fail does not reach
-// it.
+// sendBack ends the try of task, whose run grant a ruling stopped with reason at asked, as the orchestrator's fail
+// decision ends one (ActFail with MovedByFailDecision). It waits until the stopped run's end is known (awaitStopped), and
+// then the try fails with the reason and the stopped run's output (stoppedFailure), the task is handed to the planner
+// with it, and decision is written with the try. The view is read with no branch tip, since only Decide reads the tip
+// and a fail does not reach it.
 func (r *Runner) sendBack(
-	ctx context.Context, epic store.EpicRow, task *store.EpicTask, decision store.TaskDecision, reason string,
+	ctx context.Context, epic store.EpicRow, task *store.EpicTask, decision store.TaskDecision, grant, reason string,
+	asked time.Time,
 ) error {
 	if task == nil {
-		return errors.New("the run has no task to send back")
+		return errors.New("the run has no task whose try a stop ends")
+	}
+	stopped, onItsOwn, err := r.awaitStopped(ctx, grant, asked)
+	if err != nil {
+		return err
 	}
 	view, err := r.view(ctx, epic, *task, "")
 	if err != nil {
-		return fmt.Errorf("read %s to send it back: %w", taskLabel(task.Seq), err)
+		return fmt.Errorf("read %s to end its try: %w", taskLabel(task.Seq), err)
 	}
+	text := stoppedFailure(reason, stopped, onItsOwn)
 	action := Action{
-		Kind: ActFail, Reason: reason, Park: reason, Decision: &decision,
+		Kind: ActFail, Reason: text, Park: text, Decision: &decision,
 		Move: store.RungMove{MovedBy: store.MovedByFailDecision},
 	}
 	if !r.fail(ctx, epic, view, action) {
-		return fmt.Errorf("send back %s: its try did not end, as the log says", taskLabel(task.Seq))
+		return fmt.Errorf("end the try of %s after its stop: its try did not end, as the log says", taskLabel(task.Seq))
 	}
 	return nil
+}
+
+// awaitStopped returns the process run that the stop of grant, asked at asked, ended, and whether that run ended on its
+// own before the stop reached it. The stopped run's row is returned once the store records it. While the store does not
+// hold it and the run control says grant still runs, each read is followed by a wait of exceptionalPoll through the
+// Runner's afterFunc, as awaitStep does. Once grant no longer runs, the wait ends at once (endedRun): the grant's end is
+// the only way out of it besides the row, so no count or time limit ends it. It fails when ctx ends first, or when the
+// store or the run control cannot be read.
+func (r *Runner) awaitStopped(ctx context.Context, grant string, asked time.Time) (store.ProcessRun, bool, error) {
+	for {
+		stopped, ok, err := r.store.StoppedRun(ctx, grant)
+		if err != nil {
+			return store.ProcessRun{}, false, fmt.Errorf("read the stopped run of grant %s: %w", grant, err)
+		}
+		if ok {
+			return stopped, false, nil
+		}
+		if !r.runs.Running(grant) {
+			return r.endedRun(ctx, grant, asked)
+		}
+		woke := make(chan struct{})
+		r.afterFunc(exceptionalPoll, func() { close(woke) })
+		select {
+		case <-ctx.Done():
+			return store.ProcessRun{}, false, fmt.Errorf("wait for the stopped run of grant %s: %w", grant, ctx.Err())
+		case <-woke:
+		}
+	}
+}
+
+// endedRun returns how the stop of grant, asked at asked, ended once grant no longer runs. It reads the stopped run's row
+// once more, and when the store holds none, the grant's newest run: a run that ended at or after asked ended on its own
+// as the stop arrived, and is returned with true. Otherwise the run kept no output, and is returned as NoOutput.
+func (r *Runner) endedRun(ctx context.Context, grant string, asked time.Time) (store.ProcessRun, bool, error) {
+	stopped, ok, err := r.store.StoppedRun(ctx, grant)
+	if err != nil {
+		return store.ProcessRun{}, false, fmt.Errorf("read the stopped run of grant %s: %w", grant, err)
+	}
+	if ok {
+		return stopped, false, nil
+	}
+	last, ok, err := r.store.GrantRun(ctx, grant)
+	if err != nil {
+		return store.ProcessRun{}, false, fmt.Errorf("read the newest run of grant %s: %w", grant, err)
+	}
+	if ok && !last.Ended.Before(asked) {
+		return last, true, nil
+	}
+	return store.ProcessRun{NoOutput: true}, false, nil
+}
+
+// stoppedFailure returns the failure a try ends with when a stop ended its run with reason: the reason, then, when the
+// run ended on its own before the stop reached it (onItsOwn), a line that says so with its exit, then the stopped run's
+// key lines, its newest stdout and its newest stderr, each part that holds any. A run that kept no output says that no
+// output was kept instead, and a run that kept none of those is the reason alone.
+func stoppedFailure(reason string, stopped store.ProcessRun, onItsOwn bool) string {
+	parts := []string{reason}
+	if onItsOwn {
+		parts = append(parts, endedOnItsOwnLine(stopped))
+	}
+	if stopped.NoOutput {
+		return strings.Join(append(parts, "No output was kept from the stopped run."), "\n")
+	}
+	if len(stopped.KeyLines) > 0 {
+		parts = append(parts, "Key lines:\n"+strings.Join(stopped.KeyLines, "\n"))
+	}
+	if stopped.Stdout != "" {
+		parts = append(parts, "Newest stdout:\n"+stopped.Stdout)
+	}
+	if stopped.Stderr != "" {
+		parts = append(parts, "Newest stderr:\n"+stopped.Stderr)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// endedOnItsOwnLine returns the line a failure carries when the stopped run ended on its own before the stop reached it:
+// the run's exit, or that none was recorded.
+func endedOnItsOwnLine(stopped store.ProcessRun) string {
+	exit := "no exit recorded"
+	if stopped.Exit != nil {
+		exit = fmt.Sprintf("exit %d", *stopped.Exit)
+	}
+	return fmt.Sprintf("The run ended on its own before the stop reached it, with %s.", exit)
 }
 
 // recordRuling writes decision as a decision of epic, which moves no task.
@@ -365,6 +464,25 @@ func (r *Runner) recordRuling(ctx context.Context, epic string, decision store.T
 		return fmt.Errorf("record the ruling %s of epic %s: %w", decision.ID, epic, err)
 	}
 	return nil
+}
+
+// recordRunRuling writes the ruling ret made on run, of epic, as a run ruling once it is carried out. It is made by a
+// task ruling at the Runner's time, and a let_run's next look is its delay after that time. A failed write is logged,
+// and changes nothing about the ruling carried out.
+func (r *Runner) recordRunRuling(
+	ctx context.Context, epic string, run enginehost.ExceptionalRun, ret exceptionalReturn,
+) {
+	at := r.now()
+	ruling := store.RunRuling{
+		Grant: run.Run.Grant, Epic: epic, Task: run.Run.Task, At: at, Who: "task ruling",
+		Woke: wokenText(run.Run, run.Woken), Choice: string(ret.Choice), Reason: ret.Reason,
+	}
+	if ret.Choice == enginehost.ExceptionalLetRun {
+		ruling.NextLook = at.Add(time.Duration(ret.NextCheckSeconds) * time.Second)
+	}
+	if _, err := r.store.AddRunRuling(ctx, ruling); err != nil {
+		r.logger.ErrorContext(ctx, "record a ruling on a run", "epic", epic, "grant", run.Run.Grant, "err", err)
+	}
 }
 
 // rulingID returns the id of the decision that records a ruling on run: the run's task label and the number of the
@@ -409,10 +527,8 @@ func choiceText(ret exceptionalReturn) string {
 		return "it is stopped and reruns on its own host"
 	case enginehost.ExceptionalMove:
 		return "it is stopped and reruns on host " + ret.Host
-	case enginehost.ExceptionalSendBack:
-		return "it is stopped, and its task is sent back to the planner"
 	case enginehost.ExceptionalStop:
-		return "it is ended as stopped"
+		return "it is ended now, and its task goes to the planner"
 	}
 	return string(ret.Choice)
 }
@@ -479,8 +595,9 @@ func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
 }
 
 // exceptionalPrompt renders the prompt of the ruling on run, of epic and task (nil when the run is for no task),
-// offering offered: the role text, then the sections Task, Run, Pulse, History, Newest output, Key lines, Host load and
-// Choices, each under a `## ` heading and None. when it has no lines (planner.WriteSection).
+// offering offered: the role text, then the sections Task, Run, Pulse, History, Earlier rulings on this run, Known
+// hangs, Newest output, Key lines, Host load and Choices, each under a `## ` heading and None. when it has no lines
+// (planner.WriteSection).
 func exceptionalPrompt(
 	epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice, now time.Time,
@@ -495,6 +612,8 @@ func exceptionalPrompt(
 	planner.WriteSection(&out, "Run", runLines(epic, run, now))
 	planner.WriteSection(&out, "Pulse", enginehost.PulseLines(run.Pulse, now))
 	planner.WriteSection(&out, "History", historyLines(run.History))
+	planner.WriteSection(&out, "Earlier rulings on this run", enginehost.RulingLines(run))
+	planner.WriteSection(&out, "Known hangs", enginehost.HangLines(run))
 	planner.WriteSection(&out, "Newest output", newestLines(run.Newest))
 	planner.WriteSection(&out, "Key lines", run.KeyLines)
 	planner.WriteSection(&out, "Host load", loadLines(run))
@@ -552,8 +671,9 @@ func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) 
 	return lines
 }
 
-// historyLines returns one line for each past run of the run's command, newest first, as history holds them, each with
-// the longest stall the run measured.
+// historyLines returns one line for each past run of the run's command, newest first, as history holds them. Each says
+// how the run ended, and whether a ruling stopped it or was the last ruling on it (enginehost.RunEndText), and the
+// longest stall the run measured.
 func historyLines(history []store.ProcessRun) []string {
 	lines := make([]string, 0, len(history))
 	for _, past := range history {
@@ -563,6 +683,9 @@ func historyLines(history []store.ProcessRun) []string {
 		}
 		if past.Killed != nil && *past.Killed {
 			outcome += ", killed"
+		}
+		if ending := enginehost.RunEndText(past); ending != "" {
+			outcome += ", " + ending
 		}
 		lines = append(lines, fmt.Sprintf(
 			"- started %s on %s, ran %s, %s, %s",

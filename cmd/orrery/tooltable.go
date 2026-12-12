@@ -11,8 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
-// newToolTable returns the table of the MCP tools. Its step, epic, contract, evidence, cron, design, stage and failure
-// clients call the services on the session socket beside the daemon socket that opts names, and each stamps the
+// newToolTable returns the table of the MCP tools. Its step, epic, contract, evidence, cron, design, stage, failure and
+// machine clients call the services on the session socket beside the daemon socket that opts names, and each stamps the
 // caller's session on its requests, read through getenv. The table opens no listener and no store.
 func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, error) {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
@@ -36,9 +36,11 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
+	machines := enginev1connect.NewMachinesClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	table, err := stepmcp.NewTable(steps, epics, contracts, evidence,
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
-		stepmcp.WithFailures(failures), stepmcp.WithClock(opts.clock))
+		stepmcp.WithFailures(failures), stepmcp.WithMachines(machines), stepmcp.WithClock(opts.clock))
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}

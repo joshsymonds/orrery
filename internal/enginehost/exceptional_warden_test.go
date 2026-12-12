@@ -93,7 +93,7 @@ func TestExceptionalRunWakesHandsTaskRunToOrchestrator(t *testing.T) {
 	if got.Load.LoadPercent != 150 || got.LoadErr != "" {
 		t.Errorf("load %+v (err %q), want the host's 150%%", got.Load, got.LoadErr)
 	}
-	want := []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun, ExceptionalMove, ExceptionalSendBack}
+	want := []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun, ExceptionalMove, ExceptionalStop}
 	if !reflect.DeepEqual(got.Choices, want) {
 		t.Errorf("choices = %v, want %v", got.Choices, want)
 	}

@@ -360,6 +360,33 @@ func fleetLaunchRow() store.StepRow {
 // TestFleetWardenStepStartsOnWakeOneAtATime checks that one step runs at a time for the whole fleet: the wakes that
 // arrive while a step runs wait, and the next step starts once the running one ends, for all of them, merged into one
 // wake of each reason.
+// TestFleetWardenRunsUnderItsOwnRole: the fleet warden's step runs under the agent the role file names for
+// fleet_warden, and under the host warden's when it names none.
+func TestFleetWardenRunsUnderItsOwnRole(t *testing.T) {
+	cases := []struct{ name, file, want string }{
+		{"its own role", "fleet_warden = \"fleet-agent\"\nwarden = \"warden-agent\"\n", "fleet-agent"},
+		{"the host warden's when it names none", "warden = \"warden-agent\"\n", "warden-agent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFleetWardenTest(t, "")
+			home := t.TempDir()
+			stepGateWriteFile(t, filepath.Join(home, "orrery", "roles.toml"), tc.file)
+			f.warden.cfg.Getenv = func(key string) string {
+				if key == "XDG_CONFIG_HOME" {
+					return home
+				}
+				return ""
+			}
+			f.wake(grants.FleetWakeNoRoom)
+			<-f.steps.starts
+			if got := f.steps.stepStarts()[0].Agent; got != tc.want {
+				t.Errorf("fleet warden step agent = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFleetWardenStepStartsOnWakeOneAtATime(t *testing.T) {
 	f := newFleetWardenTest(t, "")
 	f.wake(grants.FleetWakeNoRoom)

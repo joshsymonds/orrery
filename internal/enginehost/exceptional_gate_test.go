@@ -332,7 +332,7 @@ func TestExceptionalRunChoicesGateEndsKilledByRuling(t *testing.T) {
 			out.result.Exit,
 		)
 	}
-	if want := "killed by a ruling: over its budget"; out.result.Reason != want {
+	if want := "stopped by a ruling: over its budget"; out.result.Reason != want {
 		t.Fatalf("Reason = %q, want %q", out.result.Reason, want)
 	}
 	if out.result.Holder != "" {

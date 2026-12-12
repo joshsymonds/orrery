@@ -32,7 +32,7 @@ func syntheticEpic() store.EpicRow {
 			Item: evidence.Item{
 				Kind: evidence.KindTest, Capture: []string{"go", "test", "./internal/store/"},
 				Tests: []string{"internal/store/triggers_test.go"}, Limit: 120,
-				Conclusion: "the trigger test passes", Judge: "haiku-high-ro",
+				Conclusion: "the trigger test passes", Judge: "haiku-high",
 			},
 		}},
 		Gates: []store.EpicGate{
@@ -145,7 +145,7 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"  evidence: store test",
 		"  kind: test",
 		`  evidence item: {"capture":["go","test","./internal/store/"],"limit":120,"artifacts":null,"supplied":null,`+
-			`"conclusion":"the trigger test passes","judge":"haiku-high-ro","kind":"test",`+
+			`"conclusion":"the trigger test passes","judge":"haiku-high","kind":"test",`+
 			`"tests":["internal/store/triggers_test.go"]}`,
 		"Gates:",
 		`- check: command ["just","check"]`,

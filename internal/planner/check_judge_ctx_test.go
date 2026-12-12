@@ -38,7 +38,7 @@ func TestReturnCheckJudgeResolvesUnderTheCheckContext(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	check(ended, returnOfTasks(1, "lint", "sonnet-high-ro"))
+	check(ended, returnOfTasks(1, "lint", "sonnet-high"))
 
 	if len(resolve.judgesEnded) == 0 {
 		t.Fatal("the check asked no judge, so the test counts nothing")
