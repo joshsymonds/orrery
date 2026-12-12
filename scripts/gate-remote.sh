@@ -559,7 +559,7 @@ exit $status'
 # systemd-run starts under env --default-signal=QUIT: a command started with & in a shell without job control begins with
 # QUIT ignored, and a non-interactive shell cannot trap a signal it was started with ignored, so the command could never
 # trap the QUIT that asks it to dump. The default lets the command inherit QUIT at its default.
-env --default-signal=QUIT systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
+env --default-signal=QUIT systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --expand-environment=no --unit="$unit" -- \
     scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
 wait "$!"
 EOF
