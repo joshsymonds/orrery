@@ -43,6 +43,22 @@ const (
 	WardenAdmit   WardenChoice = "admit"
 )
 
+// wardenChoiceOrder is the order the unknown-choice fault lists the choices in.
+func wardenChoiceOrder() []WardenChoice {
+	return []WardenChoice{
+		WardenReorder,
+		WardenCancel,
+		WardenAsk,
+		WardenWait,
+		WardenTell,
+		WardenLetRun,
+		WardenRerun,
+		WardenMove,
+		WardenAdmit,
+		WardenStop,
+	}
+}
+
 // WardenMaker is the maker an admit ruling of the warden records on the request it admits (grants.UnreadAdmit).
 const WardenMaker = "warden"
 
@@ -759,8 +775,13 @@ func wardenChoiceFailures(
 	case WardenLetRun, WardenRerun, WardenMove, WardenStop:
 		return wardenRunFailures(ret, host, runs, hosts)
 	}
+	order := wardenChoiceOrder()
+	names := make([]string, 0, len(order))
+	for _, name := range order {
+		names = append(names, string(name))
+	}
 	return []string{fmt.Sprintf(
-		"choice %q is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move, admit, stop", ret.Choice)}
+		"choice %q is not one of %s", ret.Choice, strings.Join(names, ", "))}
 }
 
 // wardenRunFailures returns the faults of a let_run, rerun, move or stop of ret on host. The run must be a marked run on
