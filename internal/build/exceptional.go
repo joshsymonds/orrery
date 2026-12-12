@@ -517,8 +517,9 @@ func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
 }
 
 // runLines returns the Run section: the run's epic, grant, host, machine, repository and workspace, its command, its
-// mark, its purpose, when it started and how long it has run, its limit, its exceptional points and its normal run
-// time. A run whose holder holds its lock and has not answered its re-attach says so, and since when, after those.
+// mark, what woke its ruling, its purpose, when it started and how long it has run, its limit, its exceptional points
+// and its normal run time. A run whose holder holds its lock and has not answered its re-attach says so, and since
+// when, after those.
 func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) []string {
 	since := run.Run.Since
 	lines := []string{
@@ -530,6 +531,7 @@ func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) 
 		"Workspace: " + valueOrNone(run.Run.Workspace),
 		"Command: " + valueOrNone(commandText(run)),
 		"Mark: " + markText(run.Run.Mark),
+		"Woken by: " + wokenText(run.Run, run.Woken),
 		"Purpose: " + valueOrNone(run.Purpose),
 		fmt.Sprintf("Started %s, running for %s", since.Format(time.RFC3339), now.Sub(since).Round(time.Second)),
 		"Limit: " + durationOrNone(run.Run.Limit),
@@ -609,6 +611,37 @@ func markText(mark grants.RunMark) string {
 		return "disaster, past its disaster point"
 	}
 	return valueOrNone(string(mark))
+}
+
+// wokenText returns what woke the ruling on run, as the wakes that named it give it: one part for each. None when no
+// wake named the run.
+func wokenText(run grants.BoardRun, woken []grants.WokenRun) string {
+	if len(woken) == 0 {
+		return noneText
+	}
+	parts := make([]string, 0, len(woken))
+	for _, wake := range woken {
+		parts = append(parts, wokenPartText(run, wake))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// wokenPartText returns one wake of run as a part of its Woken by line: a stall with the stall point and how many
+// passing runs it is read from, the failure or disaster point with its offset from the run's start, or the look an
+// earlier ruling asked for and when it fell due.
+func wokenPartText(run grants.BoardRun, wake grants.WokenRun) string {
+	switch wake.For {
+	case grants.WakeForStall:
+		return fmt.Sprintf("the stall of %s, past the stall point of %s, which is read from %d passing runs",
+			wake.Stall, wake.StallPoint, wake.StallPointRuns)
+	case grants.WakeForFailure:
+		return fmt.Sprintf("the failure point, %s after its start", run.Point)
+	case grants.WakeForDisaster:
+		return fmt.Sprintf("the disaster point, %s after its start", run.Disaster)
+	case grants.WakeForLook:
+		return "the look an earlier ruling asked for, which fell due at " + wake.LookAt.UTC().Format(time.RFC3339)
+	}
+	return string(wake.For)
 }
 
 // normalText returns the normal run time of the run's command and how many runs that median is read from.
