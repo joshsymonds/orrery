@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -58,6 +59,10 @@ type LiveRuns struct {
 func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 	return &LiveRuns{report: report, runs: map[string]*liveRunEntry{}}
 }
+
+// ReportStalls sets the function each gate's stall report is passed to, with the grant of the gate and the report it
+// makes. The stub records nothing.
+func (l *LiveRuns) ReportStalls(report func(grant string, stall grants.StallReport) error) {}
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
 // as they stand when the call is made, from the live file in the run's holder directory, and the attach wait its gate's
