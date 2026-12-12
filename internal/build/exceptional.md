@@ -20,7 +20,7 @@ Letting the run go on is a choice, not the absence of one. Choose it knowing tha
 - let_run: the run goes on. Name in nextCheckSeconds how many seconds pass before the run is looked at again.
 - rerun: the run is stopped and starts again from the beginning on its own host.
 - move: the run is stopped and starts again from the beginning on the host named in host, which is not its own. Choose it when the host is the cause.
-- send_back: the run is stopped for good. The try of its task ends, and the task goes to the planner with your reason as the failure. Choose it when the task cannot finish as it stands, not when the run is only slow.
+- stop: the run is ended now as stopped, and nothing reruns it. Choose it when the run is broken, whoever broke it, and not when it is only slow. It keeps its output. For a task's run, the try of its task ends once the run's end is recorded, and the planner gets the task with your reason, the run's key lines and its newest output, or with your reason alone when no output was kept. A node check that a ruling stops ends as stopped by a ruling, which its triage reads. A stop of an integrate's reproduction ends it unjudged, as a kill at its limit does, and its integrate goes on.
 
 Return one object. status is done once you have decided. choice is one of the choices offered. reason says why, and orreryd records it as the epic's decision on this run, so it is never empty, and it names the fact that decided the choice. nextCheckSeconds is for let_run and is above zero. host is for move. Leave the fields your choice does not use empty.
 

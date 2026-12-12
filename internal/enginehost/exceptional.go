@@ -22,16 +22,15 @@ type RunControl interface {
 
 // ExceptionalChoice is what the owner or the planner decides to do with a run that has passed an exceptional point.
 // ExceptionalLetRun lets the run go on. ExceptionalRerun reruns it on its own host, ExceptionalMove reruns it on
-// another host, ExceptionalSendBack sends its task back, and ExceptionalStop ends a command run as stopped.
+// another host, and ExceptionalStop ends it as stopped, with no rerun.
 type ExceptionalChoice string
 
 // The choices made on an exceptional run.
 const (
-	ExceptionalLetRun   ExceptionalChoice = "let_run"
-	ExceptionalRerun    ExceptionalChoice = "rerun"
-	ExceptionalMove     ExceptionalChoice = "move"
-	ExceptionalSendBack ExceptionalChoice = "send_back"
-	ExceptionalStop     ExceptionalChoice = "stop"
+	ExceptionalLetRun ExceptionalChoice = "let_run"
+	ExceptionalRerun  ExceptionalChoice = "rerun"
+	ExceptionalMove   ExceptionalChoice = "move"
+	ExceptionalStop   ExceptionalChoice = "stop"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -135,8 +134,10 @@ func wokenBy(wake grants.WardenWake, grant string) []grants.WokenRun {
 	return woken
 }
 
-// exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with stop for a node check
-// and send_back for a run with a task. A release step may only let_run or rerun. A command run may only let_run or stop.
+// exceptionalChoices returns the choices a ruling on run may make. A release step may only let_run or rerun. A command
+// run may only let_run or stop. A run with a task, and a node check with no task, may let_run, rerun, move or stop. A
+// capture or a step gate with no task may let_run, rerun or move, since neither a task's try nor a node check can end
+// with a stop of it.
 func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 	if run.Kind == grants.KindCommand {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalStop}
@@ -145,11 +146,8 @@ func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun}
 	}
 	choices := []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun, ExceptionalMove}
-	if run.Kind == grants.KindNodeCheck {
+	if run.Task != "" || run.Kind == grants.KindNodeCheck {
 		choices = append(choices, ExceptionalStop)
-	}
-	if run.Task != "" {
-		choices = append(choices, ExceptionalSendBack)
 	}
 	return choices
 }

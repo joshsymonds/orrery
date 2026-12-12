@@ -37,7 +37,7 @@ func excNow() time.Time {
 func excAllChoices() []enginehost.ExceptionalChoice {
 	return []enginehost.ExceptionalChoice{
 		enginehost.ExceptionalLetRun, enginehost.ExceptionalRerun, enginehost.ExceptionalMove,
-		enginehost.ExceptionalSendBack,
+		enginehost.ExceptionalStop,
 	}
 }
 
@@ -48,11 +48,32 @@ func (c *excCalls) add(call string) { c.log = append(c.log, call) }
 
 // excStore is the Store of an exceptional-run test: it holds one epic whose task 3 is open at its base, records each
 // decision the epic gains, and records each try a ruling ends. Calls it does not make panic, since its Store is nil.
+// stopped is the process run a stop ended, which the test records once the ruling waits for it (recordStopped).
 type excStore struct {
 	Store
 	calls *excCalls
 	epic  store.EpicRow
 	ends  []excEnd
+
+	mu      sync.Mutex
+	stopped *store.ProcessRun
+}
+
+// StoppedRun returns the process run the test recorded as the stop's, and whether it has recorded one.
+func (s *excStore) StoppedRun(_ context.Context, _ string) (store.ProcessRun, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped == nil {
+		return store.ProcessRun{}, false, nil
+	}
+	return *s.stopped, true, nil
+}
+
+// recordStopped records run as the process run the stop ended, as the store records it once the run's end is written.
+func (s *excStore) recordStopped(run store.ProcessRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = &run
 }
 
 // excEnd is one EndTry a ruling made: the build the try moved from and to, the failure it ended with, and the decision.
@@ -337,13 +358,13 @@ func TestExceptionalRunWakesOrchestratorPromptHoldsContext(t *testing.T) {
 		"--- FAIL: TestSteps",
 		"=== RUN TestSteps",
 		"orrery-a: load 92.0%, memory 40.0%",
-		"Offered: let_run, rerun, move, send_back",
+		"Offered: let_run, rerun, move, stop",
 	} {
 		if !strings.Contains(start.Prompt, want) {
 			t.Errorf("prompt does not hold %q", want)
 		}
 	}
-	if got := excSchemaChoices(t, start.Schema); !slices.Equal(got, []string{"let_run", "rerun", "move", "send_back"}) {
+	if got := excSchemaChoices(t, start.Schema); !slices.Equal(got, []string{"let_run", "rerun", "move", "stop"}) {
 		t.Errorf("schema offers %q, want the run's four choices", got)
 	}
 }
@@ -417,28 +438,49 @@ func TestExceptionalRunChoicesOrchestratorMove(t *testing.T) {
 	}
 }
 
-// TestExceptionalRunChoicesOrchestratorSendBack: send_back ends the run for good, and ends its task's try, handing the
-// task to the planner with the reason as the failure. The decision is written with the try.
-func TestExceptionalRunChoicesOrchestratorSendBack(t *testing.T) {
+// excStopTry runs Exceptional on the task's run, whose step returns a stop with reason, and carries the stop out. It
+// records stopped as the process run the stop ended once the ruling waits for it, and returns the try the stop ended.
+// It fails the test unless the try is not ended before stopped is recorded, and ends once it is.
+func (fx *excFixture) excStopTry(reason string, stopped store.ProcessRun) excEnd {
+	fx.t.Helper()
+	result := make(chan error, 1)
+	go func() { result <- fx.runner.Exceptional(context.Background(), excRun(excAllChoices()...)) }()
+	fx.awaitStart(result)
+	wake := fx.awaitWake(result)
+	fx.steps.finish(excDone(`{"choice":"stop","reason":"` + reason + `"}`))
+	wake()
+	armed := fx.awaitWake(result)
+	if len(fx.store.ends) != 0 {
+		fx.t.Fatalf("the try ended before the stopped run's end was recorded")
+	}
+	fx.store.recordStopped(stopped)
+	armed()
+	if err := <-result; err != nil {
+		fx.t.Fatalf("Exceptional = %v, want nil", err)
+	}
+	if len(fx.store.ends) != 1 {
+		fx.t.Fatalf("EndTry calls = %d, want 1", len(fx.store.ends))
+	}
+	return fx.store.ends[0]
+}
+
+// TestRulingStopTaskStopEndsRunAndTry: a stop ends the run for good, and its task's try ends only once the stopped
+// run's end is recorded. The try fails with the reason, the stopped run's key lines and its newest output, and the
+// planner is handed the task with the same in its park. The decision is written with the try.
+func TestRulingStopTaskStopEndsRunAndTry(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
-	const reason = "the task's files cannot hold its deliverable"
-	if _, err := fx.excRule(excRun(excAllChoices()...), excDone(
-		`{"choice":"send_back","reason":"`+reason+`"}`,
-	)); err != nil {
-		t.Fatalf("Exceptional = %v, want nil", err)
-	}
+	const reason = "the run hangs on a fifo nothing writes"
+	end := fx.excStopTry(reason, store.ProcessRun{
+		KeyLines: []string{"=== RUN TestFifo"}, Stdout: "waiting on the fifo", Stderr: "warning: no writer",
+	})
 	want := []grants.RunStop{{Grant: excGrant, End: true, Reason: reason}}
 	if !slices.Equal(fx.runs.stops, want) {
-		t.Errorf("stops = %+v, want %+v: a send_back ends the run", fx.runs.stops, want)
+		t.Errorf("stops = %+v, want %+v: a stop ends the run", fx.runs.stops, want)
 	}
 	if got, want := fx.calls.log, []string{"StopRun", "EndTry"}; !slices.Equal(got, want) {
 		t.Errorf("calls = %q, want %q: the run stops before the try ends", got, want)
 	}
-	if len(fx.store.ends) != 1 {
-		t.Fatalf("EndTry calls = %d, want 1", len(fx.store.ends))
-	}
-	end := fx.store.ends[0]
 	if end.to.Stage != StageOrchestrate || !strings.HasPrefix(end.to.Failure, reason) {
 		t.Errorf(
 			"try moved to stage %q failure %q, want the orchestrate unit failing with the reason",
@@ -446,12 +488,80 @@ func TestExceptionalRunChoicesOrchestratorSendBack(t *testing.T) {
 			end.to.Failure,
 		)
 	}
+	for _, text := range []string{"=== RUN TestFifo", "waiting on the fifo", "warning: no writer"} {
+		if !strings.Contains(end.to.Failure, text) || !strings.Contains(end.park, text) {
+			t.Errorf("failure %q or park %q lacks the stopped run's %q", end.to.Failure, end.park, text)
+		}
+	}
 	if end.move.MovedBy != store.MovedByFailDecision || !strings.Contains(end.park, reason) {
 		t.Errorf("try moved by %q parked %q, want fail_decision handing the task to the planner with the reason",
 			end.move.MovedBy, end.park)
 	}
 	if end.decision == nil || end.decision.ID != "T3-run-1" || !strings.Contains(end.decision.Text, reason) {
 		t.Errorf("try decision = %+v, want T3-run-1 naming the reason", end.decision)
+	}
+}
+
+// TestRulingStopTaskNoOutputKept: a stopped run whose holder left no exit record kept no output, so its task's try fails
+// with the reason and says that no output was kept. A stopped run that kept nothing, and has no output flag, fails with
+// the reason alone.
+func TestRulingStopTaskNoOutputKept(t *testing.T) {
+	t.Parallel()
+	const reason = "the run was stopped before its holder wrote an exit record"
+	t.Run("no output flag", func(t *testing.T) {
+		t.Parallel()
+		end := newExcFixture(t).excStopTry(reason, store.ProcessRun{NoOutput: true})
+		want := reason + "\nNo output was kept from the stopped run."
+		if end.to.Failure != want || !strings.Contains(end.park, want) {
+			t.Errorf("failure %q park %q, want %q: the reason and that no output was kept",
+				end.to.Failure, end.park, want)
+		}
+	})
+	t.Run("nothing kept", func(t *testing.T) {
+		t.Parallel()
+		end := newExcFixture(t).excStopTry(reason, store.ProcessRun{})
+		if end.to.Failure != reason || !strings.Contains(end.park, reason) {
+			t.Errorf("failure %q park %q, want the reason alone %q", end.to.Failure, end.park, reason)
+		}
+	})
+}
+
+// TestRulingStopTaskSendBackRefused: a return that names send_back is refused, and the refusal names stop as the choice
+// that takes its place: a stop ends the run now and hands the task to the planner.
+func TestRulingStopTaskSendBackRefused(t *testing.T) {
+	t.Parallel()
+	fx := newExcFixture(t)
+	start, err := fx.excRule(excRun(excAllChoices()...), excDone(
+		`{"choice":"let_run","reason":"its output still moves on","nextCheckSeconds":300}`,
+	))
+	if err != nil {
+		t.Fatalf("Exceptional = %v, want nil", err)
+	}
+	want := []string{"send_back is no longer a choice: stop ends the run now and hands the task to the planner"}
+	refused := start.ReturnCheck(t.Context(), json.RawMessage(`{"choice":"send_back","reason":"r"}`))
+	if !slices.Equal(refused, want) {
+		t.Errorf("refusals of send_back = %q, want %q", refused, want)
+	}
+}
+
+// TestRulingStopTaskDocDescribesStop: the ruling's role text says what stop is for and what happens next, and names
+// send_back nowhere.
+func TestRulingStopTaskDocDescribesStop(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"- stop: the run is ended now as stopped, and nothing reruns it.",
+		"broken, whoever broke it, and not when it is only slow.",
+		"It keeps its output.",
+		"or with your reason alone when no output was kept.",
+		"A node check that a ruling stops ends as stopped by a ruling",
+		"A stop of an integrate's reproduction ends it unjudged, as a kill at its limit does, and its integrate goes on.",
+	} {
+		if !strings.Contains(exceptionalRole, want) {
+			t.Errorf("role text does not hold %q", want)
+		}
+	}
+	if strings.Contains(exceptionalRole, "send_back") {
+		t.Errorf("role text still names send_back")
 	}
 }
 
@@ -489,9 +599,9 @@ func TestExceptionalRunNoChoiceStopsNothing(t *testing.T) {
 	}
 }
 
-// TestExceptionalRunOffersSendBackOnlyForATask: a run for no task is offered no send_back, since no try of a task ends,
-// and its ruling is recorded under run-<k>.
-func TestExceptionalRunOffersSendBackOnlyForATask(t *testing.T) {
+// TestRulingStopTaskOffersStopOnlyForATask: a run for no task is offered no stop, since no try of a task ends, and its
+// ruling is recorded under run-<k>.
+func TestRulingStopTaskOffersStopOnlyForATask(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
 	run := excRun(excAllChoices()...)
@@ -501,7 +611,7 @@ func TestExceptionalRunOffersSendBackOnlyForATask(t *testing.T) {
 		t.Fatalf("Exceptional = %v, want nil", err)
 	}
 	if got := excSchemaChoices(t, start.Schema); !slices.Equal(got, []string{"let_run", "rerun", "move"}) {
-		t.Errorf("schema offers %q, want the run's choices without send_back", got)
+		t.Errorf("schema offers %q, want the run's choices without stop", got)
 	}
 	if decisions := fx.excDecisions(); len(decisions) != 1 || decisions[0].ID != "run-1" {
 		t.Errorf("decisions = %+v, want the ruling recorded as run-1", decisions)
@@ -521,7 +631,7 @@ func TestExceptionalRunReturnCheckRefusesChoicesNotOffered(t *testing.T) {
 		t.Fatalf("Exceptional = %v, want nil", err)
 	}
 	for _, tc := range []struct{ name, ret, refusal string }{
-		{"send_back is not offered", `{"choice":"send_back","reason":"r"}`, "not one the run offers"},
+		{"stop is not offered", `{"choice":"stop","reason":"r"}`, "not one the run offers"},
 		{"let_run names no delay", `{"choice":"let_run","reason":"r","nextCheckSeconds":0}`, "nextCheckSeconds 0"},
 		{"reason is empty", `{"choice":"rerun","reason":" "}`, "reason is empty"},
 		{"move names the run's own host", `{"choice":"move","reason":"r","host":"orrery-a"}`, "the run's own host"},

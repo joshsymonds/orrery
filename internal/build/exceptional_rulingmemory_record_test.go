@@ -107,15 +107,19 @@ func TestRulingMemoryRecordTaskRulingStoredOnce(t *testing.T) {
 			reason: "orrery-a is loaded and orrery-b is idle",
 		},
 		{
-			name:   "send_back",
-			result: `{"choice":"send_back","reason":"the task's files cannot hold its deliverable"}`,
-			choice: enginehost.ExceptionalSendBack,
-			reason: "the task's files cannot hold its deliverable",
+			name:   "stop",
+			result: `{"choice":"stop","reason":"the run hangs on a fifo nothing writes"}`,
+			choice: enginehost.ExceptionalStop,
+			reason: "the run hangs on a fifo nothing writes",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fx, records := newRulingRecordFixture(t)
+			if tc.choice == enginehost.ExceptionalStop {
+				// A stop ends the task's try once the stopped run's end is recorded, so it is recorded before the ruling.
+				fx.store.recordStopped(store.ProcessRun{})
+			}
 			if _, err := fx.excRule(rulingRecordRun(), excDone(tc.result)); err != nil {
 				t.Fatalf("Exceptional = %v, want nil", err)
 			}

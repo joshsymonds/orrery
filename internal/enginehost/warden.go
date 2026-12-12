@@ -29,9 +29,9 @@ type WardenChoice string
 // later. WardenTell tells the owner of the host what is the owner's call, under the cause it names. WardenReport records
 // a fault of the engine in the failure ledger, under the cause it names, and tells the owner nothing. WardenLetRun,
 // WardenRerun and WardenMove rule on an exceptional run the wake names, with no task: the run goes on, reruns on its
-// host, or reruns on the host Host names. WardenStop ends an exceptional command run the wake names, with no task, as
-// stopped, with the reason. WardenAdmit admits requests that admission holds, each on the machines it is judged on,
-// whatever room the engine counts there.
+// host, or reruns on the host Host names. WardenStop ends an exceptional command run or node check the wake names, with
+// no task, as stopped, with the reason. WardenAdmit admits requests that admission holds, each on the machines it is
+// judged on, whatever room the engine counts there.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
