@@ -128,12 +128,7 @@ func liveNewest(stdout, stderr string) string {
 
 // watchLive registers the gate of grant, which runs on host, named hostName, in its holder directory dir, with run.Live
 // (see LiveRuns.register), and returns the func that unregisters it. A gate with no Live registers nothing.
-func (run gateRun) watchLive(
-	ctx context.Context,
-	grant, hostName string,
-	host hostexec.Host,
-	dir string,
-) func() {
+func (run gateRun) watchLive(ctx context.Context, grant, hostName string, host hostexec.Host, dir string) func() {
 	entry := liveRunEntry{LiveRun: LiveRun{Grant: grant, Host: hostName, Dir: dir}, exec: host}
 	return run.Live.register(ctx, entry, run.After, run.Ledger.log())
 }
