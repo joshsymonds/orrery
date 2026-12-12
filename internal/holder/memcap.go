@@ -139,7 +139,7 @@ func (m memoryCap) cost() (GateCost, string) {
 		return GateCost{}, "memory.peak missing or malformed"
 	}
 	cost := GateCost{CPUUsec: cpu, PeakBytes: peak}
-	if held, ok := readHeldUsec(filepath.Join(dir, "cpu.pressure")); ok {
+	if held, read := readHeldUsec(filepath.Join(dir, "cpu.pressure")); read {
 		cost.HeldUsec = &held
 	}
 	return cost, ""

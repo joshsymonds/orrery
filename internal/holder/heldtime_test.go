@@ -60,7 +60,8 @@ func TestHeldTimeNoneWithoutPressureFile(t *testing.T) {
 			}
 			want := &GateCost{CPUUsec: 4200, PeakBytes: 8388608}
 			if !reflect.DeepEqual(run.exit.Cost, want) || run.exit.CostUnread != "" {
-				t.Errorf("Run's exit cost = %+v, unread %q; want %+v, unread none", run.exit.Cost, run.exit.CostUnread, want)
+				t.Errorf("Run's exit cost = %+v, unread %q; want %+v, unread none",
+					run.exit.Cost, run.exit.CostUnread, want)
 			}
 		})
 	}
