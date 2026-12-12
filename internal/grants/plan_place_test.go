@@ -135,11 +135,11 @@ func TestPlanPlaceUnsizedInstanceTakesOneRun(t *testing.T) {
 	})
 }
 
-func TestPlanPlaceUnmeasuredCommandsOneAtATime(t *testing.T) {
+func TestPlanPlaceUnmeasuredCommandsOnePerReading(t *testing.T) {
 	candidates := []Candidate{requestingCandidate(), fixedCandidate()}
 	runAdmitCases(t, []admitCase{
 		{
-			name:  "unmeasured commands go one at a time per machine, each to the roomiest machine without one",
+			name:  "unmeasured commands go one per reading per machine, each to the roomiest machine without one",
 			pools: placePool(),
 			hosts: placeHosts(8, 32, 4),
 			waiting: []Waiting{
@@ -152,7 +152,7 @@ func TestPlanPlaceUnmeasuredCommandsOneAtATime(t *testing.T) {
 					placedGrant("r1", "x1", fixedCandidate()),
 					placedGrant("r2", "x2", requestingCandidate()),
 				},
-				Waits: []Wait{{Request: "r3", Reason: WaitSettling}},
+				Waits: []Wait{{Request: "r3", Reason: WaitFreshReading}},
 			},
 		},
 	})
