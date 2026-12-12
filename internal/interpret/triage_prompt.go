@@ -258,7 +258,11 @@ func (f triageFacts) writeGate(prompt *strings.Builder) {
 	if f.check.Limit > 0 {
 		fmt.Fprintf(prompt, "Its limit is %ds.\n", f.check.Limit)
 	}
-	fmt.Fprintf(prompt, "It %s.\n", checkEnding(f.check))
+	if f.check.Stopped != "" {
+		prompt.WriteString(f.check.StoppedLine() + "\n")
+	} else {
+		fmt.Fprintf(prompt, "It %s.\n", checkEnding(f.check))
+	}
 	if !f.check.Ended.IsZero() && !f.check.Created.IsZero() {
 		fmt.Fprintf(prompt, "It ended %ds after it was queued, its wait for pool slots included.\n",
 			int64(f.check.Ended.Sub(f.check.Created).Seconds()))
@@ -573,14 +577,16 @@ Return status done, with:
 - item or identity: as the Open ledger items section above says. Leave both out when you name neither.
 `
 
-// checkEnding names how check ended: it did not run, it was lost at a restart, it ran past its limit and was killed,
-// or it exited with its exit.
+// checkEnding names how check ended: it did not run, it was lost at a restart, a ruling stopped it, with its reason, it
+// ran past its limit and was killed, or it exited with its exit.
 func checkEnding(check store.NodeCheck) string {
 	switch {
 	case check.NotRun == store.LostAtRestart:
 		return "was lost at a restart of orreryd"
 	case check.NotRun != "":
 		return "did not run: " + check.NotRun
+	case check.Stopped != "":
+		return "was stopped by a ruling: " + check.Stopped
 	case check.TimedOut:
 		return fmt.Sprintf("ran past its limit and was killed (exit %d)", check.Exit)
 	case check.Exit == store.EnvironmentExit:
