@@ -59,7 +59,7 @@ of its name, or as orrery tool NAME with its JSON arguments on stdin. None of th
 - machine_history {"machine":...,"minutes":...}: at most 60 rows of low, mean and high busy CPUs, memory and gate CPU
   over a window of the 14 days kept.
 - command_metrics with {"run":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the
-  history the prompt shows, and every ruling on a grant beyond the five shown.
+  past runs the prompt shows, and every ruling on a grant beyond the five shown.
 - failure_list with {"kind":"hang","open":true}, and failure_get with {"item":<n>}: the known hangs beyond those the
   prompt lists. failure_get reads one item whole, with its occurrences.
 
