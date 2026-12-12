@@ -40,20 +40,28 @@ const (
 // has printed. KeyLines are the lines of its output that name what it is doing. Load is the load of its host, and LoadErr
 // says why the load could not be read. AttachWait is the wait of a re-adopted gate whose holder holds its lock and has not
 // answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out. Woken
-// is what the run was woken for in the wake that hands it to its ruling, as a WokenRun holds it.
+// is what the run was woken for in the wake that hands it to its ruling, as a WokenRun holds it. Rulings are the earlier
+// rulings made on the run's grant, newest first, as many as the prompt shows, RulingsMore how many more rulings the grant
+// has, and RulingsErr says why they were not read. Hangs are the open hang items of the run's repository, and HangsErr
+// says why they were not read.
 type ExceptionalRun struct {
-	Host       string
-	Run        grants.BoardRun
-	Purpose    string
-	History    []store.ProcessRun
-	HistoryErr string
-	Newest     string
-	KeyLines   []string
-	Load       node.Load
-	LoadErr    string
-	AttachWait hostexec.AttachWait
-	Choices    []ExceptionalChoice
-	Woken      []grants.WokenRun
+	Host        string
+	Run         grants.BoardRun
+	Purpose     string
+	History     []store.ProcessRun
+	HistoryErr  string
+	Newest      string
+	KeyLines    []string
+	Load        node.Load
+	LoadErr     string
+	AttachWait  hostexec.AttachWait
+	Choices     []ExceptionalChoice
+	Woken       []grants.WokenRun
+	Rulings     []store.RunRuling
+	RulingsMore int
+	RulingsErr  string
+	Hangs       store.HangSlice
+	HangsErr    string
 }
 
 // ExceptionalTasks carries out the ruling on an exceptional run. Exceptional asks the planner what to do with run and

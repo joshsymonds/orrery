@@ -108,6 +108,18 @@ type ProcessRun struct {
 	// microseconds; each is nil when not measured.
 	LongestStallUsec *int64
 	HeldUsec         *int64
+	// StopChoice is the choice of the ruling that stopped the run's attempt: rerun, move or stop, empty for an attempt
+	// that ended on its own. StopReason is the reason that ruling gave, empty when none was given.
+	StopChoice string
+	StopReason string
+	// NoOutput is whether the stopped attempt's holder left no exit record, so no output was kept.
+	NoOutput bool
+	// KeyLines are the key lines of the run's output, as the run kept them.
+	KeyLines []string
+	// Stdout is the newest output the run kept on its stdout.
+	Stdout string
+	// Stderr is the newest output the run kept on its stderr.
+	Stderr string
 	// LastRuling is the last ruling made on the run's grant while the run ran, nil when none. Only CommandRuns fills it;
 	// RecordProcessRun and ProcessRun leave it nil.
 	LastRuling *RunRuling
@@ -152,14 +164,19 @@ func CommandKey(command []string, workspace string) string {
 
 // RecordProcessRun records a finite process run and returns its id. It sets the run's CommandKey from Argv and Workspace,
 // or from Command when Argv is empty, and ignores any CommandKey the caller set. The run's kind, host and times are kept
-// as given. In the same write it records the size of the run's machine in the fleet's machines when the run reported
-// both its CPUs and its memory (see recordFleetMachine), and the size of its fleet host when the run names one and
-// reported the same (see recordFleetHostSize). Once the write commits, the hook OnProcessRunRecorded sets is called with
+// as given, and so are its stop, its no-output flag, its key lines and its stdout and stderr. In the same write it
+// records the size of the run's machine in the fleet's machines when the run reported both its CPUs and its memory (see
+// recordFleetMachine), and the size of its fleet host when the run names one and reported the same (see
+// recordFleetHostSize). Once the write commits, the hook OnProcessRunRecorded sets is called with
 // the run as recorded. The run's grant, longest stall and held time are kept as given.
 func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, error) {
 	argv, err := encodeList(run.Argv)
 	if err != nil {
 		return 0, fmt.Errorf("argv of %s process run in %s: %w", run.Kind, run.Repository, err)
+	}
+	keyLines, err := encodeList(run.KeyLines)
+	if err != nil {
+		return 0, fmt.Errorf("key lines of %s process run in %s: %w", run.Kind, run.Repository, err)
 	}
 	command := run.Argv
 	if len(command) == 0 {
@@ -183,6 +200,8 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 			QueuedAt: unixMilli(run.QueuedAt), GrantedAt: unixMilli(run.GrantedAt), WorkUsec: workColumn(run.WorkUsec),
 			Runner: run.Runner, Gpu: floatColumn(run.GPU), PeakVramBytes: vramColumn(run.PeakVRAMBytes),
 			Grant: run.Grant, LongestStallUsec: usecColumn(run.LongestStallUsec), HeldUsec: usecColumn(run.HeldUsec),
+			StopChoice: run.StopChoice, StopReason: run.StopReason, NoOutput: boolInt(run.NoOutput), KeyLines: keyLines,
+			Stdout: run.Stdout, Stderr: run.Stderr,
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
@@ -368,6 +387,24 @@ func (s *Store) NormalRunTime(
 	return time.Duration(usecs[middle-1]+usecs[middle]) * time.Microsecond / middlePair, count, nil
 }
 
+// StoppedRun returns the newest process run recorded under grant whose stop choice is stop, and whether one is. Newest
+// is the latest ended, or started when it has not ended, with the higher id first when those are equal. It returns
+// false, and no error, when no such run is recorded under grant.
+func (s *Store) StoppedRun(ctx context.Context, grant string) (ProcessRun, bool, error) {
+	row, err := sqlcgen.New(s.read).GetStoppedRun(ctx, grant)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProcessRun{}, false, nil
+	}
+	if err != nil {
+		return ProcessRun{}, false, fmt.Errorf("read stopped process run of grant %s: %w", grant, err)
+	}
+	run, err := processRunOf(row)
+	if err != nil {
+		return ProcessRun{}, false, err
+	}
+	return run, true, nil
+}
+
 // CommandRuns returns at most limit process runs of repository whose command key is commandKey, of any kind, newest
 // first. A limit of zero or less returns no runs. Each run's LastRuling is the last ruling made on its grant while it ran
 // (see lastRunRulingOf), nil when there is none.
@@ -407,6 +444,10 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 	if err != nil {
 		return ProcessRun{}, fmt.Errorf("argv of process run %d: %w", row.ID, err)
 	}
+	keyLines, err := decodeList[string](row.KeyLines)
+	if err != nil {
+		return ProcessRun{}, fmt.Errorf("key lines of process run %d: %w", row.ID, err)
+	}
 	return ProcessRun{
 		ID: row.ID, Kind: row.Kind, Repository: row.Repository, Epic: row.Epic, Task: row.Task, Step: row.Step,
 		Gate: row.Gate, Round: int(row.Round), Host: row.Host, Argv: argv, Command: row.Command,
@@ -420,7 +461,8 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 		MachineLoadStart: floatOfColumn(row.MachineLoadStart), MachineLoadEnd: floatOfColumn(row.MachineLoadEnd),
 		Runner: row.Runner, GPU: floatOfColumn(row.Gpu), PeakVRAMBytes: vramOfColumn(row.PeakVramBytes),
 		Output: row.Output, Grant: row.Grant, LongestStallUsec: usecOfColumn(row.LongestStallUsec),
-		HeldUsec: usecOfColumn(row.HeldUsec),
+		HeldUsec: usecOfColumn(row.HeldUsec), StopChoice: row.StopChoice, StopReason: row.StopReason,
+		NoOutput: row.NoOutput != 0, KeyLines: keyLines, Stdout: row.Stdout, Stderr: row.Stderr,
 	}, nil
 }
 

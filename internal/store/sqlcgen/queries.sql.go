@@ -1797,7 +1797,7 @@ func (q *Queries) DiscardUnstartedUnlessOwned(ctx context.Context, id string) er
 
 const endEpicNodeCheck = `-- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, ended = ?
+    cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, stopped = ?, ended = ?
 WHERE id = ? AND state = 'running'
 `
 
@@ -1812,6 +1812,7 @@ type EndEpicNodeCheckParams struct {
 	PeakBytes sql.NullInt64
 	Module    string
 	Build     string
+	Stopped   string
 	Ended     int64
 	ID        string
 }
@@ -1828,6 +1829,7 @@ func (q *Queries) EndEpicNodeCheck(ctx context.Context, arg EndEpicNodeCheckPara
 		arg.PeakBytes,
 		arg.Module,
 		arg.Build,
+		arg.Stopped,
 		arg.Ended,
 		arg.ID,
 	)
@@ -2160,7 +2162,7 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 }
 
 const gateHistory = `-- name: GateHistory :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs
 WHERE repository = ?1 AND kind IN ('step gate', 'node check') AND exit = 0
     AND COALESCE(killed, 0) = 0 AND epic <> ?2 AND command_key = ?3
     AND CASE WHEN machine <> '' THEN machine ELSE host END = ?4
@@ -2229,6 +2231,12 @@ func (q *Queries) GateHistory(ctx context.Context, arg GateHistoryParams) ([]Pro
 			&i.LongestStallUsec,
 			&i.HeldUsec,
 			&i.Grant,
+			&i.StopChoice,
+			&i.StopReason,
+			&i.NoOutput,
+			&i.KeyLines,
+			&i.Stdout,
+			&i.Stderr,
 		); err != nil {
 			return nil, err
 		}
@@ -2412,7 +2420,7 @@ func (q *Queries) GetAlertNoticeHistory(ctx context.Context, alertID string) (No
 }
 
 const getCheckRun = `-- name: GetCheckRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE output = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE output = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1
 `
@@ -2458,6 +2466,12 @@ func (q *Queries) GetCheckRun(ctx context.Context, output string) (ProcessRun, e
 		&i.LongestStallUsec,
 		&i.HeldUsec,
 		&i.Grant,
+		&i.StopChoice,
+		&i.StopReason,
+		&i.NoOutput,
+		&i.KeyLines,
+		&i.Stdout,
+		&i.Stderr,
 	)
 	return i, err
 }
@@ -3176,7 +3190,7 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -3208,6 +3222,7 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.Gate,
 		&i.Module,
 		&i.Build,
+		&i.Stopped,
 	)
 	return i, err
 }
@@ -3694,7 +3709,7 @@ func (q *Queries) GetFailureItemID(ctx context.Context, arg GetFailureItemIDPara
 }
 
 const getGrantRun = `-- name: GetGrantRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE grant = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE grant = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1
 `
@@ -3740,6 +3755,12 @@ func (q *Queries) GetGrantRun(ctx context.Context, grant string) (ProcessRun, er
 		&i.LongestStallUsec,
 		&i.HeldUsec,
 		&i.Grant,
+		&i.StopChoice,
+		&i.StopReason,
+		&i.NoOutput,
+		&i.KeyLines,
+		&i.Stdout,
+		&i.Stderr,
 	)
 	return i, err
 }
@@ -4254,7 +4275,7 @@ func (q *Queries) GetPlannerActionPark(ctx context.Context, arg GetPlannerAction
 }
 
 const getProcessRun = `-- name: GetProcessRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE id = ?
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE id = ?
 `
 
 func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, error) {
@@ -4298,6 +4319,12 @@ func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, erro
 		&i.LongestStallUsec,
 		&i.HeldUsec,
 		&i.Grant,
+		&i.StopChoice,
+		&i.StopReason,
+		&i.NoOutput,
+		&i.KeyLines,
+		&i.Stdout,
+		&i.Stderr,
 	)
 	return i, err
 }
@@ -4613,6 +4640,63 @@ func (q *Queries) GetStepTurnEnd(ctx context.Context, id string) (GetStepTurnEnd
 		&i.LoopSeq,
 		&i.TerminalReason,
 		&i.TurnResult,
+	)
+	return i, err
+}
+
+const getStoppedRun = `-- name: GetStoppedRun :one
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE grant = ?1 AND stop_choice = 'stop'
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetStoppedRun(ctx context.Context, grant string) (ProcessRun, error) {
+	row := q.db.QueryRowContext(ctx, getStoppedRun, grant)
+	var i ProcessRun
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Repository,
+		&i.Epic,
+		&i.Task,
+		&i.Step,
+		&i.Gate,
+		&i.Round,
+		&i.Host,
+		&i.Argv,
+		&i.Command,
+		&i.CommandKey,
+		&i.Workspace,
+		&i.Revision,
+		&i.Started,
+		&i.Ended,
+		&i.RunUsec,
+		&i.Exit,
+		&i.Killed,
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.HostLoadStart,
+		&i.HostLoadEnd,
+		&i.Machine,
+		&i.MachineInstance,
+		&i.MachineLoadStart,
+		&i.MachineLoadEnd,
+		&i.Output,
+		&i.QueuedAt,
+		&i.GrantedAt,
+		&i.WorkUsec,
+		&i.Runner,
+		&i.Gpu,
+		&i.PeakVramBytes,
+		&i.LongestStallUsec,
+		&i.HeldUsec,
+		&i.Grant,
+		&i.StopChoice,
+		&i.StopReason,
+		&i.NoOutput,
+		&i.KeyLines,
+		&i.Stdout,
+		&i.Stderr,
 	)
 	return i, err
 }
@@ -8064,8 +8148,8 @@ const insertProcessRun = `-- name: InsertProcessRun :one
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
     machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu,
-    peak_vram_bytes, grant, longest_stall_usec, held_usec)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    peak_vram_bytes, grant, longest_stall_usec, held_usec, stop_choice, stop_reason, no_output, key_lines, stdout, stderr)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -8106,6 +8190,12 @@ type InsertProcessRunParams struct {
 	Grant            string
 	LongestStallUsec sql.NullInt64
 	HeldUsec         sql.NullInt64
+	StopChoice       string
+	StopReason       string
+	NoOutput         int64
+	KeyLines         string
+	Stdout           string
+	Stderr           string
 }
 
 func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunParams) (int64, error) {
@@ -8146,6 +8236,12 @@ func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunPara
 		arg.Grant,
 		arg.LongestStallUsec,
 		arg.HeldUsec,
+		arg.StopChoice,
+		arg.StopReason,
+		arg.NoOutput,
+		arg.KeyLines,
+		arg.Stdout,
+		arg.Stderr,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -9394,7 +9490,7 @@ func (q *Queries) ListClosureVerdicts(ctx context.Context) ([]ClosureVerdict, er
 }
 
 const listCommandRuns = `-- name: ListCommandRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE repository = ?1 AND command_key = ?2
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE repository = ?1 AND command_key = ?2
 ORDER BY ended DESC, id DESC
 LIMIT ?3
 `
@@ -9452,6 +9548,12 @@ func (q *Queries) ListCommandRuns(ctx context.Context, arg ListCommandRunsParams
 			&i.LongestStallUsec,
 			&i.HeldUsec,
 			&i.Grant,
+			&i.StopChoice,
+			&i.StopReason,
+			&i.NoOutput,
+			&i.KeyLines,
+			&i.Stdout,
+			&i.Stderr,
 		); err != nil {
 			return nil, err
 		}
@@ -11579,7 +11681,7 @@ func (q *Queries) ListEpicMainTakes(ctx context.Context, epic string) ([]EpicMai
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -11617,6 +11719,7 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.Gate,
 			&i.Module,
 			&i.Build,
+			&i.Stopped,
 		); err != nil {
 			return nil, err
 		}
@@ -14781,7 +14884,7 @@ func (q *Queries) ListInboxOfKind(ctx context.Context, arg ListInboxOfKindParams
 }
 
 const listInstanceRuns = `-- name: ListInstanceRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE machine_instance = ?1 AND started >= ?2 AND started <= ?3
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE machine_instance = ?1 AND started >= ?2 AND started <= ?3
 ORDER BY started, id
 `
 
@@ -14838,6 +14941,12 @@ func (q *Queries) ListInstanceRuns(ctx context.Context, arg ListInstanceRunsPara
 			&i.LongestStallUsec,
 			&i.HeldUsec,
 			&i.Grant,
+			&i.StopChoice,
+			&i.StopReason,
+			&i.NoOutput,
+			&i.KeyLines,
+			&i.Stdout,
+			&i.Stderr,
 		); err != nil {
 			return nil, err
 		}
@@ -15519,7 +15628,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -15557,6 +15666,7 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.Gate,
 			&i.Module,
 			&i.Build,
+			&i.Stopped,
 		); err != nil {
 			return nil, err
 		}
@@ -16677,7 +16787,7 @@ func (q *Queries) ListProcessRunTests(ctx context.Context, run int64) ([]Process
 }
 
 const listProcessRuns = `-- name: ListProcessRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE ?1 = '' OR repository = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant, stop_choice, stop_reason, no_output, key_lines, stdout, stderr FROM process_runs WHERE ?1 = '' OR repository = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 `
 
@@ -16728,6 +16838,12 @@ func (q *Queries) ListProcessRuns(ctx context.Context, dollar_1 interface{}) ([]
 			&i.LongestStallUsec,
 			&i.HeldUsec,
 			&i.Grant,
+			&i.StopChoice,
+			&i.StopReason,
+			&i.NoOutput,
+			&i.KeyLines,
+			&i.Stdout,
+			&i.Stderr,
 		); err != nil {
 			return nil, err
 		}
@@ -17905,7 +18021,7 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 }
 
 const listStepNodeChecks = `-- name: ListStepNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
 `
 
 func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNodeCheck, error) {
@@ -17943,6 +18059,7 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 			&i.Gate,
 			&i.Module,
 			&i.Build,
+			&i.Stopped,
 		); err != nil {
 			return nil, err
 		}
