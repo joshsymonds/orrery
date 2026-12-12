@@ -254,6 +254,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
+		"command_metrics",
 		"contract_accept",
 		"contract_draft",
 		"contract_get",
@@ -311,6 +312,8 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"failure_get",
 		"failure_list",
 		"failure_set",
+		"machine_history",
+		"machine_now",
 		"step_check",
 		"step_list",
 		"step_result",

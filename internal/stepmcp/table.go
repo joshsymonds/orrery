@@ -107,8 +107,12 @@ func assembleTable(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
+	machineList, err := machineTools(set.machines)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
 	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
-		failureList)
+		failureList, machineList)
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if names[tool.Name] {
