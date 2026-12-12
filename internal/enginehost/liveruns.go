@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -22,6 +23,7 @@ const liveRunInterval = 30 * time.Second
 // host it runs on, and Dir is the directory it runs in. Machine is the machine it reported, empty until it reports one.
 // Newest is the newest line it has printed, and KeyLines are the lines of its output that name what it is doing.
 // AttachWait is the attach wait of the gate's holder as the gate's process reports it, zero when it reports none.
+// Pulse is the pulse the run's live file holds, nil when the file holds none.
 type LiveRun struct {
 	Grant      string
 	Host       string
@@ -30,6 +32,7 @@ type LiveRun struct {
 	Newest     string
 	KeyLines   []string
 	AttachWait hostexec.AttachWait
+	Pulse      *holder.Pulse
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
@@ -59,10 +62,10 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 	return &LiveRuns{report: report, runs: map[string]*liveRunEntry{}}
 }
 
-// Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
-// as they stand when the call is made, from the live file in the run's holder directory, and the attach wait its gate's
-// process reports, once the gate has one. A grant no gate registered is not live. A live file that is missing, or that
-// fails to read or parse, is logged unless it is missing, and the run is live with no output.
+// Live returns the live run that holds grant, and whether one does. It reads the run's newest output, its key lines and
+// its pulse as they stand when the call is made, from the live file in the run's holder directory, and the attach wait
+// its gate's process reports, once the gate has one. A grant no gate registered is not live. A live file that is missing,
+// or that fails to read or parse, is logged unless it is missing, and the run is live with no output.
 func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	if l == nil {
 		return LiveRun{}, false
@@ -97,6 +100,7 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	}
 	run.Newest = liveNewest(live.Stdout, live.Stderr)
 	run.KeyLines = live.KeyLines
+	run.Pulse = live.Pulse
 	return run, true
 }
 

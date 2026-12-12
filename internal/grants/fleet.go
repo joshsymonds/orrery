@@ -342,6 +342,40 @@ func (b *Broker) countedOnLocked(run *waiter, live map[string]FleetInstance) str
 	}
 }
 
+// GrantedRun is a granted run as the fleet counts it: Grant is the grant it holds and Machine the machine it counts on
+// (see countedOnLocked). Host is the host that requested it, Epic, Task, Project and Kind say what it runs for, Argv is
+// the command it runs, and GrantedAt is when it was granted.
+type GrantedRun struct {
+	Grant     string
+	Machine   string
+	Host      string
+	Epic      string
+	Task      string
+	Project   string
+	Kind      Kind
+	Argv      []string
+	GrantedAt time.Time
+}
+
+// GrantedRuns returns each granted run in grant id order, each with the machine it counts on, as grantedOnLocked counts
+// them. It reads under the broker's lock and changes nothing.
+func (b *Broker) GrantedRuns() []GrantedRun {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	counted := b.countedLocked()
+	live := b.liveLocked()
+	runs := make([]GrantedRun, 0, len(counted))
+	for _, id := range slices.Sorted(maps.Keys(counted)) {
+		run := counted[id]
+		runs = append(runs, GrantedRun{
+			Grant: id, Machine: b.countedOnLocked(run, live), Host: b.hostOr(run.req.Host), Epic: run.req.Epic,
+			Task: run.req.Task, Project: run.req.Project, Kind: run.req.Kind, Argv: slices.Clone(run.req.Command),
+			GrantedAt: run.grantedAt,
+		})
+	}
+	return runs
+}
+
 // liveLocked returns the live instances the classes' last lists read, by name. A class whose last list failed has none.
 // Two classes that list one name give the later class by name.
 func (b *Broker) liveLocked() map[string]FleetInstance {

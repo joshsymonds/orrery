@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +51,11 @@ func machineRPCs() []machineRPC {
 	}
 }
 
+// machineStubRPCs returns the Machines RPCs that are still stubs: each of machineRPCs but MachineNow, which is built.
+func machineStubRPCs() []machineRPC {
+	return slices.DeleteFunc(machineRPCs(), func(rpc machineRPC) bool { return rpc.name == "MachineNow" })
+}
+
 // machineTestClient serves the Machines service configured by cfg over httptest, and returns the client that dials it.
 func machineTestClient(t *testing.T, cfg ServeConfig) enginev1connect.MachinesClient {
 	t.Helper()
@@ -83,7 +89,7 @@ func TestMachinesService_NilReaderUnavailable(t *testing.T) {
 func TestMachinesService_StubsUnimplemented(t *testing.T) {
 	t.Parallel()
 	client := machineTestClient(t, ServeConfig{Machines: &MachineReads{}})
-	for _, rpc := range machineRPCs() {
+	for _, rpc := range machineStubRPCs() {
 		t.Run(rpc.name, func(t *testing.T) {
 			t.Parallel()
 			err := rpc.call(t.Context(), client)
