@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -38,7 +39,10 @@ func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest
 		machine := board.Machines[boardIndex]
 		res.Class = machine.Class
 		res.Size = &v1.MachineSize{
-			Cpus: int32(machine.CPUs), MemBytes: machine.MemBytes, Gpus: int32(machine.GPUs), VramBytes: machine.VRAMBytes,
+			Cpus:      int32Clamped(int64(machine.CPUs)),
+			MemBytes:  machine.MemBytes,
+			Gpus:      int32Clamped(int64(machine.GPUs)),
+			VramBytes: machine.VRAMBytes,
 		}
 	}
 	if rowIndex >= 0 {
@@ -48,7 +52,10 @@ func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest
 		}
 		if res.Size == nil {
 			res.Size = &v1.MachineSize{
-				Cpus: int32(row.CPUs), MemBytes: row.MemBytes, Gpus: int32(row.GPUs), VramBytes: row.VRAMBytes,
+				Cpus:      int32Clamped(int64(row.CPUs)),
+				MemBytes:  row.MemBytes,
+				Gpus:      int32Clamped(int64(row.GPUs)),
+				VramBytes: row.VRAMBytes,
 			}
 		}
 	}
@@ -56,7 +63,7 @@ func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest
 	now := r.Now()
 	if res.Instance {
 		res.NoReadings = fmt.Sprintf("no node runs on %s, so it has no readings", name)
-	} else if err := r.readHost(ctx, name, now, res); err != nil {
+	} else if err = r.readHost(ctx, name, now, res); err != nil {
 		return nil, err
 	}
 	res.Runs = r.machineRuns(ctx, name, now)
@@ -75,7 +82,7 @@ func (r *MachineReads) readHost(ctx context.Context, host string, now time.Time,
 		return nil
 	}
 	health := &fleetv1.Health{}
-	if err := proto.Unmarshal(row.Health, health); err != nil {
+	if err = proto.Unmarshal(row.Health, health); err != nil {
 		return fmt.Errorf("decode the health of %s: %w", host, err)
 	}
 	switch {
@@ -104,16 +111,16 @@ func machineReadingsOf(readings *fleetv1.HostReadings) *v1.MachineReadings {
 		used = total - avail
 	}
 	return &v1.MachineReadings{
-		Cpus:              int32(readings.GetCpus()),
+		Cpus:              int32Clamped(readings.GetCpus()),
 		BusyCpus:          busy,
-		MemTotalBytes:     int64(readings.GetMemTotal()),
-		MemUsedBytes:      int64(used),
+		MemTotalBytes:     int64Clamped(readings.GetMemTotal()),
+		MemUsedBytes:      int64Clamped(used),
 		PressureSomeAvg10: readings.GetPressureSomeAvg10(),
 		PressureRead:      readings.GetPressureRead(),
-		Gpus:              int32(readings.GetGpus()),
+		Gpus:              int32Clamped(readings.GetGpus()),
 		GpuBusy:           readings.GetGpuBusy(),
-		VramBytes:         int64(readings.GetVramTotal()),
-		VramUsedBytes:     int64(readings.GetVramUsed()),
+		VramBytes:         int64Clamped(readings.GetVramTotal()),
+		VramUsedBytes:     int64Clamped(readings.GetVramUsed()),
 	}
 }
 
@@ -150,7 +157,7 @@ func runPulseOf(pulse *holder.Pulse) *v1.RunPulse {
 		MemoryBytes:             pulse.MemoryBytes,
 		OutputBytes:             pulse.OutputBytes,
 		OutputAtMs:              unixMilliOf(pulse.OutputAt),
-		ProcessCount:            int32(pulse.ProcessCount),
+		ProcessCount:            int32Clamped(int64(pulse.ProcessCount)),
 	}
 	for _, process := range pulse.Processes {
 		out.Processes = append(out.Processes, &v1.PulseProcess{
@@ -177,4 +184,23 @@ func machineUnknown(name string, board grants.FleetBoard, fleet []store.FleetHos
 		known = "the machines are " + strings.Join(names, ", ")
 	}
 	return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("no machine %q: %s", name, known))
+}
+
+// int32Clamped returns n as an int32, clamped to the int32 range. No count a machine reports reaches the range's ends.
+func int32Clamped(n int64) int32 {
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	if n < math.MinInt32 {
+		return math.MinInt32
+	}
+	return int32(n)
+}
+
+// int64Clamped returns u as an int64, clamped to the int64 range. No byte count a machine reports reaches the range's end.
+func int64Clamped(u uint64) int64 {
+	if u > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(u)
 }

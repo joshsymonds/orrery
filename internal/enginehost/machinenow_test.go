@@ -255,7 +255,8 @@ func TestMachineNowInstanceAnswersSizeRunsAndNoReadings(t *testing.T) {
 	grantedAt := machineNowAt().Add(-time.Minute)
 	broker := machineNowBroker{
 		board: grants.FleetBoard{Machines: []grants.FleetBoardMachine{{
-			Name: "gate-1", Class: "gate", CPUs: 64, MemBytes: 256 * machineNowGiB, GPUs: 4, VRAMBytes: 96 * machineNowGiB,
+			Name: "gate-1", Class: "gate", CPUs: 64, MemBytes: 256 * machineNowGiB, GPUs: 4,
+			VRAMBytes: 96 * machineNowGiB,
 		}}},
 		runs: []grants.GrantedRun{
 			{
