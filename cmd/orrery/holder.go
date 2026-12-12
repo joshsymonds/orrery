@@ -148,32 +148,14 @@ func parseHolder(args []string) (holderArgs, error) {
 			gateLimitSignal = value
 			return nil
 		})
-	// --stall-point and --stall-point-runs give the gate's stall point, as the holder publishes it in the gate's pulse.
-	var stallPoint time.Duration
-	flags.Func("stall-point", "publish the gate's stall point of MICROSECONDS in its pulse", func(value string) error {
-		micros, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || micros <= 0 || micros > maxStallPointMicros {
-			return errors.New("want a positive whole number of microseconds")
-		}
-		stallPoint = time.Duration(micros) * time.Microsecond
-		return nil
-	})
-	var stallPointRuns int
-	flags.Func("stall-point-runs", "the number of passing runs the stall point is read from", func(value string) error {
-		runs, err := strconv.Atoi(value)
-		if err != nil || runs <= 0 {
-			return errors.New("want a positive whole number of runs")
-		}
-		stallPointRuns = runs
-		return nil
-	})
+	stall := stallPointFlags(flags)
 	if err := flags.Parse(flagArgs); err != nil {
 		return holderArgs{}, usagef("holder: %w", err)
 	}
 	if flags.NArg() > 0 {
 		return holderArgs{}, usagef("holder: unexpected argument %q before --", flags.Arg(0))
 	}
-	if err := gateFlagNeedsLimit(gateLimit, gateTail, gateLimitSignal, stallPoint, stallPointRuns); err != nil {
+	if err := gateFlagNeedsLimit(gateLimit, gateTail, gateLimitSignal, stall.point, stall.runs); err != nil {
 		return holderArgs{}, usagef("holder: %v", err)
 	}
 	if *session == "" {
@@ -185,10 +167,40 @@ func parseHolder(args []string) (holderArgs, error) {
 		gateLimit:       gateLimit,
 		gateTail:        gateTail,
 		gateLimitSignal: gateLimitSignal,
-		stallPoint:      stallPoint,
-		stallPointRuns:  stallPointRuns,
+		stallPoint:      stall.point,
+		stallPointRuns:  stall.runs,
 		child:           argv,
 	}, nil
+}
+
+// stallPointArgs is what --stall-point and --stall-point-runs give: the gate's stall point, and the number of passing
+// runs it is read from. Each is zero when its flag is not given.
+type stallPointArgs struct {
+	point time.Duration
+	runs  int
+}
+
+// stallPointFlags registers --stall-point and --stall-point-runs on flags, which publish the gate's stall point in its
+// pulse. The values it returns are set as flags parse.
+func stallPointFlags(flags *flag.FlagSet) *stallPointArgs {
+	var stall stallPointArgs
+	flags.Func("stall-point", "publish the gate's stall point of MICROSECONDS in its pulse", func(value string) error {
+		micros, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || micros <= 0 || micros > maxStallPointMicros {
+			return errors.New("want a positive whole number of microseconds")
+		}
+		stall.point = time.Duration(micros) * time.Microsecond
+		return nil
+	})
+	flags.Func("stall-point-runs", "the number of passing runs the stall point is read from", func(value string) error {
+		runs, err := strconv.Atoi(value)
+		if err != nil || runs <= 0 {
+			return errors.New("want a positive whole number of runs")
+		}
+		stall.runs = runs
+		return nil
+	})
+	return &stall
 }
 
 // gateFlagNeedsLimit returns the error for a gate flag given without --gate-limit, or nil when every gate flag given
