@@ -162,7 +162,8 @@ Then the seat is chosen and served:
 
 5. **Seat.** When the account the request runs on is billed and the seat the context chose is a forward seat, the billed account's seat is the seat the request goes through. A context's inject or sigv4 seat is kept as the context chose it.
 6. **Caller key.** A request whose seat is inject or sigv4, which includes a billed account's seat, presents the caller key before anything is read or sent upstream, as the gateway checks it today. A failed check ends the request there.
-7. **Serve.** The seat serves the request after the caller-key check. A forward seat sends the token of the subscription account the request runs on. A request that runs on no account, the caller's own login, passes the caller's own credential through.
+7. **Thread.** Only Anthropic keeps a thread, the conversation Claude Code's `thread` field asks the server to hold, so an inject or sigv4 seat refuses a request whose `thread` is a continue. A continue carries only the messages after the message it names, with no system or tools. The refusal is a 400 `invalid_request_error` whose `details.error_code` is `thread_unsupported_request`, and Claude Code answers it by resending the turn with the whole conversation and sending that model no thread for the rest of the session. Any other request to such a seat is sent without its `thread` field. A forward seat sends the field as the caller did.
+8. **Serve.** The seat serves the request after the caller-key check. A forward seat sends the token of the subscription account the request runs on. A request that runs on no account, the caller's own login, passes the caller's own credential through.
 
 The request row records the account it runs on as `account`, and the directory, the pin and the reason. Section 4 of usage.md says how the row names its account.
 

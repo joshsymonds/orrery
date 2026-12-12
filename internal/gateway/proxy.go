@@ -74,8 +74,9 @@ type errorEnvelope struct {
 
 // errorPayload is the detail object inside an Anthropic error.
 type errorPayload struct {
-	Type    string `json:"type"`
-	Message string `json:"message"`
+	Type    string        `json:"type"`
+	Message string        `json:"message"`
+	Details *errorDetails `json:"details,omitempty"`
 }
 
 // ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than the gateway's
@@ -149,6 +150,15 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, http.StatusUnauthorized, errorTypeAuthentication, msgCallerKeyRefused, keyErr)
 			return
 		}
+
+		// Only Anthropic keeps a thread, so a seat that is not forward refuses a continue, which carries a fragment of
+		// the conversation, and sends any other request without the thread field its upstream does not know.
+		threadless, continued := withoutThread(body)
+		if continued {
+			g.refuseThreadContinue(r.Context(), capture, res.SeatID)
+			return
+		}
+		body = threadless
 	}
 
 	switch res.Seat.AuthMode {
