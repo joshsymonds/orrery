@@ -26,6 +26,23 @@ func (b *Broker) Board(host string) Board {
 	}
 }
 
+// GrantedRun returns the granted run with grant id as a BoardRun, and whether one is granted: a grant a call holds, or one
+// Restore kept. It returns false for a grant that is not granted. Only the run's identity is set (its grant, epic, ref,
+// project, task, repository, workspace, kind and command); its measured fields are zero. It reads under the broker's lock
+// and changes nothing.
+func (b *Broker) GrantedRun(grant string) (BoardRun, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	run := b.holderLocked(grant)
+	if run == nil {
+		return BoardRun{}, false
+	}
+	return BoardRun{
+		Grant: grant, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
+		Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind, Command: run.req.Command,
+	}, true
+}
+
 // runningOnLocked returns the granted requests with a member on host, in grant id order. Those are the grants a call
 // holds and the grants Restore kept, since each holds its members until its client or holder ends it.
 func (b *Broker) runningOnLocked(host string) []BoardRun {
