@@ -261,9 +261,15 @@ func TestStallWakeWardenHandsTaskRunToItsTask(t *testing.T) {
 	if !handed[0].Run.Stalled {
 		t.Errorf("run handed is not stalled, want the stall it was woken for")
 	}
-	want := []grants.WokenRun{{
-		Grant: grant, For: grants.WakeForStall, Stall: 12 * time.Second, StallPoint: 9 * time.Second, StallPointRuns: 10,
-	}}
+	want := []grants.WokenRun{
+		{
+			Grant:          grant,
+			For:            grants.WakeForStall,
+			Stall:          12 * time.Second,
+			StallPoint:     9 * time.Second,
+			StallPointRuns: 10,
+		},
+	}
 	if !reflect.DeepEqual(handed[0].Woken, want) {
 		t.Errorf("woken = %+v, want %+v", handed[0].Woken, want)
 	}
