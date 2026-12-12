@@ -3146,6 +3146,10 @@ SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_k
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
 
+-- name: ListInstanceRuns :many
+SELECT * FROM process_runs WHERE machine_instance = sqlc.arg(instance) AND started >= sqlc.arg(from_ms) AND started <= sqlc.arg(to_ms)
+ORDER BY started, id;
+
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
 ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat;
@@ -3167,6 +3171,10 @@ SELECT * FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1;
 
 -- name: ListNewestHostHealth :many
 SELECT * FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host;
+
+-- name: ListHostHealthBetween :many
+SELECT * FROM host_health WHERE host = sqlc.arg(host) AND received >= sqlc.arg(from_unix) AND received <= sqlc.arg(to_unix)
+ORDER BY received, id;
 
 -- name: InsertInboxItem :one
 INSERT INTO host_inbox (host, kind, work, queued, owner_epic, owner_seq) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;

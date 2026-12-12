@@ -77,13 +77,17 @@ func TestMachinesService_NilReaderUnavailable(t *testing.T) {
 	}
 }
 
-// TestMachinesService_StubsUnimplemented checks that each Machines RPC, called through the Machines handler of a
-// server whose machine reader is a zero MachineReads, is refused as unimplemented, with a message that names the ruling
-// tool that waits on it.
+// TestMachinesService_StubsUnimplemented checks that each Machines RPC still a stub, called through the Machines handler
+// of a server whose machine reader is a zero MachineReads, is refused as unimplemented, with a message that names the
+// ruling tool that waits on it.
 func TestMachinesService_StubsUnimplemented(t *testing.T) {
 	t.Parallel()
 	client := machineTestClient(t, ServeConfig{Machines: &MachineReads{}})
 	for _, rpc := range machineRPCs() {
+		if rpc.name == "MachineHistory" {
+			// MachineHistory is built (see machinehistory.go), so it is no stub.
+			continue
+		}
 		t.Run(rpc.name, func(t *testing.T) {
 			t.Parallel()
 			err := rpc.call(t.Context(), client)

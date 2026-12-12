@@ -14427,6 +14427,46 @@ func (q *Queries) ListHolds(ctx context.Context) ([]Hold, error) {
 	return items, nil
 }
 
+const listHostHealthBetween = `-- name: ListHostHealthBetween :many
+SELECT id, host, host_time, received, health FROM host_health WHERE host = ?1 AND received >= ?2 AND received <= ?3
+ORDER BY received, id
+`
+
+type ListHostHealthBetweenParams struct {
+	Host     string
+	FromUnix int64
+	ToUnix   int64
+}
+
+func (q *Queries) ListHostHealthBetween(ctx context.Context, arg ListHostHealthBetweenParams) ([]HostHealth, error) {
+	rows, err := q.db.QueryContext(ctx, listHostHealthBetween, arg.Host, arg.FromUnix, arg.ToUnix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostHealth
+	for rows.Next() {
+		var i HostHealth
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.HostTime,
+			&i.Received,
+			&i.Health,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHostReports = `-- name: ListHostReports :many
 SELECT host, heard, heartbeat FROM host_reports ORDER BY host
 `
@@ -14579,6 +14619,78 @@ func (q *Queries) ListInboxOfKind(ctx context.Context, arg ListInboxOfKindParams
 			&i.OwnerEpic,
 			&i.OwnerSeq,
 			&i.Follow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInstanceRuns = `-- name: ListInstanceRuns :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE machine_instance = ?1 AND started >= ?2 AND started <= ?3
+ORDER BY started, id
+`
+
+type ListInstanceRunsParams struct {
+	Instance string
+	FromMs   sql.NullInt64
+	ToMs     sql.NullInt64
+}
+
+func (q *Queries) ListInstanceRuns(ctx context.Context, arg ListInstanceRunsParams) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, listInstanceRuns, arg.Instance, arg.FromMs, arg.ToMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
+			&i.QueuedAt,
+			&i.GrantedAt,
+			&i.WorkUsec,
+			&i.Runner,
+			&i.Gpu,
+			&i.PeakVramBytes,
+			&i.LongestStallUsec,
+			&i.HeldUsec,
+			&i.Grant,
 		); err != nil {
 			return nil, err
 		}
