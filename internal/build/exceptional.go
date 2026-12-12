@@ -132,6 +132,7 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 	if err = r.carryRuling(run.Run.Grant, ret); err != nil {
 		return fmt.Errorf("carry out the ruling on run %s: %w", run.Run.Grant, err)
 	}
+	r.recordRunRuling(ctx, epic.ID, run, ret)
 	if ret.Choice == enginehost.ExceptionalSendBack {
 		return r.sendBack(ctx, epic, task, decision, ret.Reason)
 	}
@@ -365,6 +366,25 @@ func (r *Runner) recordRuling(ctx context.Context, epic string, decision store.T
 		return fmt.Errorf("record the ruling %s of epic %s: %w", decision.ID, epic, err)
 	}
 	return nil
+}
+
+// recordRunRuling writes the ruling ret made on run, of epic, as a run ruling once it is carried out. It is made by a
+// task ruling at the Runner's time, and a let_run's next look is its delay after that time. A failed write is logged,
+// and changes nothing about the ruling carried out.
+func (r *Runner) recordRunRuling(
+	ctx context.Context, epic string, run enginehost.ExceptionalRun, ret exceptionalReturn,
+) {
+	at := r.now()
+	ruling := store.RunRuling{
+		Grant: run.Run.Grant, Epic: epic, Task: run.Run.Task, At: at, Who: "task ruling",
+		Woke: wokenText(run.Run, run.Woken), Choice: string(ret.Choice), Reason: ret.Reason,
+	}
+	if ret.Choice == enginehost.ExceptionalLetRun {
+		ruling.NextLook = at.Add(time.Duration(ret.NextCheckSeconds) * time.Second)
+	}
+	if _, err := r.store.AddRunRuling(ctx, ruling); err != nil {
+		r.logger.ErrorContext(ctx, "record a ruling on a run", "epic", epic, "grant", run.Run.Grant, "err", err)
+	}
 }
 
 // rulingID returns the id of the decision that records a ruling on run: the run's task label and the number of the
