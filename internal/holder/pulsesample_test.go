@@ -249,7 +249,8 @@ func TestHolderPulseProgressOnOutput(t *testing.T) {
 		tickHolder(t, h.clock)
 	}
 	if got := h.pulse(t); got.OutputBytes != 0 || got.StallUsec != (2*time.Second).Microseconds() {
-		t.Fatalf("before the release: output %d bytes and stall %d us, want none and 2 s", got.OutputBytes, got.StallUsec)
+		t.Fatalf("before the release: output %d bytes and stall %d us, want none and 2 s", got.OutputBytes,
+			got.StallUsec)
 	}
 
 	// Opening the FIFO for writing waits until the child opens it for reading, which it does at once.
