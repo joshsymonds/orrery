@@ -221,8 +221,8 @@ func TestToolTableToolsNameWhatToolsListServes(t *testing.T) {
 	}
 }
 
-// TestToolTableStepMarkedToolsAreTheTwelveStepTools checks that the Step mark is on exactly the step tools, epic_get
-// and the evidence tools a step reads.
+// TestToolTableStepMarkedToolsAreTheTwelveStepTools checks that the Step mark is on exactly the step tools, epic_get,
+// the evidence tools a step reads, the machine reads and the failure reads failure_list and failure_get.
 func TestToolTableStepMarkedToolsAreTheTwelveStepTools(t *testing.T) {
 	t.Parallel()
 	table := newTableForTest(t, nil)
@@ -231,7 +231,7 @@ func TestToolTableStepMarkedToolsAreTheTwelveStepTools(t *testing.T) {
 	want := []string{
 		"step_start", "step_status", "step_result", "step_check", "step_list", "step_stop", "step_resume",
 		"epic_get", "evidence_capture", "evidence_attach", "evidence_captures", "evidence_leave", "evidence_get",
-		"evidence_list",
+		"evidence_list", "machine_now", "machine_history", "command_metrics", "failure_list", "failure_get",
 	}
 	slices.Sort(marked)
 	slices.Sort(want)

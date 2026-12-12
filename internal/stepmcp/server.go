@@ -66,7 +66,9 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Handler runs when the connected client calls the tool.
 	Handler ToolHandler
-	// Step reports whether the step server serves the tool: the step tools, epic_get and the evidence tools a step reads.
+	// Step reports whether the step server serves the tool: the step tools, epic_get, the evidence tools a step reads,
+	// the machine reads machine_now, machine_history and command_metrics, and the failure reads failure_list and
+	// failure_get.
 	Step bool
 }
 
