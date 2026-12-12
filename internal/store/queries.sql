@@ -3146,6 +3146,11 @@ SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_k
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
 
+-- name: GetGrantRun :one
+SELECT * FROM process_runs WHERE grant = sqlc.arg(grant)
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1;
+
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
 ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat;

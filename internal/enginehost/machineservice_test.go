@@ -16,6 +16,8 @@ import (
 type machineRPC struct {
 	name string
 	tool string
+	// stub is whether the RPC is still a stub, refused as unimplemented until the ruling tool that reads it is built.
+	stub bool
 	call func(context.Context, enginev1connect.MachinesClient) error
 }
 
@@ -23,14 +25,14 @@ type machineRPC struct {
 func machineRPCs() []machineRPC {
 	return []machineRPC{
 		{
-			name: "MachineNow", tool: "machine_now",
+			name: "MachineNow", tool: "machine_now", stub: true,
 			call: func(ctx context.Context, client enginev1connect.MachinesClient) error {
 				_, err := client.MachineNow(ctx, connect.NewRequest(&v1.MachineNowRequest{Machine: "machine-a"}))
 				return err
 			},
 		},
 		{
-			name: "MachineHistory", tool: "machine_history",
+			name: "MachineHistory", tool: "machine_history", stub: true,
 			call: func(ctx context.Context, client enginev1connect.MachinesClient) error {
 				_, err := client.MachineHistory(ctx, connect.NewRequest(&v1.MachineHistoryRequest{
 					Machine: "machine-a", Minutes: 10,
@@ -84,6 +86,10 @@ func TestMachinesService_StubsUnimplemented(t *testing.T) {
 	t.Parallel()
 	client := machineTestClient(t, ServeConfig{Machines: &MachineReads{}})
 	for _, rpc := range machineRPCs() {
+		if !rpc.stub {
+			// CommandMetrics is built: a zero reader has no store to read, so it is not called here.
+			continue
+		}
 		t.Run(rpc.name, func(t *testing.T) {
 			t.Parallel()
 			err := rpc.call(t.Context(), client)

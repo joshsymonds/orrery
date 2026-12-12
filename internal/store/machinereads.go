@@ -2,8 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // notBuilt returns the zero value of T and the error the machine reads return until they are built, which says that
@@ -25,9 +29,20 @@ func (*Store) InstanceRuns(context.Context, string, time.Time, time.Time) ([]Pro
 	return notBuilt[[]ProcessRun]("process runs on a machine instance")
 }
 
-// GrantRun returns the newest process run recorded under grant, and whether one is. It is not built yet and returns an
-// error saying so.
-func (*Store) GrantRun(context.Context, string) (ProcessRun, bool, error) {
-	run, err := notBuilt[ProcessRun]("the process run of a grant")
-	return run, false, err
+// GrantRun returns the newest process run recorded under grant, and whether one is. Newest is the latest ended, or
+// started when it has not ended, with the higher id first when those are equal. It returns false, and no error, for a
+// grant no run is recorded under.
+func (s *Store) GrantRun(ctx context.Context, grant string) (ProcessRun, bool, error) {
+	row, err := sqlcgen.New(s.read).GetGrantRun(ctx, grant)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProcessRun{}, false, nil
+	}
+	if err != nil {
+		return ProcessRun{}, false, fmt.Errorf("read process run of grant %s: %w", grant, err)
+	}
+	run, err := processRunOf(row)
+	if err != nil {
+		return ProcessRun{}, false, err
+	}
+	return run, true, nil
 }
