@@ -24,7 +24,8 @@ type ActionKind string
 // ActRebuild starts the ended build run of an open task again, as a send_back that reopens a done task needs.
 // ActWake adds its Trigger once, which wakes the planner, as a build kind does for a task that waits on a lost
 // dependency. ActRecapture captures the items of the Requirements it names once more at the epic's stored base, as a
-// plan whose epic is not built does before it parks the epic.
+// plan whose epic is not built does before it parks the epic. ActTakeMain ends a take main run that ended without an
+// advance, with its Outcome and Output, its Tell and its Trigger.
 const (
 	ActStart     ActionKind = "start"
 	ActEnd       ActionKind = "end"
@@ -45,6 +46,7 @@ const (
 	ActRebuild   ActionKind = "rebuild"
 	ActWake      ActionKind = "wake"
 	ActRecapture ActionKind = "recapture"
+	ActTakeMain  ActionKind = "take_main"
 )
 
 // Action is one thing Decide asks for. Start carries the Runs to start and, for a later plan, its Trigger. End carries
@@ -146,25 +148,34 @@ const (
 
 // Decide returns the actions that move flow's node runs on epic forward, given the epic's rows and the registered
 // kinds. An orphaned run, one running under a run that has ended (orphans), is decided first, and while one runs the
-// walk waits. Otherwise the walk takes the top-level nodes in order and stops at the first one that has not ended, so
-// the actions are what that node needs. Once every top-level node has ended, Decide returns none.
+// walk waits. Otherwise the epic's requests to take origin's default branch are decided (takeMain), and then the walk
+// takes the top-level nodes in order and stops at the first one that has not ended, so the actions are what that node
+// needs. The actions of a take main run come first. While one runs, the walk only hands its plan and build runs to
+// their kinds (ActRun): every other action waits for the run to end, so nothing else prepares a revision, starts a node
+// or moves the epic's branch while the merge is checked, and the tasks that are building go on. Once every top-level
+// node has ended and no request is left, Decide returns none.
 func Decide(flow workflow.Workflow, rows kinds.Rows, reg map[string]kinds.Kind) []Action {
 	walk := newPass(rows, reg, flow)
 	if acts, orphaned := walk.orphans(); orphaned {
 		return acts
 	}
+	taking, running := walk.takeMain()
 	acts, _ := walk.walk(flow.Nodes, scope{where: topLevel})
-	return acts
+	if running {
+		acts = slices.DeleteFunc(acts, func(act Action) bool { return act.Kind != ActRun })
+	}
+	return append(taking, acts...)
 }
 
 // Rests reports whether Decide gives flow no action on any rows that hold rows.Epic's phase and rows.Runs, read from
-// the runs' Path, State, Outcome and Attempt alone: no run is orphaned, and the walk of the top-level nodes stops at a
+// the runs' Path, Kind, State, Outcome and Attempt alone, and that hold no request to take origin's default branch that
+// has no run yet: no run is orphaned, no take main run is running, and the walk of the top-level nodes stops at a
 // node that ended failed, at a parked node, or at the end of the list, or else at a running node that its kind gives no
 // action whatever the epic's other rows hold (idle). An epic at rest has nothing to decide until one of its node runs or
 // its phase changes.
 func Rests(flow workflow.Workflow, rows kinds.Rows, reg map[string]kinds.Kind) bool {
 	walk := newPass(rows, reg, flow)
-	if len(walk.orphaned()) > 0 {
+	if len(walk.orphaned()) > 0 || kinds.TakingMain(rows.Runs) {
 		return false
 	}
 	def, run, halt := walk.frontier(flow.Nodes, scope{where: topLevel})

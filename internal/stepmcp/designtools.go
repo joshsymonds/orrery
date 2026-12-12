@@ -42,9 +42,10 @@ type designListArgs struct{}
 // designOrderArgs is the arguments of design_order, described for its input schema.
 type designOrderArgs struct {
 	Design   string `json:"design"           jsonschema:"the id of the design both contracts belong to"`
-	Contract string `json:"contract"         jsonschema:"the id of the contract that starts after the other"`
-	After    string `json:"after"            jsonschema:"the id of the contract that the contract starts after"`
-	Reason   string `json:"reason,omitempty" jsonschema:"why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason"`
+	Contract string `json:"contract"         jsonschema:"the id of the contract or draft that starts after the other"`
+	After    string `json:"after"            jsonschema:"the id of the contract or draft that the contract starts after"`
+	Reason   string `json:"reason,omitempty" jsonschema:"why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason; ignored with remove"`
+	Remove   bool   `json:"remove,omitempty" jsonschema:"true to remove the stored edge that the contract starts after the other, in place of recording it; an edge that is not stored is an error"`
 }
 
 // designTools returns the design tools, each calling designs. A nil designs answers each call with a tool error.
@@ -91,24 +92,30 @@ func designTools(designs enginev1connect.DesignsClient) ([]Tool, error) {
 		},
 		{
 			Name: "design_get",
-			Description: "Return a design by id, with its contracts, the contracts each starts after and its state. " +
+			Description: "Return a design by id, with its contracts and drafts, what each starts after and its state. " +
 				"The id of a contract returns the design of one that holds it, a contract proposed with no design.",
 			InputSchema: get,
 			Handler:     designGetHandler(designs),
 		},
 		{
 			Name: "design_list",
-			Description: "List every design, with its contracts, sorted by id. A contract proposed with no design " +
-				"is listed as a design of one.",
+			Description: "List every design, with its contracts and drafts, sorted by id. A contract proposed with no " +
+				"design is listed as a design of one.",
 			InputSchema: list,
 			Handler:     designListHandler(designs),
 		},
 		{
 			Name: "design_order",
 			Description: "Record that a contract of a design starts after another contract of the same design, given " +
-				"as contract and after, with reason, why it starts after it, when given. Ordering an edge that is " +
-				"already stored replaces its reason when reason is given. The edge takes effect when the contract's " +
-				"epic is created, and no tool removes an edge. Returns the design with the edge and its reason.",
+				"as contract and after, with reason, why it starts after it, when given. Either may be a draft of the " +
+				"design, so a design's order can be recorded before its contracts are proposed, and a draft proposed " +
+				"under its id keeps its edges. Ordering an edge that is already stored replaces its reason when " +
+				"reason is given. With remove true, the stored edge that contract starts after after is removed " +
+				"instead and reason is ignored; removing an edge that is not stored is an error naming both " +
+				"contracts. An edge is read when the contract's epic is created, and again at each check while that " +
+				"epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it " +
+				"starts when the contracts it still starts after have shipped, at once when none is left. No edge " +
+				"holds an epic that has started. Returns the design as it now stands.",
 			InputSchema: order,
 			Handler:     designOrderHandler(designs),
 		},
@@ -225,6 +232,7 @@ func designOrderHandler(designs enginev1connect.DesignsClient) ToolHandler {
 		}
 		ordered, err := designs.OrderDesign(ctx, connect.NewRequest(&v1.OrderDesignRequest{
 			Design: args.Design, Contract: args.Contract, After: []string{args.After}, Reason: args.Reason,
+			Remove: args.Remove,
 		}))
 		if err != nil {
 			return toolFailure(err), nil

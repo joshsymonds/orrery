@@ -28,6 +28,7 @@ public  final class EngineBlock extends
     name_ = "";
     input_ = "";
     content_ = "";
+    apiError_ = "";
   }
   public static final int KIND_FIELD_NUMBER = 1;
   private java.lang.String kind_;
@@ -785,6 +786,73 @@ public  final class EngineBlock extends
   private void clearRemoved() {
 
     removed_ = 0L;
+  }
+
+  public static final int API_ERROR_FIELD_NUMBER = 14;
+  private java.lang.String apiError_;
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @return The apiError.
+   */
+  @java.lang.Override
+  public java.lang.String getApiError() {
+    return apiError_;
+  }
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @return The bytes for apiError.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getApiErrorBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(apiError_);
+  }
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @param value The apiError to set.
+   */
+  private void setApiError(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    apiError_ = value;
+  }
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   */
+  private void clearApiError() {
+
+    apiError_ = getDefaultInstance().getApiError();
+  }
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @param value The bytes for apiError to set.
+   */
+  private void setApiErrorBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    apiError_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineBlock parseFrom(
@@ -1672,6 +1740,75 @@ public  final class EngineBlock extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+     * </pre>
+     *
+     * <code>string api_error = 14 [json_name = "apiError"];</code>
+     * @return The apiError.
+     */
+    @java.lang.Override
+    public java.lang.String getApiError() {
+      return instance.getApiError();
+    }
+    /**
+     * <pre>
+     * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+     * </pre>
+     *
+     * <code>string api_error = 14 [json_name = "apiError"];</code>
+     * @return The bytes for apiError.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getApiErrorBytes() {
+      return instance.getApiErrorBytes();
+    }
+    /**
+     * <pre>
+     * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+     * </pre>
+     *
+     * <code>string api_error = 14 [json_name = "apiError"];</code>
+     * @param value The apiError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setApiError(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setApiError(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+     * </pre>
+     *
+     * <code>string api_error = 14 [json_name = "apiError"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearApiError() {
+      copyOnWrite();
+      instance.clearApiError();
+      return this;
+    }
+    /**
+     * <pre>
+     * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+     * </pre>
+     *
+     * <code>string api_error = 14 [json_name = "apiError"];</code>
+     * @param value The bytes for apiError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setApiErrorBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setApiErrorBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineBlock)
   }
   @java.lang.Override
@@ -1701,11 +1838,12 @@ public  final class EngineBlock extends
             "truncated_",
             "added_",
             "removed_",
+            "apiError_",
           };
           java.lang.String info =
-              "\u0000\r\u0000\u0000\u0001\r\r\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u0007" +
-              "\f\u0002\r\u0002";
+              "\u0000\u000e\u0000\u0000\u0001\u000e\u000e\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007" +
+              "\u000b\u0007\f\u0002\r\u0002\u000e\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

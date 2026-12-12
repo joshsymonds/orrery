@@ -53,6 +53,8 @@ const (
 	EpicsRetryEpicProcedure = "/orrery.engine.v1.Epics/RetryEpic"
 	// EpicsKickEpicProcedure is the fully-qualified name of the Epics's KickEpic RPC.
 	EpicsKickEpicProcedure = "/orrery.engine.v1.Epics/KickEpic"
+	// EpicsTakeMainEpicProcedure is the fully-qualified name of the Epics's TakeMainEpic RPC.
+	EpicsTakeMainEpicProcedure = "/orrery.engine.v1.Epics/TakeMainEpic"
 	// EpicsFollowEpicsProcedure is the fully-qualified name of the Epics's FollowEpics RPC.
 	EpicsFollowEpicsProcedure = "/orrery.engine.v1.Epics/FollowEpics"
 	// EpicsReleaseEpicProcedure is the fully-qualified name of the Epics's ReleaseEpic RPC.
@@ -112,6 +114,12 @@ type EpicsClient interface {
 	// KickEpic records the owner's text on a stored epic as a decision and wakes its planner with it at the epic's next
 	// plan run, and returns the stored epic.
 	KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error)
+	// TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
+	// epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
+	// the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
+	// checks a batch, and moves the epic's branch, stored base and base only when the checks pass. The owner and any
+	// conversation may call it. It is refused for an epic in release or in a final phase.
+	TakeMainEpic(context.Context, *connect.Request[v1.TakeMainEpicRequest]) (*connect.Response[v1.TakeMainEpicResponse], error)
 	// FollowEpics returns, per label, how many answered questions had a recommendation and how many took it.
 	FollowEpics(context.Context, *connect.Request[v1.FollowEpicsRequest]) (*connect.Response[v1.FollowEpicsResponse], error)
 	// ReleaseEpic releases a stored epic. It resumes a stopped release at its first unfinished step, and starts a release
@@ -214,6 +222,12 @@ func NewEpicsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(epicsMethods.ByName("KickEpic")),
 			connect.WithClientOptions(opts...),
 		),
+		takeMainEpic: connect.NewClient[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse](
+			httpClient,
+			baseURL+EpicsTakeMainEpicProcedure,
+			connect.WithSchema(epicsMethods.ByName("TakeMainEpic")),
+			connect.WithClientOptions(opts...),
+		),
 		followEpics: connect.NewClient[v1.FollowEpicsRequest, v1.FollowEpicsResponse](
 			httpClient,
 			baseURL+EpicsFollowEpicsProcedure,
@@ -288,6 +302,7 @@ type epicsClient struct {
 	stopEpic      *connect.Client[v1.StopEpicRequest, v1.StopEpicResponse]
 	retryEpic     *connect.Client[v1.RetryEpicRequest, v1.RetryEpicResponse]
 	kickEpic      *connect.Client[v1.KickEpicRequest, v1.KickEpicResponse]
+	takeMainEpic  *connect.Client[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse]
 	followEpics   *connect.Client[v1.FollowEpicsRequest, v1.FollowEpicsResponse]
 	releaseEpic   *connect.Client[v1.ReleaseEpicRequest, v1.ReleaseEpicResponse]
 	closeEpic     *connect.Client[v1.CloseEpicRequest, v1.CloseEpicResponse]
@@ -343,6 +358,11 @@ func (c *epicsClient) RetryEpic(ctx context.Context, req *connect.Request[v1.Ret
 // KickEpic calls orrery.engine.v1.Epics.KickEpic.
 func (c *epicsClient) KickEpic(ctx context.Context, req *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error) {
 	return c.kickEpic.CallUnary(ctx, req)
+}
+
+// TakeMainEpic calls orrery.engine.v1.Epics.TakeMainEpic.
+func (c *epicsClient) TakeMainEpic(ctx context.Context, req *connect.Request[v1.TakeMainEpicRequest]) (*connect.Response[v1.TakeMainEpicResponse], error) {
+	return c.takeMainEpic.CallUnary(ctx, req)
 }
 
 // FollowEpics calls orrery.engine.v1.Epics.FollowEpics.
@@ -416,6 +436,12 @@ type EpicsHandler interface {
 	// KickEpic records the owner's text on a stored epic as a decision and wakes its planner with it at the epic's next
 	// plan run, and returns the stored epic.
 	KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error)
+	// TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
+	// epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
+	// the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
+	// checks a batch, and moves the epic's branch, stored base and base only when the checks pass. The owner and any
+	// conversation may call it. It is refused for an epic in release or in a final phase.
+	TakeMainEpic(context.Context, *connect.Request[v1.TakeMainEpicRequest]) (*connect.Response[v1.TakeMainEpicResponse], error)
 	// FollowEpics returns, per label, how many answered questions had a recommendation and how many took it.
 	FollowEpics(context.Context, *connect.Request[v1.FollowEpicsRequest]) (*connect.Response[v1.FollowEpicsResponse], error)
 	// ReleaseEpic releases a stored epic. It resumes a stopped release at its first unfinished step, and starts a release
@@ -514,6 +540,12 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(epicsMethods.ByName("KickEpic")),
 		connect.WithHandlerOptions(opts...),
 	)
+	epicsTakeMainEpicHandler := connect.NewUnaryHandler(
+		EpicsTakeMainEpicProcedure,
+		svc.TakeMainEpic,
+		connect.WithSchema(epicsMethods.ByName("TakeMainEpic")),
+		connect.WithHandlerOptions(opts...),
+	)
 	epicsFollowEpicsHandler := connect.NewUnaryHandler(
 		EpicsFollowEpicsProcedure,
 		svc.FollowEpics,
@@ -594,6 +626,8 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 			epicsRetryEpicHandler.ServeHTTP(w, r)
 		case EpicsKickEpicProcedure:
 			epicsKickEpicHandler.ServeHTTP(w, r)
+		case EpicsTakeMainEpicProcedure:
+			epicsTakeMainEpicHandler.ServeHTTP(w, r)
 		case EpicsFollowEpicsProcedure:
 			epicsFollowEpicsHandler.ServeHTTP(w, r)
 		case EpicsReleaseEpicProcedure:
@@ -657,6 +691,10 @@ func (UnimplementedEpicsHandler) RetryEpic(context.Context, *connect.Request[v1.
 
 func (UnimplementedEpicsHandler) KickEpic(context.Context, *connect.Request[v1.KickEpicRequest]) (*connect.Response[v1.KickEpicResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.KickEpic is not implemented"))
+}
+
+func (UnimplementedEpicsHandler) TakeMainEpic(context.Context, *connect.Request[v1.TakeMainEpicRequest]) (*connect.Response[v1.TakeMainEpicResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.TakeMainEpic is not implemented"))
 }
 
 func (UnimplementedEpicsHandler) FollowEpics(context.Context, *connect.Request[v1.FollowEpicsRequest]) (*connect.Response[v1.FollowEpicsResponse], error) {

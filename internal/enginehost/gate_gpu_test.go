@@ -45,7 +45,8 @@ func TestGPURecordedOnTheProcessRun(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Cost: gateCostKeptWant(), Machine: "engine-a",
 			GPU: processRunFloat(0.8), PeakVRAMBytes: gpuInt64(2 << 30),
@@ -67,7 +68,8 @@ func TestGPURecordedOnTheProcessRun(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Cost: &store.GateCost{CPUUsec: 4200, PeakBytes: 8388608},
 			Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy", MachineCPUs: 64, MachineGPUs: 8,
@@ -89,7 +91,8 @@ func TestGPURecordedOnTheProcessRun(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Cost: &store.GateCost{CPUUsec: 4200, PeakBytes: 8388608},
 			Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy", MachineCPUs: 64,
@@ -110,7 +113,8 @@ func TestGPURecordedOnTheProcessRun(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy",
 			MachineGPUs: 8, MachineVRAMBytes: 85899345920,

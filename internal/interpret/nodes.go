@@ -43,22 +43,20 @@ const kindRerun = "rerun"
 // work carries out one work action of a check node run: the prepare, start, capture, repro, refs check, advance or
 // triage step its kind asks for. An integrate run's prepare claims its batch, and its advance moves the epic's branch;
 // its task integrator, reproduction judge and verification work are their own. A review, closure or rerun run's
-// prepare and start are its own. The work of a release run is carried out by release.
+// prepare and start are its own. The work of a release run is carried out by release, and a take main run's prepare,
+// resolver step and advance by takeMainWork.
 func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if act.NodeKind == kindRelease {
 		return r.release(ctx, epic, act, at)
 	}
+	if act.NodeKind == kindTakeMain {
+		if own, err := r.takeMainWork(ctx, epic, act, at); own {
+			return err
+		}
+	}
 	switch act.Work {
 	case kinds.ActPrepare:
-		switch act.NodeKind {
-		case kindIntegrate:
-			return r.prepareBatch(ctx, epic, act)
-		case reviewNodeKind:
-			return r.prepareReview(ctx, epic, act, at)
-		case closureNodeKind, kindRerun:
-			return r.prepareClosure(ctx, epic, act)
-		}
-		return r.prepare(ctx, epic, act)
+		return r.prepareWork(ctx, epic, act, at)
 	case kinds.ActStart:
 		return r.start(ctx, epic, act)
 	case kinds.ActCapture:
@@ -80,6 +78,20 @@ func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at ti
 	default:
 		return fmt.Errorf("work %s is not one the executor carries out", act.Work)
 	}
+}
+
+// prepareWork carries out the prepare of a check node run as its kind's is: an integrate run's claims its batch, a
+// review run's and a closure or rerun run's are their own, and any other run's records its revision (prepare).
+func (r *Runner) prepareWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	switch act.NodeKind {
+	case kindIntegrate:
+		return r.prepareBatch(ctx, epic, act)
+	case reviewNodeKind:
+		return r.prepareReview(ctx, epic, act, at)
+	case closureNodeKind, kindRerun:
+		return r.prepareClosure(ctx, epic, act)
+	}
+	return r.prepare(ctx, epic, act)
 }
 
 // prepare records the revision a check node run's work runs at. A gate, command or evidence run also records the refs it
@@ -168,7 +180,7 @@ func (r *Runner) start(ctx context.Context, epic store.EpicRow, act Action) erro
 			return missingService("reviewers")
 		}
 		return r.startReviewUnits(ctx, epic, act)
-	case kindGate, kindCost, kindCommand, kindIntegrate:
+	case kindGate, kindCost, kindCommand, kindIntegrate, kindTakeMain:
 		if r.checks == nil {
 			return missingService("checks")
 		}
@@ -195,9 +207,9 @@ func missingService(service string) error {
 	return fmt.Errorf("the runner was not given a %s service", service)
 }
 
-// startCheck starts the check of a gate, cost, command or integrate run under the id its action names, at the run's
-// revision. The check of an integrate run is one of its Done gates, which the action names, and the check of a cost
-// run is the epic's first Done gate.
+// startCheck starts the check of a gate, cost, command, integrate or take main run under the id its action names, at
+// the run's revision. The check of an integrate or take main run is one of its Done gates, which the action names, and
+// the check of a cost run is the epic's first Done gate.
 func (r *Runner) startCheck(ctx context.Context, epic store.EpicRow, act Action) error {
 	check := store.NodeCheck{ID: act.IDs[0], Epic: epic.ID, Path: act.Path, Revision: act.Run.Revision}
 	var err error
@@ -206,7 +218,7 @@ func (r *Runner) startCheck(ctx context.Context, epic store.EpicRow, act Action)
 		check, err = r.withGate(ctx, epic, act.Def.Settings.Gate, check)
 	case kindCost:
 		check, err = r.withCostGate(ctx, epic, check)
-	case kindIntegrate:
+	case kindIntegrate, kindTakeMain:
 		check, err = r.withGate(ctx, epic, act.Items[0], check)
 	default:
 		check.Argv = act.Def.Settings.Argv

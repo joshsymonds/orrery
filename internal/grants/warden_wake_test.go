@@ -353,10 +353,10 @@ func testWardenNamedCheck(t *testing.T) {
 	r.noWake(t)
 }
 
-// testWardenOneWakePerFact checks that a fact wakes the warden once until progress. A request behind a run's forecast
-// wakes the warden once, and a request queued behind it afterwards wakes nothing while the run holds. When the run ends
-// and the queue moves, the request still waiting has its forecast armed afresh, and it wakes the warden once when it
-// passes.
+// testWardenOneWakePerFact checks that a request wakes the warden once for falling behind. A request behind a run's
+// forecast wakes the warden once, however long it waits on, and a request queued behind it afterwards wakes nothing
+// until it has waited past the forecast itself. When the run ends and the queue moves, the request still waiting has
+// its forecast armed, and it wakes the warden once when it passes.
 func testWardenOneWakePerFact(t *testing.T) {
 	r := newWardenRig(t, map[string]Expectation{"a": secondRun(), "b": secondRun()})
 	holder, cancel := r.grantHolder(t)

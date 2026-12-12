@@ -3,12 +3,14 @@ package io.github.joshsymonds.orrery.ui
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.DesignApproachRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
+import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignLedgerItemRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRowRefRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStartAfterRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import org.json.JSONArray
 import org.json.JSONException
@@ -382,11 +384,16 @@ private fun standKeyOf(contract: DesignContractRow, get: ContractRecordRow?): St
     }
 }
 
+// The stand key of what a contract or draft starts after, by its id. An id the design's contracts do not hold is a draft,
+// which is not proposed yet: it reads as proposed, so it has neither released nor broken.
+private fun predecessorKeyOf(id: String, contracts: List<DesignContractRow>, gets: Map<String, ContractRecordRow>): StandKey =
+    contracts.firstOrNull { it.id == id }?.let { standKeyOf(it, gets[id]) } ?: StandKey.PROPOSED
+
 /**
- * How a contract of a design stands, read against the contracts it starts after. One that would wait its turn, or is still
- * proposed, after a predecessor that will not release cannot start, and says which one and why; a waiting one says what
- * it waits for; a proposed one what is left for the owner; a released one the [releaseTag] its epic holds, when the caller
- * knows it (releasedWordsOf).
+ * How a contract of a design stands, read against the contracts and drafts it starts after. One that would wait its turn,
+ * or is still proposed, after a predecessor that will not release cannot start, and says which one and why; a waiting one
+ * says what it waits for, a draft included; a proposed one what is left for the owner; a released one the [releaseTag]
+ * its epic holds, when the caller knows it (releasedWordsOf).
  */
 internal fun standOf(
     contract: DesignContractRow,
@@ -395,8 +402,7 @@ internal fun standOf(
     releaseTag: String = "",
 ): Stand {
     var key = standKeyOf(contract, gets[contract.id])
-    val predecessors = contract.after.mapNotNull { id -> contracts.firstOrNull { it.id == id } }
-        .map { contractSlug(it.id) to standKeyOf(it, gets[it.id]) }
+    val predecessors = contract.after.map { id -> contractSlug(id) to predecessorKeyOf(id, contracts, gets) }
     val broken = predecessors.firstOrNull { it.second in BROKEN_STANDS }
     var blocker = ""
     if (broken != null && (key == StandKey.WAITING || key == StandKey.PROPOSED || key == StandKey.READY)) {
@@ -426,16 +432,24 @@ internal data class AfterChip(val id: String, val name: String, val met: Boolean
 /**
  * What [contract] starts after, as chips in its after's order, read against the design's [contracts]: met once that
  * contract released, broken once it will not (set aside, ended with gaps, stopped or closed), each with the reason its
- * starts-after gives (afterChipsOf in web/src/contracts.ts). A contract the design does not hold is named by its id,
- * neither met nor broken.
+ * starts-after gives (afterChipsOf in web/src/contracts.ts). A draft, which the design's contracts do not hold, is named
+ * by its id, neither met nor broken.
  */
-internal fun afterChipsOf(contract: DesignContractRow, contracts: List<DesignContractRow>): List<AfterChip> = contract.after.map { id ->
-    val predecessor = contracts.firstOrNull { it.id == id }
-    // Only an accepted or set-aside contract is met or broken, and neither reads its Get, so none is needed.
-    val key = predecessor?.let { standKeyOf(it, null) } ?: StandKey.PROPOSED
-    val reason = contract.startsAfter.firstOrNull { it.after == id }?.reason.orEmpty()
-    AfterChip(id, contractSlug(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS, reason = reason)
-}
+internal fun afterChipsOf(contract: DesignContractRow, contracts: List<DesignContractRow>): List<AfterChip> =
+    afterChipsOf(contract.after, contract.startsAfter, contracts)
+
+/** What [draft] starts after, as chips in its after's order, read against the design's [contracts] as a contract's are. */
+internal fun afterChipsOf(draft: DesignDraftRow, contracts: List<DesignContractRow>): List<AfterChip> =
+    afterChipsOf(draft.after, draft.startsAfter, contracts)
+
+// The chips of what a contract or draft starts after: one for each id of after, with the reason startsAfter gives it.
+private fun afterChipsOf(after: List<String>, startsAfter: List<DesignStartAfterRow>, contracts: List<DesignContractRow>): List<AfterChip> =
+    after.map { id ->
+        // Only an accepted or set-aside contract is met or broken, and neither reads its Get, so none is needed.
+        val key = predecessorKeyOf(id, contracts, emptyMap())
+        val reason = startsAfter.firstOrNull { it.after == id }?.reason.orEmpty()
+        AfterChip(id, contractSlug(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS, reason = reason)
+    }
 
 /** Whether every one of a design's contracts is accepted: the design is done, and has one at least. */
 internal fun allAccepted(contracts: List<DesignContractRow>): Boolean = contracts.isNotEmpty() && contracts.all { it.state == "accepted" }

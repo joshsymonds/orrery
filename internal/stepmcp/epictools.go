@@ -75,6 +75,13 @@ type epicKickArgs struct {
 	Text string `json:"text" jsonschema:"the caller's words, which the planner reads at the epic's next plan run"`
 }
 
+// epicTakeMainArgs is the arguments of epic_take_main, described for its input schema. Reason says why the epic takes
+// origin's default branch now, and is recorded on the epic's decision.
+type epicTakeMainArgs struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason" jsonschema:"why the epic takes origin's default branch now, recorded on the epic's decision"`
+}
+
 // epicReleaseArgs is the arguments of epic_release, described for its input schema.
 type epicReleaseArgs struct {
 	ID string `json:"id"`
@@ -107,7 +114,7 @@ type epicEscalateArgs struct {
 
 // epicInputs holds the input schema of each epic tool, by the arguments it takes.
 type epicInputs struct {
-	create, id, get, list, answer, follow, retry, kick, release, close, amend, escalate json.RawMessage
+	create, id, get, list, answer, follow, retry, kick, takeMain, release, close, amend, escalate json.RawMessage
 }
 
 // epicToolInputs returns the input schemas of the epic tools.
@@ -136,6 +143,9 @@ func epicToolInputs() (epicInputs, error) {
 		return epicInputs{}, err
 	}
 	if in.kick, err = argumentSchema[epicKickArgs](nil); err != nil {
+		return epicInputs{}, err
+	}
+	if in.takeMain, err = argumentSchema[epicTakeMainArgs](nil); err != nil {
 		return epicInputs{}, err
 	}
 	if in.release, err = argumentSchema[epicReleaseArgs](nil); err != nil {
@@ -231,8 +241,33 @@ const epicKickDescription = "Kick an epic by id: record text as a decision made 
 	"ended phase, which takes no kick. Returns a short acknowledgement, not the stored epic: the epic id, its phase " +
 	"and one line naming what changed."
 
-// epicControlTools returns the epic tools that pause, resume, stop, retry, kick, release, close and amend epics, each
-// calling epics with its input schema from in.
+// epicTakeMainDescription is the description of epic_take_main.
+const epicTakeMainDescription = "Ask an epic that is still being built, by id, to take origin's default branch: " +
+	"record reason as a decision made by the caller. Once no batch of the epic is being integrated, orrery merges " +
+	"origin's default branch into the epic's stored base, runs every Done gate of the epic and the capture of each " +
+	"Requirement that is green at the stored base on the merge, and moves the epic's branch, stored base and base " +
+	"only when they pass. A merge that conflicts goes to a resolver step. A take that fails moves nothing and wakes " +
+	"the epic's planner with why, naming the conflicted paths, and the epic's steerer is told how each take ends. " +
+	"Tasks building on the old stored base compose onto the new one in their batch. The owner and any conversation " +
+	"may call it. Refused for an epic in release or in a final phase. Returns a short acknowledgement, not the " +
+	"stored epic: the epic id, its phase and one line naming what changed."
+
+// takeMainChange is the line of an epic_take_main acknowledgement that names what changed.
+const takeMainChange = "asked to take origin's default branch; the merge starts once no batch is being integrated, " +
+	"and the epic's steerer is told how it ends"
+
+// epicTakeMainTool returns the epic_take_main tool, which calls epics with its input schema from in.
+func epicTakeMainTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
+	return Tool{
+		Name:        "epic_take_main",
+		Description: epicTakeMainDescription,
+		InputSchema: in.takeMain,
+		Handler:     epicTakeMainHandler(epics),
+	}
+}
+
+// epicControlTools returns the epic tools that pause, resume, stop, retry, kick, take main, release, close and amend
+// epics, each calling epics with its input schema from in.
 func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 	return []Tool{
 		{
@@ -279,6 +314,7 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			InputSchema: in.kick,
 			Handler:     epicKickHandler(epics),
 		},
+		epicTakeMainTool(epics, in),
 		{
 			Name: "epic_release",
 			Description: "Release an epic by id. A stopped release resumes at its first unfinished step. " +
@@ -502,6 +538,20 @@ func epicKickHandler(epics enginev1connect.EpicsClient) ToolHandler {
 		}
 		change := "kicked; the planner reads the words at its next plan run"
 		return epicAck(kicked.Msg.GetEpic(), req.GetId(), change), nil
+	}
+}
+
+func epicTakeMainHandler(epics enginev1connect.EpicsClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var req v1.TakeMainEpicRequest
+		if err := decodeProto(call.Arguments, &req); err != nil {
+			return ToolResult{}, err
+		}
+		asked, err := epics.TakeMainEpic(ctx, connect.NewRequest(&req))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return epicAck(asked.Msg.GetEpic(), req.GetId(), takeMainChange), nil
 	}
 }
 

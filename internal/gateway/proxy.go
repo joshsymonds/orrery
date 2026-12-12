@@ -152,17 +152,20 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch res.Seat.AuthMode {
-	case llmroutes.AuthForward:
-		// The seat's rewrites apply to the body before it is forwarded, so that the upstream receives the rewritten
-		// request.
+	case llmroutes.AuthForward, llmroutes.AuthInject:
+		// The seat's rewrites (its model, speed and cache control) apply to the body before it is sent, so that the
+		// upstream receives the rewritten request. An inject seat's model is the one the request is rewritten to: an
+		// upstream such as the Codex translator knows the seat's model id, not the selector the caller named.
 		rewritten, failure := rewriteBody(body, res.Seat)
 		if failure != nil {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
+		if res.Seat.AuthMode == llmroutes.AuthInject {
+			g.inject(capture, r, res.Seat, rewritten)
+			return
+		}
 		g.forward(capture, r, res.Seat, place.account, snap.AccountTokens, pin, rewritten)
-	case llmroutes.AuthInject:
-		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
 		g.bedrock(capture, r, res.Seat, body)
 	default:

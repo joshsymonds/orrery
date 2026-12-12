@@ -551,8 +551,8 @@ func actionKinds() []string {
 	return []string{
 		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask,
 		store.ActionResumeRelease, store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach,
-		store.ActionSendBack, store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionWait,
-		store.ActionHandOver,
+		store.ActionSendBack, store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit,
+		store.ActionTakeMain, store.ActionWait, store.ActionHandOver,
 	}
 }
 
@@ -561,14 +561,12 @@ func actionFields(kind string) ([]string, bool) {
 	switch kind {
 	case store.ActionRetryNode:
 		return []string{argNode}, true
-	case store.ActionRetryEpic:
+	case store.ActionRetryEpic, store.ActionResumeRelease, store.ActionHandOver, store.ActionTakeMain:
 		return nil, true
 	case store.ActionRetryTask:
 		return []string{argTask}, true
 	case store.ActionFailTask:
 		return []string{argTask}, true
-	case store.ActionResumeRelease:
-		return nil, true
 	case store.ActionCloseEpic:
 		return []string{argClose, argBy}, true
 	case store.ActionAmendEvidence:
@@ -583,8 +581,6 @@ func actionFields(kind string) ([]string, bool) {
 		return []string{argTask, argDeliverable}, true
 	case store.ActionSplit:
 		return []string{argTask, argTasks}, true
-	case store.ActionHandOver:
-		return nil, true
 	case store.ActionWait:
 		return waitKeys(), true
 	}

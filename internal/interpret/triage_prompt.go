@@ -62,10 +62,11 @@ type triageEarlier struct {
 	triaged bool
 }
 
-// what names the triaged gate as a person reads it: a Done gate of an integrate run, a gate node's gate, or a command.
+// what names the triaged gate as a person reads it: a Done gate of an integrate or take main run, a gate node's gate,
+// or a command.
 func (f triageFacts) what() string {
 	switch {
-	case f.nodeKind == kindIntegrate:
+	case f.nodeKind == kindIntegrate || f.nodeKind == kindTakeMain:
 		return "Done gate " + f.gate
 	case f.gate != "":
 		return "gate " + f.gate

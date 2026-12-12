@@ -37,7 +37,9 @@ const panesBase = "http://panes"
 // readings from cfg.Readings, and its build and the protocol version. Each pane change that cfg.Panes.Watch delivers is
 // sent as a PaneReport, with the transition the change made when it moved the pane's state. A report that fails is
 // logged and nothing is retried: the next heartbeat carries the host's state again, and the next tick sends the next
-// Health.
+// Health. A report has no deadline of its own. On a remote host, one made while the controller cannot be dialed waits
+// in the node's forwarder until the controller is back (hostrelay.Forward), and the heartbeats and pane reports behind
+// it, which are sent one at a time, wait their turn and arrive in order.
 func Report(ctx context.Context, cfg Config) error {
 	rep := newReporter(cfg)
 	watchCtx, stop := context.WithCancel(ctx)
