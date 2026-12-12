@@ -309,15 +309,15 @@ func TestBrokerAdmitReadsTheJudgedMachineItFollows(t *testing.T) {
 	wantRuns(t, b, "judged on desk, which has room", "a")
 }
 
-// TestBrokerAdmitUnsizedRemoteGatesTakeTheBoxTurnUntilSized checks the queue around a release that starts measuring box
+// TestBrokerAdmitUnsizedRemoteGatesWaitForARulingUntilSized checks the queue around a release that starts measuring box
 // runs, with sizes read from the store as orreryd reads them. The only run of the remote command is a box run recorded
 // before the release: it reported the box and a cost and no work, so it sizes nothing and names the box. The box has no
-// node agent and the store holds no size of it. One unsized remote gate is granted on the box, a second waits for the
-// box's unsized turn with the reason settling, and an unsized local gate is granted beside them on the host's own turn.
-// Then a box run that reports its work, its cost and the box's size is recorded, and the store tells the broker, as
-// orreryd wires it to: the waiting gate is sized from that run and granted beside the unsized one, since it now fits the
-// box by its size.
-func TestBrokerAdmitUnsizedRemoteGatesTakeTheBoxTurnUntilSized(t *testing.T) {
+// node agent and the store holds no size of it, so nothing can judge an unsized gate there: the remote gate waits with
+// the reason unsized with no reading, until a ruling admits it. A second remote gate waits the same way, and an unsized
+// local gate is granted beside them on the host's reading. Then a box run that reports its work, its cost and the
+// box's size is recorded, and the store tells the broker, as orreryd wires it to: the waiting gate is sized from that
+// run and granted beside the others, since it now fits the box by its size.
+func TestBrokerAdmitUnsizedRemoteGatesWaitForARulingUntilSized(t *testing.T) {
 	s := openStore(t)
 	remote := []string{"remote-check"}
 	notKilled := false
@@ -335,15 +335,25 @@ func TestBrokerAdmitUnsizedRemoteGatesTakeTheBoxTurnUntilSized(t *testing.T) {
 	s.OnProcessRunRecorded(func(run store.ProcessRun) { b.CommandRecorded(run.Repository, run.Argv) })
 	def := awakePool(t, "fleet", 3, "m1", "m2", "m3")
 
-	fitQueue(t.Context(), t, b, ends, fitRequest(def, "a", remote...))
-	wantRuns(t, b, "on a box with no reading and no stored size", "a")
+	first := fitQueue(t.Context(), t, b, ends, fitRequest(def, "a", remote...))
+	wantRuns(t, b, "on a box with no reading and no stored size")
+	if waiter := soleWaiter(t, b); waiter.Reason != WaitNoReading || waiter.Expected != (Expectation{Machine: fitBox}) {
+		t.Fatalf("waiter = %+v, want it unsized, judged on %s and waiting for a ruling", waiter, fitBox)
+	}
+	ruling := AdmitRuling{Request: b.Board(testHost).Waiting[0].Request, Maker: "warden", Reason: "the box is idle"}
+	if err := b.Admit([]AdmitRuling{ruling}); err != nil {
+		t.Fatalf("Admit: %v", err)
+	}
+	awaitGrant(t, first)
+	awaitQuiet(b, ends)
+	wantRuns(t, b, "once a ruling admitted it on the box", "a")
 	second := fitQueue(t.Context(), t, b, ends, fitRequest(def, "b", remote...))
-	wantRuns(t, b, "while an unsized gate holds the box's unsized turn", "a")
-	if waiter := soleWaiter(t, b); waiter.Reason != WaitSettling || waiter.Expected != (Expectation{Machine: fitBox}) {
-		t.Fatalf("waiter = %+v, want it unsized, judged on %s and waiting for its unsized turn", waiter, fitBox)
+	wantRuns(t, b, "while the second unsized gate has no ruling", "a")
+	if waiter := soleWaiter(t, b); waiter.Reason != WaitNoReading || waiter.Expected != (Expectation{Machine: fitBox}) {
+		t.Fatalf("waiter = %+v, want it unsized, judged on %s and waiting for a ruling", waiter, fitBox)
 	}
 	fitQueue(t.Context(), t, b, ends, fitRequest(def, "l", "local-check"))
-	wantRuns(t, b, "with the host's own unsized turn free", "a", "l")
+	wantRuns(t, b, "with the local gate judged by the host's reading", "a", "l")
 
 	idle := 50.0
 	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{

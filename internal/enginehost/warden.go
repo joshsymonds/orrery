@@ -28,7 +28,7 @@ type WardenChoice string
 // cancels a capture. WardenAsk sends a question to the gatherers of an epic. WardenWait does nothing and checks again
 // later. WardenTell tells the owner of the host what the warden has seen. WardenLetRun, WardenRerun and WardenMove rule
 // on a marked run with no task: the run goes on, reruns on its host, or reruns on the host Host names. WardenAdmit
-// admits a request that waits because the host's state cannot be read, on the host, without readings.
+// admits requests that admission holds, each on the machines it is judged on, whatever room the engine counts there.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
@@ -41,18 +41,17 @@ const (
 	WardenAdmit   WardenChoice = "admit"
 )
 
-// WardenMaker is the maker an admit ruling of the warden records on the request it admits (grants.UnreadAdmit).
+// WardenMaker is the maker an admit ruling of the warden records on the request it admits (grants.AdmitRuling).
 const WardenMaker = "warden"
 
 // WardenReturn is what a warden step returns. Choice names the decision, and the fields after it carry the arguments of
-// that choice: Requests for WardenReorder, Request for WardenAdmit, Capture for WardenCancel, Epic, Briefs and Ask for
+// that choice: Requests for WardenReorder and WardenAdmit, Capture for WardenCancel, Epic, Briefs and Ask for
 // WardenAsk, Words for WardenTell, and for the choices on an exceptional run, Run, the grant of the run, and Host for
 // WardenMove. Reason says why the step decided as it did. NextCheckSeconds asks for a check of the host after that many
 // seconds.
 type WardenReturn struct {
 	Choice           WardenChoice `json:"choice"`
 	Requests         []string     `json:"requests"`
-	Request          string       `json:"request"`
 	Capture          string       `json:"capture"`
 	Epic             string       `json:"epic"`
 	Briefs           []string     `json:"briefs"`
@@ -65,14 +64,14 @@ type WardenReturn struct {
 }
 
 // WardenBroker is the part of the grant broker the warden reads and acts on: a host's board, the queue order of its
-// waiting requests, a check of the host after a delay, the rulings on exceptional runs (RunControl), and the admit of a
-// waiting request without its host's readings. *grants.Broker satisfies it.
+// waiting requests, a check of the host after a delay, the rulings on exceptional runs (RunControl), and the admit of
+// waiting requests whatever room their machines have. *grants.Broker satisfies it.
 type WardenBroker interface {
 	RunControl
 	Board(host string) grants.Board
 	Reorder(host string, requests []string) error
 	WardenCheck(host string, after time.Duration)
-	AdmitUnread(ruling grants.UnreadAdmit) error
+	Admit(rulings []grants.AdmitRuling) error
 }
 
 // WardenCaptures is the part of the capture runner the warden cancels captures with. *Captures satisfies it.
@@ -161,9 +160,8 @@ const wardenSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"description":"for let_run, rerun and move: the grant of the exceptional run the choice rules on"},` +
 	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"},` +
 	`"requests":{"type":"array","items":{"type":"string"},` +
-	`"description":"for reorder: the ids of waiting requests, in the order they should run"},` +
-	`"request":{"type":"string",` +
-	`"description":"for admit: the id of a request waiting on host unread, admitted without the host's readings"},` +
+	`"description":"for reorder: the ids of waiting requests, in the order they should run; ` +
+	`for admit: the ids of the waiting requests to admit whatever room the engine counts"},` +
 	`"capture":{"type":"string","description":"for cancel: the ref of a queued or running capture"},` +
 	`"epic":{"type":"string","description":"for ask: the epic whose gatherer is asked"},` +
 	`"briefs":{"type":"array","items":{"type":"string"},` +
@@ -171,7 +169,7 @@ const wardenSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"ask":{"type":"string","description":"for ask: the question that narrows or combines the briefs"},` +
 	`"words":{"type":"string","description":"for tell: the notice for the owner"},` +
 	`"reason":{"type":"string",` +
-	`"description":"why the step decided as it did; cancel records it on its capture, admit on its request"},` +
+	`"description":"why the step decided as it did; cancel records it on its capture, admit on its requests"},` +
 	`"nextCheckSeconds":{"type":"integer",` +
 	`"description":"after how many seconds to check the host again, 0 for no check; ` +
 	`for let_run, after how many seconds the run is looked at again, above zero"}}}`
@@ -580,11 +578,7 @@ func (w *Warden) carryOut(ctx context.Context, host string, ret WardenReturn) st
 	case WardenLetRun, WardenRerun, WardenMove:
 		return w.carryOutRun(ret)
 	case WardenAdmit:
-		ruling := grants.UnreadAdmit{Request: ret.Request, Maker: WardenMaker, Reason: ret.Reason}
-		if err := w.cfg.Broker.AdmitUnread(ruling); err != nil {
-			return "admit refused: " + err.Error()
-		}
-		return fmt.Sprintf("admit: request %s admitted on %s without its readings", ret.Request, host)
+		return w.admit(host, ret.Requests, ret.Reason)
 	}
 	return fmt.Sprintf("no choice: %q is not a choice", ret.Choice)
 }
@@ -616,16 +610,7 @@ func (w *Warden) carryOutRun(ret WardenReturn) string {
 // reorder moves the requests of ids that still wait on host to the front of its queue, in the order given, and says
 // what it moved. A request that no longer waits is left out, and when none still waits nothing moves.
 func (w *Warden) reorder(host string, ids []string) string {
-	waiting := map[string]bool{}
-	for _, wait := range w.cfg.Broker.Board(host).Waiting {
-		waiting[wait.Request] = true
-	}
-	var still []string
-	for _, id := range ids {
-		if waiting[id] {
-			still = append(still, id)
-		}
-	}
+	still := w.stillWaiting(host, ids)
 	if len(still) == 0 {
 		return "reorder: none of the named requests still waits"
 	}
@@ -633,6 +618,40 @@ func (w *Warden) reorder(host string, ids []string) string {
 		return "reorder refused: " + err.Error()
 	}
 	return "reorder: moved " + strings.Join(still, ", ") + " to the front"
+}
+
+// admit admits the requests of ids that still wait on host, each whatever room the engine counts on the machines it is
+// judged on, with the warden as the ruling's maker and reason as its reason, and says which it admitted. A request that
+// no longer waits is left out, and when none still waits nothing is admitted.
+func (w *Warden) admit(host string, ids []string, reason string) string {
+	still := w.stillWaiting(host, ids)
+	if len(still) == 0 {
+		return "admit: none of the named requests still waits"
+	}
+	rulings := make([]grants.AdmitRuling, 0, len(still))
+	for _, id := range still {
+		rulings = append(rulings, grants.AdmitRuling{Request: id, Maker: WardenMaker, Reason: reason})
+	}
+	if err := w.cfg.Broker.Admit(rulings); err != nil {
+		return "admit refused: " + err.Error()
+	}
+	return fmt.Sprintf(
+		"admit: %s admitted on %s whatever room the engine counts there", strings.Join(still, ", "), host)
+}
+
+// stillWaiting returns the requests of ids that wait on host now, in the order ids gives, each once.
+func (w *Warden) stillWaiting(host string, ids []string) []string {
+	waiting := map[string]bool{}
+	for _, wait := range w.cfg.Broker.Board(host).Waiting {
+		waiting[wait.Request] = true
+	}
+	var still []string
+	for _, id := range ids {
+		if waiting[id] && !slices.Contains(still, id) {
+			still = append(still, id)
+		}
+	}
+	return still
 }
 
 // keepOutcome keeps outcome as the last choice's outcome of host, which the host's next step's prompt holds.
@@ -786,20 +805,27 @@ func wardenReorderFailures(requests []string, host string, waiting map[string]gr
 	return failures
 }
 
-// wardenAdmitFailures returns the faults of an admit on host: no request, one not waiting on host, or one that waits for
-// something other than the host's readings, which an admit does not waive, and no reason.
+// wardenAdmitFailures returns the faults of an admit on host: no requests, one not waiting on host, or one whose wait
+// an admit does not waive (grants.AdmitWaives), and no reason. An admit waives what admission judges on a machine, so
+// it does nothing for a request that waits on its pool's cap, its pool's members or the listing of a class: the fault
+// says so, and that such a request runs once that wait ends, so the step can choose what does help it.
 func wardenAdmitFailures(ret WardenReturn, host string, waiting map[string]grants.WaitReason) []string {
 	var failures []string
-	reason, ok := waiting[ret.Request]
-	switch {
-	case ret.Request == "":
-		failures = append(failures, "admit names no request")
-	case !ok:
-		failures = append(failures, fmt.Sprintf("request %s is not waiting on host %s", ret.Request, host))
-	case reason != grants.WaitHostUnread:
-		failures = append(failures, fmt.Sprintf(
-			"request %s waits on %s, not on %s, and admit waives only the host's readings",
-			ret.Request, orNone(string(reason)), grants.WaitHostUnread))
+	if len(ret.Requests) == 0 {
+		failures = append(failures, "admit names no requests")
+	}
+	for _, id := range ret.Requests {
+		reason, ok := waiting[id]
+		switch {
+		case !ok:
+			failures = append(failures, fmt.Sprintf("request %s is not waiting on host %s", id, host))
+		case !grants.AdmitWaives(reason):
+			failures = append(failures, fmt.Sprintf(
+				"request %s waits on %s, which admit does not waive: admit waives what the engine judges on a "+
+					"machine (memory, cores, gpu, vram, settling, host unread, awaiting a fresh reading, and "+
+					"unsized with no reading), so leave it out; it runs once that wait ends",
+				id, orNone(string(reason))))
+		}
 	}
 	if ret.Reason == "" {
 		failures = append(failures, "admit gives no reason")

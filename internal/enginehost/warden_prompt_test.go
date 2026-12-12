@@ -33,7 +33,7 @@ func wardenTestInput(loadErr string) WardenPromptInput {
 				Host: "box", At: at, Read: true,
 				State: grants.HostState{
 					PressureSomeAvg10: 0.25, PressureRead: true, MemTotal: 8 << 30, MemAvailable: 4 << 30,
-					CPUs: 4, GateSliceMemory: 512 << 20,
+					CPUs: 4, BusyCPUs: 1.5, GateSliceMemory: 512 << 20,
 				},
 				GateSliceCPUPercent: 12.5,
 			},
@@ -56,16 +56,18 @@ func TestWardenBoard(t *testing.T) {
 	t.Parallel()
 	prompt := WardenPrompt(wardenTestInput(""))
 	parts := []string{
-		"You are the warden of host box. You keep this host's heavy work draining",
+		"You are the warden of host box. Your job is to prevent congestion on this machine, and to rescue it",
+		"Overpacking is the danger:",
+		"Underpacking is yours to fix at this look:",
 		"You are read-only: you change nothing except through the choice you return,",
 		"Board of host box, read at 2026-11-30T12:00:00Z.",
 		"Running (1):",
 		`- ref cap-1, grant g1, epic epic-a, kind capture, argv ["gradle","test"]. ` +
-			"Expected peak 3.0 GiB, 2.5 CPU-s, run 1m0s; memory now 2.0 GiB; running 2m30s.",
+			"Expected peak 3.0 GiB, 2.5 CPU-s, run 1m0s, 0.0 cores; memory now 2.0 GiB; running 2m30s.",
 		"Waiting (1), in queue order:",
 		`- request req-2, ref cap-2, epic epic-b, kind capture, argv ["sleep","9"]. ` +
 			"Expected unmeasured; waited 1m30s; reason memory.",
-		"Host: pressure some avg10 0.25, memory 4.0 GiB available of 8.0 GiB.",
+		"Host: pressure some avg10 0.25, memory 4.0 GiB available of 8.0 GiB, 1.5 of 4 CPUs busy.",
 		"Gate slice: 512 MiB of 8.0 GiB memory, 12.5% of 4 CPUs (0.5 CPUs).",
 		"Load: 150% of CPUs over one minute; memory 50% in use.",
 		"Woken at 2026-11-30T12:00:00Z by behind forecast, check.",
@@ -131,17 +133,17 @@ func TestUnreadHostWaitBoardSaysSinceWhenAndWhy(t *testing.T) {
 }
 
 // TestUnreadHostWaitBoardShowsAdmitRuling checks that a request or run an admit ruling admitted says, on its board line,
-// that it was admitted without host readings, by whom and why.
+// that it was admitted whatever room the engine counts, by whom and why.
 func TestUnreadHostWaitBoardShowsAdmitRuling(t *testing.T) {
 	t.Parallel()
 	in := wardenTestInput("")
-	admit := grants.UnreadAdmit{Request: "req-2", Maker: "warden", Reason: "only its readings are missing"}
+	admit := grants.AdmitRuling{Request: "req-2", Maker: "warden", Reason: "only its readings are missing"}
 	in.Board.Waiting[0].Admit = admit
 	in.Board.Running[0].Admit = admit
 	prompt := WardenPrompt(in)
 	for _, want := range []string{
-		"running 2m30s; admitted without host readings by warden: only its readings are missing.\n",
-		"reason memory; admitted without host readings by warden: only its readings are missing.\n",
+		"running 2m30s; admitted whatever room the engine counts by warden: only its readings are missing.\n",
+		"reason memory; admitted whatever room the engine counts by warden: only its readings are missing.\n",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
@@ -164,11 +166,11 @@ func TestWardenBoardSaysTheMachineARequestIsJudgedOn(t *testing.T) {
 	in.Board.Waiting[0].Reason = grants.WaitCores
 	in.Board.Waiting = append(in.Board.Waiting, grants.BoardWait{
 		Request: "req-3", Epic: "epic-b", Ref: "cap-3", Project: "/b", Kind: grants.KindCapture,
-		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-30 * time.Second), Reason: grants.WaitSettling,
+		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-30 * time.Second), Reason: grants.WaitNoReading,
 		Expected: grants.Expectation{Machine: "orrery-gate"},
 	}, grants.BoardWait{
 		Request: "req-4", Epic: "epic-b", Ref: "cap-4", Project: "/b", Kind: grants.KindCapture,
-		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-10 * time.Second), Reason: grants.WaitSettling,
+		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-10 * time.Second), Reason: grants.WaitFreshReading,
 		Expected: grants.Expectation{Machine: "box"},
 	})
 	prompt := WardenPrompt(in)
@@ -176,8 +178,8 @@ func TestWardenBoardSaysTheMachineARequestIsJudgedOn(t *testing.T) {
 	for _, want := range []string{
 		"Expected " + judged + "; memory now 2.0 GiB; running 2m30s.\n",
 		"Expected " + judged + "; waited 1m30s; reason cores.\n",
-		"Expected unmeasured, judged on machine orrery-gate, not this host; waited 30s; reason settling.\n",
-		"Expected unmeasured; waited 10s; reason settling.\n",
+		"Expected unmeasured, judged on machine orrery-gate, not this host; waited 30s; reason unsized with no reading.\n",
+		"Expected unmeasured; waited 10s; reason awaiting a fresh reading.\n",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

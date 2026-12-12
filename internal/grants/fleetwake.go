@@ -41,12 +41,13 @@ type fleetFacts struct {
 
 // isAdmissionRefusal reports whether reason is one a request with routes waits for when no candidate fits it: a
 // candidate lacks the room, is settling, or has a host whose state cannot be read. A request that waits for pool members
-// or a pool's cap has no candidate judged yet, so its reason is not one.
+// or a pool's cap has no candidate judged yet, so its reason is not one, and neither is an unsized request's wait for a
+// reading, which is no lack of room.
 func isAdmissionRefusal(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
 		return true
-	case WaitCap, WaitMembers, WaitListing, "":
+	case WaitCap, WaitMembers, WaitListing, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false

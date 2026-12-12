@@ -31,7 +31,7 @@ func wardenTestQueue() []string {
 
 // wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, the
 // host's last sample, the checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the
-// waiting requests as the broker does. A refuse set makes StopRun, LookAgain and AdmitUnread fail with it, recording
+// waiting requests as the broker does. A refuse set makes StopRun, LookAgain and Admit fail with it, recording
 // nothing.
 type wardenFakeBroker struct {
 	mu      sync.Mutex
@@ -41,23 +41,23 @@ type wardenFakeBroker struct {
 	checks  []time.Duration
 	stops   []grants.RunStop
 	looks   []wardenLookAgain
-	admits  []grants.UnreadAdmit
+	admits  []grants.AdmitRuling
 	refuse  error
 }
 
-// AdmitUnread records the admit ruling it is given and returns nil, or the refusal set.
-func (b *wardenFakeBroker) AdmitUnread(ruling grants.UnreadAdmit) error {
+// Admit records the admit rulings it is given and returns nil, or the refusal set.
+func (b *wardenFakeBroker) Admit(rulings []grants.AdmitRuling) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.refuse != nil {
 		return b.refuse
 	}
-	b.admits = append(b.admits, ruling)
+	b.admits = append(b.admits, rulings...)
 	return nil
 }
 
 // admitted returns the admit rulings the broker was given, in order.
-func (b *wardenFakeBroker) admitted() []grants.UnreadAdmit {
+func (b *wardenFakeBroker) admitted() []grants.AdmitRuling {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Clone(b.admits)

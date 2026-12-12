@@ -30,7 +30,7 @@ func unreadWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 }
 
 // unreadAdmitReturn is the return of a warden step that admits req-1 without box's readings.
-const unreadAdmitReturn = `{"status":"done","choice":"admit","request":"req-1",` +
+const unreadAdmitReturn = `{"status":"done","choice":"admit","requests":["req-1"],` +
 	`"reason":"box runs work; only its readings are missing"}`
 
 // TestUnreadHostWaitWardenStartsOnControllerAndAdmits checks that a warden woken for a request waiting on its host's
@@ -54,13 +54,13 @@ func TestUnreadHostWaitWardenStartsOnControllerAndAdmits(t *testing.T) {
 		"Host state not read: reads have failed since 2026-11-30T11:50:00Z, for 10m0s, the last with: " +
 			"fleethost: host box has sent no health.",
 		"Woken at 2026-11-30T12:00:00Z by host unread.",
-		"- admit: request, the id of a request waiting with reason host unread, and reason.",
+		"- admit: requests, the ids of waiting requests, and reason.",
 	} {
 		if !strings.Contains(started[0].Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, started[0].Prompt)
 		}
 	}
-	want := []grants.UnreadAdmit{{
+	want := []grants.AdmitRuling{{
 		Request: "req-1", Maker: WardenMaker, Reason: "box runs work; only its readings are missing",
 	}}
 	if got := f.broker.admitted(); !reflect.DeepEqual(got, want) {
@@ -71,11 +71,13 @@ func TestUnreadHostWaitWardenStartsOnControllerAndAdmits(t *testing.T) {
 	}
 }
 
-// TestUnreadHostWaitAdmitReturnCheck checks the return check of an admit: it names a request waiting on the host, one
-// that waits on the host's unread state, since an admit waives only the readings, and it gives a reason.
+// TestUnreadHostWaitAdmitReturnCheck checks the return check of an admit: it names requests waiting on the host, each
+// with a wait an admit waives, whether the host's unread state or its counted memory, and never its pool's members,
+// and it gives a reason.
 func TestUnreadHostWaitAdmitReturnCheck(t *testing.T) {
 	t.Parallel()
 	w, f := unreadWardenTest(t)
+	f.broker.waiting[2].Reason = grants.WaitMembers
 	f.steps.queue(wardenDoneRow(`{"status":"done","choice":"wait","reason":"r"}`))
 	w.Wake(t.Context(), wardenTestWake(grants.WakeHostUnread, "host unread on box"))
 	w.drives.Wait()
@@ -85,17 +87,22 @@ func TestUnreadHostWaitAdmitReturnCheck(t *testing.T) {
 		result string
 		want   string
 	}{
-		{"names no request", `{"status":"done","choice":"admit","reason":"r"}`, "admit names no request"},
+		{"names no request", `{"status":"done","choice":"admit","reason":"r"}`, "admit names no requests"},
 		{
-			"names a request not waiting", `{"status":"done","choice":"admit","request":"req-9","reason":"r"}`,
+			"names a request not waiting", `{"status":"done","choice":"admit","requests":["req-9"],"reason":"r"}`,
 			"request req-9 is not waiting on host box",
 		},
 		{
-			"names a request waiting on memory", `{"status":"done","choice":"admit","request":"req-2","reason":"r"}`,
-			"request req-2 waits on memory, not on host unread",
+			"names a request waiting on members",
+			`{"status":"done","choice":"admit","requests":["req-1","req-3"],"reason":"r"}`,
+			"request req-3 waits on members, which admit does not waive",
 		},
-		{"gives no reason", `{"status":"done","choice":"admit","request":"req-1"}`, "admit gives no reason"},
+		{"gives no reason", `{"status":"done","choice":"admit","requests":["req-1"]}`, "admit gives no reason"},
 		{"sound admit", unreadAdmitReturn, ""},
+		{
+			"sound admit of a list, one waiting on memory",
+			`{"status":"done","choice":"admit","requests":["req-1","req-2"],"reason":"r"}`, "",
+		},
 	}
 	for _, tt := range tests {
 		failures := check(t.Context(), json.RawMessage(tt.result))
