@@ -270,11 +270,12 @@ func (b *Broker) judgeExceptionalLocked(now time.Time) {
 func (b *Broker) judgeRunLocked(grant grantRun, now time.Time) {
 	watch := &grant.run.watch
 	looked := !watch.lookAt.IsZero() && !now.Before(watch.lookAt)
+	lookAt := watch.lookAt
 	if looked {
 		watch.lookAt = time.Time{}
 	}
 	if marked := b.markPointsLocked(grant, now); !marked && looked {
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForLook, LookAt: lookAt})
 	}
 }
 
@@ -287,26 +288,28 @@ func (b *Broker) markPointsLocked(grant grantRun, now time.Time) bool {
 	marked := false
 	if watch.failure > 0 && watch.mark == "" && !now.Before(run.grantedAt.Add(watch.failure)) {
 		watch.mark = MarkFailure
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForFailure})
 		marked = true
 	}
 	if watch.disaster > 0 && watch.mark != MarkDisaster && !now.Before(run.grantedAt.Add(watch.disaster)) {
 		watch.mark = MarkDisaster
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForDisaster})
 		marked = true
 	}
 	return marked
 }
 
-// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional and the line that says
-// why. A broker with no Config.Wake wakes no one.
-func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time) {
+// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional, the line that says
+// why, and woken as the one run the wake is for; its grant id is set here. A broker with no Config.Wake wakes no one.
+func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time, woken WokenRun) {
 	if b.wake == nil {
 		return
 	}
-	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now)
+	woken.Grant = grant.id
+	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now, woken)
 	b.wakeLocked(WardenWake{
 		Host: b.hostOr(grant.run.req.Host), At: now, Reasons: []WakeReason{WakeExceptional}, Why: []string{why},
+		Runs: []WokenRun{woken},
 	})
 }
 
