@@ -54,6 +54,12 @@ type LaunchConfig struct {
 	// GateLimitSignal is the FIFO whose opening for writing reaches the gate's limit, as ChildConfig.GateLimitSignal takes
 	// it. It is a test seam, and the holder is passed it only with a positive GateLimit.
 	GateLimitSignal string
+	// StallPoint is the stall point of the gate's command, as ChildConfig.StallPoint takes it. It is passed only with a
+	// positive GateLimit.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from, as ChildConfig.StallPointRuns takes it. It is
+	// passed only with a positive GateLimit.
+	StallPointRuns int
 }
 
 // Launch starts the session's child under orrery holder and returns the child as a Process. When cfg.Scope is set, the

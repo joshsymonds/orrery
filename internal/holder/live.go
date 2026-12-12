@@ -39,6 +39,10 @@ type Pulse struct {
 	StallUsec int64 `json:"stallUsec"`
 	// LongestEarlierStallUsec is the longest stall in microseconds that ended before the current one.
 	LongestEarlierStallUsec int64 `json:"longestEarlierStallUsec"`
+	// StallPointUsec is the stall point the holder was launched with, in microseconds. Zero for none.
+	StallPointUsec int64 `json:"stallPointUsec,omitempty"`
+	// StallPointRuns is the count of passing runs the stall point is read from.
+	StallPointRuns int `json:"stallPointRuns,omitempty"`
 	// SampledAt is when the newest sample came, on the holder's clock.
 	SampledAt time.Time `json:"sampledAt"`
 	// WaitingFor names what the run waits for. It is set only while its command has not started.

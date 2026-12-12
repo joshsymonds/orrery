@@ -273,6 +273,11 @@ type Launch struct {
 	// Tail is the number of newest output bytes a gate keeps in its exit record. Zero keeps the holder's default, and it
 	// is used only with a positive Limit.
 	Tail int
+	// StallPoint is the stall point of the gate's command, the stall past which its run is exceptional. Zero for none. It is
+	// used only with a positive Limit.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from. It is used only with a positive Limit.
+	StallPointRuns int
 }
 
 // Held is a session's child as its holder hands it over. *holder.Process satisfies it.

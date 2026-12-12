@@ -42,6 +42,11 @@ type ChildConfig struct {
 	// GateTail is the number of newest bytes a gate keeps of each of its stdout and stderr in its exit record, from 1 to
 	// MaxGateTail. Zero takes 8 KiB. It is read only when GateLimit is positive.
 	GateTail int
+	// StallPoint is the stall point of the gate's command: the stall past which its run is exceptional. Zero for none. It
+	// is read only when GateLimit is positive.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from. It is read only when GateLimit is positive.
+	StallPointRuns int
 	// GateLimitSignal is a test seam that replaces the timer of GateLimit: with it set and GateLimit positive, the limit
 	// is reached when a process opens the FIFO at this path for writing, and Clock never times it. Clock still times the
 	// grace. A path that cannot be opened stops the child, and the failure is reported in Exit. Empty takes the timer.
