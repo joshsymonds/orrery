@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"connectrpc.com/connect"
@@ -118,11 +117,4 @@ func machineReadError(err error) error {
 		return err
 	}
 	return errors.Join(connect.NewError(connect.CodeInternal, err))
-}
-
-// machineUnimplemented is the refusal a Machines read gets until the ruling tool that waits on it is built. It names the
-// call and that tool.
-func machineUnimplemented(call, tool string) error {
-	return refuseEpic(connect.CodeUnimplemented,
-		fmt.Sprintf("%s is not implemented yet: the %s ruling tool waits on it", call, tool))
 }

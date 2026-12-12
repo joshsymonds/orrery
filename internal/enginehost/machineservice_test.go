@@ -32,7 +32,7 @@ func machineRPCs() []machineRPC {
 			},
 		},
 		{
-			name: "MachineHistory", tool: "machine_history", stub: true,
+			name: "MachineHistory", tool: "machine_history",
 			call: func(ctx context.Context, client enginev1connect.MachinesClient) error {
 				_, err := client.MachineHistory(ctx, connect.NewRequest(&v1.MachineHistoryRequest{
 					Machine: "machine-a", Minutes: 10,
@@ -79,15 +79,16 @@ func TestMachinesService_NilReaderUnavailable(t *testing.T) {
 	}
 }
 
-// TestMachinesService_StubsUnimplemented checks that each Machines RPC, called through the Machines handler of a
-// server whose machine reader is a zero MachineReads, is refused as unimplemented, with a message that names the ruling
-// tool that waits on it.
+// TestMachinesService_StubsUnimplemented checks that each Machines RPC still a stub, called through the Machines handler
+// of a server whose machine reader is a zero MachineReads, is refused as unimplemented, with a message that names the
+// ruling tool that waits on it.
 func TestMachinesService_StubsUnimplemented(t *testing.T) {
 	t.Parallel()
 	client := machineTestClient(t, ServeConfig{Machines: &MachineReads{}})
 	for _, rpc := range machineRPCs() {
 		if !rpc.stub {
-			// MachineNow and CommandMetrics are built: a zero reader has no store to read, so they are not called here.
+			// MachineNow, MachineHistory and CommandMetrics are built: a zero reader has no store to read, so they are
+			// not called here.
 			continue
 		}
 		t.Run(rpc.name, func(t *testing.T) {
