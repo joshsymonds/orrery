@@ -1166,6 +1166,7 @@ type sessionHost struct {
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
 	runs       enginehost.RunStore
+	machines   enginehost.MachineReader
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1446,6 +1447,7 @@ func startSessions(
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
+		host.machines = &enginehost.MachineReads{Broker: host.broker, Store: st, Live: host.live, Now: time.Now}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
@@ -1697,6 +1699,7 @@ func (h *sessionHost) serveConfig(
 		Accounts:    h.accounts,
 		Failures:    h.failures,
 		Runs:        h.runs,
+		Machines:    h.machines,
 		PaneSends:   h.paneSends,
 		ClientInbox: h.clientHandlers,
 		Host:        hostName,
