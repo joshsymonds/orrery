@@ -68,8 +68,9 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(quietErr, fmt.Errorf("reconcile sessions: %w", err))
 	}
-	// The sessions with a pump are taken before the rows are read: a pump that ends after this has stored its state
-	// before the read, and one that runs at the read is left to record its own.
+	// The sessions with a pump are taken before the rows are read: a pump that has ended has stored its state before
+	// the read, since its exit line waits for the store (see storeLine), and one that runs at the read is left to
+	// record its own.
 	pumped := m.pumpingIDs()
 	// The rows are read once, after the holder pass, since a drain that failed after it recorded lines has changed them.
 	rows, err := m.store.EngineSessions(ctx)

@@ -88,6 +88,18 @@ class TranscriptDesignLifeTest {
     }
 
     @Test
+    fun anUnorderedLineReadsThatItsContractNoLongerStartsAfterTheRemovedEdge() {
+        val unordered = DesignLogRow(seq = 5L, time = T + 180, what = "unordered", ids = listOf(id("office-alerts"), id("change-feed")))
+        val look = designRecordLook(entryOf(unordered), held())
+
+        assertEquals(
+            listOf(BlockTone.Engine, Glyph.DESIGN, "Design", "office-alerts no longer starts after change-feed.", ""),
+            parts(look),
+        )
+        assertEquals(RecordLink.Contract(id("office-alerts")), look.link)
+    }
+
+    @Test
     fun aDiscoveryPassThatReturnedSaysItsVerdictInItsTone() {
         fun returned(verdict: String) = designRecordLook(
             record("discovery returned", listOf("s1")),

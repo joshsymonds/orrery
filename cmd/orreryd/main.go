@@ -1216,6 +1216,9 @@ type sessionHost struct {
 	clientHandlers *clientinbox.Handlers
 	// clientSender is the client sender, nil without a store. shutdown closes it before the store closes.
 	clientSender *clientsend.Sender
+	// wardenAlerts is the alert inbox the wardens' standing notices are read and changed through (see wardenOwner). It
+	// is nil without an alert inbox, as in a start that does not come through serve, and then no notice stands.
+	wardenAlerts wardenAlerts
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1404,7 +1407,7 @@ func startSessions(
 		}
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
-		host.newWakes(st, opts, remotes, logger)
+		host.newWakes(st, opts, remotes, stateDir, logger)
 		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
@@ -1858,9 +1861,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			}
 			return remote.HostState(ctx)
 		},
-		Expect: gateExpect(st),
-		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
-		Normal: normalRunTime(st),
+		Expect:     gateExpect(st),
+		StallPoint: gateStallPoint(st),
+		Wake:       func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Normal:     normalRunTime(st),
 	})
 	broker := h.broker
 	st.OnProcessRunRecorded(func(run store.ProcessRun) { broker.CommandRecorded(run.Repository, run.Argv) })
@@ -1871,6 +1875,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		h.broker.SetStoredInstances(stored)
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
+	h.live.ReportStalls(h.broker.ReportStall)
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
@@ -2136,9 +2141,10 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
 // and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
-// settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
-// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves, and a capture of briefs marked after
-// release runs on hostName, the controller's own. It is published to the gatherers as soon as it is built.
+// settles its briefs through the evidence runner, then records its end as the pending work of the step that asked for it,
+// which the caller-event pass sends that step (see newCallerEvents). Its captures run on the hosts of their epics, which
+// hosts resolves, and a capture of briefs marked after release runs on hostName, the controller's own. It is published to
+// the gatherers as soon as it is built.
 func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
@@ -2154,7 +2160,6 @@ func (h *sessionHost) buildCaptures(
 		Store:        st,
 		Steps:        h.steps,
 		Briefs:       h.evidence,
-		Deliver:      h.steps.DeliverChildEnd,
 		Hosts:        hosts,
 		Controller:   hostName,
 		Pools:        h.pools,
@@ -2203,8 +2208,9 @@ func (h *sessionHost) resumeCommandRuns(ctx context.Context, logger *slog.Logger
 }
 
 // startWarden builds the warden over the grants broker, the captures, the gatherers, steps and st, with hostLoad reading the
-// load of each host and getenv the environment its role file is read from. Its owner is router, so each tell routes one
-// notice (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
+// load of each host and getenv the environment its role file is read from. It reaches the owner through router and
+// h.wardenAlerts, so a tell under a new cause routes one notice and a repeat of the standing cause changes that notice
+// in place (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
 // after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
 // hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
@@ -2223,11 +2229,12 @@ func (h *sessionHost) startWarden(
 ) {
 	// The queue warden and the fleet warden run their steps in one home, which one of them makes for both.
 	home := wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden"))
+	owner := wardenOwner{router: router, alerts: h.wardenAlerts, logger: logger}
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
 		Broker:     h.broker,
 		Captures:   h.captures,
 		Gatherers:  h.gatherers,
-		Owner:      wardenOwner{router: router},
+		Owner:      owner,
 		Steps:      steps,
 		Store:      st,
 		HostLoad:   hostLoad,
@@ -2244,7 +2251,7 @@ func (h *sessionHost) startWarden(
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
-	h.startFleetWarden(ctx, st, steps, router, controller, stateDir, home, getenv, time.After, logger)
+	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, time.After, logger)
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
@@ -2661,7 +2668,8 @@ func (h *sessionHost) wireStage(
 // wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
 // publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
 // built in clients, or, for a start that does not come through serve and so is given none, parts built over st with no
-// renderer and no alert inbox.
+// renderer and no alert inbox. The alert inbox of clients, when there is one, is the one the wardens' standing notices
+// are read and changed through (h.wardenAlerts).
 func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	st.SetEngineLive(h.manager.Live)
 	h.changes = enginehost.NewChangeFeed()
@@ -2671,6 +2679,9 @@ func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 		clients = newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))
 	}
 	h.clients, h.clientQueue, h.clientHandlers = clients.devices, clients.queue, clients.handlers
+	if clients.inbox != nil {
+		h.wardenAlerts = clients.inbox
+	}
 }
 
 // subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and a store
@@ -2767,12 +2778,13 @@ func (h *sessionHost) newWakes(
 	st *store.Store,
 	opts options,
 	remotes map[string]*fleethost.Host,
+	stateDir string,
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(remotes)
 	h.fleetHosts = remotes
 	opts.paneAgents = paneWaiters(remotes)
-	h.newCallerEvents(st, opts, logger)
+	h.newCallerEvents(st, opts, stateDir, logger)
 }
 
 // storedWake is the Steps engine's stored wake. A hold or resume that the Steps engine stores calls it, so the caller
@@ -2782,15 +2794,18 @@ func (h *sessionHost) storedWake() {
 }
 
 // newCallerEvents builds the caller-event delivery over st as h.callerEvents. Its wake is the trigger of every caller
-// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The passes send
-// through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane caller gets it
-// through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its node's agent in
-// opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while that step is open (see
-// Steps.DeliverChildEnd), or is only marked when the step has ended. Neither depends on a router, since a caller event
-// goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and h.steps when they send, which is after
-// startSessions has set them. When opts.callerEventPassed is not nil, it is called after each pass returns, and
-// opts.callerEventTimer and opts.callerWakePane replace the retry timer and the controller's node's pane wake.
-func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slog.Logger) {
+// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The first pass
+// is the pending-work pass, which sends the end of each step its caller waits on (see enginehost.PendingWorkEvents).
+// The passes send through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane
+// caller gets it through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its
+// node's agent in opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while
+// that step is open (see Steps.DeliverChildEnd), or is only marked when the step has ended. Neither depends on a
+// router, since a caller event goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and
+// h.steps when they send, which is after startSessions has set them. When opts.callerEventPassed is not nil, it is
+// called after each pass returns, and opts.callerEventTimer and opts.callerWakePane replace the retry timer and the
+// controller's node's pane wake. The pending-work pass's kinds are the step's end and a capture's end, whose logs are read
+// from the blobs under stateDir.
+func (h *sessionHost) newCallerEvents(st *store.Store, opts options, stateDir string, logger *slog.Logger) {
 	local := opts.callerWakePane
 	if local == nil {
 		local = controllerWakePane(opts)
@@ -2809,7 +2824,10 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		Logger:      logger,
 	})
 	passes := []enginehost.CallerPass{
-		enginehost.NewStepCallerEvents(enginehost.StepCallerEventsConfig{Store: st, Sender: sender}),
+		enginehost.NewPendingWorkEvents(enginehost.PendingWorkEventsConfig{
+			Store: st, Sender: sender,
+			Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st), enginehost.CaptureWorkKind(st, stateDir)},
+		}),
 		enginehost.NewStepWakes(enginehost.StepWakesConfig{Store: st, Sender: sender}),
 		planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: st, Sender: sender}),
 	}

@@ -22,7 +22,8 @@ import (
 )
 
 // FleetChoice is the choice the fleet Warden returns for a class. FleetLaunch launches a machine of the class,
-// FleetRetire retires one, FleetWait waits, and FleetTell tells the owner.
+// FleetRetire retires one, FleetWait waits, FleetTell tells the owner what is the owner's call, and FleetReport records
+// a fault of the engine in the failure ledger and tells the owner nothing.
 type FleetChoice string
 
 // The choices the fleet Warden can return.
@@ -31,17 +32,22 @@ const (
 	FleetRetire FleetChoice = "retire"
 	FleetWait   FleetChoice = "wait"
 	FleetTell   FleetChoice = "tell"
+	FleetReport FleetChoice = "report"
 )
 
 // FleetWardenReturn is what the fleet Warden returns: its Choice, the Class and Instance the choice acts on, its Reason,
-// the Tell line the owner reads when the choice is FleetTell, and NextLook, how many seconds to wait before the fleet is
-// looked at again.
+// the Cause a FleetTell or a FleetReport is about, the Tell words the owner reads when the choice is FleetTell and the
+// failure ledger keeps when it is FleetReport, and NextLook, how many seconds to wait before the fleet is looked at
+// again. Cleared says that what the warden's standing notice told the owner no longer holds, with any choice but
+// FleetTell, which replaces or changes that notice itself.
 type FleetWardenReturn struct {
 	Choice   FleetChoice `json:"choice"`
 	Class    string      `json:"class"`
 	Instance string      `json:"instance"`
 	Reason   string      `json:"reason"`
+	Cause    string      `json:"cause"`
 	Tell     string      `json:"tell"`
+	Cleared  bool        `json:"cleared"`
 	NextLook int         `json:"nextLook"`
 }
 
@@ -82,15 +88,10 @@ type FleetLoss interface {
 	MachineGone(ctx context.Context, machine, why string) error
 }
 
-// FleetOwner is how the fleet warden tells the owner what it has seen: the words of a tell, and the board it read.
-type FleetOwner interface {
-	Tell(ctx context.Context, words, board string)
-}
-
 // FleetWardenConfig is what a FleetWarden runs with. Broker is the grants broker the fleet is read from and its launches
 // are recorded on. Steps starts the warden's steps, and Store holds the fleet hosts a launch records. Hosts resolves the
 // launchers of the classes, which list, launch and retire their machines, and Loss carries a retired instance through the
-// lost-machine path. Owner receives a tell. Home returns the repository on Controller each step runs in, read-only at its
+// lost-machine path. Owner is how the warden reaches the owner, under its name on Controller (FleetWardenName). Home returns the repository on Controller each step runs in, read-only at its
 // HEAD (see WardenHome). LaunchDir is the state directory a launch's holder is kept in, on the launcher. Getenv reads the
 // role file, Now stamps the wakes and the launches, After returns the channel a wait's next look waits on, and Logger
 // receives the warden's messages. A nil Getenv is os.Getenv, a nil Now is time.Now, a nil After is time.After, and a nil
@@ -101,7 +102,7 @@ type FleetWardenConfig struct {
 	Store      *store.Store
 	Hosts      hostexec.Hosts
 	Loss       FleetLoss
-	Owner      FleetOwner
+	Owner      WardenOwner
 	Home       func(ctx context.Context) (string, error)
 	Controller string
 	LaunchDir  string
@@ -112,7 +113,7 @@ type FleetWardenConfig struct {
 }
 
 // FleetWarden is the warden of the fleet. It reads the fleet's board when the grants broker wakes it for the fleet, and
-// carries out what its step decides: a launch, a retire, a wait or a tell. One step runs at a time for the whole fleet,
+// carries out what its step decides: a launch, a retire, a wait, a tell or a report. One step runs at a time for the whole fleet,
 // each under a new session with no memory of the earlier ones. The wakes that arrive while a step runs are merged into
 // the next step. A launch runs on its class's launcher under a holder, so its end is judged when the holder ends, and
 // Resume takes up the launches a previous orreryd left running.
@@ -262,7 +263,8 @@ func (f *FleetWarden) runWake(ctx context.Context, wake grants.FleetWake, last F
 }
 
 // start starts the fleet warden's step for wake and returns the step's id. The step runs on the controller, read-only in
-// the warden's home there, under the agent of the warden role. Its prompt holds the fleet's board as it is read now, and
+// the warden's home there, under the agent of the warden role. Its prompt holds the fleet's board as it is read now, the
+// notice of the warden that stands with the owner and the faults it reported that the failure ledger still holds, and
 // its return is checked against that board.
 func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last FleetOutcome) (string, error) {
 	board := f.cfg.Broker.FleetBoard()
@@ -277,9 +279,12 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 	if err != nil {
 		return "", fmt.Errorf("agent of the fleet warden: %w", err)
 	}
+	in := FleetWardenPromptInput{Board: board, Wake: wake, Last: last, Home: home, Name: f.name()}
+	in.Told, in.Standing = f.cfg.Owner.Told(ctx, in.Name)
+	in.Reports = wardenReports(ctx, f.cfg.Store, home, in.Name)
 	step, err := f.cfg.Steps.Start(ctx, StepStart{
 		Agent:       agent,
-		Prompt:      FleetWardenPrompt(FleetWardenPromptInput{Board: board, Wake: wake, Last: last}),
+		Prompt:      FleetWardenPrompt(in),
 		Schema:      fleetWardenSchema,
 		Workspace:   home,
 		ReadOnly:    true,
@@ -353,20 +358,54 @@ func (f *FleetWarden) subscribe(ctx context.Context, step string) (*StepSubscrip
 }
 
 // finish carries out the return of the step that ended as row says, and keeps its outcome for the next step, and sets
-// the look its wait asked for. A step that gave no choice keeps no outcome and is logged: its return is not a decision
-// the owner makes. The step has ended, so its return is carried out even when the warden is closing.
+// the look its wait asked for. A step that gave no choice keeps no outcome, is logged and is recorded in the failure
+// ledger under the cause wardenNoChoiceCause: its return is not a decision the owner makes. A return that says the
+// standing notice cleared has the owner alerted of it once, unless its choice is a tell, which replaces or changes that
+// notice itself. The step has ended, so its return is carried out even when the warden is closing.
 func (f *FleetWarden) finish(ctx context.Context, row store.StepRow) {
 	ctx = context.WithoutCancel(ctx)
 	ret, err := fleetReturnOf(row)
 	if err != nil {
 		f.cfg.Logger.ErrorContext(ctx, "fleet warden gave no choice", "err", err)
+		words := "the fleet warden gave no choice: " + err.Error()
+		if recordErr := f.record(ctx, row, wardenNoChoiceCause, words); recordErr != nil {
+			f.cfg.Logger.ErrorContext(
+				ctx,
+				"record a fleet warden step with no choice",
+				"step",
+				row.ID,
+				"err",
+				recordErr,
+			)
+		}
 		f.keep(FleetOutcome{})
 		return
 	}
-	refused := f.carryOut(ctx, ret)
-	f.cfg.Logger.InfoContext(ctx, "fleet warden choice carried out", "choice", ret.Choice, "refused", refused)
-	f.keep(FleetOutcome{Return: ret, Refused: refused})
+	note, refused := f.carryOut(ctx, row, ret)
+	if ret.Cleared && ret.Choice != FleetTell {
+		text := wardenClearText(ret.Reason, fleetBoardText(f.cfg.Broker.FleetBoard()))
+		note = strings.TrimPrefix(note+"; "+wardenClearOutcome(f.cfg.Owner.Clear(ctx, f.name(), text)), "; ")
+	}
+	f.cfg.Logger.InfoContext(ctx, "fleet warden choice carried out",
+		"choice", ret.Choice, "refused", refused, "note", note)
+	f.keep(FleetOutcome{Return: ret, Refused: refused, Note: note})
 	f.lookAfter(ctx, ret.NextLook)
+}
+
+// name returns the fleet warden's name, which keys its notice with the owner and heads the sign of each fault it
+// reports.
+func (f *FleetWarden) name() string {
+	return FleetWardenName(f.cfg.Controller)
+}
+
+// record records a fault of cause, in words, in the failure ledger, for the step that ended as row says, with the
+// fleet's board as its key lines, and returns the ledger's error.
+func (f *FleetWarden) record(ctx context.Context, row store.StepRow, cause, words string) error {
+	rec := wardenFault(f.name(), row, cause, words, fleetBoardText(f.cfg.Broker.FleetBoard()))
+	if err := f.cfg.Store.RecordFailure(ctx, rec, f.cfg.Now()); err != nil {
+		return fmt.Errorf("record fault %q of the fleet warden: %w", cause, err)
+	}
+	return nil
 }
 
 // fleetReturnOf returns the choice a fleet warden step returned, from the row that ended it. A step that did not end done,
@@ -393,23 +432,24 @@ func (f *FleetWarden) keep(outcome FleetOutcome) {
 	f.last = outcome
 }
 
-// carryOut carries out the choice ret, and returns why the engine refused it, or "" when it carried it out.
-func (f *FleetWarden) carryOut(ctx context.Context, ret FleetWardenReturn) string {
+// carryOut carries out the choice ret, which the step that ended as row says returned. It returns the engine's note of
+// a choice it carried out, which says whether a tell alerted the owner and whether a report was recorded, and why the
+// engine refused the choice, or "" when it carried it out.
+func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret FleetWardenReturn) (note, refused string) {
 	switch ret.Choice {
 	case FleetLaunch:
-		return f.launch(ctx, ret.Class)
+		return "", f.launch(ctx, ret.Class)
 	case FleetRetire:
-		return f.retire(ctx, ret.Instance)
+		return "", f.retire(ctx, ret.Instance)
 	case FleetWait:
-		return ""
+		return "", ""
 	case FleetTell:
-		if strings.TrimSpace(ret.Tell) == "" {
-			return "tell names no words"
-		}
-		f.cfg.Owner.Tell(ctx, ret.Tell, fleetBoardText(f.cfg.Broker.FleetBoard()))
-		return ""
+		text := wardenNoticeText(ret.Tell, fleetBoardText(f.cfg.Broker.FleetBoard()))
+		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), ret.Cause, text), ret.Cause), ""
+	case FleetReport:
+		return wardenReportOutcome(ret.Cause, f.record(ctx, row, ret.Cause, ret.Tell)), ""
 	}
-	return fmt.Sprintf("choice %q is not one of launch, retire, wait, tell", ret.Choice)
+	return "", fmt.Sprintf("choice %q is not one of launch, retire, wait, tell, report", ret.Choice)
 }
 
 // launch carries out a launch of the class named name, and returns why it was refused, or "" when it was started. The

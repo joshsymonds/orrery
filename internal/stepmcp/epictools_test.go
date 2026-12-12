@@ -16,7 +16,19 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
+
+// epicTableForTest returns the table whose epic tools call epics, with its step tools timing their retries on a fake
+// clock. A test calls the epic tools through its Call.
+func epicTableForTest(t *testing.T, epics enginev1connect.EpicsClient) *Table {
+	t.Helper()
+	table, err := newTable(nil, epics, nil, nil, nil, nil, nil, newTestClock())
+	if err != nil {
+		t.Fatalf("newTable: %v", err)
+	}
+	return table
+}
 
 const testEpicID = "demo-0a1b2c3/epic-login"
 
@@ -33,6 +45,7 @@ type fakeEpics struct {
 	stops        []*v1.StopEpicRequest
 	retries      []*v1.RetryEpicRequest
 	kicks        []*v1.KickEpicRequest
+	takes        []*v1.TakeMainEpicRequest
 	escalations  []*v1.EscalateEpicRequest
 	releases     []*v1.ReleaseEpicRequest
 	closes       []*v1.CloseEpicRequest
@@ -48,6 +61,7 @@ type fakeEpics struct {
 	stopReply    *v1.StopEpicResponse
 	retryReply   *v1.RetryEpicResponse
 	kickReply    *v1.KickEpicResponse
+	takeReply    *v1.TakeMainEpicResponse
 	releaseReply *v1.ReleaseEpicResponse
 	closeReply   *v1.CloseEpicResponse
 	amendReply   *v1.AmendEvidenceResponse
@@ -233,6 +247,19 @@ func (f *fakeEpics) KickEpic(
 	return connect.NewResponse(f.kickReply), nil
 }
 
+func (f *fakeEpics) TakeMainEpic(
+	_ context.Context,
+	req *connect.Request[v1.TakeMainEpicRequest],
+) (*connect.Response[v1.TakeMainEpicResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.takes = append(f.takes, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.takeReply), nil
+}
+
 func (f *fakeEpics) FollowEpics(
 	_ context.Context,
 	req *connect.Request[v1.FollowEpicsRequest],
@@ -292,6 +319,7 @@ type epicCalls struct {
 	stops       []*v1.StopEpicRequest
 	retries     []*v1.RetryEpicRequest
 	kicks       []*v1.KickEpicRequest
+	takes       []*v1.TakeMainEpicRequest
 	escalations []*v1.EscalateEpicRequest
 	releases    []*v1.ReleaseEpicRequest
 	closes      []*v1.CloseEpicRequest
@@ -312,6 +340,7 @@ func (f *fakeEpics) calls() epicCalls {
 		stops:       slices.Clone(f.stops),
 		retries:     slices.Clone(f.retries),
 		kicks:       slices.Clone(f.kicks),
+		takes:       slices.Clone(f.takes),
 		escalations: slices.Clone(f.escalations),
 		releases:    slices.Clone(f.releases),
 		closes:      slices.Clone(f.closes),
@@ -322,7 +351,7 @@ func (f *fakeEpics) calls() epicCalls {
 func (c epicCalls) total() int {
 	return len(c.creates) + len(c.gets) + len(c.lists) + len(c.answers) +
 		len(c.pauses) + len(c.moves) + len(c.resumes) + len(c.stops) + len(c.retries) + len(c.kicks) + len(c.releases) +
-		len(c.follows) + len(c.closes) + len(c.escalations)
+		len(c.follows) + len(c.closes) + len(c.escalations) + len(c.takes)
 }
 
 // fullContract is an epic contract with every field set, each to a value distinct from the others.
@@ -1162,33 +1191,33 @@ func TestCallEpicToolRunsTheNamedTool(t *testing.T) {
 	stored := storedEpicOf(fullContract())
 	fake := &fakeEpics{pauseReply: &v1.PauseEpicResponse{Epic: stored}}
 
-	result, err := CallEpicTool(context.Background(), fake, "epic_pause",
+	result, err := epicTableForTest(t, fake).Call(context.Background(), "epic_pause",
 		json.RawMessage(`{"id":"`+testEpicID+`"}`))
 
 	if err != nil {
-		t.Fatalf("CallEpicTool(epic_pause) returned error: %v", err)
+		t.Fatalf("Table.Call(epic_pause) returned error: %v", err)
 	}
 	if result.IsError || len(result.Content) != 1 {
-		t.Fatalf("CallEpicTool(epic_pause) = %+v, want one content block without error", result)
+		t.Fatalf("Table.Call(epic_pause) = %+v, want one content block without error", result)
 	}
 	if ids := requestIDs(fake.calls().pauses); !slices.Equal(ids, []string{testEpicID}) {
 		t.Fatalf("PauseEpic request ids = %v, want [%s]", ids, testEpicID)
 	}
 	want := "epic " + testEpicID + ": phase accepted\npaused"
 	if result.Content[0].Text != want {
-		t.Fatalf("CallEpicTool(epic_pause) text = %q, want %q", result.Content[0].Text, want)
+		t.Fatalf("Table.Call(epic_pause) text = %q, want %q", result.Content[0].Text, want)
 	}
 }
 
 func TestCallEpicToolRefusesAnUnknownName(t *testing.T) {
 	fake := &fakeEpics{}
 
-	_, err := CallEpicTool(context.Background(), fake, "step_status", json.RawMessage(`{"id":"s1"}`))
+	_, err := epicTableForTest(t, fake).Call(context.Background(), "no_such_tool", json.RawMessage(`{"id":"s1"}`))
 
-	if err == nil {
-		t.Fatal("CallEpicTool(step_status) returned no error, want an unknown tool")
+	if !errors.Is(err, ErrUnknownTool) {
+		t.Fatalf("Table.Call(no_such_tool) error = %v, want ErrUnknownTool", err)
 	}
 	if n := fake.calls().total(); n != 0 {
-		t.Fatalf("CallEpicTool(step_status) reached the service %d times, want none", n)
+		t.Fatalf("Table.Call(no_such_tool) reached the service %d times, want none", n)
 	}
 }

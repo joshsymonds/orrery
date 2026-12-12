@@ -238,9 +238,23 @@ func exitOf(exit *holder.Exit) *fleetv1.Exit {
 		CostUnread:  exit.CostUnread,
 	}
 	if exit.Cost != nil {
-		out.Cost = &fleetv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+		out.Cost = &fleetv1.GateCost{
+			CpuUsec:          exit.Cost.CPUUsec,
+			PeakBytes:        exit.Cost.PeakBytes,
+			LongestStallUsec: exit.Cost.LongestStallUsec,
+			HeldUsec:         exit.Cost.HeldUsec,
+			Gpu:              gpuUseOf(exit.Cost.GPU),
+		}
 	}
 	return out
+}
+
+// gpuUseOf returns the fleet/v1 GPUUse that use is, or nil for no GPU use.
+func gpuUseOf(use *holder.GPUUse) *fleetv1.GPUUse {
+	if use == nil {
+		return nil
+	}
+	return &fleetv1.GPUUse{GpuUsec: use.GPUUsec, PeakVramBytes: use.PeakVRAMBytes}
 }
 
 // exitReasonOf returns the ExitReason that the holder's reason names, or EXIT_REASON_UNSPECIFIED when it names none.

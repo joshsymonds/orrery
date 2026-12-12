@@ -151,8 +151,8 @@ func TestGathererOncePerCommitDeliversTheCommandForAShownCommit(t *testing.T) {
 		order = append(order, req.PromptID)
 	}
 	command := func(commit string) string {
-		return "  captures at " + commit + ": listed earlier in this conversation; `orrery evidence captures " +
-			"--commit " + commit + "` lists them as they are now\n"
+		return "  captures at " + commit + ": listed earlier in this conversation; evidence_captures " +
+			"{\"commit\":\"" + commit + "\"} lists them as they are now\n"
 	}
 	listed := func(commit, capture string) string {
 		return "  captures at " + commit + ", oldest first:\n    " + capture + ": "

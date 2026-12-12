@@ -3611,7 +3611,9 @@ type EngineBlock struct {
 	// file's content lines; 0 otherwise.
 	Added int64 `protobuf:"varint,12,opt,name=added,proto3" json:"added,omitempty"`
 	// The lines a tool_result block's successful file edit removed: the - lines of that patch; 0 otherwise.
-	Removed       int64 `protobuf:"varint,13,opt,name=removed,proto3" json:"removed,omitempty"`
+	Removed int64 `protobuf:"varint,13,opt,name=removed,proto3" json:"removed,omitempty"`
+	// The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+	ApiError      string `protobuf:"bytes,14,opt,name=api_error,json=apiError,proto3" json:"api_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3735,6 +3737,13 @@ func (x *EngineBlock) GetRemoved() int64 {
 		return x.Removed
 	}
 	return 0
+}
+
+func (x *EngineBlock) GetApiError() string {
+	if x != nil {
+		return x.ApiError
+	}
+	return ""
 }
 
 // EngineRequest carries a request a headless session sent that the host must answer.
@@ -9236,7 +9245,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x16\n" +
 	"\x06sender\x18\x03 \x01(\tR\x06sender\x12\x14\n" +
 	"\x05round\x18\x04 \x01(\rR\x05round\x12\x16\n" +
-	"\x06client\x18\x05 \x01(\tR\x06client\"\xe2\x02\n" +
+	"\x06client\x18\x05 \x01(\tR\x06client\"\xff\x02\n" +
 	"\vEngineBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1d\n" +
@@ -9252,7 +9261,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	" \x01(\bR\aisError\x12\x1c\n" +
 	"\ttruncated\x18\v \x01(\bR\ttruncated\x12\x14\n" +
 	"\x05added\x18\f \x01(\x03R\x05added\x12\x18\n" +
-	"\aremoved\x18\r \x01(\x03R\aremoved\"\xc9\x01\n" +
+	"\aremoved\x18\r \x01(\x03R\aremoved\x12\x1b\n" +
+	"\tapi_error\x18\x0e \x01(\tR\bapiError\"\xc9\x01\n" +
 	"\rEngineRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1d\n" +
 	"\n" +

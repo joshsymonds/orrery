@@ -100,27 +100,32 @@ type gateRun struct {
 // placed is the place the gate's grant held, which the gate ran on (see placedGateRun), and zero when the grant had none.
 // StdoutBytes and StderrBytes are the total bytes the gate wrote to each stream, of which Stdout and Stderr are the newest,
 // and zero when the holder reported none.
+// grant is the id of the grant the gate ran under, empty when none. longestStallUsec and heldUsec are the longest stall
+// and the time held that the exit record measured, nil when it measured none or the gate did not end on its own.
 type gateResult struct {
-	Exit          int
-	TimedOut      bool
-	MemoryKills   int
-	Cost          *store.GateCost
-	gpu           *gateGPU
-	Stdout        string
-	StdoutBytes   int64
-	Stderr        string
-	StderrBytes   int64
-	KeyLines      []string
-	Members       []grants.Member
-	Holder        string
-	Run           int64
-	Reason        string
-	started       time.Time
-	queued        time.Time
-	granted       time.Time
-	hostLoadStart *float64
-	report        testreport.Declaration
-	placed        grants.Candidate
+	Exit             int
+	TimedOut         bool
+	MemoryKills      int
+	Cost             *store.GateCost
+	gpu              *gateGPU
+	Stdout           string
+	StdoutBytes      int64
+	Stderr           string
+	StderrBytes      int64
+	KeyLines         []string
+	Members          []grants.Member
+	Holder           string
+	Run              int64
+	Reason           string
+	started          time.Time
+	queued           time.Time
+	granted          time.Time
+	hostLoadStart    *float64
+	report           testreport.Declaration
+	placed           grants.Candidate
+	grant            string
+	longestStallUsec *int64
+	heldUsec         *int64
 }
 
 // gateMoved is the place a gate's Move readies on another host: Name is that host's name, Host its hostexec.Host, Dir the
@@ -184,8 +189,10 @@ func gateRunUsec(started, ended time.Time) int64 {
 // killed any of its processes; the cost, nil when the record measured none; the GPU fields, which come from the GPU use
 // the record measured (see gpuOfRun); and the engine host's load at the start and at the end. The machine is the one
 // the run reported in its run-info file, and the engine host when it reported none, and the run-info file may also
-// replace the cost and the GPU use and set the work the run did (see reportedMachine). A failed write is
-// logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none was.
+// replace the cost and the GPU use and set the work the run did (see reportedMachine). The entry also keeps the grant
+// the gate ran under, the longest stall and the held time its exit record measured, the held time with the cost. A failed
+// write is logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none
+// was.
 func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
 	if l.ledger == nil {
 		return 0
@@ -214,6 +221,9 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	killed := result.TimedOut || result.MemoryKills > 0
 	entry.Killed = &killed
 	entry.Cost = result.Cost
+	entry.Grant = result.grant
+	entry.LongestStallUsec = result.longestStallUsec
+	entry.HeldUsec = result.heldUsec
 	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
@@ -242,10 +252,11 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 //
 // The file's cost and work are the run's own, and they replace the holder scope's cost: a file that gives both cpu_usec
 // and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). Its GPU use replaces the
-// holder's in the same way, when it gives both gpu_usec and peak_vram_bytes, and records none otherwise. A file that
-// names a machine other than engineHost, the host the run was requested on, and gives no cost records no cost or GPU
-// use, since the holder scope's were measured on the engine host, not on that machine. The machine's name is the part
-// before its first slash, and the file's GPUs and video memory are the machine's.
+// holder's in the same way, when it gives both gpu_usec and peak_vram_bytes, and records none otherwise. The held time
+// goes with the cost: a file that replaces the cost, or that names a machine other than engineHost, the host the run was
+// requested on, and gives no cost, leaves the run with no held time, as it leaves the holder scope's cost out. The longest
+// stall is not the cost's and is kept whatever the file gives. The machine's name is the part before its first slash, and
+// the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
@@ -282,10 +293,12 @@ func (l gateLedger) reportedMachine(
 	switch {
 	case info.HasCost:
 		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
+		entry.HeldUsec = nil
 		entry.WorkUsec = info.RunUsec
 		entry.GPU, entry.PeakVRAMBytes = gpuOfRun(infoGPU(info), entry.RunUsec)
 	case info.Machine != "" && machineHost(info.Machine) != engineHost:
 		entry.Cost = nil
+		entry.HeldUsec = nil
 		entry.GPU, entry.PeakVRAMBytes = nil, nil
 	}
 }
@@ -583,6 +596,7 @@ func gateKilledResult(stop gateStop) gateResult {
 		TimedOut:      true,
 		Reason:        "killed by a ruling: " + stop.ruling.Reason,
 		Members:       stop.grant.Members,
+		grant:         stop.grant.ID,
 		started:       stop.plan.started,
 		queued:        stop.plan.queued,
 		granted:       stop.plan.granted,
@@ -850,16 +864,18 @@ func gateHeld(
 	runInfo := filepath.Join(plan.dir, gateRunInfoName)
 	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
-		Scope:       run.Scope,
-		StateDir:    plan.stateDir,
-		Session:     plan.session,
-		Path:        plan.program,
-		Args:        run.Argv[1:],
-		Dir:         plan.workdir,
-		Env:         env,
-		Limit:       run.Limit,
-		LimitSignal: run.limitSignal,
-		Tail:        plan.tail,
+		Scope:          run.Scope,
+		StateDir:       plan.stateDir,
+		Session:        plan.session,
+		Path:           plan.program,
+		Args:           run.Argv[1:],
+		Dir:            plan.workdir,
+		Env:            env,
+		Limit:          run.Limit,
+		LimitSignal:    run.limitSignal,
+		Tail:           plan.tail,
+		StallPoint:     time.Duration(held.Expected.StallPointUsec) * time.Microsecond,
+		StallPointRuns: held.Expected.StallPointRuns,
 	})
 	if err != nil {
 		exit, ended := gateLaunchExit(plan.host, plan.dir)
@@ -1145,7 +1161,8 @@ func gateEndedOnItsOwn(exit hostexec.Exit) bool {
 // gateExitResult returns the result of a gate that ended on its own with exit, under the grant held in plan's holder
 // directory. Its Stdout and Stderr are the tails of the two streams, kept apart and each redacted, and its KeyLines are
 // the key lines of the record, each redacted, so nothing stored, shown, judged or sent back from the gate holds a
-// listed credential. Its Cost is the cost the record gave, when the gate ended on its own and the record measured one.
+// listed credential. Its Cost is the cost the record gave, when the gate ended on its own and the record measured one, and
+// the longest stall and held time the record measured come with it. Its grant is the grant held.
 func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateResult {
 	result := gateResult{
 		Exit:          exit.Code,
@@ -1164,9 +1181,12 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		hostLoadStart: plan.hostLoadStart,
 		report:        plan.report,
 		placed:        held.Placed,
+		grant:         held.ID,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+		result.longestStallUsec = exit.Cost.LongestStallUsec
+		result.heldUsec = exit.Cost.HeldUsec
 		if use := exit.Cost.GPU; use != nil {
 			result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
 		}

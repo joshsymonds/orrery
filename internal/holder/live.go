@@ -19,9 +19,54 @@ const liveEvery = time.Second
 // liveTailBytes is the newest bytes of each of the child's streams a live write carries.
 const liveTailBytes = 8 << 10
 
+// MaxPulseProcesses bounds the processes a Pulse lists.
+const MaxPulseProcesses = 20
+
+// PulseProcess is one process of a running gate's scope, as a pulse sample saw it.
+type PulseProcess struct {
+	// Name is the process's name.
+	Name string `json:"name"`
+	// AgeUsec is the process's age in microseconds at the sample.
+	AgeUsec int64 `json:"ageUsec"`
+	// CPUUsec is the process's CPU time in microseconds.
+	CPUUsec int64 `json:"cpuUsec"`
+}
+
+// Pulse is a running gate's pulse as its holder publishes it in LiveFileName: how long the run has stalled, the longest
+// stall that ended before it, what the run waits for, and what its scope has used and printed.
+type Pulse struct {
+	// StallUsec is the current stall in microseconds.
+	StallUsec int64 `json:"stallUsec"`
+	// LongestEarlierStallUsec is the longest stall in microseconds that ended before the current one.
+	LongestEarlierStallUsec int64 `json:"longestEarlierStallUsec"`
+	// StallPointUsec is the stall point the holder was launched with, in microseconds. Zero for none.
+	StallPointUsec int64 `json:"stallPointUsec,omitempty"`
+	// StallPointRuns is the count of passing runs the stall point is read from.
+	StallPointRuns int `json:"stallPointRuns,omitempty"`
+	// SampledAt is when the newest sample came, on the holder's clock.
+	SampledAt time.Time `json:"sampledAt"`
+	// WaitingFor names what the run waits for. It is set only while its command has not started.
+	WaitingFor string `json:"waitingFor,omitempty"`
+	// WaitingSince is when the run began waiting for WaitingFor. It is set only while its command has not started.
+	WaitingSince time.Time `json:"waitingSince,omitzero"`
+	// CPUMinuteUsec is the CPU time in microseconds the scope used over the last minute.
+	CPUMinuteUsec int64 `json:"cpuMinuteUsec"`
+	// MemoryBytes is the scope's memory in bytes.
+	MemoryBytes int64 `json:"memoryBytes"`
+	// OutputBytes is the number of output bytes the run has written so far.
+	OutputBytes int64 `json:"outputBytes"`
+	// OutputAt is when output last came.
+	OutputAt time.Time `json:"outputAt"`
+	// ProcessCount is the number of processes in the scope.
+	ProcessCount int `json:"processCount"`
+	// Processes lists the scope's processes, at most MaxPulseProcesses of them.
+	Processes []PulseProcess `json:"processes"`
+}
+
 // LiveOutput is a running gate child's output as its holder publishes it in LiveFileName: the newest bytes of its stdout
-// and of its stderr, the total bytes each stream has carried so far, the key lines of both so far, and the time of the
-// write on the holder's clock.
+// and of its stderr, the total bytes each stream has carried so far, the key lines of both so far, the time of the write
+// on the holder's clock, and the child's pulse. Pulse is nil, and absent from the file, for a holder launched with no
+// stall point; a holder launched with one publishes a Pulse that holds the point.
 type LiveOutput struct {
 	Stdout      string    `json:"stdout"`
 	StdoutBytes int64     `json:"stdoutBytes"`
@@ -29,6 +74,7 @@ type LiveOutput struct {
 	StderrBytes int64     `json:"stderrBytes"`
 	KeyLines    []string  `json:"keyLines"`
 	At          time.Time `json:"at"`
+	Pulse       *Pulse    `json:"pulse,omitempty"`
 }
 
 // ParseLive decodes the JSON form of a LiveOutput, as LiveFileName holds it.

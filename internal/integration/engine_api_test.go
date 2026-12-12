@@ -44,7 +44,7 @@ func (f *engineFixture) homeSessionDir(t *testing.T) string {
 func startAPIServe(t *testing.T, env []string, name string) (*orreryProcess, string) {
 	t.Helper()
 	p := startBinary(t, "orrery", env, "-L", name, "serve", "--listen", loopbackListen(t),
-		"--allow-login", exampleLogin)
+		"--control-timeout", controlTimeout, "--allow-login", exampleLogin)
 	addr := p.serveAddr(t)
 	return p, "http://" + addr
 }

@@ -293,17 +293,7 @@ func (a *Agent) gateLaunch(ctx context.Context, gate *fleetv1.GateSpec) error {
 	if live {
 		return holderLive(gate.GetSession())
 	}
-	held, err := a.cfg.Local.Launch(ctx, hostexec.Launch{
-		Scope:    gate.GetScope(),
-		StateDir: gate.GetStateDir(),
-		Session:  gate.GetSession(),
-		Path:     gate.GetPath(),
-		Args:     gate.GetArgs(),
-		Dir:      gate.GetDir(),
-		Env:      gate.GetEnv(),
-		Limit:    time.Duration(gate.GetLimit()),
-		Tail:     int(gate.GetTail()),
-	})
+	held, err := a.cfg.Local.Launch(ctx, gateLaunchOf(gate))
 	if err != nil {
 		return fmt.Errorf("node: launch gate %s: %w", gate.GetSession(), err)
 	}
@@ -311,6 +301,24 @@ func (a *Agent) gateLaunch(ctx context.Context, gate *fleetv1.GateSpec) error {
 		a.cfg.Logger.WarnContext(ctx, "node: detach a launched gate", "session", gate.GetSession(), "err", detachErr)
 	}
 	return nil
+}
+
+// gateLaunchOf returns the hostexec.Launch that starts the child gate describes, as gateLaunch makes it. The gate's stall
+// point and the number of passing runs it is read from are carried as the controller sent them.
+func gateLaunchOf(gate *fleetv1.GateSpec) hostexec.Launch {
+	return hostexec.Launch{
+		Scope:          gate.GetScope(),
+		StateDir:       gate.GetStateDir(),
+		Session:        gate.GetSession(),
+		Path:           gate.GetPath(),
+		Args:           gate.GetArgs(),
+		Dir:            gate.GetDir(),
+		Env:            gate.GetEnv(),
+		Limit:          time.Duration(gate.GetLimit()),
+		Tail:           int(gate.GetTail()),
+		StallPoint:     time.Duration(gate.GetStallPointUsec()) * time.Microsecond,
+		StallPointRuns: int(gate.GetStallPointRuns()),
+	}
 }
 
 // sessionLive reports whether the holder of session is live under stateDir. An empty stateDir holds no holder of the

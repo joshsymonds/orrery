@@ -436,7 +436,7 @@ func TestPlaceCaptureUnderRunnerPlacedSameWay(t *testing.T) {
 			rig := captureTestNewRig(t, st, "")
 			pools := &placePools{placed: c.placed}
 			captures := NewCaptures(CapturesConfig{
-				Store: rig.st, Steps: rig.steps, Deliver: rig.deliveries.deliver, Pools: pools,
+				Store: rig.st, Steps: rig.steps, Pools: pools,
 				Environ: rig.environ, StateDir: rig.stateDir, GateStateDir: rig.gateRoot,
 			})
 			t.Cleanup(captures.Close)
@@ -450,7 +450,7 @@ func TestPlaceCaptureUnderRunnerPlacedSameWay(t *testing.T) {
 			if capture.Runner != "alpha" {
 				t.Fatalf("stored runner = %q, want alpha", capture.Runner)
 			}
-			got := captureTestDelivered(t, captures, rig.deliveries, 1)
+			got := captureTestDelivered(t, captures, rig.ends, 1)
 			// The runner's line, if the place runs one, comes before the capture's own output.
 			want := strings.TrimSuffix(c.stdout, "gate ran\n") + "at commit\n"
 			if len(got) != 1 || !strings.Contains(got[0].Text, "exit: 0\n") ||

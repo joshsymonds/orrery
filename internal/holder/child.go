@@ -44,6 +44,11 @@ type ChildConfig struct {
 	// GateTail is the number of newest bytes a gate keeps of each of its stdout and stderr in its exit record, from 1 to
 	// MaxGateTail. Zero takes 8 KiB. It is read only when GateLimit is positive.
 	GateTail int
+	// StallPoint is the stall point of the gate's command: the stall past which its run is exceptional. Zero for none. It
+	// is read only when GateLimit is positive.
+	StallPoint time.Duration
+	// StallPointRuns is the number of passing runs StallPoint is read from. It is read only when GateLimit is positive.
+	StallPointRuns int
 	// GateLimitSignal is a test seam that replaces the timer of GateLimit: with it set and GateLimit positive, the limit
 	// is reached when a process opens the FIFO at this path for writing, and Clock never times it. Clock still times the
 	// grace. A path that cannot be opened stops the child, and the failure is reported in Exit. Empty takes the timer.
@@ -67,6 +72,10 @@ type Child struct {
 	kill func(pgid int, sig syscall.Signal) error
 	// escalated closes when the stop's escalation returns, so a test can wait for the escalation to end.
 	escalated chan struct{}
+	// stallPoint and stallPointRuns are the stall point the child was started with and its run count, as its live pulse
+	// publishes them.
+	stallPoint     time.Duration
+	stallPointRuns int
 
 	stopOnce sync.Once
 
@@ -108,14 +117,16 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 		}
 	}
 	child := &Child{
-		proc:      started,
-		spool:     spool,
-		clock:     cfg.Clock,
-		grace:     cfg.Grace,
-		gate:      gate,
-		done:      make(chan struct{}),
-		kill:      cfg.kill,
-		escalated: make(chan struct{}),
+		proc:           started,
+		spool:          spool,
+		clock:          cfg.Clock,
+		grace:          cfg.Grace,
+		gate:           gate,
+		done:           make(chan struct{}),
+		kill:           cfg.kill,
+		escalated:      make(chan struct{}),
+		stallPoint:     cfg.StallPoint,
+		stallPointRuns: cfg.StallPointRuns,
 	}
 	if gate {
 		// The limit is armed here, before the child is observed to run, so it counts from the child's start.
@@ -201,11 +212,12 @@ func (c *Child) Exit(reason string) Exit {
 }
 
 // live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
-// of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far.
+// of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far. A child
+// started with a stall point carries a pulse that holds the point and its run count, and no other sample yet.
 func (c *Child) live(at time.Time) LiveOutput {
 	stdout, stdoutBytes := c.proc.StdoutTailCounted()
 	stderr, stderrBytes := c.proc.StderrCounted()
-	return LiveOutput{
+	live := LiveOutput{
 		Stdout:      newestBytes(stdout, liveTailBytes),
 		StdoutBytes: stdoutBytes,
 		Stderr:      newestBytes(stderr, liveTailBytes),
@@ -213,6 +225,13 @@ func (c *Child) live(at time.Time) LiveOutput {
 		KeyLines:    c.proc.KeyLines(),
 		At:          at,
 	}
+	if c.stallPoint > 0 {
+		live.Pulse = &Pulse{
+			StallPointUsec: c.stallPoint.Microseconds(),
+			StallPointRuns: c.stallPointRuns,
+		}
+	}
+	return live
 }
 
 // limitAfter stops the child once limit fires, unless the child is reaped first. A child that is stopped this way

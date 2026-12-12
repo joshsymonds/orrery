@@ -1,9 +1,9 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, node, desk, mcp, epic, contract, run, gate, evidence, hold,
-// step, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on
-// the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and send
-// run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's, not
-// the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
+// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, hold,
+// holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
+// act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
+// send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
+// not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
 package main
 
 import (
@@ -117,7 +117,11 @@ subcommands:
   open [--remote] [--intent TEXT] [ARGS...]     switch to the plan for ARGS, or to the picker; attach outside tmux
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
-  mcp                                           serve the step tools over MCP on stdio until stdin closes
+  mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
+                                                --step serves only the step tools, for a step session
+  tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
+                                                result; tool --help lists the tools and their descriptions, and
+                                                tool NAME --help the tool's input schema
   epic create FILE|-                            create an epic from the JSON in FILE, or on stdin for -: the accepted
                                                 contract's id, with base, decisions and workflow
   epic get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] [--limit N]
@@ -137,6 +141,10 @@ subcommands:
   epic kick ID TEXT                             record TEXT as your decision on an idle epic and wake its planner
                                                 with it at the epic's next plan run; refused for a paused, parked
                                                 or ended epic
+  epic take-main ID REASON                      ask an epic that is still being built to take origin's default
+                                                branch: once no batch is being integrated, merge it into the
+                                                epic's stored base, check the merge and move the epic to it;
+                                                refused for an epic in release or in a final phase
   epic retry ID [NODE]                          end an epic's park, or rerun NODE's parked runs or its failed
                                                 latest integrate run
   epic release ID                               resume a stopped release at its first unfinished step, or
@@ -161,8 +169,6 @@ subcommands:
                                                 every stored route; print the seat and context counts it stores
   blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
                                                 fault with its line, FILE:LINE: REASON, and exit 1
-  cron list                                     print this session's orrery cron jobs
-  cron delete ID                                cancel the orrery cron job ID of this session
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
@@ -172,31 +178,6 @@ subcommands:
                                                 room; print its output, and exit with its status
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
-  step resume ID                                resume a step a usage limit holds, through orreryd
-  step status ID                                print a step as one line of JSON, through orreryd
-  step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]
-                                                print one check of a step and a slice of its output, 40 lines
-                                                from its end by default, through orreryd
-  evidence run EPIC ITEM REVISION PHASE         run an item's evidence at a revision for one phase, red or green
-  evidence list EPIC                            list an epic's evidence runs and the artifacts each kept
-  evidence get RUN [NAME]                       write an artifact's bytes to stdout, or the run's log without NAME
-  evidence capture --commit SHA --brief RUN [--brief RUN]... [--runner NAME] [--file PATH]... -- ARGV...
-                                                as an epic's evidence gatherer, run ARGV at SHA as a capture of
-                                                the briefs; print its id, and attach it to them when it ends
-  evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
-  evidence captures --commit SHA                list the captures at a commit, one rendered line each
-  evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
-  failures [--repository PATH] [--open] [--search WORD]
-                                                list the failure ledger's items, each with its description and
-                                                under its repository, or only the items of the repository PATH;
-                                                --open lists only open items, --search only those whose package,
-                                                test, file, sign, kind or description holds WORD
-  failures show ITEM                            print a ledger item's identity, description, state, words and maker,
-                                                then each of its occurrences
-  failures set [--epic EPIC] [--quote TEXT | --reason TEXT [--design ID --delegation N]] ITEM STATE WORDS...
-                                                move a ledger item to STATE with WORDS, its fixing EPIC and its
-                                                maker: owner_serve, owner_conversation with --quote, or conversation
-                                                with --reason; print its new state, fixing epic and maker
   runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
                                                 the runs of the repository PATH
   runs show ID                                  print a process run's fields, then its tests, longest first
@@ -258,11 +239,24 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
-// routesName and stepName are the names of the routes and step subcommands.
+// orDash returns text, or a dash when text is empty, so that each field a listing prints is one word.
+func orDash(text string) string {
+	if text == "" {
+		return "-"
+	}
+	return text
+}
+
+// evidenceName, routesName, stepName and toolName are the names of the evidence, routes, step and tool subcommands.
 const (
-	routesName = "routes"
-	stepName   = "step"
+	evidenceName = "evidence"
+	routesName   = "routes"
+	stepName     = "step"
+	toolName     = "tool"
 )
+
+// cronVerb is the name of the subcommand `orrery cron`, a form the tool table replaced.
+const cronVerb = "cron"
 
 // globals holds the flags that come before the subcommand, and the clock the retries of the commands that take one wait
 // on, which run sets.
@@ -385,12 +379,12 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
 	case "epic":
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "contract", cronVerb:
-		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", commandName, "evidence", routesName, "gateway", "node", "pools", failuresName, runsName:
+	case "contract":
+		return runContract(ctx, opts, args, stdout, getenv)
+	case "run", "gate", commandName, evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
-		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
+		return runOwnerAction(ctx, opts, name, args, stderr, getenv)
 	case "holder", releasestep.Command:
 		return orrerydCommand(ctx, name, args, stdout, stderr, getenv)
 	case "session":
@@ -400,8 +394,30 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	}
 }
 
-// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. Any other
-// name goes on to dispatchTmux.
+// removedFormTools returns the tools that serve the form name, which the tool table replaced, or "" when name is no
+// removed form. Each removed form exits 2 with a usage error, whatever its arguments, a help flag included.
+func removedFormTools(name string) string {
+	switch name {
+	case cronVerb:
+		return "cron_list and cron_delete"
+	case "failures":
+		return "failure_list, failure_get and failure_set"
+	}
+	return ""
+}
+
+// isRemovedForm reports whether name is a subcommand whose form the tool table replaced.
+func isRemovedForm(name string) bool {
+	return removedFormTools(name) != ""
+}
+
+// removedFormUsage returns the usage error of the removed form name, which names the tools that serve it.
+func removedFormUsage(name string) error {
+	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
+}
+
+// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. The
+// removed forms are refused here too. Any other name goes on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -416,6 +432,8 @@ func dispatchLocal(
 		return blueprintCommand(args, stderr)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
+	case cronVerb, "failures":
+		return removedFormUsage(name)
 	}
 	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }
@@ -423,9 +441,13 @@ func dispatchLocal(
 // asksHelp reports whether rest, a subcommand and its arguments, asks for the usage: a help flag as the subcommand's
 // first argument, or, for a subcommand that takes a verb, as the verb's first argument. A help flag any later is left
 // to the command, where it may be text or part of an argv it runs, and commands that parse flags return flag.ErrHelp
-// for one among them. hook reads none, since a hook prints nothing.
+// for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
+// --help lists the tools and its NAME --help describes one. A removed form reads none either, since it is refused with
+// any argument, a help flag included. step is no longer a subcommand, so a help flag after it is one of the arguments
+// it refuses, and evidence, whose forms are gone, answers every argument with the usage error that names the tools.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) || rest[0] == stepName ||
+		rest[0] == evidenceName {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -444,8 +466,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, runsName, "debug",
-		"blueprint", commandName:
+	case "epic", "contract", "session", routesName, runsName, "debug", "blueprint", commandName:
 		return true
 	}
 	return false
@@ -477,22 +498,12 @@ func dispatchTmux(ctx context.Context, opts globals, name string, args []string,
 	}
 }
 
-// contractOrCron runs `orrery contract` or `orrery cron`. Both call a service on the session socket with the caller's
-// session, and dispatch names them in one case.
-func contractOrCron(ctx context.Context, opts globals, name string, args []string, stdout io.Writer,
-	getenv func(string) string) error {
-	if name == cronVerb {
-		return runCron(ctx, opts, args, stdout, getenv)
-	}
-	return runContract(ctx, opts, args, stdout, getenv)
-}
-
-// runOwnerAction runs `orrery hold` or `orrery step`, the owner's commands that orreryd answers over the session socket.
-// Both retry a call orreryd answers Unavailable. Only step writes to stdout.
-func runOwnerAction(ctx context.Context, opts globals, name string, args []string, stdout, stderr io.Writer,
+// runOwnerAction runs `orrery hold`, the owner's command that orreryd answers over the session socket, and refuses
+// `orrery step`: step is no longer a command, and its forms are the step tools, which `orrery tool` runs.
+func runOwnerAction(ctx context.Context, opts globals, name string, args []string, stderr io.Writer,
 	getenv func(string) string) error {
 	if name == stepName {
-		return runStep(ctx, opts, args, stdout, stderr, getenv)
+		return toolUsagef("step is no longer a subcommand; its tools are step_status, step_check and step_resume")
 	}
 	return runHold(ctx, opts, args, stderr, getenv)
 }
@@ -546,10 +557,9 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, runs
-// reads the process run record, and evidence runs an item's evidence or reads it back. gateway and node are not among
-// those: gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are dispatched here only
-// to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, runs reads the process run record, and tool runs a
+// tool of the tool table. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and
+// node runs the host itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -562,6 +572,10 @@ func orreryCommand(
 	switch name {
 	case "run":
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case evidenceName:
+		return evidenceGone()
+	case toolName:
+		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
 		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case commandName:
@@ -574,13 +588,36 @@ func orreryCommand(
 		return runGateway(ctx, args, stderr, getenv)
 	case "node":
 		return runNode(ctx, opts, args, stderr, getenv)
-	case failuresName:
-		return runFailures(ctx, opts, args, stdout, stderr, getenv)
 	case runsName:
 		return runRuns(ctx, opts, args, stdout, stderr, getenv)
 	default:
-		return runEvidence(ctx, opts, args, stdout, stderr, getenv)
+		return fmt.Errorf("orrery: %s is not a command orreryCommand runs", name)
 	}
+}
+
+// evidenceGone answers `orrery evidence` with any arguments, bare included. Its forms are gone: each of its tools is
+// reached as an MCP tool or as `orrery tool NAME` with its arguments as JSON on stdin, and the usage error says where
+// the tools are listed.
+func evidenceGone() error {
+	return toolUsagef("evidence: its forms are gone; its tools are reached as MCP tools or as `orrery tool NAME` " +
+		"with JSON on stdin")
+}
+
+// evidenceCall calls call and retries it while retryable accepts its error and rpcretry.Window has not passed on
+// clock. It returns the response of the call that succeeded. The process run record calls through it as well.
+func evidenceCall[Reply any](
+	ctx context.Context,
+	clock rpcretry.Clock,
+	retryable func(error) bool,
+	call func(context.Context) (*connect.Response[Reply], error),
+) (*connect.Response[Reply], error) {
+	var res *connect.Response[Reply]
+	err := rpcretry.Do(ctx, clock, retryable, func(callCtx context.Context) error {
+		var callErr error
+		res, callErr = call(callCtx)
+		return callErr
+	})
+	return res, errors.Join(err)
 }
 
 // tmuxCommand runs a subcommand that talks to the tmux server named by opts: open, or one of runTmux's commands.
@@ -699,39 +736,27 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 	return pushStore, store.NewPooledReader(dbPath), nil
 }
 
-// runMCP runs `orrery mcp`. It serves the step, epic, contract, evidence, cron, design, stage and failure tools over
-// MCP on stdin and stdout until stdin closes. The step, epic, contract, evidence, cron, design, stage and failure
-// services are the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
+// runMCP runs `orrery mcp`. With no argument it serves the step, epic, contract, evidence, cron, design, stage and
+// failure tools over MCP on stdin and stdout until stdin closes. With --step it serves only the step tools, with the
+// step instructions, which is the server a step session launches. Any other argument is a usage error. The tools are
+// the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
 func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {
-	if len(args) > 0 {
-		return usagef("mcp takes no arguments")
+	step := false
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "--step":
+		step = true
+	default:
+		return usagef("mcp takes no arguments but --step")
 	}
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
-	sessionSocket := protocol.SessionSocketPath(socket)
-	steps := enginev1connect.NewStepsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	epics := enginev1connect.NewEpicsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	contracts := enginev1connect.NewContractsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	evidence := enginev1connect.NewEvidenceClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL)
-	crons := enginev1connect.NewCronsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	designs := enginev1connect.NewDesignsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	stage := enginev1connect.NewStageClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	server, err := stepmcp.NewServer(steps, epics, contracts, evidence,
-		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
-		stepmcp.WithFailures(failures))
-	if err != nil {
-		return fmt.Errorf("mcp: %w", err)
+	server := table.Server()
+	if step {
+		server = table.StepServer()
 	}
 	if err := server.Serve(ctx, stdin, stdout); err != nil {
 		return fmt.Errorf("mcp: %w", err)
@@ -739,31 +764,78 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 	return nil
 }
 
-// runEpic runs `orrery epic`. It calls the epic tools on the session socket beside the daemon socket, as runMCP does,
-// so the command opens no listener and no store.
+// runEpic runs `orrery epic`. It calls the epic tools of newToolTable on the session socket beside the daemon socket,
+// as runMCP does, and reads the Epics client directly for lineage, so the command opens no listener and no store.
 func runEpic(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout, stderr io.Writer,
 	getenv func(string) string) error {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
 		return fmt.Errorf("epic: %w", err)
 	}
+	table, err := newToolTable(opts, getenv)
+	if err != nil {
+		return fmt.Errorf("epic: %w", err)
+	}
 	sessionSocket := protocol.SessionSocketPath(socket)
 	epics := enginev1connect.NewEpicsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	return epicCommand(ctx, epics, args, stdin, stdout, stderr)
+	return epicCommand(ctx, table, epics, args, stdin, stdout, stderr)
 }
 
-// runContract runs `orrery contract`. It calls the contract tools on the session socket beside the daemon socket, as
-// runEpic does, so the command opens no listener and no store.
+// runContract runs `orrery contract`. It calls the contract tools of newToolTable on the session socket beside the
+// daemon socket, as runEpic does, so the command opens no listener and no store.
 func runContract(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("contract: %w", err)
 	}
-	sessionSocket := protocol.SessionSocketPath(socket)
-	contracts := enginev1connect.NewContractsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	return contractCommand(ctx, contracts, args, stdout)
+	return contractCommand(ctx, table, args, stdout)
+}
+
+// serveOptions is the parsed command line of `orrery serve`. controlTimeout is the --control-timeout test seam: the
+// bound of each call serve forwards to orreryd, or zero for the server's default.
+type serveOptions struct {
+	listen         string
+	metricsListen  string
+	logins         listFlag
+	pushHosts      listFlag
+	fleetSecret    string
+	controlTimeout time.Duration
+}
+
+// parseServeFlags parses the arguments of `orrery serve`. --listen and at least one --allow-login are required, and no
+// --push-host gives the default push host. --control-timeout is a test seam the usage text does not list: a test that
+// runs serve as a binary bounds its forwards to orreryd with a duration no passing run reaches, so that a forward a
+// loaded machine carries out slowly is not cut off as late. A negative one is a usage error.
+func parseServeFlags(args []string) (serveOptions, error) {
+	flags := flag.NewFlagSet("orrery serve", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var parsed serveOptions
+	flags.StringVar(&parsed.listen, "listen", "", "loopback address to serve on")
+	flags.StringVar(&parsed.metricsListen, "metrics-listen", "", "loopback address to serve /metrics on")
+	flags.Var(&parsed.logins, "allow-login", "Tailscale login the API admits, repeatable")
+	flags.Var(&parsed.pushHosts, "push-host", "push relay host a subscription may name, repeatable")
+	flags.StringVar(&parsed.fleetSecret, "fleet-secret", "",
+		"file that holds the fleet secret of the hosts.toml agents")
+	flags.DurationVar(&parsed.controlTimeout, "control-timeout", 0,
+		"test seam: bound of each call forwarded to orreryd, in place of the default")
+	if err := flags.Parse(args); err != nil {
+		return serveOptions{}, usagef("serve: %w", err)
+	}
+	switch {
+	case flags.NArg() > 0:
+		return serveOptions{}, usagef("serve: unexpected argument %q", flags.Arg(0))
+	case parsed.listen == "":
+		return serveOptions{}, usagef("serve: --listen is required")
+	case len(parsed.logins) == 0:
+		return serveOptions{}, usagef("serve: at least one --allow-login is required")
+	case parsed.controlTimeout < 0:
+		return serveOptions{}, usagef("serve: --control-timeout must not be negative")
+	}
+	if len(parsed.pushHosts) == 0 {
+		parsed.pushHosts = listFlag{push.DefaultPushHost}
+	}
+	return parsed, nil
 }
 
 // runServe runs `orrery serve`. It serves the HTTP API for the tmux server named by opts on the loopback address
@@ -771,35 +843,15 @@ func runContract(ctx context.Context, opts globals, args []string, stdout io.Wri
 // that loopback address.
 func runServe(ctx context.Context, opts globals, args []string, getenv func(string) string,
 	stderr io.Writer) (err error) {
-	flags := flag.NewFlagSet("orrery serve", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	listen := flags.String("listen", "", "loopback address to serve on")
-	metricsListen := flags.String("metrics-listen", "", "loopback address to serve /metrics on")
-	var logins listFlag
-	flags.Var(&logins, "allow-login", "Tailscale login the API admits, repeatable")
-	var pushHosts listFlag
-	flags.Var(&pushHosts, "push-host", "push relay host a subscription may name, repeatable")
-	fleetSecret := flags.String("fleet-secret", "", "file that holds the fleet secret of the hosts.toml agents")
-	if err := flags.Parse(args); err != nil {
-		return usagef("serve: %w", err)
-	}
-	if flags.NArg() > 0 {
-		return usagef("serve: unexpected argument %q", flags.Arg(0))
-	}
-	if *listen == "" {
-		return usagef("serve: --listen is required")
-	}
-	if len(logins) == 0 {
-		return usagef("serve: at least one --allow-login is required")
-	}
-	if len(pushHosts) == 0 {
-		pushHosts = listFlag{push.DefaultPushHost}
+	parsed, err := parseServeFlags(args)
+	if err != nil {
+		return err
 	}
 	tmux, err := tmuxctl.New(opts.server)
 	if err != nil {
 		return fmt.Errorf("tmux server: %w", err)
 	}
-	pushStore, sessions, err := openServeStores(getenv, pushHosts)
+	pushStore, sessions, err := openServeStores(getenv, parsed.pushHosts)
 	if err != nil {
 		return err
 	}
@@ -808,15 +860,16 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	defer func() { err = errors.Join(err, sessions.Close()) }()
 	cfg := serveSessionConfig(opts, getenv)
 	home := getenv("HOME")
-	metrics, handlerOptions, err := serveMetrics(*metricsListen)
+	metrics, handlerOptions, err := serveMetrics(parsed.metricsListen)
 	if err != nil {
 		return err
 	}
 	shutdown := make(chan struct{})
-	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
+	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, parsed.logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
+	cfg.ControlTimeout = parsed.controlTimeout
 	cfg.Devices = sessions
-	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
+	if err := setServeHosts(&cfg, getenv, parsed.fleetSecret); err != nil {
 		return err
 	}
 	cfg.Picker = servePickerConfig(tmux, getenv)
@@ -829,7 +882,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 		return fmt.Errorf("serve: %w", err)
 	}
 
-	return serveListening(ctx, *listen, *metricsListen, handler, shutdown, metrics, stderr)
+	return serveListening(ctx, parsed.listen, parsed.metricsListen, handler, shutdown, metrics, stderr)
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket

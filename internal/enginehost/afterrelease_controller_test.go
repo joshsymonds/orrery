@@ -115,7 +115,6 @@ func newAfterReleaseCtlFixture(t *testing.T, judges ...evidenceRunJudge) afterRe
 		Store:        st,
 		Steps:        captureTestSteps{captureTestStep: {ID: captureTestStep}},
 		Briefs:       f.ev,
-		Deliver:      func(context.Context, DeliverRequest) error { return nil },
 		Hosts:        hosts,
 		Controller:   afterReleaseCtlController,
 		Pools:        &fakeGatePools{},

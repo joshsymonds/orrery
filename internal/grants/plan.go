@@ -66,24 +66,24 @@ type Need struct {
 
 // Waiting is a request for members from Project, made of Needs in order. Kind is what the request runs for, and Host is
 // the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
-// cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
-// UnreadAdmit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
+// cost. Admitted is set when a ruling admits the request on the machines it is judged on, whatever room they have (see
+// Admit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
 // the request has no routes. A request with Candidates is judged on each candidate's machine, not on the machine its
 // expectation names (see admit). Unlisted names the launched classes among Candidates whose machines are not listed
 // since a run last went to one of their instances, so an idle instance of one waits for its list (see place).
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
-	ID          string
-	Project     string
-	Needs       []Need
-	Kind        Kind
-	Host        string
-	Expected    Expectation
-	AdmitUnread bool
-	Candidates  []Candidate
-	Unlisted    []string
-	Unsampled   []string
+	ID         string
+	Project    string
+	Needs      []Need
+	Kind       Kind
+	Host       string
+	Expected   Expectation
+	Admitted   bool
+	Candidates []Candidate
+	Unlisted   []string
+	Unsampled  []string
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
@@ -129,17 +129,21 @@ const KindStepGate Kind = "step gate"
 // time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
 // on, with no /cpus suffix; empty means each host the request's needs name. GPU is the GPUs the command is expected to
 // keep busy and VRAMBytes its video memory in bytes, both zero when not measured. Instance is the instance of a
-// launched class's machine that the command's newest run reported, empty when none did.
+// launched class's machine that the command's newest run reported, empty when none did. StallPointUsec is the largest
+// longest stall, in microseconds, among the newest 10 passing runs of the command that recorded one, and StallPointRuns
+// is how many runs that is; both are zero when none did.
 type Expectation struct {
-	PeakBytes int64   `json:"peakBytes"`
-	CPUUsec   int64   `json:"cpuUsec"`
-	RunUsec   int64   `json:"runUsec"`
-	WorkUsec  int64   `json:"workUsec"`
-	Measured  bool    `json:"measured"`
-	Machine   string  `json:"machine"`
-	GPU       float64 `json:"gpu,omitempty"`
-	VRAMBytes int64   `json:"vramBytes,omitempty"`
-	Instance  string  `json:"instance,omitempty"`
+	PeakBytes      int64   `json:"peakBytes"`
+	CPUUsec        int64   `json:"cpuUsec"`
+	RunUsec        int64   `json:"runUsec"`
+	WorkUsec       int64   `json:"workUsec"`
+	Measured       bool    `json:"measured"`
+	Machine        string  `json:"machine"`
+	GPU            float64 `json:"gpu,omitempty"`
+	VRAMBytes      int64   `json:"vramBytes,omitempty"`
+	Instance       string  `json:"instance,omitempty"`
+	StallPointUsec int64   `json:"stallPointUsec,omitempty"`
+	StallPointRuns int     `json:"stallPointRuns,omitempty"`
 }
 
 // Cores is the number of cores the command was expected to keep busy: its CPU time over WorkUsec when WorkUsec is set,
@@ -178,7 +182,7 @@ type HostState struct {
 }
 
 // HostView is a host's state as the broker holds it. Read reports whether State was read, and Unread says why it was
-// not.
+// not. A host no sample has read or failed on yet has no view (see Waiting.Unsampled).
 type HostView struct {
 	Host   string
 	State  HostState
@@ -197,11 +201,13 @@ type Settling struct {
 }
 
 // Running is a granted run with a Kind, as judged at its grant. Machine is the machine the run counts on, from its
-// grant on: the machine its expectation names, else the host its request names.
+// grant on: the machine its expectation names, else the host its request names. Unseen is set while no reading of
+// Machine has been taken since the run was granted, so the reading Plan judges by cannot show the run yet.
 type Running struct {
 	Grant    string
 	Machine  string
 	Expected Expectation
+	Unseen   bool
 }
 
 // MachineSize is a machine's size as fleet_machines keeps it: its CPUs and its memory in bytes. Machine names it with
@@ -218,17 +224,23 @@ type MachineSize struct {
 type WaitReason string
 
 // Reasons a request waits. WaitGPU and WaitVRAM are a request that waits for GPUs or video memory a machine has free,
-// and WaitListing is a request that waits for a class's machines to be listed.
+// and WaitListing is a request that waits for a class's machines to be listed. WaitSettling is a request that waits for
+// an instance with neither a reading nor a size to end the run on it. WaitFreshReading is an unsized request that waits
+// for a reading of its machine taken after the last unsized run was granted there, and WaitNoReading is an unsized
+// request on a machine with no reading to judge it by, which waits for a ruling to admit it (see
+// hostLedger.fitsUnsized).
 const (
-	WaitMemory     WaitReason = "memory"
-	WaitCores      WaitReason = "cores"
-	WaitCap        WaitReason = "cap"
-	WaitSettling   WaitReason = "settling"
-	WaitMembers    WaitReason = "members"
-	WaitHostUnread WaitReason = "host unread"
-	WaitGPU        WaitReason = "gpu"
-	WaitVRAM       WaitReason = "vram"
-	WaitListing    WaitReason = "listing"
+	WaitMemory       WaitReason = "memory"
+	WaitCores        WaitReason = "cores"
+	WaitCap          WaitReason = "cap"
+	WaitSettling     WaitReason = "settling"
+	WaitMembers      WaitReason = "members"
+	WaitHostUnread   WaitReason = "host unread"
+	WaitGPU          WaitReason = "gpu"
+	WaitVRAM         WaitReason = "vram"
+	WaitListing      WaitReason = "listing"
+	WaitFreshReading WaitReason = "awaiting a fresh reading"
+	WaitNoReading    WaitReason = "unsized with no reading"
 )
 
 // Wait says why the request named Request waits.
@@ -303,6 +315,7 @@ func Plan(
 		byKey[poolKey{host: p.Host, name: p.Name}] = p
 	}
 	ledgers := newAdmission(hosts, machines, settling, running)
+	ledgers.awaitSamples(waiting)
 	unlisted := unlistedClasses(waiting)
 	reserved := make(map[Member]bool)
 	reservedFor := make(map[poolProject]int)
@@ -397,22 +410,23 @@ func planNeeds(byKey map[poolKey]PoolView, request Waiting, reserved map[Member]
 type admission map[string]*hostLedger
 
 // hostLedger is one machine's admission state: its node agent's view and its size when it has them, the memory its
-// settling runs still need, the sized runs in running on it and the sized requests granted on it during the call, and
-// whether an unsized run is in running on it or an unsized request was granted on it during the call.
+// settling runs still need, the runs in running on it and the requests granted on it during the call. awaited is set
+// when the machine is a host whose first sample a waiting request still waits for. unseen counts the unsized runs on the
+// machine that its reading cannot show yet (see countUnsized).
 type hostLedger struct {
-	view              HostView
-	hasView           bool
-	size              MachineSize
-	hasSize           bool
-	settlingRest      int64
-	running           load
-	runningUnmeasured bool
-	granted           load
-	grantedUnmeasured bool
+	view         HostView
+	hasView      bool
+	awaited      bool
+	size         MachineSize
+	hasSize      bool
+	settlingRest int64
+	running      load
+	granted      load
+	unseen       int
 }
 
-// load is what the sized runs on a machine hold: the peak memory of them in bytes, their cores, their GPUs, their video
-// memory in bytes, and how many there are.
+// load is what the runs on a machine hold: the peak memory of them in bytes, their cores, their GPUs, their video memory
+// in bytes, and how many there are. An unsized run is one of the runs and holds none of the amounts.
 type load struct {
 	peak  int64
 	cores float64
@@ -421,13 +435,17 @@ type load struct {
 	runs  int
 }
 
-// add adds a sized run with the expectation exp to the load.
+// add adds a run with the expectation exp to the load: a sized run adds its peak, cores, GPUs and video memory, and an
+// unsized one, of which nothing is known, adds none.
 func (x *load) add(exp Expectation) {
+	x.runs++
+	if !exp.Measured {
+		return
+	}
 	x.peak += exp.PeakBytes
 	x.cores += exp.Cores()
 	x.gpu += exp.GPU
 	x.vram += exp.VRAMBytes
-	x.runs++
 }
 
 // room is what a machine has free for a sized request: its memory in bytes, its cores, its GPUs and its video memory in
@@ -456,13 +474,22 @@ func newAdmission(hosts []HostView, machines []MachineSize, settling []Settling,
 	}
 	for _, run := range running {
 		ledger := ledgers.of(run.Machine)
-		if !run.Expected.Measured {
-			ledger.runningUnmeasured = true
-			continue
-		}
 		ledger.running.add(run.Expected)
+		if !run.Expected.Measured {
+			ledger.countUnsized(run.Unseen)
+		}
 	}
 	return ledgers
+}
+
+// awaitSamples marks each host a waiting request is read on that no sample has read or failed on yet (see
+// Waiting.Unsampled), so a request judged on it waits for that first sample as it does for an unread host.
+func (a admission) awaitSamples(waiting []Waiting) {
+	for _, request := range waiting {
+		for _, host := range request.Unsampled {
+			a.of(host).awaited = true
+		}
+	}
 }
 
 // of returns the ledger of machine, making an empty one when the machine has none yet.
@@ -487,7 +514,7 @@ func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, 
 	}
 	machines := judgedOn(request)
 	for _, machine := range machines {
-		if reason := a.of(machine).fits(request.Expected, request.AdmitUnread, false); reason != "" {
+		if reason := a.of(machine).fits(request.Expected, request.Admitted, false); reason != "" {
 			return Candidate{}, reason
 		}
 	}
@@ -512,7 +539,7 @@ func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, 
 	for i, candidate := range request.Candidates {
 		l := a.of(candidate.Machine)
 		spare, _ := l.free()
-		reason := l.fits(request.Expected, request.AdmitUnread, candidate.Instance != "")
+		reason := l.fits(request.Expected, request.Admitted, candidate.Instance != "")
 		if reason == "" && candidate.Instance != "" && !l.busy() && unlisted[candidate.Class] {
 			reason, listing = WaitListing, true
 		}
@@ -547,15 +574,17 @@ func judgedOn(request Waiting) []string {
 }
 
 // fits reports why a request with the expectation exp does not fit on the machine, or the empty reason when it does.
-// instance is set when the machine is an instance candidate. An instance candidate with neither a reading nor a size
-// takes a request only while nothing runs on the machine, so that its first run sizes it, and it waits for settling
-// otherwise. An unsized request needs no reading and no size: it fits when no unsized run in running is on the machine
-// and no unsized request was granted on it this call, and otherwise it waits for settling. A sized request on a machine
-// whose node agent's view was not read waits for the host, except one a ruling admits there unread (admitUnread), which
-// fits: with no readings there is nothing to judge it by, and the ruling has judged it. A sized request on any other
-// machine fits when its room holds it (see room.lacks), and it waits for the host when the machine has neither a
-// reading nor a size. The memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
-func (l *hostLedger) fits(exp Expectation, admitUnread, instance bool) WaitReason {
+// A request a ruling admits (admitted) fits whatever the machine holds: the ruling has judged it, so the machine's
+// room, reading and size are not asked (see Admit). instance is set when the machine is an instance candidate. An
+// instance candidate with neither a reading nor a size takes a request only while nothing runs on the machine, so that
+// its first run sizes it, and it waits for settling otherwise. An unsized request is judged by fitsUnsized. A sized
+// request on a machine whose node agent's view was not read waits for the host, and so does one on a machine with
+// neither a reading nor a size. A sized request on any other machine fits when its room holds it (see room.lacks). The
+// memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
+func (l *hostLedger) fits(exp Expectation, admitted, instance bool) WaitReason {
+	if admitted {
+		return ""
+	}
 	spare, known := l.free()
 	if instance && !known {
 		if l.busy() {
@@ -564,24 +593,53 @@ func (l *hostLedger) fits(exp Expectation, admitUnread, instance bool) WaitReaso
 		return ""
 	}
 	if !exp.Measured {
-		if l.runningUnmeasured || l.grantedUnmeasured {
-			return WaitSettling
-		}
-		return ""
+		return l.fitsUnsized()
 	}
-	if l.hasView && !l.view.Read {
-		if admitUnread {
-			return ""
-		}
-		return WaitHostUnread
-	}
-	if !known {
+	if (l.hasView && !l.view.Read) || !known {
 		return WaitHostUnread
 	}
 	return spare.lacks(exp)
 }
 
-// free is the room the machine has for a sized request: from its reading when it has one read, else from its size, and
+// fitsUnsized reports why an unsized request does not fit on the machine, or the empty reason when it does. This and
+// countUnsized are the whole of how an unsized request is judged and counted at admission. An unsized request names no
+// amount and counts as none, so only a reading can judge it: the reading's busy CPUs and available memory show each run
+// once it has started.
+//
+//   - On a machine with a reading, it fits while the room that reading leaves is not overdrawn (see free), and
+//     otherwise it waits for the memory or the cores the room lacks. It is paced by the readings: while an unsized run
+//     is on the machine that the reading cannot show yet, granted since the reading was taken or earlier in this call,
+//     it waits with WaitFreshReading, so two unsized runs never land on one stale reading. The next reading taken after
+//     that grant lifts the wait, whether or not the run has ended.
+//   - On a host whose state was not read, or whose first sample is not in yet, it waits for the host, as a sized
+//     request does.
+//   - On a machine with no reading at all, such as one known only by its size, nothing shows an unsized run and nothing
+//     counts one, so the engine cannot judge it: it waits with WaitNoReading until a ruling admits it (see AdmitRuling).
+func (l *hostLedger) fitsUnsized() WaitReason {
+	switch {
+	case l.hasView && l.view.Read:
+		if l.unseen > 0 {
+			return WaitFreshReading
+		}
+		spare, _ := l.free()
+		return spare.lacks(Expectation{})
+	case l.hasView || l.awaited:
+		return WaitHostUnread
+	default:
+		return WaitNoReading
+	}
+}
+
+// countUnsized counts an unsized run on the machine: one in running, with unseen set while no reading of the machine
+// was taken since its grant, or one granted during the call, which the call's reading cannot show. It holds no memory
+// and no cores, and fitsUnsized reads only the runs the reading cannot show yet.
+func (l *hostLedger) countUnsized(unseen bool) {
+	if unseen {
+		l.unseen++
+	}
+}
+
+// free is the room the machine has for a request: from its reading when it has one read, else from its size, and
 // false when it has neither. A reading gives the free cores as its CPUs less the larger of its busy CPUs and the cores
 // counted on the machine, the free GPUs as its GPUs less the larger of its GPUBusy and the GPUs counted, and the free
 // video memory as its VRAMBytes less the larger of its VRAMUsed and the video memory counted. The counted amounts are
@@ -611,9 +669,19 @@ func (l *hostLedger) free() (room, bool) {
 	}
 }
 
-// lacks reports why the room does not hold a sized request with the expectation exp: it checks memory, then cores, then
+// readingRoom is the room the reading state shows, with nothing counted against it: its available memory, its CPUs less
+// its busy CPUs, its GPUs less its busy GPUs, and its video memory less what is in use. It is what a machine with that
+// reading and no counted run has free (see hostLedger.free).
+func readingRoom(state HostState) room {
+	ledger := hostLedger{view: HostView{State: state, Read: true}, hasView: true}
+	spare, _ := ledger.free()
+	return spare
+}
+
+// lacks reports why the room does not hold a request with the expectation exp: it checks memory, then cores, then
 // GPUs, then video memory, and gives the empty reason when the room holds all four. GPUs and video memory are checked
-// only when the request names some, so a machine that provides none refuses exactly the requests that name some.
+// only when the request names some, so a machine that provides none refuses exactly the requests that name some. The
+// zero expectation names no amount, so the room lacks for it only when its memory or its cores are overdrawn.
 func (r room) lacks(exp Expectation) WaitReason {
 	switch {
 	case r.mem < exp.PeakBytes:
@@ -728,17 +796,16 @@ func formatAmount(amount float64) string {
 
 // busy reports whether a run is in running on the machine or was granted on it during the call, sized or not.
 func (l *hostLedger) busy() bool {
-	return l.runningUnmeasured || l.grantedUnmeasured || l.running.runs > 0 || l.granted.runs > 0
+	return l.running.runs > 0 || l.granted.runs > 0
 }
 
-// grant records a request with the expectation exp as granted on the machine. An unsized request holds the machine for
-// the rest of the call, and a sized one holds its peak, cores, GPUs and video memory.
+// grant records a request with the expectation exp as granted on the machine for the rest of the call (see load.add).
+// An unsized one is a run the call's reading cannot show.
 func (l *hostLedger) grant(exp Expectation) {
-	if !exp.Measured {
-		l.grantedUnmeasured = true
-		return
-	}
 	l.granted.add(exp)
+	if !exp.Measured {
+		l.countUnsized(true)
+	}
 }
 
 // restOf is the memory a settling run still needs: its expected peak less its current memory, never below zero. A

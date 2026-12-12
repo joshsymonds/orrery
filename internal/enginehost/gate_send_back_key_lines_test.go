@@ -56,7 +56,8 @@ func TestGateSendBackKeyLinesNameTheHungTest(t *testing.T) {
 	for _, want := range []string{
 		"TestHungGate",
 		logPath,
-		"`orrery step check " + stepLoopID + " " + stepLoopGateName + " --round 1`",
+		"the orrery MCP tool step_check",
+		"`orrery tool step_check` and " + fmt.Sprintf(`{"id":%q,"check":%q,"round":1}`, stepLoopID, stepLoopGateName),
 	} {
 		if !strings.Contains(continued[0], want) {
 			t.Errorf("send-back %q does not name %q", continued[0], want)

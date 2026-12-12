@@ -27,10 +27,12 @@ const (
 	wardenWiringRole       = "warden-wiring-agent"
 	wardenWiringStep       = "warden-wiring-step"
 	wardenWiringWords      = "the capture queue waits with nothing running"
+	wardenWiringCause      = "nothing runs"
 	// wardenWiringEnd is the end of the step that returns its turn done, as the step loop writes it.
 	wardenWiringEnd = "done"
-	// wardenWiringReturn is the return the warden's step ends with: a tell with the words above.
-	wardenWiringReturn = `{"status":"done","choice":"tell","words":"` + wardenWiringWords + `","reason":"synthetic"}`
+	// wardenWiringReturn is the return the warden's step ends with: a tell with the words above, under the cause above.
+	wardenWiringReturn = `{"status":"done","choice":"tell","cause":"` + wardenWiringCause + `","words":"` +
+		wardenWiringWords + `","reason":"synthetic"}`
 )
 
 // wardenWiringSteps is the Steps the warden starts its steps on in the test. Start records each step's start, and offers
@@ -87,7 +89,8 @@ func (r *wardenWiringRouter) snapshot() []route.Notice {
 }
 
 // TestWardenWiring checks that a --sessions orreryd hands the grants broker's warden wakes to its warden, and that a tell
-// the warden makes reaches the notice router as one notice holding the warden's words and the board it read. The
+// the warden makes reaches the notice router as one firing notice, keyed by the warden's name and titled with its
+// cause, holding the warden's words and the board it read. The host has no alert inbox, so no notice stands. The
 // holder takes the pool's only member and has no kind, so when the waiter with a kind queues behind it, nothing with a
 // kind runs on the host and the broker wakes the warden. The wake comes while the warden is not built yet, so it waits
 // until startWarden sets the warden, and the warden's step for the host is the proof that the wake reached it. The
@@ -195,8 +198,8 @@ func TestWardenWiring(t *testing.T) {
 		t.Fatalf("routed %d notices for the one tell, want exactly one", len(notices))
 	}
 	got := notices[0]
-	if want := (notice.Key{Alert: "queue warden on " + wardenWiringHost}); got.Key != want {
-		t.Errorf("notice key = %+v, want %+v", got.Key, want)
+	if want := (notice.Key{Alert: "queue warden on " + wardenWiringHost}); got.Key != want || got.State != firing {
+		t.Errorf("notice key = %+v in state %q, want %+v firing", got.Key, got.State, want)
 	}
 	desk, err := got.Desk(ctx)
 	if err != nil {
@@ -205,6 +208,11 @@ func TestWardenWiring(t *testing.T) {
 	pushed, err := got.Push(ctx)
 	if err != nil {
 		t.Fatalf("push notification: %v", err)
+	}
+	wantTitle := "queue warden on " + wardenWiringHost + ": " + wardenWiringCause
+	if desk.Title != wantTitle || pushed.Project != wantTitle || desk.State != firing {
+		t.Errorf("desk title %q in state %q, push project %q; want %q firing",
+			desk.Title, desk.State, pushed.Project, wantTitle)
 	}
 	for _, text := range []string{desk.Body, pushed.Summary} {
 		for _, want := range []string{wardenWiringWords, "Board of host " + wardenWiringHost, request} {

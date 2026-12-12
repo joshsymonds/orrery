@@ -281,7 +281,7 @@ func runNodeCheckRequest(
 }
 
 // wantCaptureRequests runs two captures of one commit: one for the Requirement R1's brief and one for the task T3's
-// brief. Each is delivered once it ends. The Requirement's request names no task, and the task's names T3, and both
+// brief. Each is waited on until it ends. The Requirement's request names no task, and the task's names T3, and both
 // name the epic's repository, the capture's worktree and its limit.
 func wantCaptureRequests(t *testing.T, limit time.Duration) {
 	t.Helper()
@@ -306,15 +306,10 @@ func wantCaptureRequests(t *testing.T, limit time.Duration) {
 		t.Fatalf("AddEvidenceRun brief-task: %v", err)
 	}
 	rig := captureTestNewRig(t, st, "")
-	delivered := make(chan struct{}, 2)
 	clock := &turnsClock{at: liveRunsNow()}
 	c := NewCaptures(CapturesConfig{
-		Store: st,
-		Steps: rig.steps,
-		Deliver: func(context.Context, DeliverRequest) error {
-			delivered <- struct{}{}
-			return nil
-		},
+		Store:        st,
+		Steps:        rig.steps,
 		Pools:        rig.pools,
 		Environ:      rig.environ,
 		StateDir:     rig.stateDir,
@@ -330,14 +325,14 @@ func wantCaptureRequests(t *testing.T, limit time.Duration) {
 	if err != nil {
 		t.Fatalf("Capture for the Requirement: %v", err)
 	}
-	<-delivered
+	captureTestIdle(t, c)
 	task, err := c.Capture(t.Context(), captureTestStep, CaptureArgs{
 		Commit: head, Argv: argv, Briefs: []string{"brief-task"},
 	})
 	if err != nil {
 		t.Fatalf("Capture for the task: %v", err)
 	}
-	<-delivered
+	captureTestIdle(t, c)
 
 	worktree := captureWorktreePath(filepath.Join(rig.stateDir, "evidence-worktrees"), repo, head)
 	requests := rig.pools.requested()

@@ -230,4 +230,24 @@ public interface EngineBlockOrBuilder extends
    * @return The removed.
    */
   long getRemoved();
+
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @return The apiError.
+   */
+  java.lang.String getApiError();
+  /**
+   * <pre>
+   * The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+   * </pre>
+   *
+   * <code>string api_error = 14 [json_name = "apiError"];</code>
+   * @return The bytes for apiError.
+   */
+  com.google.protobuf.ByteString
+      getApiErrorBytes();
 }

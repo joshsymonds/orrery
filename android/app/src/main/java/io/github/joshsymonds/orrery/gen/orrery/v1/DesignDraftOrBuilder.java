@@ -171,4 +171,74 @@ public interface DesignDraftOrBuilder extends
    * @return The updated.
    */
   long getUpdated();
+
+  /**
+   * <pre>
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+   * </pre>
+   *
+   * <code>repeated string after = 10 [json_name = "after"];</code>
+   * @return A list containing the after.
+   */
+  java.util.List<java.lang.String>
+      getAfterList();
+  /**
+   * <pre>
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+   * </pre>
+   *
+   * <code>repeated string after = 10 [json_name = "after"];</code>
+   * @return The count of after.
+   */
+  int getAfterCount();
+  /**
+   * <pre>
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+   * </pre>
+   *
+   * <code>repeated string after = 10 [json_name = "after"];</code>
+   * @param index The index of the element to return.
+   * @return The after at the given index.
+   */
+  java.lang.String getAfter(int index);
+  /**
+   * <pre>
+   * The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+   * </pre>
+   *
+   * <code>repeated string after = 10 [json_name = "after"];</code>
+   * @param index The index of the element to return.
+   * @return The after at the given index.
+   */
+  com.google.protobuf.ByteString
+      getAfterBytes(int index);
+
+  /**
+   * <pre>
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 11 [json_name = "startsAfter"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> 
+      getStartsAfterList();
+  /**
+   * <pre>
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 11 [json_name = "startsAfter"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter getStartsAfter(int index);
+  /**
+   * <pre>
+   * The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+   * ordered with none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 11 [json_name = "startsAfter"];</code>
+   */
+  int getStartsAfterCount();
 }

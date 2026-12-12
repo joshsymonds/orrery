@@ -9,14 +9,40 @@ import (
 )
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
-// the facts that woke the warden and wait for progress, and the timers armed for the behind-forecast fact and the named
-// checks. exceptional is the one timer of the exceptional-run watch, nil when none is armed.
+// the hosts whose nothing-runs fact woke the warden and waits for progress, and the timers armed for the
+// behind-forecast fact and the named checks. exceptional is the one timer of the exceptional-run watch, nil when none
+// is armed. What a waiting request has woken the warden for is kept on the request (see waiter.woken).
 type wardenState struct {
 	runs        map[string]map[string]bool
-	fired       map[string]map[WakeReason]bool
+	idle        map[string]bool
 	forecasts   map[string]*wardenArm
 	checks      map[string]*wardenArm
 	exceptional *wardenArm
+}
+
+// wokenFor keys what a waiting request has woken the warden of a host for: the host, the fact it woke it for, and the
+// reason the request waited for then. A fact that is a request's own wakes the warden once for each such key, so the
+// request wakes it again only when its own wait changes, whatever starts or ends around it.
+type wokenFor struct {
+	host   string
+	fact   WakeReason
+	reason WaitReason
+}
+
+// wokeFor reports whether the request has woken the warden of host for fact while it waited for its present reason, and
+// the forecast it was behind then, which is zero for any fact but WakeBehindForecast.
+func (w *waiter) wokeFor(host string, fact WakeReason) (time.Duration, bool) {
+	forecast, ok := w.woken[wokenFor{host: host, fact: fact, reason: w.reason}]
+	return forecast, ok
+}
+
+// markWoken records that the request woke the warden of host for fact while it waited for its present reason, behind
+// forecast when the fact is WakeBehindForecast.
+func (w *waiter) markWoken(host string, fact WakeReason, forecast time.Duration) {
+	if w.woken == nil {
+		w.woken = make(map[wokenFor]time.Duration)
+	}
+	w.woken[wokenFor{host: host, fact: fact, reason: w.reason}] = forecast
 }
 
 // wardenArm is one armed timer of the warden. stop ends it, as the stop of the timer it was armed on does. due is when
@@ -45,7 +71,7 @@ type wardenView struct {
 func newWardenState() wardenState {
 	return wardenState{
 		runs:      make(map[string]map[string]bool),
-		fired:     make(map[string]map[WakeReason]bool),
+		idle:      make(map[string]bool),
 		forecasts: make(map[string]*wardenArm),
 		checks:    make(map[string]*wardenArm),
 	}
@@ -89,9 +115,9 @@ func (b *Broker) fireCheck(host string, arm *wardenArm) {
 }
 
 // wardenLocked runs after each settle. A change in the granted runs on a host is progress there, which lifts the wake
-// of each fact that fired on it. Then the warden of each host is woken for the facts that hold there and have not fired
-// since the last progress, and the timer of the behind-forecast fact is kept armed (see forecastLocked). It does
-// nothing once the broker is closed or Config.Wake is nil.
+// of the nothing-runs fact that fired on it. Then the warden of each host is woken for the facts that hold there and
+// have not woken it (see wardenHostLocked), and the timer of the behind-forecast fact is kept armed (see
+// forecastLocked). It does nothing once the broker is closed or Config.Wake is nil.
 func (b *Broker) wardenLocked() {
 	if b.wake == nil || b.closed {
 		return
@@ -103,26 +129,37 @@ func (b *Broker) wardenLocked() {
 	}
 }
 
-// wardenHostLocked settles the facts of host at now: it counts progress, wakes the warden for the facts that hold and
-// have not fired since the last progress, and for the requests that wait on host's unread state and have not woken it
-// for the host's present run of failed samples, and keeps the behind-forecast timer armed.
+// wardenHostLocked settles the facts of host at now. It counts progress, and wakes the warden for nothing runs when
+// that holds and has not fired since the last progress on host. It wakes the warden for each request that has fallen
+// behind the forecast, waits for room a reading shows, or is unsized with no reading to judge it by, and has not woken
+// it for that: such a fact is a request's own, so it wakes the warden once for the request and again only when the
+// request's own wait changes, whatever starts or ends around it (see newlyBehind, roomUnusedLocked and
+// noReadingLocked). It wakes the warden for the requests that wait on host's unread state and have not woken it for
+// the host's present run of failed samples, and keeps the behind-forecast timer armed.
 func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time) {
 	b.progressLocked(host, granted)
 	view := b.wardenViewLocked(host, granted)
 	var reasons []WakeReason
 	var why []string
-	if len(view.waits) > 0 && len(view.runs) == 0 && !b.warden.fired[host][WakeNothingRuns] {
+	if len(view.waits) > 0 && len(view.runs) == 0 && !b.warden.idle[host] {
+		b.warden.idle[host] = true
 		reasons = append(reasons, WakeNothingRuns)
 		why = append(why, fmt.Sprintf("nothing runs on %s: %s waits, and no granted run with a kind holds",
 			host, describeRequests(view.waits)))
 	}
-	behind := behindOf(view, now)
-	if len(behind) > 0 && !b.warden.fired[host][WakeBehindForecast] {
+	if behind := newlyBehind(host, view, now); len(behind) > 0 {
 		reasons = append(reasons, WakeBehindForecast)
 		why = append(why, behindWhy(host, view.forecast, behind, now))
 	}
-	for _, reason := range reasons {
-		b.markFiredLocked(host, reason)
+	if unused := b.roomUnusedLocked(host, view); len(unused) > 0 {
+		reasons = append(reasons, WakeRoomUnused)
+		why = append(why, roomUnusedWhy(host, unused, len(view.runs)))
+	}
+	if unjudged := b.noReadingLocked(host, view); len(unjudged) > 0 {
+		reasons = append(reasons, WakeNoReading)
+		why = append(why, fmt.Sprintf("unsized with no reading on %s: %s; each is unsized and no machine it is judged "+
+			"on has a reading, so the engine cannot judge it, and it waits until an admit starts it",
+			host, describeRequests(unjudged)))
 	}
 	if woken := b.unreadWaitsLocked(host, view); len(woken) > 0 {
 		reasons = append(reasons, WakeHostUnread)
@@ -132,6 +169,126 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 		b.wakeLocked(WardenWake{Host: host, At: now, Reasons: reasons, Why: why})
 	}
 	b.forecastLocked(host, view, now)
+}
+
+// unusedRoom is a waiting request that waits for room while the reading of machine, one it is judged on, holds it: spare
+// is the room that reading shows.
+type unusedRoom struct {
+	request *waiter
+	machine string
+	spare   room
+}
+
+// roomUnusedLocked returns the requests of view that wait for room, with the reason WaitMemory, WaitCores, WaitGPU,
+// WaitVRAM or WaitSettling, while the reading of a machine they are judged on holds them (see readingHoldsLocked), and
+// that have not woken the warden of host for it. Admission counts each run at its size from its grant on, and a run may
+// use far less than its size, so a machine can stand underused behind requests it would hold: the reading shows that,
+// and what to do about it is the warden's to judge. A request wakes the warden once for room unused while it waits for
+// one reason, and again only when it waits for another: neither a reading that changes nor a run that starts or ends
+// around it wakes the warden for it again. Each request returned is recorded as woken for its reason. There is no count
+// of wakes and no timer: the fact is read at each settle.
+func (b *Broker) roomUnusedLocked(host string, view wardenView) []unusedRoom {
+	var unused []unusedRoom
+	for _, waiting := range view.waits {
+		if !waitsForRoom(waiting.reason) {
+			continue
+		}
+		if _, woke := waiting.wokeFor(host, WakeRoomUnused); woke {
+			continue
+		}
+		machine, spare, holds := b.readingHoldsLocked(waiting)
+		if !holds {
+			continue
+		}
+		waiting.markWoken(host, WakeRoomUnused, 0)
+		unused = append(unused, unusedRoom{request: waiting, machine: machine, spare: spare})
+	}
+	return unused
+}
+
+// noReadingLocked returns the requests of view that wait with the reason WaitNoReading while no machine they are judged
+// on has a sample, read or failed, and that have not woken the warden of host for it. Such a request is unsized on
+// machines the engine has no reading of, so nothing the engine reads will ever admit it: it waits for the warden's
+// admit. A request with a machine that is sampled is left out, since a reading of that machine may admit it. Each
+// request returned is recorded as woken, so it wakes the warden once.
+func (b *Broker) noReadingLocked(host string, view wardenView) []*waiter {
+	var unjudged []*waiter
+	for _, waiting := range view.waits {
+		if waiting.reason != WaitNoReading {
+			continue
+		}
+		if _, woke := waiting.wokeFor(host, WakeNoReading); woke {
+			continue
+		}
+		sampled := slices.ContainsFunc(b.judgedOnLocked(waiting), func(machine string) bool {
+			_, ok := b.samples[machine]
+			return ok
+		})
+		if sampled {
+			continue
+		}
+		waiting.markWoken(host, WakeNoReading, 0)
+		unjudged = append(unjudged, waiting)
+	}
+	return unjudged
+}
+
+// judgedOnLocked returns the machines the waiting request is judged on: each candidate's when it has routes, else the
+// machine its expectation names, else each host its needs name.
+func (b *Broker) judgedOnLocked(waiting *waiter) []string {
+	return judgedNames(Waiting{
+		Needs: waiting.req.Needs, Expected: waiting.expected, Candidates: b.candidatesLocked(waiting.req),
+	})
+}
+
+// waitsForRoom reports whether reason is a wait for room on a machine: its memory, cores, GPUs or video memory, or its
+// settling.
+func waitsForRoom(reason WaitReason) bool {
+	switch reason {
+	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling:
+		return true
+	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitFreshReading, WaitNoReading, "":
+		return false
+	}
+	return false
+}
+
+// readingHoldsLocked returns the first machine the waiting request is judged on (see judgedOnLocked) whose reading holds
+// what the request is expected to cost, with the room that reading shows, and whether there is one. A reading's room is
+// what its sample read with nothing counted against it (see readingRoom), so a machine with no sample read holds no
+// request here.
+func (b *Broker) readingHoldsLocked(waiting *waiter) (string, room, bool) {
+	for _, machine := range b.judgedOnLocked(waiting) {
+		sample, ok := b.samples[machine]
+		if !ok || !sample.read {
+			continue
+		}
+		if spare := readingRoom(sample.state); spare.lacks(waiting.expected) == "" {
+			return machine, spare, true
+		}
+	}
+	return "", room{}, false
+}
+
+// roomUnusedWhy is the Why line of the room-unused fact on host: each request of unused, with what it is expected to
+// cost and the room the reading of its machine shows, then how many granted runs with a kind hold on host.
+func roomUnusedWhy(host string, unused []unusedRoom, runs int) string {
+	lines := make([]string, 0, len(unused))
+	for _, fact := range unused {
+		lines = append(lines, fmt.Sprintf("%s expects %s, and the reading of %s shows %s free",
+			describeRequest(fact.request), expectedText(fact.request.expected), fact.machine, fact.spare.text()))
+	}
+	return fmt.Sprintf("room unused on %s: %s; granted runs with a kind on %s: %d",
+		host, strings.Join(lines, "; "), host, runs)
+}
+
+// expectedText names what a request is expected to cost for a Why line: its cores, memory, GPUs and video memory when
+// it is sized, and that it is unsized otherwise.
+func expectedText(expected Expectation) string {
+	if !expected.Measured {
+		return "no size, since it is unsized"
+	}
+	return requiredRoom(expected).text()
 }
 
 // unreadWaitsLocked returns the requests of view that wait on host because its state cannot be read, and that have not
@@ -174,7 +331,7 @@ func unreadWhy(host string, sample hostSample, woken []*waiter, now time.Time) s
 }
 
 // progressLocked compares the granted runs on host with the runs at the last settle. A run admitted or ended on host is
-// progress there, and it lifts the wake of each fact that fired on host.
+// progress there, and it lifts the wake of the nothing-runs fact that fired on host.
 func (b *Broker) progressLocked(host string, granted []grantRun) {
 	ids := make(map[string]bool)
 	for _, grant := range granted {
@@ -186,29 +343,26 @@ func (b *Broker) progressLocked(host string, granted []grantRun) {
 		return
 	}
 	b.warden.runs[host] = ids
-	delete(b.warden.fired, host)
-}
-
-// markFiredLocked records that reason woke the warden for host, so it does not wake again until progress on host.
-func (b *Broker) markFiredLocked(host string, reason WakeReason) {
-	if b.warden.fired[host] == nil {
-		b.warden.fired[host] = make(map[WakeReason]bool)
-	}
-	b.warden.fired[host][reason] = true
+	delete(b.warden.idle, host)
 }
 
 // forecastLocked keeps the timer of the behind-forecast fact of host armed for the earliest instant a waiting request
-// passes its forecast, which is the instant just after its queue time plus the forecast. It stops the timer when no
-// request waits, no measured run gives a forecast, or the fact has fired since the last progress.
+// that has yet to wake the warden for it (see waiter.behindUnwoken) passes the forecast, which is the instant just
+// after its queue time plus the forecast. It runs after the requests behind at now have woken the warden, so each
+// request it reads is yet to pass. It stops the timer when no measured run gives a forecast or no such request waits.
 func (b *Broker) forecastLocked(host string, view wardenView, now time.Time) {
-	if view.forecast == 0 || len(view.waits) == 0 || b.warden.fired[host][WakeBehindForecast] {
+	var due time.Time
+	if view.forecast > 0 {
+		for _, waiting := range view.waits {
+			if waiting.behindUnwoken(host, view.forecast) {
+				due = soonest(due, waiting.queuedAt.Add(view.forecast+time.Nanosecond))
+			}
+		}
+	}
+	if due.IsZero() {
 		stopArmLocked(b.warden.forecasts, host)
 		return
 	}
-	earliest := slices.MinFunc(view.waits, func(earlier, later *waiter) int {
-		return earlier.queuedAt.Compare(later.queuedAt)
-	})
-	due := earliest.queuedAt.Add(view.forecast + time.Nanosecond)
 	if arm, ok := b.warden.forecasts[host]; ok && arm.due.Equal(due) {
 		return
 	}
@@ -270,11 +424,12 @@ func (b *Broker) judgeExceptionalLocked(now time.Time) {
 func (b *Broker) judgeRunLocked(grant grantRun, now time.Time) {
 	watch := &grant.run.watch
 	looked := !watch.lookAt.IsZero() && !now.Before(watch.lookAt)
+	lookAt := watch.lookAt
 	if looked {
 		watch.lookAt = time.Time{}
 	}
 	if marked := b.markPointsLocked(grant, now); !marked && looked {
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForLook, LookAt: lookAt})
 	}
 }
 
@@ -287,26 +442,28 @@ func (b *Broker) markPointsLocked(grant grantRun, now time.Time) bool {
 	marked := false
 	if watch.failure > 0 && watch.mark == "" && !now.Before(run.grantedAt.Add(watch.failure)) {
 		watch.mark = MarkFailure
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForFailure})
 		marked = true
 	}
 	if watch.disaster > 0 && watch.mark != MarkDisaster && !now.Before(run.grantedAt.Add(watch.disaster)) {
 		watch.mark = MarkDisaster
-		b.wakeExceptionalLocked(grant, now)
+		b.wakeExceptionalLocked(grant, now, WokenRun{For: WakeForDisaster})
 		marked = true
 	}
 	return marked
 }
 
-// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional and the line that says
-// why. A broker with no Config.Wake wakes no one.
-func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time) {
+// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional, the line that says
+// why, and woken as the one run the wake is for; its grant id is set here. A broker with no Config.Wake wakes no one.
+func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time, woken WokenRun) {
 	if b.wake == nil {
 		return
 	}
-	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now)
+	woken.Grant = grant.id
+	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now, woken)
 	b.wakeLocked(WardenWake{
 		Host: b.hostOr(grant.run.req.Host), At: now, Reasons: []WakeReason{WakeExceptional}, Why: []string{why},
+		Runs: []WokenRun{woken},
 	})
 }
 
@@ -424,19 +581,32 @@ func (b *Broker) wardenViewLocked(host string, granted []grantRun) wardenView {
 	return view
 }
 
-// behindOf returns the waiting requests of view that have waited longer than its forecast at now. A view with no
-// forecast has none.
-func behindOf(view wardenView, now time.Time) []*waiter {
+// newlyBehind returns the waiting requests of view that have waited longer than its forecast at now and have yet to
+// wake the warden of host for it (see waiter.behindUnwoken), and records each as woken for the reason it waits for and
+// the forecast it is behind. A view with no forecast has none.
+func newlyBehind(host string, view wardenView, now time.Time) []*waiter {
 	if view.forecast == 0 {
 		return nil
 	}
-	behind := make([]*waiter, 0, len(view.waits))
+	var behind []*waiter
 	for _, waiting := range view.waits {
-		if now.Sub(waiting.queuedAt) > view.forecast {
-			behind = append(behind, waiting)
+		if now.Sub(waiting.queuedAt) <= view.forecast || !waiting.behindUnwoken(host, view.forecast) {
+			continue
 		}
+		waiting.markWoken(host, WakeBehindForecast, view.forecast)
+		behind = append(behind, waiting)
 	}
 	return behind
+}
+
+// behindUnwoken reports whether the request has yet to wake the warden of host for falling behind forecast. A request
+// wakes the warden once for falling behind while it waits for one reason, and again only when its own wait changes: it
+// waits for another reason, or it falls behind a longer forecast than any it woke the warden for with this reason. The
+// runs that start and end around a request that stays behind change nothing for it, and neither does a forecast that
+// shortens or returns, so none of them wakes the warden for it again.
+func (w *waiter) behindUnwoken(host string, forecast time.Duration) bool {
+	woken, ok := w.wokeFor(host, WakeBehindForecast)
+	return !ok || forecast > woken
 }
 
 // behindWhy is the Why line of the behind-forecast fact on host: each request behind the forecast, with how long it has

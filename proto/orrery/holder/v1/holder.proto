@@ -189,6 +189,12 @@ message GateCost {
 
   // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
   GPUUse gpu = 3;
+
+  // The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
+  optional int64 longest_stall_usec = 4;
+
+  // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
+  optional int64 held_usec = 5;
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.

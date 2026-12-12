@@ -163,7 +163,7 @@ func (s captureRecordStore) RecordCaptureEnd(ctx context.Context, id string, end
 func captureRecordNew(t *testing.T, rig captureTestRig, st CaptureStore) *Captures {
 	t.Helper()
 	c := NewCaptures(CapturesConfig{
-		Store: st, Steps: rig.steps, Deliver: rig.deliveries.deliver, Pools: rig.pools, Environ: rig.environ,
+		Store: st, Steps: rig.steps, Pools: rig.pools, Environ: rig.environ,
 		StateDir: rig.stateDir, GateStateDir: rig.gateRoot, GateScope: rig.scope,
 	})
 	t.Cleanup(c.Close)

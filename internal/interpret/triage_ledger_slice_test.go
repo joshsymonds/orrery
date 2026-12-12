@@ -92,8 +92,8 @@ func checkReportedSection(t *testing.T, section, repository string, want []int64
 	}
 	for _, phrase := range []string{
 		fmt.Sprintf("%d other open items of the failure ledger of %s are not listed here.", others, repository),
-		"`orrery failures --repository " + repository + " --open --search <word>` prints each open item",
-		"`orrery failures show <item>` prints one item whole",
+		"failure_list with {\"repository\":\"" + repository + "\",\"open\":true,\"search\":\"<word>\"} prints each open item",
+		"failure_get with {\"item\":<n>} prints one item whole",
 		"listed above or found with the commands above",
 		"Before you give an identity,",
 	} {

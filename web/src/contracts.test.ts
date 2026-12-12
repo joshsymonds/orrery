@@ -244,6 +244,9 @@ test("ContractBand: a proposed contract's chip reads its Get, and an accepted on
   assert.deepEqual(chipStateOf(accepted.contracts[1], accepted, undefined), { word: "ended with gaps", tone: "attention" });
   const noEpic = tideDesign({ feed: { state: "accepted" } });
   assert.deepEqual(chipStateOf(noEpic.contracts[0], noEpic, undefined), { word: "accepted", tone: "ok" });
+  // A held epic waits for a draft it starts after, which the design's contracts do not hold, as for a contract.
+  const afterDraft = tideDesign({ feed: { ...acceptedIn("held", feedId), after: ["tidepool/port-names"] } });
+  assert.deepEqual(chipStateOf(afterDraft.contracts[0], afterDraft, undefined), { word: "waits for port-names", tone: "" });
 });
 
 test("ContractBand: the design's words count where its contracts stand, and name what waits on its owner", () => {

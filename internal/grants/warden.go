@@ -2,31 +2,63 @@ package grants
 
 import "time"
 
-// WakeReason is a fact that wakes the warden: a host with requests waiting and nothing running on it, a running request
-// that is behind what it was expected to cost, a check that WardenCheck asked for, a granted run past one of its
-// exceptional points, or a request waiting on a host whose state cannot be read.
+// WakeReason is a fact that wakes the warden: a host with requests waiting and nothing running on it, a waiting request
+// that has waited longer than the forecast, a waiting request whose machine's reading shows room for it, an unsized
+// request with no reading to judge it by, a check that WardenCheck asked for, a granted run past one of its exceptional
+// points, or a request waiting on a host whose state cannot be read.
 type WakeReason string
 
 // The reasons a warden wake names. WakeNothingRuns is a host with requests waiting and none running on it.
-// WakeBehindForecast is a running request that has taken longer than its expectation says it should. WakeCheck is a
-// check that WardenCheck asked for, once its delay has passed. WakeExceptional is a granted run that has passed its
-// failure point or its disaster point, as ExceptionalPoints gives them. WakeHostUnread is a request that waits because
-// its host's state cannot be read, once two samples of the host taken while it waited have failed in a row.
+// WakeBehindForecast is a request that has waited longer than the longest measured run time among the runs on its host.
+// WakeRoomUnused is a request that waits for room on a machine whose reading holds what the request is expected to
+// cost. WakeNoReading is an unsized request no machine it is judged on has a reading for, which only an admit starts.
+// WakeCheck is a check that WardenCheck asked for, once its delay has passed. WakeExceptional is a granted run that has
+// passed its failure point or its disaster point, as ExceptionalPoints gives them. WakeHostUnread is a request that
+// waits because its host's state cannot be read, once two samples of the host taken while it waited have failed in a
+// row.
 const (
 	WakeNothingRuns    WakeReason = "nothing runs"
 	WakeBehindForecast WakeReason = "behind forecast"
+	WakeRoomUnused     WakeReason = "room unused"
+	WakeNoReading      WakeReason = "unsized with no reading"
 	WakeCheck          WakeReason = "check"
 	WakeExceptional    WakeReason = "exceptional run"
 	WakeHostUnread     WakeReason = "host unread"
 )
 
+// WakeFor is what an exceptional wake is for a run: WakeForStall a run that has stalled, WakeForFailure a run that has
+// passed its failure point, WakeForDisaster a run that has passed its disaster point, and WakeForLook a run the watch was
+// asked to look at again.
+type WakeFor string
+
+// The things an exceptional wake is for a run.
+const (
+	WakeForStall    WakeFor = "stall"
+	WakeForFailure  WakeFor = "failure point"
+	WakeForDisaster WakeFor = "disaster point"
+	WakeForLook     WakeFor = "look"
+)
+
+// WokenRun is one run an exceptional wake is for, and For is what it is for. Grant is the run's grant id. Stall is how
+// long the run has stalled, StallPoint the stall point its command is read to have, and StallPointRuns how many runs that
+// point is read from; they are set for a stall. LookAt is the time the run was asked to be looked at, set for a look.
+type WokenRun struct {
+	Grant          string
+	For            WakeFor
+	Stall          time.Duration
+	StallPoint     time.Duration
+	StallPointRuns int
+	LookAt         time.Time
+}
+
 // WardenWake is one wake of the warden for Host, at At. Reasons holds the reasons that fired, and Why holds one line per
-// fact that fired, each naming the requests that fact concerns.
+// fact that fired, each naming the requests that fact concerns. Runs holds the runs the wake is for, one WokenRun each.
 type WardenWake struct {
 	Host    string
 	At      time.Time
 	Reasons []WakeReason
 	Why     []string
+	Runs    []WokenRun
 }
 
 // Board is a host's board at At: the requests running on the host, the requests waiting for it in queue order, and the
@@ -47,8 +79,9 @@ type Board struct {
 // run began. Limit is the time limit the run was given, zero for none. Machine is the machine the run reported it runs
 // on, empty until it reports one. Normal is the normal run time of its command, NormalRuns how many runs that normal
 // time is read from, and Point and Disaster are the exceptional points of the run as offsets from Since, zero when
-// the run has no point. Mark is the mark the watch has put on the run, empty when none. Admit is the ruling that admitted
-// the run's request although its host's state could not be read, the zero UnreadAdmit when none did.
+// the run has no point. Mark is the mark the watch has put on the run, empty when none. Stalled reports whether the run
+// bears the stall mark, and Stall is the stall last reported for it, zero when none was. Admit is the ruling that admitted
+// the run's request whatever room its machines had, the zero AdmitRuling when none did.
 type BoardRun struct {
 	Grant       string
 	Epic        string
@@ -70,13 +103,15 @@ type BoardRun struct {
 	Point       time.Duration
 	Disaster    time.Duration
 	Mark        RunMark
-	Admit       UnreadAdmit
+	Stalled     bool
+	Stall       time.Duration
+	Admit       AdmitRuling
 }
 
 // BoardWait is a request waiting for the host of a Board. Request is the id the broker queued it under, and Epic, Ref,
 // Project, Kind, Command and Expected say what it runs for, as they do on a BoardRun. Since is when it queued, and Reason
-// is why it does not run yet. Admit is the ruling that admits it although its host's state cannot be read, the zero
-// UnreadAdmit when none does.
+// is why it does not run yet. Admit is the ruling that admits it whatever room its machines have, the zero AdmitRuling
+// when none does.
 type BoardWait struct {
 	Request  string
 	Epic     string
@@ -87,5 +122,5 @@ type BoardWait struct {
 	Expected Expectation
 	Since    time.Time
 	Reason   WaitReason
-	Admit    UnreadAdmit
+	Admit    AdmitRuling
 }

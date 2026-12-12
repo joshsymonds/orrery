@@ -35,7 +35,9 @@ const (
 // is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
 // ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known is
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
-// failed, so the Known failures section states the failure in its place.
+// failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
+// far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
+// (originLines).
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -45,19 +47,20 @@ type Held struct {
 	ImplementTimes map[int64]time.Duration
 	Known          store.LedgerSlice
 	KnownErr       error
+	Origin         []string
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
-// known failures, the evidence amendments, the triggers, the wait the turn was woken for by a wait's trigger, the gap
-// turns the turn was woken for when there are any, the park chain when the epic holds a planner park, then one park
-// chain headed with its task's number for each task that holds a park, the spent lines and the failed turns that ran
-// before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers are the triggers turn
-// claimed. follows are the store's follow counts per label, spent are the spent lines of failed tasks (spentLines),
-// held is what the epic holds (Held), and history is the history of the planner park the epic holds, the zero
-// ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a task's evidence
-// item or an amendment's item cannot be encoded.
+// known failures, the evidence amendments, the Origin section when the turn read origin's default branch, the triggers,
+// the wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for when there are any, the
+// park chain when the epic holds a planner park, then one park chain headed with its task's number for each task that
+// holds a park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
+// its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
+// spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held), and history is the
+// history of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when a gate,
+// a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -94,6 +97,9 @@ func Prompt(
 		return "", fmt.Errorf("evidence amendments section: %w", err)
 	}
 	WriteSection(&out, "Evidence amendments", amendments)
+	if len(held.Origin) > 0 {
+		WriteSection(&out, "Origin", held.Origin)
+	}
 	WriteSection(&out, "Triggers", triggerLines(triggers))
 	if waitWoken(triggers) {
 		WriteSection(&out, "Wait", waitSectionLines(held, triggers))
@@ -133,9 +139,10 @@ func readingLines(id string) []string {
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
 		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
 			"`[<n> bytes cut]` line. A rung names the step its " +
-			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
-			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
-			"and `--match TEXT` keeps only the lines that hold TEXT.",
+			"failure came from, whose checks keep the whole output: step_status with {\"id\":\"<step>\"} lists them, " +
+			"and step_check with {\"id\":\"<step>\",\"check\":\"<check>\"} reads one, 40 lines at a time from its end; " +
+			"its before argument pages back and its match argument keeps only the lines that hold its text. Each is " +
+			"the MCP tool of its name, or `orrery tool step_status` or `orrery tool step_check` with that JSON on stdin.",
 	}
 }
 

@@ -222,7 +222,7 @@ func (b *Broker) FleetBoard() FleetBoard {
 			board.First = append(board.First, BoardWait{
 				Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
 				Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-				Reason: entry.reason, Admit: entry.unreadAdmit,
+				Reason: entry.reason, Admit: entry.admit,
 			})
 		}
 	}

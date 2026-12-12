@@ -300,9 +300,12 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"epic_retry",
 		"epic_steer",
 		"epic_stop",
+		"epic_take_main",
 		"evidence_attach",
 		"evidence_capture",
+		"evidence_captures",
 		"evidence_get",
+		"evidence_leave",
 		"evidence_list",
 		"evidence_run",
 		"failure_get",
@@ -397,16 +400,20 @@ func TestMCPFailureSetFailureState_NoSessionSendsNoCallerHeader(t *testing.T) {
 	assertNoCallerHeader(t, header)
 }
 
-// TestMCPRefusesArguments checks that any argument after mcp is a usage error: exit 2, with the usage text on stderr
-// and nothing on stdout.
+// TestMCPRefusesArguments checks that mcp takes no argument but --step: any other argument list after mcp is a usage
+// error, exit 2, with the usage text on stderr and nothing on stdout.
 func TestMCPRefusesArguments(t *testing.T) {
 	socket := startMCPDaemon(t, mcpSteps{})
-	cmd := startRun(t, "--socket", socket, "mcp", "extra")
-	if code := cmd.finish(); code != 2 {
-		t.Fatalf("exit code = %d, want 2; stderr %q", code, cmd.stderr.String())
-	}
-	stderr := cmd.stderr.String()
-	if !strings.Contains(stderr, "usage: orrery") || !strings.Contains(stderr, "\n  mcp ") {
-		t.Fatalf("stderr %q does not carry the usage text with an mcp line", stderr)
+	for _, args := range [][]string{{"extra"}, {"--step", "extra"}, {"--step", "--step"}, {"--steps"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			cmd := startRun(t, append([]string{"--socket", socket, "mcp"}, args...)...)
+			if code := cmd.finish(); code != 2 {
+				t.Fatalf("exit code = %d, want 2; stderr %q", code, cmd.stderr.String())
+			}
+			stderr := cmd.stderr.String()
+			if !strings.Contains(stderr, "usage: orrery") || !strings.Contains(stderr, "\n  mcp ") {
+				t.Fatalf("stderr %q does not carry the usage text with an mcp line", stderr)
+			}
+		})
 	}
 }

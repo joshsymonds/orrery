@@ -50,6 +50,8 @@ func (l *Local) Launch(ctx context.Context, cfg Launch) (Held, error) {
 		GateLimit:       cfg.Limit,
 		GateLimitSignal: cfg.LimitSignal,
 		GateTail:        cfg.Tail,
+		StallPoint:      cfg.StallPoint,
+		StallPointRuns:  cfg.StallPointRuns,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: launch %s: %w", cfg.Session, err)

@@ -2,6 +2,7 @@ package holderhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -72,8 +73,9 @@ func (l *Local) SetAttachTimeout(d time.Duration) {
 // Launch starts the session that spec describes on this machine under a holder in StateDir/holders, as session.Start
 // does with the claude, shell, environment and state directory of the Local's configuration. claude is resolved with
 // exec.LookPath at each launch. A step's settings carry the stamp's env and exclude the owner's CLAUDE.md; any other
-// session's settings carry the cron hook only when the Local's CronHook is set. Settings that cannot be read fail the
-// launch before claude runs.
+// session's settings carry the cron hook only when the Local's CronHook is set. A step's MCP config names orrery's step
+// MCP server, run by the orrery binary this host resolves with holder.Binary(""). Settings or an MCP config that cannot
+// be read or resolved fail the launch before claude runs.
 func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error) {
 	claude, err := exec.LookPath(l.cfg.Claude)
 	if err != nil {
@@ -83,12 +85,19 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error)
 	if err != nil {
 		return nil, err
 	}
+	var mcp string
+	if spec.Step {
+		if mcp, err = stepMCPConfig(); err != nil {
+			return nil, fmt.Errorf("step in %s: %w", spec.Dir, err)
+		}
+	}
 	sess, err := session.Start(ctx, session.Config{
 		Shell:          l.cfg.Shell,
 		Claude:         claude,
 		Dir:            spec.Dir,
 		PermissionMode: PermissionMode,
 		Settings:       settings,
+		MCPConfig:      mcp,
 		Resume:         spec.Resume,
 		Model:          spec.Model,
 		Agent:          spec.Agent,
@@ -134,6 +143,36 @@ func (l *Local) settings(ctx context.Context, spec Spec) (string, error) {
 		return "", fmt.Errorf("cron hook for %s: %w", spec.Dir, err)
 	}
 	return stamp.HeadlessSettings(found.Env, orrery), nil
+}
+
+// stepMCPServer is one stdio MCP server in a --mcp-config document: the command that runs it and its arguments.
+type stepMCPServer struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+// stepMCPDocument is the --mcp-config document of a step: the servers claude starts, by name.
+type stepMCPDocument struct {
+	MCPServers map[string]stepMCPServer `json:"mcpServers"`
+}
+
+// stepMCPConfig returns the --mcp-config JSON of a step: its only server is orrery's step MCP server, run as
+// `<orrery> mcp --step` with orrery the absolute path holder.Binary("") resolves on this host. The server takes no env,
+// since claude starts it with its own environment, which carries ORRERY_SESSION. It fails when orrery cannot be
+// resolved, before claude runs.
+func stepMCPConfig() (string, error) {
+	orrery, err := holder.Binary("")
+	if err != nil {
+		return "", fmt.Errorf("step MCP server: %w", err)
+	}
+	doc := stepMCPDocument{MCPServers: map[string]stepMCPServer{
+		"orrery": {Command: orrery, Args: []string{"mcp", "--step"}},
+	}}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("step MCP server: marshal config: %w", err)
+	}
+	return string(data), nil
 }
 
 // Reattach takes over the holder of session id on this machine at replayFrom, speaking version, as holder.Reattach does

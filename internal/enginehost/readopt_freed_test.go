@@ -164,6 +164,30 @@ func checkFreedEngineWaiting(t *testing.T) {
 func checkFreedEngineAtReconcile(t *testing.T) {
 	t.Helper()
 	rig := newUnreachableRig(t)
+	freed := endStalledHolder(t, rig)
+	hold := newResumeHold(freed.id)
+	second := rig.holdingManager(t, hold)
+	if err := second.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile of the session whose holder ended: %v", err)
+	}
+	requireFreedEngine(t, rig, second, hold, freed.id, freed.pid, freed.endings)
+	sayAgain(t, rig, second, absenceSession{id: freed.id, dir: freed.dir})
+}
+
+// freedSession is a session on b whose holder ended with no exit record while no controller ran it: its id and directory, the pid its
+// holder had, and the stops, kills and clears handed to b before the holder ended (see endingDeliveries).
+type freedSession struct {
+	id      string
+	dir     string
+	pid     int
+	endings map[string]int
+}
+
+// endStalledHolder starts a session on b whose first turn stalls, ends the controller that started it, and ends the session's holder
+// while b's agent is stopped, so the holder's lock is free and it left no exit record. It returns once b's agent has restarted, so the
+// next controller's Reconcile finds b reachable.
+func endStalledHolder(t *testing.T, rig unreachableRig) freedSession {
+	t.Helper()
 	id, dir := stallSession(t, rig, rig.manager(t, nil))
 	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
 	rig.fleet.StopAgent(t, "b")
@@ -172,13 +196,7 @@ func checkFreedEngineAtReconcile(t *testing.T) {
 	pid := holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], id)).Holder
 	endHolder(t, pid)
 	rig.fleet.RestartAgent(t, "b")
-	hold := newResumeHold(id)
-	second := rig.holdingManager(t, hold)
-	if err := second.Reconcile(t.Context()); err != nil {
-		t.Fatalf("Reconcile of the session whose holder ended: %v", err)
-	}
-	requireFreedEngine(t, rig, second, hold, id, pid, endings)
-	sayAgain(t, rig, second, absenceSession{id: id, dir: dir})
+	return freedSession{id: id, dir: dir, pid: pid, endings: endings}
 }
 
 // checkFreedStepWaiting checks a step whose lock frees while its re-attach waits. The holder is ended while it waits, and the step's

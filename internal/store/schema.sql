@@ -1012,7 +1012,6 @@ CREATE TABLE evidence_captures (
     log_bytes INTEGER NOT NULL DEFAULT 0,
     stderr_hash TEXT NOT NULL DEFAULT '',
     stderr_bytes INTEGER NOT NULL DEFAULT 0,
-    delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
 , started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0, design TEXT NOT NULL DEFAULT '', sheet TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
@@ -1740,6 +1739,36 @@ CREATE TABLE fleet_hosts (
     vram_bytes INTEGER,
     listed INTEGER
 );
+CREATE TABLE epic_main_takes (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (epic, seq)
+);
+CREATE TABLE run_rulings (
+    id INTEGER PRIMARY KEY,
+    grant TEXT NOT NULL,
+    epic TEXT NOT NULL DEFAULT '',
+    task TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    woke TEXT NOT NULL DEFAULT '',
+    choice TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    next_look INTEGER
+);
+CREATE INDEX run_rulings_grant_at ON run_rulings (grant, at);
+CREATE TABLE pending_work (
+    session TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    work TEXT NOT NULL,
+    event TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    ended INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, work)
+);
+CREATE INDEX pending_work_session ON pending_work (session);
 CREATE TABLE command_runs (
     id INTEGER PRIMARY KEY,
     caller TEXT NOT NULL,
@@ -1798,7 +1827,10 @@ CREATE TABLE "process_runs" (
     work_usec INTEGER,
     runner TEXT NOT NULL DEFAULT '',
     gpu REAL,
-    peak_vram_bytes INTEGER
+    peak_vram_bytes INTEGER,
+    longest_stall_usec INTEGER,
+    held_usec INTEGER,
+    grant TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
 CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
@@ -1930,6 +1962,9 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (209,22
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (210,223,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (211,224,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (212,225,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (213,226,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (214,227,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);

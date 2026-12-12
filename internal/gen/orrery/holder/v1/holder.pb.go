@@ -1007,7 +1007,11 @@ type GateCost struct {
 	// The most memory the scope reached, in bytes.
 	PeakBytes int64 `protobuf:"varint,2,opt,name=peak_bytes,json=peakBytes,proto3" json:"peak_bytes,omitempty"`
 	// What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
-	Gpu           *GPUUse `protobuf:"bytes,3,opt,name=gpu,proto3" json:"gpu,omitempty"`
+	Gpu *GPUUse `protobuf:"bytes,3,opt,name=gpu,proto3" json:"gpu,omitempty"`
+	// The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
+	LongestStallUsec *int64 `protobuf:"varint,4,opt,name=longest_stall_usec,json=longestStallUsec,proto3,oneof" json:"longest_stall_usec,omitempty"`
+	// The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
+	HeldUsec      *int64 `protobuf:"varint,5,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1061,6 +1065,20 @@ func (x *GateCost) GetGpu() *GPUUse {
 		return x.Gpu
 	}
 	return nil
+}
+
+func (x *GateCost) GetLongestStallUsec() int64 {
+	if x != nil && x.LongestStallUsec != nil {
+		return *x.LongestStallUsec
+	}
+	return 0
+}
+
+func (x *GateCost) GetHeldUsec() int64 {
+	if x != nil && x.HeldUsec != nil {
+		return *x.HeldUsec
+	}
+	return 0
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
@@ -1260,12 +1278,17 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"costUnread\x12!\n" +
 	"\fstdout_bytes\x18\v \x01(\x03R\vstdoutBytes\x12!\n" +
-	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"p\n" +
+	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"\xea\x01\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +
 	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\x12*\n" +
-	"\x03gpu\x18\x03 \x01(\v2\x18.orrery.holder.v1.GPUUseR\x03gpu\"K\n" +
+	"\x03gpu\x18\x03 \x01(\v2\x18.orrery.holder.v1.GPUUseR\x03gpu\x121\n" +
+	"\x12longest_stall_usec\x18\x04 \x01(\x03H\x00R\x10longestStallUsec\x88\x01\x01\x12 \n" +
+	"\theld_usec\x18\x05 \x01(\x03H\x01R\bheldUsec\x88\x01\x01B\x15\n" +
+	"\x13_longest_stall_usecB\f\n" +
+	"\n" +
+	"_held_usec\"K\n" +
 	"\x06GPUUse\x12\x19\n" +
 	"\bgpu_usec\x18\x01 \x01(\x03R\agpuUsec\x12&\n" +
 	"\x0fpeak_vram_bytes\x18\x02 \x01(\x03R\rpeakVramBytes\"x\n" +
@@ -1348,6 +1371,7 @@ func file_orrery_holder_v1_holder_proto_init() {
 		(*Frame_Exit)(nil),
 		(*Frame_Error)(nil),
 	}
+	file_orrery_holder_v1_holder_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

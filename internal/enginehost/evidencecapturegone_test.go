@@ -74,5 +74,5 @@ func TestCaptureGoneCaptureThroughCapturesAddsItsWorktreeAndTakesItsGrant(t *tes
 	if err = os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatalf("release the gate: %v", err)
 	}
-	captureTestDelivered(t, c, rig.deliveries, 1)
+	captureTestDelivered(t, c, rig.ends, 1)
 }

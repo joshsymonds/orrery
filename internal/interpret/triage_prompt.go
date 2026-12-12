@@ -62,10 +62,11 @@ type triageEarlier struct {
 	triaged bool
 }
 
-// what names the triaged gate as a person reads it: a Done gate of an integrate run, a gate node's gate, or a command.
+// what names the triaged gate as a person reads it: a Done gate of an integrate or take main run, a gate node's gate,
+// or a command.
 func (f triageFacts) what() string {
 	switch {
-	case f.nodeKind == kindIntegrate:
+	case f.nodeKind == kindIntegrate || f.nodeKind == kindTakeMain:
 		return "Done gate " + f.gate
 	case f.gate != "":
 		return "gate " + f.gate
@@ -556,8 +557,9 @@ package or file is one the change touches, and whether the earlier runs of this 
 failed the same way again after a rerun is less likely a flake. When the facts do not settle it, answer change.
 
 You may read files in this worktree, which is checked out at the gate's commit, run read-only git commands such as
-git log, git show and git diff, and run the orrery failures commands the Open ledger items section names. Do not run
-the gate, its tests, builds or linters: the machine may be loaded, and the facts above are what you judge.
+git log, git show and git diff, and call the failure tools the Open ledger items section names, each reached as the
+MCP tool of its name or as orrery tool NAME with its JSON arguments on stdin. Do not run the gate, its tests, builds or
+linters: the machine may be loaded, and the facts above are what you judge.
 
 ## Return
 Return status done, with:

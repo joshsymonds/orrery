@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -19,18 +18,29 @@ import (
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
-// Option configures NewServer.
+// Option configures NewTable and NewServer.
 type Option func(*serverOptions)
 
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
 // error, a nil designs leaves the design tools to answer each call with a tool error, a nil stage leaves the stage
-// tools to answer each call with a tool error, and a nil failures leaves the failure tools to answer each call that the
-// ledger is unavailable.
+// tools to answer each call with a tool error, a nil failures leaves the failure tools to answer each call that the
+// ledger is unavailable, and clock is the clock the retries of the step and evidence tools wait on.
 type serverOptions struct {
 	crons    enginev1connect.CronsClient
 	designs  enginev1connect.DesignsClient
 	stage    enginev1connect.StageClient
 	failures enginev1connect.FailuresClient
+	clock    rpcretry.Clock
+}
+
+// WithClock returns the option that makes the retries of the step and evidence tools wait on clock. A nil clock leaves
+// them on the wall clock, as NewTable does without the option.
+func WithClock(clock rpcretry.Clock) Option {
+	return func(opts *serverOptions) {
+		if clock != nil {
+			opts.clock = clock
+		}
+	}
 }
 
 // WithCrons returns the option that makes the cron tools call crons.
@@ -64,7 +74,7 @@ func WithFailures(failures enginev1connect.FailuresClient) Option {
 // NewServer returns the MCP server "orrery" whose step tools call steps, whose epic tools call epics, whose contract
 // tools call contracts, whose evidence tools call evidence, whose cron tools call the crons that opts set, whose
 // design tools call the designs that opts set, whose stage tools call the stage that opts set and whose failure tools
-// call the failures that opts set.
+// call the failures that opts set. It serves the tools of the table NewTable builds with the same arguments.
 func NewServer(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,
@@ -72,11 +82,11 @@ func NewServer(
 	evidence enginev1connect.EvidenceClient,
 	opts ...Option,
 ) (*Server, error) {
-	var set serverOptions
-	for _, opt := range opts {
-		opt(&set)
+	table, err := NewTable(steps, epics, contracts, evidence, opts...)
+	if err != nil {
+		return nil, err
 	}
-	return assembleServer(steps, epics, contracts, evidence, set, rpcretry.SystemClock{})
+	return table.Server(), nil
 }
 
 // newServer returns the MCP server "orrery" whose step tools call steps and time their retries on clock, whose epic
@@ -93,68 +103,11 @@ func newServer(
 	stage enginev1connect.StageClient,
 	clock rpcretry.Clock,
 ) (*Server, error) {
-	return assembleServer(steps, epics, contracts, evidence, serverOptions{
-		crons: crons, designs: designs, stage: stage,
-	}, clock)
-}
-
-// assembleServer returns the MCP server "orrery" that NewServer and newServer build from set: its step tools call steps
-// and time their retries on clock, and the other tools call the clients they are given. A tool name that two tools
-// share is an error.
-func assembleServer(
-	steps enginev1connect.StepsClient,
-	epics enginev1connect.EpicsClient,
-	contracts enginev1connect.ContractsClient,
-	evidence enginev1connect.EvidenceClient,
-	set serverOptions,
-	clock rpcretry.Clock,
-) (*Server, error) {
-	stepList, err := stepTools(steps, clock)
+	table, err := newTable(steps, epics, contracts, evidence, crons, designs, stage, clock)
 	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
+		return nil, err
 	}
-	epicList, err := epicTools(epics)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	contractList, err := contractTools(contracts)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	evidenceList, err := evidenceTools(evidence)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	cronList, err := cronTools(set.crons)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	designList, err := designTools(set.designs)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	stageList, err := stageTools(set.stage)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	recordList, err := recordTools(set.stage, contracts)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	failureList, err := failureTools(set.failures)
-	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
-	}
-	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
-		failureList)
-	names := make(map[string]bool, len(tools))
-	for _, tool := range tools {
-		if names[tool.Name] {
-			return nil, fmt.Errorf("new orrery server: duplicate tool name %q", tool.Name)
-		}
-		names[tool.Name] = true
-	}
-	return &Server{tools: tools}, nil
+	return table.Server(), nil
 }
 
 // stepTools returns the step tools, each calling steps and timing its retries on clock.
@@ -182,6 +135,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 	return []Tool{
 		{
 			Name: "step_start",
+			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
 				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
 				"unreachable host is refused. A step of an epic keeps the epic's host, so a host that names another " +
@@ -191,6 +145,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		},
 		{
 			Name: "step_status",
+			Step: true,
 			Description: "Report a step's current state by id. It returns the state only: " +
 				"no return and no check output.",
 			InputSchema: idInput,
@@ -198,6 +153,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		},
 		{
 			Name: "step_result",
+			Step: true,
 			Description: "Read one part of a step's return by id. With only id it returns the outline: each top-level " +
 				"field with its type and size, no values. With field it returns that field's value, a string as text " +
 				"and anything else as compact JSON; with field and item, one element of that array field, by its id " +
@@ -208,6 +164,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		},
 		{
 			Name: "step_check",
+			Step: true,
 			Description: "Read one check of a step by id and check name: its round, whether it passed, its detail " +
 				"(at most 4000 runes), and a slice of its gate output from the log orrery kept, or from the stored " +
 				"tails when none was kept. The slice is the last lines lines (default 40, at most 80, each cut at " +
@@ -219,6 +176,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		},
 		{
 			Name: "step_list",
+			Step: true,
 			Description: "List the steps this session started, one line each: id, agent, epic, task, end (running " +
 				"while the step runs) and status. It lists each running step and the 20 most recently ended, oldest " +
 				"first, only one epic's when epic is given. The text is at most 4000 bytes; when steps are cut, the " +
@@ -228,39 +186,19 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		},
 		{
 			Name:        "step_stop",
+			Step:        true,
 			Description: "Stop a running step by id.",
 			InputSchema: idInput,
 			Handler:     stopHandler(steps, clock),
 		},
 		{
 			Name:        "step_resume",
+			Step:        true,
 			Description: "Resume a step a usage limit holds by id.",
 			InputSchema: idInput,
 			Handler:     resumeHandler(steps, clock),
 		},
 	}, nil
-}
-
-// CallStepTool runs the step tool named name with args, as the MCP server runs it, calling steps and timing its retries
-// on clock, and returns its result. A name that is not a step tool is an error. `orrery step check` runs step_check
-// through it, so a step session, which has no MCP tools, reads a check as a director does.
-func CallStepTool(
-	ctx context.Context, steps enginev1connect.StepsClient, clock rpcretry.Clock, name string, args json.RawMessage,
-) (ToolResult, error) {
-	tools, err := stepTools(steps, clock)
-	if err != nil {
-		return ToolResult{}, err
-	}
-	for _, tool := range tools {
-		if tool.Name == name {
-			result, callErr := tool.Handler(ctx, Call{Arguments: args})
-			if callErr != nil {
-				return ToolResult{}, fmt.Errorf("run %s: %w", name, callErr)
-			}
-			return result, nil
-		}
-	}
-	return ToolResult{}, fmt.Errorf("unknown step tool %q", name)
 }
 
 // startedNext is the next of step_start's result: what the caller does with the started step. Its end arrives as an
@@ -481,11 +419,45 @@ func stopHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHa
 	})
 }
 
+// notLimitedMessage is the message orreryd sends with a failed_precondition refusal of a resume for a step no usage
+// limit holds. It is the text of enginehost.ErrStepNotLimited, which orreryd wraps into that message; stepmcp does not
+// import the enginehost package.
+const notLimitedMessage = "step is not limited"
+
+// resumeHandler returns the handler of step_resume. Its call is retried on Unavailable, as idCallHandler retries. An
+// attempt cut after it connected may already have resumed the step, so when a later attempt hears that the step is not
+// limited, the step counts as resumed and the result is the one a resume reports. An attempt that never connected sent
+// nothing, so its later "not limited" is the refusal it is.
 func resumeHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHandler {
-	return idCallHandler(clock, "resumed", func(ctx context.Context, id string) error {
-		_, err := steps.ResumeStep(ctx, connect.NewRequest(&v1.ResumeStepRequest{Id: id}))
-		return errors.Join(err)
-	})
+	return func(ctx context.Context, tool Call) (ToolResult, error) {
+		var args idArgs
+		if err := decodeArguments(tool.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if err := requireString("id", args.ID); err != nil {
+			return ToolResult{}, err
+		}
+		cut := false
+		err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
+			_, callErr := steps.ResumeStep(callCtx, connect.NewRequest(&v1.ResumeStepRequest{Id: args.ID}))
+			if rpcretry.Unavailable(callErr) && !rpcretry.NeverConnected(callErr) {
+				cut = true
+			}
+			return errors.Join(callErr)
+		})
+		if cut && err != nil && isNotLimited(err) {
+			err = nil
+		}
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return textResult(map[string]any{"id": args.ID, "resumed": true})
+	}
+}
+
+// isNotLimited reports whether err is orreryd's failed_precondition refusal that the step is not limited.
+func isNotLimited(err error) bool {
+	return connect.CodeOf(err) == connect.CodeFailedPrecondition && strings.Contains(err.Error(), notLimitedMessage)
 }
 
 // reasonCap is the most runes of a step's reason that its step object carries. A longer first line is cut to its first
@@ -576,7 +548,6 @@ func stepFromProto(step *v1.Step) stepJSON {
 }
 
 // StepObject returns step as the state-only step object that step_status reports, with no trailing newline.
-// orrery step status prints through it, so its output cannot drift from the tool's.
 func StepObject(step *v1.Step) ([]byte, error) {
 	text, err := json.Marshal(stepFromProto(step))
 	if err != nil {

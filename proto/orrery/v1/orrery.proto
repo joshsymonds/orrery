@@ -847,6 +847,9 @@ message EngineBlock {
 
   // The lines a tool_result block's successful file edit removed: the - lines of that patch; 0 otherwise.
   int64 removed = 13;
+
+  // The API error the block's message carries, such as rate_limit or invalid_request; empty when it carries none.
+  string api_error = 14;
 }
 
 // EngineRequest carries a request a headless session sent that the host must answer.

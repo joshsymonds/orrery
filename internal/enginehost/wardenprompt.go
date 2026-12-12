@@ -18,7 +18,9 @@ const (
 // WardenPromptInput is what WardenPrompt writes a warden step's prompt from. Board is the host's board as the step reads
 // it, and Load is the host's load, with LoadErr saying why the load could not be read. Exceptional holds the marked runs
 // with no task that the step rules on. Wake is the wake that started the step, and Last is what the warden's previous
-// step decided, when it has one.
+// step decided, when it has one. Told is the notice of the warden that stands with the owner, when Standing says one
+// does. Reports is the faults the warden reported that the failure ledger still holds, under Home, the repository the
+// warden's steps run in.
 type WardenPromptInput struct {
 	Board       grants.Board
 	Load        node.Load
@@ -26,21 +28,42 @@ type WardenPromptInput struct {
 	Exceptional []ExceptionalRun
 	Wake        grants.WardenWake
 	Last        string
+	Told        WardenTold
+	Standing    bool
+	Home        string
+	Reports     WardenReports
 }
 
-// wardenRole opens a warden prompt. Its one %s is the host.
-const wardenRole = `You are the warden of host %s. You keep this host's heavy work draining: captures, node checks
-and step gates queue for memory and CPU, and when they stop moving you judge what to do. Judge the board below. Act when
-a choice fixes what you see; look again with nextCheckSeconds when the board will change on its own, such as memory
-still settling. You are read-only: you change nothing except through the choice you return, and the engine carries it
-out. Each wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+// wardenRole opens a warden prompt. Its one %s is the host. It says what the warden is for, in the engine's words: to
+// prevent congestion on the machine and rescue it when it occurs, with overpacking as the danger and underpacking as
+// the warden's to fix at each look.
+const wardenRole = `You are the warden of host %s. Your job is to prevent congestion on this machine, and to rescue it
+when congestion occurs. Captures, node checks and step gates queue for its memory and CPU. The engine admits each by
+what it counts: a sized run is counted at its whole size from its grant on, whether or not it uses it, and an unsized
+run, one whose expected cost is unmeasured, counts as nothing and is admitted by the machine's readings, one per fresh
+reading. That count is not the machine, and it errs both ways. Overpacking is the danger: runs admitted past the
+machine's real memory fail or stall every run beside them, and a run granted moments ago has not grown to its size
+yet, so room a reading shows may already be spoken for. Underpacking is yours to fix at this look: when requests wait
+while the readings show room that the running work will not take, admit them, as many as that room holds. Judge the
+board below. Act when a choice fixes what you see; look again with nextCheckSeconds when you need a later reading to
+judge. You are read-only: you change nothing except through the choice you return, and the engine carries it out. Each
+wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+
+Weigh the section "Your owner's priorities" first when this prompt has one: it holds what the owner wants of this work,
+in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides.
+An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
+A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
+be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
 const wardenChoices = `
-Return one choice as JSON, for example {"choice":"wait","reason":"memory is settling","nextCheckSeconds":60}. The
+Return one choice as JSON, for example {"choice":"wait","reason":"the runs granted a moment ago are still
+growing","nextCheckSeconds":60}. The
 fields are choice, the arguments of that choice, reason, which says why you decided as you did, and nextCheckSeconds,
 which asks for a check of this host after that many seconds (0 asks for none). Any choice may carry nextCheckSeconds.
+Any choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then
+alerts the owner once that it cleared, with your reason and this board.
 
 - reorder: requests, the ids of waiting requests in the order they should run. The engine moves those requests to the
   front of the queue in that order.
@@ -49,8 +72,11 @@ which asks for a check of this host after that many seconds (0 asks for none). A
 - ask: epic, briefs, the ids of the briefs the question concerns, and ask, the question. The engine messages that
   epic's gatherer, or the next one.
 - wait: keep the queue as it is.
-- tell: words, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this
-  board.
+- tell: cause and words, one notice for the owner, for what is the owner's call. The engine sends the owner the words
+  and this board under the cause, and alerts the owner only when the cause is not the standing notice's. Name
+  nextCheckSeconds with it, so that you look again and can return cleared once it no longer holds.
+- report: cause and words, a fault of the engine. The engine records the words and this board in the failure ledger
+  under the cause, and tells the owner nothing.
 - let_run: run, the grant of an exceptional run listed above, and nextCheckSeconds, above zero, after which the run is
   looked at again. The run goes on until then.
 - rerun: run, the grant of an exceptional run listed above, and reason. The engine stops the run to rerun it on its own
@@ -59,24 +85,32 @@ which asks for a check of this host after that many seconds (0 asks for none). A
   engine stops the run to rerun it on that host.
 - stop: run, the grant of an exceptional command run listed above, and reason. The engine ends that command run as
   stopped, with the reason as its end, and nothing reruns it.
-- admit: request, the id of a request waiting with reason host unread, and reason. Host unread means the engine could
-  not read this host's pressure and memory, not that the host cannot run work: it lacks the figures it admits by. The
-  engine admits that request on this host without them, as soon as its pool members are ready, and records you as its
-  maker with your reason. If the host reads again first, the request is judged by its readings as any other.
+- admit: requests, the ids of waiting requests, and reason. It waives what the engine judges on a machine: the reasons
+  memory, cores, gpu, vram, settling, host unread, awaiting a fresh reading, and unsized with no reading. Host unread
+  means the engine could not read this host's figures, not that the host cannot run work. Unsized with no reading
+  means the request is unsized and its machine has no reading the engine could judge it by, so nothing but an admit
+  starts it. The engine admits each named request whatever room it counts, as soon as its pool members are ready, and
+  records you as its maker with your reason. It waives no pool rule: a request that waits on cap, members or listing
+  is refused here, and runs when that wait ends.
 `
 
-// WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
-// host, the marked runs the step rules on, why the step woke, what the previous step decided when there is one, and the
-// choices. It holds no epic's history: a step judges from the board and those runs alone.
+// WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, who hears what
+// (wardenOwnerRole), the board of the host, the marked runs the step rules on, why the step woke, what the previous
+// step decided when there is one, the notice of the warden that stands with the owner, the faults it reported that
+// the failure ledger still holds, and the choices. It holds no epic's history: a step judges from the board and those
+// alone.
 func WardenPrompt(in WardenPromptInput) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, wardenRole, in.Board.Host)
+	out.WriteString(wardenOwnerRole)
 	out.WriteString(wardenBoardText(in))
 	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
 	out.WriteString(wardenWakeText(in.Wake))
 	if in.Last != "" {
 		fmt.Fprintf(&out, "\nYour last step decided: %s\n", in.Last)
 	}
+	out.WriteString(wardenToldText(in.Told, in.Standing, wardenBoardHead))
+	out.WriteString(wardenReportsText(in.Home, QueueWardenName(in.Board.Host), in.Reports))
 	out.WriteString(wardenChoices)
 	return out.String()
 }
@@ -86,7 +120,7 @@ func WardenPrompt(in WardenPromptInput) string {
 func wardenBoardText(in WardenPromptInput) string {
 	board := in.Board
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nBoard of host %s, read at %s.\n", board.Host, board.At.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&out, "\n"+wardenBoardHead+"%s, read at %s.\n", board.Host, board.At.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&out, "Running (%d):\n", len(board.Running))
 	if len(board.Running) == 0 {
 		out.WriteString("- none\n")
@@ -119,8 +153,9 @@ func wardenBoardText(in WardenPromptInput) string {
 		if state.PressureRead {
 			pressure = fmt.Sprintf("pressure some avg10 %.2f", state.PressureSomeAvg10)
 		}
-		fmt.Fprintf(&out, "Host: %s, memory %s available of %s.\n", pressure,
-			wardenBytesText(float64(state.MemAvailable)), wardenBytesText(float64(state.MemTotal)))
+		fmt.Fprintf(&out, "Host: %s, memory %s available of %s, %.1f of %d CPUs busy.\n", pressure,
+			wardenBytesText(float64(state.MemAvailable)), wardenBytesText(float64(state.MemTotal)),
+			state.BusyCPUs, state.CPUs)
 		gateCPUs := float64(state.CPUs) * sample.GateSliceCPUPercent / 100
 		fmt.Fprintf(&out, "Gate slice: %s of %s memory, %.1f%% of %d CPUs (%.1f CPUs).\n",
 			wardenBytesText(float64(state.GateSliceMemory)), wardenBytesText(float64(state.MemTotal)),
@@ -140,29 +175,31 @@ func wardenBoardText(in WardenPromptInput) string {
 	return out.String()
 }
 
-// wardenAdmitText returns what a board line says of the ruling admit, which admitted its request without its host's
-// readings: who made it and why, after "; ". It returns "" when no ruling admitted the request.
-func wardenAdmitText(admit grants.UnreadAdmit) string {
+// wardenAdmitText returns what a board line says of the ruling admit, which admitted its request whatever room the
+// engine counted on its machines: who made it and why, after "; ". It returns "" when no ruling admitted the request.
+func wardenAdmitText(admit grants.AdmitRuling) string {
 	if admit.Request == "" {
 		return ""
 	}
-	return fmt.Sprintf("; admitted without host readings by %s: %s", admit.Maker, admit.Reason)
+	return fmt.Sprintf("; admitted whatever room the engine counts by %s: %s", admit.Maker, admit.Reason)
 }
 
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
-// what the run is for, its machine, its normal time and points, how long it has run, whether its holder holds its lock
-// and has not answered its re-attach, since when, its command's history, its newest output and key lines, and the
-// choices it may take. It returns "" when the step rules on no run.
+// what woke the step for it, what the run is for, its machine, its normal time and points, how long it has run, whether
+// its holder holds its lock and has not answered its re-attach, since when, its command's history, its newest output and
+// key lines, and the choices it may take. It returns "" when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nExceptional runs you rule on (%d): each has passed an exceptional point and has no task.\n",
+	fmt.Fprintf(&out,
+		"\nExceptional runs you rule on (%d): each was woken by a stall, a point or a due look, and has no task.\n",
 		len(runs))
 	for _, ex := range runs {
 		run := ex.Run
-		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, run.Mark, ex.Purpose)
+		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, wardenMarkText(run.Mark), ex.Purpose)
+		fmt.Fprintf(&out, "  Woken by: %s.\n", wardenWokenText(run, ex.Woken))
 		fmt.Fprintf(&out, "  %s; %s; failure point %s, disaster point %s; running %s.\n",
 			wardenMachineText(run.Machine), wardenNormalText(run), wardenPointText(run.Point),
 			wardenPointText(run.Disaster), wardenAgeText(at, run.Since))
@@ -192,6 +229,45 @@ func wardenNormalText(run grants.BoardRun) string {
 		return "normal time unmeasured"
 	}
 	return fmt.Sprintf("normal %s from %d runs", wardenDuration(run.Normal), run.NormalRuns)
+}
+
+// wardenMarkText returns the mark of a run, or none when it has none: a run woken by a stall or a look may have no mark.
+func wardenMarkText(mark grants.RunMark) string {
+	if mark == "" {
+		return epicReasonNone
+	}
+	return string(mark)
+}
+
+// wardenWokenText returns what woke the step for run, as the wakes that named it give it, one part for each, or None
+// when no wake named the run. A stall names the stall, the stall point and how many passing runs it is read from; a
+// failure or disaster point names the point and its offset from the run's start; a look names the look an earlier
+// ruling asked for and when it fell due.
+func wardenWokenText(run grants.BoardRun, woken []grants.WokenRun) string {
+	if len(woken) == 0 {
+		return "None"
+	}
+	parts := make([]string, 0, len(woken))
+	for _, wake := range woken {
+		parts = append(parts, wardenWokenPartText(run, wake))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// wardenWokenPartText returns one wake of run as a part of wardenWokenText.
+func wardenWokenPartText(run grants.BoardRun, wake grants.WokenRun) string {
+	switch wake.For {
+	case grants.WakeForStall:
+		return fmt.Sprintf("the stall of %s, past the stall point of %s, which is read from %d passing runs",
+			wardenDuration(wake.Stall), wardenDuration(wake.StallPoint), wake.StallPointRuns)
+	case grants.WakeForFailure:
+		return "the failure point, " + wardenDuration(run.Point) + " after its start"
+	case grants.WakeForDisaster:
+		return "the disaster point, " + wardenDuration(run.Disaster) + " after its start"
+	case grants.WakeForLook:
+		return "the look an earlier ruling asked for, which fell due at " + wake.LookAt.UTC().Format(time.RFC3339)
+	}
+	return string(wake.For)
 }
 
 // wardenPointText returns an exceptional point as an offset from the run's start, or none when the run has no point.
@@ -289,10 +365,10 @@ func wardenWakeText(wake grants.WardenWake) string {
 	return out.String()
 }
 
-// wardenExpectedText returns what a request on the board of host is expected to cost: its peak memory, its CPU time and
-// its run time when they were measured, and unmeasured when they were not. A request judged on another machine than
-// host, such as a gate box, says so, with the cores it is expected to keep busy there when it is measured: it waits
-// for that machine's memory, cores or unsized turn, not for this host's.
+// wardenExpectedText returns what a request on the board of host is expected to cost: its peak memory, its CPU time,
+// its run time and the cores it is expected to keep busy when it is sized, and unmeasured when it is not. A request
+// judged on another machine than host, such as a gate box, says so: it waits for that machine's room or reading, not
+// for this host's.
 func wardenExpectedText(host string, expected grants.Expectation) string {
 	elsewhere := expected.Machine != "" && expected.Machine != host
 	if !expected.Measured {
@@ -306,9 +382,10 @@ func wardenExpectedText(host string, expected grants.Expectation) string {
 		run = "run " + wardenDuration(time.Duration(expected.RunUsec)*time.Microsecond)
 	}
 	cpu := (time.Duration(expected.CPUUsec) * time.Microsecond).Seconds()
-	text := fmt.Sprintf("peak %s, %.1f CPU-s, %s", wardenBytesText(float64(expected.PeakBytes)), cpu, run)
+	text := fmt.Sprintf("peak %s, %.1f CPU-s, %s, %.1f cores",
+		wardenBytesText(float64(expected.PeakBytes)), cpu, run, expected.Cores())
 	if elsewhere {
-		text += fmt.Sprintf(", %.1f cores, judged on machine %s, not this host", expected.Cores(), expected.Machine)
+		text += fmt.Sprintf(", judged on machine %s, not this host", expected.Machine)
 	}
 	return text
 }

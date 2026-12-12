@@ -611,6 +611,12 @@ message GateSpec {
 
   // The number of newest output bytes the gate keeps in its exit record. Zero keeps the holder's default.
   int64 tail = 9;
+
+  // The stall point of the gate's command in microseconds, the stall past which its run is exceptional. Zero for none.
+  int64 stall_point_usec = 10;
+
+  // The number of passing runs the gate's stall point is read from.
+  int32 stall_point_runs = 11;
 }
 
 // GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
@@ -818,6 +824,10 @@ message Output {
   // The attach wait of the follow, when the node reports one. An Output that carries attach_wait carries no data: it is a
   // report, not a push of bytes.
   AttachWait attach_wait = 4;
+
+  // The stall of the follow's gate, when the node reports one. An Output that carries stall carries no data, as one
+  // carrying attach_wait does: it is a report, not a push of bytes.
+  StallReport stall = 5;
 }
 
 // AttachWait is the attach wait of a follow. A follow of a holder that holds its session lock and has not answered its
@@ -828,6 +838,22 @@ message AttachWait {
 
   // Whether the holder has attached.
   bool attached = 2;
+}
+
+// StallReport is the stall of a follow's gate as the node reports it: how long its run has stalled, and the stall point
+// the command is judged against.
+message StallReport {
+  // The current stall in microseconds, counted to the newest sample of the run's pulse.
+  int64 stall_usec = 1;
+
+  // The stall point of the gate's command in microseconds.
+  int64 point_usec = 2;
+
+  // The number of passing runs the stall point is read from.
+  int32 point_runs = 3;
+
+  // Whether progress ended the reported stall.
+  bool ended = 4;
 }
 
 // ReportResponse is the reply to a Report.
@@ -1324,6 +1350,25 @@ message GateCost {
 
   // The most memory the scope reached, in bytes.
   int64 peak_bytes = 2;
+
+  // The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
+  optional int64 longest_stall_usec = 3;
+
+  // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
+  optional int64 held_usec = 4;
+
+  // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
+  GPUUse gpu = 5;
+}
+
+// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
+message GPUUse {
+  // The GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's interval,
+  // summed.
+  int64 gpu_usec = 1;
+
+  // The most video memory the scope's processes held at once, in bytes.
+  int64 peak_vram_bytes = 2;
 }
 
 // GitAnswer is the answer of a git Work: what git wrote and how it ended. started is false when git could not start, and

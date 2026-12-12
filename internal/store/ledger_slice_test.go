@@ -66,13 +66,16 @@ func sliceTests(slice LedgerSlice) []string {
 }
 
 // TestTriageLedgerSlice_OthersLine checks the line a ledger section ends with: the count of the open items it leaves
-// out, in the singular for one, with the search command of the repository and the show command, and a line that says
-// no other item is open when it leaves none out. A repository path that is not one shell word is quoted.
+// out, in the singular for one, with the failure_list call that searches the repository and the failure_get call that
+// reads one, and a line that says no other item is open when it leaves none out. A repository path with a quote in it
+// is written as a JSON string.
 func TestTriageLedgerSlice_OthersLine(t *testing.T) {
 	t.Parallel()
-	commands := " To search them, `orrery failures --repository /work/ledger-repo --open --search <word>` prints " +
-		"each open item whose package, test, file, sign, kind or description holds the word, with its description, " +
-		"and `orrery failures show <item>` prints one item whole, with its occurrences."
+	commands := " To search them, failure_list with {\"repository\":\"/work/ledger-repo\",\"open\":true," +
+		"\"search\":\"<word>\"} prints each open item whose package, test, file, sign, kind or description holds " +
+		"the word, with its description, and failure_get with {\"item\":<n>} prints one item whole, with its " +
+		"occurrences. Both are reached as the MCP tool of their name or as `orrery tool NAME` with their JSON " +
+		"arguments on stdin."
 	for _, tc := range []struct {
 		slice LedgerSlice
 		want  string
@@ -94,9 +97,9 @@ func TestTriageLedgerSlice_OthersLine(t *testing.T) {
 			t.Errorf("OthersLine of %+v = %q, want %q", tc.slice, got, tc.want)
 		}
 	}
-	quoted := LedgerSlice{Repository: "/work/it's here", Others: 2}.OthersLine()
-	if want := `--repository '/work/it'\''s here' --open`; !strings.Contains(quoted, want) {
-		t.Errorf("OthersLine of a repository with a space and a quote = %q, want it to hold %q", quoted, want)
+	quoted := LedgerSlice{Repository: `/work/it's "here"`, Others: 2}.OthersLine()
+	if want := `{"repository":"/work/it's \"here\"","open":true`; !strings.Contains(quoted, want) {
+		t.Errorf("OthersLine of a repository with a quote = %q, want it to hold %q", quoted, want)
 	}
 }
 
