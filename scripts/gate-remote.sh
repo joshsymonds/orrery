@@ -354,8 +354,8 @@ gpu_state="$usage.gpu"
 gpu_stop=""
 # The pulse samples: the log they are appended to, the proc root and the clock ticks per second that their ages and CPU
 # times are read with (USER_HZ, 100 where getconf does not say), the pattern of what follows a name in a stat line (from
-# the ")" that closes the name, since no later field holds one), and the sample in making. systemd-run expands each
-# brace-form variable in its arguments, this wrap among them, so the pulse code reads fields with read and patterns.
+# the ")" that closes the name, since no later field holds one), and the sample in making. systemd-run is given
+# --expand-environment=no where it starts this wrap, so the brace-form variables in it reach bash as written.
 pulse_log="$(dirname "$usage")/pulse"
 pulse_stop=""
 proc=${ORRERY_GATE_PROC:-/proc}
@@ -559,7 +559,7 @@ exit $status'
 # systemd-run starts under env --default-signal=QUIT: a command started with & in a shell without job control begins with
 # QUIT ignored, and a non-interactive shell cannot trap a signal it was started with ignored, so the command could never
 # trap the QUIT that asks it to dump. The default lets the command inherit QUIT at its default.
-env --default-signal=QUIT systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
+env --default-signal=QUIT systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --expand-environment=no --unit="$unit" -- \
     scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
 wait "$!"
 EOF
