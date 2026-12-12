@@ -23,21 +23,29 @@ type stallPointCall struct {
 	workspace string
 }
 
-// stallPointFrom returns a StallPoint that answers point over runs, and err, and appends each call it receives to
-// calls.
-func stallPointFrom(calls *[]stallPointCall, point time.Duration, runs int, err error) stallPointFunc {
+// stallPointWant is the stall point the fake StallPoint answers, over stallRunsWant runs.
+const (
+	stallPointWant = 7 * time.Second
+	stallRunsWant  = 4
+)
+
+// stallPointFrom returns a StallPoint that answers stallPointWant over stallRunsWant runs, and err, and appends each
+// call it receives to calls.
+func stallPointFrom(calls *[]stallPointCall, err error) stallPointFunc {
 	return func(_ context.Context, project string, argv []string, workspace string) (time.Duration, int, error) {
 		*calls = append(*calls, stallPointCall{project: project, argv: argv, workspace: workspace})
-		return point, runs, err
+		return stallPointWant, stallRunsWant, err
 	}
 }
 
 // stallSize is the measured size every command of the stall point tests is expected at.
-var stallSize = Expectation{CPUUsec: 2_000_000, PeakBytes: 200, Measured: true}
+func stallSize() Expectation {
+	return Expectation{CPUUsec: 2_000_000, PeakBytes: 200, Measured: true}
+}
 
 // stallSizeExpect is an Expect that expects stallSize of every command.
 func stallSizeExpect(context.Context, string, string, string, Kind, []string) (Expectation, error) {
-	return stallSize, nil
+	return stallSize(), nil
 }
 
 // newStallPointBroker returns a broker over a new store whose Expect is expect, whose StallPoint is stall, and whose
@@ -57,7 +65,7 @@ func newStallPointBroker(t *testing.T, expect expectFunc, stall stallPointFunc, 
 func TestStallPointQueuedRequestCarriesPoint(t *testing.T) {
 	t.Parallel()
 	var stalls []stallPointCall
-	b := newStallPointBroker(t, stallSizeExpect, stallPointFrom(&stalls, 7*time.Second, 4, nil), io.Discard)
+	b := newStallPointBroker(t, stallSizeExpect, stallPointFrom(&stalls, nil), io.Discard)
 	p := awakePool(t, "p", 1, "m1")
 	want := Expectation{
 		CPUUsec: 2_000_000, PeakBytes: 200, Measured: true, StallPointUsec: 7_000_000, StallPointRuns: 4,
@@ -102,13 +110,13 @@ func TestStallPointFailedReadLeavesSizeAndNoPoint(t *testing.T) {
 	t.Parallel()
 	var stalls []stallPointCall
 	var logs lockedLog
-	unreadable := stallPointFrom(&stalls, 7*time.Second, 4, errors.New("stall ledger unreadable"))
+	unreadable := stallPointFrom(&stalls, errors.New("stall ledger unreadable"))
 	b := newStallPointBroker(t, stallSizeExpect, unreadable, &logs)
 	p := awakePool(t, "p", 1, "m1")
 
 	grant := expectGranted(t, b, expectRequest(p, KindCapture, []string{"go", "vet"}))
-	if grant.Expected != stallSize {
-		t.Fatalf("grant expected %+v, want the size %+v with no stall point", grant.Expected, stallSize)
+	if grant.Expected != stallSize() {
+		t.Fatalf("grant expected %+v, want the size %+v with no stall point", grant.Expected, stallSize())
 	}
 	if len(stalls) != 1 {
 		t.Fatalf("StallPoint was called %d times, want once", len(stalls))
@@ -125,7 +133,7 @@ func TestStallPointFailedReadLeavesSizeAndNoPoint(t *testing.T) {
 func TestStallPointNoKindIsNotRead(t *testing.T) {
 	t.Parallel()
 	var stalls []stallPointCall
-	b := newStallPointBroker(t, stallSizeExpect, stallPointFrom(&stalls, 7*time.Second, 4, nil), io.Discard)
+	b := newStallPointBroker(t, stallSizeExpect, stallPointFrom(&stalls, nil), io.Discard)
 	p := awakePool(t, "p", 1, "m1")
 
 	grant := expectGranted(t, b, expectRequest(p, "", []string{"make", "check"}))
@@ -142,7 +150,7 @@ func TestStallPointKeptWhenRequestIsSizedByItsStart(t *testing.T) {
 	unmeasured := func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 		return Expectation{}, nil
 	}
-	b := newStallPointBroker(t, unmeasured, stallPointFrom(&stalls, 7*time.Second, 4, nil), io.Discard)
+	b := newStallPointBroker(t, unmeasured, stallPointFrom(&stalls, nil), io.Discard)
 	p := awakePool(t, "p", 1, "m1")
 
 	req := expectRequest(p, KindCapture, []string{"go", "vet"})

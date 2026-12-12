@@ -27,15 +27,17 @@ func recordStallPointRun(t *testing.T, s *Store, run ProcessRun) {
 	}
 }
 
-// checkCommandStallPoint fails the test unless CommandStallPoint of key in orrery reads want over wantRuns runs.
-func checkCommandStallPoint(t *testing.T, s *Store, key string, want time.Duration, wantRuns int) {
+// checkCommandStallPoint fails the test unless CommandStallPoint of stallPointKey in orrery reads want over wantRuns
+// runs.
+func checkCommandStallPoint(t *testing.T, s *Store, want time.Duration, wantRuns int) {
 	t.Helper()
-	got, runs, err := s.CommandStallPoint(t.Context(), "orrery", key)
+	got, runs, err := s.CommandStallPoint(t.Context(), "orrery", stallPointKey)
 	if err != nil {
-		t.Fatalf("CommandStallPoint of %q: %v", key, err)
+		t.Fatalf("CommandStallPoint of %q: %v", stallPointKey, err)
 	}
 	if got != want || runs != wantRuns {
-		t.Errorf("CommandStallPoint of %q = %v over %d runs, want %v over %d", key, got, runs, want, wantRuns)
+		t.Errorf("CommandStallPoint of %q = %v over %d runs, want %v over %d",
+			stallPointKey, got, runs, want, wantRuns)
 	}
 }
 
@@ -50,7 +52,7 @@ func TestCommandStallPointLargestOfNewestTenPassingRuns(t *testing.T) {
 	for minute, seconds := range []int64{4, 9, 2, 7, 3, 6, 1, 5, 8, 3} {
 		recordStallPointRun(t, s, stallPointRun("vermissian", minute+1, ptrTo(seconds*1_000_000), 0, false))
 	}
-	checkCommandStallPoint(t, s, stallPointKey, 9*time.Second, 10)
+	checkCommandStallPoint(t, s, 9*time.Second, 10)
 }
 
 // TestCommandStallPointLeavesOutKilledFailedAndUnstalledRuns checks that CommandStallPoint leaves out the killed runs,
@@ -68,7 +70,7 @@ func TestCommandStallPointLeavesOutKilledFailedAndUnstalledRuns(t *testing.T) {
 	other := stallPointRun("vermissian", 6, ptrTo(int64(huge)), 0, false)
 	other.Argv = []string{"make", "check"}
 	recordStallPointRun(t, s, other)
-	checkCommandStallPoint(t, s, stallPointKey, 4*time.Second, 2)
+	checkCommandStallPoint(t, s, 4*time.Second, 2)
 }
 
 // TestCommandStallPointCountsEveryMachine checks that CommandStallPoint reads the runs of a command on every machine
@@ -79,7 +81,7 @@ func TestCommandStallPointCountsEveryMachine(t *testing.T) {
 	recordStallPointRun(t, s, stallPointRun("vermissian", 1, ptrTo(int64(2_000_000)), 0, false))
 	recordStallPointRun(t, s, stallPointRun("other-box", 2, ptrTo(int64(7_000_000)), 0, false))
 	recordStallPointRun(t, s, stallPointRun("vermissian", 3, ptrTo(int64(5_000_000)), 0, false))
-	checkCommandStallPoint(t, s, stallPointKey, 7*time.Second, 3)
+	checkCommandStallPoint(t, s, 7*time.Second, 3)
 }
 
 // TestCommandStallPointNoRunGivesZero checks that CommandStallPoint reads zero over zero when no passing run of the
@@ -89,18 +91,18 @@ func TestCommandStallPointNoRunGivesZero(t *testing.T) {
 	t.Parallel()
 	t.Run("no run is recorded", func(t *testing.T) {
 		t.Parallel()
-		checkCommandStallPoint(t, openSyncStore(t), stallPointKey, 0, 0)
+		checkCommandStallPoint(t, openSyncStore(t), 0, 0)
 	})
 	t.Run("the only run failed", func(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		recordStallPointRun(t, s, stallPointRun("vermissian", 1, ptrTo(int64(6_000_000)), 1, false))
-		checkCommandStallPoint(t, s, stallPointKey, 0, 0)
+		checkCommandStallPoint(t, s, 0, 0)
 	})
 	t.Run("the only passing run recorded no stall", func(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		recordStallPointRun(t, s, stallPointRun("vermissian", 1, nil, 0, false))
-		checkCommandStallPoint(t, s, stallPointKey, 0, 0)
+		checkCommandStallPoint(t, s, 0, 0)
 	})
 }
