@@ -28,6 +28,7 @@ type MachineReader interface {
 type MachineReadBroker interface {
 	FleetBoard() grants.FleetBoard
 	GrantedRun(grant string) (grants.BoardRun, bool)
+	GrantedRuns() []grants.GrantedRun
 }
 
 // MachineStore is the set of store reads MachineReads makes. *store.Store satisfies it.
