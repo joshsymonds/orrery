@@ -68,10 +68,11 @@ type followProcess struct {
 	stdoutClosed bool
 }
 
-// Compile-time checks that a followProcess is a holderhost.Process, and that it reports the attach wait of its follow.
+// Compile-time checks that a followProcess is a holderhost.Process, and that it reports the attach wait and the stall of its follow.
 var (
 	_ holderhost.Process    = (*followProcess)(nil)
 	_ hostexec.AttachWaiter = (*followProcess)(nil)
+	_ hostexec.StallWatcher = (*followProcess)(nil)
 )
 
 // startFollow starts the follow of the session on h at replayFrom, speaking version. It queues the follow in the host's inbox,
@@ -501,6 +502,26 @@ func feedAttachWait(feed FollowFeed) (hostexec.AttachWait, <-chan struct{}) {
 	return waiting.AttachWait()
 }
 
+// Stall returns the stall of the follow's gate that the node reports, read from the feed the process takes its pushes from, and the
+// channel that closes at its next change. Once queueAgain replaces the feed, it reads the stall of the follow queued again. A follow
+// with no report reads as no stall.
+func (p *followProcess) Stall() (hostexec.Stall, <-chan struct{}) {
+	p.mu.Lock()
+	feed := p.feed
+	p.mu.Unlock()
+	return feedStall(feed)
+}
+
+// feedStall returns the stall of feed, when feed reports one as a StallFeed does, and reads as no stall otherwise, with no channel,
+// since such a feed does not change.
+func feedStall(feed FollowFeed) (hostexec.Stall, <-chan struct{}) {
+	stalling, ok := feed.(StallFeed)
+	if !ok {
+		return hostexec.Stall{}, nil
+	}
+	return stalling.Stall()
+}
+
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns
 // no record.
 func (p *followProcess) Exit() (holder.Exit, bool) {
@@ -658,10 +679,11 @@ type gateHold struct {
 	found bool
 }
 
-// Compile-time checks that a gateHold is a hostexec.Held, and that it reports the attach wait of its follow.
+// Compile-time checks that a gateHold is a hostexec.Held, and that it reports the attach wait and the stall of its follow.
 var (
 	_ hostexec.Held         = (*gateHold)(nil)
 	_ hostexec.AttachWaiter = (*gateHold)(nil)
+	_ hostexec.StallWatcher = (*gateHold)(nil)
 )
 
 // startGateFollow queues the follow of the gate whose holder directory is dir on h, or finds its unsettled follow, registers the
@@ -712,6 +734,15 @@ func (g *gateHold) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
 	feed := g.feed
 	g.mu.Unlock()
 	return feedAttachWait(feed)
+}
+
+// Stall returns the stall of the gate that the follow's node reports, read from the feed of the follow queued now, and the channel
+// that closes at its next change. A follow with no report reads as no stall.
+func (g *gateHold) Stall() (hostexec.Stall, <-chan struct{}) {
+	g.mu.Lock()
+	feed := g.feed
+	g.mu.Unlock()
+	return feedStall(feed)
 }
 
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns no
