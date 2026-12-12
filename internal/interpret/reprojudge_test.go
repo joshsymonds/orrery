@@ -260,12 +260,12 @@ func (f flows) EpicFlow(_ context.Context, id string) (store.EpicFlow, error) {
 func TestReadoptGateRebuildsReproductionJudgeGates(t *testing.T) {
 	t.Parallel()
 	run := store.NodeRun{ID: "int-run", Path: reproBuiltBatch, Kind: kindIntegrate, Attempt: 2}
-	r2 := evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high-ro"}
+	r2 := evidence.Item{Kind: evidence.KindTest, Judge: "sonnet-high"}
 	epics := flows{runEpic: {
 		Epic: store.EpicRow{
 			ID: runEpic,
 			Requirements: []store.EpicRequirement{
-				{ID: "R1", Item: evidence.Item{Kind: evidence.KindTest, Judge: "haiku-high-ro"}}, {ID: "R2", Item: r2},
+				{ID: "R1", Item: evidence.Item{Kind: evidence.KindTest, Judge: "haiku-high"}}, {ID: "R2", Item: r2},
 			},
 			Amendments: []store.EvidenceAmendment{
 				{Seq: 3, Requirement: "R1", Item: evidence.Item{Kind: evidence.KindTest, Judge: "opus-ro"}},
@@ -286,8 +286,8 @@ func TestReadoptGateRebuildsReproductionJudgeGates(t *testing.T) {
 		row   store.StepRow
 		judge string
 	}{
-		{"an integrate run's first judge", row(kinds.ReproJudgeID(run, "R2", 0), reproBuiltBatch), "sonnet-high-ro"},
-		{"an integrate run's second judge", row(kinds.ReproJudgeID(run, "R1", 1), reproBuiltBatch), "haiku-high-ro"},
+		{"an integrate run's first judge", row(kinds.ReproJudgeID(run, "R2", 0), reproBuiltBatch), "sonnet-high"},
+		{"an integrate run's second judge", row(kinds.ReproJudgeID(run, "R1", 1), reproBuiltBatch), "haiku-high"},
 		{"an amendment's judge", row("amend-judge", "amendment A3"), "opus-ro"},
 	} {
 		gate, err := readopt(context.Background(), tc.row)

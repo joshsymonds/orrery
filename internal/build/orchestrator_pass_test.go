@@ -116,7 +116,7 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
 	for _, want := range []string{
 		strings.TrimRight(OrchestratorRole, "\n"), "\n## Contract\n", "\n## Decisions\n", "\n## Task\n",
-		"T1: Build the thing", "\n## Worktree\n", "Path: " + worktree, "\n## Requested files\n", "\n## Tasks\n",
+		"T1: Build the thing", "\n## Worktree\n", "Path: " + worktree, "Base: " + f.base, "Commits since the base: ", "\n## Tasks\n",
 		"\n## Return\n", "Status: blocked", "the spec does not say which field", "\n## Gate\n",
 		"Red at the base " + f.base, "\n## History\n", "Attempt 1, rerun 0, decisions 0",
 	} {
@@ -480,10 +480,9 @@ func TestOrchestratePassGrantsAnOwnedFileBehindItsOwnerAndWaits(t *testing.T) {
 	const file = waitFile
 	f := newWaitFixture(t)
 	start := f.lastStart()
-	if start.ID != orchID(0, 0) || !strings.Contains(start.Prompt, "- "+file+": asked for; new at the base; "+
-		"owned by open T2 (not started)") {
-		t.Fatalf("start %s, want the orchestrator with the file's holder in Requested files:\n%s", start.ID,
-			start.Prompt)
+	if start.ID != orchID(0, 0) || !strings.Contains(start.Prompt, "- T2 [open, not started]") ||
+		!strings.Contains(start.Prompt, "  files: "+file) {
+		t.Fatalf("start %s, want the orchestrator with the file's owner T2 in Tasks:\n%s", start.ID, start.Prompt)
 	}
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "grant", "version": filesVersion(file),

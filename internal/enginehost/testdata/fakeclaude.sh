@@ -5,7 +5,7 @@
 # FLOOD streams 50 finished text blocks, TRICKLE streams 60 finished text blocks one line each, as fakeclaude.pace
 # releases them when it exists (see pace), TRICKLEHELD streams them as TRICKLE does but waits until fakeclaude.release
 # exists in its directory before the last one, STALL streams the start of a text block and never finishes it, TERMPROOF
-# ignores SIGTERM and then stalls as STALL does, DIE streams the same start, writes fake died to stderr and exits with
+# ignores SIGQUIT and SIGTERM and then stalls as STALL does, DIE streams the same start, writes fake died to stderr and exits with
 # status 3, BACKGROUND starts a background shell task and ends
 # its turn while the task runs, BGAGENT plays BACKGROUND with a background agent in place of the shell task, BGEND ends
 # that task and then answers as any other prompt does, BGDONE answers with a
@@ -428,9 +428,9 @@ stall() {
 	done
 }
 
-# termproof ignores SIGTERM, then stalls as stall does, so only a SIGKILL ends it.
+# termproof ignores SIGQUIT and SIGTERM, then stalls as stall does, so only a SIGKILL ends it.
 termproof() {
-	trap '' TERM
+	trap '' QUIT TERM
 	stall
 }
 
@@ -823,6 +823,10 @@ die() {
 	exit 3
 }
 
+# A QUIT ends the fake at once, as real claude, a node process, ends on it. Bash ignores QUIT while it waits in read, so
+# the trap exits there. It is set before the pid is written, since a test takes the pid as the fake being ready to stop;
+# a prompt that needs QUIT ignored sets its own trap (see termproof).
+trap 'exit 0' QUIT
 echo $$ > fakeclaude.pid.tmp && mv fakeclaude.pid.tmp fakeclaude.pid
 printf '%s\n' "$*" >> fakeclaude.args
 

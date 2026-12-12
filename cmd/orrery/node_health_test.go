@@ -91,7 +91,7 @@ func TestHealthInboxNodeHostStatusFlag(t *testing.T) {
 
 // TestHealthInboxNodeSendsHealth checks that a node whose status command and host files are fake sends, at its first tick,
 // a health message after its heartbeat. The message carries the stats the command prints, the readings the files give,
-// the time of the node's clock, and the build and protocol the node runs.
+// the GPUs the gpus seam gives, the time of the node's clock, and the build and protocol the node runs.
 func TestHealthInboxNodeSendsHealth(t *testing.T) {
 	t.Parallel()
 	relayAddr, keeper := startNodeReportController(t)

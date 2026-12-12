@@ -25,6 +25,10 @@ const restartedReason = "orreryd restarted during the turn"
 // clearTimeout bounds the re-adoption, or the holder.Clear, of one session's holder directory in Reconcile.
 const clearTimeout = 10 * time.Second
 
+// holderStopWait bounds each wait for a holder's Stop: the holder's own stop bound, which covers its child's whole stop
+// (SIGQUIT, then SIGTERM, then SIGKILL, each after a grace), plus clearTimeout of margin for the host's answer.
+const holderStopWait = holder.StopTimeout + clearTimeout
+
 // resumePrompt is the prompt a restart sends to the session of a working turn it interrupted, so that the turn continues
 // on the session's Claude id.
 const resumePrompt = "Resume working."
@@ -1272,23 +1276,24 @@ func holderEnded(err error) bool {
 		errors.Is(err, holder.ErrNoExitRecord) || errors.Is(err, errHolderEnded)
 }
 
-// stopThenDrain stops the live holder of row on its host, which could not be attached, bounded by clearTimeout of its
+// stopThenDrain stops the live holder of row on its host, which could not be attached, bounded by holderStopWait of its
 // own, then drains the session as a gone holder. attachErr is why the attach failed. A holder that gave no answer
 // (holder.ErrNoAnswer) is killed at once with the host's Kill, since asking it to stop would only wait out the same
-// silence again; any other holder is asked with the host's Stop, which kills it when it does not answer. A failed stop is
-// logged, and the holder is left for the caller to clear. It reports whether the row was settled by the drain.
+// silence again; that Kill is bounded by clearTimeout. Any other holder is asked with the host's Stop, which kills it
+// when it does not answer. A failed stop is logged, and the holder is left for the caller to clear. It reports whether
+// the row was settled by the drain.
 func (m *Manager) stopThenDrain(ctx context.Context, row store.EngineRow, attachErr error) bool {
 	place, err := m.hostOf(row)
 	if err != nil {
 		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
 		return false
 	}
-	stopCtx, cancel := context.WithTimeout(ctx, clearTimeout)
-	defer cancel()
-	stop := place.host.Stop
+	stop, bound := place.host.Stop, holderStopWait
 	if errors.Is(attachErr, holder.ErrNoAnswer) {
-		stop = place.host.Kill
+		stop, bound = place.host.Kill, clearTimeout
 	}
+	stopCtx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
 	if err = stop(stopCtx, row.ID); err != nil {
 		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
 		return false
@@ -1298,20 +1303,20 @@ func (m *Manager) stopThenDrain(ctx context.Context, row store.EngineRow, attach
 
 // stopUnattached stops the holder of row's session on the host of row, which the host reports cannot be attached, as
 // stopThenDrain stops one: the Kill when the holder gave no answer (holder.ErrNoAnswer), since a Stop would wait out the same
-// silence again, else the Stop, each bounded by clearTimeout. It reports whether the holder was stopped. A failure is logged,
-// and the holder is left as it is.
+// silence again, else the Stop. The Kill is bounded by clearTimeout, the Stop by holderStopWait. It reports whether the
+// holder was stopped. A failure is logged, and the holder is left as it is.
 func (m *Manager) stopUnattached(ctx context.Context, row store.EngineRow, attachErr error) bool {
 	place, err := m.hostOf(row)
 	if err != nil {
 		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
 		return false
 	}
-	stop := place.host.Stop
+	stop, bound := place.host.Stop, holderStopWait
 	if errors.Is(attachErr, holder.ErrNoAnswer) {
-		stop = place.host.Kill
+		stop, bound = place.host.Kill, clearTimeout
 	}
 	// The pump's context may have ended with the close of the manager, which does not end the stop of the holder.
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	defer cancel()
 	if err = stop(stopCtx, row.ID); err != nil {
 		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)

@@ -95,9 +95,10 @@ func TestRunCostReviewerJoinsOnlyWhenSlowdownsListed(t *testing.T) {
 }
 
 // TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent: the cost reviewer's step, started as the review's unit for it, has a
-// prompt that holds the contract's intent, each history sample of each slowdown, the seconds added, the base run, and the task
-// whose files cover the slowdown's package with the command that prints its diff, and no diff line. The unit is started through
-// the cost reviewer, not through the reviewers.
+// prompt that holds the contract's intent, the newest costHistoryShown history samples of each slowdown with how many ran and
+// their mean load, the seconds added, the base run, and the task whose files cover the slowdown's package with the line that
+// points to its files and diff command, and no file list and no diff line. The unit is started through the cost reviewer, not
+// through the reviewers.
 func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -117,25 +118,46 @@ func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 	if !strings.Contains(prompt, epic.Intent) {
 		t.Errorf("prompt lacks the intent %q:\n%s", epic.Intent, prompt)
 	}
-	for i, id := range seeded.history {
-		want := fmt.Sprintf("- run %d: %d.0 s, load not recorded", id, runCostHistorySeconds()[i])
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt lacks history sample %q:\n%s", want, prompt)
+	ran := len(seeded.history)
+	label := fmt.Sprintf("History, newest %d of %d (the mean, the deviation and the mean load cover all %d):",
+		costHistoryShown, ran, ran)
+	blocks := strings.Split(prompt, label)
+	if len(blocks) < 2 {
+		t.Fatalf("prompt lacks the history label %q:\n%s", label, prompt)
+	}
+	for _, block := range blocks[1:] {
+		history, _, _ := strings.Cut(block, "\nMean ")
+		if n := strings.Count(history, "\n- run "); n != costHistoryShown {
+			t.Errorf("a block gives %d history samples, want the newest %d:\n%s", n, costHistoryShown, history)
 		}
+		if !strings.Contains(history, "\nHistory mean load: load not recorded") {
+			t.Errorf("a block lacks the history's mean load:\n%s", history)
+		}
+	}
+	shown := 0
+	for i, id := range seeded.history {
+		if strings.Contains(
+			prompt,
+			fmt.Sprintf("- run %d: %d.0 s, load not recorded", id, runCostHistorySeconds()[i]),
+		) {
+			shown++
+		}
+	}
+	if shown != costHistoryShown {
+		t.Errorf("prompt gives %d of the %d seeded history samples, want the newest %d", shown, ran, costHistoryShown)
 	}
 	for _, want := range []string{
 		fmt.Sprintf("Candidate run %d: 30.0 s, load not recorded", seeded.candidate),
 		fmt.Sprintf("Base run %d: 10.0 s, load not recorded", seeded.base),
 		"Seconds added: 20.0 s.",
-		`- task 3 "Add the p feature", files p/feature.txt`,
-		fmt.Sprintf("  diff: git diff %s %s -- p/feature.txt", epic.Base, candidate),
+		"- task 3 \"Add the p feature\"\n" + costTasksPointer(epic.ID, epic.Base, candidate),
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	if n := strings.Count(prompt, "files p/feature.txt"); n != 1 {
-		t.Errorf("prompt gives task 3's files %d times, want once:\n%s", n, prompt)
+	if strings.Contains(prompt, "p/feature.txt") {
+		t.Errorf("prompt lists task 3's file, want only the pointer to it:\n%s", prompt)
 	}
 	if strings.Index(prompt, "- task 3") < strings.LastIndex(prompt, "Tasks that touch it") {
 		t.Errorf("prompt gives task 3 before the blocks end, want its files after them:\n%s", prompt)

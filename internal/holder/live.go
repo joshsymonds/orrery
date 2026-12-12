@@ -64,15 +64,17 @@ type Pulse struct {
 }
 
 // LiveOutput is a running gate child's output as its holder publishes it in LiveFileName: the newest bytes of its stdout
-// and of its stderr, the key lines of both so far, the time of the write on the holder's clock, and the child's pulse.
-// Pulse is nil, and absent from the file, for a holder launched with no stall point; a holder launched with one publishes
-// a Pulse that holds the point.
+// and of its stderr, the total bytes each stream has carried so far, the key lines of both so far, the time of the write
+// on the holder's clock, and the child's pulse. Pulse is nil, and absent from the file, for a holder launched with no
+// stall point; a holder launched with one publishes a Pulse that holds the point.
 type LiveOutput struct {
-	Stdout   string    `json:"stdout"`
-	Stderr   string    `json:"stderr"`
-	KeyLines []string  `json:"keyLines"`
-	At       time.Time `json:"at"`
-	Pulse    *Pulse    `json:"pulse,omitempty"`
+	Stdout      string    `json:"stdout"`
+	StdoutBytes int64     `json:"stdoutBytes"`
+	Stderr      string    `json:"stderr"`
+	StderrBytes int64     `json:"stderrBytes"`
+	KeyLines    []string  `json:"keyLines"`
+	At          time.Time `json:"at"`
+	Pulse       *Pulse    `json:"pulse,omitempty"`
 }
 
 // ParseLive decodes the JSON form of a LiveOutput, as LiveFileName holds it.

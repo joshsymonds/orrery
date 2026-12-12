@@ -1,0 +1,162 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+// Commands serves the command runs of `orrery command run`: a command a caller runs through orreryd, which queues it
+// for a machine, places it, records it and returns its output while it runs. orreryd serves it on the same socket as
+// Engine.
+service Commands {
+  // RunCommand queues a command run and returns its id. The run starts when a machine is granted it.
+  rpc RunCommand(RunCommandRequest) returns (RunCommandResponse);
+
+  // StopCommand stops a command run by its id, recording the reason, and returns once the stop is requested.
+  rpc StopCommand(StopCommandRequest) returns (StopCommandResponse);
+
+  // WatchCommand streams the events of a command run by its id: its queueing, its start, the output it writes past the
+  // offsets the watcher already has, and its end. The stream closes once the run has ended.
+  rpc WatchCommand(WatchCommandRequest) returns (stream WatchCommandResponse);
+}
+
+// RunCommandRequest asks for a command run.
+message RunCommandRequest {
+  // The command's argv, its program first. Required.
+  repeated string argv = 1;
+
+  // The number of seconds the command may run before it is limited. Required; 0 means the limit is missing.
+  int64 limit = 2;
+
+  // The absolute directory on the caller's host the command runs from.
+  string dir = 3;
+}
+
+// RunCommandResponse carries the id of the queued command run.
+message RunCommandResponse {
+  // The command run's id, "c" followed by its row id in the store.
+  string id = 1;
+}
+
+// StopCommandRequest asks for a command run to be stopped.
+message StopCommandRequest {
+  // The id of the command run to stop.
+  string id = 1;
+
+  // The reason the run is stopped, recorded with its end.
+  string reason = 2;
+}
+
+// StopCommandResponse is the empty answer to StopCommand.
+message StopCommandResponse {}
+
+// WatchCommandRequest asks for the events of a command run.
+message WatchCommandRequest {
+  // The id of the command run to watch.
+  string id = 1;
+
+  // The number of bytes of the run's stdout the watcher already has; the output events start at this offset.
+  int64 stdout_offset = 2;
+
+  // The number of bytes of the run's stderr the watcher already has; the output events start at this offset.
+  int64 stderr_offset = 3;
+}
+
+// WatchCommandResponse is one event of a command run's watch.
+message WatchCommandResponse {
+  // The event: the run's queueing, its start, a piece of its output or its end.
+  oneof event {
+    // The run is queued, or queued again.
+    CommandQueued queued = 1;
+
+    // The run has started on a machine.
+    CommandRunning running = 2;
+
+    // A piece of the run's output.
+    CommandOutput output = 3;
+
+    // The run has ended.
+    CommandEnded ended = 4;
+  }
+}
+
+// CommandQueued says a command run is queued for a machine.
+message CommandQueued {
+  // The number of CPUs the run needs.
+  int32 cpus = 1;
+
+  // The memory the run needs, in bytes.
+  int64 memory_bytes = 2;
+
+  // The machine the run waits for or was placed on; empty when none is named yet.
+  string machine = 3;
+
+  // Why the run is queued; empty when no reason is given.
+  string reason = 4;
+
+  // Whether the run is queued again, after a grant it did not start on.
+  bool again = 5;
+}
+
+// CommandRunning says a command run has started on a machine.
+message CommandRunning {
+  // The machine the run runs on.
+  string machine = 1;
+
+  // The runner the machine is reached through; empty for the host orreryd runs on.
+  string runner = 2;
+}
+
+// CommandStream names one of a command run's output streams.
+enum CommandStream {
+  // The stream is not known.
+  COMMAND_STREAM_UNSPECIFIED = 0;
+
+  // The command's standard output.
+  COMMAND_STREAM_STDOUT = 1;
+
+  // The command's standard error.
+  COMMAND_STREAM_STDERR = 2;
+}
+
+// CommandOutput is a piece of a command run's output.
+message CommandOutput {
+  // The stream the piece was written to.
+  CommandStream stream = 1;
+
+  // The offset of the piece's first byte in its stream.
+  int64 offset = 2;
+
+  // The bytes of the piece.
+  bytes data = 3;
+}
+
+// CommandEndState says how a command run ended.
+enum CommandEndState {
+  // The state is not known.
+  COMMAND_END_STATE_UNSPECIFIED = 0;
+
+  // The command exited, and its exit code is set.
+  COMMAND_END_STATE_EXITED = 1;
+
+  // The command was limited, and was killed for running past its limit.
+  COMMAND_END_STATE_LIMIT = 2;
+
+  // The command was stopped by a StopCommand.
+  COMMAND_END_STATE_STOPPED = 3;
+
+  // The command never ran.
+  COMMAND_END_STATE_NOT_RUN = 4;
+
+  // The command was lost: the machine it ran on was lost before it ended.
+  COMMAND_END_STATE_LOST = 5;
+}
+
+// CommandEnded says a command run has ended.
+message CommandEnded {
+  // How the run ended.
+  CommandEndState state = 1;
+
+  // The command's exit code; set only when the run exited.
+  int32 exit = 2;
+
+  // Why the run ended, as the run recorded it; empty when none is recorded.
+  string reason = 3;
+}

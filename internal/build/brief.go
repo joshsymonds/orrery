@@ -36,6 +36,16 @@ const gateNeededRule = "Gate-needed change: when the gate or the Capture cannot 
 	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, declare that file " +
 	"in declared_files with its reason, as the owned files rule says."
 
+// heavyCommandsRule is the brief's line on a build, a test suite or any other command longer than one shell call: it
+// runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
+// command's exit status.
+const heavyCommandsRule = "Run a build, a test suite or any other command longer than one shell call as " +
+	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +
+	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
+	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +
+	"the command's output and exits with the command's exit status. A pipeline is `bash -c '...'`, since the command " +
+	"runs its arguments without a shell."
+
 // declaredHeading heads the brief's list of the gate-needed changes a task's earlier tries declared.
 const declaredHeading = "Gate-needed changes declared on this task so far:"
 
@@ -79,8 +89,9 @@ func Brief(
 // the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the
 // try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
 // line when previous holds it (previousAttemptLines), and the closing instructions:
-// continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
-// the start commit, what each return status means, and that anything asked goes in question. The brief names no epic,
+// continue from the worktree's earlier work, run a build, a test suite or any longer command through `orrery command
+// run`, finish every command before returning, run the Capture, commit on top of the start commit, what each return
+// status means, and that anything asked goes in question. The brief names no epic,
 // turn or owner decision: the Deliverable carries every decision the implementer must follow.
 //
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
@@ -167,6 +178,7 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
+		heavyCommandsRule,
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
 			"Ending your turn is your return.",
 	)
@@ -341,8 +353,9 @@ const plainShellChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
 // its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the files its implementer
 // declared beyond them with each reason, when it declared any (declaredFilesLines), the gate-needed changes its
 // implementer declared under the heading that says when each is in scope, its Requirements, and the range the change
-// under review spans from base to revision. The floor reviewer's prompt ends the change with the notes the task's build
-// holds and the guard's facts of the commit, facts, when they have any. A reviewer that sets gate_output (among the
+// under review spans from base to revision. The floor reviewer's prompt ends the change with what the build's runs
+// already proved (floorProvenLines), then the notes the task's build holds and the guard's facts of the commit, facts,
+// when they have any. A reviewer that sets gate_output (among the
 // epic's task-stage reviewers) ends its prompt with the gate output section (reviewers.GateOutputSection): gate, the
 // gate check the implementer's commit passed, which is the zero check when the task has none, as the candidate, and
 // baseRuns, the epic's base run, as the base.
@@ -375,6 +388,7 @@ func ReviewPrompt(
 		[]string{change},
 	)
 	if reviewer == reviewFloor {
+		lines = append(lines, floorProvenLines(task, gate)...)
 		lines = append(lines, floorSections(task.Notes, facts)...)
 	}
 	if reviewerGateOutput(epic, reviewer) {
@@ -400,6 +414,39 @@ func gateRuns(gate store.StepCheck) []reviewers.GateRun {
 		return nil
 	}
 	return []reviewers.GateRun{{Label: gate.Name, Stdout: gate.Stdout, Stderr: gate.Stderr}}
+}
+
+// floorProvenHeading heads what the floor reviewer's prompt says the build's runs already proved at the revision.
+const floorProvenHeading = "Already proven by the build's runs; judge what they leave open, by the narrowest check " +
+	"that settles it:"
+
+// floorProvenLines returns the floor reviewer's prompt's Already proven section: the task's gate, when the
+// implementer's commit passed it (gate, the passed gate check), and the task's red run at the base and green run at the
+// revision, each once it has ended, with its exit, verdict and judge's reason. A task with none of them has no lines.
+func floorProvenLines(task store.EpicTask, gate store.StepCheck) []string {
+	var items []string
+	if gate.Name != "" && gate.OK {
+		items = append(items, fmt.Sprintf("the task's gate %s passed on the implementer's commit in round %d",
+			task.Gate, gate.Round))
+	}
+	for _, run := range []struct {
+		label string
+		run   *store.EvidenceRun
+	}{{"red at the base", task.Red}, {"green at the revision", task.Green}} {
+		if run.run == nil || run.run.Ended.IsZero() {
+			continue
+		}
+		line := fmt.Sprintf("the task's capture, %s %s: exit %d, verdict %s", run.label, run.run.Revision,
+			run.run.Exit, run.run.Verdict)
+		if run.run.JudgeReason != "" {
+			line += ": " + run.run.JudgeReason
+		}
+		items = append(items, line)
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return append([]string{floorProvenHeading}, bullets(items)...)
 }
 
 // The headings of the floor reviewer's prompt's notes and guard facts.

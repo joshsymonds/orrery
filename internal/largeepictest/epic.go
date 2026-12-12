@@ -117,7 +117,7 @@ func BriefItem(n int) evidence.Item {
 			"exit; a pane that ends before the holder reattaches is reported once, not twice; and a holder whose "+
 			"pane is still running reports nothing. Tests use invented data and fake clocks and wait only on "+
 			"signals. A run that shows no such test does not meet this requirement.", n),
-		Judge: "sonnet-high-ro",
+		Judge: "sonnet-high",
 	}
 }
 

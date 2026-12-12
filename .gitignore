@@ -4,8 +4,9 @@ coverage.out
 test-artifacts/
 coverage.cov.out
 
-# devenv
+# devenv, and the golangci-lint cache devenv gives each checkout
 /.devenv*
+/.golangci-cache/
 
 web/node_modules/
 web/build/

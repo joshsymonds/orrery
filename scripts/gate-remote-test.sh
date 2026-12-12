@@ -2,12 +2,11 @@
 #
 # Tests scripts/gate-remote.sh without AWS or a network: the "box" is a directory standing in for the orrery user's home,
 # reached through a fake ssh that runs each remote command there. A fixture repository carries a copy of the script and
-# a scripts/in-devenv that runs bash directly. Covers the push, the sync, the run, exit codes, waiting for a box when
-# the known one is gone, the box cache wrapping a run, the local fallback when none can come up, a box lost mid-run,
-# connections that drop mid-run while the box stays up (the run's status and its whole output, once, after one drop or
-# many), a run that cannot be collected or never records its exit, stopping the script and killing it outright, and
-# `wake` against a fake ec2, including two runs that share one launch, and `state`, which reports the box and the wake's
-# last result without waking one.
+# a scripts/in-devenv that runs bash directly. Covers the push, the sync, the run, exit codes, a set destination that does
+# not answer, cannot be prepared or cannot set up its checkout, a run with no destination being refused, the box cache
+# wrapping a run, a box lost mid-run, connections that drop mid-run while the box stays up (the run's status and its whole
+# output, once, after one drop or many), a run that cannot be collected or never records its exit, and stopping the script
+# and killing it outright.
 #
 # Usage: scripts/gate-remote-test.sh   (exits 0 when every case passes)
 
@@ -185,8 +184,21 @@ while [ "$#" -gt 0 ]; do
         *) shift ;;
     esac
 done
-echo "$unit $$" >>"$FAKE_ROOT/scopes"
-exec setsid "$@"
+# The command leads a group of its own, which the scope's stop ends. It is a job of this shell under job control, so it keeps
+# the default signal dispositions. A QUIT to the group this systemd-run is in is passed on to the command's group, as a
+# machine where the command shares the run's group passes it on, so the command gets the QUIT of a run's stop.
+set -m
+"$@" &
+command=$!
+echo "$unit $command" >>"$FAKE_ROOT/scopes"
+trap 'kill -QUIT -- "-$command" 2>/dev/null' QUIT
+waited=0
+while :; do
+    waited=0
+    wait "$command" || waited=$?
+    if [ "$waited" -le 128 ] || ! kill -0 "$command" 2>/dev/null; then break; fi
+done
+exit "$waited"
 EOF
 cat >"$root/boxbin/systemctl" <<'EOF'
 #!/usr/bin/env bash
@@ -205,46 +217,6 @@ esac
 EOF
 chmod +x "$root/boxbin/"*
 
-# The fake wake: with a destination in $root/wake-brings it writes it to the host file, as a wake that found or launched
-# a box does; otherwise it fails as a refused launch does.
-cat >"$root/bin/wake" <<'EOF'
-#!/bin/sh
-touch "$FAKE_ROOT/woke"
-if [ -s "$FAKE_ROOT/wake-brings" ]; then
-    cp "$FAKE_ROOT/wake-brings" "$ORRERY_GATE_HOST_FILE"
-    echo "2026-01-01T00:00:00+00:00 gate-remote: the gate box is $(cat "$FAKE_ROOT/wake-brings")"
-    exit 0
-fi
-echo "2026-01-01T00:00:00+00:00 gate-remote: orrery-gate launch refused: fake capacity"
-exit 1
-EOF
-cat >"$root/bin/local" <<'EOF'
-#!/bin/sh
-touch "$FAKE_ROOT/ran-here"
-exec "$@"
-EOF
-# The fake ec2: `ls` prints a header and $root/ec2-ls, `up` records the call and prints $root/ec2-up, exiting with the
-# status in $root/ec2-up-status. When $root/ec2-up-fifo exists, `up` prints what is written to it instead, so a test
-# holds the launch open until it writes there. Only the guard bounds that hold, and the cleanup ends the run's process
-# group, the launch with it.
-cat >"$root/bin/ec2" <<'EOF'
-#!/bin/sh
-case "$1" in
-    ls)
-        echo "NAME  CLASS  TYPE  SPOT  AGE  ON-DEMAND/HR  SPOT/HR"
-        [ ! -e "$FAKE_ROOT/ec2-ls" ] || cat "$FAKE_ROOT/ec2-ls"
-        ;;
-    up)
-        echo "$*" >>"$FAKE_ROOT/ec2-up-calls"
-        if [ -p "$FAKE_ROOT/ec2-up-fifo" ]; then
-            cat "$FAKE_ROOT/ec2-up-fifo"
-        else
-            cat "$FAKE_ROOT/ec2-up"
-        fi
-        exit "$(cat "$FAKE_ROOT/ec2-up-status" 2>/dev/null || echo 0)"
-        ;;
-esac
-EOF
 # The fake clock the runs' reconnects read and wait on (ORRERY_GATE_CLOCK): its time is the number in $root/clock, and
 # only a wait moves it, at once, by the seconds waited. However slowly the host runs a reconnect, no time passes on it,
 # so a run gives up after the same reconnects on every run of the test, and a run meant to be collected never gives up.
@@ -275,10 +247,6 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export XDG_RUNTIME_DIR="$root/run"
 export ORRERY_GATE_SSH="$root/bin/ssh"
-export ORRERY_GATE_WAKE="$root/bin/wake"
-export ORRERY_GATE_LOCAL="$root/bin/local"
-export ORRERY_GATE_EC2="$root/bin/ec2"
-export ORRERY_GATE_HOST_FILE="$root/gate-host"
 export ORRERY_GATE_CLOCK="$root/bin/clock"
 # A stop waits for the fake box without a bound of its own, so a slow host cannot leave a run unstopped; the guard
 # bounds it.
@@ -291,7 +259,10 @@ export ORRERY_GATE_COLLECT_SECS=2
 # host's PATH holds: a host may have a real nvidia-smi. The cases that have a box with nvidia-smi name an invented one.
 export ORRERY_GATE_NVIDIA_SMI="$root/no-nvidia-smi"
 recover_secs=30
-unset ORRERY_GATE_DEST ORRERY_GATE_PROBE ORRERY_GATE_USER ORRERY_GATE_REMOTE
+# Every case runs on the fake box unless it sets another destination: the script refuses a run with none, and the refusal
+# case unsets it.
+export ORRERY_GATE_DEST=orrery@fake-box
+unset ORRERY_GATE_PROBE
 # The gate that runs this test names its own run-info file; a fixture run that wrote to it would record this test's fake
 # box as the machine the outer gate ran on. The cases that test run info set their own.
 unset ORRERY_RUN_INFO
@@ -331,7 +302,6 @@ spawn() {
 gate() {
     local out="$1" err="$2"
     shift 2
-    rm -f "$root/woke" "$root/ran-here"
     rc=0
     spawn "$out" "$err" "$work" scripts/gate-remote.sh "$@"
     wait "$spawned" || rc=$?
@@ -378,10 +348,6 @@ ends() {
     rc=0
     wait "$1" || rc=$?
 }
-woke() {
-    appears "$root/woke"
-}
-
 expect_status() {
     if [ "$rc" -eq "$1" ]; then pass "$2: exit $1"; else fail "$2: exit $rc, want $1"; fi
 }
@@ -398,7 +364,22 @@ expect_line() {
     if grep -qE -- "$2" "$1"; then pass "$3"; else fail "$3: no line matching '$2' in:"; sed 's/^/    /' "$1" >&2; fi
 }
 
-echo "orrery@fake-box" >"$root/gate-host"
+# A run with no destination (ORRERY_GATE_DEST unset, or empty) is refused before anything else: it exits 2 with a line that
+# names `orrery command run`, and it runs nothing and reaches no box, so no ssh is run and nothing is printed on stdout.
+refused() {
+    local what="$1"
+    shift
+    rm -f "$root/ssh.log" "$root/out" "$root/err"
+    spawn "$root/out" "$root/err" "$work" env "$@" scripts/gate-remote.sh bash -c 'echo ran'
+    ends "$spawned"
+    expect_status 2 "a run with $what is refused"
+    expect_line "$root/err" '^gate-remote\.sh: no machine from orreryd \(ORRERY_GATE_DEST is not set\); run it with orrery command run --limit S -- COMMAND ARGS\.\.\.$' \
+        "a run with $what names orrery command run"
+    expect "a run with $what runs nothing" test ! -s "$root/out"
+    expect "a run with $what reaches no box" test ! -e "$root/ssh.log"
+}
+refused "no ORRERY_GATE_DEST" -u ORRERY_GATE_DEST
+refused "an empty ORRERY_GATE_DEST" ORRERY_GATE_DEST=
 
 # A remote run sees this work tree as it is: an uncommitted edit, a staged edit, an untracked file, HEAD, origin/main
 # and the tags, and no git-ignored file. Arguments arrive as words; the command's status comes back.
@@ -439,7 +420,6 @@ if [ -d "$root/box/gate/objects.git" ] && git -C "$root/box/gate/objects.git" ca
 else
     fail "commits land in the one object store, which the checkout borrows"
 fi
-expect "remote run runs nothing here" test ! -e "$root/ran-here"
 
 # A second run: a file removed here is removed on the box, while the box's own ignored build output stays.
 rm "$work/untracked.txt"
@@ -592,23 +572,6 @@ ends "$info_pid"
 expect_status 0 "a box run with ORRERY_RUN_INFO returns the command's status"
 expect "a box run's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
 
-rm -f "$root/run-info" "$root/run-info-start"
-spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_REMOTE=0 scripts/gate-remote.sh bash -c "$info_cmd"
-info_pid=$spawned
-appears "$root/run-info-start" '^load_start=' || fail "a run here never started its command with its run info written"
-expect "a run here's run info names this machine and its CPU count while the command runs" \
-    grep -qxF "machine=$(uname -n)/$(nproc)" "$root/run-info"
-expect "a run here's run info names this machine as its instance while the command runs" \
-    grep -qxF "instance=$(uname -n)" "$root/run-info"
-expect "a run here's run info holds its load at the start while the command runs" \
-    grep -qE '^load_start=[0-9]+\.[0-9]+$' "$root/run-info"
-expect_no_line "$root/run-info" '^load_end=' "a run here's run info has no load at the end while the command runs"
-expect "a run here's run info is written before its command starts" cmp -s "$root/run-info" "$root/run-info-start"
-echo go >"$info_release"
-ends "$info_pid"
-expect_status 0 "a run here with ORRERY_RUN_INFO returns the command's status"
-expect "a run here's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
-
 # A run on a set destination writes the destination's host name, CPUs and memory to its run info before its command
 # starts. The memory is the test host's MemTotal, which the box's fake reads from the same /proc/meminfo.
 rm -f "$root/run-info" "$root/run-info-start"
@@ -735,13 +698,6 @@ expect_line "$root/run-info" '^peak_bytes=123456789$' "a box run's run info take
 expect_line "$root/run-info" "^cpus=$(nproc)\$" "a box run's run info takes cpus from the box's CPU count"
 expect_line "$root/run-info" '^load_end=' "a box run's run info is finished when its command ends"
 
-# A run here appends none of the box run's measures.
-rm -f "$root/run-info"
-ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_REMOTE=0 gate "$root/out" "$root/err" bash -c 'exit 0'
-expect_status 0 "a run here with its run info returns the command's status"
-expect_line "$root/run-info" '^load_end=' "a run here's run info is finished when its command ends"
-expect_no_line "$root/run-info" '^(run_usec|cpu_usec|peak_bytes|cpus|mem_bytes)=' "a run here's run info has none of the box run's measures"
-
 # A measure the box cannot read is left out with a line on stderr; the command's status is still its own.
 mkdir -p "$root/cgroup-partial"
 printf 'usage_usec 77\n' >"$root/cgroup-partial/cpu.stat"
@@ -753,10 +709,13 @@ expect_line "$root/run-info" '^cpu_usec=77$' "a box run still writes the measure
 expect_no_line "$root/run-info" '^peak_bytes=' "a box run leaves out the measure it cannot read"
 
 # gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
-# watches the process itself, bounded only by the guard.
+# watches the process itself, bounded only by the guard. waitpid returns at the exit, before the parent reaps it, so a
+# zombie (exited, awaiting its reap) counts as ended: it is not running, and the reap comes a moment later.
 gone() {
     waitpid -e "$1" 2>/dev/null || true
-    ! kill -0 "$1" 2>/dev/null
+    local state
+    state="$(sed -n 's/^.*) \(.\).*/\1/p' "/proc/$1/stat" 2>/dev/null)" || true
+    [ -z "$state" ] || [ "$state" = Z ]
 }
 
 # The command runs in its own scope, which is stopped when the run ends: a child the command left behind ends with it,
@@ -804,141 +763,47 @@ else
 fi
 kill "$(cat "$root/orphan-escaped")"
 
-# A box whose user manager does not answer runs nothing there, since its run could not be scoped.
-touch "$root/no-user-manager"
-rm -f "$root/scopes"
-gate "$root/out" "$root/err" bash -c 'exit 8'
-expect_status 8 "a box without a user manager runs the command here"
-expect_line "$root/err" 'here \(orrery@fake-box has no user manager for the run.s scope' "a box without a user manager says so"
-expect "a box without a user manager starts no scope" test ! -e "$root/scopes"
-rm "$root/no-user-manager"
-
-# The box does not answer: the run waits for the wake, which brings another box, and runs there, never here.
-touch "$root/down-orrery@fake-box"
-echo "orrery@fake-box2" >"$root/wake-brings"
-gate "$root/out" "$root/err" bash -c 'echo there-ran; exit 4'
-expect_status 4 "a run that waited for a box returns the command's status"
-expect_line "$root/err" '^gate-remote: orrery@fake-box did not answer; waiting for an orrery-gate box' "a gone box says the run waits for one"
-expect_line "$root/err" '^gate-remote: running bash .* on orrery@fake-box2 \(load' "the run goes to the box the wake brought"
-expect_line "$root/out" '^there-ran$' "the command runs on the new box"
-expect "a run that waited for a box runs nothing here" test ! -e "$root/ran-here"
-expect "a gone box runs the wake" test -e "$root/woke"
-expect_line "$root/run/orrery-gate-wake.log" 'the gate box is orrery@fake-box2' "the wake's output goes to the wake log"
-echo "orrery@fake-box" >"$root/gate-host"
-
-# No box can come up (the launch is refused): only then the command runs here, with the wake's reason.
-: >"$root/wake-brings"
-gate "$root/out" "$root/err" bash -c 'echo here-ran; exit 4'
-expect_status 4 "fallback returns the local command's status"
-expect_line "$root/err" '^gate-remote: running bash .* here \(no orrery-gate box could come up: orrery-gate launch refused: fake capacity; load [0-9.]+ [0-9.]+ [0-9.]+, nproc [0-9]+\)$' "fallback names the wake's reason, with load and nproc"
-expect_line "$root/err" '^gate-remote: bash .*exited 4 after [0-9]+s here$' "fallback reports its exit and time"
-expect_line "$root/out" '^here-ran$' "fallback runs the command"
-expect "fallback goes through ORRERY_GATE_LOCAL" test -e "$root/ran-here"
-
-# The wake ends with a box that does not answer either: the command runs here.
-echo "orrery@fake-box" >"$root/wake-brings"
-gate "$root/out" "$root/err" true
-expect_line "$root/err" 'here \(no orrery-gate box could come up: orrery@fake-box did not answer after the wake' "a woken box that does not answer runs here"
-rm "$root/down-orrery@fake-box"
-
-# No box known yet: the run waits for the wake and runs on the box it brings.
-rm "$root/gate-host"
-gate "$root/out" "$root/err" true
-expect_status 0 "no host file waits for the wake"
-expect_line "$root/err" '^gate-remote: no gate box is known yet; waiting for an orrery-gate box' "no host file says so"
-expect_line "$root/err" 'running true on orrery@fake-box \(' "no host file runs on the woken box"
-: >"$root/wake-brings"
-
-# An ORRERY_GATE_DEST that does not answer ends the run with the environment exit: no wake starts and nothing runs here.
+# An ORRERY_GATE_DEST that does not answer ends the run with the environment exit.
 touch "$root/down-orrery@fake-down"
 ORRERY_GATE_DEST=orrery@fake-down gate "$root/out" "$root/err" true
 expect_status 75 "a set destination that does not answer ends with exit 75"
 expect_line "$root/err" '^gate-remote: ORRERY_GATE_DEST orrery@fake-down did not answer; environment result, not a test failure \(exit 75\)$' "a set destination that does not answer says so, with its cause"
-expect "a set destination that does not answer runs no wake" test ! -e "$root/woke"
-expect "a set destination that does not answer runs nothing here" test ! -e "$root/ran-here"
-
-# A set ORRERY_GATE_DEST is the only box a run uses. With no host file it runs there, with no wake and nothing here.
-rm -f "$root/gate-host"
-ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'echo dest-ran; exit 0'
-expect_status 0 "a set destination used with no host file and no wake"
-expect_line "$root/out" '^dest-ran$' "a set destination used with no host file runs its command there"
-expect_line "$root/err" '^gate-remote: running bash .* on orrery@fake-box \(load' "a set destination used with no host file names it"
-expect "a set destination used with no host file and no wake runs no wake" test ! -e "$root/woke"
-expect "a set destination used with no host file and no wake runs nothing here" test ! -e "$root/ran-here"
-expect "a set destination used with no host file and no wake writes no host file" test ! -e "$root/gate-host"
-echo "orrery@fake-box" >"$root/gate-host"
 
 # A set destination that cannot be prepared, or cannot set up its checkout, ends the run with 75 and a line naming it and
-# the cause, and never runs here.
+# the cause.
 touch "$root/no-push"
 ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 5'
 rm -f "$root/no-push"
 expect_status 75 "a set destination that cannot be prepared ends with exit 75"
 expect_line "$root/err" '^gate-remote: orrery@fake-box could not be prepared; environment result, not a test failure \(exit 75\)$' "a set destination that cannot be prepared says so, with its cause"
-expect "a set destination that cannot be prepared runs nothing here" test ! -e "$root/ran-here"
 
 touch "$root/box/gate/$sub/.git/index.lock"
 ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 6'
 rm -f "$root/box/gate/$sub/.git/index.lock"
 expect_status 75 "a set destination that cannot set up its checkout ends with exit 75"
 expect_line "$root/err" '^gate-remote: orrery@fake-box could not set up its checkout; environment result, not a test failure \(exit 75\)$' "a set destination that cannot set up its checkout says so, with its cause"
-expect "a set destination that cannot set up its checkout runs nothing here" test ! -e "$root/ran-here"
+
+# A set destination that stops answering while it is prepared is not replaced: its push fails, it stops answering, and the
+# run ends with 75 and a line naming it.
+echo and-down >"$root/no-push"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 5'
+rm -f "$root/no-push" "$root/down-orrery@fake-box"
+expect_status 75 "a set destination lost while it is prepared ends with exit 75"
+expect_line "$root/err" 'orrery@fake-box stopped answering while it was prepared' "a set destination lost while it is prepared says so"
+expect_line "$root/err" '^gate-remote: ORRERY_GATE_DEST orrery@fake-box did not answer; environment result, not a test failure \(exit 75\)$' "a set destination lost while it is prepared says so, with its cause"
 
 touch "$root/no-user-manager"
 ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 8'
 rm -f "$root/no-user-manager"
 expect_status 75 "a set destination with no user manager for the scope ends with exit 75"
 expect_line "$root/err" "^gate-remote: orrery@fake-box has no user manager for the run's scope; environment result, not a test failure \(exit 75\)\$" "a set destination with no user manager for the scope says so, with its cause"
-expect "a set destination with no user manager for the scope runs nothing here" test ! -e "$root/ran-here"
 
-# A set destination that goes away mid-run ends the run with 75 and a line naming it, and starts no wake.
+# A set destination that goes away mid-run ends the run with 75 and a line naming it.
 echo box-gone >"$root/drop-run"
 ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 1'
 rm -f "$root/drop-run" "$root/box-down"
 expect_status 75 "a set destination that goes away mid-run ends with exit 75"
 expect_line "$root/err" 'orrery@fake-box went away after the command started.*environment result, not a test failure \(exit 75\)' "a set destination that goes away mid-run says so, with its cause"
-expect_no_line "$root/err" 'waking an orrery-gate box' "a set destination that goes away mid-run starts no wake"
-expect "a set destination that goes away mid-run runs no wake" test ! -e "$root/woke"
-expect "a set destination that goes away mid-run runs nothing here" test ! -e "$root/ran-here"
-
-# ORRERY_GATE_REMOTE=0 skips the box.
-ORRERY_GATE_REMOTE=0 gate "$root/out" "$root/err" true
-expect_line "$root/err" 'here \(ORRERY_GATE_REMOTE=0' "ORRERY_GATE_REMOTE=0 runs here"
-
-# The box cannot be prepared (here, the push fails): the command runs here.
-touch "$root/no-push"
-gate "$root/out" "$root/err" bash -c 'exit 5'
-expect_status 5 "a box that cannot be prepared runs the command here"
-expect_line "$root/err" 'here \(orrery@fake-box could not be prepared' "an unprepared box says so"
-expect "a box that answers but cannot be prepared runs no wake" test ! -e "$root/woke"
-
-# The box stops answering while it is prepared: the run finds another box and runs there.
-echo and-down >"$root/no-push"
-echo "orrery@fake-box2" >"$root/wake-brings"
-gate "$root/out" "$root/err" bash -c 'exit 5'
-expect_status 5 "a box lost while it is prepared is replaced"
-expect_line "$root/err" 'orrery@fake-box stopped answering while it was prepared' "a box lost while it is prepared says so"
-expect_line "$root/err" 'running bash .* on orrery@fake-box2 \(' "the run moves to the replacement box"
-expect "a box lost while it is prepared runs nothing here" test ! -e "$root/ran-here"
-rm "$root/down-orrery@fake-box"
-: >"$root/wake-brings"
-echo "orrery@fake-box" >"$root/gate-host"
-
-# The box cannot set up its checkout (here, a stale index lock): nothing ran there, so the command runs here.
-touch "$root/box/gate/$sub/.git/index.lock"
-gate "$root/out" "$root/err" bash -c 'exit 6'
-expect_status 6 "a checkout the box cannot set up runs the command here"
-expect_line "$root/err" 'here \(orrery@fake-box could not set up its checkout' "a checkout that cannot be set up says so"
-rm "$root/box/gate/$sub/.git/index.lock"
-
-# The box goes away mid-run (a spot interruption): an environment result, 75, and a wake for the next run.
-echo box-gone >"$root/drop-run"
-gate "$root/out" "$root/err" bash -c 'exit 1'
-expect_status 75 "a box lost mid-run is an environment result"
-expect_line "$root/err" 'went away after the command started.*spot interruption.*environment result, not a test failure \(exit 75\)' "a lost box says so"
-expect "a lost box does not rerun here" test ! -e "$root/ran-here"
-expect "a lost box starts the wake" woke
-rm -f "$root/box-down"
 
 # The connection drops but the box still answers: also 75, without this run's exit record.
 echo keep >"$root/drop-run"
@@ -1011,7 +876,6 @@ box_idle() {
 # its connection dropped (by then the connections that dropped have ended; a drop in the middle of a line puts the
 # saying inside it, so only its end is anchored), lets talk go on, and waits for the run, its status in $rc.
 talk_dropped() {
-    rm -f "$root/woke" "$root/ran-here"
     spawn "$root/out" "$root/err" "$work" env ORRERY_GATE_COLLECT_SECS="$recover_secs" scripts/gate-remote.sh \
         bash -c "$talk" _ "$1"
     appears "$root/err" "$dropped_line\$" || fail "the run never said its connection dropped"
@@ -1039,8 +903,6 @@ expect "a reconnect is said as the output comes back, before the rest of it" \
     before_line "$root/err" "$reconnected_line" "err line 40"
 expect_line "$root/err" '^gate-remote: bash .*exited 0 after [0-9]+s on orrery@fake-box$' "a run collected after a drop reports its exit"
 expect_no_line "$root/err" 'environment result' "a run collected after a drop is no environment result"
-expect "a run collected after a drop runs nothing here" test ! -e "$root/ran-here"
-expect "a run collected after a drop runs no wake" test ! -e "$root/woke"
 expect "nothing of a collected run is left on the box" box_idle
 
 # The connection carrying stderr drops in the middle of a line: a failing run fails with its own status.
@@ -1059,13 +921,11 @@ collected_once "a run whose connections dropped again and again"
 expect "every drop happened" test ! -s "$root/cut-stream"
 expect "nothing of a run collected after many drops is left on the box" box_idle
 
-# The box goes away while the run goes on (a spot interruption): 75 once the reconnects give up, and a wake.
+# The box goes away while the run goes on (a spot interruption): 75 once the reconnects give up.
 echo "out 37 box-gone" >"$root/cut-stream"
 gate "$root/out" "$root/err" bash -c "$talk" _ 0
 expect_status 75 "a box gone after a drop is an environment result"
 expect_line "$root/err" 'went away after the command started.*spot interruption.*environment result, not a test failure \(exit 75\)' "a box gone after a drop says so"
-expect "a box gone after a drop starts the wake" woke
-expect "a box gone after a drop does not rerun here" test ! -e "$root/ran-here"
 rm -f "$root/box-down"
 # The script gave up with talk still held on the box; let it go on to its end.
 echo go >"$root/talk-hold"
@@ -1079,7 +939,7 @@ EOF
 )
 # long_run: starts long from the work tree in the background and waits until it runs on the box.
 long_run() {
-    rm -f "$root/long-pid" "$root/woke" "$root/ran-here"
+    rm -f "$root/long-pid"
     spawn "$root/out" "$root/err" "$work" scripts/gate-remote.sh bash -c "$long"
     appears "$root/long-pid"
 }
@@ -1120,7 +980,6 @@ ends "$spawned"
 rm "$root/drop-run"
 expect "a run that could not be collected ends with 75" test "${rc:-none}" = 75
 expect_line "$root/err" '^gate-remote: lost the connection to orrery@fake-box after the command started and could not collect the run within 2s; environment result, not a test failure \(exit 75\)$' "a run that could not be collected says so"
-expect "a run that could not be collected runs no wake" test ! -e "$root/woke"
 expect "a run that could not be collected is stopped on the box" gone "$(cat "$root/long-pid")"
 expect "the scope of a run that could not be collected is stopped" test -s "$root/stops"
 expect "nothing of a run that could not be collected is left on the box" box_idle
@@ -1147,6 +1006,53 @@ expect "a stopped run ends with 143" test "${rc:-none}" = 143
 expect "stopping the script stops the run on the box" gone "$(cat "$root/long-pid")"
 expect "nothing of a stopped run is left on the box" box_idle
 
+# stop_signals_since <line>: the signals of the run's stops the fake ssh logged after its first <line> lines, in order.
+stop_signals_since() {
+    { tail -n +"$(($1 + 1))" "$root/ssh.log" | grep -oE 'orrery-gate-stop .* (QUIT|TERM)$' | awk '{ print $NF }'; } \
+        | paste -sd, - || true
+}
+
+# The holder's stop comes as QUIT to the script's group: the box's run gets the QUIT, the command writes its dump there,
+# and the script goes on collecting, so the dump comes back and the run's status with it.
+dumping=$(cat <<'EOF'
+sleep 1000 >/dev/null 2>&1 &
+s=$!
+trap 'echo dumped; kill $s; exit 3' QUIT
+echo "$$" >"$FAKE_ROOT/long-pid"
+while :; do wait $s; done
+EOF
+)
+rm -f "$root/long-pid"
+# The script starts with QUIT at its default, as the holder starts it: a job of this shell would begin with QUIT ignored,
+# and the script could not trap it.
+spawn "$root/out" "$root/err" "$work" env --default-signal=QUIT scripts/gate-remote.sh bash -c "$dumping"
+appears "$root/long-pid"
+kill -QUIT -- "-$spawned"
+rc=""
+ends "$spawned"
+expect_status 3 "a QUIT to the script ends the run with the command's status"
+expect_line "$root/out" '^dumped$' "a QUIT to the script brings the command's dump back"
+expect "nothing of a run stopped by QUIT is left on the box" box_idle
+
+# A TERM to the script stops the run with TERM alone: the box gets no QUIT for it.
+long_run
+before="$(wc -l <"$root/ssh.log")"
+kill -TERM "$spawned"
+rc=""
+ends "$spawned"
+expect "a TERM to the script sends the box TERM alone" test "$(stop_signals_since "$before")" = TERM
+
+# The script's own stop (here, a run whose runner is killed, so it records no exit) sends the box QUIT, then TERM.
+long_run
+runner="$(runner_pid)"
+expect "the runner of a run the script stops itself is found" test -n "$runner"
+before="$(wc -l <"$root/ssh.log")"
+[ -z "$runner" ] || kill -KILL "$runner"
+rc=""
+ends "$spawned"
+expect "the script's own stop sends QUIT, then TERM" test "$(stop_signals_since "$before")" = QUIT,TERM
+expect "nothing of a run the script stopped itself is left on the box" box_idle
+
 # The script is killed outright (SIGKILL, no cleanup) while the run goes on: the next run from the work tree stops the
 # one left running before it syncs, then runs.
 long_run
@@ -1160,196 +1066,8 @@ expect_line "$root/err" '^gate-remote: stopping run [0-9-]+ on .*, left running 
 expect "the run left running is stopped" gone "$left"
 expect "nothing of a run left running is left on the box" box_idle
 
-# wake: launches a box when none is listed and writes its destination.
-rm -f "$root/gate-host"
-echo "orrery-gate-x1y ready" >"$root/ec2-up"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 0 "wake launches a box"
-expect "wake writes the launched box" test "$(cat "$root/gate-host" 2>/dev/null)" = "orrery@orrery-gate-x1y"
-expect "wake launches spot-only" grep -qx 'up orrery-gate --spot-only' "$root/ec2-up-calls"
-expect_line "$root/out" '^orrery-gate-x1y ready$' "wake passes ec2's output on"
-
-# wake: the box the host file names still answers, so nothing is listed or launched.
-rm -f "$root/ec2-up-calls"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 0 "wake keeps an answering known box"
-expect "keeping the known box launches nothing" test ! -e "$root/ec2-up-calls"
-
-# wake: adopts a listed box that answers, without launching.
-touch "$root/down-orrery@orrery-gate-x1y"
-echo "orrery-gate-abc  orrery-gate  c8a.8xlarge  yes  1h  1.0  0.5" >"$root/ec2-ls"
-echo "commonframe-gate-zzz  commonframe-gate  c8a.4xlarge  yes  1h  1.0  0.5" >>"$root/ec2-ls"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 0 "wake adopts a running box"
-expect "wake writes the adopted box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-abc"
-expect "adopting launches nothing" test ! -e "$root/ec2-up-calls"
-
-# wake: a listed orrery-gate box that does not answer is pending, not gone: the wake launches nothing and waits for it, and
-# adopts it once it answers. ec2 ls lists the pending and running boxes alike. The wait is on the fake clock, which
-# hold-clock holds, so the test sees the wake waiting before the box answers. The known box, abc, does not answer either.
-touch "$root/down-orrery@orrery-gate-abc"
-touch "$root/down-orrery@orrery-gate-p1"
-echo "orrery-gate-p1  orrery-gate  c8a.8xlarge  yes  1m  1.0  0.5" >"$root/ec2-ls"
-echo "orrery-gate-x2z ready" >"$root/ec2-up"
-rm -f "$root/ec2-up-calls"
-hold_clock
-spawn "$root/out" "$root/err" "$root" "$script" wake
-wake_pid=$spawned
-expect "a wake that finds a pending box waits for it" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
-expect "a wake that finds a pending box launches nothing" test ! -e "$root/ec2-up-calls"
-rm "$root/down-orrery@orrery-gate-p1"
-release_clock
-ends "$wake_pid"
-expect_status 0 "a wake that waited for a pending box"
-expect "the wake that waited for a pending box adopts it once it answers" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-p1"
-expect "adopting the pending box launches nothing" test ! -e "$root/ec2-up-calls"
-
-# wake: a pending box that leaves the listing (ec2 retired it) is no longer waited for: the launch goes on.
-touch "$root/down-orrery@orrery-gate-p1"
-hold_clock
-spawn "$root/out" "$root/err" "$root" "$script" wake
-wake_pid=$spawned
-expect "a wake waits for a pending box before the box leaves the listing" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
-rm "$root/ec2-ls"
-release_clock
-ends "$wake_pid"
-expect_status 0 "a wake whose pending box left the listing"
-expect "a wake whose pending box left the listing launches a box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
-expect "the launch goes on once ec2 ls lists no orrery-gate box" test -e "$root/ec2-up-calls"
-rm -f "$root/down-orrery@orrery-gate-p1"
-
-# wake: a refused launch says what ec2 said and leaves the host file alone.
-touch "$root/down-orrery@orrery-gate-x2z"
-printf 'trying spot us-west-2a\nec2: InsufficientInstanceCapacity in every zone\n' >"$root/ec2-up"
-echo 1 >"$root/ec2-up-status"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 1 "wake with a refused launch"
-expect_line "$root/err" 'orrery-gate launch refused: ec2: InsufficientInstanceCapacity in every zone$' "a refused launch quotes ec2's last line"
-expect "a refused launch keeps the host file" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
-rm "$root/ec2-up-status"
-
-# Two runs from two work trees find the box gone at once, through the real wake: one launch serves both. The second
-# run's wake waits for the first's launch instead of launching its own or running here.
+# work2: a second work tree of the fixture, which the cases below run from beside work.
 git -C "$work" worktree add -q "$root/work2"
-rm -f "$root/ec2-up-calls"
-mkfifo "$root/ec2-up-fifo"
-both() {
-    local tree
-    : >"$root/run/orrery-gate-wake.log"
-    both_pids=()
-    for tree in work work2; do
-        spawn "$root/$tree.out" "$root/$tree.err" "$root/$tree" env ORRERY_GATE_WAKE='' scripts/gate-remote.sh bash -c 'exit 7'
-        both_pids+=("$spawned")
-        if [ "$tree" = work ]; then
-            appears "$root/ec2-up-calls"
-        fi
-    done
-    appears "$root/run/orrery-gate-wake.log" 'waiting for the orrery-gate launch in progress' \
-        || fail "the second run's wake never waited for the launch in progress"
-}
-both
-echo "orrery-gate-new ready" >"$root/ec2-up-fifo"
-rc1=0 rc2=0
-wait "${both_pids[0]}" || rc1=$?
-wait "${both_pids[1]}" || rc2=$?
-expect "the run whose wake launched gets the command's status" test "$rc1" -eq 7
-expect "the run whose wake waited gets the command's status" test "$rc2" -eq 7
-expect_line "$root/work.err" 'running bash .* on orrery@orrery-gate-new \(' "the launching run runs on the new box"
-expect_line "$root/work2.err" 'running bash .* on orrery@orrery-gate-new \(' "the waiting run runs on the same new box"
-expect "two runs make one launch" test "$(wc -l <"$root/ec2-up-calls")" -eq 1
-expect "neither run ran here" test ! -e "$root/ran-here"
-
-# The same, but the launch fails: it ends both waits, the second wake takes its failure without launching again, and
-# both runs run here with ec2's reason.
-touch "$root/down-orrery@orrery-gate-new"
-rm -f "$root/ec2-up-calls"
-both
-printf 'ec2: InsufficientInstanceCapacity in every zone\n' >"$root/ec2-up-fifo-text"
-echo 1 >"$root/ec2-up-status"
-cat "$root/ec2-up-fifo-text" >"$root/ec2-up-fifo"
-rc1=0 rc2=0
-wait "${both_pids[0]}" || rc1=$?
-wait "${both_pids[1]}" || rc2=$?
-expect "a failed launch ends the launching run here" test "$rc1" -eq 7
-expect "a failed launch ends the waiting run here" test "$rc2" -eq 7
-expect_line "$root/work.err" 'here \(no orrery-gate box could come up: orrery-gate launch refused: ec2: InsufficientInstanceCapacity' "the launching run names the refusal"
-expect_line "$root/work2.err" 'here \(no orrery-gate box could come up: the launch in progress failed: orrery-gate launch refused: ec2: InsufficientInstanceCapacity' "the waiting run names the same refusal"
-expect "a failed launch is not retried by the waiting wake" test "$(wc -l <"$root/ec2-up-calls")" -eq 1
-rm -f "$root/ec2-up-fifo" "$root/ec2-up-status"
-
-# state: reports the box without waking one. Its probe is a run's step 1 and its wake result is read, never run. The
-# recording ec2 below logs every call (the fake's own logs only `up`), and the wake's flag shows whether the wake ran.
-cat >"$root/bin/ec2-record" <<'EOF'
-#!/bin/sh
-echo "$*" >>"$FAKE_ROOT/ec2-calls"
-exec "$FAKE_ROOT/bin/ec2" "$@"
-EOF
-chmod +x "$root/bin/ec2-record"
-
-# state_run: runs `gate-remote.sh state` in the fixture, its output in $root/state.out and $root/state.err, its status
-# in $rc. The wake's flag and the ec2 calls are cleared first, so what is there afterwards is what state did.
-state_run() {
-    rm -f "$root/woke" "$root/ec2-calls"
-    rc=0
-    ORRERY_GATE_EC2="$root/bin/ec2-record" "$script" state >"$root/state.out" 2>"$root/state.err" || rc=$?
-}
-# state_says <what> <line>: the state run exited 0, its stdout is exactly <line> on one line, its stderr is empty,
-# and it called neither the wake nor ec2.
-state_says() {
-    local what="$1" line="$2"
-    expect_status 0 "$what"
-    if [ "$(wc -l <"$root/state.out")" -eq 1 ] && [ "$(cat "$root/state.out")" = "$line" ]; then
-        pass "$what prints one line: $line"
-    else
-        fail "$what prints one line: $line"
-        sed 's/^/    /' "$root/state.out" >&2
-    fi
-    expect "$what writes nothing to stderr" test ! -s "$root/state.err"
-    expect "$what never runs the wake" test ! -e "$root/woke"
-    expect "$what never calls ec2" test ! -e "$root/ec2-calls"
-}
-
-# A box that answers is up.
-rm -f "$root/run/orrery-gate-wake.result" "$root/down-orrery@fake-box"
-echo "orrery@fake-box" >"$root/gate-host"
-state_run
-state_says "state with a box that answers" "up: orrery@fake-box"
-
-# A box that does not answer, after a last wake that found one, is asleep: the next capture's wake starts it again.
-echo "orrery@fake-gone" >"$root/gate-host"
-touch "$root/down-orrery@fake-gone"
-echo "1-1-1 ok orrery@fake-gone" >"$root/run/orrery-gate-wake.result"
-state_run
-state_says "state with a box that does not answer" "asleep: orrery@fake-gone did not answer; a capture under box wakes one first"
-
-# The last wake failed, so a capture runs here and the refusal is named. The wake runs for real, refused by the fake
-# ec2; state then reads the result that wake recorded.
-printf 'ec2: InsufficientInstanceCapacity in every zone\n' >"$root/ec2-up"
-echo 1 >"$root/ec2-up-status"
-rc=0
-"$script" wake >"$root/state-wake.out" 2>"$root/state-wake.err" || rc=$?
-expect "the wake for the failed-wake case is refused" test "$rc" -eq 1
-rm -f "$root/ec2-up-status"
-state_run
-state_says "state after a failed wake" "down: the last wake failed: orrery-gate launch refused: ec2: InsufficientInstanceCapacity in every zone; a capture under box runs here"
-
-# An ORRERY_GATE_DEST that does not answer is down, whatever the host file names: here the host file names a box that
-# answers.
-echo "orrery@fake-box" >"$root/gate-host"
-rm -f "$root/run/orrery-gate-wake.result"
-touch "$root/down-orrery@fake-down"
-ORRERY_GATE_DEST=orrery@fake-down state_run
-state_says "state with an unanswering ORRERY_GATE_DEST" "down: ORRERY_GATE_DEST orrery@fake-down did not answer; a capture under box ends with exit 75"
-rm -f "$root/down-orrery@fake-down"
-
-# ORRERY_GATE_REMOTE=0 is down, even with a box that answers.
-echo "orrery@fake-box" >"$root/gate-host"
-ORRERY_GATE_REMOTE=0 state_run
-state_says "state with ORRERY_GATE_REMOTE=0" "down: ORRERY_GATE_REMOTE=0; a capture under box runs here"
 
 # Box-side runs. The box's fake just runs $root/just-<recipe>; the fake `just check` says it started, then holds its run
 # until the test writes to the work tree's release FIFO, so a run it holds is still running. Only the guard bounds that
@@ -1369,7 +1087,6 @@ cat "$FAKE_ROOT/release-$tree" >/dev/null
 EOF
 chmod +x "$root/boxbin/just" "$root/just-check"
 mkfifo "$root/release-work" "$root/release-work2"
-echo "orrery@fake-box" >"$root/gate-host"
 
 # check_in <tree>: starts `just check` from the work tree in the background, its output in $root/<tree>.out and .err.
 check_in() {

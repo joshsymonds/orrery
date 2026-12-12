@@ -1080,9 +1080,10 @@ func TestConflictStatusCodesByStage(t *testing.T) {
 	}
 }
 
-// TestIntegratorTaskLinesNameComposedCommits: each accepted task is listed with its deliverable, its files and the
-// commit the integrate run that passed composed for it, and a task with no composed commit says None. Open and failed
-// tasks are not listed.
+// TestIntegratorTaskLinesNameComposedCommits: each accepted task is listed by its title with the commit the integrate
+// run that passed composed for it, a task with no composed commit says None., and the last line points to epic_get for
+// each task's spec. No deliverable or file is listed. Open and failed tasks are not listed, and with no accepted task
+// the section has no lines.
 func TestIntegratorTaskLinesNameComposedCommits(t *testing.T) {
 	t.Parallel()
 	tasks := []store.EpicTask{
@@ -1096,10 +1097,14 @@ func TestIntegratorTaskLinesNameComposedCommits(t *testing.T) {
 		{Kind: kindIntegrate, Outcome: outcomePassed, Result: `{"composed":[{"task":1,"commit":"aaa111"}]}`},
 	}
 	want := []string{
-		"- T1 add the cache", "  deliverable: a cache", "  files: cache.go, cache_test.go", "  commit: aaa111",
-		"- T3 tune it", "  deliverable: a tuned cache", "  files: tune.go", "  commit: None.",
+		"- T1 add the cache, composed as aaa111",
+		"- T3 tune it, composed as None.",
+		"Each task's deliverable, files and current spec version: the epic_get tool with part task and task T<n>.",
 	}
 	if got := integratorTaskLines(tasks, runs); !slices.Equal(got, want) {
 		t.Errorf("integratorTaskLines = %q, want %q", got, want)
+	}
+	if got := integratorTaskLines(tasks[1:2], runs); len(got) != 0 {
+		t.Errorf("integratorTaskLines with no accepted task = %q, want none", got)
 	}
 }

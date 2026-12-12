@@ -85,6 +85,51 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 	}
 }
 
+// TestStageRolesSteelmanClosureRunsUnderItsOwnRole: a closure pass runs under the agent the role file names for
+// steelman_closure, and under steelman's when the file has no steelman_closure key; its role and the rest of its start
+// are a steelman's. A file with neither key is a steelman role error.
+func TestStageRolesSteelmanClosureRunsUnderItsOwnRole(t *testing.T) {
+	t.Parallel()
+	const packet = "Closure: frozen ledger S1, delta R3."
+	cases := []struct{ name, file, want string }{
+		{"its own role", `steelman = "steelman-agent"` + "\n" + `steelman_closure = "closure-agent"` + "\n",
+			"closure-agent"},
+		{"the steelman's when it names none", `steelman = "steelman-agent"` + "\n", "steelman-agent"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start, err := SteelmanClosureStart(stageRoleHome(t, tc.file), "/repo", packet)
+			if err != nil {
+				t.Fatalf("SteelmanClosureStart: %v", err)
+			}
+			want := enginehost.StepStart{
+				Agent:     tc.want,
+				Prompt:    steelmanContract + packet,
+				Schema:    steelmanSchema,
+				Workspace: "/repo",
+				ReadOnly:  true,
+				DoneValue: "done",
+				Role:      "steelman",
+			}
+			if !reflect.DeepEqual(start, want) {
+				t.Fatalf("SteelmanClosureStart = %+v, want %+v", start, want)
+			}
+		})
+	}
+	discovery, err := SteelmanStart(stageRoleHome(t, cases[0].file), "/repo", packet)
+	if err != nil || discovery.Agent != "steelman-agent" {
+		t.Fatalf("SteelmanStart with a steelman_closure key = agent %q, %v; want the steelman's, steelman-agent",
+			discovery.Agent, err)
+	}
+	_, err = SteelmanClosureStart(stageRoleHome(t, `scout = "scout-agent"`+"\n"), "/repo", packet)
+	if err == nil || !strings.Contains(err.Error(), "steelman_closure role") ||
+		!strings.Contains(err.Error(), "names no steelman agent") {
+		t.Fatalf("SteelmanClosureStart with neither key: error %v, want a steelman_closure role error naming steelman",
+			err)
+	}
+}
+
 func TestStageRolesRefusesRoleWithoutItsKey(t *testing.T) {
 	t.Parallel()
 	_, err := ScoutStart(stageRoleHome(t, `steelman = "steelman-agent"`+"\n"), "/repo", "abc1234", "checkout", "q")

@@ -14,7 +14,7 @@ import (
 
 // amendItemJSON is the evidence item the amend tests ask R2 to hold, as the --item JSON gives it.
 const amendItemJSON = `{"capture":["/usr/bin/go","test","-run","QuietStepRestart","./cmd/orreryd/"],"limit":600,` +
-	`"conclusion":"a quiet step survives a restart","judge":"haiku-high-ro","kind":"test",` +
+	`"conclusion":"a quiet step survives a restart","judge":"haiku-high","kind":"test",` +
 	`"tests":["cmd/orreryd/quiet_test.go"]}`
 
 // TestAmendEpicCLISendsTheToolsRequest checks that `orrery epic amend` sends the request the epic_amend tool sends for

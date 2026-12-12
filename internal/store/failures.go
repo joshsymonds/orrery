@@ -438,11 +438,13 @@ func findFailureItemID(
 }
 
 // FailureFilter names the ledger items FailureItems lists: those of Repository, or of every repository when it is
-// empty; only those in state FailureOpen when Open is set; and, when Search is not empty, only those whose package,
-// test, file, sign, kind or description holds it, compared without case.
+// empty; only those in state FailureOpen when Open is set; when Kind is not empty, only those of that kind, compared
+// without case; and, when Search is not empty, only those whose package, test, file, sign, kind or description holds
+// it, compared without case.
 type FailureFilter struct {
 	Repository string
 	Open       bool
+	Kind       string
 	Search     string
 }
 
@@ -460,6 +462,11 @@ func (s *Store) FailureItems(ctx context.Context, filter FailureFilter) ([]Failu
 		})
 		if err != nil {
 			return fmt.Errorf("list failure items of %s: %w", filter.Repository, err)
+		}
+		if filter.Kind != "" {
+			rows = slices.DeleteFunc(rows, func(row sqlcgen.FailureItem) bool {
+				return !strings.EqualFold(row.Kind, filter.Kind)
+			})
 		}
 		if filter.Search != "" {
 			rows = slices.DeleteFunc(rows, func(row sqlcgen.FailureItem) bool {
@@ -512,10 +519,15 @@ func (s LedgerSlice) OthersLine() string {
 		"arguments on stdin."
 }
 
+// KnownFailuresShown is the most open items a slice of the ledger lists whole. A step reads the rest through the failure
+// tools its OthersLine names, so a prompt stays small however many items an epic reported.
+const KnownFailuresShown = 10
+
 // KnownFailures returns the slice of the ledger a step of epic is shown, whether a planner turn, an implementer or a
 // gate's triage: the open items an occurrence of epic reported, with or without a package, ordered by occurrence
-// count, most first, then most recently changed, with the number of the other open items of the repository
-// LedgerRepository gives for epic. It returns an error that matches ErrNoEpic when no epic has epic.
+// count, most first, then most recently changed, the first KnownFailuresShown of them, with the number of the other open
+// items of the repository LedgerRepository gives for epic, the ones epic reported past the first among them. It
+// returns an error that matches ErrNoEpic when no epic has epic.
 func (s *Store) KnownFailures(ctx context.Context, epic string) (LedgerSlice, error) {
 	var slice LedgerSlice
 	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
@@ -529,6 +541,7 @@ func (s *Store) KnownFailures(ctx context.Context, epic string) (LedgerSlice, er
 		if err != nil {
 			return fmt.Errorf("list open failure items reported by epic %s: %w", epic, err)
 		}
+		rows = rows[:min(len(rows), KnownFailuresShown)]
 		items := make([]FailureItem, 0, len(rows))
 		for _, row := range rows {
 			var item FailureItem

@@ -141,6 +141,11 @@ type startStore struct{ Store }
 // StepNodeChecks returns no checks.
 func (startStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) { return nil, nil }
 
+// LabelledSteps returns no step, so a review's start reads no gate run of the task's implementer.
+func (startStore) LabelledSteps(context.Context, string, string) ([]store.StepRow, error) {
+	return nil, nil
+}
+
 // KnownFailures returns no known failure, so the implementer's prompt ends with the block that names none.
 func (startStore) KnownFailures(context.Context, string) (store.LedgerSlice, error) {
 	return store.LedgerSlice{}, nil

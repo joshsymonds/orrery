@@ -38,7 +38,7 @@ func TestReturnCheckRunsUnderStepContextEndsWithTheStep(t *testing.T) {
 	stepCtx, stop := context.WithCancelCause(context.Background())
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
 
-	if refusals := check(stepCtx, returnOfTasks(1, "lint", "sonnet-high-ro")); refusals != nil {
+	if refusals := check(stepCtx, returnOfTasks(1, "lint", "sonnet-high")); refusals != nil {
 		t.Fatalf("refusals = %q, want none", refusals)
 	}
 	if len(resolve.asked) != 2 {
@@ -63,7 +63,7 @@ func TestReturnCheckRunsUnderStepContextAfterTheTurnEndsRefusesNothing(t *testin
 	resolve := &ctxResolver{}
 	check := returnCheck(turn, epic, store.Review{}, resolve, false, nil)
 
-	if refusals := check(context.Background(), returnOfTasks(1, "lint", "sonnet-high-ro")); refusals != nil {
+	if refusals := check(context.Background(), returnOfTasks(1, "lint", "sonnet-high")); refusals != nil {
 		t.Errorf("refusals after the turn ended = %q, want none: the check runs under a live context", refusals)
 	}
 }

@@ -133,6 +133,9 @@ message ListFailuresRequest {
   // Lists only the items whose package, test, file, sign, kind or description holds this text, compared without case;
   // empty lists them all.
   string search = 3;
+
+  // Lists only the items of this kind, such as assertion or build, compared without case; empty lists every kind.
+  string kind = 4;
 }
 
 // ListFailuresResponse carries the ledger items listed by ListFailures.

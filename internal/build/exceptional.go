@@ -190,13 +190,13 @@ func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.E
 }
 
 // startRuling starts the ruling step on run, which offers the choices offered, and returns its id. The step runs the
-// orchestrator's agent, or the planner's when the role file names none, read-only at the epic's stored base in the
+// exceptional role's agent, or the orchestrator's when the role file names none, or the planner's when it names neither, read-only at the epic's stored base in the
 // epic's repository, with the prompt, a schema that offers only offered, and the check of its return.
 func (r *Runner) startRuling(
 	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice,
 ) (string, error) {
-	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	agent, err := roles.AgentOr(r.getenv, roleExceptional, roleOrchestrator, rolePlanner)
 	if err != nil {
 		return "", fmt.Errorf("ruling agent of run %s: %w", run.Run.Grant, err)
 	}
@@ -287,8 +287,8 @@ func exceptionalRefusals(
 		}
 	case enginehost.ExceptionalMove:
 		refusals = append(refusals, moveRefusals(ret.Host, run.Host, hosts)...)
-	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack:
-		// Neither names an argument, so a reason is all either needs.
+	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack, enginehost.ExceptionalStop:
+		// None names an argument, so a reason is all any needs.
 	}
 	return refusals
 }
@@ -323,6 +323,9 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, Host: ret.Host, Reason: ret.Reason})
 	case enginehost.ExceptionalSendBack:
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
+	case enginehost.ExceptionalStop:
+		return fmt.Errorf(
+			"choice %q has no carry-out for a run of a task, which command runs alone are offered", ret.Choice)
 	default:
 		return fmt.Errorf("choice %q has no carry-out", ret.Choice)
 	}
@@ -408,6 +411,8 @@ func choiceText(ret exceptionalReturn) string {
 		return "it is stopped and reruns on host " + ret.Host
 	case enginehost.ExceptionalSendBack:
 		return "it is stopped, and its task is sent back to the planner"
+	case enginehost.ExceptionalStop:
+		return "it is ended as stopped"
 	}
 	return string(ret.Choice)
 }

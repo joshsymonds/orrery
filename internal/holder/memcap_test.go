@@ -156,6 +156,7 @@ func TestHolderRecordsTheKillsOfTheScopesMemoryCap(t *testing.T) {
 		Reason:      ReasonExited,
 		Code:        137,
 		Stderr:      "partial\norrery holder: the scope's memory cap (memory.max 8589934592) killed 2 processes",
+		StderrBytes: int64(len("partial\n")),
 		MemoryKills: 2,
 	}
 	if got := readExitFile(t, cfg.Dir); !reflect.DeepEqual(got, want) {
@@ -175,7 +176,7 @@ func TestHolderRecordsNoKillsWhenTheCountHolds(t *testing.T) {
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
 	}
-	want := Exit{Reason: ReasonExited, Code: 3, Stderr: "err\n"}
+	want := Exit{Reason: ReasonExited, Code: 3, Stderr: "err\n", StderrBytes: int64(len("err\n"))}
 	if !reflect.DeepEqual(run.exit, want) {
 		t.Errorf("Run's exit = %+v, want %+v", run.exit, want)
 	}

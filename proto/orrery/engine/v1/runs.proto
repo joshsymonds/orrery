@@ -45,7 +45,7 @@ message ProcessRun {
   // The run's id.
   int64 id = 1;
 
-  // The kind of run: step gate, node check, capture, release step or implementer command.
+  // The kind of run: step gate, node check, capture, release step, implementer command or command.
   string kind = 2;
 
   // The repository the run belongs to.

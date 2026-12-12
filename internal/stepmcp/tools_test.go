@@ -367,6 +367,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		}
 	}
 	want := []string{
+		"command_metrics",
 		"contract_accept",
 		"contract_draft",
 		"contract_get",
@@ -424,6 +425,8 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"failure_get",
 		"failure_list",
 		"failure_set",
+		"machine_history",
+		"machine_now",
 		"step_check",
 		"step_list",
 		"step_result",

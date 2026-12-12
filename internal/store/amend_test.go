@@ -30,7 +30,7 @@ func amendItem(pkg, conclusion string) evidence.Item {
 		Capture:    []string{"/usr/bin/go", "test", "-run", "QuietStepRestart", pkg},
 		Limit:      600,
 		Conclusion: conclusion,
-		Judge:      "haiku-high-ro",
+		Judge:      "haiku-high",
 		Kind:       evidence.KindTest,
 		Tests:      []string{pkg + "/quiet_test.go"},
 	}

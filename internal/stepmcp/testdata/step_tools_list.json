@@ -400,5 +400,125 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "failure_list",
+    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first. open lists only open items, and search only the items whose package, test, file, sign, kind or description holds its text, compared without case. kind lists only the items of that kind, such as hang, compared without case.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "the repository whose items are listed; omitted lists the items of every repository"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "list only the items in state open"
+        },
+        "search": {
+          "type": "string",
+          "description": "list only the items whose package, test, file, sign, kind or description holds this text, compared without case"
+        },
+        "kind": {
+          "type": "string",
+          "description": "list only the items of this kind, such as hang, compared without case"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "failure_get",
+    "description": "Read one failure ledger item by id, with its occurrences, oldest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "integer",
+          "description": "the id of the ledger item to read"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "machine_now",
+    "description": "How a machine is doing now, by its name: a heard host's, or a class's instance's. It returns the machine's class and size, its readings with their age when it has any, and the granted runs on it, each with its pulse when it has one; the pulse holds the run's processes. A class's instance has no readings yet, so no_readings says why.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "the machine to read: the name of a heard host, or of a class's instance"
+        }
+      },
+      "required": [
+        "machine"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "machine_history",
+    "description": "How a machine has done over a window: its readings in buckets, oldest first, each with the low, mean and high of the CPUs in use, the memory in use and the cores the granted runs keep busy; and the granted runs that loaded it in the window, each with the machine's load when it started and ended. The window is the last minutes from now, or the span from fromMs to toMs in unix milliseconds. note says what the history could not show.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "the machine to read: the name of a heard host, or of a class's instance"
+        },
+        "minutes": {
+          "type": "integer",
+          "description": "the window's length in minutes, counted back from now; used when fromMs and toMs are not given"
+        },
+        "fromMs": {
+          "type": "integer",
+          "description": "the window's start in unix milliseconds; 0 to count back from toMs or from now"
+        },
+        "toMs": {
+          "type": "integer",
+          "description": "the window's end in unix milliseconds; 0 for now"
+        }
+      },
+      "required": [
+        "machine"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "command_metrics",
+    "description": "How a command has run in a project, by grant, or by argv and project when no grant is given: its newest runs, up to count, newest first, each with how it ended, its exit, the resources it used and the machine's load; and the rulings made on the grants of those runs, newest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "grant": {
+          "type": "string",
+          "description": "the grant whose command is read; empty to read the command by argv and project instead"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the argv of the command read; used with project when grant is empty"
+        },
+        "project": {
+          "type": "string",
+          "description": "the project the command runs in; used with argv when grant is empty"
+        },
+        "count": {
+          "type": "integer",
+          "description": "the most runs to list, newest first"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
   }
 ]
