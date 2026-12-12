@@ -25,9 +25,12 @@ const triggerPending = "pending"
 
 // stallable is an epic a pass may find stalled: one it started nothing for and that may stall. decided holds the rows
 // the pass's walk of the epic last decided on, and is nil when the pass made no decision for it, as for an epic at rest.
+// revision is the epic's revision (store.EpicRow.Revision) as the pass left the epic: that of decided, or, for an epic
+// the pass made no decision for, that of the row the pass listed it with.
 type stallable struct {
-	epic    string
-	decided *store.EpicFlow
+	epic     string
+	revision int64
+	decided  *store.EpicFlow
 }
 
 // passStalls checks each of the stallable epics a pass covered: one that started nothing. It parks or wakes the planner
@@ -59,7 +62,15 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // stallCheck judges the epic of candidate idle only when both the rows the pass's walk last decided on and the epic's
 // flow read again now are idle (stallIdle). Work that was under way when the walk decided, and has ended since, is
 // what the walk waited on, and its end wakes a pass that decides the next action, so the epic is not idle. An epic the
-// pass did not walk is judged on the flow read now alone. An idle epic is judged as follows. An epic with no running
+// pass did not walk is judged on the flow read now alone. Either way, the flow read now must be at the revision the
+// pass left the epic at (stallable.revision). A write that moved the revision changed the epic after the pass decided on
+// it, so no walk has decided on the rows it has now, and the epic is not judged in this pass. The planner's pass carries
+// out a turn's actions between the walk and this check, so a retry_node that turned a parked run running leaves a run
+// whose work the next walk prepares and starts: it has no revision, host call, check or evidence run yet, and it is not
+// idle. An owner's retry that lands there leaves the same. The write wakes the epic (store.Store.ListenEpicsChanged,
+// which orreryd hands Wake), so a pass follows that decides on the rows as they are, and its stall check judges them. A
+// step's start and end and a host call's move no revision, so those are read as work under way, as below, and not by
+// the revision. An idle epic is judged as follows. An epic with no running
 // plan run is parked at once with a stall park, a planner park (see parkStall). Otherwise, when its latest stall has
 // the mark the epic has now, so no task, node run or action came since that stall, it is parked with a stall park too,
 // whose reason says that nothing changed since that stall: the planner settles it, with the fact in front of it. Any
@@ -95,7 +106,7 @@ func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending b
 	if took, takeErr := r.takeUpJudging(ctx, flow); took || takeErr != nil {
 		return takeErr
 	}
-	if !stallIdle(flow, amending, r.judgeHeld) {
+	if flow.Epic.Revision != candidate.revision || !stallIdle(flow, amending, r.judgeHeld) {
 		return nil
 	}
 	if r.gatherers != nil && slices.ContainsFunc(flow.Underway.Unserved, heldGathering) {

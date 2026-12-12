@@ -64,7 +64,8 @@ func TestReportedCost(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Cost: &store.GateCost{CPUUsec: 9000, PeakBytes: 4096},
 			WorkUsec: 1_234_000, Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy",
@@ -87,7 +88,8 @@ func TestReportedCost(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy",
 		})
@@ -106,10 +108,21 @@ func TestReportedCost(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunNodeCheck, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
-			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
-			Killed: processRunBool(false), Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy",
-			MachineCPUs: 64, MachineMemBytes: 1 << 20,
+			Grant:           "grant-1",
+			Kind:            store.ProcessRunNodeCheck,
+			Repository:      "orrery",
+			Host:            "engine-a",
+			Argv:            run.Argv,
+			Workspace:       run.Dir,
+			Started:         clock.launched,
+			Ended:           clock.ended,
+			RunUsec:         2_500_000,
+			Exit:            processRunInt(0),
+			Killed:          processRunBool(false),
+			Machine:         "orrery-gate/64",
+			MachineInstance: "orrery-gate-rdy",
+			MachineCPUs:     64,
+			MachineMemBytes: 1 << 20,
 		})
 	})
 }

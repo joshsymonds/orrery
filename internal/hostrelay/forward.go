@@ -9,21 +9,25 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// ForwardConfig configures Forward: the controller's relay address, the dialer that reaches it over the tailnet, and
-// the logger.
+// ForwardConfig configures Forward: the controller's relay address, the dialer that reaches it over the tailnet, the
+// logger, and the wait between two dials of a controller that cannot be reached.
 type ForwardConfig struct {
 	// Address is the controller's relay address, as host:port.
 	Address string
-	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does.
+	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does. Nil is the DialContext of a net.Dialer.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// Secret is the fleet secret that Forward sets as HeaderSecret on each request it relays to Address.
 	Secret string
 	// Logger receives the forwarder's diagnostics. Nil discards them.
 	Logger *slog.Logger
+	// After returns the channel that receives once d has passed, as time.After does. Forward waits on it between two
+	// dials of a controller that cannot be reached. Nil is time.After.
+	After func(d time.Duration) <-chan time.Time
 }
 
 // flushImmediately is the ReverseProxy flush interval that flushes the response to the client after each write, so each
@@ -34,20 +38,38 @@ const flushImmediately = -1
 // cfg.Address, which cfg.Dial connects to. A request keeps its method, path, query, headers and body, and each response
 // streams back to the client, flushed as each chunk arrives, so that the messages of a Connect server stream reach the
 // client as they are sent. Each request carries cfg.Secret as protocol.HeaderSecret, which replaces any value the
-// client sent. A request whose controller cannot be reached is answered 502. Forward shuts down once ctx ends, when its
-// handlers see ctx end and return, and then returns nil.
+// client sent.
+//
+// A request whose controller cannot be dialed waits for the controller to come back, as a restart of orreryd takes it
+// away for some seconds. The dial is made again after each wait on cfg.After, which is firstRedial at first and doubles
+// up to maxRedial. No count of tries and no limit of the forwarder's ends the wait: it lasts as long as the request's
+// context, so the caller's deadline or cancellation decides. A dial that failed delivered nothing, so the request is
+// then sent once, whatever its method. A client that goes while its request waits ends that request, which is then not
+// sent: the forwarder reads a waiting request's body ahead so that it sees its client go (see aheadBody). The outage is
+// logged once when a dial first fails and once when a dial next succeeds, and not for each dial. Only the dial is made
+// again: a request whose connection fails after it was made is answered 502, since the controller may have acted on it.
+//
+// Forward shuts down once ctx ends, when its handlers see ctx end and return, and then returns nil.
 func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	transport := &http.Transport{DialContext: cfg.Dial}
+	dialer := &controllerDialer{dial: cfg.Dial, after: cfg.After, logger: logger}
+	if dialer.dial == nil {
+		dialer.dial = (&net.Dialer{}).DialContext
+	}
+	if dialer.after == nil {
+		dialer.after = time.After
+	}
+	transport := &http.Transport{DialContext: dialer.connect}
 	defer transport.CloseIdleConnections()
 	target := &url.URL{Scheme: "http", Host: cfg.Address}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Header.Set(protocol.HeaderSecret, cfg.Secret)
+			pr.Out = relayed(pr.Out)
 		},
 		Transport:     transport,
 		FlushInterval: flushImmediately,

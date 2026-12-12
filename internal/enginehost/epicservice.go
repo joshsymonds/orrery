@@ -66,6 +66,7 @@ type EpicCommands interface {
 	RetryEpic(ctx context.Context, epic string, maker store.Maker, at time.Time) error
 	RetryNode(ctx context.Context, epic, node string, maker store.Maker, at time.Time) error
 	KickEpic(ctx context.Context, epic, text string, maker store.Maker, at time.Time) error
+	TakeMain(ctx context.Context, epic, reason string, maker store.Maker, at time.Time) error
 	ReleaseEpic(ctx context.Context, epic string, maker store.Maker, at time.Time) error
 	CloseEpic(
 		ctx context.Context, epic, kind, by, closer string, maker store.Maker, at time.Time,
@@ -1011,6 +1012,40 @@ func (s *epicService) KickEpic(
 		return nil, epicStoreError(err)
 	}
 	return connect.NewResponse(&v1.KickEpicResponse{Epic: message}), nil
+}
+
+// TakeMainEpic records a request that the epic take origin's default branch, with the request's reason as a decision
+// made by the caller, and returns the epic read back. The interpreter carries the request out once no batch of the epic
+// is being integrated, as it carries out a planner's take_main action. Any caller may make it: the owner, the
+// conversation that steers the epic and any other conversation, since it changes nothing the steerer decides. An empty
+// id, and a reason that is blank, are refused before the store is asked. The store refuses an unknown epic, and an epic
+// in release or in a final phase with why.
+func (s *epicService) TakeMainEpic(
+	ctx context.Context,
+	req *connect.Request[v1.TakeMainEpicRequest],
+) (*connect.Response[v1.TakeMainEpicResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetId()
+	if id == "" {
+		return nil, refuseEpic(connect.CodeInvalidArgument, "id: empty")
+	}
+	if isBlank(req.Msg.GetReason()) {
+		return nil, refuseEpic(connect.CodeInvalidArgument, "reason: empty")
+	}
+	maker, err := s.callerMaker(ctx, req.Header())
+	if err != nil {
+		return nil, err
+	}
+	if err = s.epics.TakeMain(ctx, id, req.Msg.GetReason(), maker, time.Now()); err != nil {
+		return nil, epicControlError(id, err)
+	}
+	message, err := s.storedEpic(ctx, id)
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	return connect.NewResponse(&v1.TakeMainEpicResponse{Epic: message}), nil
 }
 
 // ReleaseEpic releases the epic. It resumes a stopped release at its first unfinished step, reads the checks of a

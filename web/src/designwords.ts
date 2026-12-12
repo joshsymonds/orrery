@@ -538,19 +538,27 @@ function standKeyOf(contract: DesignContract, get: ContractsGetResponse | undefi
   return kinds.length === 0 ? "ready" : "proposed";
 }
 
-// standOf is how a contract of a design stands, read against the contracts it starts after. A contract that would wait
-// its turn, or is still proposed, after a predecessor that will not release cannot start, and says which one and why; a
-// waiting one says what it waits for; a proposed one says what is left for the owner.
+// predecessorKeyOf is the stand key of what a contract or draft starts after, by its id. An id the design's contracts do
+// not hold is a draft, which is not proposed yet: it reads as proposed, so it has neither released nor broken.
+function predecessorKeyOf(
+  id: string,
+  contracts: readonly DesignContract[],
+  gets: ReadonlyMap<string, ContractsGetResponse>,
+): StandKey {
+  const predecessor = contracts.find((candidate) => candidate.id === id);
+  return predecessor === undefined ? "proposed" : standKeyOf(predecessor, gets.get(id));
+}
+
+// standOf is how a contract of a design stands, read against the contracts and drafts it starts after. A contract that
+// would wait its turn, or is still proposed, after a predecessor that will not release cannot start, and says which one
+// and why; a waiting one says what it waits for, a draft included; a proposed one says what is left for the owner.
 export function standOf(
   contract: DesignContract,
   contracts: readonly DesignContract[],
   gets: ReadonlyMap<string, ContractsGetResponse>,
 ): Stand {
   let key = standKeyOf(contract, gets.get(contract.id));
-  const predecessors = contract.after
-    .map((id) => contracts.find((candidate) => candidate.id === id))
-    .filter((candidate): candidate is DesignContract => candidate !== undefined)
-    .map((candidate) => ({ name: contractSlug(candidate.id), key: standKeyOf(candidate, gets.get(candidate.id)) }));
+  const predecessors = contract.after.map((id) => ({ name: contractSlug(id), key: predecessorKeyOf(id, contracts, gets) }));
   const broken = predecessors.find((predecessor) => brokenStands.includes(predecessor.key));
   let blocker = "";
   if (broken !== undefined && (key === "waiting" || key === "proposed" || key === "ready")) {
@@ -580,15 +588,15 @@ export interface AfterChip {
   broken: boolean;
 }
 
-// afterChipsOf is what a contract starts after, as chips in its after's order, each with the reason its startsAfter gives.
+// afterChipsOf is what a contract or a draft starts after, as chips in its after's order, each with the reason its
+// startsAfter gives. A chip of a draft, which the design's contracts do not hold, is neither met nor broken.
 export function afterChipsOf(
-  contract: DesignContract,
+  contract: Pick<DesignContract, "after" | "startsAfter">,
   contracts: readonly DesignContract[],
   gets: ReadonlyMap<string, ContractsGetResponse>,
 ): AfterChip[] {
   return contract.after.map((id) => {
-    const predecessor = contracts.find((candidate) => candidate.id === id);
-    const key = predecessor === undefined ? "proposed" : standKeyOf(predecessor, gets.get(predecessor.id));
+    const key = predecessorKeyOf(id, contracts, gets);
     const reason = contract.startsAfter.find((starts) => starts.after === id)?.reason ?? "";
     return { id, name: contractSlug(id), reason, met: key === "released", broken: brokenStands.includes(key) };
   });

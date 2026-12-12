@@ -83,8 +83,11 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 	}
 }
 
-// TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
-// their recommendations, the steelman's passes and their refusal, the approach, choice, delegation
+// TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the stage's reads by
+// part with the owner's words on small context, the questions with their recommendations, the steelman's passes and their refusal, the split of a design at its shared interfaces, the
+// question of whether any design, a design of one included, ships its interfaces first and builds its parts at once,
+// that an edge is only for behavior the later contract needs, the check of a draft against the principles its repository
+// states, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
 // dispositions, accepting past what is open and the contract's sections in their order, and that it says the engine
 // writes the Quality Bar and shows the bar's text verbatim.
@@ -107,7 +110,16 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		{name: "research", phrases: []string{
 			"design_research asks one question",
 			"design_reproduce runs a command",
-			"design_stage reads a design's stage",
+			"design_stage reads a design's stage, by part",
+		}},
+		{name: "the stage by part", phrases: []string{
+			`"Keeping prompts and context sizes small, with querying tools if the model wants to dig in further"`,
+			"With no part it gives a one-screen summary",
+			"open narrows steps to the running steps, ledger to the open items and questions to the unanswered questions",
+			"part report with step reads one step's report as text",
+			"part step with step reads the step's record, and for a steelman pass its whole return",
+			"part item with item reads one ledger item whole",
+			"ends with a line that names the offset that continues it",
 		}},
 		{name: "questions with recommendations", phrases: []string{
 			"design_ask stores a question",
@@ -124,6 +136,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"Discovery and closure are decided per contract",
 			"Passes have no budget: each call runs a pass",
 			"With no counted discovery, or with fresh, the pass is the discovery pass",
+			"with its open decisions; then its decisions already answered, each with its answer and who gave it",
 			"The delta is required: what the revision changed since the last pass",
 			"A BLOCKED return, or a step that ends with no return, does not count",
 			"A closure freezes the items that joined before it",
@@ -139,6 +152,40 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"list the interfaces its contracts share",
 			"put the interfaces in a contract of their own that ships first",
 			"design_order records each edge with its reason, and the steelman's discovery pass reads the edges",
+		}},
+		{name: "splitting any design, a design of one included", phrases: []string{
+			"Before you draft any design, a design of one included, ask whether its interfaces ship first and its " +
+				"parts build at once",
+			"whether the wire messages, schemas, store tables, types and signatures it adds could be a contract of " +
+				"their own",
+			"whether its behaviors fall into parts that need none of each other's behavior and could build beside " +
+				"each other after it",
+			"A design of one is right only when it has no parts that could run in parallel",
+			"split when it shortens the critical path by more than that costs",
+			"The steelman's discovery pass asks the same of every contract",
+		}},
+		{name: "edges only for needed behavior", phrases: []string{
+			"An edge is only for behavior the later contract needs. Record no chosen wait",
+			"not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, " +
+				"and not because two contracts change the same files, which integration merges",
+			"Contracts with no edge between them build at once",
+			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then",
+			"An edge whose reason is not a behavior the later contract needs is a finding there",
+		}},
+		{name: "edges of drafts", phrases: []string{
+			"Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side",
+			"a draft proposed under its id keeps them",
+			"An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped",
+			"then the edges of the design's order that name the contract, the edges of drafts included",
+		}},
+		{name: "the repository's stated principles", phrases: []string{
+			"Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, " +
+				"AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against",
+			"Check the draft against each one",
+			"change the draft, or put the departure to the owner as a decision of the contract, a D row",
+			"A steelman pass reads the contract's decisions, open and answered, each answered one with its answer " +
+				"and who gave it",
+			"a departure with no decision recorded for it is a finding",
 		}},
 		{name: "approaches and choices", phrases: []string{
 			"design_approach stores an approach",

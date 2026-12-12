@@ -74,19 +74,28 @@ type ContractRecord struct {
 	States   []ContractStateChange
 }
 
-// ProposeContract stores id as a new contract. proposal is stored as version 1, whatever its Version says, with no
-// changed rows or sections, and the contract enters state proposed at version 1 by proposal.Writer with
-// proposal.Words at proposal.At. A draft stored under id is deleted in the same write. It returns an error that matches
-// ErrContractExists, and stores nothing, when a contract, an epic or a design already has id.
+// ProposeContract stores id as a new contract, in no design. proposal is stored as version 1, whatever its Version
+// says, with no changed rows or sections, and the contract enters state proposed at version 1 by proposal.Writer with
+// proposal.Words at proposal.At. A draft stored under id is deleted in the same write, and so is every starts-after
+// edge that draft had, since a contract in no design has none. It returns an error that matches ErrContractExists, and
+// stores nothing, when a contract, an epic or a design already has id.
 func (s *Store) ProposeContract(ctx context.Context, id string, proposal ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return proposeContract(ctx, queries, id, proposal)
+		return proposeContract(ctx, queries, "", id, proposal)
 	})
 }
 
-// proposeContract stores id as a new contract as ProposeContract does, with queries. It returns an error that matches
-// ErrContractExists when a contract, an epic or a design already has id.
-func proposeContract(ctx context.Context, queries *sqlcgen.Queries, id string, proposal ContractVersion) error {
+// proposeContract stores id as a new contract as ProposeContract does, with queries, for a contract that joins the
+// design designID, "" for none. The contract takes the id of its draft, so the starts-after edges the draft had in
+// designID are the contract's with nothing written, and the edges it had in any other design are deleted
+// (deleteEdgesOutsideDesign). It returns an error that matches ErrContractExists when a contract, an epic or a design
+// already has id.
+func proposeContract(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	designID, id string,
+	proposal ContractVersion,
+) error {
 	held, err := contractIDHeld(ctx, queries, id)
 	if err != nil {
 		return err
@@ -99,6 +108,9 @@ func proposeContract(ctx context.Context, queries *sqlcgen.Queries, id string, p
 	}
 	if err = queries.DeleteContractDraft(ctx, id); err != nil {
 		return fmt.Errorf("delete draft of contract %s: %w", id, err)
+	}
+	if edgesErr := deleteEdgesOutsideDesign(ctx, queries, designID, id); edgesErr != nil {
+		return edgesErr
 	}
 	proposal.Version, proposal.ChangedRows, proposal.ChangedSections = 1, nil, nil
 	if versionErr := insertContractVersion(ctx, queries, id, proposal); versionErr != nil {

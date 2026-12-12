@@ -623,6 +623,9 @@ export const lifeLines = {
   closureReturned: line(10, "@14:52", "conversation", "closure returned", ["step-closure"]),
 };
 
+// unorderedLine is the log line of the edge that office-alerts starts after change-feed, removed after the lifeLines.
+export const unorderedLine = line(11, "@14:35", "conversation", "unordered", [office, feed]);
+
 // ---------- approaches ----------
 
 // approaches are the three the Director weighed, the first recommended.

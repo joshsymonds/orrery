@@ -40,6 +40,7 @@ const (
 // UnresolvableGaps and ReviewReruns return them. Rounds holds its integrate rounds as readIntegrateRounds reads them,
 // Rulings the rulings on its reproductions as ReproRulings returns them, and Triages its gate triages as GateTriages
 // returns them.
+// Takes holds its requests to take origin's default branch as MainTakes returns them.
 // Steps holds the steps its agent and release node runs ran under as Step returns them, for the runs that have them,
 // then every step labeled with the epic and the path of one of its review, closure or release node runs, in the order
 // of the runs. Underway holds its work that has not ended, as Underway gives it. Waiting reports whether the epic holds
@@ -63,6 +64,7 @@ type EpicFlow struct {
 	Rounds       []IntegrateRound
 	Rulings      []ReproRuling
 	Triages      []GateTriage
+	Takes        []MainTake
 	Underway     Underway
 	Waiting      bool
 }
@@ -175,6 +177,10 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 	if err != nil {
 		return EpicFlow{}, err
 	}
+	takes, err := readMainTakes(ctx, queries, id)
+	if err != nil {
+		return EpicFlow{}, err
+	}
 	underway, err := readUnderway(ctx, queries, id, stored)
 	if err != nil {
 		return EpicFlow{}, err
@@ -187,7 +193,7 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 		Epic: epic, Review: review, Runs: runs, Checks: checks, Evidence: currentRuns(stored, epic), Steps: steps,
 		Releases: releases, Pending: pending, AmendActions: amends, Actions: actions,
 		GapTurns: gapTurns, Unresolvable: unresolvable, Reruns: reruns, Rounds: rounds, Rulings: rulings,
-		Triages: triages, Underway: underway, Waiting: waiting,
+		Triages: triages, Takes: takes, Underway: underway, Waiting: waiting,
 	}, nil
 }
 

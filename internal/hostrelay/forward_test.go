@@ -23,6 +23,13 @@ const streamPath = "/stream"
 // secret, until the test ends. It returns the socket's path. The test fails when Forward returns an error.
 func startForward(t *testing.T, address string) string {
 	t.Helper()
+	return startForwardWith(t, ForwardConfig{Address: address, Secret: testSecret})
+}
+
+// startForwardWith serves Forward as cfg describes on a unix socket in a temporary directory, until the test ends. It
+// returns the socket's path. The test fails when Forward returns an error.
+func startForwardWith(t *testing.T, cfg ForwardConfig) string {
+	t.Helper()
 	sock := filepath.Join(t.TempDir(), "sessions.sock")
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
 	if err != nil {
@@ -30,7 +37,7 @@ func startForward(t *testing.T, address string) string {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	forwarded := make(chan error, 1)
-	go func() { forwarded <- Forward(ctx, ln, ForwardConfig{Address: address, Secret: testSecret}) }()
+	go func() { forwarded <- Forward(ctx, ln, cfg) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-forwarded; err != nil {
@@ -116,29 +123,6 @@ func TestNodeRelayForwardStreams(t *testing.T) {
 	}
 	if err := resp.Body.Close(); err != nil {
 		t.Error(err)
-	}
-}
-
-// unreachableAddr is a loopback address no listener can hold: a dial of port 0 is refused at once. A port a test frees
-// and dials again is not unreachable on a machine running other tests, since another process may bind it in between.
-const unreachableAddr = "127.0.0.1:0"
-
-// TestNodeRelayForwardUnreachable checks that Forward answers 502 when the controller it relays to has no listener.
-func TestNodeRelayForwardUnreachable(t *testing.T) {
-	sock := startForward(t, unreachableAddr)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://forward"+streamPath, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := unixClient(t, sock).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Error(err)
-	}
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d, want %d", resp.StatusCode, http.StatusBadGateway)
 	}
 }
 

@@ -146,7 +146,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Errorf("result Run = %d, want the id of the run entered, 1", result.Run)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: "step-1",
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Epic: "epic-1", Task: "task-1", Step: "step-1",
 			Gate: "gate-1", Round: 3, Host: "engine-a", Argv: run.Argv, Workspace: run.Dir, Revision: "rev-1",
 			Output: "output/1", Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000,
 			Exit: processRunInt(0), Killed: processRunBool(false), Cost: gateCostKeptWant(), Machine: "engine-a",
@@ -166,7 +167,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "engine-a",
 			HostLoadStart: processRunFloat(25), HostLoadEnd: processRunFloat(75),
@@ -197,7 +199,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Errorf("result Run = %d, want the run entered, 1", result.Run)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "engine-a",
 		})
@@ -219,10 +222,21 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunNodeCheck, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
-			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
-			Killed: processRunBool(false), Machine: "orrery-gate/64", MachineInstance: "orrery-gate-rdy",
-			MachineLoadStart: processRunFloat(12.5), MachineLoadEnd: processRunFloat(40),
+			Grant:            "grant-1",
+			Kind:             store.ProcessRunNodeCheck,
+			Repository:       "orrery",
+			Host:             "engine-a",
+			Argv:             run.Argv,
+			Workspace:        run.Dir,
+			Started:          clock.launched,
+			Ended:            clock.ended,
+			RunUsec:          2_500_000,
+			Exit:             processRunInt(0),
+			Killed:           processRunBool(false),
+			Machine:          "orrery-gate/64",
+			MachineInstance:  "orrery-gate-rdy",
+			MachineLoadStart: processRunFloat(12.5),
+			MachineLoadEnd:   processRunFloat(40),
 		})
 	})
 
@@ -238,7 +252,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunCapture, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "engine-a",
 		})
@@ -256,7 +271,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(false), Machine: "engine-a",
 		})
@@ -275,7 +291,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunStepGate, Repository: "orrery", Host: "engine-a", Argv: run.Argv, Workspace: run.Dir,
 			Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000, Exit: processRunInt(0),
 			Killed: processRunBool(true), Cost: gateCostKeptWant(), Machine: "engine-a",
 		})
@@ -294,7 +311,8 @@ func TestProcessRunRecordedGate(t *testing.T) {
 			t.Fatalf("runGrantedGate: %v", err)
 		}
 		requireProcessRun(t, ledger.runs, store.ProcessRun{
-			Kind: store.ProcessRunReleaseStep, Repository: "orrery", Host: "engine-a", Argv: run.Argv,
+			Grant: "grant-1",
+			Kind:  store.ProcessRunReleaseStep, Repository: "orrery", Host: "engine-a", Argv: run.Argv,
 			Workspace: run.Dir, Started: clock.launched, Ended: clock.ended, RunUsec: 2_500_000,
 			Exit: processRunInt(0), Killed: processRunBool(false), Machine: "engine-a",
 		})

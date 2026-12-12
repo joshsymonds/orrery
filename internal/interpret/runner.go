@@ -72,6 +72,8 @@ type Store interface {
 	ParkEpicWaking(ctx context.Context, epic, reason string, trigger store.NodeTrigger, at time.Time) error
 	RecaptureEvidence(ctx context.Context, epic string, ids []string, at time.Time) error
 	EndPlanBuilt(ctx context.Context, epic string, ends []store.NodeEnd, at time.Time) error
+	EndTakeMain(ctx context.Context, epic string, end store.TakeMainEnd, at time.Time) error
+	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
 	PrepareNode(ctx context.Context, epic, path string, attempt int64, revision, refs string) error
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
@@ -294,16 +296,19 @@ type Runner struct {
 	hosts      hostexec.Hosts
 	controller string
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
-	heldRetry  time.Duration
-	afterFunc  func(time.Duration, func())
-	getenv     func(string) string
-	ticks      <-chan time.Time
-	now        func() time.Time
-	logger     *slog.Logger
-	passed     func()
-	listen     func(DriveEvent)
-	kinds      map[string]kinds.Kind
-	waitRefs   WaitRefs
+	// limitOrigin bounds the read of origin's default branch a take main run's prepare makes (originLimit). A test
+	// replaces it to end the context when git has stalled.
+	limitOrigin func(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc)
+	heldRetry   time.Duration
+	afterFunc   func(time.Duration, func())
+	getenv      func(string) string
+	ticks       <-chan time.Time
+	now         func() time.Time
+	logger      *slog.Logger
+	passed      func()
+	listen      func(DriveEvent)
+	kinds       map[string]kinds.Kind
+	waitRefs    WaitRefs
 
 	// The ref reads of the standing waits (see passRefs and readRef). passWaits alone reads these fields, on Run's goroutine:
 	// refChecks is the check count each wait was last read at, refPhases, refReleased and refJudged what the last pass
@@ -350,7 +355,7 @@ func New(cfg Config) *Runner {
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, gatherers: cfg.Gatherers,
 		judges: cfg.Judges, stateDir: cfg.StateDir, hosts: cfg.Hosts, controller: cfg.Controller,
-		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry, listen: cfg.Drives,
+		originHead: cfg.OriginHead, limitOrigin: originLimit, heldRetry: cfg.HeldRetry, listen: cfg.Drives,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
 			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},
@@ -545,6 +550,39 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 	return open
 }
 
+// restRead is what a pass reads once, for all its epics, to tell which of them are at rest: the states of the open node
+// runs by epic, and the epics that hold a request to take origin's default branch that is not settled. known is false
+// when either was not read, and then no epic is taken to be at rest.
+type restRead struct {
+	states map[string][]store.NodeRun
+	taking map[string]bool
+	known  bool
+}
+
+// readRests reads what tells the epics at rest apart (restRead). A read that fails is logged, and leaves every epic of
+// the pass to be walked.
+func (r *Runner) readRests(ctx context.Context) restRead {
+	states, err := r.store.OpenNodeRunStates(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list node run states", "err", err)
+		return restRead{}
+	}
+	taking, err := r.store.EpicsTakingMain(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list epics taking main", "err", err)
+		return restRead{}
+	}
+	return restRead{states: states, taking: taking, known: true}
+}
+
+// resting reports whether epic, whose workflow is flow, is at rest by its open node runs (Rests). An epic with a
+// request to take origin's default branch that is not settled is not at rest: the request starts its run at the epic's
+// next quiet point, which the rows of a rest do not show.
+func (read restRead) resting(epic store.EpicRow, flow workflow.Workflow, reg map[string]kinds.Kind) bool {
+	return read.known && !read.taking[epic.ID] &&
+		Rests(flow, kinds.Rows{Epic: epic, Runs: read.states[epic.ID]}, reg)
+}
+
 // passEpics runs one pass over epics: the held pass first (see passHeld), then the standing waits of every epic (see
 // passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
 // passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
@@ -554,16 +592,13 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 // waits for the drive to end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's
 // (hostexec.WithPass), so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been
 // passed, each epic that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk
-// last decided on.
+// last decided on and the revision the pass left it at.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	ctx = hostexec.WithPass(ctx)
 	r.passHeld(ctx)
 	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
-	states, statesErr := r.store.OpenNodeRunStates(ctx)
-	if statesErr != nil {
-		r.logger.ErrorContext(ctx, "list node run states", "err", statesErr)
-	}
+	rests := r.readRests(ctx)
 	taskWoken := r.taskParkWakes(ctx)
 	planned := make(map[string]bool)
 	var candidates []stallable
@@ -579,18 +614,23 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
 		// So does a task park whose wake trigger is pending (see taskParkWakes).
 		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
-		resting := statesErr == nil && Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
 		var walked flowWalk
-		if !resting {
+		if !rests.resting(epic, flow, r.kinds) {
 			walked = r.walkFlow(ctx, epic, flow)
 		}
 		if walked.planTurn || plannerParked {
 			planned[epic.ID] = true
 		}
 		// An epic that started nothing and may stall is checked for one: an idle one is parked or woken (see stallCheck),
-		// whether or not a plan run is running. Any other epic is not read for a stall.
+		// whether or not a plan run is running. Any other epic is not read for a stall. The check judges the epic only
+		// at the revision the pass left it at: the one its walk last decided on, or the one it was listed at when the
+		// pass did not walk it.
 		if !walked.started && mayStall(epic) {
-			candidates = append(candidates, stallable{epic: epic.ID, decided: walked.decided})
+			revision := epic.Revision
+			if walked.decided != nil {
+				revision = walked.decided.Epic.Revision
+			}
+			candidates = append(candidates, stallable{epic: epic.ID, revision: revision, decided: walked.decided})
 		}
 	}
 	r.planner.PassOnly(ctx, func(epic string) bool { return planned[epic] })
@@ -905,6 +945,7 @@ func flowRows(read store.EpicFlow) kinds.Rows {
 		GapTurns: read.GapTurns, Unresolvable: read.Unresolvable, Reruns: read.Reruns, Rounds: read.Rounds,
 		Rulings: read.Rulings,
 		Triages: read.Triages,
+		Takes:   read.Takes,
 	}
 }
 
@@ -939,6 +980,8 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
+	case ActTakeMain:
+		err = r.endTakeMain(ctx, epic, act, at)
 	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
 		return r.carryReview(ctx, epic.ID, act, at)
 	case ActWork:

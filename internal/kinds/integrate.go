@@ -991,13 +991,15 @@ func outputOf(lines, leftOut []string) string {
 	return strings.Join(append(slices.Clone(lines), leftOut...), "\n")
 }
 
-// integrated reports whether run checks a revision for the epic's stored base: an integrate run, or a legacy sync run,
-// which checked its merge of origin's main the same way.
+// integrated reports whether run checks a revision for the epic's stored base: an integrate run, a take main run,
+// which checks its merge of origin's default branch into the stored base the same way, or a legacy sync run, which
+// checked its merge of origin's main so.
 func integrated(run store.NodeRun) bool {
-	return run.Kind == kindIntegrate || run.Kind == kindLegacySync
+	return run.Kind == kindIntegrate || run.Kind == kindTakeMain || run.Kind == kindLegacySync
 }
 
-// GreenAt returns the Requirements whose capture passed in an integrate or legacy sync run that ended at revision,
+// GreenAt returns the Requirements whose capture passed in a run that checks a revision for the stored base
+// (integrated), an integrate, take main or legacy sync run, that ended at revision,
 // passed or failed, at the run's attempt. A capture's verdict is its own: a run that failed for another Requirement's
 // capture, or for a Done gate, still ran this one, and its judge ruled on it there. A rerun stands for the capture it
 // reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as

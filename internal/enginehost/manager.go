@@ -3201,7 +3201,9 @@ func (m *Manager) lineOps(
 // storeLine stores the ops of one line of live in one write, with the line's consumed offset when it holds one, and reports
 // whether the write succeeded. A line that lists the background tasks, or reports one started, stores whether live awaits
 // one as noteEvent judged it, which knows the commands a Bash call started (see awaitsCommand). A line that holds a turn's end waits until the
-// store has the ops, and the session's replay-from is then set to the line's end.
+// store has the ops, and the session's replay-from is then set to the line's end. The line that holds the session's exit
+// waits for the store too: the pump ends after it, and a session with no pump is settled from its stored row (see
+// Reconcile), so the row holds what the exit recorded before the session leaves the live set.
 func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session.Line, ops []store.EngineOp) bool {
 	ended := false
 	if !holdsExit(line) {
@@ -3216,7 +3218,7 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 		ops = append(ops, consumed)
 	}
 	written := true
-	if err := m.writeLine(ctx, live, ops, ended); err != nil {
+	if err := m.writeLine(ctx, live, ops, ended || holdsExit(line)); err != nil {
 		m.logger.WarnContext(ctx, "record session event", "session", live.id, "err", err)
 		written = false
 	}
@@ -3242,11 +3244,11 @@ func (m *Manager) tellRecorded(ctx context.Context, live *liveSession, recorded 
 	}
 }
 
-// writeLine queues the ops of one line of the session of live in one write. A line that holds a turn's end, ended,
-// waits until the store has the ops. The caller holds live's order lock, so every op an answer causes is queued after the
-// line's.
-func (m *Manager) writeLine(ctx context.Context, live *liveSession, ops []store.EngineOp, ended bool) error {
-	if ended {
+// writeLine queues the ops of one line of the session of live in one write. A line that holds a turn's end or the session's
+// exit, stored, waits until the store has the ops. The caller holds live's order lock, so every op an answer causes is
+// queued after the line's.
+func (m *Manager) writeLine(ctx context.Context, live *liveSession, ops []store.EngineOp, stored bool) error {
+	if stored {
 		return m.writer.Commit(ctx, live.id, ops...)
 	}
 	return m.writer.Put(ctx, live.id, ops...)

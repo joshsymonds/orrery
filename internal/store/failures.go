@@ -22,10 +22,12 @@ const (
 )
 
 // The rulings a failure occurrence records. The triage's verdicts environment and flake, kinds.TriageEnvironment and
-// kinds.TriageFlake, are rulings an occurrence may record too.
+// kinds.TriageFlake, are rulings an occurrence may record too. FailureRulingWarden is the ruling of a fault a warden
+// reported or the engine found in a warden's step.
 const (
 	FailureRulingBase   = "base"
 	FailureRulingUpkeep = "upkeep"
+	FailureRulingWarden = "warden"
 )
 
 // ErrFailureItemNotFound is returned when no failure item has the id asked for.
