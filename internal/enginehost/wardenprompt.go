@@ -74,6 +74,9 @@ in the owner's words, and your choice is measured against it. The code wakes and
 An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
 A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
 be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.
+Stop is for a run that is broken, whoever broke it, and not for one that is only slow. A stop ends the run now and keeps
+its output. A node check ends as stopped by a ruling, with the reason and its output, which its triage reads. An
+integrate's reproduction ends unjudged, and its integrate goes on. A command run ends stopped.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
@@ -103,8 +106,8 @@ alerts the owner once that it cleared, with your reason and this board.
   host.
 - move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
   engine stops the run to rerun it on that host.
-- stop: run, the grant of an exceptional command run listed above, and reason. The engine ends that command run as
-  stopped, with the reason as its end, and nothing reruns it.
+- stop: run, the grant of an exceptional command run or node check listed above, and reason. The engine ends that run
+  now, with the reason as its end, and nothing reruns it.
 - admit: requests, the ids of waiting requests, and reason. It waives what the engine judges on a machine: the reasons
   memory, cores, gpu, vram, settling, host unread, awaiting a fresh reading, and unsized with no reading. Host unread
   means the engine could not read this host's figures, not that the host cannot run work. Unsized with no reading

@@ -128,8 +128,8 @@ func wokenBy(wake grants.WardenWake, grant string) []grants.WokenRun {
 	return woken
 }
 
-// exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with send_back for a run with
-// a task. A release step may only let_run or rerun. A command run may only let_run or stop.
+// exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with stop for a node check
+// and send_back for a run with a task. A release step may only let_run or rerun. A command run may only let_run or stop.
 func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 	if run.Kind == grants.KindCommand {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalStop}
@@ -138,6 +138,9 @@ func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun}
 	}
 	choices := []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun, ExceptionalMove}
+	if run.Kind == grants.KindNodeCheck {
+		choices = append(choices, ExceptionalStop)
+	}
 	if run.Task != "" {
 		choices = append(choices, ExceptionalSendBack)
 	}
