@@ -353,7 +353,8 @@ func (w *Warden) drive(ctx context.Context, host string) {
 			return
 		}
 		if work.step != "" {
-			w.carry(ctx, host, work.step)
+			// An adopted step was started by a previous orreryd, whose wake is not kept, so it is carried out with none.
+			w.carry(ctx, host, work.step, grants.WardenWake{})
 			continue
 		}
 		w.runWake(ctx, host, work.wake, work.last)
@@ -420,7 +421,7 @@ func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWak
 	w.mu.Lock()
 	w.taken[step] = true
 	w.mu.Unlock()
-	w.carry(ctx, host, step)
+	w.carry(ctx, host, step, wake)
 }
 
 // start starts the warden's step for wake on host and returns the step's id, or "" when the wake starts no step. The step
@@ -519,15 +520,16 @@ func (w *Warden) read(ctx context.Context, host string) WardenPromptInput {
 	return in
 }
 
-// carry waits for the step to end and carries out what it returned. A step still running when ctx ends is left for a
-// restart's Resume to take up.
-func (w *Warden) carry(ctx context.Context, host, step string) {
+// carry waits for the step to end and carries out what it returned. wake is the wake that started the step, which a
+// ruling it carries out records as what woke it. A step still running when ctx ends is left for a restart's Resume to
+// take up.
+func (w *Warden) carry(ctx context.Context, host, step string, wake grants.WardenWake) {
 	row, err := w.await(ctx, step)
 	if err != nil {
 		w.logFailure(ctx, err, "wait for warden step", "host", host, "step", step)
 		return
 	}
-	w.finish(ctx, host, row)
+	w.finish(ctx, host, row, wake)
 }
 
 // await returns the row that ends step, once it ends. It fails when ctx ends first, or when the step has no row.
@@ -573,7 +575,7 @@ func (w *Warden) subscribe(ctx context.Context, step string) (*StepSubscription,
 // step. A step that did not end with a choice is handled by noChoice. A return that says the standing notice cleared
 // has the owner alerted of it once, unless its choice is a tell, which replaces or changes that notice itself. The step
 // has ended, so its return is carried out even when the warden is closing.
-func (w *Warden) finish(ctx context.Context, host string, row store.StepRow) {
+func (w *Warden) finish(ctx context.Context, host string, row store.StepRow, wake grants.WardenWake) {
 	ctx = context.WithoutCancel(ctx)
 	ret, err := wardenReturnOf(row)
 	if err != nil {
@@ -581,7 +583,7 @@ func (w *Warden) finish(ctx context.Context, host string, row store.StepRow) {
 		w.keepOutcome(host, "no choice: "+err.Error())
 		return
 	}
-	outcome := w.carryOut(ctx, host, row, ret)
+	outcome := w.carryOut(ctx, host, row, ret, wake)
 	if ret.Cleared && ret.Choice != WardenTell {
 		text := wardenClearText(ret.Reason, wardenBoardText(w.read(ctx, host)))
 		outcome += "; " + wardenClearOutcome(w.cfg.Owner.Clear(ctx, QueueWardenName(host), text))
@@ -626,8 +628,11 @@ func (w *Warden) noChoice(ctx context.Context, host string, row store.StepRow, c
 }
 
 // carryOut carries out the choice ret on host, which the step that ended as row says returned, and returns what
-// happened, which the host's next step is told. A choice the engine cannot carry out says why.
-func (w *Warden) carryOut(ctx context.Context, host string, row store.StepRow, ret WardenReturn) string {
+// happened, which the host's next step is told. wake is the wake that started the step. A choice the engine cannot
+// carry out says why.
+func (w *Warden) carryOut(
+	ctx context.Context, host string, row store.StepRow, ret WardenReturn, wake grants.WardenWake,
+) string {
 	switch ret.Choice {
 	case WardenReorder:
 		return w.reorder(host, ret.Requests)
@@ -651,9 +656,9 @@ func (w *Warden) carryOut(ctx context.Context, host string, row store.StepRow, r
 		rec := wardenFault(QueueWardenName(host), row, ret.Cause, ret.Words, wardenBoardText(w.read(ctx, host)))
 		return wardenReportOutcome(ret.Cause, w.cfg.Store.RecordFailure(ctx, rec, w.cfg.Now()))
 	case WardenLetRun, WardenRerun, WardenMove:
-		return w.carryOutRun(ret)
+		return w.carryOutRun(ctx, host, wake, ret)
 	case WardenStop:
-		return w.stopRun(ctx, host, ret)
+		return w.stopRun(ctx, host, wake, ret)
 	case WardenAdmit:
 		return w.admit(host, ret.Requests, ret.Reason)
 	}
@@ -661,36 +666,42 @@ func (w *Warden) carryOut(ctx context.Context, host string, row store.StepRow, r
 }
 
 // carryOutRun carries out ret, a let_run, rerun or move of an exceptional run, and returns what happened, as carryOut
-// does.
-func (w *Warden) carryOutRun(ret WardenReturn) string {
+// does. A carry-out the broker accepts is recorded as a ruling on the run as host's board holds it, woken by wake.
+func (w *Warden) carryOutRun(ctx context.Context, host string, wake grants.WardenWake, ret WardenReturn) string {
+	run, _ := runOnBoard(w.cfg.Broker.Board(host), ret.Run)
+	at := w.cfg.Now()
 	switch ret.Choice {
 	case WardenLetRun:
 		after := time.Duration(ret.NextCheckSeconds) * time.Second
 		if err := w.cfg.Broker.LookAgain(ret.Run, after); err != nil {
 			return "let_run refused: " + err.Error()
 		}
+		w.recordWardenRuling(ctx, host, wardenRuling(run, wake, ret, at, at.Add(after)))
 		return fmt.Sprintf("let_run: %s looked at again in %s", ret.Run, after)
 	case WardenRerun:
 		if err := w.cfg.Broker.StopRun(grants.RunStop{Grant: ret.Run, Reason: ret.Reason}); err != nil {
 			return "rerun refused: " + err.Error()
 		}
+		w.recordWardenRuling(ctx, host, wardenRuling(run, wake, ret, at, time.Time{}))
 		return fmt.Sprintf("rerun: %s stopped to rerun", ret.Run)
 	default:
 		stop := grants.RunStop{Grant: ret.Run, Host: ret.Host, Reason: ret.Reason}
 		if err := w.cfg.Broker.StopRun(stop); err != nil {
 			return "move refused: " + err.Error()
 		}
+		w.recordWardenRuling(ctx, host, wardenRuling(run, wake, ret, at, time.Time{}))
 		return fmt.Sprintf("move: %s stopped to rerun on %s", ret.Run, ret.Host)
 	}
 }
 
 // stopRun carries out ret, a stop of the run ret names on host, with the reason ret gives. A node check is ended as
 // stopped by a ruling: the broker ends its grant with no rerun. A command run is ended as stopped by its command run,
-// which is named by its ref, read from host's board. It returns what happened, as carryOut does.
-func (w *Warden) stopRun(ctx context.Context, host string, ret WardenReturn) string {
-	run, ok := wardenRunOf(w.cfg.Broker.Board(host), ret.Run)
+// which is named by its ref, read from host's board. A stop that is carried out is recorded as a ruling on the run,
+// woken by wake. It returns what happened, as carryOut does.
+func (w *Warden) stopRun(ctx context.Context, host string, wake grants.WardenWake, ret WardenReturn) string {
+	run, ok := runOnBoard(w.cfg.Broker.Board(host), ret.Run)
 	if ok && run.Kind == grants.KindNodeCheck {
-		return w.stopNodeCheck(ret)
+		return w.stopNodeCheck(ctx, host, run, wake, ret)
 	}
 	if w.cfg.Commands == nil {
 		return "stop refused: no command runs to stop " + ret.Run + " with"
@@ -701,26 +712,42 @@ func (w *Warden) stopRun(ctx context.Context, host string, ret WardenReturn) str
 	if err := w.cfg.Commands.Stop(ctx, run.Ref, ret.Reason); err != nil {
 		return "stop refused: " + err.Error()
 	}
+	w.recordWardenRuling(ctx, host, wardenRuling(run, wake, ret, w.cfg.Now(), time.Time{}))
 	return fmt.Sprintf("stop: run %s ended as stopped, command run %s", ret.Run, run.Ref)
 }
 
-// stopNodeCheck carries out ret, a stop of the node check ret names, by ending its grant as stopped by a ruling with
-// ret's reason and no rerun. It returns what happened, as carryOut does.
-func (w *Warden) stopNodeCheck(ret WardenReturn) string {
+// stopNodeCheck carries out ret, a stop of run, the node check ret names on host, by ending its grant as stopped by a
+// ruling with ret's reason and no rerun. A stop the broker accepts is recorded as a ruling on the run, woken by wake. It
+// returns what happened, as carryOut does.
+func (w *Warden) stopNodeCheck(
+	ctx context.Context, host string, run grants.BoardRun, wake grants.WardenWake, ret WardenReturn,
+) string {
 	if err := w.cfg.Broker.StopRun(grants.RunStop{Grant: ret.Run, End: true, Reason: ret.Reason}); err != nil {
 		return "stop refused: " + err.Error()
 	}
+	w.recordWardenRuling(ctx, host, wardenRuling(run, wake, ret, w.cfg.Now(), time.Time{}))
 	return fmt.Sprintf("stop: %s ended as stopped by a ruling", ret.Run)
 }
 
-// wardenRunOf returns the running run of board that holds grant, and whether one does.
-func wardenRunOf(board grants.Board, grant string) (grants.BoardRun, bool) {
-	for _, run := range board.Running {
-		if run.Grant == grant {
-			return run, true
-		}
+// wardenRuling returns the ruling ret makes on run, which wake woke, made at at. nextLook is when the run is next
+// looked at, and zero for none. The ruling's grant is the run ret names, and its epic and task are run's.
+func wardenRuling(
+	run grants.BoardRun, wake grants.WardenWake, ret WardenReturn, at, nextLook time.Time,
+) store.RunRuling {
+	return store.RunRuling{
+		Grant: ret.Run, Epic: run.Epic, Task: run.Task, At: at, Who: WardenMaker,
+		Woke: wardenWokenText(run, wokenBy(wake, ret.Run)), Choice: string(ret.Choice), Reason: ret.Reason,
+		NextLook: nextLook,
 	}
-	return grants.BoardRun{}, false
+}
+
+// recordWardenRuling writes ruling as a run ruling of host's warden. A failed write is logged, and changes nothing
+// about the ruling the warden carried out.
+func (w *Warden) recordWardenRuling(ctx context.Context, host string, ruling store.RunRuling) {
+	if _, err := w.cfg.Store.AddRunRuling(ctx, ruling); err != nil {
+		w.cfg.Logger.ErrorContext(ctx, "record a warden ruling on a run",
+			"host", host, "grant", ruling.Grant, "choice", ruling.Choice, "err", err)
+	}
 }
 
 // reorder moves the requests of ids that still wait on host to the front of its queue, in the order given, and says
