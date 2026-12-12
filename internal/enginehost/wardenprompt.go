@@ -34,6 +34,12 @@ and step gates queue for memory and CPU, and when they stop moving you judge wha
 a choice fixes what you see; look again with nextCheckSeconds when the board will change on its own, such as memory
 still settling. You are read-only: you change nothing except through the choice you return, and the engine carries it
 out. Each wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+
+Weigh the section "Your owner's priorities" first when this prompt has one: it holds what the owner wants of this work,
+in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides.
+An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
+A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
+be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.
 `
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
@@ -148,19 +154,21 @@ func wardenAdmitText(admit grants.UnreadAdmit) string {
 }
 
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
-// what the run is for, its machine, its normal time and points, how long it has run, whether its holder holds its lock
-// and has not answered its re-attach, since when, its command's history, its newest output and key lines, and the
-// choices it may take. It returns "" when the step rules on no run.
+// what woke the step for it, what the run is for, its machine, its normal time and points, how long it has run, whether
+// its holder holds its lock and has not answered its re-attach, since when, its command's history, its newest output and
+// key lines, and the choices it may take. It returns "" when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nExceptional runs you rule on (%d): each has passed an exceptional point and has no task.\n",
+	fmt.Fprintf(&out,
+		"\nExceptional runs you rule on (%d): each was woken by a stall, a point or a due look, and has no task.\n",
 		len(runs))
 	for _, ex := range runs {
 		run := ex.Run
-		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, run.Mark, ex.Purpose)
+		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, wardenMarkText(run.Mark), ex.Purpose)
+		fmt.Fprintf(&out, "  Woken by: %s.\n", wardenWokenText(run, ex.Woken))
 		fmt.Fprintf(&out, "  %s; %s; failure point %s, disaster point %s; running %s.\n",
 			wardenMachineText(run.Machine), wardenNormalText(run), wardenPointText(run.Point),
 			wardenPointText(run.Disaster), wardenAgeText(at, run.Since))
@@ -190,6 +198,45 @@ func wardenNormalText(run grants.BoardRun) string {
 		return "normal time unmeasured"
 	}
 	return fmt.Sprintf("normal %s from %d runs", wardenDuration(run.Normal), run.NormalRuns)
+}
+
+// wardenMarkText returns the mark of a run, or none when it has none: a run woken by a stall or a look may have no mark.
+func wardenMarkText(mark grants.RunMark) string {
+	if mark == "" {
+		return epicReasonNone
+	}
+	return string(mark)
+}
+
+// wardenWokenText returns what woke the step for run, as the wakes that named it give it, one part for each, or None
+// when no wake named the run. A stall names the stall, the stall point and how many passing runs it is read from; a
+// failure or disaster point names the point and its offset from the run's start; a look names the look an earlier
+// ruling asked for and when it fell due.
+func wardenWokenText(run grants.BoardRun, woken []grants.WokenRun) string {
+	if len(woken) == 0 {
+		return "None"
+	}
+	parts := make([]string, 0, len(woken))
+	for _, wake := range woken {
+		parts = append(parts, wardenWokenPartText(run, wake))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// wardenWokenPartText returns one wake of run as a part of wardenWokenText.
+func wardenWokenPartText(run grants.BoardRun, wake grants.WokenRun) string {
+	switch wake.For {
+	case grants.WakeForStall:
+		return fmt.Sprintf("the stall of %s, past the stall point of %s, which is read from %d passing runs",
+			wardenDuration(wake.Stall), wardenDuration(wake.StallPoint), wake.StallPointRuns)
+	case grants.WakeForFailure:
+		return "the failure point, " + wardenDuration(run.Point) + " after its start"
+	case grants.WakeForDisaster:
+		return "the disaster point, " + wardenDuration(run.Disaster) + " after its start"
+	case grants.WakeForLook:
+		return "the look an earlier ruling asked for, which fell due at " + wake.LookAt.UTC().Format(time.RFC3339)
+	}
+	return string(wake.For)
 }
 
 // wardenPointText returns an exceptional point as an offset from the run's start, or none when the run has no point.
