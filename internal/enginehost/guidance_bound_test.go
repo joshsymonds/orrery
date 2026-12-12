@@ -134,6 +134,7 @@ func TestGuidanceWake_SilentHostMatchesNothing(t *testing.T) {
 		t.Fatal("second Match of a pair on a silent host = true, want false")
 	}
 	if got := hosts.silent.calls.Load(); got != 2 {
-		t.Errorf("Git calls on the silent host after two Matches = %d, want 2: the failed resolution was remembered", got)
+		t.Errorf("Git calls on the silent host after two Matches = %d, want 2: "+
+			"the failed resolution was remembered", got)
 	}
 }
