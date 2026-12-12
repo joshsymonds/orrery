@@ -1865,6 +1865,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		h.broker.SetStoredInstances(stored)
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
+	h.live.ReportStalls(h.broker.ReportStall)
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
