@@ -62,7 +62,7 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 
 // ReportStalls sets the function each gate's stall report is passed to, with the grant of the gate and the report it
 // makes. The stub records nothing.
-func (l *LiveRuns) ReportStalls(report func(grant string, stall grants.StallReport) error) {}
+func (l *LiveRuns) ReportStalls(_ func(grant string, stall grants.StallReport) error) {}
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
 // as they stand when the call is made, from the live file in the run's holder directory, and the attach wait its gate's

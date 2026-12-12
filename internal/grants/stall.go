@@ -15,6 +15,6 @@ type StallReport struct {
 // ReportStall records a stall report for the granted run grant. A report that is not Ended marks the run stalled, and
 // wakes its ruling once. Ended lifts only the stall mark, and wakes nothing. A grant that is not a granted run gives
 // ErrNotRunning.
-func (b *Broker) ReportStall(grant string, report StallReport) error {
+func (b *Broker) ReportStall(_ string, _ StallReport) error {
 	return nil
 }
