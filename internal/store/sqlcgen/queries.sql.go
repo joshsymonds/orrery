@@ -19605,6 +19605,43 @@ func (q *Queries) NewestPassingRunTimes(ctx context.Context, arg NewestPassingRu
 	return items, nil
 }
 
+const newestPassingStalls = `-- name: NewestPassingStalls :many
+SELECT longest_stall_usec FROM process_runs
+WHERE repository = ?1 AND command_key = ?2
+    AND exit = 0 AND killed = 0 AND longest_stall_usec IS NOT NULL
+ORDER BY ended DESC, id DESC
+LIMIT ?3
+`
+
+type NewestPassingStallsParams struct {
+	Repository string
+	CommandKey string
+	Count      int64
+}
+
+func (q *Queries) NewestPassingStalls(ctx context.Context, arg NewestPassingStallsParams) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, newestPassingStalls, arg.Repository, arg.CommandKey, arg.Count)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var longest_stall_usec sql.NullInt64
+		if err := rows.Scan(&longest_stall_usec); err != nil {
+			return nil, err
+		}
+		items = append(items, longest_stall_usec)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextAccountGroupPosition = `-- name: NextAccountGroupPosition :one
 SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) FROM account_groups
 `

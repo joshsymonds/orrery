@@ -3127,6 +3127,13 @@ WHERE repository = sqlc.arg(repository) AND kind = sqlc.arg(kind) AND command_ke
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
 
+-- name: NewestPassingStalls :many
+SELECT longest_stall_usec FROM process_runs
+WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
+    AND exit = 0 AND killed = 0 AND longest_stall_usec IS NOT NULL
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
+
 -- name: ListCommandRuns :many
 SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
 ORDER BY ended DESC, id DESC
