@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +72,7 @@ type WardenReports struct {
 }
 
 // wardenReportsListed is how many reported faults a warden's prompt lists. The prompt counts the rest and names the
-// command that lists them.
+// calls of the failure tools that list them.
 const wardenReportsListed = 5
 
 // wardenNoChoiceCause is the cause the engine names for a warden step that gave no choice, in the notice it tells the
@@ -164,8 +165,9 @@ func wardenReports(ctx context.Context, ledger WardenLedger, repository, name st
 
 // wardenReportsText returns what a warden's prompt says of the faults the warden named name reported under
 // repository: each listed fault on one line, with its cause, its item, its state, its count of reports, when the
-// newest came and its words, then how many more the ledger holds and the command that lists them. A warden with none
-// is told so, and a ledger that was not read says why.
+// newest came and its words, then how many more the ledger holds and the calls of the failure tools that list them
+// and read one whole, worded as store.LedgerSlice.OthersLine words them. A warden with none is told so, and a ledger
+// that was not read says why.
 func wardenReportsText(repository, name string, reports WardenReports) string {
 	if reports.Err != "" {
 		return fmt.Sprintf("\nThe faults you reported were not read: %s.\n", reports.Err)
@@ -181,8 +183,11 @@ func wardenReportsText(repository, name string, reports WardenReports) string {
 			strings.Join(strings.Fields(fault.Words), " "))
 	}
 	if more := reports.Held - len(reports.Listed); more > 0 {
-		fmt.Fprintf(&out, "- and %d more, which `orrery failures --repository %s --search %q` lists.\n",
-			more, repository, name)
+		fmt.Fprintf(&out, "- and %d more, not listed here. To list them, failure_list with "+
+			"{\"repository\":%s,\"search\":%s} prints each item whose package, test, file, sign, kind or description "+
+			"holds your name, with its description, and failure_get with {\"item\":<n>} prints one item whole, with "+
+			"its occurrences. Both are reached as the MCP tool of their name or as `orrery tool NAME` with their JSON "+
+			"arguments on stdin.\n", more, strconv.Quote(repository), strconv.Quote(name))
 	}
 	return out.String()
 }

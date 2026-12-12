@@ -287,7 +287,7 @@ func TestWardenReportThatIsNotRecordedSaysSo(t *testing.T) {
 }
 
 // TestWardenReportsTextCountsTheRest checks what a prompt says of reported faults: a ledger with more faults than the
-// prompt lists counts the rest and names the command that lists them, a closed item and another warden's item are left
+// prompt lists counts the rest and names the calls of the failure tools that list them, another warden's item is left
 // out, and a ledger that was not read says why.
 func TestWardenReportsTextCountsTheRest(t *testing.T) {
 	t.Parallel()
@@ -318,7 +318,11 @@ func TestWardenReportsTextCountsTheRest(t *testing.T) {
 		t,
 		text,
 		"Faults you reported that the failure ledger still holds (7), newest first:\n- cause fault 6: item ",
-		"- and 2 more, which `orrery failures --repository /state/orrery/warden --search \"queue warden on box\"` lists.\n",
+		"- and 2 more, not listed here. To list them, failure_list with "+
+			`{"repository":"/state/orrery/warden","search":"queue warden on box"} prints each item whose package, `+
+			"test, file, sign, kind or description holds your name, with its description, and failure_get with "+
+			`{"item":<n>} prints one item whole, with its occurrences. Both are reached as the MCP tool of their `+
+			"name or as `orrery tool NAME` with their JSON arguments on stdin.\n",
 	)
 	if strings.Contains(text, "fault of another warden") || strings.Contains(text, "cause fault 1:") {
 		t.Errorf("text lists another warden's fault or one past the listed count:\n%s", text)
