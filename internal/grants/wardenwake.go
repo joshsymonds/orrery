@@ -384,6 +384,53 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 	b.wardenLocked()
 }
 
+// WakeOwnerGuidance wakes, with WakeGuidance and why, the warden of each host whose board holds a waiting request for
+// which match(RepositoryHost, Repository) holds. match is called outside the broker's lock, once for each distinct pair
+// of a waiting request, and the wake does not join the fired facts, so every call that matches wakes again. A host with
+// only granted runs of the repository, or nothing of it, is not woken. Nothing happens once the broker is closed, or
+// when Config.Wake is nil.
+func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why string) {
+	type repositoryOf struct{ host, repository string }
+	b.mu.Lock()
+	if b.closed || b.wake == nil {
+		b.mu.Unlock()
+		return
+	}
+	hosts := b.wardenHostsLocked(b.grantedLocked())
+	waitsOf := make(map[string][]repositoryOf, len(hosts))
+	seen := make(map[repositoryOf]bool)
+	var pairs []repositoryOf
+	for _, host := range hosts {
+		for _, wait := range b.waitingOnLocked(host) {
+			pair := repositoryOf{host: wait.RepositoryHost, repository: wait.Repository}
+			waitsOf[host] = append(waitsOf[host], pair)
+			if !seen[pair] {
+				seen[pair] = true
+				pairs = append(pairs, pair)
+			}
+		}
+	}
+	b.mu.Unlock()
+
+	matched := make(map[repositoryOf]bool, len(pairs))
+	for _, pair := range pairs {
+		if match(pair.host, pair.repository) {
+			matched[pair] = true
+		}
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	for _, host := range hosts {
+		if slices.ContainsFunc(waitsOf[host], func(pair repositoryOf) bool { return matched[pair] }) {
+			b.wakeLocked(WardenWake{Host: host, At: b.now(), Reasons: []WakeReason{WakeGuidance}, Why: []string{why}})
+		}
+	}
+}
+
 // wakeLocked delivers w to Config.Wake on a goroutine of its own, which Close waits for, so the call runs outside the
 // broker's lock. The caller holds the lock, and the broker is open.
 func (b *Broker) wakeLocked(w WardenWake) {

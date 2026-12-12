@@ -67,8 +67,8 @@ func TestReturnCheckHostCallsOneAgentFolderPerJudge(t *testing.T) {
 	t.Parallel()
 	const projectFile = ".orrery/project.toml"
 	epic, environ := hostEpic(t)
-	oneRefusals, one := folderCallsOfCheck(t, epic, environ, returnOfTasks(1, "lint", "sonnet-high-ro"))
-	manyRefusals, many := folderCallsOfCheck(t, epic, environ, returnOfTasks(16, "lint", "sonnet-high-ro"))
+	oneRefusals, one := folderCallsOfCheck(t, epic, environ, returnOfTasks(1, "lint", "sonnet-high"))
+	manyRefusals, many := folderCallsOfCheck(t, epic, environ, returnOfTasks(16, "lint", "sonnet-high"))
 	if oneRefusals != nil || manyRefusals != nil {
 		t.Fatalf("refusals of the 1-task plan = %q and of the 16-task plan = %q, want none", oneRefusals, manyRefusals)
 	}

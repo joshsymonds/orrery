@@ -232,6 +232,9 @@ type options struct {
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
+	// wardenSteps is a test seam: the warden is given the Steps this returns for the daemon's own, so a test is told of
+	// each step the warden starts. Production leaves it nil, which gives the warden the daemon's Steps as they are.
+	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
 	// rehomeNow is a test seam: the clock the park-question rehome at start stamps its closes and parks with. Production
 	// leaves it nil, which is time.Now.
 	rehomeNow func() time.Time
@@ -1185,6 +1188,9 @@ type sessionHost struct {
 	// (see startFleetWarden). fleetWake hands the broker's fleet wakes to it.
 	fleetWarden *enginehost.FleetWarden
 	fleetWake   fleetWakeRelay
+	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
+	// nil.
+	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
 	// exceptionalTasks hands the exceptional runs the warden rules on that name a task to the build runner (see
 	// exceptionalTasksRelay), which startFlow sets once it builds the runner.
 	exceptionalTasks exceptionalTasksRelay
@@ -1319,6 +1325,7 @@ func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
 	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
 	host.grantAfter = opts.grantAfter
 	host.intervals, host.environ = opts.intervals, opts.environ
+	host.wardenSteps = opts.wardenSteps
 	return host
 }
 
@@ -2230,6 +2237,9 @@ func (h *sessionHost) startWarden(
 	controller, stateDir string,
 	logger *slog.Logger,
 ) {
+	if h.wardenSteps != nil {
+		steps = h.wardenSteps(steps)
+	}
 	// The queue warden and the fleet warden run their steps in one home, which one of them makes for both.
 	home := wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden"))
 	owner := wardenOwner{router: router, alerts: h.wardenAlerts, logger: logger}
@@ -2307,6 +2317,7 @@ func (h *sessionHost) newSteps(
 	// The triage starts its steps through the Steps, which is configured with it, so it is given them once they exist.
 	triage := interpret.NewStepGateTriage(st, hosts, getenv)
 	resolver := planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, hosts)
+	guidance := enginehost.NewGuidanceMatcher(hosts, logger)
 	steps := enginehost.NewSteps(enginehost.StepsConfig{
 		Sessions:     h.manager,
 		Store:        st,
@@ -2329,10 +2340,22 @@ func (h *sessionHost) newSteps(
 		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live, Lost: h.lost,
-		Roots: rootListers(remotes),
+		Roots: rootListers(remotes), GuidanceChanged: h.guidanceChanged(guidance),
 	})
 	triage.SetSteps(steps)
 	return steps
+}
+
+// guidanceChanged returns the Steps' GuidanceChanged hook, which wakes the broker's wardens for a change to the owner
+// guidance read on host in the repository whose common git directory is gitDir. The wake reaches each host whose board
+// holds a request waiting for that repository, through the same relay as the broker's other warden wakes (see
+// wardenWakeRelay), and the warden judges the change from its next step.
+func (h *sessionHost) guidanceChanged(
+	matcher *enginehost.GuidanceMatcher,
+) func(ctx context.Context, host, gitDir string) {
+	return func(ctx context.Context, host, gitDir string) {
+		h.broker.WakeOwnerGuidance(matcher.Match(ctx, host, gitDir), "owner guidance changed in "+gitDir)
+	}
 }
 
 // newNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its

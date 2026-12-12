@@ -43,11 +43,11 @@ func TestReproJudgeGateFields(t *testing.T) {
 	t.Parallel()
 	want := gates.Gate{
 		Name:       "repro_judge",
-		Agent:      "sonnet-high-ro",
+		Agent:      "sonnet-high",
 		Limit:      20 * time.Minute,
 		Assertions: []gates.Assertion{{Text: reproJudgeAssertion, Kind: gates.KindMust}},
 	}
-	if got := ReproJudgeGate("sonnet-high-ro"); !reflect.DeepEqual(got, want) {
+	if got := ReproJudgeGate("sonnet-high"); !reflect.DeepEqual(got, want) {
 		t.Errorf("ReproJudgeGate = %+v, want %+v", got, want)
 	}
 }

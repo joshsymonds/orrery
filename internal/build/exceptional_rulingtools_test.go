@@ -19,7 +19,7 @@ func TestRulingToolsExceptionalRoleNamesTheQueryTools(t *testing.T) {
 		"It reads the rest of a run's processes beyond the five the prompt shows.",
 		"machine_history {\"machine\":...,\"minutes\":...}",
 		"at most 60 rows of low, mean and high busy CPUs, memory and gate CPU over a window of the 14 days kept.",
-		"command_metrics with {\"run\":<grant>}",
+		"command_metrics with {\"grant\":<grant>}",
 		"every ruling on a grant beyond the five shown.",
 		"failure_list with {\"kind\":\"hang\",\"open\":true}",
 		"failure_get with {\"item\":<n>}",

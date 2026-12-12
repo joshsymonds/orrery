@@ -4,7 +4,7 @@ The owner's words (2026-12-11): "give it some sensible default data, but give it
 
 - machine_now {"machine":...}: the newest readings of the run's machine and every run counted on it, each with its whole pulse. It reads the rest of a run's processes beyond the five the prompt shows.
 - machine_history {"machine":...,"minutes":...}: at most 60 rows of low, mean and high busy CPUs, memory and gate CPU over a window of the 14 days kept.
-- command_metrics with {"run":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the history the prompt shows, and every ruling on a grant beyond the five shown.
+- command_metrics with {"grant":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the history the prompt shows, and every ruling on a grant beyond the five shown.
 - failure_list with {"kind":"hang","open":true}, and failure_get with {"item":<n>}: the known hangs beyond those the prompt lists. failure_get reads one item whole, with its occurrences.
 
 A class's instance, a box such as the gate box, has no readings because no node runs there. For it, machine_now gives its size and its runs, and machine_history gives only its runs' loads at start and end.

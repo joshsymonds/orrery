@@ -59,7 +59,7 @@ func promptSizeRequirement(id, text string) store.EpicRequirement {
 		Item: evidence.Item{
 			Kind: evidence.KindTest, Capture: []string{"go", "test", "./internal/planner/"},
 			Tests: []string{"internal/planner/prompt_size_test.go"}, Limit: 120,
-			Conclusion: "the prompt size test passes", Judge: "haiku-high-ro",
+			Conclusion: "the prompt size test passes", Judge: "haiku-high",
 		},
 	}
 }
@@ -176,7 +176,7 @@ func promptSizeTask(seq int64) store.EpicTask {
 		Contributes:  []string{promptSizeRequirementID(seq + 2)},
 		Gate:         "check",
 		Evidence: evidence.Item{
-			Capture: []string{"scripts/check"}, Limit: 120, Judge: "haiku-high-ro",
+			Capture: []string{"scripts/check"}, Limit: 120, Judge: "haiku-high",
 			Conclusion: promptSizeText(fmt.Sprintf("Task %d conclusion", seq), conclusion),
 		},
 		Status: promptSizeStatus(seq),

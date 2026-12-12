@@ -13,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
 // integratorTaskDone is the status of an accepted task, whose change integration composed onto the epic's branch, and
@@ -258,9 +257,10 @@ func pathCommits(ctx context.Context, host hostexec.Host, repo, base, tip, path 
 	return commits, nil
 }
 
-// integratorTaskLines returns each accepted task as `- T<seq> <title>`, then the lines taskspec.Lines gives for its
-// spec version, each indented two spaces, when the task's current version is past version 1, then its deliverable, its
-// files and the commit its integration composed onto the epic's branch, from the integrate run that claimed it.
+// integratorTaskLines returns each accepted task as `- T<seq> <title>, composed as <commit>`, the commit its integration
+// composed onto the epic's branch from the integrate run that claimed it, or None., then, when any task is listed, the
+// line that points to each task's deliverable, files and current spec version, which the epic_get tool reads. The
+// section never carries a task's deliverable or files itself.
 func integratorTaskLines(tasks []store.EpicTask, runs []store.NodeRun) []string {
 	composed := composedCommits(runs)
 	var lines []string
@@ -272,18 +272,17 @@ func integratorTaskLines(tasks []store.EpicTask, runs []store.NodeRun) []string 
 		if !ok {
 			commit = integratorNone
 		}
-		lines = append(lines, fmt.Sprintf("- T%d %s", task.Seq, task.Title))
-		for _, line := range taskspec.Lines(task) {
-			lines = append(lines, "  "+line)
-		}
-		lines = append(lines,
-			"  deliverable: "+task.Deliverable,
-			"  files: "+strings.Join(task.Files, ", "),
-			"  commit: "+commit,
-		)
+		lines = append(lines, fmt.Sprintf("- T%d %s, composed as %s", task.Seq, task.Title, commit))
+	}
+	if len(lines) > 0 {
+		lines = append(lines, integratorTaskPointer)
 	}
 	return lines
 }
+
+// integratorTaskPointer is the last line of a Tasks section with tasks: where each task's spec is read.
+const integratorTaskPointer = "Each task's deliverable, files and current spec version: the epic_get tool with part " +
+	"task and task T<n>."
 
 // composedCommits returns the commit each task's integration composed, from the results of the integrate runs that
 // passed. A task composed again by a later run takes that run's commit.

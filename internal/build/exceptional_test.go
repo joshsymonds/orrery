@@ -341,6 +341,40 @@ func (fx *excFixture) excDecisions() []store.EpicDecision {
 	return fx.store.epic.Decisions
 }
 
+// TestExceptionalRulingRunsUnderItsOwnRole: a ruling step runs under the agent the role file names for exceptional,
+// the orchestrator's when it names none, and the planner's when it names neither.
+func TestExceptionalRulingRunsUnderItsOwnRole(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, file, want string }{
+		{"its own role", "exceptional = \"exc-own\"\norchestrator = \"" + excAgent + "\"\n", "exc-own"},
+		{"the orchestrator's when it names none", "orchestrator = \"" + excAgent + "\"\n", excAgent},
+		{"the planner's when it names neither", "planner = \"exc-planner\"\n", "exc-planner"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newExcFixture(t)
+			config := t.TempDir()
+			writeReadoptFile(t, filepath.Join(config, "orrery", "roles.toml"), tc.file)
+			fx.runner.getenv = func(name string) string {
+				if name == "XDG_CONFIG_HOME" {
+					return config
+				}
+				return ""
+			}
+			start, err := fx.excRule(excRun(excAllChoices()...), excDone(
+				`{"choice":"let_run","reason":"its output still moves on","nextCheckSeconds":300}`,
+			))
+			if err != nil {
+				t.Fatalf("Exceptional = %v, want nil", err)
+			}
+			if start.Agent != tc.want {
+				t.Errorf("ruling step agent = %q, want %q", start.Agent, tc.want)
+			}
+		})
+	}
+}
+
 // excSchemaChoices returns the choices a ruling's schema offers.
 func excSchemaChoices(t *testing.T, schema string) []string {
 	t.Helper()

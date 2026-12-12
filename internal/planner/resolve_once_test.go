@@ -20,9 +20,8 @@ import (
 // a planner's judge is read from in production holds. Resolving one name reads every one of them.
 func userAgents() []string {
 	return []string{
-		"debugger", "fable-high", "fable-high-ro", "haiku-high", "haiku-high-ro", "haiku-medium", "haiku-medium-ro",
-		"home-assistant-configurator", "opus-high", "opus-high-ro", "opus-xhigh", "opus-xhigh-ro", "sonnet-high",
-		"sonnet-high-ro", "sonnet-low", "sonnet-low-ro",
+		"debugger", "fable-high", "haiku-high", "haiku-medium", "home-assistant-configurator", "opus-high",
+		"opus-xhigh", "sonnet-high", "sonnet-low",
 	}
 }
 
@@ -74,8 +73,8 @@ func hostCallsOfCheck(
 func TestReturnCheckHostCallsDoNotGrowWithThePlansTasks(t *testing.T) {
 	t.Parallel()
 	epic, environ := hostEpic(t)
-	oneRefusals, one := hostCallsOfCheck(t, epic, environ, returnOfTasks(1, "lint", "sonnet-high-ro"))
-	manyRefusals, many := hostCallsOfCheck(t, epic, environ, returnOfTasks(16, "lint", "sonnet-high-ro"))
+	oneRefusals, one := hostCallsOfCheck(t, epic, environ, returnOfTasks(1, "lint", "sonnet-high"))
+	manyRefusals, many := hostCallsOfCheck(t, epic, environ, returnOfTasks(16, "lint", "sonnet-high"))
 	if oneRefusals != nil || manyRefusals != nil {
 		t.Fatalf("refusals of the 1-task plan = %q and of the 16-task plan = %q, want none", oneRefusals, manyRefusals)
 	}
@@ -87,7 +86,7 @@ func TestReturnCheckHostCallsDoNotGrowWithThePlansTasks(t *testing.T) {
 			len(many), len(one))
 	}
 	home := strings.TrimPrefix(environ[0], "HOME=")
-	judgeFile := filepath.Join(home, ".claude", "agents", "sonnet-high-ro.md")
+	judgeFile := filepath.Join(home, ".claude", "agents", "sonnet-high.md")
 	reads := 0
 	for _, call := range many {
 		if call.Op == "ReadFile" && call.Path == judgeFile {

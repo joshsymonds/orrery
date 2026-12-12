@@ -93,13 +93,15 @@ func answeredError(name string, answer hostexec.AgentFolderAnswer, err error) er
 // resolveByWalk resolves name as Resolve does for a host that does not know the AgentFolder call: it reads the agent
 // folders, the settings and the plugins through where.Files under ctx. where's paths are checked by Resolve first.
 func resolveByWalk(ctx context.Context, name string, where Where) error {
+	// A built-in agent resolves with no file read, so the home and the folders are not read for it. A home that does not
+	// exist, as a nix build's check phase has, cannot fail a built-in.
+	if slices.Contains([]string{"claude", "Explore", "general-purpose", "Plan", "statusline-setup"}, name) {
+		return nil
+	}
 	files := where.Files
 	places, err := locate(ctx, files, where)
 	if err != nil {
 		return err
-	}
-	if slices.Contains([]string{"claude", "Explore", "general-purpose", "Plan", "statusline-setup"}, name) {
-		return nil
 	}
 	defined, err := places.defines(ctx, files, name)
 	if err != nil {

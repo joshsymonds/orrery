@@ -59,7 +59,7 @@ of its name, or as orrery tool NAME with its JSON arguments on stdin. None of th
   It reads the rest of a run's processes beyond the five the prompt shows.
 - machine_history {"machine":...,"minutes":...}: at most 60 rows of low, mean and high busy CPUs, memory and gate CPU
   over a window of the 14 days kept.
-- command_metrics with {"run":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the
+- command_metrics with {"grant":<grant>}, or with {"argv":[...],"project":<repository>}: a command's runs beyond the
   past runs the prompt shows, and every ruling on a grant beyond the five shown.
 - failure_list with {"kind":"hang","open":true}, and failure_get with {"item":<n>}: the known hangs beyond those the
   prompt lists. failure_get reads one item whole, with its occurrences.
@@ -71,7 +71,8 @@ The slice is meant to be enough to judge the board. Query only for what it does 
 machine while you read.
 
 Weigh the section "Your owner's priorities" first when this prompt has one: it holds what the owner wants of this work,
-in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides.
+in the owner's words, and your choice is measured against it. The code wakes and informs; the ruling decides. A step
+woken for owner guidance says once, through tell, what in the guidance its choices cannot carry out.
 An exceptional wake says what woke it. A stall is how long a run has gone with no progress.
 A stalled run whose processes sit idle is the usual sign of a hang, though a stalled run still using its processes may
 be slow instead. A run let go on is asked about again at the look it names, at its next point, or at a longer stall.

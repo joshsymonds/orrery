@@ -139,7 +139,8 @@ func (s *Service) startDiscovery(
 }
 
 // startClosure starts the closure pass on contract's packet, the frozen ledger's items shown to contract and the delta,
-// which is required, under the steelman role's agent, in the repository packetCheckouts gives the packet's checkout.
+// which is required, under the steelman_closure role's agent, or the steelman's when the role file names none, in the
+// repository packetCheckouts gives the packet's checkout.
 // The step's subject is contract.
 func (s *Service) startClosure(
 	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord, contract string,
@@ -161,7 +162,7 @@ func (s *Service) startClosure(
 	if err != nil {
 		return nil, err
 	}
-	start, err := SteelmanStart(
+	start, err := SteelmanClosureStart(
 		s.cfg.Getenv,
 		workspace,
 		closurePrompt(opening+read.text, frozenLedgerText(itemsShownTo(ledger, contract)), delta),
