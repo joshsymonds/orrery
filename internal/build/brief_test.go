@@ -99,11 +99,16 @@ const (
 	closingLines  = 5
 )
 
-// briefClose is the first two lines of the closing of a brief for a task at base. The last five lines are asserted line
-// by line by TestBriefCarriesTaskAndStandingRules.
+// briefClose is the first three lines of the closing of a brief for a task at base. The last five lines are asserted
+// line by line by TestBriefCarriesTaskAndStandingRules.
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
 		"..HEAD` first, and continue from what is there.\n" +
+		"Run a build, a test suite or any other command longer than one shell call as `orrery command run --limit S " +
+		"-- COMMAND ARGS...` from this worktree, with the command written as it is in a shell there and S its limit in " +
+		"seconds, for example `orrery command run --limit 1800 -- scripts/in-devenv -c 'go test ./internal/build/'`. " +
+		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's " +
+		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell.\n" +
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. " +
 		"Ending your turn is your return.\n"
 }

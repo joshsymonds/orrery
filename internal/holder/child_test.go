@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -32,6 +34,7 @@ const (
 	childDyingOne    = "fake dying 1"
 	childDiedStderr  = "fake died\n"
 	childDiedCode    = 3
+	childSignalQuit  = "quit"
 	childSignalTerm  = "terminated"
 	childSignalKill  = "killed"
 )
@@ -65,11 +68,53 @@ func startChildUnderCleanup(t *testing.T, spool *Spool, cfg ChildConfig) *Child 
 	t.Cleanup(func() {
 		child.Stop()
 		if fake, ok := cfg.Clock.(*fakeClock); ok {
-			fake.Advance(time.Hour)
+			passGraces(fake, child.Done())
 		}
 		<-child.Done()
 	})
 	return child
+}
+
+// passGraces advances clock past each grace a stop arms, in turn, until done closes. A stop arms its next grace only
+// once the signal before it is sent, so each advance waits for a timer to be armed first.
+func passGraces(clock *fakeClock, done <-chan struct{}) {
+	for clock.waitArmedOr(1, done) {
+		clock.Advance(time.Hour)
+	}
+}
+
+// startQuitProofFake is startFakeChild for a fake claude that ignores SIGQUIT as well as SIGTERM. The shell ignores QUIT
+// and execs the fake, which keeps the ignored disposition, so a stop's QUIT passes it by and only SIGTERM and SIGKILL
+// end it.
+func startQuitProofFake(t *testing.T, spool *Spool, cfg ChildConfig) *Child {
+	t.Helper()
+	cfg.Path = shPath(t)
+	cfg.Args = []string{"-c", `trap '' QUIT; exec "$0"`, fakeClaudePath(t)}
+	cfg.Dir = t.TempDir()
+	return startChildUnderCleanup(t, spool, cfg)
+}
+
+// mkFifo makes a named pipe at path and returns path.
+func mkFifo(t *testing.T, path string) string {
+	t.Helper()
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatalf("mkfifo %s: %v", path, err)
+	}
+	return path
+}
+
+// awaitFifo opens the named pipe at path for reading. The open returns once a child opens the pipe for writing, which
+// a child does only at the point its script means it to, so the child is there when this returns. It has no deadline of
+// its own.
+func awaitFifo(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close %s: %v", path, err)
+	}
 }
 
 // childPrompt sends the fake claude a user prompt carrying word, which selects the fake's turn.
@@ -312,17 +357,19 @@ func TestChildStopEndsItsProcessGroup(t *testing.T) {
 	t.Parallel()
 
 	spool, _ := newTestSpool(t, SpoolConfig{})
-	child := startFakeChild(t, spool, ChildConfig{Clock: newFakeClock()})
+	clock := newFakeClock()
+	child := startFakeChild(t, spool, ChildConfig{Clock: clock})
 	childPrompt(t, child, "STALL")
 	awaitChildSpool(t, spool, "the stalled block", func() bool {
 		return bytes.Contains(childSpooled(t, spool), []byte(childStallingOne))
 	})
 	child.Stop()
 	child.Stop()
+	// The fake claude ends on the stop's QUIT with status 0, so no grace is passed on the clock.
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
-	if exit.Signal != childSignalTerm || exit.Code != -1 {
-		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
+	if exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 0 and no signal, as the fake ends on QUIT", exit.Code, exit.Signal)
 	}
 	requireChildGroupGone(t, child.Pid())
 }
@@ -338,9 +385,10 @@ func TestChildStopSignalsWholeGroup(t *testing.T) {
 	spool, _ := newTestSpool(t, SpoolConfig{})
 	clock := newFakeClock()
 	// The shell backgrounds two sleeps in the child's group. The first keeps the default SIGTERM, so SIGTERM to the
-	// group ends it. The second is forked after the shell ignores SIGTERM, so only SIGKILL to the group ends it.
-	// The fake then ignores SIGTERM too, so the leader survives until the grace passes.
-	script := `sleep 1000 & echo $! > sleep.pid; trap '' TERM; (exec sleep 1000) & echo $! > proof.pid; exec "$0"`
+	// group ends it. The second is forked after the shell ignores SIGTERM, so only SIGKILL to the group ends it. The
+	// shell and the sleeps ignore SIGQUIT, so the stop's QUIT ends none of them, and the fake ignores SIGTERM too, so the
+	// leader survives until the second grace passes.
+	script := `sleep 1000 & echo $! > sleep.pid; trap '' QUIT TERM; (exec sleep 1000) & echo $! > proof.pid; exec "$0"`
 	child := startChildUnderCleanup(t, spool, ChildConfig{
 		Path:  sh,
 		Args:  []string{"-c", script, fakeClaudePath(t)},
@@ -355,10 +403,15 @@ func TestChildStopSignalsWholeGroup(t *testing.T) {
 	sleepPid := readChildPid(t, filepath.Join(dir, "sleep.pid"))
 	proofPid := readChildPid(t, filepath.Join(dir, "proof.pid"))
 	child.Stop()
+	clock.waitArmed(t, 1)
+	if !processLive(t, sleepPid) || !processLive(t, proofPid) {
+		t.Fatalf("a process of the group ended on QUIT, want all alive until the first grace passes")
+	}
+	clock.Advance(childTestGrace)
 	awaitPidGone(t, sleepPid, "background sleep in the child's group")
 	assertOpen(t, child.Done(), "child whose SIGTERM-proof leader is still running")
 	if !processLive(t, proofPid) {
-		t.Fatalf("SIGTERM-proof sleep %d gone before the grace passed", proofPid)
+		t.Fatalf("SIGTERM-proof sleep %d gone before the second grace passed", proofPid)
 	}
 	clock.waitArmed(t, 1)
 	clock.Advance(childTestGrace)
@@ -374,7 +427,7 @@ func TestChildStopSurvivesSIGTERMUntilGraceThenKills(t *testing.T) {
 
 	spool, _ := newTestSpool(t, SpoolConfig{})
 	clock := newFakeClock()
-	child := startFakeChild(t, spool, ChildConfig{Grace: childTestGrace, Clock: clock})
+	child := startQuitProofFake(t, spool, ChildConfig{Grace: childTestGrace, Clock: clock})
 	childPrompt(t, child, "TERMPROOF")
 	awaitChildSpool(t, spool, "the stalled block", func() bool {
 		return bytes.Contains(childSpooled(t, spool), []byte(childStallingOne))
@@ -382,7 +435,12 @@ func TestChildStopSurvivesSIGTERMUntilGraceThenKills(t *testing.T) {
 	child.Stop()
 	clock.waitArmed(t, 1)
 	clock.Advance(childTestGrace - time.Nanosecond)
-	assertOpen(t, child.Done(), "child that ignores SIGTERM before its grace passes")
+	assertOpen(t, child.Done(), "child that ignores QUIT before its grace passes")
+	clock.Advance(time.Nanosecond)
+	// SIGTERM is sent once the first grace has passed, and the second grace is armed only after it is.
+	clock.waitArmed(t, 1)
+	clock.Advance(childTestGrace - time.Nanosecond)
+	assertOpen(t, child.Done(), "child that ignores SIGTERM before its second grace passes")
 	clock.Advance(time.Nanosecond)
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
@@ -404,10 +462,11 @@ func TestChildDefaultGraceAndClockKillAfterDefaultGrace(t *testing.T) {
 		t.Errorf("clock with none set = %T, want SystemClock", defaulted.clock)
 	}
 
-	// The default grace is the one the kill waits out, on a fake clock so the test does not wait it out too.
+	// Each grace of the stop is the default one, on a fake clock so the test does not wait them out too: SIGTERM follows
+	// the QUIT once DefaultGrace has passed, and SIGKILL follows the SIGTERM once DefaultGrace has passed again.
 	spool, _ := newTestSpool(t, SpoolConfig{})
 	clock := newFakeClock()
-	child := startFakeChild(t, spool, ChildConfig{Clock: clock})
+	child := startQuitProofFake(t, spool, ChildConfig{Clock: clock})
 	childPrompt(t, child, "TERMPROOF")
 	awaitChildSpool(t, spool, "the stalled block", func() bool {
 		return bytes.Contains(childSpooled(t, spool), []byte(childStallingOne))
@@ -415,7 +474,11 @@ func TestChildDefaultGraceAndClockKillAfterDefaultGrace(t *testing.T) {
 	child.Stop()
 	clock.waitArmed(t, 1)
 	clock.Advance(DefaultGrace - time.Nanosecond)
-	assertOpen(t, child.Done(), "child that ignores SIGTERM before DefaultGrace passes")
+	assertOpen(t, child.Done(), "child that ignores QUIT before DefaultGrace passes")
+	clock.Advance(time.Nanosecond)
+	clock.waitArmed(t, 1)
+	clock.Advance(DefaultGrace - time.Nanosecond)
+	assertOpen(t, child.Done(), "child that ignores SIGTERM before the second DefaultGrace passes")
 	clock.Advance(time.Nanosecond)
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
@@ -500,19 +563,266 @@ func TestChildStopWhileCappedClosesDoneWithRestSpooled(t *testing.T) {
 	t.Parallel()
 
 	spool, _ := newTestSpool(t, SpoolConfig{CapBytes: childTestCap})
-	child := startFakeChild(t, spool, ChildConfig{})
+	clock := newFakeClock()
+	child := startFakeChild(t, spool, ChildConfig{Clock: clock})
 	floodToCap(t, spool, child)
 	child.Stop()
+	// The fake claude ends on QUIT with status 0 at once: the flood fits the pipe, so it is not blocked writing, and no
+	// grace passes on the clock.
 	awaitChildDone(t, child)
 	if end := spool.End(); end <= childTestCap {
 		t.Errorf("spool holds %d bytes after Stop, want more than the cap %d: the pipe's rest was not spooled",
 			end, childTestCap)
 	}
 	exit := child.Exit(ReasonStopped)
-	if exit.Signal != childSignalTerm {
-		t.Errorf("Signal = %q, want %q", exit.Signal, childSignalTerm)
+	if exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 0 and no signal, as the fake ends on QUIT", exit.Code, exit.Signal)
 	}
 	if exit.StdoutEnd != spool.End() {
 		t.Errorf("StdoutEnd = %d, want the spool's End %d", exit.StdoutEnd, spool.End())
+	}
+}
+
+// TestStopQuitReachesGroupFirst: a stop sends QUIT to the child's group first, and TERM comes only once one grace has
+// passed on the clock. The child prints on each signal, so its output shows the order.
+func TestStopQuitReachesGroupFirst(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	// The leader blocks in the wait builtin on a background sleep, so a trapped signal runs its trap at once. The sleep
+	// ignores QUIT, as every background command does, and the TERM trap kills it before the leader exits.
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo quit seen' QUIT; trap 'echo term seen; kill $s; exit 0' TERM; echo ready; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock,
+	})
+	awaitChildSpool(t, spool, "the ready line", func() bool {
+		return bytes.Contains(childSpooled(t, spool), []byte("ready\n"))
+	})
+	child.Stop()
+	awaitChildSpool(t, spool, "the line the QUIT trap prints", func() bool {
+		return bytes.Contains(childSpooled(t, spool), []byte("quit seen\n"))
+	})
+	clock.waitArmed(t, 1)
+	assertOpen(t, child.Done(), "child that got QUIT before its grace passes")
+	clock.Advance(childTestGrace - time.Nanosecond)
+	assertOpen(t, child.Done(), "child before its grace passes")
+	clock.Advance(time.Nanosecond)
+	awaitChildDone(t, child)
+	exit := child.Exit(ReasonStopped)
+	if exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 0, empty: the TERM trap exits 0", exit.Code, exit.Signal)
+	}
+	out := string(childSpooled(t, spool))
+	quit, term := strings.Index(out, "quit seen\n"), strings.Index(out, "term seen\n")
+	if quit < 0 || term < quit {
+		t.Errorf("child's output = %q, want quit seen before term seen", out)
+	}
+}
+
+// signalRecorder records each signal a stop sends to a child's group, in order, and then sends it as syscall.Kill does.
+// It is the kill seam of a child in the tests.
+type signalRecorder struct {
+	mu   sync.Mutex
+	sent []syscall.Signal
+}
+
+// kill records sig, then sends it to the process group pgid.
+func (r *signalRecorder) kill(pgid int, sig syscall.Signal) error {
+	r.mu.Lock()
+	r.sent = append(r.sent, sig)
+	r.mu.Unlock()
+	return syscall.Kill(pgid, sig)
+}
+
+// signals returns the signals recorded so far, in the order they were sent.
+func (r *signalRecorder) signals() []syscall.Signal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sent)
+}
+
+// TestStopQuitSkipsTermAndKillOnceChildIsReaped: a child that ends on QUIT is reaped by that signal alone, so the stop
+// sends no TERM or KILL. The recorder shows exactly the signals sent, which must be QUIT only, and the graces the stop
+// armed are passed on the clock until its escalation ends, so a TERM or KILL the stop wrongly sent would be recorded.
+// The exit record is the one the QUIT trap made, with no signal and no fault. The leader's background sleep is ended by
+// the holder's process layer once the leader is reaped, so the test does not look at it.
+func TestStopQuitSkipsTermAndKillOnceChildIsReaped(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	rec := &signalRecorder{}
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'exit 0' QUIT; echo ready; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock, kill: rec.kill,
+	})
+	awaitChildSpool(t, spool, "the ready line", func() bool {
+		return bytes.Contains(childSpooled(t, spool), []byte("ready\n"))
+	})
+	child.Stop()
+	awaitChildDone(t, child)
+	passGraces(clock, child.escalated)
+	if got := rec.signals(); !slices.Equal(got, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Errorf("signals sent = %v, want [SIGQUIT]: the QUIT trap reaps the child, so no TERM or KILL follows", got)
+	}
+	exit := child.Exit(ReasonStopped)
+	if exit.Code != 0 || exit.Signal != "" || exit.Stderr != "" {
+		t.Errorf(
+			"Code, Signal, Stderr = %d, %q, %q; want 0, empty, empty: the QUIT trap exits 0 and nothing after it faults",
+			exit.Code,
+			exit.Signal,
+			exit.Stderr,
+		)
+	}
+}
+
+// TestStopQuitSkipsKillOnceTermReaps: a child that ignores QUIT and ends on TERM is reaped by the TERM that follows one
+// grace, so the stop sends no KILL. The recorder shows QUIT, then TERM once the grace has passed, and no further signal
+// once the escalation has ended after more graces.
+func TestStopQuitSkipsKillOnceTermReaps(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	rec := &signalRecorder{}
+	// The shell ignores QUIT, and so does its background sleep, so the stop's QUIT ends neither. Nothing traps TERM, so
+	// the group's TERM ends the shell, which is reaped by it.
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap '' QUIT; echo ready; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock, kill: rec.kill,
+	})
+	awaitChildSpool(t, spool, "the ready line", func() bool {
+		return bytes.Contains(childSpooled(t, spool), []byte("ready\n"))
+	})
+	child.Stop()
+	clock.waitArmed(t, 1)
+	if got := rec.signals(); !slices.Equal(got, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Fatalf("signals sent before the grace passes = %v, want [SIGQUIT]", got)
+	}
+	clock.Advance(childTestGrace)
+	awaitChildDone(t, child)
+	want := []syscall.Signal{syscall.SIGQUIT, syscall.SIGTERM}
+	if got := rec.signals(); !slices.Equal(got, want) {
+		t.Errorf("signals sent once the child is reaped = %v, want %v", got, want)
+	}
+	passGraces(clock, child.escalated)
+	if got := rec.signals(); !slices.Equal(got, want) {
+		t.Errorf(
+			"signals sent after the escalation ends = %v, want %v: the TERM reaps the child, so no KILL follows",
+			got,
+			want,
+		)
+	}
+	exit := child.Exit(ReasonStopped)
+	if exit.Signal != childSignalTerm || exit.Code != -1 {
+		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
+	}
+}
+
+// TestStopQuitLimitStopsInSameOrder: a gate that reaches its limit is stopped as Stop stops it, with QUIT first and TERM
+// only once one grace has passed on the clock. The limit is reached when the child opens its limit FIFO for writing, and
+// the child opens it only after it has set its traps.
+func TestStopQuitLimitStopsInSameOrder(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	dir := t.TempDir()
+	limit := mkFifo(t, filepath.Join(dir, "limit"))
+	quitSeen := mkFifo(t, filepath.Join(dir, "quit"))
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	// The QUIT trap opens the quit FIFO after its print, so the test sends TERM only once the child has run that trap.
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo "quit seen"; : >"$2"' QUIT; trap 'echo term seen; kill $s; exit 0' TERM; : >"$1"; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path:            sh,
+		Args:            []string{"-c", script, "sh", limit, quitSeen},
+		Dir:             dir,
+		GateLimit:       gateTestLimit,
+		GateLimitSignal: limit,
+		Grace:           childTestGrace,
+		Clock:           clock,
+	})
+	clock.waitArmed(t, 1)
+	awaitFifo(t, quitSeen)
+	assertOpen(t, child.Done(), "gate child that reached its limit before its grace passes")
+	clock.Advance(childTestGrace - time.Nanosecond)
+	assertOpen(t, child.Done(), "gate child before its grace passes")
+	clock.Advance(time.Nanosecond)
+	awaitChildDone(t, child)
+	exit := child.Exit(ReasonStopped)
+	if exit.Reason != ReasonLimit || exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Reason, Code, Signal = %q, %d, %q; want %q, 0, empty: the TERM trap exits 0",
+			exit.Reason, exit.Code, exit.Signal, ReasonLimit)
+	}
+	quit, term := strings.Index(exit.Stdout, "quit seen\n"), strings.Index(exit.Stdout, "term seen\n")
+	if quit < 0 || term < quit {
+		t.Errorf("Stdout = %q, want quit seen before term seen", exit.Stdout)
+	}
+}
+
+// TestQuitThenTermKeepsWhatTheChildWritesAfterQuit: a gate child that prints on QUIT and ends by itself keeps what it
+// printed in its exit record's tail and key lines.
+func TestQuitThenTermKeepsWhatTheChildWritesAfterQuit(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	dir := t.TempDir()
+	ready := mkFifo(t, filepath.Join(dir, "ready"))
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo "--- FAIL: TestDumped (0.01s)"; echo dumped; kill $s; exit 3' QUIT; : >"$1"; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script, "sh", ready}, Dir: dir,
+		GateLimit: gateTestLimit, Grace: childTestGrace, Clock: newFakeClock(),
+	})
+	awaitFifo(t, ready)
+	child.Stop()
+	awaitChildDone(t, child)
+	exit := child.Exit(ReasonStopped)
+	if exit.Code != 3 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 3, empty: the QUIT trap exits 3", exit.Code, exit.Signal)
+	}
+	if want := "--- FAIL: TestDumped (0.01s)\ndumped\n"; !strings.HasSuffix(exit.Stdout, want) {
+		t.Errorf("Stdout = %q, want it to end with %q", exit.Stdout, want)
+	}
+	if want := "--- FAIL: TestDumped (0.01s)"; !slices.Contains(exit.KeyLines, want) {
+		t.Errorf("KeyLines = %q, want it to hold %q", exit.KeyLines, want)
+	}
+}
+
+// TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm: a gate child that prints on QUIT and runs on keeps what it printed
+// in its exit record's tail when TERM ends it once one grace has passed. The test sends TERM only after the child has
+// opened its second FIFO, which it does after its print.
+func TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	dir := t.TempDir()
+	ready := mkFifo(t, filepath.Join(dir, "ready"))
+	dumped := mkFifo(t, filepath.Join(dir, "dumped"))
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	// The loop keeps the child running after QUIT, so only TERM ends it.
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo dumped; : >"$2"' QUIT; : >"$1"; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script, "sh", ready, dumped}, Dir: dir,
+		GateLimit: gateTestLimit, Grace: childTestGrace, Clock: clock,
+	})
+	awaitFifo(t, ready)
+	child.Stop()
+	awaitFifo(t, dumped)
+	// The gate limit's timer and the stop's grace are armed.
+	clock.waitArmed(t, 2)
+	clock.Advance(childTestGrace)
+	awaitChildDone(t, child)
+	exit := child.Exit(ReasonStopped)
+	if exit.Signal != childSignalTerm || exit.Code != -1 {
+		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
+	}
+	if !strings.Contains(exit.Stdout, "dumped\n") {
+		t.Errorf("Stdout = %q, want the dump written on QUIT", exit.Stdout)
 	}
 }

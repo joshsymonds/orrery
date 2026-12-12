@@ -477,6 +477,10 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Epic
 		"The release promises: %s\n\n"+
 		"This worktree is checked out detached at %s, the commit the step starts from.\n\n"+
 		"Do only this step. Do not carry out any other release step.\n\n"+
+		"A build, a test suite or any other command longer than one shell call runs as `orrery command run --limit S -- "+
+		"COMMAND ARGS...` from this worktree, the command written as it is in a shell there and S its limit in seconds. "+
+		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's "+
+		"exit status.\n\n"+
 		releaseHeldRule+" So when the step's target already holds or runs a commit or build that contains the commit "+
 		"the step starts from, the step's postcondition is met: carry out nothing that would replace it with an "+
 		"older one, such as installing or deploying the step's own build over a newer one, and return status done with "+

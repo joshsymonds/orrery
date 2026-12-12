@@ -1318,6 +1318,14 @@ message Exit {
   // Field 1 and the name reason were the reason the child ended as a string, which exit_reason replaces.
   reserved 1;
   reserved "reason";
+
+  // The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
+  // record that holds none reads 0.
+  int64 stdout_bytes = 12;
+
+  // The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
+  // A record that holds none reads 0.
+  int64 stderr_bytes = 13;
 }
 
 // ExitReason names why a child ended, as a holder's exit record gives it.

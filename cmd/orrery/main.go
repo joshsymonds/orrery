@@ -174,6 +174,8 @@ subcommands:
   run status                                    print the pools orreryd runs
   pools                                         print the pools orreryd runs, their queue and host samples
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
+  command run --limit S [--] COMMAND ARGS...    run COMMAND from this directory through orreryd, on a machine with
+                                                room; print its output, and exit with its status
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
   runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
@@ -379,7 +381,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract":
 		return runContract(ctx, opts, args, stdout, getenv)
-	case "run", "gate", evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
+	case "run", "gate", commandName, evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stderr, getenv)
@@ -464,7 +466,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", "session", routesName, runsName, "debug", "blueprint":
+	case "epic", "contract", "session", routesName, runsName, "debug", "blueprint", commandName:
 		return true
 	}
 	return false
@@ -576,6 +578,8 @@ func orreryCommand(
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
 		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case commandName:
+		return runCommandVerb(ctx, opts, args, stdout, stderr, getenv)
 	case "pools":
 		return runPools(ctx, opts, args, stdout, getenv, time.Now)
 	case routesName:

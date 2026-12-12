@@ -287,8 +287,8 @@ func exceptionalRefusals(
 		}
 	case enginehost.ExceptionalMove:
 		refusals = append(refusals, moveRefusals(ret.Host, run.Host, hosts)...)
-	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack:
-		// Neither names an argument, so a reason is all either needs.
+	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack, enginehost.ExceptionalStop:
+		// None names an argument, so a reason is all any needs.
 	}
 	return refusals
 }
@@ -323,6 +323,9 @@ func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, Host: ret.Host, Reason: ret.Reason})
 	case enginehost.ExceptionalSendBack:
 		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
+	case enginehost.ExceptionalStop:
+		return fmt.Errorf(
+			"choice %q has no carry-out for a run of a task, which command runs alone are offered", ret.Choice)
 	default:
 		return fmt.Errorf("choice %q has no carry-out", ret.Choice)
 	}
@@ -408,6 +411,8 @@ func choiceText(ret exceptionalReturn) string {
 		return "it is stopped and reruns on host " + ret.Host
 	case enginehost.ExceptionalSendBack:
 		return "it is stopped, and its task is sent back to the planner"
+	case enginehost.ExceptionalStop:
+		return "it is ended as stopped"
 	}
 	return string(ret.Choice)
 }

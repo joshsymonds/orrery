@@ -457,7 +457,9 @@ type ListFailuresRequest struct {
 	Open bool `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
 	// Lists only the items whose package, test, file, sign, kind or description holds this text, compared without case;
 	// empty lists them all.
-	Search        string `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`
+	Search string `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`
+	// Lists only the items of this kind, such as assertion or build, compared without case; empty lists every kind.
+	Kind          string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -509,6 +511,13 @@ func (x *ListFailuresRequest) GetOpen() bool {
 func (x *ListFailuresRequest) GetSearch() string {
 	if x != nil {
 		return x.Search
+	}
+	return ""
+}
+
+func (x *ListFailuresRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
 	}
 	return ""
 }
@@ -833,13 +842,14 @@ const file_orrery_engine_v1_failure_proto_rawDesc = "" +
 	"\vfixing_epic\x18\n" +
 	" \x01(\tR\n" +
 	"fixingEpic\x124\n" +
-	"\x05maker\x18\v \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"a\n" +
+	"\x05maker\x18\v \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"u\n" +
 	"\x13ListFailuresRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12\x12\n" +
 	"\x04open\x18\x02 \x01(\bR\x04open\x12\x16\n" +
-	"\x06search\x18\x03 \x01(\tR\x06search\"K\n" +
+	"\x06search\x18\x03 \x01(\tR\x06search\x12\x12\n" +
+	"\x04kind\x18\x04 \x01(\tR\x04kind\"K\n" +
 	"\x14ListFailuresResponse\x123\n" +
 	"\x05items\x18\x01 \x03(\v2\x1d.orrery.engine.v1.FailureItemR\x05items\"'\n" +
 	"\x11GetFailureRequest\x12\x12\n" +

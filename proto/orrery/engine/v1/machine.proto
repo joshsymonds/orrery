@@ -1,0 +1,399 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+// Machines serves the reads a ruling makes of the machines the fleet runs on: how a machine is doing now, how it has
+// done over a window, and how a command has run. orreryd serves it on the same private socket as Failures.
+service Machines {
+  // MachineNow returns how a machine is doing now: its class, its size, its readings when it has any, and the granted
+  // runs on it with their pulses.
+  rpc MachineNow(MachineNowRequest) returns (MachineNowResponse);
+
+  // MachineHistory returns how a machine has done over a window, in buckets of its readings, with the runs that loaded
+  // it in the window.
+  rpc MachineHistory(MachineHistoryRequest) returns (MachineHistoryResponse);
+
+  // CommandMetrics returns how a command has run in a project: its newest runs and the rulings made on the grants they
+  // ran under.
+  rpc CommandMetrics(CommandMetricsRequest) returns (CommandMetricsResponse);
+}
+
+// MachineNowRequest asks for how a machine is doing now.
+message MachineNowRequest {
+  // The machine to read: the name of a heard host, or of a class's instance.
+  string machine = 1;
+}
+
+// MachineNowResponse carries how a machine is doing now.
+message MachineNowResponse {
+  // The machine read.
+  string machine = 1;
+
+  // The class the machine belongs to; empty for a heard host that no class launched.
+  string class = 2;
+
+  // Whether the machine is an instance of a class rather than a heard host.
+  bool instance = 3;
+
+  // The machine's readings; absent when it has none.
+  MachineReadings readings = 4;
+
+  // When the readings were taken, in unix milliseconds; 0 when there are none.
+  int64 read_at_ms = 5;
+
+  // How old the readings are, in seconds; 0 when there are none.
+  int64 age_seconds = 6;
+
+  // Why the machine has no readings, when it has none; empty when it has them.
+  string no_readings = 7;
+
+  // The machine's size: its CPUs, memory, GPUs and video memory.
+  MachineSize size = 8;
+
+  // The granted runs on the machine, each with its pulse when it has one.
+  repeated MachineRun runs = 9;
+}
+
+// MachineReadings is the state of a machine as its readings took it.
+message MachineReadings {
+  // The machine's CPU count.
+  int32 cpus = 1;
+
+  // The CPUs in use.
+  double busy_cpus = 2;
+
+  // The machine's total memory, in bytes.
+  int64 mem_total_bytes = 3;
+
+  // The memory in use, in bytes.
+  int64 mem_used_bytes = 4;
+
+  // The machine's memory pressure: the share of the last ten seconds some task waited for memory, as a percent.
+  double pressure_some_avg10 = 5;
+
+  // Whether the machine's memory pressure was read; when false, pressure_some_avg10 is not measured.
+  bool pressure_read = 6;
+
+  // The machine's GPU count.
+  int32 gpus = 7;
+
+  // The GPUs in use.
+  double gpu_busy = 8;
+
+  // The machine's total video memory, in bytes.
+  int64 vram_bytes = 9;
+
+  // The video memory in use, in bytes.
+  int64 vram_used_bytes = 10;
+}
+
+// MachineSize is the size of a machine: what it has to run work on.
+message MachineSize {
+  // The machine's CPU count.
+  int32 cpus = 1;
+
+  // The machine's memory, in bytes.
+  int64 mem_bytes = 2;
+
+  // The machine's GPU count.
+  int32 gpus = 3;
+
+  // The machine's video memory, in bytes.
+  int64 vram_bytes = 4;
+}
+
+// MachineRun is a granted run on a machine: the grant it holds, what it runs and how long it has held the grant.
+message MachineRun {
+  // The grant the run holds.
+  string grant = 1;
+
+  // The host that asked for the run.
+  string host = 2;
+
+  // The epic the run is for; empty when it is for none.
+  string epic = 3;
+
+  // The task the run is for; empty when it is for none.
+  string task = 4;
+
+  // The project the run is for; empty when it is for none.
+  string project = 5;
+
+  // The kind of run, such as a step gate or a node check.
+  string kind = 6;
+
+  // The argv the run executes; empty for a run with no argv.
+  repeated string argv = 7;
+
+  // When the grant was granted, in unix milliseconds.
+  int64 granted_at_ms = 8;
+
+  // How long the grant has been held, in seconds.
+  int64 age_seconds = 9;
+
+  // The run's pulse as its holder published it; absent when the run has none.
+  RunPulse pulse = 10;
+}
+
+// RunPulse is a running process's pulse as its holder sampled it: how long the run has stalled, what it waits for, and
+// what its scope has used and printed.
+message RunPulse {
+  // The run's current stall, in microseconds.
+  int64 stall_usec = 1;
+
+  // The longest stall that ended before the current one, in microseconds.
+  int64 longest_earlier_stall_usec = 2;
+
+  // When the newest sample came, in unix milliseconds.
+  int64 sampled_at_ms = 3;
+
+  // What the run waits for; empty unless its command has not started.
+  string waiting_for = 4;
+
+  // When the run began waiting for waiting_for, in unix milliseconds; 0 unless it is waiting.
+  int64 waiting_since_ms = 5;
+
+  // The CPU time the run's scope used over the last minute, in microseconds.
+  int64 cpu_minute_usec = 6;
+
+  // The memory the run's scope uses, in bytes.
+  int64 memory_bytes = 7;
+
+  // The output bytes the run has written so far.
+  int64 output_bytes = 8;
+
+  // When output last came, in unix milliseconds; 0 when none has.
+  int64 output_at_ms = 9;
+
+  // The number of processes in the run's scope.
+  int32 process_count = 10;
+
+  // The processes of the run's scope, at most a fixed number of them.
+  repeated PulseProcess processes = 11;
+}
+
+// PulseProcess is one process of a run's scope, as a pulse sample saw it.
+message PulseProcess {
+  // The process's name.
+  string name = 1;
+
+  // The process's age, in microseconds.
+  int64 age_usec = 2;
+
+  // The process's CPU time, in microseconds.
+  int64 cpu_usec = 3;
+}
+
+// MachineHistoryRequest asks for how a machine has done over a window.
+message MachineHistoryRequest {
+  // The machine to read: the name of a heard host, or of a class's instance.
+  string machine = 1;
+
+  // The window's length in minutes, counted back from now; used when from and to are not given.
+  int64 minutes = 2;
+
+  // The window's start, in unix milliseconds; 0 to count back from to or from now.
+  int64 from_ms = 3;
+
+  // The window's end, in unix milliseconds; 0 for now.
+  int64 to_ms = 4;
+}
+
+// MachineHistoryResponse carries how a machine has done over a window.
+message MachineHistoryResponse {
+  // The machine read.
+  string machine = 1;
+
+  // The window's start, in unix milliseconds.
+  int64 from_ms = 2;
+
+  // The window's end, in unix milliseconds.
+  int64 to_ms = 3;
+
+  // The length of each row's bucket, in seconds.
+  int64 bucket_seconds = 4;
+
+  // The buckets of the window, oldest first.
+  repeated HistoryRow rows = 5;
+
+  // The granted runs that loaded the machine in the window, oldest first.
+  repeated RunLoad run_loads = 6;
+
+  // What the history could not show, such as a window with no readings; empty when it shows all it was asked for.
+  string note = 7;
+}
+
+// HistoryRow is one bucket of a machine's history: the readings taken in it, with the low, mean and high of each value.
+message HistoryRow {
+  // The bucket's start, in unix milliseconds.
+  int64 from_ms = 1;
+
+  // The bucket's end, in unix milliseconds.
+  int64 to_ms = 2;
+
+  // How many readings the bucket holds.
+  int64 samples = 3;
+
+  // The CPUs in use.
+  Spread busy_cpus = 4;
+
+  // The memory in use, in bytes.
+  Spread mem_used_bytes = 5;
+
+  // The CPUs the granted runs are expected to keep busy.
+  Spread gate_cpu_cores = 6;
+}
+
+// Spread is the low, mean and high of a value over the readings of a bucket.
+message Spread {
+  // The lowest value.
+  double low = 1;
+
+  // The mean value.
+  double mean = 2;
+
+  // The highest value.
+  double high = 3;
+}
+
+// RunLoad is a granted run that loaded a machine in a window: what it ran and the machine's load when it started and
+// ended.
+message RunLoad {
+  // The grant the run held.
+  string grant = 1;
+
+  // The argv the run executed; empty for a run with no argv.
+  repeated string argv = 2;
+
+  // When the run started, in unix milliseconds.
+  int64 started_ms = 3;
+
+  // When the run ended, in unix milliseconds; 0 when it has not ended.
+  int64 ended_ms = 4;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run started; absent when not measured.
+  optional double load_start = 5;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run ended; absent when not measured.
+  optional double load_end = 6;
+}
+
+// CommandMetricsRequest asks for how a command has run in a project.
+message CommandMetricsRequest {
+  // The grant whose command is read; empty to read the command by argv and project instead.
+  string grant = 1;
+
+  // The argv of the command read; used with project when grant is empty.
+  repeated string argv = 2;
+
+  // The project the command runs in; used with argv when grant is empty.
+  string project = 3;
+
+  // The most runs to list, newest first.
+  int64 count = 4;
+}
+
+// CommandMetricsResponse carries how a command has run in a project.
+message CommandMetricsResponse {
+  // The project the command runs in.
+  string project = 1;
+
+  // The argv of the command.
+  repeated string argv = 2;
+
+  // The newest runs of the command, newest first.
+  repeated CommandRun runs = 3;
+
+  // The rulings made on the grants of those runs, newest first.
+  repeated RunRulingRecord rulings = 4;
+}
+
+// CommandRun is one run of a command, as its process run recorded it.
+message CommandRun {
+  // When the run started, in unix milliseconds.
+  int64 started_ms = 1;
+
+  // The kind of run, such as a step gate or a node check.
+  string kind = 2;
+
+  // The host that ran the run.
+  string host = 3;
+
+  // The machine the run ran on, as the run reported it; empty when it reported none.
+  string machine = 4;
+
+  // The machine instance the run ran on, as the run reported it; empty when it reported none.
+  string machine_instance = 5;
+
+  // The grant the run held; empty when it held none.
+  string grant = 6;
+
+  // How the run ended, such as exited or stalled.
+  string how_ended = 7;
+
+  // The exit code of the run; absent when the run had none.
+  optional int32 exit = 8;
+
+  // Whether the run was killed; absent when it is not known.
+  optional bool killed = 9;
+
+  // How long the run took, in microseconds.
+  int64 run_usec = 10;
+
+  // The CPU time the run used, in microseconds; absent when it was not measured.
+  optional int64 cpu_usec = 11;
+
+  // The cores the run kept busy; absent when not measured.
+  optional double cores = 12;
+
+  // How long the run held its grant, in microseconds; absent when not measured.
+  optional int64 held_usec = 13;
+
+  // The peak memory the run used, in bytes; absent when not measured.
+  optional int64 peak_bytes = 14;
+
+  // The GPUs the run kept busy; absent when not measured.
+  optional double gpu = 15;
+
+  // The peak video memory the run used, in bytes; absent when not measured.
+  optional int64 peak_vram_bytes = 16;
+
+  // The longest stall the run measured, in microseconds; absent when not measured.
+  optional int64 longest_stall_usec = 17;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run started; absent when not reported.
+  optional double machine_load_start = 18;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run ended; absent when not reported.
+  optional double machine_load_end = 19;
+
+  // The last ruling made on the run's grant while the run ran; absent when none was made.
+  RunRulingRecord last_ruling = 20;
+}
+
+// RunRulingRecord is a ruling made on a grant's run: what was chosen, who chose it, and the line that woke the ruling.
+message RunRulingRecord {
+  // When the ruling was made, in unix milliseconds.
+  int64 at_ms = 1;
+
+  // The epic the ruling was for; empty when it was for none.
+  string epic = 2;
+
+  // The task the ruling was for; empty when it was for none.
+  string task = 3;
+
+  // Who made the ruling.
+  string who = 4;
+
+  // The line that woke the ruling; empty when none did.
+  string woke = 5;
+
+  // What the ruling chose.
+  string choice = 6;
+
+  // Why the ruling chose it; empty when no reason was given.
+  string reason = 7;
+
+  // When the grant's run is next to be looked at, in unix milliseconds; 0 for none.
+  int64 next_look_ms = 8;
+}

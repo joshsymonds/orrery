@@ -178,8 +178,22 @@ func TestGateChildStdinReadsEOFAndWriteFails(t *testing.T) {
 func TestGateChildPastLimitIsStoppedWithReasonLimit(t *testing.T) {
 	t.Parallel()
 
+	// The child is sleep itself, with no shell in front of it: bash ignores QUIT until it execs, so a shell still
+	// starting when the limit's QUIT is sent would lose that QUIT, and the stop would wait on a grace this test never
+	// advances.
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatalf("find sleep: %v", err)
+	}
 	clock := newFakeClock()
-	child, _ := startGateChild(t, "exec sleep 1000", clock)
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path:      sleep,
+		Args:      []string{"1000"},
+		Dir:       t.TempDir(),
+		GateLimit: gateTestLimit,
+		Clock:     clock,
+	})
 	clock.Advance(gateTestLimit - time.Nanosecond)
 	assertOpen(t, child.Done(), "gate child before its limit has passed")
 	clock.Advance(time.Nanosecond)
@@ -188,9 +202,10 @@ func TestGateChildPastLimitIsStoppedWithReasonLimit(t *testing.T) {
 	if exit.Reason != ReasonLimit {
 		t.Errorf("Reason = %q, want %q whatever reason Exit is given", exit.Reason, ReasonLimit)
 	}
-	if exit.Signal != childSignalTerm || exit.Code != -1 {
+	// The limit's stop sends QUIT first, and QUIT ends sleep.
+	if exit.Signal != childSignalQuit || exit.Code != -1 {
 		t.Errorf("Code, Signal = %d, %q; want -1, %q: the limit stops the child as Stop does", exit.Code, exit.Signal,
-			childSignalTerm)
+			childSignalQuit)
 	}
 }
 

@@ -94,7 +94,8 @@ func TestWardenBoard(t *testing.T) {
 		}
 		at += i + len(part)
 	}
-	if strings.Contains(strings.ToLower(prompt), "history") {
+	// machine_history names the tool that reads a machine's readings, which the prompt names; it is not an epic's history.
+	if strings.Contains(strings.ReplaceAll(strings.ToLower(prompt), "machine_history", ""), "history") {
 		t.Errorf("prompt holds epic history:\n%s", prompt)
 	}
 }

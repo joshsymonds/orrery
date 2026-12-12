@@ -1,0 +1,171 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"connectrpc.com/connect"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+)
+
+// commandUnavailableMessage is the message every Commands RPC is refused with when there are no command runs.
+const commandUnavailableMessage = "command runs unavailable"
+
+// maxCommandLimitSeconds is the largest limit, in seconds, whose duration fits in a time.Duration.
+const maxCommandLimitSeconds = math.MaxInt64 / int64(time.Second)
+
+// commandService implements the Commands RPCs over runs. A nil runs answers every RPC as unavailable.
+type commandService struct {
+	runs CommandRunner
+}
+
+// refuse returns the refusal every Commands RPC gets when there are no command runs: unavailable.
+func (*commandService) refuse() error {
+	return commandRPCError(connect.CodeUnavailable, errors.New(commandUnavailableMessage))
+}
+
+// commandRPCError returns the connect error with code and err as its message, joined the way refuse joins its errors.
+func commandRPCError(code connect.Code, err error) error {
+	return errors.Join(connect.NewError(code, err))
+}
+
+// RunCommand queues the command run the request asks for, for the session in protocol.HeaderSession, and answers its
+// id. A refusal is InvalidArgument, or FailedPrecondition when it is about the caller's host, and carries its reason.
+// A limit of zero or less is passed to Start as no limit, so Start refuses it as missing.
+func (s *commandService) RunCommand(
+	ctx context.Context,
+	req *connect.Request[v1.RunCommandRequest],
+) (*connect.Response[v1.RunCommandResponse], error) {
+	if s.runs == nil {
+		return nil, s.refuse()
+	}
+	seconds := req.Msg.GetLimit()
+	if seconds > maxCommandLimitSeconds {
+		return nil, commandRPCError(connect.CodeInvalidArgument, fmt.Errorf(
+			"%w: --limit %d seconds is longer than a command run may be", ErrCommandRefused, seconds,
+		))
+	}
+	var limit time.Duration
+	if seconds > 0 {
+		limit = time.Duration(seconds) * time.Second
+	}
+	id, err := s.runs.Start(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetArgv(), limit, req.Msg.GetDir())
+	switch {
+	case errors.Is(err, errCommandHostSide):
+		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, ErrCommandRefused):
+		return nil, commandRPCError(connect.CodeInvalidArgument, err)
+	case err != nil:
+		return nil, commandRPCError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&v1.RunCommandResponse{Id: id}), nil
+}
+
+// StopCommand stops the command run the request names, recording its reason. A run that is not found is NotFound, and
+// one whose behavior has not landed is unimplemented. Without command runs it answers as unavailable.
+func (s *commandService) StopCommand(
+	ctx context.Context,
+	req *connect.Request[v1.StopCommandRequest],
+) (*connect.Response[v1.StopCommandResponse], error) {
+	if s.runs == nil {
+		return nil, s.refuse()
+	}
+	err := s.runs.Stop(ctx, req.Msg.GetId(), req.Msg.GetReason())
+	switch {
+	case errors.Is(err, ErrCommandNotFound):
+		return nil, commandRPCError(connect.CodeNotFound, err)
+	case errors.Is(err, errors.ErrUnsupported):
+		return nil, commandRPCError(connect.CodeUnimplemented, err)
+	case err != nil:
+		return nil, commandRPCError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&v1.StopCommandResponse{}), nil
+}
+
+// WatchCommand streams the events of the command run the request names, from the offsets the request gives, until the run
+// ends. An id that names no command run is NotFound. Without command runs it answers as unavailable.
+func (s *commandService) WatchCommand(
+	ctx context.Context,
+	req *connect.Request[v1.WatchCommandRequest],
+	stream *connect.ServerStream[v1.WatchCommandResponse],
+) error {
+	if s.runs == nil {
+		return s.refuse()
+	}
+	from := CommandOffsets{Stdout: req.Msg.GetStdoutOffset(), Stderr: req.Msg.GetStderrOffset()}
+	err := s.runs.Watch(ctx, req.Msg.GetId(), from, func(ev CommandEvent) error {
+		msg, msgErr := watchResponse(ev)
+		if msgErr != nil {
+			return msgErr
+		}
+		return stream.Send(msg)
+	})
+	switch {
+	case errors.Is(err, ErrCommandNotFound):
+		return commandRPCError(connect.CodeNotFound, err)
+	case err != nil:
+		return commandRPCError(connect.CodeInternal, err)
+	}
+	return nil
+}
+
+// watchResponse returns the WatchCommandResponse of ev, one of the four events a watch sends.
+func watchResponse(ev CommandEvent) (*v1.WatchCommandResponse, error) {
+	switch {
+	case ev.Queued != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Queued{Queued: &v1.CommandQueued{
+			Cpus: ev.Queued.CPUs, MemoryBytes: ev.Queued.MemoryBytes, Machine: ev.Queued.Machine,
+			Reason: ev.Queued.Reason, Again: ev.Queued.Again,
+		}}}, nil
+	case ev.Running != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Running{Running: &v1.CommandRunning{
+			Machine: ev.Running.Machine, Runner: ev.Running.Runner,
+		}}}, nil
+	case ev.Output != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Output{Output: &v1.CommandOutput{
+			Stream: commandStreamOf(ev.Output.Stream), Offset: ev.Output.Offset, Data: ev.Output.Data,
+		}}}, nil
+	case ev.Ended != nil:
+		exit, err := int32Of("exit", ev.Ended.Exit)
+		if err != nil {
+			return nil, err
+		}
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Ended{Ended: &v1.CommandEnded{
+			State: commandEndStateOf(ev.Ended.State), Exit: exit, Reason: ev.Ended.Reason,
+		}}}, nil
+	}
+	return nil, fmt.Errorf("command run event of no kind")
+}
+
+// commandStreamOf returns the wire stream of the output stream name, which is unspecified for a name no stream has.
+func commandStreamOf(stream string) v1.CommandStream {
+	switch stream {
+	case commandStdout:
+		return v1.CommandStream_COMMAND_STREAM_STDOUT
+	case commandStderr:
+		return v1.CommandStream_COMMAND_STREAM_STDERR
+	}
+	return v1.CommandStream_COMMAND_STREAM_UNSPECIFIED
+}
+
+// commandEndStateOf returns the wire state of the stored end state, which is unspecified for a state no run ends in.
+func commandEndStateOf(state string) v1.CommandEndState {
+	switch state {
+	case commandExited:
+		return v1.CommandEndState_COMMAND_END_STATE_EXITED
+	case commandLimit:
+		return v1.CommandEndState_COMMAND_END_STATE_LIMIT
+	case commandStopped:
+		return v1.CommandEndState_COMMAND_END_STATE_STOPPED
+	case commandNotRun:
+		return v1.CommandEndState_COMMAND_END_STATE_NOT_RUN
+	case commandLost:
+		return v1.CommandEndState_COMMAND_END_STATE_LOST
+	}
+	return v1.CommandEndState_COMMAND_END_STATE_UNSPECIFIED
+}

@@ -22,7 +22,7 @@ type RunControl interface {
 
 // ExceptionalChoice is what the owner or the planner decides to do with a run that has passed an exceptional point.
 // ExceptionalLetRun lets the run go on. ExceptionalRerun reruns it on its own host, ExceptionalMove reruns it on
-// another host, and ExceptionalSendBack sends its task back.
+// another host, ExceptionalSendBack sends its task back, and ExceptionalStop ends a command run as stopped.
 type ExceptionalChoice string
 
 // The choices made on an exceptional run.
@@ -31,6 +31,7 @@ const (
 	ExceptionalRerun    ExceptionalChoice = "rerun"
 	ExceptionalMove     ExceptionalChoice = "move"
 	ExceptionalSendBack ExceptionalChoice = "send_back"
+	ExceptionalStop     ExceptionalChoice = "stop"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -120,8 +121,11 @@ func wokenBy(wake grants.WardenWake, grant string) []grants.WokenRun {
 }
 
 // exceptionalChoices returns the choices a ruling on run may make: let_run, rerun and move, with send_back for a run with
-// a task. A release step may only let_run or rerun.
+// a task. A release step may only let_run or rerun. A command run may only let_run or stop.
 func exceptionalChoices(run grants.BoardRun) []ExceptionalChoice {
+	if run.Kind == grants.KindCommand {
+		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalStop}
+	}
 	if releaseStepArgv(run.Command) {
 		return []ExceptionalChoice{ExceptionalLetRun, ExceptionalRerun}
 	}

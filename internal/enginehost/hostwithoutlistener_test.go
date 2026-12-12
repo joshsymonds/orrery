@@ -695,17 +695,12 @@ func hwlGrants(t *testing.T) {
 	})
 	t.Cleanup(broker.Close)
 	restoreBefore := rig.fleet.RoundTrips(t, hwlHost)
-	if err := broker.Restore(ctx); err != nil {
+	restore := fleettest.NewCaller()
+	if err := broker.Restore(fleettest.WithCaller(ctx, restore)); err != nil {
 		t.Fatalf("Restore of the stored grants: %v", err)
 	}
-	if after := rig.fleet.RoundTrips(t, hwlHost); after != restoreBefore {
-		t.Fatalf(
-			"Restore made %d round trips to host %s, want none: its inbox saw %d calls before and %d after",
-			after-restoreBefore,
-			hwlHost,
-			restoreBefore,
-			after,
-		)
+	if trips := restore.Count(hwlHost); trips != 0 {
+		t.Fatalf("Restore made %d round trips to host %s, want none", trips, hwlHost)
 	}
 	if asks := procs.snapshot(); len(asks) != 0 {
 		t.Fatalf("Restore asked %s %v, want no ask: the host answers only once the controller serves", hwlHost, asks)

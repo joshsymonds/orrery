@@ -1433,39 +1433,6 @@ CREATE TABLE epic_task_versions (
 );
 CREATE INDEX host_inbox_follow ON host_inbox (host, follow);
 CREATE INDEX pane_sends_host_pane_at ON pane_sends (host, pane, at);
-CREATE TABLE process_runs (
-    id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command')),
-    repository TEXT NOT NULL DEFAULT '',
-    epic TEXT NOT NULL DEFAULT '',
-    task TEXT NOT NULL DEFAULT '',
-    step TEXT NOT NULL DEFAULT '',
-    gate TEXT NOT NULL DEFAULT '',
-    round INTEGER NOT NULL DEFAULT 0,
-    host TEXT NOT NULL DEFAULT '',
-    argv TEXT NOT NULL DEFAULT '[]',
-    command TEXT NOT NULL DEFAULT '',
-    command_key TEXT NOT NULL DEFAULT '',
-    workspace TEXT NOT NULL DEFAULT '',
-    revision TEXT NOT NULL DEFAULT '',
-    started INTEGER,
-    ended INTEGER,
-    run_usec INTEGER NOT NULL DEFAULT 0,
-    exit INTEGER,
-    killed INTEGER,
-    cpu_usec INTEGER,
-    peak_bytes INTEGER,
-    host_load_start REAL,
-    host_load_end REAL,
-    machine TEXT NOT NULL DEFAULT '',
-    machine_instance TEXT NOT NULL DEFAULT '',
-    machine_load_start REAL,
-    machine_load_end REAL,
-    output TEXT NOT NULL DEFAULT ''
-, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER, runner TEXT NOT NULL DEFAULT '', gpu REAL, peak_vram_bytes INTEGER, longest_stall_usec INTEGER, held_usec INTEGER, grant TEXT NOT NULL DEFAULT '');
-CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
-CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
-CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
 CREATE TABLE process_run_tests (
     run INTEGER NOT NULL REFERENCES process_runs (id),
     name TEXT NOT NULL,
@@ -1478,7 +1445,6 @@ CREATE TABLE epic_review_slowdowns (
     revision TEXT NOT NULL,
     slowdowns TEXT NOT NULL
 );
-CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
 CREATE TABLE users (
     login TEXT PRIMARY KEY,
     created INTEGER NOT NULL
@@ -1803,6 +1769,73 @@ CREATE TABLE pending_work (
     PRIMARY KEY (kind, work)
 );
 CREATE INDEX pending_work_session ON pending_work (session);
+CREATE TABLE command_runs (
+    id INTEGER PRIMARY KEY,
+    caller TEXT NOT NULL,
+    host TEXT NOT NULL,
+    dir TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    argv TEXT NOT NULL,
+    run TEXT NOT NULL,
+    limit_seconds INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ended')),
+    grant_id TEXT NOT NULL DEFAULT '',
+    holder TEXT NOT NULL DEFAULT '',
+    machine TEXT NOT NULL DEFAULT '',
+    launched INTEGER,
+    created INTEGER,
+    end_state TEXT NOT NULL DEFAULT '' CHECK (end_state IN ('', 'exited', 'limit', 'stopped', 'not run', 'lost')),
+    exit INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    stdout BLOB NOT NULL DEFAULT x'',
+    stderr BLOB NOT NULL DEFAULT x'',
+    stdout_from INTEGER NOT NULL DEFAULT 0,
+    stderr_from INTEGER NOT NULL DEFAULT 0,
+    ended INTEGER
+);
+CREATE TABLE "process_runs" (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command', 'command')),
+    repository TEXT NOT NULL DEFAULT '',
+    epic TEXT NOT NULL DEFAULT '',
+    task TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    gate TEXT NOT NULL DEFAULT '',
+    round INTEGER NOT NULL DEFAULT 0,
+    host TEXT NOT NULL DEFAULT '',
+    argv TEXT NOT NULL DEFAULT '[]',
+    command TEXT NOT NULL DEFAULT '',
+    command_key TEXT NOT NULL DEFAULT '',
+    workspace TEXT NOT NULL DEFAULT '',
+    revision TEXT NOT NULL DEFAULT '',
+    started INTEGER,
+    ended INTEGER,
+    run_usec INTEGER NOT NULL DEFAULT 0,
+    exit INTEGER,
+    killed INTEGER,
+    cpu_usec INTEGER,
+    peak_bytes INTEGER,
+    host_load_start REAL,
+    host_load_end REAL,
+    machine TEXT NOT NULL DEFAULT '',
+    machine_instance TEXT NOT NULL DEFAULT '',
+    machine_load_start REAL,
+    machine_load_end REAL,
+    output TEXT NOT NULL DEFAULT '',
+    queued_at INTEGER,
+    granted_at INTEGER,
+    work_usec INTEGER,
+    runner TEXT NOT NULL DEFAULT '',
+    gpu REAL,
+    peak_vram_bytes INTEGER,
+    longest_stall_usec INTEGER,
+    held_usec INTEGER,
+    grant TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
+CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
+CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
+CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1930,6 +1963,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (210,223,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (211,224,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (212,225,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (213,226,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (214,227,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);

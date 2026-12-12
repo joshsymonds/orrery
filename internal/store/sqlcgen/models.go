@@ -313,6 +313,31 @@ type ClosureVerdict struct {
 	At        int64
 }
 
+type CommandRun struct {
+	ID           int64
+	Caller       string
+	Host         string
+	Dir          string
+	Repository   string
+	Argv         string
+	Run          string
+	LimitSeconds int64
+	State        string
+	GrantID      string
+	Holder       string
+	Machine      string
+	Launched     sql.NullInt64
+	Created      sql.NullInt64
+	EndState     string
+	Exit         int64
+	Reason       string
+	Stdout       []byte
+	Stderr       []byte
+	StdoutFrom   int64
+	StderrFrom   int64
+	Ended        sql.NullInt64
+}
+
 type Contract struct {
 	ID      string
 	Created int64

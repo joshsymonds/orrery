@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 )
@@ -165,6 +166,10 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 	started := newNodeStartedClock(clock)
 	seams.stateDir = t.TempDir()
 	seams.clock = started
+	// The GPUs come from the seam when the caller leaves it nil, so no report test reads the host's nvidia-smi.
+	if seams.gpus == nil {
+		seams.gpus = func(context.Context) (hostload.GPUs, error) { return hostload.GPUs{}, nil }
+	}
 	// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
 	// target build. runUnit fails any install, so no test starts a real unit.
 	seams.build = nodeTakeBuild

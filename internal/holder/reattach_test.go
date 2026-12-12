@@ -213,9 +213,10 @@ func TestReattachStopEndsTheHolderAndItsChild(t *testing.T) {
 
 	stopProcess(t, p)
 	requireHolderRemoved(t, dir)
+	// The stop's QUIT ends cat, so the child is reaped on QUIT and never sees TERM.
 	waitErr := awaitResult(t, "Wait", startAsync(p.Wait))
-	if waitErr == nil || waitErr.Error() != "signal: terminated" {
-		t.Fatalf("Wait = %v, want signal: terminated", waitErr)
+	if waitErr == nil || waitErr.Error() != "signal: quit" {
+		t.Fatalf("Wait = %v, want signal: quit", waitErr)
 	}
 }
 
@@ -614,8 +615,8 @@ type wedgedEnd struct {
 func stopWedged(t *testing.T, bound time.Duration) bool {
 	t.Helper()
 	p, server, held, listener := rawProcessHeld(t)
-	if p.stopTimeout != holderStopTimeout {
-		t.Fatalf("Process stop bound = %v, want holderStopTimeout %v", p.stopTimeout, holderStopTimeout)
+	if p.stopTimeout != StopTimeout {
+		t.Fatalf("Process stop bound = %v, want StopTimeout %v", p.stopTimeout, StopTimeout)
 	}
 	p.stopTimeout = bound
 	// Ending the held process also ends the stream, with the exit frame the holder sends when its child has ended.

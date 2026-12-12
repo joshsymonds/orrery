@@ -121,8 +121,10 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 		"a narrower check never stands in for a gate you skip without a reason of its own",
 		"Evidence commands lists each Requirement's evidence command, which you read as a reference for what the " +
 			"repository checks and how.",
-		"Run heavy commands, such as builds and test suites, where the repository's own instructions say they run: " +
-			"its CLAUDE.md, AGENTS.md or CONTRIBUTING.md names the wrapper, the remote machine or the recipe for them.",
+		"Run heavy commands, such as builds and test suites, as `orrery command run --limit S -- COMMAND ARGS...` from " +
+			"the worktree, the command written as it is in a shell there and S its limit in seconds.",
+		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's " +
+			"exit status.",
 		"Return done only when every command you ran passed on the committed merge, or failed for a cause you " +
 			"showed the merge did not bring, as above.",
 		"checks: each command you ran on the merged tree, with command and result; a done return lists at least one. " +

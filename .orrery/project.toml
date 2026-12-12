@@ -25,6 +25,11 @@ path = "test-artifacts/check-changed.json"
 [release]
 then = "origin main and a tag that contains the released commit name it, nix-config pins that tag or a newer one, and orreryd and orrery-serve run it."
 
+# Each command runs inside the devenv environment on the machine it lands on: orreryd starts it as the argv that follows
+# env, so scripts/in-devenv runs the command's own argv with exec "$@".
+[release.commands]
+env = ["scripts/in-devenv", "-c", 'exec "$@"', "orrery-command"]
+
 [[release.steps]]
 step = "1 Fast-forward origin's main to the epic's release candidate and push it, so main holds the change; do not wait for CI. A refused push stops the release, and the step never merges, rebases or force-pushes."
 target = "github.com/joshsymonds/orrery, branch main"
