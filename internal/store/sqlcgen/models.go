@@ -1364,7 +1364,6 @@ type EvidenceCapture struct {
 	LogBytes     int64
 	StderrHash   string
 	StderrBytes  int64
-	Delivered    int64
 	Created      int64
 	Ended        int64
 	Started      int64
@@ -1715,6 +1714,15 @@ type PendingNotice struct {
 type PendingNoticeID struct {
 	ID   int64
 	High int64
+}
+
+type PendingWork struct {
+	Session string
+	Kind    string
+	Work    string
+	Event   string
+	Started int64
+	Ended   int64
 }
 
 type PlannerAction struct {

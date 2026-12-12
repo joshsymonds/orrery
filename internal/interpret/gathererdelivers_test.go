@@ -21,7 +21,7 @@ const (
 const gathererDeliversNote = "started gatherer-delivers-capture for the brief"
 
 // gathererDeliversUnservedLines are the lines of a stall cause that name the brief misfireWorkID once nothing works on
-// it: the gatherer that held it ended, and its capture ended and was delivered with the brief never settled.
+// it: the gatherer that held it ended, and its capture ended with its end recorded and the brief never settled.
 const gathererDeliversUnservedLines = "\nevidence runs nothing works on: each is held by a gatherer that has ended, and no " +
 	"capture is running for it or waiting to be settled, so no judge starts for it:\n" +
 	"- " + misfireWorkID + " (R1, green, at " + runBase + "): held by gatherer " + gathererDeliversStep +
@@ -74,10 +74,10 @@ func gathererDeliversEnded(t *testing.T, s *store.Store) {
 	}
 }
 
-// gathererDeliversCaptureEnded is gathererDeliversEnded, then the capture's end stored. When delivered is set, the end is
-// marked delivered too with the brief never settled, which leaves the brief held by the ended gatherer with nothing in
-// flight for it.
-func gathererDeliversCaptureEnded(delivered bool) func(*testing.T, *store.Store) {
+// gathererDeliversCaptureEnded is gathererDeliversEnded, then the capture's end stored. When recorded is set, the end is
+// recorded in the capture's pending work too, with the brief never settled, which leaves the brief held by the ended gatherer
+// with nothing in flight for it.
+func gathererDeliversCaptureEnded(recorded bool) func(*testing.T, *store.Store) {
 	return func(t *testing.T, s *store.Store) {
 		t.Helper()
 		ctx := context.Background()
@@ -85,11 +85,11 @@ func gathererDeliversCaptureEnded(delivered bool) func(*testing.T, *store.Store)
 		if err := s.RecordCaptureEnd(ctx, gathererDeliversCapture, store.EvidenceCapture{At: runClock()}); err != nil {
 			t.Fatalf("RecordCaptureEnd: %v", err)
 		}
-		if !delivered {
+		if !recorded {
 			return
 		}
-		if err := s.MarkCaptureDelivered(ctx, gathererDeliversCapture); err != nil {
-			t.Fatalf("MarkCaptureDelivered: %v", err)
+		if err := s.RecordWorkEnd(ctx, "capture", gathererDeliversCapture, runClock()); err != nil {
+			t.Fatalf("RecordWorkEnd: %v", err)
 		}
 	}
 }
@@ -105,7 +105,7 @@ func gathererDeliversUnderway(t *testing.T, s *store.Store) store.Underway {
 }
 
 // TestGathererDeliversStallSeesAnOrphanedGatheringRun leaves a brief gathering under a gatherer that has ended, with its
-// capture ended and delivered and the brief never settled, so nothing works on it. The epic's flow holds the brief as
+// capture ended with its end recorded and the brief never settled, so nothing works on it. The epic's flow holds the brief as
 // unserved, not under way, so the otherwise idle epic stalls, and the stall's cause names the brief, its gatherer and
 // how that gatherer ended, which wakes the planner with the fact.
 func TestGathererDeliversStallSeesAnOrphanedGatheringRun(t *testing.T) {
@@ -133,8 +133,8 @@ func TestGathererDeliversStallSeesAnOrphanedGatheringRun(t *testing.T) {
 
 // TestGathererDeliversHealthyGathererCountsAsUnderway checks that a brief something works on keeps an otherwise idle
 // epic from stalling: one its running gatherer holds with no capture yet, one whose gatherer ended while the capture it
-// started still runs, as a capture queued for its grant does, and one whose capture has ended and has not been delivered
-// yet, whose briefs are settled before that delivery. Each is under way, and none is unserved.
+// started still runs, as a capture queued for its grant does, and one whose capture has ended and has not recorded its end
+// yet, whose briefs are settled before that end is recorded. Each is under way, and none is unserved.
 func TestGathererDeliversHealthyGathererCountsAsUnderway(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -145,7 +145,7 @@ func TestGathererDeliversHealthyGathererCountsAsUnderway(t *testing.T) {
 		{name: "a running gatherer with its capture running", stage: gathererDeliversCaptured},
 		{name: "an ended gatherer with its capture running", stage: gathererDeliversEnded},
 		{
-			name:  "an ended gatherer with its capture ended and not yet delivered",
+			name:  "an ended gatherer with its capture ended and its end not yet recorded",
 			stage: gathererDeliversCaptureEnded(false),
 		},
 	}

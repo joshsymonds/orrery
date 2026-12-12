@@ -238,22 +238,6 @@ func (h *fleetHeld) Exit() (hostexec.Exit, bool) {
 	}
 }
 
-// fleetTell is one tell the fleet warden made: its words and the board it read.
-type fleetTell struct {
-	words string
-	board string
-}
-
-// fleetFakeOwner is the owner of the fleet warden tests: each tell is sent on told.
-type fleetFakeOwner struct {
-	told chan fleetTell
-}
-
-// Tell sends the tell on told.
-func (o *fleetFakeOwner) Tell(_ context.Context, words, board string) {
-	o.told <- fleetTell{words: words, board: board}
-}
-
 // fleetTimers are the looks of the fleet warden under test. Each wait's After is recorded with its delay, and returns the
 // channel the test fires it on, so no look waits on a clock.
 type fleetTimers struct {
@@ -279,7 +263,7 @@ type fleetWardenTest struct {
 	steps    *wardenFakeSteps
 	launcher *fleetLauncher
 	hosts    hostexec.Hosts
-	owner    *fleetFakeOwner
+	owner    *wardenFakeOwner
 	timers   *fleetTimers
 	class    hosts.Class
 }
@@ -303,7 +287,7 @@ func newFleetWardenTest(t *testing.T, listing string, stored ...store.FleetHost)
 	launchers := hostexec.Map{fleetTestLauncher: launcher}
 	f := &fleetWardenTest{
 		t: t, broker: broker, store: st, steps: newWardenFakeSteps(), launcher: launcher, hosts: launchers,
-		owner:  &fleetFakeOwner{told: make(chan fleetTell, 4)},
+		owner:  &wardenFakeOwner{at: wardenTestTime()},
 		timers: &fleetTimers{delays: make(chan time.Duration, 16), fires: make(chan chan time.Time, 16)},
 		class:  class,
 	}
@@ -587,16 +571,25 @@ func TestFleetWardenWaitLooksAgainAfterNextLook(t *testing.T) {
 	}
 }
 
-// TestFleetWardenTellRaisesOwnerAlert checks that a tell sends the owner its words, with the board the warden read.
+// TestFleetWardenTellRaisesOwnerAlert checks that a tell sends the owner its words under its cause, with the board the
+// warden read, as the fleet warden on its controller.
 func TestFleetWardenTellRaisesOwnerAlert(t *testing.T) {
 	f := newFleetWardenTest(t, "")
-	f.steps.queue(
-		wardenDoneRow(`{"choice":"tell","tell":"gates are out of quota","reason":"owner call","nextLook":900}`),
-	)
+	f.steps.queue(wardenDoneRow(
+		`{"choice":"tell","cause":"quota","tell":"gates are out of quota","reason":"owner call","nextLook":900}`,
+	))
 	f.wake(grants.FleetWakeNoRoom)
-	got := <-f.owner.told
-	if got.words != "gates are out of quota" || !strings.Contains(got.board, "Fleet board, read at") {
-		t.Fatalf("tell = %+v, want its words with the fleet board", got)
+	<-f.steps.starts
+	<-f.timers.delays
+	told := f.owner.told()
+	if len(told) != 1 {
+		t.Fatalf("owner was given %d words, want the one tell", len(told))
+	}
+	got := told[0]
+	if got.warden != "fleet warden on "+fleetTestController || got.cause != "quota" || !got.alerted ||
+		wardenToldWords(got.text, fleetBoardHead) != "gates are out of quota" ||
+		!strings.Contains(got.text, "Fleet board, read at") {
+		t.Fatalf("tell = %+v, want its words with the fleet board, under cause quota, alerting the owner", got)
 	}
 }
 

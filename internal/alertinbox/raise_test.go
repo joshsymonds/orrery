@@ -2,6 +2,7 @@ package alertinbox_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -304,5 +306,71 @@ func TestInboxItem(t *testing.T) {
 
 	if _, err := h.inbox.Item(h.ctx, clientinbox.ItemReceipt, a.ID); err == nil {
 		t.Error("Item of a receipt kind succeeded, want an error")
+	}
+}
+
+// TestChangeUpdatesAlertInPlace checks that a change of an open alert's body keeps the alert, queues it to each device
+// again as an alert changed, and publishes nothing, and that a change of a cleared alert changes its body and queues
+// it to no device.
+func TestChangeUpdatesAlertInPlace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice, phoneDevice)
+	h.relay.SetSubscriptions([]push.Subscription{{Endpoint: "https://push.example/owner"}})
+	key := notice.Key{Alert: "queue warden on box"}
+	if _, found, err := h.inbox.Newest(h.ctx, key); err != nil || found {
+		t.Fatalf("Newest of a key with no alert = found %v, %v; want none", found, err)
+	}
+	a := alertOf("n-standing", key)
+	h.raise(a)
+	h.inbox.Wait()
+	if got := len(h.relay.Publishes()); got != 1 {
+		t.Fatalf("%d publishes after the raise, want one", got)
+	}
+	raised := h.alertRow(a.ID)
+
+	if err := h.inbox.Change(h.ctx, a.ID, "the queue has now waited two hours"); err != nil {
+		t.Fatalf("Change: %v", err)
+	}
+	h.inbox.Wait()
+	want := raised
+	want.Body = "the queue has now waited two hours"
+	if got := h.alertRow(a.ID); got != want {
+		t.Errorf("alert after the change = %+v, want the raised alert with the new body %+v", got, want)
+	}
+	newest, found, err := h.inbox.Newest(h.ctx, key)
+	if err != nil || !found || newest != want {
+		t.Errorf("Newest = %+v, %v, %v; want the changed alert", newest, found, err)
+	}
+	if got := devicesOf(h.queuedOf(clientinbox.ItemAlert)); !slices.Equal(got,
+		[]string{phoneDevice, phoneDevice, webDevice, webDevice}) {
+		t.Errorf("alert items for devices %v, want two for each device: the raise and the change", got)
+	}
+	if got := len(h.queuedOf(clientinbox.ItemCleared)); got != 0 {
+		t.Errorf("%d cleared items after the change, want none", got)
+	}
+	if got := len(h.relay.Publishes()); got != 1 {
+		t.Errorf("%d publishes after the change, want still the one of the raise", got)
+	}
+
+	h.ack(webDevice, seenAck(a.ID, 0))
+	if got := h.alertRow(a.ID); got.Cleared == 0 {
+		t.Fatalf("alert after a seen ack = %+v, want it cleared", got)
+	}
+	queued := len(h.queuedOf(clientinbox.ItemAlert))
+	if err = h.inbox.Change(h.ctx, a.ID, "the queue has now waited three hours"); err != nil {
+		t.Fatalf("Change of the cleared alert: %v", err)
+	}
+	h.inbox.Wait()
+	if got := h.alertRow(a.ID); got.Body != "the queue has now waited three hours" || got.Cleared == 0 {
+		t.Errorf("cleared alert after the change = %+v, want the new body and its clear kept", got)
+	}
+	if got := len(h.queuedOf(clientinbox.ItemAlert)); got != queued {
+		t.Errorf("%d alert items after the change of a cleared alert, want still %d", got, queued)
+	}
+	if got := len(h.relay.Publishes()); got != 1 {
+		t.Errorf("%d publishes after the change of a cleared alert, want still one", got)
+	}
+	if err = h.inbox.Change(h.ctx, "n-missing", "words"); !errors.Is(err, store.ErrNoAlert) {
+		t.Errorf("Change of an unknown alert: %v, want store.ErrNoAlert", err)
 	}
 }

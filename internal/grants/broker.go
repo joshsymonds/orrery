@@ -286,14 +286,16 @@ type sampleArm struct {
 	stop func() bool
 }
 
-// hostSample is one sample of a host: when it was taken, and either the state it read, when read is true, or why the
-// state could not be read. A sample that failed ends a run of failed samples of its host: unreadSince is when the first
-// sample of that run was taken, which is its own time when the sample before it read or there was none, and unreadBefore
-// is when the failed sample just before it was taken, zero when it is the first of its run (see unreadWaitsLocked).
+// hostSample is one sample of a host: when it was taken, when it began, and either the state it read, when read is
+// true, or why the state could not be read. A sample that failed ends a run of failed samples of its host: unreadSince
+// is when the first sample of that run was taken, which is its own time when the sample before it read or there was
+// none, and unreadBefore is when the failed sample just before it was taken, zero when it is the first of its run (see
+// unreadWaitsLocked).
 // gateSliceCPUPercent is the gate slice's CPU share over the interval from the host's sample before this one (see
 // gateSliceCPUPercent).
 type hostSample struct {
 	at                  time.Time
+	began               time.Time
 	read                bool
 	state               HostState
 	unread              string
@@ -414,9 +416,13 @@ type waiter struct {
 	// unreadWoken holds, by host, the unreadSince of the run of failed samples of that host that the request has woken
 	// the warden for, so it wakes the warden once for each such run (see unreadWaitsLocked).
 	unreadWoken map[string]time.Time
-	// unreadAdmit is the ruling that admits the request on its hosts although their state cannot be read, the zero
-	// UnreadAdmit when none does (see AdmitUnread).
-	unreadAdmit UnreadAdmit
+	// woken holds what the request has woken the warden for, by host, fact and the reason the request waited for then,
+	// so a fact that is the request's own wakes the warden again only when its own wait changes (see wokenFor). The
+	// value is the forecast the request was behind, for the behind-forecast fact, and zero for any other.
+	woken map[wokenFor]time.Duration
+	// admit is the ruling that admits the request on the machines it is judged on whatever room they have, the zero
+	// AdmitRuling when none does (see Admit).
+	admit AdmitRuling
 }
 
 // storedPool is a pool definition as a grant row records it. Its JSON names are the ones a restore reads back.
@@ -1928,24 +1934,26 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 			continue
 		}
 		b.sampling[host] = true
+		began := b.now()
 		b.commands.Go(func() {
 			state, err := b.sampleHost(ctx, host)
-			b.finishSample(ctx, host, state, err)
+			b.finishSample(ctx, host, began, state, err)
 		})
 	}
 }
 
-// finishSample ends the sample of host, which read state or failed with err. A sample that read is kept with its time,
-// and one that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
+// finishSample ends the sample of host, which began at began and read state or failed with err. A sample that read is
+// kept with its time and with when it began, which is the earliest its reading can be from (see unseenLocked), and one
+// that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
 // keeps that one's unreadSince and names its time as unreadBefore. Then the broker settles, so Plan runs on the new state
 // and the warden is woken for the requests that wait on an unread host (see unreadWaitsLocked), and the ended hook runs.
-func (b *Broker) finishSample(ctx context.Context, host string, state HostState, err error) {
+func (b *Broker) finishSample(ctx context.Context, host string, began time.Time, state HostState, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sampling, host)
 	if !b.closed {
 		prev, sampled := b.samples[host]
-		sample := hostSample{at: b.now()}
+		sample := hostSample{at: b.now(), began: began}
 		if err != nil {
 			sample.unread = err.Error()
 			sample.unreadSince = sample.at
@@ -2026,7 +2034,7 @@ func (b *Broker) settlingLocked() []Settling {
 // runningLocked returns the granted runs with a Kind for admission, as Plan reads them, in grant id order. Each counts
 // on the machine countedOnLocked names, from its grant on: a run that later reports another machine still counts where
 // it was granted. A run Restore kept counts from Restore, before its client reclaims it, as a run granted now does (see
-// countedLocked).
+// countedLocked). Each says whether the reading of its machine can show it yet (see unseenLocked).
 func (b *Broker) runningLocked() []Running {
 	var running []Running
 	counted := b.countedLocked()
@@ -2037,9 +2045,19 @@ func (b *Broker) runningLocked() []Running {
 			continue
 		}
 		machine := b.countedOnLocked(run, live)
-		running = append(running, Running{Grant: id, Machine: machine, Expected: run.expected})
+		running = append(running, Running{
+			Grant: id, Machine: machine, Expected: run.expected, Unseen: b.unseenLocked(machine, run),
+		})
 	}
 	return running
+}
+
+// unseenLocked reports whether the reading of machine cannot show the granted run yet: machine has no sample read, or
+// the one it has began no later than the run was granted. A sample reads its host after it begins, so one that began
+// after the grant was taken after it, and one in flight at the grant may have read the host before it.
+func (b *Broker) unseenLocked(machine string, run *waiter) bool {
+	sample, ok := b.samples[machine]
+	return !ok || !sample.read || !sample.began.After(run.grantedAt)
 }
 
 // countedLocked returns the granted runs admission counts, by grant id: the grants a call holds, and the grants Restore
@@ -2125,7 +2143,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
-			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "", Candidates: candidates,
+			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})
 	}

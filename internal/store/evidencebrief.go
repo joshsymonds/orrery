@@ -47,8 +47,7 @@ type GathererLeft struct {
 // in id order. Limit is the
 // time limit in seconds. State is running until the capture ends, and Grant and Holder name the pool grant and holder it
 // runs under. Started is when that grant was recorded, and is zero until then. Artifacts are the files it kept, in
-// order, and Delivered is set once the step that asked for it has been told it ended. Cost is what the capture's run
-// measured, set by RecordCaptureEnd, and nil when it was not measured or the capture still runs. Host is the host the
+// order. Cost is what the capture's run measured, set by RecordCaptureEnd, and nil when it was not measured or the capture still runs. Host is the host the
 // capture runs on, and "" for the host of its epic.
 // Times are stored at whole seconds, and Ended is zero while the capture runs.
 type Capture struct {
@@ -75,7 +74,6 @@ type Capture struct {
 	StderrHash  string
 	StderrBytes int64
 	Artifacts   []EvidenceArtifact
-	Delivered   bool
 	Created     time.Time
 	Started     time.Time
 	Ended       time.Time
@@ -96,7 +94,17 @@ type EvidenceGatherer struct {
 	EndReason string
 }
 
-// AddCapture stores c as a running capture in one write, with its host, files and briefs in the order given.
+// captureWorkKind is the kind of the pending work a capture is: the work its asking step waits on until the capture's
+// end is delivered to it. captureWorkEventPrefix heads the event of that work, the prefix and the capture id, which the
+// capture's end block carries as its prompt id.
+const (
+	captureWorkKind        = "capture"
+	captureWorkEventPrefix = "capture:"
+)
+
+// AddCapture stores c as a running capture in one write, with its host, files and briefs in the order given. The write
+// also begins the capture's pending work under its asking step, started at the capture's creation, so a capture that is
+// not stored leaves no pending work either.
 func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		argv, err := encodeStrings(capture.Argv)
@@ -125,6 +133,12 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 			}); err != nil {
 				return fmt.Errorf("brief %s of capture %s: %w", run, capture.ID, err)
 			}
+		}
+		if err = BeginWork(ctx, queries, PendingWork{
+			Session: capture.Step, Kind: captureWorkKind, Work: capture.ID, Event: captureWorkEventPrefix + capture.ID,
+			Started: capture.Created,
+		}); err != nil {
+			return fmt.Errorf("pending work of capture %s: %w", capture.ID, err)
 		}
 		return nil
 	})
@@ -172,20 +186,6 @@ func (s *Store) RecordCaptureEnd(ctx context.Context, id string, end EvidenceCap
 	})
 }
 
-// MarkCaptureDelivered records that the step that asked for an ended capture has been told it ended, so UndeliveredCaptures
-// no longer returns it. An unknown capture is ErrNoCapture.
-func (s *Store) MarkCaptureDelivered(ctx context.Context, id string) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if _, err := captureState(ctx, queries, id); err != nil {
-			return err
-		}
-		if err := queries.MarkEvidenceCaptureDelivered(ctx, id); err != nil {
-			return fmt.Errorf("mark capture %s delivered: %w", id, err)
-		}
-		return nil
-	})
-}
-
 // Capture returns the stored capture with id, its files and briefs loaded. It returns an error matching ErrNoCapture
 // when no capture has that id.
 func (s *Store) Capture(ctx context.Context, id string) (Capture, error) {
@@ -210,12 +210,14 @@ func (s *Store) RunningCaptures(ctx context.Context) ([]Capture, error) {
 	return capturesOf(ctx, queries, stored)
 }
 
-// UndeliveredCaptures returns the ended captures whose asking step has not been told they ended, ordered by end, then id.
-func (s *Store) UndeliveredCaptures(ctx context.Context) ([]Capture, error) {
+// UnrecordedCaptureEnds returns the ended captures whose end is not recorded in their pending work, ordered by end, then id.
+// A capture's end is recorded once its briefs are settled (see RecordWorkEnd), so one that ended and was not recorded is
+// one a restart must settle and record.
+func (s *Store) UnrecordedCaptureEnds(ctx context.Context) ([]Capture, error) {
 	queries := sqlcgen.New(s.read)
-	stored, err := queries.ListUndeliveredEvidenceCaptures(ctx)
+	stored, err := queries.ListUnrecordedEvidenceCaptureEnds(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list undelivered captures: %w", err)
+		return nil, fmt.Errorf("list unrecorded capture ends: %w", err)
 	}
 	return capturesOf(ctx, queries, stored)
 }
@@ -301,8 +303,8 @@ func captureWith(
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotCaptured: stored.NotCaptured,
 		LogHash: stored.LogHash, LogBytes: stored.LogBytes, StderrHash: stored.StderrHash,
 		StderrBytes: stored.StderrBytes, Artifacts: mapInOrder(files, captureArtifactOf),
-		Delivered: stored.Delivered != 0, Created: time.Unix(stored.Created, 0),
-		Cost: costOf(stored.CpuUsec, stored.PeakBytes),
+		Created: time.Unix(stored.Created, 0),
+		Cost:    costOf(stored.CpuUsec, stored.PeakBytes),
 	}
 	if stored.Started != 0 {
 		capture.Started = time.Unix(stored.Started, 0)
@@ -877,9 +879,9 @@ func endGathererBriefs(
 
 // UnservedBriefsOf returns the captured runs that the gatherer step holds gathering and that no capture in flight
 // answers, ordered by created, then id: no capture linked to the run is running, and none has ended with its briefs not
-// yet settled (SettleCaptureBriefs) and its end not yet delivered. A capture's briefs are settled before its end is
-// delivered, so a delivered capture that was never settled, as one whose asker settles no briefs, is not in flight
-// either. These are the briefs the gatherer has started, attached or joined no capture for and has not left, and those
+// yet settled (SettleCaptureBriefs) and its end not yet recorded in its pending work. A capture's briefs are settled
+// before its end is recorded, so a recorded capture that was never settled, as one whose asker settles no briefs, is
+// not in flight either. These are the briefs the gatherer has started, attached or joined no capture for and has not left, and those
 // whose capture captured nothing and left them with it.
 func (s *Store) UnservedBriefsOf(ctx context.Context, step string) ([]EvidenceRun, error) {
 	queries := sqlcgen.New(s.read)

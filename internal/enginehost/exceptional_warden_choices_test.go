@@ -278,7 +278,7 @@ func TestExceptionalRunChoicesReturnRefuses(t *testing.T) {
 		{
 			name:   "choice not among the eight",
 			result: `{"status":"done","choice":"send_back","run":"g-warden","reason":"r"}`,
-			want:   `choice "send_back" is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move`,
+			want:   `choice "send_back" is not one of reorder, cancel, ask, wait, tell, report, let_run, rerun, move`,
 		},
 		{
 			name:   "sound let_run is accepted",

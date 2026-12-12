@@ -298,7 +298,6 @@ func TestStartSpawnReachesHostCaptureResume(t *testing.T) {
 	c := NewCaptures(CapturesConfig{
 		Store:        captureTestStore{Store: rig.st},
 		Steps:        captureTestSteps{},
-		Deliver:      func(context.Context, DeliverRequest) error { return nil },
 		Hosts:        hostexec.Map{startSpawnHost: rig.remote.Exec()},
 		Pools:        &fakeGatePools{},
 		StateDir:     t.TempDir(),
@@ -346,8 +345,11 @@ func TestStartSpawnReachesHostNodeCheckResume(t *testing.T) {
 	rig.answerFirst(t)
 }
 
-// startSpawnWardenStore is the WardenStore of the start test: its open steps are the rows it holds, and it has no command runs.
+// startSpawnWardenStore is the WardenStore of the start test: its open steps are the rows it holds, and it has no command
+// runs and no failure ledger.
 type startSpawnWardenStore struct {
+	wardenNoLedger
+
 	steps []store.StepRow
 }
 
@@ -368,10 +370,21 @@ type startSpawnWardenOwner struct {
 	told   chan error
 }
 
-// Tell wakes the owner's pane on the remote host with words, and sends the error that the host's answer gives on told.
-func (o startSpawnWardenOwner) Tell(ctx context.Context, _, words, _ string) {
-	_, err := o.remote.WakePane(ctx, "orrery", "%1", words)
+// Told returns no standing notice.
+func (startSpawnWardenOwner) Told(context.Context, string) (WardenTold, bool) {
+	return WardenTold{}, false
+}
+
+// Tell wakes the owner's pane on the remote host with text, and sends the error that the host's answer gives on told.
+func (o startSpawnWardenOwner) Tell(ctx context.Context, _, _, text string) bool {
+	_, err := o.remote.WakePane(ctx, "orrery", "%1", text)
 	o.told <- err
+	return true
+}
+
+// Clear clears nothing, since no notice stands.
+func (startSpawnWardenOwner) Clear(context.Context, string, string) bool {
+	return false
 }
 
 // TestStartSpawnReachesHostWardenResume resumes a warden step the store holds open for the remote host. Its drive waits for the
@@ -403,7 +416,7 @@ func TestStartSpawnReachesHostWardenResume(t *testing.T) {
 		t.Fatalf("Resume: %v", err)
 	}
 	steps.end("warden-step", wardenDoneRow(
-		`{"status":"done","choice":"tell","reason":"the owner should look","words":"look at the queue"}`,
+		`{"status":"done","choice":"tell","reason":"the owner should look","cause":"queue","words":"look at the queue"}`,
 	))
 	rig.awaitArrival(t, "wake_pane")
 	rig.answerFirst(t)

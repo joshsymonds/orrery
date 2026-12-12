@@ -46,7 +46,7 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 			Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen, Since: run.grantedAt,
 			Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal, NormalRuns: watch.runs,
 			Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark, Stalled: watch.stalled,
-			Stall: watch.stall, Admit: run.unreadAdmit,
+			Stall: watch.stall, Admit: run.admit,
 		})
 	}
 	return runs
@@ -62,7 +62,7 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 		waits = append(waits, BoardWait{
 			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
 			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-			Reason: entry.reason, Admit: entry.unreadAdmit,
+			Reason: entry.reason, Admit: entry.admit,
 		})
 	}
 	return waits

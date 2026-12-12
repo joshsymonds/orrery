@@ -16,10 +16,12 @@ func startStepAt(t *testing.T, s *Store, id, session string, at time.Time) {
 	}
 }
 
-// TestParentStepStoreRunningCallerSteps lists the open steps of one caller in start order, and leaves out the ended
-// step and the step of another caller. step-a starts after step-b, so the order is by start and not by id.
-func TestParentStepStoreRunningCallerSteps(t *testing.T) {
+// TestParentStepStoreOpenWork lists the work engine-1 waits on in start order: the running steps of engine-1, and the ended
+// step whose end is owed to it, until the end is marked. It leaves out the marked end and the step of another caller.
+// step-a starts after step-b, so the order is by start and not by id.
+func TestParentStepStoreOpenWork(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 	s, _ := openPendingStore(t)
 	addPendingEngines(t, s, "engine-1", "engine-2")
 	at := pendingAt()
@@ -29,15 +31,29 @@ func TestParentStepStoreRunningCallerSteps(t *testing.T) {
 	endPendingStep(t, s, "step-c", "C", at.Add(15*time.Second))
 	startStepAt(t, s, "step-d", "engine-2", at.Add(10*time.Second))
 
-	got, err := s.RunningCallerSteps(context.Background(), "engine-1")
+	ids := openWorkIDs(t, s, "engine-1")
+	if want := []string{"step-c", "step-b", "step-a"}; !reflect.DeepEqual(ids, want) {
+		t.Fatalf("OpenWork(engine-1) = %v, want %v with the ended step's end still owed", ids, want)
+	}
+
+	if err := s.MarkCallerEvent(ctx, stepEventPrefix+"step-c", "engine-1", at.Add(16*time.Second)); err != nil {
+		t.Fatalf("MarkCallerEvent of the end of step-c: %v", err)
+	}
+	if ids = openWorkIDs(t, s, "engine-1"); !reflect.DeepEqual(ids, []string{"step-b", "step-a"}) {
+		t.Fatalf("OpenWork(engine-1) after the mark = %v, want [step-b step-a]", ids)
+	}
+}
+
+// openWorkIDs returns the work ids OpenWork lists for session, in the order it lists them, failing the test on an error.
+func openWorkIDs(t *testing.T, s *Store, session string) []string {
+	t.Helper()
+	open, err := s.OpenWork(context.Background(), session)
 	if err != nil {
-		t.Fatalf("RunningCallerSteps: %v", err)
+		t.Fatalf("OpenWork(%s): %v", session, err)
 	}
-	ids := make([]string, 0, len(got))
-	for _, step := range got {
-		ids = append(ids, step.ID)
+	ids := make([]string, 0, len(open))
+	for _, work := range open {
+		ids = append(ids, work.Work)
 	}
-	if want := []string{"step-b", "step-a"}; !reflect.DeepEqual(ids, want) {
-		t.Fatalf("RunningCallerSteps(engine-1) = %v, want %v", ids, want)
-	}
+	return ids
 }

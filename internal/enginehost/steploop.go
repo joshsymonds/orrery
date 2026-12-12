@@ -663,8 +663,8 @@ func (r *stepRun) nextCheck(now time.Time) (time.Time, bool) {
 // restored as limited, and its stored turn end is not handled again. A turn end its latest return covers goes to
 // resumeReturn. A turn end stored while a background task that runs a model is listed is a return only when it has the
 // done value, as Manager.noteEvent hands one, so any other such turn end is left unread and the step waits with no turn
-// running, as a live step does. A stored latest return that is not done is likewise left open while a step the run
-// started runs, as resumeReturn leaves it (see awaitingChildren), so the step waits the same way. Any other turn end is
+// running, as a live step does. A stored latest return that is not done is likewise left open while work its session
+// waits on is open, as resumeReturn leaves it (see awaitingWork), so the step waits the same way. Any other turn end is
 // handled as one the session has just given. It reports whether the run goes on.
 func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	row := restore.Row
@@ -705,29 +705,30 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	return r.turnEnded(ctx, ended)
 }
 
-// awaitingChildren reports whether the step stays open for the steps it started: value is not its done return and one of
-// those steps is still running. A failed read is logged and reports true, so the step stays open, since an end cannot be
-// undone and the next turn end reads again.
-func (r *stepRun) awaitingChildren(ctx context.Context, value json.RawMessage) bool {
+// awaitingWork reports whether the step stays open for the work its session waits on: value is not its done return and
+// OpenWork lists work of the step, a capture or a step it started, whether that work still runs or has ended with its end
+// still owed. A failed read is logged and reports true, so the step stays open, since an end cannot be undone and the
+// next turn end reads again.
+func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool {
 	if r.Done(session.TurnEnded{StructuredOutput: value}) {
 		return false
 	}
-	running, err := r.store.RunningCallerSteps(ctx, r.id)
+	open, err := r.store.OpenWork(ctx, r.id)
 	if err != nil {
-		r.logger.ErrorContext(ctx, "read running steps of step", "step", r.id, "err", err)
+		r.logger.ErrorContext(ctx, "read open work of step", "step", r.id, "err", err)
 		return true
 	}
-	return len(running) > 0
+	return len(open) > 0
 }
 
 // resumeReturn takes up a step whose latest return is stored and covered by its turn end, so nothing has been sent
-// since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). Owner
+// since that return. A return that is not done stays open while work its session waits on is open (see awaitingWork). Owner
 // words the row kept from the round's gate continue the step, as judge sends them (see continueOwner). Its failed
 // checks, a failed checkout check among them, go to retry, as judge sends them, and are compared with the round sent
 // back before them, whose key the row stores. A done return is judged as judge judges it, and any other return ends
 // the step returned. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
-	if r.awaitingChildren(ctx, json.RawMessage(row.Result)) {
+	if r.awaitingWork(ctx, json.RawMessage(row.Result)) {
 		return true
 	}
 	checks := stepLoopRoundChecks(row.Checks, row.LoopRound)
@@ -763,10 +764,10 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 // before that write finds the nudge still pending and the step still held, and sends it again. Any other turn end
 // stores the clear before it goes on. A held step's turn end is no round and continues nothing, unless an owner nudge
 // is pending, which resumes the step with it. An owner nudge pending continues the step with it, error or not. A
-// pending watchdog nudge is sent back with an error turn end. A return that is not done while a step the run started
-// runs is left open, with no round (see awaitingChildren). Any other turn end is the next round, which judge checks,
-// and a turn that ended in error with no structured return fails its turn check there. It reports whether the run goes
-// on.
+// pending watchdog nudge is sent back with an error turn end. A turn end with no done return while work its session
+// waits on is open is left open, with no round (see awaitingWork). Any other turn end is the next round, which judge
+// checks, and a turn that ended in error with no structured return fails its turn check there. It reports whether the
+// run goes on.
 func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if limited, goOn := r.limitTurn(ctx); limited {
 		return goOn
@@ -797,7 +798,7 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if nudge != "" {
 		r.saveLoop(ctx)
 	}
-	if r.awaitingChildren(ctx, ended.StructuredOutput) {
+	if r.awaitingWork(ctx, ended.StructuredOutput) {
 		return true
 	}
 	return r.judge(ctx, r.round+1, ended)

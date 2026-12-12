@@ -100,7 +100,9 @@ func evidenceAttachCaptures(t *testing.T, st *store.Store, ev *Evidence) (captur
 	t.Helper()
 	rig := captureTestNewRig(t, captureTestStore{Store: st, gatherer: captureTestGatherer}, "")
 	rig.stateDir = evidenceRunStateDir(ev)
+	rig.ends = newCaptureTestEnds(st, rig.stateDir)
 	rig.steps[captureTestGatherer] = store.StepRow{ID: captureTestGatherer}
+	captureTestSession(t, captureTestStore{Store: st, gatherer: captureTestGatherer}, captureTestGatherer)
 	return rig, rig.captures(t)
 }
 
@@ -360,9 +362,12 @@ func TestEvidenceCaptureEndAttachesItselfToItsBriefs(t *testing.T) {
 	ev := evidenceAttachNew(t, st, steps)
 	rig := captureTestNewRig(t, captureTestStore{Store: st, gatherer: captureTestGatherer}, "")
 	rig.stateDir = evidenceRunStateDir(ev)
+	rig.ends = newCaptureTestEnds(st, rig.stateDir)
 	rig.steps[captureTestGatherer] = store.StepRow{ID: captureTestGatherer}
+	captureTestSession(t, captureTestStore{Store: st, gatherer: captureTestGatherer}, captureTestGatherer)
 	rig.briefs = ev
-	capture := evidenceAttachGathererCapture(t, rig, rig.captures(t), base, briefs)
+	captures := rig.captures(t)
+	capture := evidenceAttachGathererCapture(t, rig, captures, base, briefs)
 
 	for _, id := range briefs {
 		run := evidenceRunSettled(t, engineOf(ev), st, id)
@@ -376,7 +381,7 @@ func TestEvidenceCaptureEndAttachesItselfToItsBriefs(t *testing.T) {
 	if n := steps.startCount(); n != 2 {
 		t.Fatalf("%d judge steps started, want one for each brief", n)
 	}
-	delivered := rig.deliveries.requests()
+	delivered := captureTestDelivered(t, captures, rig.ends, 1)
 	if len(delivered) != 1 || delivered[0].ID != captureTestGatherer ||
 		delivered[0].PromptID != captureEventPrefix+capture.ID {
 		t.Fatalf("deliveries = %+v, want the capture's end told once to the gatherer", delivered)

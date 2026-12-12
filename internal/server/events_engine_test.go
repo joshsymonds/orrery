@@ -72,7 +72,7 @@ func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 	applyEngineOps(t, s, store.EngineBlock{
 		ID: eventEngine, Kind: "tool_result", Role: "user", MessageID: "msg-1", ParentToolUseID: "toolu-parent",
 		Text: strings.Repeat("t", store.EngineTextCap+1), ToolUseID: "toolu-1", Name: "Bash",
-		Input: `{"cmd":"ls"}`, Content: "listing", IsError: true,
+		Input: `{"cmd":"ls"}`, Content: "listing", IsError: true, Added: 2, Removed: 1, APIError: "rate_limit",
 	})
 	applyEngineOps(t, s, store.EngineRequest{
 		ID: eventEngine, Kind: "permission", RequestID: "req-1", ToolUseID: "toolu-2", ToolName: "Write",
@@ -103,7 +103,8 @@ func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 			EngineBlock: &orreryv1.EngineBlock{
 				Kind: "tool_result", Role: "user", MessageId: "msg-1", ParentToolUseId: "toolu-parent",
 				Text: strings.Repeat("t", store.EngineTextCap), ToolUseId: "toolu-1", Name: "Bash",
-				Input: `{"cmd":"ls"}`, Content: "listing", IsError: true, Truncated: true,
+				Input: `{"cmd":"ls"}`, Content: "listing", IsError: true, Truncated: true, Added: 2, Removed: 1,
+				ApiError: "rate_limit",
 			},
 		}},
 		{Seq: 5, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineRequest{
