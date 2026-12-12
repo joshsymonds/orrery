@@ -17,18 +17,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
-// The limits of what an orchestrator's prompt carries: the bytes of the implementer's diff, whose middle is cut past
-// it, and the bytes of each log tail.
-const (
-	promptDiffLimit = 48 << 10
-	promptTailLimit = 4 << 10
-)
+// promptTailLimit is the most bytes of each log tail an orchestrator's prompt carries.
+const promptTailLimit = 4 << 10
 
 // orchestratorPrompt renders the prompt of the orchestrator step that decides the request of view's task in epic, with
 // peers the epic's tasks, read from host: the role text, then the sections Contract, Decisions, Task, Worktree, Watch,
-// Requested files, Tasks, Return, Gate, Tries and History, each under a `## ` heading and None. when it has no lines
-// (planner.WriteSection). The facts orreryd reads come before the implementer's own account of them. It returns an
-// error when the contract or the task's evidence item cannot be encoded.
+// Tasks, Return, Gate, Tries and History, each under a `## ` heading and None. when it has no lines
+// (planner.WriteSection). The facts orreryd reads come before the implementer's own account of them. The worktree is
+// given as pointers, its path, HEAD, base and counts, and never as a listing of its files or its diff, which the step
+// reads with git. It returns an error when the contract or the task's evidence item cannot be encoded.
 func (r *Runner) orchestratorPrompt(
 	ctx context.Context, host hostexec.Host, epic store.EpicRow, view View, peers []Peer,
 ) (string, error) {
@@ -51,20 +48,10 @@ func (r *Runner) orchestratorPrompt(
 	if view.Returned != nil && view.Returned.Workspace != "" {
 		path = view.Returned.Workspace
 	}
-	tree := readWorktree(ctx, host, path, task.Build.Base)
+	tree := readWorktree(ctx, host, path, task.Build.Base, task.Files)
 	planner.WriteSection(&out, "Worktree", tree.lines())
 	watch := append(watchLines(view.Returned, tree), r.watchMeasuredLines(ctx, host, epic)...)
 	planner.WriteSection(&out, "Watch", watch)
-	var declared []string
-	if view.Returned != nil {
-		ret, _ := parseImplementerReturn(view.Returned.Result)
-		declared = declaredPaths(ret.DeclaredFiles)
-	}
-	planner.WriteSection(
-		&out,
-		"Requested files",
-		requestedLines(ctx, host, epic.Repository, task, declared, tree.changed, peers),
-	)
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
 	planner.WriteSection(&out, "Gate", r.gateLines(ctx, task, view.Returned))
@@ -123,19 +110,22 @@ func listText(items []string) string {
 	return strings.Join(items, ", ")
 }
 
-// worktreeState is what an orchestrator's prompt reads of the implement worktree: its path, HEAD, status, commits since
-// the base, diff stat and diff from the base, uncommitted work included, the paths that differ from the base or are
-// untracked, and why the worktree could not be read, "" when it could.
+// worktreeState is what an orchestrator's prompt reads of the implement worktree: its path and base, its HEAD, its
+// commits since the base, how many paths differ from the base with uncommitted work included or are untracked, how
+// many of those are outside the task's files and how many are untracked, and why the worktree could not be read, ""
+// when it could. The Worktree section gives the counts and the git commands that list them, never the paths.
 type worktreeState struct {
-	path, head, stat, diff string
-	status, log, changed   []string
-	missing                string
+	path, base, head            string
+	log                         []string
+	changed, outside, untracked int
+	missing                     string
 }
 
-// readWorktree reads the implement worktree at path on host against base. A git command that fails leaves its part
-// empty and records the first failure, so the prompt says what it could not read.
-func readWorktree(ctx context.Context, host hostexec.Host, path, base string) worktreeState {
-	tree := worktreeState{path: path}
+// readWorktree reads the implement worktree at path on host against base, counting the paths outside files, the task's
+// own. A git command that fails leaves its part empty and records the first failure, so the prompt says what it could
+// not read.
+func readWorktree(ctx context.Context, host hostexec.Host, path, base string, files []string) worktreeState {
+	tree := worktreeState{path: path, base: base}
 	read := func(args ...string) string {
 		out, err := runGit(ctx, host, path, args...)
 		if err != nil && tree.missing == "" {
@@ -147,33 +137,39 @@ func readWorktree(ctx context.Context, host hostexec.Host, path, base string) wo
 	if tree.missing != "" {
 		return tree
 	}
-	tree.status = splitLines(read("status", "--short", "--untracked-files=all"))
 	tree.log = splitLines(read("log", "--oneline", base+"..HEAD"))
-	tree.stat = read("diff", "--stat", base)
-	tree.diff = read("diff", base)
-	tree.changed = splitLines(read("diff", "--name-only", "--no-renames", base))
+	changed := splitLines(read("diff", "--name-only", "--no-renames", base))
 	for _, path := range splitLines(read("ls-files", "--others", "--exclude-standard")) {
-		if !slices.Contains(tree.changed, path) {
-			tree.changed = append(tree.changed, path)
+		if !slices.Contains(changed, path) {
+			changed = append(changed, path)
+			tree.untracked++
+		}
+	}
+	tree.changed = len(changed)
+	for _, path := range changed {
+		if !slices.Contains(files, path) {
+			tree.outside++
 		}
 	}
 	return tree
 }
 
-// lines returns the Worktree section of tree.
+// lines returns the Worktree section of tree: its path, HEAD and base, the counts of its commits and changed paths,
+// and the git commands that read them in the worktree.
 func (tree worktreeState) lines() []string {
 	lines := []string{"Path: " + tree.path}
 	if tree.head == "" {
 		return append(lines, "The worktree could not be read: "+tree.missing)
 	}
-	lines = append(lines, "HEAD: "+tree.head)
-	lines = append(lines, planner.ListLines("Status (git status --short)", tree.status)...)
-	lines = append(lines, planner.ListLines("Commits since the base (git log --oneline)", tree.log)...)
-	lines = append(
-		lines,
-		planner.ListLines("Diff stat from the base, uncommitted work included", splitLines(tree.stat))...)
-	lines = append(lines, planner.ListLines("Diff from the base, uncommitted work included; untracked files are only "+
-		"in the status", splitLines(cutMiddle(tree.diff, promptDiffLimit)))...)
+	lines = append(lines,
+		"HEAD: "+tree.head,
+		"Base: "+tree.base,
+		fmt.Sprintf("Commits since the base: %d", len(tree.log)),
+		fmt.Sprintf("Paths changed from the base, uncommitted work included: %d, of which %d are outside the task's "+
+			"files and %d are untracked", tree.changed, tree.outside, tree.untracked),
+		fmt.Sprintf("Read them in the worktree with git: `git -C %[1]s status --short`, `git -C %[1]s log --oneline "+
+			"%[2]s..HEAD`, `git -C %[1]s diff --stat %[2]s` and `git -C %[1]s diff %[2]s`.", tree.path, tree.base),
+	)
 	if tree.missing != "" {
 		lines = append(lines, "Not all of the worktree could be read: "+tree.missing)
 	}
@@ -239,30 +235,29 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 	return append(lines, planner.ListLines("Monitor verdicts", verdicts)...)
 }
 
-// watchMeasuredLines returns the lines the Watch section adds to watchLines: the measured run time of each command of
-// the epic's project, the latest run of each, newest first, and the epic's rulings on escalated requests, oldest first,
-// each as a `- ` line under its label. A part with nothing has no lines, so a Watch section with neither is the one
-// watchLines gives. A part that cannot be read has the one line that says why.
+// watchMeasuredLines returns the lines the Watch section adds to watchLines: where the measured run times of the
+// epic's project are read, the command_metrics tool by argv and project, and the epic's rulings on escalated requests,
+// oldest first, each as a `- ` line under its label. A project that cannot be read has the one line that says why in
+// place of the pointer, and no rulings add no lines.
 func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epic store.EpicRow) []string {
 	var lines []string
 	project, err := projectOn(ctx, host, epic, r.getenv)
-	var durations []store.MeasuredDuration
-	if err == nil {
-		durations, err = r.store.MeasuredDurations(ctx, project)
-	}
-	switch {
-	case err != nil:
-		lines = append(lines, unreadDurations(err))
-	case len(durations) > 0:
-		lines = append(lines, planner.ListLines(
-			"Measured durations, the latest run of each command this repository has run, newest first",
-			bulleted(durationLines(durations)))...)
+	if err != nil {
+		lines = append(lines, "The project's measured run times cannot be pointed to: "+err.Error())
+	} else {
+		lines = append(lines, measuredPointer(project))
 	}
 	if rulings := escalationRulings(epic); len(rulings) > 0 {
 		lines = append(lines, planner.ListLines(
 			"Earlier rulings on escalated requests, oldest first", bulleted(rulings))...)
 	}
 	return lines
+}
+
+// measuredPointer returns the Watch section's line that points to the measured run times of project's commands.
+func measuredPointer(project string) string {
+	return fmt.Sprintf("Measured run times: the command_metrics tool, with a command's argv and project %q, gives its "+
+		"newest runs in this repository, newest first, with how each ended and how long it ran.", project)
 }
 
 // bulleted returns each line of lines prefixed with `- `.
@@ -300,97 +295,6 @@ func watchOrNone(text string) string {
 	}
 	return text
 }
-
-// halves is how many parts cutMiddle keeps of a text it cuts: its head and its tail.
-const halves = 2
-
-// cutMiddle returns text, or, when it is longer than limit bytes, its first and last halves of limit with a line that
-// says how many bytes were cut between them.
-func cutMiddle(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	half := limit / halves
-	head, tail := text[:half], text[len(text)-half:]
-	return fmt.Sprintf("%s\n[%d bytes cut]\n%s", head, len(text)-2*half, tail)
-}
-
-// requestedLines returns the Requested files section: one line for each path the return declared beyond the task's
-// owned list, given as declared, and each path the worktree changed outside the task's files, in that order and once
-// each, saying whether it exists at the base and who holds it (holderOf).
-func requestedLines(
-	ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, declared, changed []string, peers []Peer,
-) []string {
-	var paths []string
-	for _, path := range declared {
-		if !slices.Contains(paths, path) {
-			paths = append(paths, path)
-		}
-	}
-	for _, path := range changed {
-		if !slices.Contains(task.Files, path) && !slices.Contains(paths, path) {
-			paths = append(paths, path)
-		}
-	}
-	existing := existsAtBase(ctx, host, repo, task.Build.Base, paths)
-	lines := make([]string, 0, len(paths))
-	for i, path := range paths {
-		exists := "new at the base"
-		if existing[i] {
-			exists = "exists at the base"
-		}
-		origin := "changed outside the task's files"
-		if slices.Contains(declared, path) {
-			origin = "asked for"
-		}
-		lines = append(lines, fmt.Sprintf("- %s: %s; %s; %s", path, origin, exists, holderOf(path, task, peers).Text))
-	}
-	return lines
-}
-
-// existsAtBase reports, for each of paths, whether it exists at base in repo on host. It asks in one git call for all
-// of them: `git cat-file --batch-check -z` gets each `<base>:<path>` NUL-terminated and answers each in input order,
-// with the object's line, `<oid> <type> <size>`, for a path that exists, or `<name> missing` for one that does not. A
-// failed call leaves every path new, as a failed `cat-file -e` for each path would.
-func existsAtBase(ctx context.Context, host hostexec.Host, repo, base string, paths []string) []bool {
-	exists := make([]bool, len(paths))
-	var names []byte
-	var asked []int
-	for i, path := range paths {
-		// A NUL ends a name for git, and per-path cat-file could never take such a path either, so it is not asked.
-		if strings.Contains(path, "\x00") {
-			continue
-		}
-		asked = append(asked, i)
-		names = append(names, base+":"+path+"\x00"...)
-	}
-	if len(asked) == 0 {
-		return exists
-	}
-	out, err := host.Git(ctx, hostexec.GitCall{
-		Dir: repo, Args: []string{"cat-file", "--batch-check", "-z"}, Stdin: names,
-	})
-	if err != nil {
-		return exists
-	}
-	// A path's answer is either its own name with " missing", which git echoes exactly, or one line for its object. The
-	// echoed name is matched, not the line count, so a path with a newline in it still lines up with its answer.
-	answers := string(out)
-	for _, i := range asked {
-		missing := base + ":" + paths[i] + " missing\n"
-		if strings.HasPrefix(answers, missing) {
-			answers = answers[len(missing):]
-			continue
-		}
-		var line string
-		line, answers, _ = strings.Cut(answers, "\n")
-		exists[i] = len(strings.Fields(line)) == objectFields
-	}
-	return exists
-}
-
-// objectFields is how many fields the answer for an object has in `git cat-file --batch-check`: its oid, type and size.
-const objectFields = 3
 
 // peerLines returns the Tasks section: each other open task and each accepted task not yet integrated, with its unit,
 // title, the lines naming its spec version when it is past version 1 (taskspec.Lines), its deliverable, files or

@@ -97,10 +97,11 @@ func TestWatchMeasuredDurationsGivenToTheMonitor(t *testing.T) {
 	}
 }
 
-// TestWatchMeasuredDurationsInTheOrchestratorPrompt checks that the Watch section of an orchestrator's prompt gives the
-// measured run time of each command of the repository's project, as the gate runs of the repository are recorded under
-// it, and the epic's rulings on escalated requests, oldest first, each as a `- ` line under its label.
-func TestWatchMeasuredDurationsInTheOrchestratorPrompt(t *testing.T) {
+// TestWatchPointsToMeasuredRunTimesInTheOrchestratorPrompt checks that the Watch section of an orchestrator's prompt
+// points to the measured run times of the repository's project, the command_metrics tool with the project the gate runs
+// of the repository are recorded under, and lists none of them, and gives the epic's rulings on escalated requests,
+// oldest first, each as a `- ` line under its label.
+func TestWatchPointsToMeasuredRunTimesInTheOrchestratorPrompt(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	ctx := context.Background()
@@ -127,13 +128,15 @@ func TestWatchMeasuredDurationsInTheOrchestratorPrompt(t *testing.T) {
 		t.Fatalf("orchestratorPrompt: %v", err)
 	}
 	want := "\n## Watch\n" + strings.Join([]string{
-		"Measured durations, the latest run of each command this repository has run, newest first:",
-		"- capture go test ./internal/build ran 1m30s",
+		measuredPointer(project),
 		"Earlier rulings on escalated requests, oldest first:",
 		"- T1 rerun (escalated): the spec keeps the old shape",
-	}, "\n") + "\n\n## Requested files\n"
+	}, "\n") + "\n\n## Tasks\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("prompt lacks the Watch section %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "go test ./internal/build ran") {
+		t.Errorf("prompt lists a measured run time, want only the pointer to command_metrics:\n%s", got)
 	}
 }
 

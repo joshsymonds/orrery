@@ -164,11 +164,13 @@ type WardenConfig struct {
 // wardenTaskPrefix heads the Task each warden step is labeled with: the prefix and the host the step is for.
 const wardenTaskPrefix = "warden:"
 
-// wardenAgentRole is the role a warden step runs under, and wardenAgentFallback is the role it runs under when that one
-// names no agent.
+// wardenAgentRole is the role a host warden step runs under, and wardenAgentFallback is the role it runs under when the
+// role file has no key for that one. fleetWardenAgentRole is the role the fleet warden's step runs under, which falls
+// back to wardenAgentRole and then to wardenAgentFallback.
 const (
-	wardenAgentRole     = "warden"
-	wardenAgentFallback = "planner"
+	wardenAgentRole      = "warden"
+	wardenAgentFallback  = "planner"
+	fleetWardenAgentRole = "fleet_warden"
 )
 
 // wardenStepRole is the role a warden step is started as, the stable name its step row stores.

@@ -42,6 +42,8 @@ func Defaults() []Entry {
 			},
 			MustNot: []string{
 				"The change introduces a security or data-loss failure with a reachable precondition.",
+				"The change breaks an existing consumer of the behavior it changes: a caller, reader or stored value " +
+					"outside the task's files that relied on the old behavior, and is still reachable, now gets a wrong result.",
 			},
 			Prompt: new(floorRole),
 			Model:  new("opus"),

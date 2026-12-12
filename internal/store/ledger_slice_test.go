@@ -200,3 +200,34 @@ func TestKnownFailuresSlice_LargeLedger(t *testing.T) {
 			len(none.Items), none.Others, sliceLedgerSize)
 	}
 }
+
+// TestKnownFailuresSlice_ManyReportedShowsTheMostReported checks the known failures of an epic that reported every
+// one of the 1,000 open items: the slice lists only the KnownFailuresShown items with the most occurrences, each whole,
+// and counts every other open item, the ones the epic reported among them, in Others, which OthersLine names the
+// failure tools for.
+func TestKnownFailuresSlice_ManyReportedShowsTheMostReported(t *testing.T) {
+	t.Parallel()
+	s := sliceLedger(t, nil)
+	for n := range KnownFailuresShown {
+		recordLedger(t, s, sliceEpicNoise, fmt.Sprintf("again:%d", n), sliceNoiseIdentity(n), 1_700_020_000+int64(n))
+	}
+	slice, err := s.KnownFailures(context.Background(), sliceEpicNoise)
+	if err != nil {
+		t.Fatalf("KnownFailures of the epic that reported every item: %v", err)
+	}
+	want := make([]string, 0, KnownFailuresShown)
+	for n := range KnownFailuresShown {
+		want = append(want, sliceNoiseIdentity(n).Test)
+	}
+	got := sliceTests(slice)
+	slices.Sort(got)
+	if !slices.Equal(got, want) || slice.Others != sliceLedgerSize-KnownFailuresShown {
+		t.Errorf("slice = %q with %d others, want the %d items reported twice, %q, and %d others",
+			got, slice.Others, KnownFailuresShown, want, sliceLedgerSize-KnownFailuresShown)
+	}
+	for _, item := range slice.Items {
+		if item.Occurrences != 2 {
+			t.Errorf("known item %+v, want it whole, with its two occurrences", item)
+		}
+	}
+}

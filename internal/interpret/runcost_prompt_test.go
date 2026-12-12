@@ -64,24 +64,29 @@ func costPromptFixture(t *testing.T, size int) (*store.Store, store.EpicRow, str
 }
 
 // TestCostPromptHoldsNoDiff: the cost reviewer's prompt, built by costReviewerStart, lists each task that a slowdown
-// names once, with its files and the command that prints its change, names each slowdown's tasks by number, and holds
-// no line of the change. A change of about 2 kB and one of about 2 MB give prompts of the same length.
+// names once by its number and title, then one line that points to each task's files and its diff command, names each
+// slowdown's tasks by number, and holds no file list and no line of the change. A change of about 2 kB and one of
+// about 2 MB give prompts of the same length.
 func TestCostPromptHoldsNoDiff(t *testing.T) {
 	t.Parallel()
 	s, epic, candidate := costPromptFixture(t, costPromptSmall)
 	prompt := costReviewerStartOf(t, s, epic, candidate).Prompt
 
-	t.Run("each_task_once_with_files_and_diff_command", func(t *testing.T) {
+	t.Run("each_task_once_then_the_pointer", func(t *testing.T) {
 		t.Parallel()
 		for n := 1; n <= costPromptTasks; n++ {
-			entry := fmt.Sprintf("- task %d %q, files %s", n, costPromptTitle(n), costPromptFile(n))
-			command := fmt.Sprintf("  diff: git diff %s %s -- %s", epic.Base, candidate, costPromptFile(n))
+			entry := fmt.Sprintf("- task %d %q\n", n, costPromptTitle(n))
 			if got := strings.Count(prompt, entry); got != 1 {
 				t.Errorf("prompt holds the entry %q %d times, want once:\n%s", entry, got, prompt)
 			}
-			if !strings.Contains(prompt, entry+"\n"+command) {
-				t.Errorf("prompt lacks the entry %q with its command %q:\n%s", entry, command, prompt)
+			if strings.Contains(prompt, costPromptFile(n)) {
+				t.Errorf("prompt lists task %d's file %s, want only the pointer:\n%s", n, costPromptFile(n), prompt)
 			}
+		}
+		pointer := fmt.Sprintf("- task %d %q\n%s", costPromptTasks, costPromptTitle(costPromptTasks),
+			costTasksPointer(epic.ID, epic.Base, candidate))
+		if !strings.HasSuffix(prompt, pointer) {
+			t.Errorf("prompt does not end with the last task and the pointer %q:\n%s", pointer, prompt)
 		}
 	})
 

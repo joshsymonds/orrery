@@ -967,10 +967,6 @@ func TestOrchestratorCheckGrantsAHeldFileWithOrWithoutItsHolders(t *testing.T) {
 	behind := openPeer(1, "shared.go")
 	behind.Task.Build.Held, behind.Task.Build.After = HeldWaiting, "2"
 	peers := []Peer{{Task: task}, behind, openPeer(2, "shared.go")}
-	if got := holderOf("shared.go", task, peers).Text; got !=
-		"owned by open T1 (implement, waiting) and owned by open T2 (implement)" {
-		t.Errorf("holder = %q, want both owners", got)
-	}
 	check := OrchestratorCheck(task, peers)
 	grant := func(after ...int64) []string {
 		return check(t.Context(), json.RawMessage(orchReturn(t, map[string]any{

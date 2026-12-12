@@ -27,7 +27,6 @@ const (
 // costTask is a task a slowdown names: its title and its files as the review lists them.
 type costTask struct {
 	title string
-	files []string
 }
 
 // reviewersWithCost returns the reviewers a review runs: own, the epic's enabled epic-stage reviewers in their order, and then
@@ -116,8 +115,9 @@ func costGateRun(slowdown runcost.Slowdown) string {
 }
 
 // costPrompt renders the prompt of the cost reviewer at revision: the epic's review prompt, the epic's intent, one block
-// per slowdown (costBlock), then the tasks the blocks name, each listed once with its files and its diff command
-// (costTaskLines). It holds no diff: the reviewer runs the diff commands it needs.
+// per slowdown (costBlock), then the tasks the blocks name, each listed once by its number and title, and the line that
+// points to each task's files and the diff command over them (costTasksPointer). It holds no diff and no file list: the
+// reviewer reads the files and runs the diff commands it needs.
 func costPrompt(epic store.EpicRow, revision string, slowdowns []runcost.Slowdown) string {
 	var intent []string
 	if epic.Intent != "" {
@@ -138,45 +138,65 @@ func costPrompt(epic store.EpicRow, revision string, slowdowns []runcost.Slowdow
 		lines = append(lines, "- none")
 	}
 	for _, seq := range slices.Sorted(maps.Keys(tasks)) {
-		lines = append(lines, costTaskLines(seq, tasks[seq], epic.Base, revision)...)
+		lines = append(lines, fmt.Sprintf("- task %d %q", seq, tasks[seq].title))
+	}
+	if len(tasks) > 0 {
+		lines = append(lines, costTasksPointer(epic.ID, epic.Base, revision))
 	}
 	return strings.Join(lines, "\n")
 }
 
-// costTasks returns each task the slowdowns name, by seq, with its title and its files as the review lists them. A task
-// named by several slowdowns is one entry.
+// costTasksPointer returns the line after the cost prompt's tasks: where each task's files are read, the epic_get tool
+// through the shell, and the command that prints its change from base to revision over them.
+func costTasksPointer(epic, base, revision string) string {
+	return fmt.Sprintf("Each task's files: `orrery tool epic_get` with {\"id\":%q,\"part\":\"task\",\"task\":\"T<n>\"} on "+
+		"stdin. Its change: `git diff %s %s -- <its files>`.", epic, base, revision)
+}
+
+// costTasks returns each task the slowdowns name, by seq, with its title. A task named by several slowdowns is one
+// entry.
 func costTasks(epic store.EpicRow, slowdowns []runcost.Slowdown) map[int64]costTask {
 	titles := make(map[int64]string, len(epic.Tasks))
 	for _, task := range epic.Tasks {
 		titles[task.Seq] = task.Title
 	}
-	files := make(map[int64][]string, len(epic.Tasks))
-	for _, task := range runCostTasks(epic.Tasks) {
-		files[task.Seq] = task.Files
-	}
 	tasks := make(map[int64]costTask)
 	for _, slowdown := range slowdowns {
 		for _, seq := range slowdown.Tasks {
-			tasks[seq] = costTask{title: titles[seq], files: files[seq]}
+			tasks[seq] = costTask{title: titles[seq]}
 		}
 	}
 	return tasks
 }
 
+// costHistoryShown is how many of a slowdown's history samples its block gives, newest first. The mean and deviation,
+// and the history's mean load, cover every sample.
+const costHistoryShown = runcost.MinHistory
+
 // costBlock returns the lines of one slowdown's block, the number-th of total: its gate and test, the candidate's
-// sample, each history sample newest first, the mean and deviation, whether it is new, the seconds added, the gate's
-// total added, the base run, and the numbers of the tasks that touch it.
+// sample, the newest costHistoryShown history samples, newest first, and, when there are more, how many and the mean
+// load of them all, then the mean and deviation, whether it is new, the seconds added, the gate's total added, the base
+// run, and the numbers of the tasks that touch it.
 func costBlock(number, total int, slowdown runcost.Slowdown) []string {
+	history := slowdown.History
+	label := "History, newest first:"
+	if len(history) > costHistoryShown {
+		label = fmt.Sprintf("History, newest %d of %d (the mean, the deviation and the mean load cover all %d):",
+			costHistoryShown, len(history), len(history))
+	}
 	lines := []string{
 		costHeader(number, total, slowdown),
 		"Candidate " + costSampleText(slowdown.Candidate),
-		"History, newest first:",
+		label,
 	}
-	if len(slowdown.History) == 0 {
+	if len(history) == 0 {
 		lines = append(lines, "- none")
 	}
-	for _, sample := range slowdown.History {
+	for _, sample := range history[:min(len(history), costHistoryShown)] {
 		lines = append(lines, "- "+costSampleText(sample))
+	}
+	if len(history) > costHistoryShown {
+		lines = append(lines, "History mean load: "+costMeanLoad(history))
 	}
 	lines = append(lines,
 		fmt.Sprintf("Mean %s s, deviation %s s, new: %s",
@@ -215,18 +235,21 @@ func costHeader(number, total int, slowdown runcost.Slowdown) string {
 		number, total, slowdown.Test, slowdown.Package, costGateRun(slowdown))
 }
 
-// costTaskLines returns the entry of a task in the tasks section: its number, its title and its files, and on the
-// line after, the command that prints its change from base to revision over those files. A task with no files has no
-// command.
-func costTaskLines(seq int64, task costTask, base, revision string) []string {
-	if len(task.files) == 0 {
-		return []string{fmt.Sprintf("- task %d %q, no files", seq, task.title)}
+// costMeanLoad returns the mean load of the samples that recorded one, with how many did, or that none was recorded.
+func costMeanLoad(samples []runcost.Sample) string {
+	var sum float64
+	var recorded int
+	for _, sample := range samples {
+		if sample.Load != nil {
+			sum += *sample.Load
+			recorded++
+		}
 	}
-	command := costShellWords(slices.Concat([]string{"git", "diff", base, revision, "--"}, task.files))
-	return []string{
-		fmt.Sprintf("- task %d %q, files %s", seq, task.title, costShellWords(task.files)),
-		"  diff: " + command,
+	if recorded == 0 {
+		return "load not recorded"
 	}
+	return fmt.Sprintf("%s over the %d runs that recorded one", strconv.FormatFloat(sum/float64(recorded), 'f', 2, 64),
+		recorded)
 }
 
 // costShellSafe holds the characters a shell word may hold unquoted.

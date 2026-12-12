@@ -303,7 +303,7 @@ in
       type = lib.types.attrsOf lib.types.str;
       default = { };
       example = {
-        planner = "opus-high-ro";
+        planner = "opus-high";
       };
       description = ''
         Agent each role runs under, keyed by role name. Written to

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
@@ -360,6 +361,40 @@ func TestReviewPromptListsOnlyTheTasksOwnEvidence(t *testing.T) {
 	}
 }
 
+// TestReviewPromptFloorSaysWhatIsAlreadyProven: the floor reviewer's prompt ends the change with what the build's runs
+// already proved: the gate the implementer's commit passed, and the red run at the base and the green run at the
+// revision with their exits, verdicts and reasons. A run that has not ended and a gate check that did not pass are left
+// out, and another reviewer's prompt has no such section.
+func TestReviewPromptFloorSaysWhatIsAlreadyProven(t *testing.T) {
+	t.Parallel()
+	ended := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	task := briefTask()
+	task.Red = &store.EvidenceRun{
+		Revision: "base1", Exit: 1, Verdict: "fails", JudgeReason: "TestBrief fails", Ended: ended,
+	}
+	task.Green = &store.EvidenceRun{Revision: "rev1", Exit: 0, Verdict: "holds", JudgeReason: "TestBrief passes",
+		Ended: ended}
+	gate := store.StepCheck{Name: "gate", OK: true, Round: 2}
+	got := ReviewPrompt(briefEpic(), task, "floor", "base1", "rev1", gate, nil)
+	want := "Inspect it with `git diff base1 rev1`.\n" + floorProvenHeading + "\n" +
+		"- the task's gate check passed on the implementer's commit in round 2\n" +
+		"- the task's capture, red at the base base1: exit 1, verdict fails: TestBrief fails\n" +
+		"- the task's capture, green at the revision rev1: exit 0, verdict holds: TestBrief passes"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("floor review prompt\n got:\n%s\nwant it to end:\n%s", got, want)
+	}
+
+	task.Green.Ended = time.Time{}
+	got = ReviewPrompt(briefEpic(), task, "floor", "base1", "rev1", store.StepCheck{Name: "gate", OK: false}, nil)
+	if strings.Contains(got, "green at the revision") || strings.Contains(got, "passed on the implementer's commit") {
+		t.Errorf("floor review prompt names an unended green run or a failed gate as proven:\n%s", got)
+	}
+	if other := ReviewPrompt(briefEpic(), task, "conformance", "base1", "rev1", gate, nil); strings.Contains(other,
+		floorProvenHeading) {
+		t.Errorf("a reviewer other than the floor is told what is already proven:\n%s", other)
+	}
+}
+
 func TestReviewPromptEmptySectionsPrintNone(t *testing.T) {
 	t.Parallel()
 	epic := store.EpicRow{ID: "repo/epic-x", Title: "Build the task"}
@@ -419,7 +454,7 @@ func TestReviewersHaveNoRepository_TaskStageGateOutputReviewerOfAnyNameGetsBothS
 			t.Parallel()
 			epic := reviewEpic(name, true)
 			got := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", gate, base)
-			plain := ReviewPrompt(epic, briefTask(), "floor", "base1", "rev1", gate, base)
+			plain := ReviewPrompt(epic, briefTask(), "plain", "base1", "rev1", gate, base)
 			if want := plain + "\n" + wantSection; got != want {
 				t.Fatalf("review prompt\n got:\n%s\nwant:\n%s", got, want)
 			}

@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,39 +11,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-func TestCutMiddleKeepsBothEndsAndSaysWhatItCut(t *testing.T) {
-	t.Parallel()
-	if got := cutMiddle("short", 10); got != "short" {
-		t.Errorf("cutMiddle(short) = %q, want it whole", got)
-	}
-	got := cutMiddle("aaaaXXXXXXXXbbbb", 8)
-	if got != "aaaa\n[8 bytes cut]\nbbbb" {
-		t.Errorf("cutMiddle = %q, want both ends with the cut named", got)
-	}
-}
-
-func TestRequestedLinesNameEachPathOnceWithItsHolder(t *testing.T) {
-	t.Parallel()
-	setup := newStartSetup(t)
-	repo := setup.epic.Repository
-	base := commitOff(t, repo, setup.base, "present.go", "package present\n")
-	task := store.EpicTask{Seq: 1, Files: []string{"mine.go"}, Status: taskOpen, Build: store.TaskBuild{Base: base}}
-	peers := []Peer{{Task: task}, openPeer(2, "owned.go"), acceptedPeer(3, "changed.go")}
-	got := requestedLines(
-		context.Background(), hostexec.NewLocal(), repo, task, []string{"present.go", "owned.go", ".git/x"},
-		[]string{"mine.go", "changed.go", "present.go"}, peers,
-	)
-	want := []string{
-		"- present.go: asked for; exists at the base; free",
-		"- owned.go: asked for; new at the base; owned by open T2 (implement)",
-		"- .git/x: asked for; new at the base; refused: inside a .git directory",
-		"- changed.go: changed outside the task's files; new at the base; changed by accepted T3, not yet integrated",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("requestedLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
 
 func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing.T) {
 	t.Parallel()
@@ -159,14 +127,18 @@ func TestReturnLinesCarryTheWholeReturnAndEachSendBack(t *testing.T) {
 func TestReadWorktreeOfAMissingPathSaysItCouldNotBeRead(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gone")
-	lines := readWorktree(context.Background(), hostexec.NewLocal(), path, "base").lines()
+	lines := readWorktree(context.Background(), hostexec.NewLocal(), path, "base", nil).lines()
 	if len(lines) != 2 || lines[0] != "Path: "+path ||
 		!strings.HasPrefix(lines[1], "The worktree could not be read: ") {
 		t.Errorf("lines = %q, want the path and why it could not be read", lines)
 	}
 }
 
-func TestReadWorktreeShowsUncommittedAndUntrackedWork(t *testing.T) {
+// TestReadWorktreeCountsWorkAndPointsToGit: the Worktree section gives the worktree's path, HEAD and base, how many
+// commits it has since the base, how many paths changed from the base with staged, uncommitted and untracked work
+// included, of them how many are outside the task's files and how many are untracked, and the git commands that read
+// them there. It lists no path and no line of the diff, however many untracked files the worktree holds.
+func TestReadWorktreeCountsWorkAndPointsToGit(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t)
 	path := filepath.Join(t.TempDir(), "implement")
@@ -179,17 +151,34 @@ func TestReadWorktreeShowsUncommittedAndUntrackedWork(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(path, "tracked.go"), "package tracked\n")
+	writeFile(t, filepath.Join(path, "mine.go"), "package mine // committed-marker\n")
+	buildRun(t, path, "add", "mine.go")
+	buildRun(t, path, "commit", "-q", "-m", "mine")
+	writeFile(t, filepath.Join(path, "tracked.go"), "package tracked // staged-marker\n")
 	buildRun(t, path, "add", "tracked.go")
-	writeFile(t, filepath.Join(path, "untracked.go"), "package untracked\n")
-	tree := readWorktree(context.Background(), hostexec.NewLocal(), path, setup.base)
-	if !slices.Equal(tree.changed, []string{"tracked.go", "untracked.go"}) {
-		t.Errorf("changed = %v, want the staged and the untracked file", tree.changed)
+	const untracked = 300
+	for i := range untracked {
+		writeFile(t, filepath.Join(path, "cache", fmt.Sprintf("entry%03d", i)), "cached\n")
+	}
+	tree := readWorktree(context.Background(), hostexec.NewLocal(), path, setup.base, []string{"mine.go"})
+	head := strings.TrimSpace(buildRun(t, path, "rev-parse", "HEAD"))
+	want := []string{
+		"Path: " + path,
+		"HEAD: " + head,
+		"Base: " + setup.base,
+		"Commits since the base: 1",
+		fmt.Sprintf("Paths changed from the base, uncommitted work included: %d, of which %d are outside the task's "+
+			"files and %d are untracked", untracked+2, untracked+1, untracked),
+		fmt.Sprintf("Read them in the worktree with git: `git -C %[1]s status --short`, `git -C %[1]s log --oneline "+
+			"%[2]s..HEAD`, `git -C %[1]s diff --stat %[2]s` and `git -C %[1]s diff %[2]s`.", path, setup.base),
+	}
+	if got := tree.lines(); !slices.Equal(got, want) {
+		t.Errorf("Worktree section =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	text := strings.Join(tree.lines(), "\n")
-	for _, want := range []string{"HEAD: " + setup.base, "A  tracked.go", "?? untracked.go", "+package tracked"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("Worktree section lacks %q:\n%s", want, text)
+	for _, listed := range []string{"cache/entry", "tracked.go", "committed-marker", "staged-marker"} {
+		if strings.Contains(text, listed) {
+			t.Errorf("Worktree section lists %q, want counts and pointers only:\n%s", listed, text)
 		}
 	}
 }
