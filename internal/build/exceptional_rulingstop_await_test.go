@@ -9,16 +9,19 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stopPending runs Exceptional on the task's run, whose step returns a stop with reason, and waits until the ruling waits
-// on the stopped run's end. It returns the channel Exceptional's error arrives on, and the wake that makes the ruling
-// read the stopped run again.
-func (fx *excFixture) stopPending(reason string) (<-chan error, func()) {
+// stopAwaitReason is the reason the stops of these tests give.
+const stopAwaitReason = "the run hangs on a fifo nothing writes"
+
+// stopPending runs Exceptional on the task's run, whose step returns a stop with stopAwaitReason, and waits until the
+// ruling waits on the stopped run's end. It returns the channel Exceptional's error arrives on, and the wake that makes
+// the ruling read the stopped run again.
+func (fx *excFixture) stopPending() (<-chan error, func()) {
 	fx.t.Helper()
 	result := make(chan error, 1)
 	go func() { result <- fx.runner.Exceptional(context.Background(), excRun(excAllChoices()...)) }()
 	fx.awaitStart(result)
 	wake := fx.awaitWake(result)
-	fx.steps.finish(excDone(`{"choice":"stop","reason":"` + reason + `"}`))
+	fx.steps.finish(excDone(`{"choice":"stop","reason":"` + stopAwaitReason + `"}`))
 	wake()
 	return result, fx.awaitWake(result)
 }
@@ -42,8 +45,7 @@ func (fx *excFixture) onlyEnd(result <-chan error) excEnd {
 func TestRulingStopAwaitRunEndedOnItsOwn(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
-	const reason = "the run hangs on a fifo nothing writes"
-	result, wake := fx.stopPending(reason)
+	result, wake := fx.stopPending()
 	exit := 0
 	fx.store.recordGranted(store.ProcessRun{
 		KeyLines: []string{"=== RUN TestFifo"}, Stdout: "waiting on the fifo", Exit: &exit,
@@ -52,7 +54,7 @@ func TestRulingStopAwaitRunEndedOnItsOwn(t *testing.T) {
 	fx.runs.endGrant()
 	wake()
 	end := fx.onlyEnd(result)
-	want := reason + "\nThe run ended on its own before the stop reached it, with exit 0.\n" +
+	want := stopAwaitReason + "\nThe run ended on its own before the stop reached it, with exit 0.\n" +
 		"Key lines:\n=== RUN TestFifo\nNewest stdout:\nwaiting on the fifo"
 	if end.to.Failure != want || !strings.Contains(end.park, want) {
 		t.Errorf("failure %q park %q, want %q: the reason, the line that the run ended on its own, and its output",
@@ -65,12 +67,11 @@ func TestRulingStopAwaitRunEndedOnItsOwn(t *testing.T) {
 func TestRulingStopAwaitNoRowKept(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
-	const reason = "the run hangs on a fifo nothing writes"
-	result, wake := fx.stopPending(reason)
+	result, wake := fx.stopPending()
 	fx.runs.endGrant()
 	wake()
 	end := fx.onlyEnd(result)
-	want := reason + "\nNo output was kept from the stopped run."
+	want := stopAwaitReason + "\nNo output was kept from the stopped run."
 	if end.to.Failure != want || !strings.Contains(end.park, want) {
 		t.Errorf("failure %q park %q, want %q: the reason and that no output was kept",
 			end.to.Failure, end.park, want)
@@ -90,16 +91,15 @@ func TestRulingStopAwaitNoRowKept(t *testing.T) {
 func TestRulingStopAwaitEarlierAttemptNotTaken(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
-	const reason = "the run hangs on a fifo nothing writes"
 	exit := 0
 	fx.store.recordGranted(store.ProcessRun{
 		Stdout: "earlier attempt output", Exit: &exit, Ended: excNow().Add(-time.Minute),
 	})
-	result, wake := fx.stopPending(reason)
+	result, wake := fx.stopPending()
 	fx.runs.endGrant()
 	wake()
 	end := fx.onlyEnd(result)
-	want := reason + "\nNo output was kept from the stopped run."
+	want := stopAwaitReason + "\nNo output was kept from the stopped run."
 	if end.to.Failure != want {
 		t.Errorf("failure %q, want %q: the row that ended before the stop is not the stopped run", end.to.Failure, want)
 	}
@@ -110,8 +110,7 @@ func TestRulingStopAwaitEarlierAttemptNotTaken(t *testing.T) {
 func TestRulingStopAwaitWaitsWhileGrantRuns(t *testing.T) {
 	t.Parallel()
 	fx := newExcFixture(t)
-	const reason = "the run hangs on a fifo nothing writes"
-	result, wake := fx.stopPending(reason)
+	result, wake := fx.stopPending()
 	wake()
 	again := fx.awaitWake(result)
 	if len(fx.store.ends) != 0 {
@@ -120,7 +119,7 @@ func TestRulingStopAwaitWaitsWhileGrantRuns(t *testing.T) {
 	fx.store.recordStopped(store.ProcessRun{KeyLines: []string{"=== RUN TestFifo"}})
 	again()
 	end := fx.onlyEnd(result)
-	if want := reason + "\nKey lines:\n=== RUN TestFifo"; end.to.Failure != want {
+	if want := stopAwaitReason + "\nKey lines:\n=== RUN TestFifo"; end.to.Failure != want {
 		t.Errorf("failure %q, want %q: the try ends with the stopped row's key lines", end.to.Failure, want)
 	}
 }
