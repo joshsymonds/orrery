@@ -467,7 +467,7 @@ func unansweredRuling(
 		}
 	case ExceptionalSendBack:
 		got := <-readopted
-		if got.err != nil || !got.result.TimedOut || !strings.Contains(got.result.Reason, "killed by a ruling") {
+		if got.err != nil || !got.result.TimedOut || !strings.Contains(got.result.Reason, "stopped by a ruling") {
 			t.Fatalf("send back outcome = %+v, %v, want the gate killed by its ruling", got.result, got.err)
 		}
 		requireEnded(t, g)
