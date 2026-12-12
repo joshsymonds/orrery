@@ -3532,6 +3532,15 @@ SELECT * FROM notice_history WHERE alert_id = ? AND alert_id <> '';
 -- name: ListOpenAlertNoticeHistory :many
 SELECT * FROM notice_history WHERE alert_id <> '' AND cleared = 0 ORDER BY time, id;
 
+-- name: GetNewestAlertNoticeHistory :one
+SELECT * FROM notice_history
+WHERE alert_id <> '' AND host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+ORDER BY id DESC LIMIT 1;
+
+-- name: SetAlertNoticeHistoryBody :exec
+UPDATE notice_history SET body = ? WHERE alert_id = ? AND alert_id <> '';
+
 -- name: MarkAlertNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1 WHERE alert_id = ? AND cleared = 0;
 

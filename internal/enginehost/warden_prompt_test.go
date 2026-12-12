@@ -49,15 +49,17 @@ func wardenTestInput(loadErr string) WardenPromptInput {
 	}
 }
 
-// TestWardenBoard checks that the warden's prompt holds, in order, its role, the host's board with each running and
-// waiting request and the host's pressure, memory, gate slice and load, why the step woke, the last step's decision,
-// and the choices, and that it holds no epic's history.
+// TestWardenBoard checks that the warden's prompt holds, in order, its role, who hears what, the host's board with each
+// running and waiting request and the host's pressure, memory, gate slice and load, why the step woke, the last step's
+// decision, what stands with the owner and in the failure ledger, and the choices, and that it holds no epic's history.
 func TestWardenBoard(t *testing.T) {
 	t.Parallel()
 	prompt := WardenPrompt(wardenTestInput(""))
 	parts := []string{
 		"You are the warden of host box. You keep this host's heavy work draining",
 		"You are read-only: you change nothing except through the choice you return,",
+		"Who hears what. The owner hears from you only what is the owner's call:",
+		"A fault of the engine is not the owner's call:",
 		"Board of host box, read at 2026-11-30T12:00:00Z.",
 		"Running (1):",
 		`- ref cap-1, grant g1, epic epic-a, kind capture, argv ["gradle","test"]. ` +
@@ -71,12 +73,16 @@ func TestWardenBoard(t *testing.T) {
 		"Woken at 2026-11-30T12:00:00Z by behind forecast, check.",
 		"- cap-1 of epic-a has run 2m30s, past its expected run of 1m0s",
 		"Your last step decided: wait: kept the queue",
+		"No notice of yours stands with the owner, so a tell alerts the owner.",
+		"The failure ledger holds no fault you reported.",
 		"Any choice may carry nextCheckSeconds.",
+		"Any choice but tell may carry cleared,",
 		"- reorder: requests,",
 		"- cancel: capture,",
 		"- ask: epic, briefs,",
 		"- wait: keep the queue as it is.",
-		"- tell: words,",
+		"- tell: cause and words,",
+		"- report: cause and words,",
 	}
 	at := 0
 	for _, part := range parts {

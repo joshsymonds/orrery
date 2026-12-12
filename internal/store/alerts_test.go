@@ -246,3 +246,57 @@ func TestAlertStoreNoticeAlertID(t *testing.T) {
 		t.Fatalf("Notices after a second put = %+v, %v, want state idle and alert id alert-1", notices, err)
 	}
 }
+
+func TestAlertStoreNewestOfKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openSyncStore(t)
+	key := NoticeHistoryKey{Alert: "queue warden on box"}
+	if _, err := s.NewestAlert(ctx, key); !errors.Is(err, ErrNoAlert) {
+		t.Fatalf("NewestAlert of a key with no alert: %v, want ErrNoAlert", err)
+	}
+	older := alertStoreRow("alert-1", 1_700_000_200)
+	older.Key = key
+	newer := alertStoreRow("alert-2", 1_700_000_100)
+	newer.Key = key
+	other := alertStoreRow("alert-3", 1_700_000_300)
+	for _, row := range []AlertRow{older, newer, other} {
+		recordAlertOK(t, s, row)
+	}
+	// The newest is the last recorded, whatever its time says, and a clear does not change which it is.
+	if _, err := s.ClearAlert(ctx, "alert-2", 1_700_000_400, "seen"); err != nil {
+		t.Fatalf("ClearAlert: %v", err)
+	}
+	got, err := s.NewestAlert(ctx, key)
+	if err != nil || got.ID != "alert-2" || got.ClearedReason != "seen" {
+		t.Fatalf("NewestAlert = %+v, %v, want alert-2, cleared as seen", got, err)
+	}
+}
+
+func TestAlertStoreChangeBody(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openSyncStore(t)
+	row := alertStoreRow("alert-1", 1_700_000_100)
+	recordAlertOK(t, s, row)
+	if _, err := s.ChangeAlertBody(ctx, "missing", "new words"); !errors.Is(err, ErrNoAlert) {
+		t.Fatalf("ChangeAlertBody of an unknown id: %v, want ErrNoAlert", err)
+	}
+	want := row
+	want.Body = "new words"
+	changed, err := s.ChangeAlertBody(ctx, "alert-1", "new words")
+	if err != nil || !reflect.DeepEqual(changed, want) {
+		t.Fatalf("ChangeAlertBody = %+v, %v, want the alert with the new body %+v", changed, err, want)
+	}
+	if got := alertOK(t, s, "alert-1"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Alert after the change = %+v, want %+v", got, want)
+	}
+	if _, err = s.ClearAlert(ctx, "alert-1", 1_700_000_200, "dismissed"); err != nil {
+		t.Fatalf("ClearAlert: %v", err)
+	}
+	changed, err = s.ChangeAlertBody(ctx, "alert-1", "later words")
+	if err != nil || changed.Body != "later words" || changed.Cleared != 1_700_000_200 ||
+		changed.ClearedReason != "dismissed" {
+		t.Fatalf("ChangeAlertBody of a cleared alert = %+v, %v, want the new body and the clear kept", changed, err)
+	}
+}

@@ -18,7 +18,9 @@ const (
 // WardenPromptInput is what WardenPrompt writes a warden step's prompt from. Board is the host's board as the step reads
 // it, and Load is the host's load, with LoadErr saying why the load could not be read. Exceptional holds the marked runs
 // with no task that the step rules on. Wake is the wake that started the step, and Last is what the warden's previous
-// step decided, when it has one.
+// step decided, when it has one. Told is the notice of the warden that stands with the owner, when Standing says one
+// does. Reports is the faults the warden reported that the failure ledger still holds, under Home, the repository the
+// warden's steps run in.
 type WardenPromptInput struct {
 	Board       grants.Board
 	Load        node.Load
@@ -26,6 +28,10 @@ type WardenPromptInput struct {
 	Exceptional []ExceptionalRun
 	Wake        grants.WardenWake
 	Last        string
+	Told        WardenTold
+	Standing    bool
+	Home        string
+	Reports     WardenReports
 }
 
 // wardenRole opens a warden prompt. Its one %s is the host.
@@ -41,6 +47,8 @@ const wardenChoices = `
 Return one choice as JSON, for example {"choice":"wait","reason":"memory is settling","nextCheckSeconds":60}. The
 fields are choice, the arguments of that choice, reason, which says why you decided as you did, and nextCheckSeconds,
 which asks for a check of this host after that many seconds (0 asks for none). Any choice may carry nextCheckSeconds.
+Any choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then
+alerts the owner once that it cleared, with your reason and this board.
 
 - reorder: requests, the ids of waiting requests in the order they should run. The engine moves those requests to the
   front of the queue in that order.
@@ -49,8 +57,11 @@ which asks for a check of this host after that many seconds (0 asks for none). A
 - ask: epic, briefs, the ids of the briefs the question concerns, and ask, the question. The engine messages that
   epic's gatherer, or the next one.
 - wait: keep the queue as it is.
-- tell: words, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this
-  board.
+- tell: cause and words, one notice for the owner, for what is the owner's call. The engine sends the owner the words
+  and this board under the cause, and alerts the owner only when the cause is not the standing notice's. Name
+  nextCheckSeconds with it, so that you look again and can return cleared once it no longer holds.
+- report: cause and words, a fault of the engine. The engine records the words and this board in the failure ledger
+  under the cause, and tells the owner nothing.
 - let_run: run, the grant of an exceptional run listed above, and nextCheckSeconds, above zero, after which the run is
   looked at again. The run goes on until then.
 - rerun: run, the grant of an exceptional run listed above, and reason. The engine stops the run to rerun it on its own
@@ -63,18 +74,23 @@ which asks for a check of this host after that many seconds (0 asks for none). A
   maker with your reason. If the host reads again first, the request is judged by its readings as any other.
 `
 
-// WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
-// host, the marked runs the step rules on, why the step woke, what the previous step decided when there is one, and the
-// choices. It holds no epic's history: a step judges from the board and those runs alone.
+// WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, who hears what
+// (wardenOwnerRole), the board of the host, the marked runs the step rules on, why the step woke, what the previous
+// step decided when there is one, the notice of the warden that stands with the owner, the faults it reported that
+// the failure ledger still holds, and the choices. It holds no epic's history: a step judges from the board and those
+// alone.
 func WardenPrompt(in WardenPromptInput) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, wardenRole, in.Board.Host)
+	out.WriteString(wardenOwnerRole)
 	out.WriteString(wardenBoardText(in))
 	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
 	out.WriteString(wardenWakeText(in.Wake))
 	if in.Last != "" {
 		fmt.Fprintf(&out, "\nYour last step decided: %s\n", in.Last)
 	}
+	out.WriteString(wardenToldText(in.Told, in.Standing, wardenBoardHead))
+	out.WriteString(wardenReportsText(in.Home, QueueWardenName(in.Board.Host), in.Reports))
 	out.WriteString(wardenChoices)
 	return out.String()
 }
@@ -84,7 +100,7 @@ func WardenPrompt(in WardenPromptInput) string {
 func wardenBoardText(in WardenPromptInput) string {
 	board := in.Board
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nBoard of host %s, read at %s.\n", board.Host, board.At.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&out, "\n"+wardenBoardHead+"%s, read at %s.\n", board.Host, board.At.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&out, "Running (%d):\n", len(board.Running))
 	if len(board.Running) == 0 {
 		out.WriteString("- none\n")

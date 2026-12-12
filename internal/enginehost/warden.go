@@ -26,15 +26,18 @@ type WardenChoice string
 
 // The choices a warden step makes. WardenReorder moves the host's waiting requests into a new order. WardenCancel
 // cancels a capture. WardenAsk sends a question to the gatherers of an epic. WardenWait does nothing and checks again
-// later. WardenTell tells the owner of the host what the warden has seen. WardenLetRun, WardenRerun and WardenMove rule
-// on a marked run with no task: the run goes on, reruns on its host, or reruns on the host Host names. WardenAdmit
-// admits a request that waits because the host's state cannot be read, on the host, without readings.
+// later. WardenTell tells the owner of the host what is the owner's call, under the cause it names. WardenReport records
+// a fault of the engine in the failure ledger, under the cause it names, and tells the owner nothing. WardenLetRun,
+// WardenRerun and WardenMove rule on a marked run with no task: the run goes on, reruns on its host, or reruns on the
+// host Host names. WardenAdmit admits a request that waits because the host's state cannot be read, on the host,
+// without readings.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
 	WardenAsk     WardenChoice = "ask"
 	WardenWait    WardenChoice = "wait"
 	WardenTell    WardenChoice = "tell"
+	WardenReport  WardenChoice = "report"
 	WardenLetRun  WardenChoice = "let_run"
 	WardenRerun   WardenChoice = "rerun"
 	WardenMove    WardenChoice = "move"
@@ -46,9 +49,10 @@ const WardenMaker = "warden"
 
 // WardenReturn is what a warden step returns. Choice names the decision, and the fields after it carry the arguments of
 // that choice: Requests for WardenReorder, Request for WardenAdmit, Capture for WardenCancel, Epic, Briefs and Ask for
-// WardenAsk, Words for WardenTell, and for the choices on an exceptional run, Run, the grant of the run, and Host for
-// WardenMove. Reason says why the step decided as it did. NextCheckSeconds asks for a check of the host after that many
-// seconds.
+// WardenAsk, Cause and Words for WardenTell and WardenReport, and for the choices on an exceptional run, Run, the grant
+// of the run, and Host for WardenMove. Reason says why the step decided as it did. NextCheckSeconds asks for a check of
+// the host after that many seconds. Cleared says that what the warden's standing notice told the owner no longer
+// holds, with any choice but WardenTell, which replaces or changes that notice itself.
 type WardenReturn struct {
 	Choice           WardenChoice `json:"choice"`
 	Requests         []string     `json:"requests"`
@@ -57,7 +61,9 @@ type WardenReturn struct {
 	Epic             string       `json:"epic"`
 	Briefs           []string     `json:"briefs"`
 	Ask              string       `json:"ask"`
+	Cause            string       `json:"cause"`
 	Words            string       `json:"words"`
+	Cleared          bool         `json:"cleared"`
 	Run              string       `json:"run"`
 	Host             string       `json:"host"`
 	Reason           string       `json:"reason"`
@@ -85,15 +91,11 @@ type WardenGatherers interface {
 	Ask(ctx context.Context, epic string, briefs []string, text string) error
 }
 
-// WardenOwner is how the warden tells the owner of a host what it has seen, with the board it read.
-type WardenOwner interface {
-	Tell(ctx context.Context, host, words, board string)
-}
-
-// WardenStore is the part of the store the warden reads its open steps and the process runs of a command from.
-// CommandRuns reads the runs of a command in a repository, newest first, which the exceptional-run watch compares a
-// run with.
+// WardenStore is the part of the store the warden reads its open steps and the process runs of a command from, and
+// the failure ledger it records its faults in (WardenLedger). CommandRuns reads the runs of a command in a repository,
+// newest first, which the exceptional-run watch compares a run with.
 type WardenStore interface {
+	WardenLedger
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
 	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
 }
@@ -150,12 +152,13 @@ const wardenStepRole = "warden"
 const wardenMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
 
 // wardenSchema is the schema a warden step's return follows. Its status is done only: a return that is not done is not
-// a choice, and the step checks it again. The choice names one of the engine's nine choices, and each field carries
+// a choice, and the step checks it again. The choice names one of the engine's ten choices, and each field carries
 // the argument of the choice it names.
 const wardenSchema = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
 	`"properties":{` +
 	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
-	`"choice":{"type":"string","enum":["reorder","cancel","ask","wait","tell","let_run","rerun","move","admit"],` +
+	`"choice":{"type":"string",` +
+	`"enum":["reorder","cancel","ask","wait","tell","report","let_run","rerun","move","admit"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"run":{"type":"string",` +
 	`"description":"for let_run, rerun and move: the grant of the exceptional run the choice rules on"},` +
@@ -169,7 +172,12 @@ const wardenSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"briefs":{"type":"array","items":{"type":"string"},` +
 	`"description":"for ask: the ids of the briefs the question concerns"},` +
 	`"ask":{"type":"string","description":"for ask: the question that narrows or combines the briefs"},` +
-	`"words":{"type":"string","description":"for tell: the notice for the owner"},` +
+	`"cause":{"type":"string","description":"for tell and report: a short name for what it is about, ` +
+	`kept the same for as long as it is about the same thing"},` +
+	`"words":{"type":"string",` +
+	`"description":"for tell: the notice for the owner; for report: the fault, for the failure ledger"},` +
+	`"cleared":{"type":"boolean",` +
+	`"description":"true when what your standing notice told the owner no longer holds; not with tell"},` +
 	`"reason":{"type":"string",` +
 	`"description":"why the step decided as it did; cancel records it on its capture, admit on its request"},` +
 	`"nextCheckSeconds":{"type":"integer",` +
@@ -387,10 +395,13 @@ func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWak
 // runs on the controller, read-only at the HEAD of the warden's home there, whatever host it judges: the board it judges
 // is read from the broker, which runs on the controller, and its choices are carried out there, so nothing it needs is
 // on the host it judges, and a host that takes no work still has its warden. The prompt holds the marked runs the warden
-// rules on host.
+// rules on host, the notice of the warden that stands with the owner, and the faults it reported that the failure
+// ledger still holds.
 func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake, last string) (string, error) {
 	in := w.read(ctx, host)
-	if !w.startsStep(ctx, host, in.Board, wake) {
+	name := QueueWardenName(host)
+	in.Told, in.Standing = w.cfg.Owner.Told(ctx, name)
+	if !w.startsStep(ctx, host, in.Board, wake, in.Standing) {
 		return "", nil
 	}
 	if w.cfg.Home == nil {
@@ -407,6 +418,8 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	in.Wake = wake
 	in.Last = last
 	in.Exceptional = w.ruledExceptional(ctx, host, in)
+	in.Home = home
+	in.Reports = wardenReports(ctx, w.cfg.Store, home, name)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
 		Agent:       agent,
 		Prompt:      WardenPrompt(in),
@@ -430,9 +443,12 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 
 // startsStep reports whether the wake on host, whose board is board, starts a step. An exceptional wake with a run the
 // warden rules starts one. An exceptional wake with nothing for the warden to rule, and no other reason, starts none:
-// the run it was woken for is its task's to rule. Any other wake starts one while a request waits on host, and none
-// when nothing waits there, since then the warden has nothing to judge.
-func (w *Warden) startsStep(ctx context.Context, host string, board grants.Board, wake grants.WardenWake) bool {
+// the run it was woken for is its task's to rule. Any other wake starts one while a request waits on host, or while a
+// notice of the warden stands with the owner, standing, since the warden judges whether that notice still holds. It
+// starts none when nothing waits there and no notice stands, since then the warden has nothing to judge.
+func (w *Warden) startsStep(
+	ctx context.Context, host string, board grants.Board, wake grants.WardenWake, standing bool,
+) bool {
 	if wakeHas(wake, grants.WakeExceptional) {
 		if len(ruledRuns(board)) > 0 {
 			return true
@@ -444,8 +460,9 @@ func (w *Warden) startsStep(ctx context.Context, host string, board grants.Board
 			return false
 		}
 	}
-	if len(board.Waiting) == 0 {
-		w.cfg.Logger.InfoContext(ctx, "warden wake with nothing waiting, so no step starts", "host", host)
+	if len(board.Waiting) == 0 && !standing {
+		w.cfg.Logger.InfoContext(ctx, "warden wake with nothing waiting and no notice standing, so no step starts",
+			"host", host)
 		return false
 	}
 	return true
@@ -520,17 +537,22 @@ func (w *Warden) subscribe(ctx context.Context, step string) (*StepSubscription,
 }
 
 // finish carries out the return of the step on host that ended as row says, and keeps its outcome for the host's next
-// step. A step that did not end with a choice tells the owner so, with the board. The step has ended, so its return is
-// carried out even when the warden is closing.
+// step. A step that did not end with a choice is handled by noChoice. A return that says the standing notice cleared
+// has the owner alerted of it once, unless its choice is a tell, which replaces or changes that notice itself. The step
+// has ended, so its return is carried out even when the warden is closing.
 func (w *Warden) finish(ctx context.Context, host string, row store.StepRow) {
 	ctx = context.WithoutCancel(ctx)
 	ret, err := wardenReturnOf(row)
 	if err != nil {
-		w.cfg.Owner.Tell(ctx, host, "the warden gave no choice: "+err.Error(), wardenBoardText(w.read(ctx, host)))
+		w.noChoice(ctx, host, row, err)
 		w.keepOutcome(host, "no choice: "+err.Error())
 		return
 	}
-	outcome := w.carryOut(ctx, host, ret)
+	outcome := w.carryOut(ctx, host, row, ret)
+	if ret.Cleared && ret.Choice != WardenTell {
+		text := wardenClearText(ret.Reason, wardenBoardText(w.read(ctx, host)))
+		outcome += "; " + wardenClearOutcome(w.cfg.Owner.Clear(ctx, QueueWardenName(host), text))
+	}
 	w.cfg.Logger.InfoContext(ctx, "warden choice carried out", "host", host, "choice", ret.Choice, "outcome", outcome)
 	w.keepOutcome(host, outcome)
 	if ret.NextCheckSeconds > 0 {
@@ -555,9 +577,24 @@ func wardenReturnOf(row store.StepRow) (WardenReturn, error) {
 	return ret, nil
 }
 
-// carryOut carries out the choice ret on host, and returns what happened, which the host's next step is told. A choice
-// the engine cannot carry out says why.
-func (w *Warden) carryOut(ctx context.Context, host string, ret WardenReturn) string {
+// noChoice handles a step on host that ended as row says without a choice, which cause explains. No choice is a fault of
+// the engine, so it is recorded in the failure ledger under the cause wardenNoChoiceCause. The host then has no warden
+// acting on what woke it, so the owner is told under the same cause, with the board: the first such step alerts the
+// owner, and each one after it changes that notice and alerts no one, until a later step returns it cleared.
+func (w *Warden) noChoice(ctx context.Context, host string, row store.StepRow, cause error) {
+	words := "the warden gave no choice: " + cause.Error()
+	board := wardenBoardText(w.read(ctx, host))
+	name := QueueWardenName(host)
+	rec := wardenFault(name, row, wardenNoChoiceCause, words, board)
+	if err := w.cfg.Store.RecordFailure(ctx, rec, w.cfg.Now()); err != nil {
+		w.cfg.Logger.ErrorContext(ctx, "record a warden step with no choice", "host", host, "step", row.ID, "err", err)
+	}
+	w.cfg.Owner.Tell(ctx, name, wardenNoChoiceCause, wardenNoticeText(words, board))
+}
+
+// carryOut carries out the choice ret on host, which the step that ended as row says returned, and returns what
+// happened, which the host's next step is told. A choice the engine cannot carry out says why.
+func (w *Warden) carryOut(ctx context.Context, host string, row store.StepRow, ret WardenReturn) string {
 	switch ret.Choice {
 	case WardenReorder:
 		return w.reorder(host, ret.Requests)
@@ -575,8 +612,11 @@ func (w *Warden) carryOut(ctx context.Context, host string, ret WardenReturn) st
 	case WardenWait:
 		return "wait: kept the queue"
 	case WardenTell:
-		w.cfg.Owner.Tell(ctx, host, ret.Words, wardenBoardText(w.read(ctx, host)))
-		return "tell: the owner was told"
+		text := wardenNoticeText(ret.Words, wardenBoardText(w.read(ctx, host)))
+		return wardenTellOutcome(w.cfg.Owner.Tell(ctx, QueueWardenName(host), ret.Cause, text), ret.Cause)
+	case WardenReport:
+		rec := wardenFault(QueueWardenName(host), row, ret.Cause, ret.Words, wardenBoardText(w.read(ctx, host)))
+		return wardenReportOutcome(ret.Cause, w.cfg.Store.RecordFailure(ctx, rec, w.cfg.Now()))
 	case WardenLetRun, WardenRerun, WardenMove:
 		return w.carryOutRun(ret)
 	case WardenAdmit:
@@ -695,8 +735,9 @@ func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Co
 
 // wardenChoiceFailures returns the faults of the choice of ret that board does not allow or that lacks a field its
 // choice needs: requests not waiting on host, by the reason each waits for in waiting, a capture that is not queued or
-// running on host, an epic with no request on host, the faults of an admit (wardenAdmitFailures), and the faults of a
-// choice on a marked run (wardenRunFailures).
+// running on host, an epic with no request on host, a tell or a report with no cause or no words
+// (wardenWordsFailures), the faults of an admit (wardenAdmitFailures), and the faults of a choice on a marked run
+// (wardenRunFailures).
 func wardenChoiceFailures(
 	ret WardenReturn, host string, waiting map[string]grants.WaitReason, captures, epics map[string]bool,
 	runs map[string]grants.BoardRun, hosts hostexec.Hosts,
@@ -712,16 +753,26 @@ func wardenChoiceFailures(
 		return wardenAskFailures(ret, host, epics)
 	case WardenWait:
 		return nil
-	case WardenTell:
-		if ret.Words == "" {
-			return []string{"tell has no words"}
-		}
-		return nil
+	case WardenTell, WardenReport:
+		return wardenWordsFailures(ret)
 	case WardenLetRun, WardenRerun, WardenMove:
 		return wardenRunFailures(ret, host, runs, hosts)
 	}
 	return []string{fmt.Sprintf(
-		"choice %q is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move, admit", ret.Choice)}
+		"choice %q is not one of reorder, cancel, ask, wait, tell, report, let_run, rerun, move, admit", ret.Choice)}
+}
+
+// wardenWordsFailures returns the faults of a tell or a report: no cause, which names what it is about and decides
+// whether it repeats, or no words.
+func wardenWordsFailures(ret WardenReturn) []string {
+	var failures []string
+	if strings.TrimSpace(ret.Cause) == "" {
+		failures = append(failures, fmt.Sprintf("%s names no cause", ret.Choice))
+	}
+	if strings.TrimSpace(ret.Words) == "" {
+		failures = append(failures, fmt.Sprintf("%s has no words", ret.Choice))
+	}
+	return failures
 }
 
 // wardenRunFailures returns the faults of a let_run, rerun or move of ret on host. The run must be a marked run on host

@@ -11,32 +11,44 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 )
 
-// ErrFleetUnknownChoice reports a fleet warden return whose choice is none of the four the warden may make.
+// ErrFleetUnknownChoice reports a fleet warden return whose choice is none of the five the warden may make.
 // ErrFleetUnknownClass reports a launch of a class the board does not list as launched. ErrFleetUnknownInstance reports
 // a retire of a machine the board does not list as an instance of a launched class. ErrFleetEmptyReason reports a return
-// with no reason, and ErrFleetNextLook one whose next look is not above zero.
+// with no reason, and ErrFleetNextLook one whose next look is not above zero. ErrFleetEmptyCause reports a tell or a
+// report that names no cause, and ErrFleetEmptyTell one with no words.
 var (
 	ErrFleetUnknownChoice   = errors.New("unknown fleet choice")
 	ErrFleetUnknownClass    = errors.New("unknown fleet class")
 	ErrFleetUnknownInstance = errors.New("unknown fleet instance")
 	ErrFleetEmptyReason     = errors.New("empty fleet reason")
 	ErrFleetNextLook        = errors.New("fleet next look not above zero")
+	ErrFleetEmptyCause      = errors.New("empty fleet cause")
+	ErrFleetEmptyTell       = errors.New("empty fleet tell")
 )
 
 // FleetWardenPromptInput is what FleetWardenPrompt writes a fleet warden step's prompt from. Board is the fleet as the
 // step reads it, Wake is the wake that started the step, and Last is the outcome of the warden's previous step, zero
-// when it has none.
+// when it has none. Told is the notice of the warden that stands with the owner, when Standing says one does. Reports
+// is the faults the warden reported that the failure ledger still holds, under Home, the repository the warden's
+// steps run in, and Name is the warden's name, which those faults are kept under.
 type FleetWardenPromptInput struct {
-	Board grants.FleetBoard
-	Wake  grants.FleetWake
-	Last  FleetOutcome
+	Board    grants.FleetBoard
+	Wake     grants.FleetWake
+	Last     FleetOutcome
+	Told     WardenTold
+	Standing bool
+	Home     string
+	Name     string
+	Reports  WardenReports
 }
 
 // FleetOutcome is what the fleet warden's last step returned, and what the engine made of it. Refused is why the engine
-// refused the choice, and it is empty when the engine carried the choice out.
+// refused the choice, and it is empty when the engine carried the choice out. Note is what the engine adds of a choice
+// it carried out: whether a tell alerted the owner, whether a report was recorded, and whether a cleared notice stood.
 type FleetOutcome struct {
 	Return  FleetWardenReturn
 	Refused string
+	Note    string
 }
 
 // fleetRole opens a fleet warden prompt.
@@ -52,24 +64,34 @@ step with no memory of earlier ones, so judge from this prompt alone.
 const fleetChoices = `
 Return one choice as JSON, for example {"choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
 choice, the arguments of that choice, reason, which says why you decided as you did, and nextLook, how many seconds to
-wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook.
+wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook. Any
+choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then alerts the
+owner once that it cleared, with your reason and this board.
 
 - launch: class, a launched class named above. The engine launches one machine of that class. The engine refuses a launch
   when the class already has its most machines up or launching, and tells you so in the next prompt.
 - retire: instance, a machine of a launched class named above. The engine retires that machine.
 - wait: change nothing; look again after nextLook seconds.
-- tell: tell, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this board.
+- tell: cause and tell, one notice for the owner, for what is the owner's call. The engine sends the owner the words and
+  this board under the cause, and alerts the owner only when the cause is not the standing notice's.
+- report: cause and tell, a fault of the engine. The engine records the words and this board in the failure ledger under
+  the cause, and tells the owner nothing.
 `
 
-// fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its four choices, the argument of that
-// choice, a reason, and a nextLook above zero.
+// fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its five choices, the argument of that
+// choice, a reason, a nextLook above zero, and whether its standing notice cleared.
 const fleetWardenSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason","nextLook"],` +
 	`"properties":{` +
-	`"choice":{"type":"string","enum":["launch","retire","wait","tell"],` +
+	`"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"class":{"type":"string","description":"for launch: the launched class to launch one machine of"},` +
 	`"instance":{"type":"string","description":"for retire: the machine of a launched class to retire"},` +
-	`"tell":{"type":"string","description":"for tell: the notice for the owner"},` +
+	`"cause":{"type":"string","description":"for tell and report: a short name for what it is about, ` +
+	`kept the same for as long as it is about the same thing"},` +
+	`"tell":{"type":"string",` +
+	`"description":"for tell: the notice for the owner; for report: the fault, for the failure ledger"},` +
+	`"cleared":{"type":"boolean",` +
+	`"description":"true when what your standing notice told the owner no longer holds; not with tell"},` +
 	`"reason":{"type":"string","description":"why you decided as you did"},` +
 	`"nextLook":{"type":"integer","minimum":1,` +
 	`"description":"after how many seconds the fleet is looked at again, above zero"}}}`
@@ -79,15 +101,19 @@ func FleetWardenSchema() string {
 	return fleetWardenSchema
 }
 
-// FleetWardenPrompt returns the prompt of one fleet warden step, written from in. It holds the warden's role, the fleet's
-// board, why the step woke, what the previous step returned and what the engine made of it, and the choices. It holds
-// no earlier step's memory: a step judges from the board and those alone.
+// FleetWardenPrompt returns the prompt of one fleet warden step, written from in. It holds the warden's role, who hears
+// what (wardenOwnerRole), the fleet's board, why the step woke, what the previous step returned and what the engine
+// made of it, the notice of the warden that stands with the owner, the faults it reported that the failure ledger
+// still holds, and the choices. It holds no earlier step's memory: a step judges from the board and those alone.
 func FleetWardenPrompt(in FleetWardenPromptInput) string {
 	var out strings.Builder
 	out.WriteString(fleetRole)
+	out.WriteString(wardenOwnerRole)
 	out.WriteString(fleetBoardText(in.Board))
 	out.WriteString(fleetWakeText(in.Wake))
 	out.WriteString(fleetLastText(in.Board, in.Last))
+	out.WriteString(wardenToldText(in.Told, in.Standing, fleetBoardHead))
+	out.WriteString(wardenReportsText(in.Home, in.Name, in.Reports))
 	out.WriteString(fleetChoices)
 	return out.String()
 }
@@ -95,7 +121,7 @@ func FleetWardenPrompt(in FleetWardenPromptInput) string {
 // fleetBoardText returns the fleet board: its classes, its machines and its waiting requests.
 func fleetBoardText(board grants.FleetBoard) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "\nFleet board, read at %s.\n", board.At.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&out, "\n"+fleetBoardHead+"%s.\n", board.At.UTC().Format(time.RFC3339))
 	if board.ClassesErr != "" {
 		fmt.Fprintf(&out, "Classes not read: %s.\n", board.ClassesErr)
 	}
@@ -203,9 +229,9 @@ func fleetWakeText(wake grants.FleetWake) string {
 	return out.String()
 }
 
-// fleetLastText returns what the step's last return decided and what the engine made of it. A refused launch names the
-// class, its instances on the board and its most, so the next step sees why the engine would not launch. It returns ""
-// when no step has returned yet.
+// fleetLastText returns what the step's last return decided and what the engine made of it, with the engine's note of a
+// choice it carried out. A refused launch names the class, its instances on the board and its most, so the next step
+// sees why the engine would not launch. It returns "" when no step has returned yet.
 func fleetLastText(board grants.FleetBoard, last FleetOutcome) string {
 	ret := last.Return
 	if ret.Choice == "" {
@@ -215,6 +241,9 @@ func fleetLastText(board grants.FleetBoard, last FleetOutcome) string {
 	fmt.Fprintf(&out, "\nYour last step decided %s (reason: %s).\n", fleetChoiceText(ret), ret.Reason)
 	if last.Refused == "" {
 		out.WriteString("The engine carried it out.\n")
+		if last.Note != "" {
+			fmt.Fprintf(&out, "%s.\n", last.Note)
+		}
 		return out.String()
 	}
 	fmt.Fprintf(&out, "The engine refused it: %s.\n", last.Refused)
@@ -224,13 +253,16 @@ func fleetLastText(board grants.FleetBoard, last FleetOutcome) string {
 	return out.String()
 }
 
-// fleetChoiceText returns the choice of a return with its argument: the class of a launch, the instance of a retire.
+// fleetChoiceText returns the choice of a return with its argument: the class of a launch, the instance of a retire, the
+// cause of a tell or a report.
 func fleetChoiceText(ret FleetWardenReturn) string {
 	switch ret.Choice {
 	case FleetLaunch:
 		return "launch of class " + ret.Class
 	case FleetRetire:
 		return "retire of instance " + ret.Instance
+	case FleetTell, FleetReport:
+		return string(ret.Choice) + " under cause " + ret.Cause
 	default:
 		return string(ret.Choice)
 	}
@@ -259,9 +291,9 @@ func fleetRefusedLaunchText(board grants.FleetBoard, class string) string {
 }
 
 // CheckFleetWardenReturn returns why the return ret may not be carried out on board, and nil when it may. A launch names
-// a launched class on the board, a retire names an instance of a launched class on it, and a choice that is none of the
-// four is refused. Every choice needs a reason and a nextLook above zero. Whether the choice is wise is the warden's to
-// judge, and the check judges no more than that.
+// a launched class on the board, a retire names an instance of a launched class on it, a tell and a report each name a
+// cause and give their words, and a choice that is none of the five is refused. Every choice needs a reason and a
+// nextLook above zero. Whether the choice is wise is the warden's to judge, and the check judges no more than that.
 func CheckFleetWardenReturn(board grants.FleetBoard, ret FleetWardenReturn) error {
 	switch ret.Choice {
 	case FleetLaunch:
@@ -272,7 +304,14 @@ func CheckFleetWardenReturn(board grants.FleetBoard, ret FleetWardenReturn) erro
 		if !fleetHasInstance(board, ret.Instance) {
 			return fmt.Errorf("retire of %q: %w", ret.Instance, ErrFleetUnknownInstance)
 		}
-	case FleetWait, FleetTell:
+	case FleetTell, FleetReport:
+		if strings.TrimSpace(ret.Cause) == "" {
+			return fmt.Errorf("%s names no cause: %w", ret.Choice, ErrFleetEmptyCause)
+		}
+		if strings.TrimSpace(ret.Tell) == "" {
+			return fmt.Errorf("%s has no words: %w", ret.Choice, ErrFleetEmptyTell)
+		}
+	case FleetWait:
 	default:
 		return fmt.Errorf("choice %q: %w", ret.Choice, ErrFleetUnknownChoice)
 	}

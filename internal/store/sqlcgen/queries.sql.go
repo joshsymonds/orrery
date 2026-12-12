@@ -3911,6 +3911,72 @@ func (q *Queries) GetLoneContract(ctx context.Context, id string) (GetLoneContra
 	return i, err
 }
 
+const getNewestAlertNoticeHistory = `-- name: GetNewestAlertNoticeHistory :one
+SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host, design, design_epic, design_contract, design_question, design_step, message, account, alert_id, user, quiet, cleared, cleared_reason FROM notice_history
+WHERE alert_id <> '' AND host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+ORDER BY id DESC LIMIT 1
+`
+
+type GetNewestAlertNoticeHistoryParams struct {
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	Account        string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+}
+
+func (q *Queries) GetNewestAlertNoticeHistory(ctx context.Context, arg GetNewestAlertNoticeHistoryParams) (NoticeHistory, error) {
+	row := q.db.QueryRowContext(ctx, getNewestAlertNoticeHistory,
+		arg.Host,
+		arg.Pane,
+		arg.Session,
+		arg.Epic,
+		arg.Alert,
+		arg.Account,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+	)
+	var i NoticeHistory
+	err := row.Scan(
+		&i.ID,
+		&i.Pane,
+		&i.Session,
+		&i.Epic,
+		&i.Alert,
+		&i.State,
+		&i.Title,
+		&i.Body,
+		&i.Block,
+		&i.BlockRef,
+		&i.Time,
+		&i.Read,
+		&i.Host,
+		&i.Design,
+		&i.DesignEpic,
+		&i.DesignContract,
+		&i.DesignQuestion,
+		&i.DesignStep,
+		&i.Message,
+		&i.Account,
+		&i.AlertID,
+		&i.User,
+		&i.Quiet,
+		&i.Cleared,
+		&i.ClearedReason,
+	)
+	return i, err
+}
+
 const getNewestContractRepository = `-- name: GetNewestContractRepository :one
 SELECT repository FROM contract_versions WHERE contract = ?1 ORDER BY version DESC LIMIT 1
 `
@@ -20828,6 +20894,20 @@ type SetAccountGroupPositionParams struct {
 
 func (q *Queries) SetAccountGroupPosition(ctx context.Context, arg SetAccountGroupPositionParams) error {
 	_, err := q.db.ExecContext(ctx, setAccountGroupPosition, arg.Position, arg.ID)
+	return err
+}
+
+const setAlertNoticeHistoryBody = `-- name: SetAlertNoticeHistoryBody :exec
+UPDATE notice_history SET body = ? WHERE alert_id = ? AND alert_id <> ''
+`
+
+type SetAlertNoticeHistoryBodyParams struct {
+	Body    string
+	AlertID string
+}
+
+func (q *Queries) SetAlertNoticeHistoryBody(ctx context.Context, arg SetAlertNoticeHistoryBodyParams) error {
+	_, err := q.db.ExecContext(ctx, setAlertNoticeHistoryBody, arg.Body, arg.AlertID)
 	return err
 }
 

@@ -170,7 +170,7 @@ func TestFleetWardenPromptNamesWhatTheEngineRefusedOrCarriedOut(t *testing.T) {
 }
 
 // TestFleetWardenPromptSchemaIsTheReturn checks that the schema is a JSON object with exactly the six fields of
-// FleetWardenReturn, that its choice is one of the four choices, and that its nextLook is an integer above zero.
+// FleetWardenReturn, that its choice is one of the five choices, and that its nextLook is an integer above zero.
 func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 	var schema struct {
 		Type                 string `json:"type"`
@@ -189,7 +189,7 @@ func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 		t.Fatalf("schema type %q, additionalProperties %v, want an object with no other fields", schema.Type,
 			schema.AdditionalProperties)
 	}
-	wantFields := []string{"choice", "class", "instance", "tell", "reason", "nextLook"}
+	wantFields := []string{"choice", "class", "instance", "cause", "tell", "cleared", "reason", "nextLook"}
 	gotFields := make([]string, 0, len(schema.Properties))
 	for name := range schema.Properties {
 		gotFields = append(gotFields, name)
@@ -203,9 +203,9 @@ func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 	if want := []string{"choice", "nextLook", "reason"}; !slices.Equal(schema.Required, want) {
 		t.Fatalf("required = %v, want %v", schema.Required, want)
 	}
-	if got, want := schema.Properties["choice"].Enum, []string{"launch", "retire", "wait", "tell"}; !reflect.DeepEqual(
-		got, want) {
-		t.Fatalf("choice enum = %v, want %v", got, want)
+	wantChoices := []string{"launch", "retire", "wait", "tell", "report"}
+	if got := schema.Properties["choice"].Enum; !reflect.DeepEqual(got, wantChoices) {
+		t.Fatalf("choice enum = %v, want %v", got, wantChoices)
 	}
 	next := schema.Properties["nextLook"]
 	if next.Type != "integer" || next.Minimum == nil || *next.Minimum != 1 {
@@ -214,8 +214,9 @@ func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 }
 
 // TestFleetWardenPromptReturnCheckRefusals checks the return check against the invented fleet: a launch names a launched
-// class, a retire names an instance of one, every choice needs a reason and a next look above zero, and a choice that is
-// none of the four is refused. A heard host that no class launches is neither a class nor an instance.
+// class, a retire names an instance of one, a tell and a report name a cause and have words, every choice needs a reason
+// and a next look above zero, and a choice that is none of the five is refused. A heard host that no class launches is
+// neither a class nor an instance.
 func TestFleetWardenPromptReturnCheckRefusals(t *testing.T) {
 	board := fleetPromptBoard()
 	ok := FleetWardenReturn{Reason: "the queue waits for cores", NextLook: 300}
@@ -249,8 +250,26 @@ func TestFleetWardenPromptReturnCheckRefusals(t *testing.T) {
 		{"a wait with a reason and a next look is carried out", with(ok, func(r *FleetWardenReturn) {
 			r.Choice = FleetWait
 		}), nil},
-		{"a tell with a reason and a next look is carried out", with(ok, func(r *FleetWardenReturn) {
+		{"a tell with a cause, words, a reason and a next look is carried out", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Cause, r.Tell = FleetTell, "gate at its most", "the gate class is at its most"
+		}), nil},
+		{"a tell that names no cause is refused", with(ok, func(r *FleetWardenReturn) {
 			r.Choice, r.Tell = FleetTell, "the gate class is at its most"
+		}), ErrFleetEmptyCause},
+		{"a tell with no words is refused", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Cause = FleetTell, "gate at its most"
+		}), ErrFleetEmptyTell},
+		{"a report with a cause and words is carried out", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Cause, r.Tell = FleetReport, "launch refused", "the launch of gate ends at once"
+		}), nil},
+		{"a report that names no cause is refused", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Tell = FleetReport, "the launch of gate ends at once"
+		}), ErrFleetEmptyCause},
+		{"a report with no words is refused", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Cause = FleetReport, "launch refused"
+		}), ErrFleetEmptyTell},
+		{"a wait that says the standing notice cleared is carried out", with(ok, func(r *FleetWardenReturn) {
+			r.Choice, r.Cleared = FleetWait, true
 		}), nil},
 		{"a wait with a blank reason is refused", with(ok, func(r *FleetWardenReturn) {
 			r.Choice, r.Reason = FleetWait, " \t "
@@ -259,9 +278,9 @@ func TestFleetWardenPromptReturnCheckRefusals(t *testing.T) {
 			r.Choice, r.Class, r.NextLook = FleetLaunch, "gate", 0
 		}), ErrFleetNextLook},
 		{"a tell with a negative next look is refused", with(ok, func(r *FleetWardenReturn) {
-			r.Choice, r.NextLook = FleetTell, -5
+			r.Choice, r.Cause, r.Tell, r.NextLook = FleetTell, "gate at its most", "the gate class is at its most", -5
 		}), ErrFleetNextLook},
-		{"a choice that is none of the four is refused", with(ok, func(r *FleetWardenReturn) {
+		{"a choice that is none of the five is refused", with(ok, func(r *FleetWardenReturn) {
 			r.Choice = "move"
 		}), ErrFleetUnknownChoice},
 	} {

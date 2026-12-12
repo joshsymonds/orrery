@@ -1213,6 +1213,9 @@ type sessionHost struct {
 	clientHandlers *clientinbox.Handlers
 	// clientSender is the client sender, nil without a store. shutdown closes it before the store closes.
 	clientSender *clientsend.Sender
+	// wardenAlerts is the alert inbox the wardens' standing notices are read and changed through (see wardenOwner). It
+	// is nil without an alert inbox, as in a start that does not come through serve, and then no notice stands.
+	wardenAlerts wardenAlerts
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -2163,8 +2166,9 @@ func (h *sessionHost) buildCaptures(
 }
 
 // startWarden builds the warden over the grants broker, the captures, the gatherers, steps and st, with hostLoad reading the
-// load of each host and getenv the environment its role file is read from. Its owner is router, so each tell routes one
-// notice (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
+// load of each host and getenv the environment its role file is read from. It reaches the owner through router and
+// h.wardenAlerts, so a tell under a new cause routes one notice and a repeat of the standing cause changes that notice
+// in place (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
 // after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
 // hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
@@ -2182,11 +2186,12 @@ func (h *sessionHost) startWarden(
 ) {
 	// The queue warden and the fleet warden run their steps in one home, which one of them makes for both.
 	home := wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden"))
+	owner := wardenOwner{router: router, alerts: h.wardenAlerts, logger: logger}
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
 		Broker:     h.broker,
 		Captures:   h.captures,
 		Gatherers:  h.gatherers,
-		Owner:      wardenOwner{router: router},
+		Owner:      owner,
 		Steps:      steps,
 		Store:      st,
 		HostLoad:   hostLoad,
@@ -2202,7 +2207,7 @@ func (h *sessionHost) startWarden(
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
-	h.startFleetWarden(ctx, st, steps, router, controller, stateDir, home, getenv, time.After, logger)
+	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, time.After, logger)
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
@@ -2619,7 +2624,8 @@ func (h *sessionHost) wireStage(
 // wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
 // publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
 // built in clients, or, for a start that does not come through serve and so is given none, parts built over st with no
-// renderer and no alert inbox.
+// renderer and no alert inbox. The alert inbox of clients, when there is one, is the one the wardens' standing notices
+// are read and changed through (h.wardenAlerts).
 func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	st.SetEngineLive(h.manager.Live)
 	h.changes = enginehost.NewChangeFeed()
@@ -2629,6 +2635,9 @@ func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 		clients = newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))
 	}
 	h.clients, h.clientQueue, h.clientHandlers = clients.devices, clients.queue, clients.handlers
+	if clients.inbox != nil {
+		h.wardenAlerts = clients.inbox
+	}
 }
 
 // subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and a store

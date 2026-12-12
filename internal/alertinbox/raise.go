@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -44,6 +45,34 @@ func (in *Inbox) raised(ctx context.Context, alert Alert, row store.AlertRow, se
 	}
 	in.decide(ctx, alert, settled)
 	return nil
+}
+
+// Newest returns the newest alert of key, open or cleared, and false when key has none. It is the alert that stands for
+// key: a newer alert of a key supersedes the ones before it.
+func (in *Inbox) Newest(ctx context.Context, key notice.Key) (store.AlertRow, bool, error) {
+	row, err := in.cfg.Store.NewestAlert(ctx, store.NoticeHistoryKey(key))
+	if errors.Is(err, store.ErrNoAlert) {
+		return store.AlertRow{}, false, nil
+	}
+	if err != nil {
+		return store.AlertRow{}, false, fmt.Errorf("alertinbox: read the newest alert of %+v: %w", key, err)
+	}
+	return row, true, nil
+}
+
+// Change sets the body of the alert id to body, in place: the alert keeps its id, its time, its acks and its pushes.
+// An open alert is then queued to each device again, as an alert changed, so each device draws the new body. Nothing
+// is raised and no push is decided, so a change alerts no one. A cleared alert keeps its clear, and is queued to no
+// device.
+func (in *Inbox) Change(ctx context.Context, id, body string) error {
+	row, err := in.cfg.Store.ChangeAlertBody(ctx, id, body)
+	if err != nil {
+		return fmt.Errorf("alertinbox: change alert %s: %w", id, err)
+	}
+	if row.Cleared != 0 {
+		return nil
+	}
+	return in.queueAlert(ctx, id)
 }
 
 // List returns the open alerts whose user is ” or the caller's login, oldest first.
