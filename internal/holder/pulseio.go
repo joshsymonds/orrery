@@ -60,14 +60,14 @@ func parsePidIO(data string) (int64, error) {
 		if !found || (key != ioRcharKey && key != ioWcharKey) {
 			continue
 		}
-		n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		count, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", key, err)
 		}
 		if key == ioRcharKey {
-			rchar, hasRchar = n, true
+			rchar, hasRchar = count, true
 		} else {
-			wchar, hasWchar = n, true
+			wchar, hasWchar = count, true
 		}
 	}
 	if !hasRchar || !hasWchar {

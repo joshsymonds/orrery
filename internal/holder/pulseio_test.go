@@ -159,7 +159,8 @@ func TestPulseBytesMinuteInLive(t *testing.T) {
 		tickHolder(t, h.clock)
 	}
 	if got := h.pulse(t).IOMinuteBytes; got != 60*bytesPerMiB {
-		t.Fatalf("IOMinuteBytes in %s at 90 s = %d, want %d: the last minute's bytes", LiveFileName, got, 60*bytesPerMiB)
+		t.Fatalf("IOMinuteBytes in %s at 90 s = %d, want %d: the last minute's bytes",
+			LiveFileName, got, 60*bytesPerMiB)
 	}
 }
 
