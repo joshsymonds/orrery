@@ -17,22 +17,37 @@ const (
 	threadContinue           = "continue"
 	errorCodeThreadUnsupport = "thread_unsupported_request"
 	msgThreadUnsupported     = "gateway: the seat's upstream keeps no thread, so send the whole conversation"
+
+	// threadMarker is what a body that names a thread contains. A body without it is passed on without being decoded.
+	threadMarker = `"thread"`
+
+	// detailErrorCode is the member of an error's details that Claude Code reads to tell the thread errors apart.
+	detailErrorCode = "error_code"
 )
 
-// threadMarker is what a body that names a thread contains. A body without it is passed on without being decoded.
-var threadMarker = []byte(`"thread"`)
+// threadServable returns the body a seat that is not forward sends upstream, and false when it refused the request.
+// Only Anthropic keeps a thread, so such a seat refuses a continue, which carries a fragment of the conversation, and
+// sends any other request without the thread field its upstream does not know.
+func (g *Gateway) threadServable(
+	ctx context.Context,
+	w http.ResponseWriter,
+	seatID string,
+	body []byte,
+) ([]byte, bool) {
+	threadless, continued := withoutThread(body)
+	if continued {
+		g.refuseThreadContinue(ctx, w, seatID)
+		return nil, false
+	}
 
-// errorDetails is the details object an Anthropic error may carry. Claude Code reads its error_code to tell the thread
-// errors apart.
-type errorDetails struct {
-	ErrorCode string `json:"error_code"`
+	return threadless, true
 }
 
 // withoutThread returns body without its thread member, and reports whether that thread was a continue, which no
 // removal can serve because the conversation it continues is not in the body. A body that names no thread, or is not a
 // JSON object, is returned as it is, for its upstream to judge.
 func withoutThread(body []byte) ([]byte, bool) {
-	if !bytes.Contains(body, threadMarker) {
+	if !bytes.Contains(body, []byte(threadMarker)) {
 		return body, false
 	}
 
@@ -70,7 +85,7 @@ func (g *Gateway) refuseThreadContinue(ctx context.Context, w http.ResponseWrite
 		Error: errorPayload{
 			Type:    errorTypeInvalidRequest,
 			Message: msgThreadUnsupported,
-			Details: &errorDetails{ErrorCode: errorCodeThreadUnsupport},
+			Details: map[string]string{detailErrorCode: errorCodeThreadUnsupport},
 		},
 	})
 	if err != nil {
