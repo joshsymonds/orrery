@@ -24,7 +24,10 @@ const procRoot = "/proc"
 const userHZ = 100
 
 // usecPerTick is the number of microseconds in one clock tick of those times.
-const usecPerTick = 1_000_000 / userHZ
+const usecPerTick = usecPerSecond / userHZ
+
+// usecPerSecond is the number of microseconds in one second.
+const usecPerSecond = 1_000_000
 
 // The fields of /proc/<pid>/stat after its command name, counted from zero at the state, which is field 3 of the file.
 const (
@@ -39,12 +42,12 @@ const (
 // The progress thresholds of a run, measured from its last progress: the CPU time its processes must use, in
 // microseconds, which is a full CPU-second, and the bytes its byte total must rise by, which is a MiB.
 const (
-	pulseCPUStepUsec = 1_000_000
+	pulseCPUStepUsec = usecPerSecond
 	pulseIOStepBytes = bytesPerMiB
 )
 
-// pulseMinute is the span the CPU and byte totals a pulse gives for the last minute are read over.
-const pulseMinute = time.Minute
+// pulseWindow is the span the CPU and byte totals a pulse gives for the last minute are read over.
+const pulseWindow = time.Minute
 
 // pulseSampler reads a gate's processes for its pulse. The processes are the pids in the scope's cgroup.procs, except
 // the holder's own pid and every process whose parent is the holder other than the gate child: what the holder started to
@@ -193,7 +196,7 @@ func readUptimeUsec(procfs string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("holder: uptime in %s: %w", path, err)
 	}
-	return int64(math.Round(seconds * 1_000_000)), nil
+	return int64(math.Round(seconds * usecPerSecond)), nil
 }
 
 // pulseObservation is one sample of a gate's scope as the tracker takes it: when it was taken, the processes it kept,
@@ -255,7 +258,7 @@ func (t *pulseTracker) observe(obs pulseObservation) {
 		}
 	}
 	t.history = append(t.history, obs)
-	cutoff := obs.at.Add(-pulseMinute)
+	cutoff := obs.at.Add(-pulseWindow)
 	for len(t.history) > 1 && !t.history[1].at.After(cutoff) {
 		t.history = t.history[1:]
 	}

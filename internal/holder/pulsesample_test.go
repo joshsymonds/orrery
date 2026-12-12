@@ -241,7 +241,8 @@ func TestHolderPulseProgressOnOutput(t *testing.T) {
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatalf("make the release FIFO: %v", err)
 	}
-	h := startPulseHolder(t.Context(), t, true, shPath(t), "-c", `read -r line < "$1"; echo "$line"; exec sleep 3600`, "sh", fifo)
+	h := startPulseHolder(t.Context(), t, true, shPath(t),
+		"-c", `read -r line < "$1"; echo "$line"; exec sleep 3600`, "sh", fifo)
 	h.setProc(t, fakeProc{pid: h.child, ppid: h.self, name: "sh"})
 	h.setScope(t, h.child)
 	for range 3 {
@@ -422,7 +423,8 @@ func TestHolderPulseLiveCutsProcessesTo20(t *testing.T) {
 	h := startSleepHolder(t.Context(), t, true)
 	h.setProc(t, fakeProc{pid: h.child, ppid: h.self, name: "sh"})
 	const workers = 24
-	pids := []int{h.child}
+	pids := make([]int, 0, workers+1)
+	pids = append(pids, h.child)
 	for i := range workers {
 		pid := 4001 + i
 		h.setProc(t, fakeProc{
