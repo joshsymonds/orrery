@@ -88,7 +88,7 @@ func (f *FleetWarden) decodeDecision(view *fleetView, value json.RawMessage) (fl
 		return answer, errors.New("ask for detail separately from decisions")
 	}
 	if choice := answer.Choice; choice != nil {
-		if err := f.checkChoice(view.pin, *choice); err != nil {
+		if err := f.checkChoice(view.pin, *choice, answer.Actions); err != nil {
 			return answer, err
 		}
 		// The old protocol's seconds are a requested look, not an in-memory timer.
@@ -98,7 +98,7 @@ func (f *FleetWarden) decodeDecision(view *fleetView, value json.RawMessage) (fl
 	return answer, nil
 }
 
-func (f *FleetWarden) checkChoice(pin fleetPin, choice FleetWardenReturn) error {
+func (f *FleetWarden) checkChoice(pin fleetPin, choice FleetWardenReturn, actions []fleet.Action) error {
 	if !slices.Contains(pin.Choices, choice.Choice) || f.cfg.Broker == nil || f.cfg.Owner == nil {
 		return errors.New("fleet capacity or notice adapter unavailable")
 	}
@@ -113,10 +113,22 @@ func (f *FleetWarden) checkChoice(pin fleetPin, choice FleetWardenReturn) error 
 	if (choice.Choice == FleetLaunch || choice.Choice == FleetRetire) && current.Capacity != pin.Capacity {
 		return fleet.ErrStaleRuling
 	}
-	return scopedFleetChoice(board, choice)
+	return scopedFleetChoice(board, choice, actions)
 }
 
-func scopedFleetChoice(board grants.FleetBoard, choice FleetWardenReturn) error {
+func scopedFleetChoice(board grants.FleetBoard, choice FleetWardenReturn, actions []fleet.Action) error {
+	if choice.Choice == FleetRetire {
+		for _, action := range actions {
+			if action.Placement != nil && action.Placement.Destination.GetMachineId() == choice.Instance {
+				return errors.New("cannot admit work to the instance being retired")
+			}
+		}
+	}
+	if choice.Choice == FleetLaunch && !slices.ContainsFunc(board.Classes, func(class grants.FleetBoardClass) bool {
+		return class.Name == choice.Class && fleetLaunchAvailable(class)
+	}) {
+		return errors.New("class unavailable or at its launch limit")
+	}
 	if (choice.Choice != FleetLaunch && choice.Class != "") || (choice.Choice != FleetRetire && choice.Instance != "") {
 		return errors.New("class or instance outside choice scope")
 	}
@@ -260,6 +272,9 @@ func (check *fleetValidation) request(action fleet.Action, want *fleet.Action) e
 		want.HoldID = action.HoldID
 		return check.exception(action.HoldID, check.view.Waiting[index])
 	}
+	if err := check.exceptionTarget(id, action); err != nil {
+		return err
+	}
 	check.decided[id] = *action.Target
 	if action.Kind == fleet.Admit {
 		want.Placement = action.Placement
@@ -288,6 +303,27 @@ func (check *fleetValidation) exception(hold string, wait fleet.WaitingRequest) 
 	}
 	check.exceptions[key], check.touched[hold] = true, true
 	return nil
+}
+
+func (check *fleetValidation) exceptionTarget(id string, action fleet.Action) error {
+	for key := range check.exceptions {
+		if key[1] != id {
+			continue
+		}
+		if action.Kind == fleet.Decline {
+			return errors.New("decline conflicts with a hold exception for the same request")
+		}
+		if action.Placement != nil && !inFleetScope(check.holds[key[0]], *action.Placement) {
+			return errors.New("placement outside the hold exception scope")
+		}
+	}
+	return nil
+}
+
+func inFleetScope(scope *fleet.HoldScope, placement fleet.Placement) bool {
+	return (scope.Machine == nil || proto.Equal(scope.Machine, placement.Destination)) &&
+		(scope.DeviceID == "" || slices.Contains(placement.DeviceIDs, scope.DeviceID)) &&
+		(scope.Member == nil || slices.Contains(placement.Members, *scope.Member))
 }
 
 func fleetEligible(wait fleet.WaitingRequest, placement *fleet.Placement) bool {
@@ -355,29 +391,39 @@ func (check *fleetValidation) hold(action fleet.Action, want *fleet.Action) erro
 }
 
 func (check *fleetValidation) shed(id string, victim *fleet.AttemptFence) error {
-	if !check.canShed || !check.view.restartable(victim) || check.victims[victim.AttemptID] {
+	use := check.view.restartable(victim)
+	if !check.canShed || use == nil || check.victims[victim.AttemptID] {
 		return errors.New("shed requires an installed stop adapter and a distinct restartable attempt fence")
 	}
 	scope := check.holds[id]
-	if (scope.RequestID != "" && scope.RequestID != victim.RequestID) ||
-		(scope.Machine != nil && !proto.Equal(scope.Machine, victim.Machine)) {
+	placement := use.Placement
+	placement.Destination = victim.Machine
+	if (scope.RequestID != "" && scope.RequestID != victim.RequestID) || !inFleetScope(scope, placement) {
 		return errors.New("victim outside the hold scope")
 	}
+	if _, decided := check.decided[victim.RequestID]; decided {
+		return errors.New("shed conflicts with another decision for the same request")
+	}
+	check.decided[victim.RequestID] = use.Version
 	check.victims[victim.AttemptID], check.touched[id] = true, true
 	return nil
 }
 
-func (view *fleetView) restartable(victim *fleet.AttemptFence) bool {
+func (view *fleetView) restartable(victim *fleet.AttemptFence) *fleet.Use {
 	if victim == nil || victim.RequestID == "" || victim.AttemptID == "" || victim.GrantID == "" ||
 		victim.LeaseID == "" || victim.HolderID == "" || !fleetIdentity(victim.Machine) {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(view.Running, func(run fleet.RunningAttempt) bool {
+	for i := range view.Running {
+		run := &view.Running[i]
 		other := run.Use.Attempt
 		if !run.Restartable || run.EffectUncertain || !proto.Equal(victim.Machine, other.Machine) {
-			return false
+			continue
 		}
 		other.Machine = victim.Machine
-		return other == *victim
-	})
+		if other == *victim {
+			return &run.Use
+		}
+	}
+	return nil
 }
