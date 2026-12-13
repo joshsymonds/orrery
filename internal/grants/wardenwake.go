@@ -1,11 +1,14 @@
 package grants
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
@@ -420,8 +423,12 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 // which match(RepositoryHost, Repository) holds. match is called outside the broker's lock, once for each distinct pair
 // of a waiting request, and the wake does not join the fired facts, so every call that matches wakes again. A host with
 // only granted runs of the repository, or nothing of it, is not woken. Nothing happens once the broker is closed, or
-// when Config.Wake is nil.
+// when Config.Wake is nil. The independent fleet judge also needs to revisit
+// holds and observations with no waiters; it reads current guidance by project.
 func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why string) {
+	if b.Ruled() {
+		b.signalFleet(context.Background(), fleet.Reason{Lane: fleet.Distress, Cause: "owner guidance changed"})
+	}
 	type repositoryOf struct{ host, repository string }
 	b.mu.Lock()
 	if b.closed || b.wake == nil {
