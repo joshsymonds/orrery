@@ -148,6 +148,11 @@ func claimed(state store.FleetRestore, owner fleet.AttemptFence) bool {
 }
 
 func ownerOf(state store.FleetRestore, grant string) fleet.AttemptFence {
+	// A legacy release may have withdrawn the grant independently of R1.
+	// Its unreconciled lease still counts for packing, but cannot authorize use.
+	if !slices.ContainsFunc(state.Grants, func(row store.GrantRow) bool { return row.ID == grant }) {
+		return fleet.AttemptFence{}
+	}
 	for _, history := range state.Histories {
 		owner, _ := store.FleetOwner(history)
 		if owner.GrantID == grant && !claimed(state, owner) {

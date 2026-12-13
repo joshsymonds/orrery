@@ -470,16 +470,31 @@ func (change FleetCommit) checkReservations(ctx context.Context, queries *sqlcge
 	return nil
 }
 
+func selectedMember(held GrantMember, selected fleet.Member) bool {
+	return held.Host == selected.Host && held.Pool == selected.Pool && held.Member == selected.Name
+}
+
 func (change FleetCommit) authorized(row GrantRow) bool {
 	for _, action := range change.Decision.Batch.Actions {
-		if action.Kind != fleet.Admit || action.Target == nil || action.Placement == nil {
+		place := action.Placement
+		if action.Kind != fleet.Admit || action.Target == nil || place == nil {
+			continue
+		}
+		if !slices.EqualFunc(row.Members, place.Members, selectedMember) {
 			continue
 		}
 		id := action.Target.RequestID
 		if change.hasRecord(id, func(record *fleetv1.FleetRecord) bool {
 			attempt := record.GetAttempt()
-			return attempt != nil && attempt.GrantId == row.ID && attempt.HolderId == action.Placement.HolderID &&
-				proto.Equal(attempt.Machine, action.Placement.Destination)
+			if attempt == nil || attempt.GrantId != row.ID || attempt.HolderId != place.HolderID ||
+				!proto.Equal(attempt.Machine, place.Destination) {
+				return false
+			}
+			_, charged := change.Decision.Allocations[attempt.LeaseId]
+			return charged && change.hasRecord(id, func(link *fleetv1.FleetRecord) bool {
+				return link.RecordId == attempt.LeaseId && link.GetLease() != nil &&
+					slices.Equal(link.GetLease().DeviceIds, place.DeviceIDs)
+			})
 		}) {
 			return true
 		}

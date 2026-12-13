@@ -71,6 +71,10 @@ func TestFleetR2_AtomicJournal(t *testing.T) {
 			Appends:            []fleet.Append{{RequestID: request.RequestId, Records: history.Records}},
 			Reserve:            []GrantRow{{ID: "g1", Granted: now, Members: []GrantMember{member, member}}},
 		}
+		if err := journal.CommitFleet(ctx, change); !errors.Is(err, fleet.ErrStaleRuling) {
+			t.Fatalf("unselected extra member: %v", err)
+		}
+		place.Members = append(place.Members, place.Members[0])
 		if err := journal.CommitFleet(ctx, change); !errors.Is(err, ErrMemberGranted) {
 			t.Fatalf("late conflict %v", err)
 		}
@@ -87,12 +91,15 @@ func TestFleetR2_AtomicJournal(t *testing.T) {
 			len(state.Pending),
 			state.Generation,
 		)
+		place.Members = place.Members[:1]
 		change.Reserve[0].Members = []GrantMember{member}
+
 		change.Changes[0].Expected.Sequence++
 		if err = journal.CommitFleet(ctx, change); !errors.Is(err, fleet.ErrStaleRuling) {
 			t.Fatalf("sequence: %v", err)
 		}
 		change.Changes[0].Expected = version
+		checkOperatorFence(t, journal, change, page, member)
 		results := make(chan error, 2)
 		for range 2 {
 			go func() { results <- journal.CommitFleet(ctx, change) }()
@@ -135,4 +142,40 @@ func TestFleetR2_AtomicJournal(t *testing.T) {
 		len(state.Decisions[0].Allocations),
 		state.Decisions[0].Targets[0].Latency,
 	)
+}
+
+// Even a current generation and exact decision cannot grant an operator-held member.
+func checkOperatorFence(t *testing.T, journal *Store, change FleetCommit, page fleet.BoardPage, member GrantMember) {
+	t.Helper()
+	ctx := t.Context()
+	publish := func(id string, held int) {
+		t.Helper()
+		state, err := journal.RestoreFleet(ctx)
+		if err != nil || state.Generation != *change.ExpectedGeneration+1 || len(state.OperatorHolds) != held {
+			t.Fatal(state, err)
+		}
+		*change.ExpectedGeneration = state.Generation
+		page.Snapshot.ID = id
+		page.Snapshot.Generation = state.Generation
+		page.OperatorHolds = nil
+		for _, hold := range state.OperatorHolds {
+			page.OperatorHolds = append(page.OperatorHolds, fleet.PoolHold{Host: hold.Host, Member: hold.Member})
+		}
+		if err = journal.CommitFleet(ctx, FleetCommit{Snapshot: &page}); err != nil {
+			t.Fatal(err)
+		}
+		change.Decision.Batch.Snapshot = page.Snapshot
+	}
+	if err := journal.AddHold(ctx, HoldRow{Host: member.Host, Member: member.Member, Since: page.AsOf}); err != nil {
+		t.Fatal(err)
+	}
+	publish("held", 1)
+	if err := journal.CommitFleet(ctx, change); !errors.Is(err, fleet.ErrStaleRuling) {
+		t.Fatalf("held member granted: %v", err)
+	}
+	if err := journal.EndHold(ctx, member.Host, member.Member); err != nil {
+		t.Fatal(err)
+	}
+	publish("free", 0)
+	t.Logf("operator hold blocked current ruling; free advanced generation to %d", *change.ExpectedGeneration)
 }

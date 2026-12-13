@@ -334,6 +334,7 @@ func TestFleetR2_QueueFences(t *testing.T) {
 	t.Run("probe and cancellation", checkRulingProbe)
 	t.Run("concurrent choices", checkRulingCompetition)
 	t.Run("hold exceptions", checkRulingExceptions)
+	t.Run("independent release before use", checkRulingRelease)
 }
 
 func seatRequest(rig *rulingRig, id string) Request {
@@ -469,5 +470,28 @@ func checkRulingExceptions(t *testing.T) {
 		after.Running[0].Use.Version.RequestID,
 		after.Holds[0].ID,
 		after.Waiting[0].Project,
+	)
+}
+
+func checkRulingRelease(t *testing.T) {
+	rig := newRulingRig(t)
+	ctx := t.Context()
+	stream := rig.queue(t, rig.request("released", 30))
+	page := rig.board(t)
+	rig.apply(t, page, choose(t, page, "released", testHost))
+	grant := stream.next(t).Grant
+	if err := rig.db.EndGrant(ctx, grant.ID); err != nil {
+		t.Fatal(err)
+	}
+	err := grant.Fleet.BeforeStart(ctx)
+	if !errors.Is(err, fleet.ErrStaleRuling) || rig.starts.Load() != 0 {
+		t.Fatalf("released grant used: %v starts=%d", err, rig.starts.Load())
+	}
+	t.Logf(
+		"released request=%s attempt=%s use=%v starts=%d",
+		grant.Fleet.Use.Version.RequestID,
+		grant.Fleet.Use.Attempt.AttemptID,
+		err,
+		rig.starts.Load(),
 	)
 }
