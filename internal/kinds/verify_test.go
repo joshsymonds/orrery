@@ -564,3 +564,22 @@ func TestBatchReproductionDefaultsToRun(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchReproductionHistory(t *testing.T) {
+	t.Parallel()
+	epic := reproEpic()
+	run := batchNode(testRev, composedOne(), true).Run
+	run.Outcome, epic.StoredBase = "passed", testRev
+	check := passedCheck("repro R1")
+	check.Revision = "old-overlay"
+	rows := Rows{Epic: epic, Runs: []store.NodeRun{run}, Checks: []store.NodeCheck{check, timedOutCheck("repro R3")},
+		Evidence: []store.EvidenceRun{greenCapture("capture R1", true)},
+		Rulings:  []store.ReproRuling{ruled("repro R1", "fails")}}
+	facts := strings.Join(ReproductionFacts(rows), "\n")
+	for _, want := range []string{"R1: green at stored base=true", "old-overlay exit 0", "contradicts red",
+		"R3: green at stored base=false, previous reproduction: timed out"} {
+		if !strings.Contains(facts, want) {
+			t.Errorf("missing %q in %s", want, facts)
+		}
+	}
+}

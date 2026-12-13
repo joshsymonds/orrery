@@ -198,16 +198,23 @@ func DecodeVerifyReturn(raw string) (VerifyReturn, string) {
 			Requirement: strings.TrimSpace(*entry.Requirement), Capture: *entry.Capture, Reason: reason,
 		})
 	}
-	for i, entry := range decoded.Reproductions {
+	if why := out.readReproductions(decoded.Reproductions); why != "" {
+		return VerifyReturn{}, why
+	}
+	return out, ""
+}
+
+func (out *VerifyReturn) readReproductions(entries []verifyEntry) string {
+	for i, entry := range entries {
 		if entry.Requirement == nil || strings.TrimSpace(*entry.Requirement) == "" ||
 			entry.Run == nil || strings.TrimSpace(entry.Reason) == "" {
-			return VerifyReturn{}, fmt.Sprintf("reproductions[%d] needs a Requirement, run and reason", i)
+			return fmt.Sprintf("reproductions[%d] needs a Requirement, run and reason", i)
 		}
 		out.Reproductions = append(out.Reproductions, ReproductionChoice{
 			Requirement: strings.TrimSpace(*entry.Requirement), Run: *entry.Run, Reason: strings.TrimSpace(entry.Reason),
 		})
 	}
-	return out, ""
+	return ""
 }
 
 // SettleVerification returns the verification an ended verification step settles, with code's floors applied. A step
@@ -471,7 +478,10 @@ func chosenRequirements(
 
 // requirementIDs returns the ids of requirements, in their order.
 func requirementIDs(requirements []store.ChangeRequirement) []string {
-	var ids []string
+	if len(requirements) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(requirements))
 	for _, requirement := range requirements {
 		ids = append(ids, requirement.ID)
 	}

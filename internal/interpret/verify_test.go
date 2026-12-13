@@ -387,3 +387,36 @@ func TestVerifySchemaIsAStepSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchReproductionSkipRecordedWithoutCheck(t *testing.T) {
+	t.Parallel()
+	w := newReproWorld(t)
+	w.runner.getenv = roleFile(t, claudeRole(roleVerify))
+	w.fakes.steps.verified = ""
+	w.toReproGate()
+	id := kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0)
+	start := verifyStart(t, w, id)
+	for _, want := range []string{"## Reproductions", "Original base: " + w.base,
+		"R1: green at stored base=false, previous reproduction: none", reproTestFile} {
+		if !strings.Contains(start.Prompt, want) {
+			t.Errorf("missing reproduction context %q", want)
+		}
+	}
+	reply := verifyReturn(nil, nil)
+	reply["reproductions"] = []map[string]any{
+		{"requirement": "R1", "run": false, "reason": "no change to the red claim"},
+	}
+	endTaskStep(t, w.s, id, "done", "done", reply)
+	w.pass()
+	w.endGate(integrateBatch, 0, "")
+	w.pass()
+	w.endCapture(integrateBatch)
+	w.pass()
+	run := runAt(t, w.s, integrateBatch)
+	if run.Outcome != "passed" || !strings.Contains(run.Output, "skipped reproduction R1") {
+		t.Fatalf("expected the capture to pass with an explicit skip: %+v", run)
+	}
+	if checkStarted(w, workID(t, w.s, integrateBatch, "repro R1")) {
+		t.Fatal("skipped reproduction ran")
+	}
+}

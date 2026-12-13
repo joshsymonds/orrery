@@ -74,7 +74,7 @@ func reproductionSummary(rows Rows, check store.NodeCheck) string {
 	}
 	out := fmt.Sprintf("%s exit %d", check.Revision, check.Exit)
 	if ruling, ok := store.SettledRuling(store.CheckRulings(rows.Rulings, check.ID)); ok {
-		out += ", judge " + ruling.Verdict + ": " + clip(ruling.Reason)
+		out += ", " + clip(store.RulingOutcome(ruling))
 	}
 	return out
 }
