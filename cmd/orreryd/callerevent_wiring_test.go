@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,7 +90,15 @@ func TestStepEndPushWiringNoTicker(t *testing.T) {
 		t.Fatalf("seeded step end not delivered by the start pass")
 	}
 
+	// EndWork signals the store hook synchronously on commit. Count that wake without forwarding it until we have
+	// checked the committed end, so the negative assertions cannot race the round the write normally starts.
+	var wakes atomic.Int32
+	st.OnCallerEvent(func() { wakes.Add(1) })
 	endWiringStep(t, st, callerEventLater, "stored after the start")
+	st.OnCallerEvent(host.callerEvents.Wake)
+	if got := wakes.Load(); got != 1 {
+		t.Fatalf("step end commit signaled %d caller-event wakes, want 1", got)
+	}
 	requireNoCallerRound(t, passed)
 	if markedIn(t, st, "step:"+callerEventLater, callerEventCaller) {
 		t.Fatalf("step end stored after the start delivered before a wake")
@@ -101,6 +110,26 @@ func TestStepEndPushWiringNoTicker(t *testing.T) {
 	}
 	requireNoCallerEventTicks(t)
 
+	if err := host.stop(); err != nil {
+		t.Fatalf("stop sessions: %v", err)
+	}
+}
+
+// TestStepEndPushWiringStoreCommit checks the host's own OnCallerEvent wiring. Writing directly to the store bypasses
+// the Steps engine's Stored wake, so only the commit wakes delivery of the step end.
+func TestStepEndPushWiringStoreCommit(t *testing.T) {
+	st, getenv := openCallerWiringStore(t)
+	addStepSession(t, st, callerEventCaller)
+	passed := make(chan struct{}, 16)
+	host := startCallerWiringHost(t, st, getenv, passed, nil)
+	awaitCallerRound(passed)
+	requireNoCallerRound(t, passed)
+
+	endWiringStep(t, st, callerEventLater, "stored after the start")
+	awaitCallerRound(passed)
+	if !markedIn(t, st, "step:"+callerEventLater, callerEventCaller) {
+		t.Fatalf("step end not delivered by the round its store write woke")
+	}
 	if err := host.stop(); err != nil {
 		t.Fatalf("stop sessions: %v", err)
 	}
@@ -177,6 +206,7 @@ func startCallerWiringHost(
 	opts := options{
 		socket:            filepath.Join(t.TempDir(), "orreryd.sock"),
 		callerEventPassed: func() { passed <- struct{}{} },
+		callerEventTimer:  neverFiringTimer, // A retry must not stand in for a missing wake.
 		epicWrites:        epicWrites,
 	}
 	opts.fleet = controllerNodeFleet(t, st, callerEventHost, opts, getenv)
