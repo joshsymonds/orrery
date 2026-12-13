@@ -41,6 +41,13 @@ func TestTestRunnerRequestsScratchStepKeepsNoWrites(t *testing.T) {
 	start := stepStartReadOnly(repo, "")
 	start.Scratch = true
 	id, wt := stepCheckoutStart(t, f, start)
+	if f.sessions.first(t).ReadOnly {
+		t.Fatal("scratch worktree was launched with a read-only filesystem")
+	}
+	stored, err := f.steps.Status(t.Context(), id)
+	if err != nil || !stored.ReadOnly || !stored.Scratch || stored.ReadOnlyFilesystem() {
+		t.Fatalf("stored read-only=%t scratch=%t err=%v", stored.ReadOnly, stored.Scratch, err)
+	}
 	stepScratchWriteAndCommit(t, wt)
 
 	row := stepCheckoutReturn(t, f, id, json.RawMessage(`{"status":"done"}`))

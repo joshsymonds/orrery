@@ -565,7 +565,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
-		TriageGate: start.TriageGate,
+		TriageGate: start.TriageGate, Scratch: start.Scratch,
 	}, start)
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
@@ -608,8 +608,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	run := newStepRun(cfg)
 	step := StepSession{
 		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: stepSessionHost(hostName, s.host), Files: host, ReadOnly: start.ReadOnly,
-		Role: start.Role, Section: promptSection(start), Observer: run, Ops: []store.EngineOp{add},
+		Schema: offered, Host: stepSessionHost(hostName, s.host), Files: host,
+		ReadOnly: start.ReadOnly && !start.Scratch,
+		Role:     start.Role, Section: promptSection(start), Observer: run, Ops: []store.EngineOp{add},
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		return s.startFailed(ctx, id, run, err)

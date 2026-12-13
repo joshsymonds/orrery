@@ -19,3 +19,23 @@ type Config struct {
 	Tools           []string
 	DisallowedTools []string
 }
+
+// SandboxMode is the app-server and thread request setting. Writers need the
+// host filesystem, including shared Git metadata outside their worktree.
+func (c Config) SandboxMode() string {
+	if c.ReadOnly {
+		return "read-only"
+	}
+	return "danger-full-access"
+}
+
+// Thread replies and turn overrides use the tagged policy, not the CLI spelling.
+func (c Config) sandboxType() string {
+	if c.ReadOnly {
+		return "readOnly"
+	}
+	return "dangerFullAccess"
+}
+
+// ApprovalPolicy keeps native permission prompts out of unattended turns.
+const ApprovalPolicy = "never"

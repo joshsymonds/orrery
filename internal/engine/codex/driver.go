@@ -37,6 +37,7 @@ type Driver struct {
 	initialized   bool
 	thread, model string
 	replaying     bool
+	heldThread    bool
 
 	mu               sync.Mutex
 	open             map[string]string // write id to submission method; empty until the send starts
@@ -127,6 +128,7 @@ func (d *Driver) replay(ctx context.Context, opts session.ReadoptOptions) ([]ses
 		d.written[threadID] = true
 	}
 	if d.written[threadID] {
+		d.heldThread = true
 		d.written[initializedID] = true
 	}
 	if d.written[initializedID] {
@@ -208,10 +210,7 @@ func (d *Driver) handshake() error {
 	if err := d.write(initializedID, object{"method": "initialized"}); err != nil {
 		return err
 	}
-	params := object{"approvalPolicy": "never", "approvalsReviewer": "user", "sandbox": "workspace-write"}
-	if d.cfg.ReadOnly {
-		params["sandbox"] = "read-only"
-	}
+	params := object{"approvalPolicy": ApprovalPolicy, "approvalsReviewer": "user", "sandbox": d.cfg.SandboxMode()}
 	if d.cfg.Model != "" {
 		params["model"] = d.cfg.Model
 	}
@@ -269,8 +268,9 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 			ID    string        `json:"id"`
 			Turns []historyTurn `json:"turns"`
 		} `json:"thread"`
-		Model   string `json:"model"`
-		Sandbox struct {
+		Model          string `json:"model"`
+		ApprovalPolicy string `json:"approvalPolicy"`
+		Sandbox        struct {
 			Type string `json:"type"`
 		} `json:"sandbox"`
 	}
@@ -280,12 +280,8 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	if reply.Thread.ID == "" || d.cfg.Resume != "" && reply.Thread.ID != d.cfg.Resume {
 		return nil, fmt.Errorf("codex: unexpected thread %q (resume %q)", reply.Thread.ID, d.cfg.Resume)
 	}
-	want := "workspaceWrite"
-	if d.cfg.ReadOnly {
-		want = "readOnly"
-	}
-	if reply.Sandbox.Type != want {
-		return nil, fmt.Errorf("codex: wanted %s sandbox, got %q", want, reply.Sandbox.Type)
+	if err := d.checkPolicy(reply.ApprovalPolicy, reply.Sandbox.Type); err != nil {
+		return nil, err
 	}
 	if reply.Model == "" {
 		return nil, errors.New("codex: missing thread model")
@@ -295,6 +291,25 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	return []session.Event{
 		session.Started{SessionID: d.thread, Model: d.model, PermissionMode: reply.Sandbox.Type},
 	}, nil
+}
+
+// A final spool records historical permissions; it cannot start another turn.
+// A held writer may also have started with a narrower policy. Only its next
+// turn can change that policy, without ever resending the original handshake.
+func (d *Driver) checkPolicy(approval, sandbox string) error {
+	if approval != ApprovalPolicy {
+		return fmt.Errorf("codex: wanted approval policy %s, got %q", ApprovalPolicy, approval)
+	}
+	if d.cfg.Drain && (sandbox == "readOnly" || sandbox == "workspaceWrite") {
+		return nil
+	}
+	if (d.heldThread || d.replaying) && !d.cfg.ReadOnly && sandbox == "workspaceWrite" {
+		return nil
+	}
+	if want := d.cfg.sandboxType(); sandbox != want {
+		return fmt.Errorf("codex: wanted %s sandbox, got %q", want, sandbox)
+	}
+	return nil
 }
 
 func (d *Driver) next(ctx context.Context, offset int64) (session.Line, error) {

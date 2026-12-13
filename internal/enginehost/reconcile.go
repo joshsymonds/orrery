@@ -1690,7 +1690,7 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 			Agent:    step.Agent,
 			Agents:   step.Agents,
 			Schema:   schema,
-			ReadOnly: step.ReadOnly,
+			ReadOnly: step.ReadOnlyFilesystem(),
 			Observer: observer,
 		},
 	)
@@ -1698,7 +1698,9 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 		return spawnSpec{}, err
 	}
 	if sp.harness != saved.harness {
-		sp = spawnSpec{agent: step.Agent, schema: schema, readOnly: step.ReadOnly, step: true, observer: observer}
+		sp = spawnSpec{
+			agent: step.Agent, schema: schema, readOnly: step.ReadOnlyFilesystem(), step: true, observer: observer,
+		}
 	}
 	sp.harness, sp.threadID = saved.harness, saved.threadID
 	if row.Harness != "" {

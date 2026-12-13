@@ -227,7 +227,8 @@ func TestNativeTurn(t *testing.T) {
 	params = field(t, start, "params")
 	if start["method"] != "turn/start" || start["id"] != "start:p1" || params["threadId"] != "th" ||
 		params["clientUserMessageId"] != "p1" ||
-		params["effort"] != "high" ||
+		params["effort"] != "high" || params["approvalPolicy"] != "never" ||
+		field(t, params, "sandboxPolicy")["type"] != "readOnly" ||
 		!reflect.DeepEqual(params["outputSchema"], map[string]any{"type": "object"}) ||
 		!reflect.DeepEqual(params["input"], []any{map[string]any{"type": "text", "text": "first"}}) {
 		t.Fatal(start)
@@ -240,7 +241,7 @@ func TestNativeTurn(t *testing.T) {
 	steer := p.write(t, 4, "p2")
 	params = field(t, steer, "params")
 	if steer["method"] != "turn/steer" || params["expectedTurnId"] != "t1" || params["clientUserMessageId"] != "p2" ||
-		params["outputSchema"] != nil {
+		params["outputSchema"] != nil || params["sandboxPolicy"] != nil || params["approvalPolicy"] != nil {
 		t.Fatal(steer)
 	}
 	feed(t, p, d, `{"id":"steer:p2","result":{"turnId":"t1"}}`)

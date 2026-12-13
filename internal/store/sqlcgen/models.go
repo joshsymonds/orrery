@@ -2162,6 +2162,7 @@ type Step struct {
 	Role            string
 	PromptBytes     int64
 	PromptSections  string
+	Scratch         bool
 }
 
 type StepCallerWake struct {
@@ -2234,6 +2235,7 @@ type StepDetail struct {
 	Role            string
 	PromptBytes     int64
 	PromptSections  string
+	Scratch         bool
 	Harness         string
 	Model           string
 }

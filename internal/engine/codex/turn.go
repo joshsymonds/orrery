@@ -101,6 +101,10 @@ func (d *Driver) Prompt(id, text string) error {
 	if active != "" {
 		params["expectedTurnId"] = active
 	} else {
+		// A held thread may predate the current launch policy. A steer joins
+		// work in flight; only a new turn can apply the controller's policy.
+		params["sandboxPolicy"] = object{"type": d.cfg.sandboxType()}
+		params["approvalPolicy"] = ApprovalPolicy
 		if d.cfg.Effort != "" {
 			params["effort"] = d.cfg.Effort
 		}

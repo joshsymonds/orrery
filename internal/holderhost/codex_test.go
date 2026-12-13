@@ -47,6 +47,7 @@ func TestCodexLocalLaunch(t *testing.T) {
 		"ANTHROPIC_API_KEY=example-secret",
 		"OPENAI_API_KEY=example-secret",
 	)
+	var trust string
 	for _, name := range []string{"step", "conversation", "writer"} {
 		t.Run(name, func(t *testing.T) {
 			spec := Spec{
@@ -54,7 +55,7 @@ func TestCodexLocalLaunch(t *testing.T) {
 				Dir:                t.TempDir(),
 				Harness:            roles.HarnessCodex,
 				Step:               name != "conversation",
-				ReadOnly:           name != "writer",
+				ReadOnly:           name == "step",
 				Model:              "example-model",
 				Effort:             "high",
 				AppendSystemPrompt: "review",
@@ -98,6 +99,15 @@ func TestCodexLocalLaunch(t *testing.T) {
 			if info, err := os.Stat(got.Home); err != nil || info.Mode().Perm() != 0o700 {
 				t.Fatalf("Codex home mode: %v, %v", info, err)
 			}
+			// Codex 0.177.4 persists project trust on thread/start, before the next launch.
+			settings := filepath.Join(got.Home, "config.toml")
+			if trust != "" {
+				if saved, readErr := os.ReadFile(settings); readErr != nil || string(saved) != trust {
+					t.Fatalf("lost existing project trust: %q, %v", saved, readErr)
+				}
+			}
+			trust += `[projects."` + spec.Dir + "\"]\ntrust_level = \"trusted\"\n"
+			exectest.WriteFile(t, settings, []byte(trust), 0o600)
 			if len(got.Argv) < 2 || got.Argv[0] != "app-server" || got.Argv[1] != "--stdio" {
 				t.Fatalf("not a native app-server: %q", got.Argv)
 			}
@@ -111,8 +121,8 @@ func TestCodexLocalLaunch(t *testing.T) {
 			}
 			mcp, _ := json.Marshal(args)
 			sandbox := `sandbox_mode="read-only"`
-			if name == "writer" {
-				sandbox = `sandbox_mode="workspace-write"`
+			if name != "step" {
+				sandbox = `sandbox_mode="danger-full-access"`
 			}
 			for _, want := range []string{
 				`model_reasoning_effort="high"`,
@@ -184,7 +194,22 @@ func TestCodexNoShellPolicy(t *testing.T) {
 	}
 }
 
-func TestCodexWorkspacePolicy(t *testing.T) {
+func TestCodexSigningEnvironment(t *testing.T) {
+	t.Parallel()
+	local := testLocal(t, "", false)
+	signing := []string{"SSH_AUTH_SOCK=/run/agent", "GNUPGHOME=/private/gnupg"}
+	local.cfg.Environ = append(local.cfg.Environ, signing...)
+	for _, spec := range []Spec{{}, {Step: true}, {Step: true, ReadOnly: true}} {
+		env := local.codexEnv(t.TempDir(), spec)
+		for _, value := range signing {
+			if slices.Contains(env, value) == spec.ReadOnly {
+				t.Errorf("wrong signing environment for step=%t read-only=%t: %s", spec.Step, spec.ReadOnly, value)
+			}
+		}
+	}
+}
+
+func TestCodexWriterPolicy(t *testing.T) {
 	t.Parallel()
 	local := testLocal(t, "", false)
 	local.cfg.Socket = "/run/example/daemon.sock"
@@ -204,9 +229,9 @@ func TestCodexWorkspacePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(args, `sandbox_mode="workspace-write"`) ||
+	if !slices.Contains(args, `sandbox_mode="danger-full-access"`) ||
 		!slices.Contains(args, `mcp_servers.orrery.args=["--socket","/run/example/daemon.sock","mcp","--step"]`) {
-		t.Fatalf("workspace policy or explicit socket missing: %q", args)
+		t.Fatalf("writer policy or explicit socket missing: %q", args)
 	}
 	cfg := CodexConfig(spec)
 	if cfg.ReadOnly || !cfg.Step || cfg.Schema != spec.Schema || cfg.Effort != spec.Effort ||
@@ -266,6 +291,104 @@ func TestCodexHomeRefusesForeignSettingsAndSignIn(t *testing.T) {
 				t.Fatalf("changed foreign %s: %q, %v", name, data, err)
 			}
 		})
+	}
+}
+
+func TestCodexHomeRequiresOnlyProjectTrust(t *testing.T) {
+	t.Parallel()
+	const trust = "[projects.\"/work/a.b\"]\ntrust_level = \"trusted\"\n"
+	for name, settings := range map[string]string{
+		"empty":       "",
+		"malformed":   trust + "[invalid",
+		"extra table": trust + "[hooks]\n",
+		"extra key":   trust + "model = 'other'\n",
+		"nested":      trust + "[projects.\"/work/a.b\".hooks]\n",
+		"server":      trust + "[mcp_servers.other]\ncommand = 'private-command'\n",
+		"endpoint":    "openai_base_url = 'private-endpoint'\n" + trust,
+		"relative":    "[projects.relative]\ntrust_level = 'trusted'\n",
+		"wrong value": trust + "[projects.'/work/b']\ntrust_level = 'other'\n",
+		"missing":     trust + "[projects.'/work/b']\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			local := testLocal(t, "", false)
+			home, err := local.codexHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(home, "config.toml")
+			exectest.WriteFile(t, file, []byte(settings), 0o600)
+			if _, err = local.codexHome(); err == nil || strings.Contains(err.Error(), "private-") {
+				t.Fatalf("wanted refusal without settings contents, got %v", err)
+			}
+			if data, readErr := os.ReadFile(file); readErr != nil || string(data) != settings {
+				t.Fatalf("changed settings: %q, %v", data, readErr)
+			}
+		})
+	}
+}
+
+func TestCodexHomeRefusesUnsafeTrustFile(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"directory", "symlink", "hardlink", "public"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			local := testLocal(t, "", false)
+			home, err := local.codexHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(home, "config.toml")
+			target := filepath.Join(home, "other")
+			exectest.WriteFile(t, target, []byte("[projects.'/work']\ntrust_level = 'trusted'\n"), 0o600)
+			switch kind {
+			case "directory":
+				err = os.Mkdir(file, 0o700)
+			case "symlink":
+				err = os.Symlink(target, file)
+			case "hardlink":
+				err = os.Link(target, file)
+			case "public":
+				if err = os.Rename(target, file); err == nil {
+					err = os.Chmod(file, 0o644)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = local.codexHome(); err == nil {
+				t.Fatal("accepted unsafe settings")
+			}
+		})
+	}
+}
+
+func TestCodexProjectSettings(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, ".codex", "config.toml")
+	exectest.WriteFile(t, file, []byte("[mcp_servers.other]\ncommand = 'other'\n"), 0o600)
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(sub, alias); err != nil {
+		t.Fatal(err)
+	}
+	local := testLocal(t, "", false)
+	local.cfg.Codex = fakeClaude(t)
+	for _, dir := range []string{root, sub, alias} {
+		spec := Spec{Dir: dir, Session: "project", Harness: roles.HarnessCodex}
+		if _, err := local.LaunchCodex(t.Context(), spec); err == nil || !strings.Contains(err.Error(), file) {
+			t.Fatalf("launch from %s: want refusal naming project settings, got %v", dir, err)
+		}
 	}
 }
 

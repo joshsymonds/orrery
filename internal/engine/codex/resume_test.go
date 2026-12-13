@@ -56,18 +56,85 @@ func TestTwoPromptsBeforeFirstReceipt(t *testing.T) {
 	}
 }
 
-func TestWriterCannotLoseItsSandbox(t *testing.T) {
-	for _, sandbox := range []string{"dangerFullAccess", "externalSandbox"} {
+func TestNativeSandboxMustMatchRole(t *testing.T) {
+	for _, tc := range []struct {
+		readOnly bool
+		sandbox  string
+	}{
+		{false, "workspaceWrite"}, {false, "externalSandbox"}, {false, "readOnly"},
+		{true, "workspaceWrite"}, {true, "externalSandbox"}, {true, "dangerFullAccess"},
+	} {
 		cfg := config()
-		cfg.ReadOnly = false
-		p := held(t, strings.Replace(boot, "readOnly", sandbox, 1))
+		cfg.ReadOnly = tc.readOnly
+		p := held(t, strings.Replace(boot, "readOnly", tc.sandbox, 1))
 		d, err := codex.New(t.Context(), p, cfg)
 		if err == nil {
 			d.Stop()
-			t.Errorf("workspace-write accepted %s", sandbox)
+			t.Errorf("read-only=%t accepted %s", tc.readOnly, tc.sandbox)
 		} else if !strings.Contains(err.Error(), "sandbox") || !p.stopped {
 			t.Fatal(err, p.stopped)
 		}
+	}
+}
+
+func TestNativeFullAccess(t *testing.T) {
+	for _, method := range []string{"thread/start", "thread/resume"} {
+		t.Run(method, func(t *testing.T) {
+			cfg := config()
+			cfg.ReadOnly = false
+			if method == "thread/resume" {
+				cfg.Resume = "th"
+			}
+			p := held(t, strings.Replace(boot, "readOnly", "dangerFullAccess", 1))
+			d, err := codex.New(t.Context(), p, cfg)
+			must(t, err)
+			defer d.Stop()
+			next(t, d)
+			got := event[session.Started](t, next(t, d).Events)
+			msg := p.write(t, 2, "codex:thread")
+			params := field(t, msg, "params")
+			if msg["method"] != method || params["sandbox"] != "danger-full-access" ||
+				params["approvalPolicy"] != "never" || got.PermissionMode != "dangerFullAccess" {
+				t.Fatalf("thread permissions: %v, %+v", msg, got)
+			}
+			must(t, d.Prompt("p1", "write"))
+			turn := field(t, p.write(t, 3, "p1"), "params")
+			if field(t, turn, "sandboxPolicy")["type"] != "dangerFullAccess" || turn["approvalPolicy"] != "never" {
+				t.Fatalf("turn permissions: %v", turn)
+			}
+		})
+	}
+}
+
+func TestNativeRejectsInteractiveApprovals(t *testing.T) {
+	p := held(t, strings.Replace(boot, "never", "on-request", 1))
+	d, err := codex.New(t.Context(), p, config())
+	if err == nil {
+		d.Stop()
+		t.Fatal("accepted interactive approvals")
+	} else if !strings.Contains(err.Error(), "approval") || !p.stopped {
+		t.Fatal(err, p.stopped)
+	}
+}
+
+func TestHeldWorkspaceKeepsHistoryButNextTurnHasHostAccess(t *testing.T) {
+	cfg := config()
+	cfg.ReadOnly = false
+	prefix := strings.Replace(boot, "readOnly", "workspaceWrite", 1)
+	p := held(t, prefix)
+	d, lines, err := codex.Readopt(t.Context(), p, cfg, session.ReadoptOptions{
+		Consumed: int64(len(prefix)), Written: []string{"codex:thread"},
+	})
+	must(t, err)
+	defer d.Detach()
+	if len(lines) != 2 || event[session.Started](t, lines[1].Events).PermissionMode != "workspaceWrite" ||
+		len(p.writes) != 0 {
+		t.Fatalf("rewrote handshake: %v, %v", lines, p.writes)
+	}
+	must(t, d.Prompt("next", "continue"))
+	turn := field(t, p.write(t, 0, "next"), "params")
+	if field(t, turn, "sandboxPolicy")["type"] != "dangerFullAccess" || turn["approvalPolicy"] != "never" {
+		t.Fatal(turn)
 	}
 }
 

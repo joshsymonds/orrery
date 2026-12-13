@@ -1610,7 +1610,9 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	sp, err := m.stepSpawn(
-		StepSession{ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered, ReadOnly: step.ReadOnly},
+		StepSession{
+			ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered, ReadOnly: step.ReadOnlyFilesystem(),
+		},
 	)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))

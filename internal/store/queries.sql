@@ -420,9 +420,9 @@ INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktr
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
                    loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate, role,
-                   prompt_bytes, prompt_sections)
+                   prompt_bytes, prompt_sections, scratch)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?);
+        ?, ?, ?, ?, ?, ?);
 
 -- name: GetStep :one
 SELECT * FROM step_details WHERE id = ?;

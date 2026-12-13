@@ -16,7 +16,7 @@ import (
 )
 
 const nativeInit = `{"id":"codex:initialize","result":{}}
-{"id":"codex:thread","result":{"thread":{"id":"native-id"},"model":"resolved-model","sandbox":{"type":"workspaceWrite"}}}
+{"id":"codex:thread","result":{"thread":{"id":"native-id"},"model":"resolved-model","sandbox":{"type":"workspaceWrite"},"approvalPolicy":"never"}}
 `
 
 type nativeSpool struct {

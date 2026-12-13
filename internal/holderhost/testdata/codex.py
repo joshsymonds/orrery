@@ -26,9 +26,12 @@ for line in sys.stdin:
         continue
     elif method in ('thread/start', 'thread/resume'):
         params = request['params']
+        mode = {'read-only': 'readOnly', 'danger-full-access': 'dangerFullAccess'}[params['sandbox']]
+        assert 'sandbox_mode=' + json.dumps(params['sandbox']) in sys.argv
+        assert params['approvalPolicy'] == 'never' and 'approval_policy="never"' in sys.argv
         result = {'thread': {'id': params.get('threadId', 'example-thread'), 'turns': []},
                   'model': params['model'], 'cwd': str(Path.cwd()),
-                  'sandbox': {'type': 'readOnly' if params['sandbox'] == 'read-only' else 'workspaceWrite'},
+                  'sandbox': {'type': mode},
                   'approvalPolicy': params['approvalPolicy']}
     elif method == 'mcpServerStatus/list':
         result = {'data': [{'name': 'orrery', 'tools': {'step_list': {'name': 'step_list'}}}]}

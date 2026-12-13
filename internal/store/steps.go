@@ -97,6 +97,7 @@ type StepAdd struct {
 	CheckoutHash string
 	DoneValue    string
 	ReadOnly     bool
+	Scratch      bool
 	Owned        []string
 	Unowned      bool
 	Unjudged     bool
@@ -260,6 +261,7 @@ type StepRow struct {
 	CheckoutHash    string
 	DoneValue       string
 	ReadOnly        bool
+	Scratch         bool
 	Owned           []string
 	Unowned         bool
 	Unjudged        bool
@@ -309,6 +311,12 @@ type StepRow struct {
 	PromptSections  []PromptSection
 }
 
+// ReadOnlyFilesystem reports whether the harness must prevent writes. Scratch
+// steps publish no changes but run commands that write in a disposable checkout.
+func (row StepRow) ReadOnlyFilesystem() bool {
+	return row.ReadOnly && !row.Scratch
+}
+
 func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	owned, err := json.Marshal(op.Owned)
 	if err != nil {
@@ -345,7 +353,7 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	if err = queries.InsertStep(ctx, sqlcgen.InsertStepParams{
 		ID: op.ID, Agent: op.Agent, Prompt: op.Prompt, OutputSchema: op.Schema, Workspace: op.Workspace,
 		Revision: op.Revision, Worktree: op.Worktree, CheckoutHead: op.CheckoutHead, CheckoutHash: op.CheckoutHash,
-		DoneValue: op.DoneValue, ReadOnly: op.ReadOnly,
+		DoneValue: op.DoneValue, ReadOnly: op.ReadOnly, Scratch: op.Scratch,
 		Owned: string(owned), Unowned: boolInt(op.Unowned), Gate: string(gate), GateName: op.GateName,
 		GateSource: op.GateSource, GateNeeds: string(gateNeeds), GateLimit: int64(op.GateLimit),
 		ModelLimit: int64(op.ModelLimit), Started: now.Unix(), Epic: op.Epic, Task: op.Task,
@@ -776,6 +784,7 @@ func toStepRow(row sqlcgen.StepDetail) (StepRow, error) {
 		CheckoutHash:    row.CheckoutHash,
 		DoneValue:       row.DoneValue,
 		ReadOnly:        row.ReadOnly,
+		Scratch:         row.Scratch,
 		Owned:           owned,
 		Unowned:         row.Unowned != 0,
 		Unjudged:        row.Unjudged != 0,

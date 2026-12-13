@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/joshsymonds/orrery/internal/engine/codex"
 	"github.com/joshsymonds/orrery/internal/engine/proc"
@@ -44,6 +47,9 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 	if err := checkCodex(spec); err != nil {
 		return nil, err
 	}
+	if err := checkCodexProject(spec.Dir); err != nil {
+		return nil, err
+	}
 	program := l.cfg.Codex
 	if program == "" {
 		program = "codex"
@@ -62,7 +68,7 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 	}
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
 		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session,
-		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: l.codexEnv(home, spec.Session)},
+		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: l.codexEnv(home, spec)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start Codex app-server: %w", err)
@@ -78,7 +84,7 @@ func checkCodex(spec Spec) error {
 		return errors.New("codex: Claude inline agents are unsupported")
 	case spec.Tools != nil:
 		return errors.New(
-			"codex: cannot enforce a tools allow list; omit it and use the read-only or workspace-write sandbox",
+			"codex: cannot enforce a tools allow list; omit it and select the appropriate step permissions",
 		)
 	case !filepath.IsAbs(spec.Dir):
 		return fmt.Errorf("codex: working directory %q must be absolute", spec.Dir)
@@ -118,14 +124,11 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode Codex MCP binary: %w", err)
 	}
-	sandbox := `sandbox_mode="workspace-write"`
-	if spec.ReadOnly {
-		sandbox = `sandbox_mode="read-only"`
-	}
+	sandbox := fmt.Sprintf("sandbox_mode=%q", CodexConfig(spec).SandboxMode())
 	args := []string{"app-server", "--stdio",
 		"-c", `agents.enabled=false`, "-c", `features.multi_agent_v2=false`,
 		"-c", `features.apps=false`, "-c", `features.plugins=false`, "-c", `features.hooks=false`,
-		"-c", `approval_policy="never"`, "-c", sandbox,
+		"-c", fmt.Sprintf("approval_policy=%q", codex.ApprovalPolicy), "-c", sandbox,
 		"-c", `project_doc_fallback_filenames=["CLAUDE.md"]`,
 		"-c", "mcp_servers.orrery.command=" + string(command),
 		"-c", "mcp_servers.orrery.args=" + string(encoded),
@@ -186,30 +189,85 @@ func (l *Local) codexHome() (string, error) {
 	return home, nil
 }
 
-// Codex merges MCP server tables by key, so CLI overrides cannot erase a second
-// server added in config.toml. Never load or replace a foreign configuration.
+// Codex writes project trust on thread/start. Read only a private file in the
+// managed home and never include TOML errors (which quote settings) in a refusal.
 func prepareCodexDir(home string) error {
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return fmt.Errorf("create home: %w", err)
+	if err := holder.PrepareDir(home); err != nil {
+		return fmt.Errorf("prepare Codex directory: %w", err)
 	}
-	info, err := os.Lstat(home)
+	settings := filepath.Join(home, "config.toml")
+	file, err := os.OpenFile(filepath.Clean(settings), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return fmt.Errorf("inspect home: %w", err)
+		return fmt.Errorf("open Codex settings: %w", err)
 	}
-	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return errors.New("codex: home must be a private directory")
-	}
-	if _, err = os.Lstat(filepath.Join(home, "config.toml")); err == nil {
-		return errors.New("codex: unexpected config.toml in the managed home; keep personal settings in CODEX_HOME")
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
 		return fmt.Errorf("inspect Codex settings: %w", err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Getuid() || stat.Nlink != 1 || info.Mode() != 0o600 {
+		return errors.New("codex: managed config.toml must be a private regular file owned by this user")
+	}
+	if !onlyProjectTrust(file) {
+		return errors.New(
+			"codex: only project trust is allowed in managed config.toml; keep personal settings in CODEX_HOME",
+		)
 	}
 	return nil
 }
 
+func onlyProjectTrust(file *os.File) bool {
+	var config map[string]map[string]map[string]string
+	if _, err := toml.NewDecoder(file).Decode(&config); err != nil || len(config) != 1 || len(config["projects"]) == 0 {
+		return false
+	}
+	for dir, project := range config["projects"] {
+		if !filepath.IsAbs(dir) || len(project) != 1 || project["trust_level"] != "trusted" {
+			return false
+		}
+	}
+	return true
+}
+
+// Once trusted, Codex also loads .codex/config.toml from the working directory
+// through the Git root. CLI overrides merge MCP tables and cannot remove extra servers.
+func checkCodexProject(dir string) error {
+	cwd, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return fmt.Errorf("resolve Codex working directory: %w", err)
+	}
+	root := cwd
+	for parent := cwd; ; parent = filepath.Dir(parent) {
+		if _, err = os.Lstat(filepath.Join(parent, ".git")); err == nil {
+			root = parent
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("find Codex project root: %w", err)
+		}
+		if parent == filepath.Dir(parent) {
+			break
+		}
+	}
+	for current := cwd; ; current = filepath.Dir(current) {
+		file := filepath.Join(current, ".codex", "config.toml")
+		if _, err = os.Lstat(file); err == nil {
+			return fmt.Errorf("codex: %s can add tools; use a worktree without project settings", file)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("inspect project settings: %w", err)
+		}
+		if current == root {
+			return nil
+		}
+	}
+}
+
 // The child and its tools get host execution paths, never ambient provider credentials
 // or API endpoint overrides. The one session marker replaces any inherited marker.
-func (l *Local) codexEnv(home, id string) []string {
+func (l *Local) codexEnv(home string, spec Spec) []string {
 	env := make([]string, 0, len(l.cfg.Environ))
 	for _, entry := range l.cfg.Environ {
 		key, _, _ := strings.Cut(entry, "=")
@@ -218,6 +276,10 @@ func (l *Local) codexEnv(home, id string) []string {
 			"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
 			"SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE", "GRADLE_USER_HOME":
 			env = append(env, entry)
+		case "SSH_AUTH_SOCK", "GNUPGHOME":
+			if !spec.ReadOnly {
+				env = append(env, entry)
+			}
 		case protocol.EnvSocket:
 			if l.cfg.Socket == "" {
 				env = append(env, entry)
@@ -227,5 +289,5 @@ func (l *Local) codexEnv(home, id string) []string {
 	if l.cfg.Socket != "" {
 		env = append(env, protocol.EnvSocket+"="+l.cfg.Socket)
 	}
-	return append(env, "CODEX_HOME="+home, protocol.EnvSession+"="+id)
+	return append(env, "CODEX_HOME="+home, protocol.EnvSession+"="+spec.Session)
 }
