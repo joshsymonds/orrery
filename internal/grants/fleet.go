@@ -219,22 +219,7 @@ func (b *Broker) FleetBoard() FleetBoard {
 	for _, entry := range b.waiting {
 		board.Waiting[entry.req.Kind]++
 		if len(board.First) < fleetFirstWaits {
-			board.First = append(board.First, BoardWait{
-				Comparison:     entry.req.comparisonText(),
-				Request:        entry.id,
-				Epic:           entry.req.Epic,
-				Ref:            entry.req.Ref,
-				Project:        entry.req.Project,
-				Repository:     entry.req.Repository,
-				RepositoryHost: b.hostOr(entry.req.Host),
-				Kind:           entry.req.Kind,
-				Command:        entry.req.Command,
-				Expected:       entry.expected,
-				Since:          entry.queuedAt,
-				Reason:         entry.reason,
-				ReasonOn:       entry.reasonOn,
-				Admit:          entry.admit,
-			})
+			board.First = append(board.First, b.boardWaitLocked(entry))
 		}
 	}
 	return board

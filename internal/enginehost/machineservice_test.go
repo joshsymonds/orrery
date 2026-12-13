@@ -19,20 +19,20 @@ import (
 type machineRPC struct {
 	name string
 	tool string
-	// stub is whether the RPC is still a stub, refused as unimplemented until the ruling tool that reads it is built.
-	stub bool
-	call func(context.Context, enginev1connect.MachinesClient) error
+	// scopedOnly marks the calls that require an installed scoped reader even with no page.
+	scopedOnly bool
+	call       func(context.Context, enginev1connect.MachinesClient) error
 }
 
 // machineRPCs returns each Machines RPC, called with a request that names a machine, a window and a command.
 func machineRPCs() []machineRPC {
 	return []machineRPC{
-		{name: "RunEstimates", tool: "run_estimates", stub: true,
+		{name: "RunEstimates", tool: "run_estimates", scopedOnly: true,
 			call: func(ctx context.Context, client enginev1connect.MachinesClient) error {
 				_, err := client.RunEstimates(ctx, connect.NewRequest(&v1.RunEstimatesRequest{Request: "q1"}))
 				return err
 			}},
-		{name: "WardenBoard", tool: "warden_board", stub: true,
+		{name: "WardenBoard", tool: "warden_board", scopedOnly: true,
 			call: func(ctx context.Context, client enginev1connect.MachinesClient) error {
 				_, err := client.WardenBoard(ctx, connect.NewRequest(&v1.WardenBoardRequest{Request: "q1"}))
 				return err
@@ -92,14 +92,14 @@ func TestMachinesService_NilReaderUnavailable(t *testing.T) {
 	}
 }
 
-// TestMachinesService_StubsUnimplemented checks that each Machines RPC still a stub, called through the Machines handler
+// TestMachinesService_StubsUnimplemented checks that each missing scoped adapter, called through the Machines handler
 // of a server whose machine reader is a zero MachineReads, is refused as unimplemented, with a message that names the
 // ruling tool that waits on it.
 func TestMachinesService_StubsUnimplemented(t *testing.T) {
 	t.Parallel()
 	client := machineTestClient(t, ServeConfig{Machines: &MachineReads{}})
 	for _, rpc := range machineRPCs() {
-		if !rpc.stub {
+		if !rpc.scopedOnly {
 			// MachineNow, MachineHistory and CommandMetrics are built: a zero reader has no store to read, so they are
 			// not called here.
 			continue

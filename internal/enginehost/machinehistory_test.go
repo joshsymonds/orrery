@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -192,6 +194,22 @@ func TestMachineHistoryInstanceAnswersItsRuns(t *testing.T) {
 			"note = %q, want it to say no node runs on the instance, so its run loads are all there is",
 			res.GetNote(),
 		)
+	}
+	reads := historyReads(st)
+	obs, sample := sshObservation(historyInstance, historyNow())
+	reads.Observations = func(context.Context, string) (fleet.Observation, *fleetv1.FleetSample, error) {
+		return obs, sample, nil
+	}
+	res, err = reads.MachineHistory(
+		t.Context(),
+		&v1.MachineHistoryRequest{Machine: historyInstance, Signals: []string{"io.full_avg10"}},
+	)
+	if err != nil || len(res.GetRows()) != 1 || len(res.RunLoads) != 1 || res.Note != "" {
+		t.Fatalf("authenticated history: %v", err)
+	}
+	selected := res.Rows[0].SamplesDetail[0]
+	if selected.GetIo().GetFullAvg10() != 13 || selected.BusyCores != nil || sample.BusyCores == nil {
+		t.Fatal("wrong history projection or changed sample")
 	}
 }
 

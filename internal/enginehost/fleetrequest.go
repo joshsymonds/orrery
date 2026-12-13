@@ -270,6 +270,7 @@ func (c *gateCourse) prepareSignals(ctx context.Context, readopt string) error {
 	if c.req.Submitted != nil && !proto.Equal(c.req.Submitted, request.Submitted) {
 		return errors.New("estimate differs from stored submission")
 	}
+	c.req.SignalID = request.RequestId
 	c.req.Submitted, c.req.Provenance, c.req.Prior = request.Submitted, request.Provenance, request.Prior
 	return c.restoreAttempt(ctx, ledger, request, readopt)
 }

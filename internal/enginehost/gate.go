@@ -672,6 +672,7 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 	req.Epic, req.Ref = c.req.Epic, c.req.Ref
 	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
 	req.Starting = c.req.Starting
+	req.SignalID = c.req.SignalID
 	req.Submitted, req.Provenance, req.Prior = c.req.Submitted, c.req.Provenance, c.req.Prior
 	req.Workspace = moved.Dir
 	c.req = req

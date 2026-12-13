@@ -144,6 +144,15 @@ func machineTools(machines enginev1connect.MachinesClient) ([]Tool, error) {
 	}, nil
 }
 
+// Malformed scalar values and unknown field names can themselves be secrets.
+// Do not echo the protobuf decoder's input in a refusal.
+func decodeSignal(raw []byte, msg proto.Message) error {
+	if err := decodeProto(raw, msg); err != nil {
+		return errors.New("decode arguments: invalid signal read")
+	}
+	return nil
+}
+
 // machineUnavailable is the tool error of a machine tool with no Machines client.
 func machineUnavailable() ToolResult {
 	return toolFailure(errors.New(machineUnavailableText))
@@ -156,7 +165,7 @@ func machineNowHandler(machines enginev1connect.MachinesClient) ToolHandler {
 			return machineUnavailable(), nil
 		}
 		var req v1.MachineNowRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		if err := decodeSignal(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
 		now, err := machines.MachineNow(ctx, connect.NewRequest(&req))
@@ -174,7 +183,7 @@ func machineHistoryHandler(machines enginev1connect.MachinesClient) ToolHandler 
 			return machineUnavailable(), nil
 		}
 		var req v1.MachineHistoryRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		if err := decodeSignal(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
 		history, err := machines.MachineHistory(ctx, connect.NewRequest(&req))
@@ -192,7 +201,7 @@ func commandMetricsHandler(machines enginev1connect.MachinesClient) ToolHandler 
 			return machineUnavailable(), nil
 		}
 		var req v1.CommandMetricsRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		if err := decodeSignal(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
 		metrics, err := machines.CommandMetrics(ctx, connect.NewRequest(&req))
@@ -218,7 +227,7 @@ func signalHandler[Query, Reply any, Input interface {
 			return machineUnavailable(), nil
 		}
 		req := new(Query)
-		if err := decodeProto(call.Arguments, Input(req)); err != nil {
+		if err := decodeSignal(call.Arguments, Input(req)); err != nil {
 			return ToolResult{}, err
 		}
 		res, err := read(machines, ctx, connect.NewRequest(req))

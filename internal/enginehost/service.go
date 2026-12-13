@@ -211,7 +211,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		&accountService{accounts: cfg.Accounts}, opts...)
 	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
-		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
+		&failureService{ledger: cfg.Failures, now: time.Now, signals: cfg.Signals}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
 	machinesPath, machinesHandler := enginev1connect.NewMachinesHandler(
 		&machineService{reader: cfg.Machines, signals: cfg.Signals}, opts...)

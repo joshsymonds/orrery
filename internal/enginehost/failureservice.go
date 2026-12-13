@@ -29,8 +29,9 @@ type FailureStore interface {
 // clock a set item's change time is read from.
 type failureService struct {
 	enginev1connect.UnimplementedFailuresHandler
-	ledger FailureStore
-	now    func() time.Time
+	ledger  FailureStore
+	signals SignalAccess
+	now     func() time.Time
 }
 
 // ready returns the refusal every Failures RPC gets when there is no failure ledger.
@@ -52,14 +53,27 @@ func (s *failureService) ListFailures(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	scope, err := s.failureScope(ctx, req.Header())
+	if err != nil {
+		return nil, err
+	}
+	repository := req.Msg.GetRepository()
+	if !scope.Fleet {
+		if repository != "" && !scope.allows(repository) {
+			return nil, signalDenied()
+		}
+		repository = scope.Project
+	}
 	items, err := s.ledger.FailureItems(ctx, store.FailureFilter{
-		Repository: req.Msg.GetRepository(), Open: req.Msg.GetOpen(), Kind: req.Msg.GetKind(),
+		Repository: repository, Open: req.Msg.GetOpen(), Kind: req.Msg.GetKind(),
 		Search: req.Msg.GetSearch(),
 	})
 	if err != nil {
-		return nil, epicStoreError(err)
+		return nil, refuseEpic(connect.CodeInternal, "failure list unavailable")
 	}
-	return connect.NewResponse(&v1.ListFailuresResponse{Items: epicMap(items, failureItemOf)}), nil
+	out := &v1.ListFailuresResponse{Items: epicMap(items, failureItemOf)}
+	sanitize(out)
+	return connect.NewResponse(out), nil
 }
 
 // GetFailure returns the item the request names, with its occurrences, oldest first. An id no item has is refused as
@@ -71,15 +85,27 @@ func (s *failureService) GetFailure(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	scope, err := s.failureScope(ctx, req.Header())
+	if err != nil {
+		return nil, err
+	}
 	id := req.Msg.GetItem()
 	item, occurrences, err := s.ledger.FailureItemOccurrences(ctx, id)
-	if err != nil {
-		return nil, failureItemError(err, id)
+	if !scope.Fleet && (err != nil || !scope.allows(item.Repository)) {
+		return nil, signalDenied()
 	}
-	return connect.NewResponse(&v1.GetFailureResponse{
+	if err != nil {
+		if errors.Is(err, store.ErrFailureItemNotFound) {
+			return nil, failureItemError(err, id)
+		}
+		return nil, refuseEpic(connect.CodeInternal, "failure unavailable")
+	}
+	out := &v1.GetFailureResponse{
 		Item:        failureItemOf(item),
 		Occurrences: epicMap(occurrences, failureOccurrenceOf),
-	}), nil
+	}
+	sanitize(out)
+	return connect.NewResponse(out), nil
 }
 
 // SetFailure moves the item the request names to the state the request gives, with the words and the maker given, and
@@ -263,4 +289,19 @@ func failureOccurrenceOf(occurrence store.FailureOccurrence) *v1.FailureOccurren
 		Description: occurrence.Description,
 		Created:     occurrence.Created.Unix(),
 	}
+}
+
+func (s *failureService) failureScope(ctx context.Context, header http.Header) (SignalScope, error) {
+	if s.signals.Resolve == nil {
+		return SignalScope{Fleet: true}, nil
+	}
+	caller, ok := CallerOf(header)
+	if !ok {
+		return SignalScope{}, signalDenied()
+	}
+	scope, err := s.signals.Resolve(ctx, caller)
+	if err != nil || scope.Session == "" || !scope.Fleet && scope.Project == "" {
+		return SignalScope{}, signalDenied()
+	}
+	return scope, nil
 }

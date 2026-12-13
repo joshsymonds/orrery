@@ -64,6 +64,8 @@ type estimatePage struct {
 	snapshot                 string
 }
 
+const selfEstimateScope = "self"
+
 func estimateFilter(scope SignalScope, query *v1.RunEstimatesRequest) (store.EstimateFilter, error) {
 	filter := store.EstimateFilter{
 		Project:     scope.Project,
@@ -76,7 +78,7 @@ func estimateFilter(scope SignalScope, query *v1.RunEstimatesRequest) (store.Est
 		return filter, refuseEpic(connect.CodePermissionDenied, "estimate scope denied")
 	}
 	switch query.Scope {
-	case "", "self":
+	case "", selfEstimateScope:
 		filter.Requester = scope.Session
 	case "project":
 		if query.Workload == "" || query.Environment == "" || query.Request != "" || query.Grant != "" {

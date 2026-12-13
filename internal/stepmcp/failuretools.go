@@ -101,7 +101,7 @@ func failureListHandler(failures enginev1connect.FailuresClient) ToolHandler {
 			return failureUnavailable(), nil
 		}
 		var req v1.ListFailuresRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		if err := decodeSignal(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
 		listed, err := failures.ListFailures(ctx, connect.NewRequest(&req))
@@ -120,7 +120,7 @@ func failureGetHandler(failures enginev1connect.FailuresClient) ToolHandler {
 			return failureUnavailable(), nil
 		}
 		var req v1.GetFailureRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		if err := decodeSignal(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
 		if req.GetItem() == 0 {
