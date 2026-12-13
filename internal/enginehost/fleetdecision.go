@@ -117,18 +117,20 @@ func (f *FleetWarden) checkChoice(pin fleetPin, choice FleetWardenReturn, action
 }
 
 func scopedFleetChoice(board grants.FleetBoard, choice FleetWardenReturn, actions []fleet.Action) error {
-	if choice.Choice == FleetRetire {
-		for _, action := range actions {
-			if action.Placement != nil && action.Placement.Destination.GetMachineId() == choice.Instance {
-				return errors.New("cannot admit work to the instance being retired")
-			}
-		}
+	if choice.Choice == FleetRetire && slices.ContainsFunc(actions, func(action fleet.Action) bool {
+		return action.Placement != nil && action.Placement.Destination.GetMachineId() == choice.Instance
+	}) {
+		return errors.New("cannot admit work to the instance being retired")
 	}
 	if choice.Choice == FleetLaunch && !slices.ContainsFunc(board.Classes, func(class grants.FleetBoardClass) bool {
 		return class.Name == choice.Class && fleetLaunchAvailable(class)
 	}) {
 		return errors.New("class unavailable or at its launch limit")
 	}
+	return checkFleetChoiceFields(board, choice)
+}
+
+func checkFleetChoiceFields(board grants.FleetBoard, choice FleetWardenReturn) error {
 	if (choice.Choice != FleetLaunch && choice.Class != "") || (choice.Choice != FleetRetire && choice.Instance != "") {
 		return errors.New("class or instance outside choice scope")
 	}
