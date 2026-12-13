@@ -67,9 +67,10 @@ func TestFleetR6_TaskHandoff(t *testing.T) {
 		if len(start.ReturnCheck(t.Context(), noLook)) == 0 {
 			t.Fatal("accepted handoff without recheck")
 		}
-		if scenario == "ended" {
+		switch scenario {
+		case "ended":
 			fx.runs.endGrant()
-		} else if scenario == "replaced" {
+		case "replaced":
 			port.attempt.Machine.Incarnation = "boot8"
 		}
 		fx.steps.finish(excDone(answer))
