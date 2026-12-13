@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -181,7 +182,20 @@ type storedStopKeeper struct {
 	fleethost.Keeper
 	fleethost.StoringKeeper
 	stopDone chan struct{}
+	mu       sync.Mutex
 	events   []string
+}
+
+func (k *storedStopKeeper) record(event string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.events = append(k.events, event)
+}
+
+func (k *storedStopKeeper) snapshot() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.events)
 }
 
 // Reach reports the host present throughout the stop.
@@ -191,13 +205,13 @@ func (*storedStopKeeper) Reach(string) (bool, <-chan struct{}) {
 
 // AwaitStops waits for the test to release the stored stop or for the clear deadline.
 func (k *storedStopKeeper) AwaitStops(ctx context.Context, _, id string) error {
-	k.events = append(k.events, "waiting for "+id)
+	k.record("waiting for " + id)
 	select {
 	case <-k.stopDone:
-		k.events = append(k.events, "stop completed")
+		k.record("stop completed")
 		return nil
 	case <-ctx.Done():
-		k.events = append(k.events, ctx.Err().Error())
+		k.record(ctx.Err().Error())
 		return ctx.Err()
 	}
 }
@@ -206,7 +220,7 @@ func (k *storedStopKeeper) AwaitStops(ctx context.Context, _, id string) error {
 func (k *storedStopKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	select {
 	case <-time.After(time.Second):
-		k.events = append(k.events, "removed "+work.GetClear().GetSession())
+		k.record("removed " + work.GetClear().GetSession())
 		return &fleetv1.Result{Ok: true}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -229,7 +243,7 @@ func TestNodeHolderStoredStopBudget(t *testing.T) {
 				returned := make(chan struct{})
 				go func() {
 					m.clearStopped(ctx, &liveSession{host: host, id: "session"})
-					k.events = append(k.events, "returned")
+					k.record("returned")
 					close(returned)
 				}()
 
@@ -239,21 +253,23 @@ func TestNodeHolderStoredStopBudget(t *testing.T) {
 					delay := (clearTimeout + holder.StopTimeout) / 2
 					<-time.After(delay)
 					synctest.Wait()
-					t.Logf("virtual %v (old clear deadline %v): %v", time.Since(start), clearTimeout, k.events)
-					if !slices.Equal(k.events, []string{"waiting for session"}) {
-						t.Fatalf("expected pending stop without removal or return, got %v", k.events)
+					pending := k.snapshot()
+					t.Logf("virtual %v (old clear deadline %v): %v", time.Since(start), clearTimeout, pending)
+					if !slices.Equal(pending, []string{"waiting for session"}) {
+						t.Fatalf("expected pending stop without removal or return, got %v", pending)
 					}
 					close(k.stopDone)
 					synctest.Wait()
-					t.Logf("virtual %v: %v", time.Since(start), k.events)
+					t.Logf("virtual %v: %v", time.Since(start), k.snapshot())
 					want = []string{"waiting for session", "stop completed", "removed session", "returned"}
 					bound = delay + time.Second
 				}
 				<-returned
 				elapsed := time.Since(start)
-				t.Logf("virtual %v: %v", elapsed, k.events)
-				if elapsed != bound || !slices.Equal(k.events, want) {
-					t.Fatalf("want %v at %v, got %v at %v", want, bound, k.events, elapsed)
+				events := k.snapshot()
+				t.Logf("virtual %v: %v", elapsed, events)
+				if elapsed != bound || !slices.Equal(events, want) {
+					t.Fatalf("want %v at %v, got %v at %v", want, bound, events, elapsed)
 				}
 			})
 		})
