@@ -282,7 +282,7 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	}
 	srv := &http.Server{
 		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),
-		ConnContext:       publicPeerContext,
+		ConnContext:       sessionPeerContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 

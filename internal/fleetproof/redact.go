@@ -167,7 +167,12 @@ func publicTerm(name, value string) bool {
 				"report dump input output log artifact upload download send return inbound outbound origin destination "+
 				"attempt request project workload isolated private shared bytes tests files items steps records",
 		)
-	case "slot", "workload_id", "profile":
+	case "workload_id":
+		if containsWord(value, "oracle-check strict-suite relocation") {
+			return true
+		}
+		fallthrough
+	case "slot", "profile":
 		return containsWord(
 			value,
 			"amber blue coral jade oracle strict check check-changed command source suite full gate stall pressure",

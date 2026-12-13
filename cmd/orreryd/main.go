@@ -1582,6 +1582,7 @@ func (h *sessionHost) startSessionSocket(
 		h.shutdown()
 		return errors.Join(err, ln.Close())
 	}
+	installFleetProof(&cfg, st, getenv)
 	// Once shutdown drains, the session socket serves the Fleet service alone (see drainingSessions), so the desks' streams
 	// stay open through the sessions' shutdown and the notices it posts reach them.
 	cfg.Options = append(slices.Clone(cfg.Options), connect.WithInterceptors(drainingSessions{draining: &h.draining}))

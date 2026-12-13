@@ -176,6 +176,9 @@ func printRecord(out *strings.Builder, rec *record) {
 			machineName(lease.Machine),
 			lease.Released,
 		)
+		for _, device := range lease.DeviceIds {
+			fmt.Fprintf(out, " exclusive_device=%s", alias(device))
+		}
 	case *fv.FleetRecord_Attempt:
 		fmt.Fprintf(out, " attempt lease=%s", alias(body.Attempt.LeaseId))
 	case *fv.FleetRecord_Feedback:
@@ -272,10 +275,55 @@ func printFact(out *strings.Builder, obs *observation) {
 			alias(body.Artifact.Direction),
 			alias(body.Artifact.Evidence.GetSha256()),
 		)
-	case *v1.ProofObservation_Denial:
-		fmt.Fprintf(out, " relocation_denied=%s", optional(body.Denial.Denied))
 	case *v1.ProofObservation_Intervention:
 		fmt.Fprintf(out, " interrupted=%s", optional(body.Intervention.Interrupted))
+	default:
+		printContribution(out, obs)
 	}
 	fmt.Fprintln(out)
+}
+
+func printContribution(out *strings.Builder, obs *observation) {
+	switch body := obs.GetFact().(type) {
+	case *v1.ProofObservation_Device:
+		dev := body.Device
+		fmt.Fprintf(
+			out,
+			" device=%s family=%s icd=%s authorized=%s fork=%s fork_verified=%s heap=%s usable_bytes=%s free_bytes=%s",
+			alias(dev.DeviceId),
+			alias(dev.Family),
+			alias(dev.Icd),
+			optional(dev.Authorized),
+			alias(dev.ForkSha256),
+			optional(dev.ForkVerified),
+			alias(dev.HeapKind),
+			optional(dev.UsableBytes),
+			optional(dev.FreeBytes),
+		)
+	case *v1.ProofObservation_Workload:
+		tests := body.Workload
+		fmt.Fprintf(
+			out,
+			" tests invocation=%s game_free=%s strict=%s passed=%s failed=%s skipped=%s exit=%s device=%s report_sha256=%s",
+			alias(tests.InvocationSha256),
+			optional(tests.GameFree),
+			optional(tests.Strict),
+			optional(tests.Passed),
+			optional(tests.Failed),
+			optional(tests.Skipped),
+			optional(tests.ExitStatus),
+			alias(tests.DeviceId),
+			alias(tests.Report.GetSha256()),
+		)
+	case *v1.ProofObservation_Denial:
+		fmt.Fprintf(
+			out,
+			" relocation_denied=%s fallback=%s transferred=%s output_escaped=%s dump_escaped=%s",
+			optional(body.Denial.Denied),
+			optional(body.Denial.Fallback),
+			optional(body.Denial.Transferred),
+			optional(body.Denial.OutputEscaped),
+			optional(body.Denial.DumpEscaped),
+		)
+	}
 }

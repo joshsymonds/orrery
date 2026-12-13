@@ -32,7 +32,19 @@ func (a *audit) journal(req *request) {
 		a.transition(req, rec)
 	}
 	req.ordered(previous, history.Observed, "snapshot-time")
-	req.need(len(req.runs) > 0, "attempt")
+	if history.WorkloadId == probeRole {
+		// This workload requests a ruling, never a dispatch. Even a common-only
+		// verdict needs the linked decline and independent denial.
+		guard := contributionCheck{exercise: a.exercise, verdict: Verdict{Outcome: Proven}, link: req.where}
+		guard.refusal(history, req.profile.Pins.GetPolicy().GetSha256())
+		for _, finding := range guard.verdict.Findings {
+			req.add(finding.Outcome, finding.Code)
+		}
+		req.flag(history.OriginOnly, true, "probe-locality")
+		req.flag(req.profile.SiteBound, true, "probe-policy")
+	} else {
+		req.need(len(req.runs) > 0, "attempt")
+	}
 	for _, rec := range history.Records {
 		if lease := rec.GetLease(); lease != nil && !lease.Released {
 			req.at(rec).need(req.retired[rec.RecordId], "unreleased-grant")
@@ -157,6 +169,15 @@ func (a *audit) attach(obs *observation) {
 		position.add(Incomplete, "observation-request")
 		return
 	}
+	if req.history.WorkloadId == probeRole && obs.GetDenial() != nil {
+		position.require(
+			obs.AttemptId == "" && obs.LeaseId == "" && obs.GrantId == "" && obs.HolderId == "",
+			"dispatched-probe",
+		)
+		position.denied(obs.GetDenial(), req.profile.Pins.GetPolicy().GetSha256())
+		a.denial = true
+		return
+	}
 	run := req.runs[obs.AttemptId]
 	if run == nil {
 		if len(req.runs) == 0 {
@@ -235,6 +256,9 @@ func (a *audit) inspectFact(run *attempt, obs *observation) {
 		a.denial = true
 	case *v1.ProofObservation_Workload:
 		position.require(obs.Source == v1.ProofSource_PROOF_SOURCE_TEST_REPORT, "report-source")
+		if run.result.GetResult().GetOutcome() == success {
+			position.require(passingTests(body.Workload), "test-counts")
+		}
 		position.text(body.Workload.InvocationSha256, run.profile.InvocationSha256, "report-invocation")
 		position.require(hasEvidence(run.result, body.Workload.Report), "report-hash")
 		position.status(body.Workload.ExitStatus, run.result.GetResult().GetExitStatus(), "report-status")

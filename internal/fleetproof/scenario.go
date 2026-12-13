@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -62,6 +63,7 @@ type job struct {
 	profile   *v1.ProofProfile
 	history   *v1.ProofHistory
 	uncertain bool
+	arrival   time.Time
 }
 
 func (d *Runner) prepare(ctx context.Context, req *v1.ExerciseFleetRequest, scenario Scenario) (*exerciseRun, error) {
