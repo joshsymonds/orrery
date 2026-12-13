@@ -240,7 +240,12 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
-	execution := l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry, result.execution)
+	execution := result.execution
+	if result.placed.Runner != "" {
+		// A remote runner's local holder accounts for the wrapper, not the work.
+		execution = nil
+	}
+	execution = l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry, execution)
 	if err := run.signals.finish(ctx, execution, attemptOutcome(result), ended); err != nil {
 		l.log().ErrorContext(ctx, "record execution feedback", "err", err)
 	}

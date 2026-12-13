@@ -138,8 +138,8 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 			}
 		}
 		if capture.Signal != nil {
-			if err := submitSignal(ctx, queries, capture.Signal); err != nil {
-				return err
+			if submitErr := submitSignal(ctx, queries, capture.Signal); submitErr != nil {
+				return submitErr
 			}
 		}
 		if err = BeginWork(ctx, queries, PendingWork{

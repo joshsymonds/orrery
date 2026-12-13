@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/gates"
@@ -191,8 +192,31 @@ func TestFleetR4_AttemptFeedback(t *testing.T) {
 		}
 		t.Log("next command: omitted vs partial zero preserved with corrected prior", fleet.PairText(next.Prior[i]))
 	}
+	r4AbandonedCheck(t, f.store)
 	r4Capture(t)
 	r4Profile(t)
+	r4Journal(t, f.store)
+}
+
+func r4AbandonedCheck(t *testing.T, st *store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	course := &gateCourse{
+		req: grants.Request{Kind: grants.KindNodeCheck, Ref: "ref", Repository: "paper", Command: []string{"check"},
+			Submitted: &fleetv1.FleetDimensions{CpuCores: proto.Float64(.5)}, Starting: grants.Requirement{Cores: 2}},
+		run: gateRun{Gate: "check", Ledger: gateLedger{ledger: st, now: commandStartTime}},
+	}
+	r4Check(t, course.prepareSignals(ctx, ""))
+	r4Check(t, course.run.signals.begin(ctx, grants.Grant{ID: "gone"}, commandStartTime()))
+	r4Check(t, finishAbandoned(ctx, st, "check:ref", commandStartTime(), false))
+	_, pair, err := st.LastAttempt(ctx, "check:ref")
+	r4Check(t, err)
+	if pair.GetOutcome() != fleetv1.FleetOutcome_FLEET_OUTCOME_LOST || pair.Actual != nil || pair.SignedError != nil ||
+		pair.Submitted.GetCpuCores() != .5 ||
+		pair.Provenance.Sizing.GetCpuCores() != 2 {
+		t.Fatal(pair)
+	}
+	t.Log("node check lost at recovery, Starting 2 cores retained, no synthetic actuals", fleet.PairText(pair))
 }
 
 func r4Capture(t *testing.T) {
@@ -224,13 +248,17 @@ func r4Capture(t *testing.T) {
 	r4Check(t, err)
 	r4Check(t, st.AddCapture(ctx, row))
 	course := r4Course(t, st, grants.KindCapture, row.ID, "")
-	r4Check(t, course.run.signals.begin(ctx, grants.Grant{ID: "held"}, row.Created))
+	granted := proto.CloneOf(course.req.Provenance)
+	granted.Sizing.CpuCores = proto.Float64(2)
+	granted.SizingSources["cpu_cores"] = "history"
+	r4Check(t, course.run.signals.begin(ctx, grants.Grant{ID: "held", Provenance: granted}, row.Created))
 	reopened, err := store.Open(ctx, path, storetest.NoSync())
 	r4Check(t, err)
 	t.Cleanup(func() { r4Check(t, reopened.Close()) })
 	course = r4Course(t, reopened, grants.KindCapture, row.ID, "held")
 	pair := r4Record(t, course)
-	if pair.SignedError.GetRamBytes() != -600 || pair.SignedError.CpuCores != nil ||
+	if !proto.Equal(pair.Provenance, granted) || pair.SignedError.GetRamBytes() != -600 ||
+		pair.SignedError.CpuCores != nil ||
 		pair.Provenance.Role != captureRoleGatherer ||
 		pair.Provenance.Session != captureTestStep {
 		t.Fatal(pair)
@@ -252,6 +280,34 @@ func r4Capture(t *testing.T) {
 	}
 	t.Log(
 		"reopened store: evidence gatherer capture_end overestimate -600 RAM bytes; next omitted submission learns from history",
+	)
+	row.ID = "under"
+	under, err := captures.captureSignal(
+		ctx,
+		row,
+		&fleetv1.FleetDimensions{RamBytes: proto.Int64(500), GpuCount: proto.Int64(0)},
+	)
+	r4Check(t, err)
+	r4Check(t, st.Submit(ctx, under))
+	retry := r4Course(t, st, grants.KindCapture, row.ID, "")
+	r4Check(t, retry.run.signals.begin(ctx, grants.Grant{ID: "second"}, row.Created))
+	partial := &fleetv1.FleetReadings{
+		Actual:         &fleetv1.FleetDimensions{RamBytes: proto.Int64(900)},
+		GpuUtilization: proto.Float64(.75),
+		CpuUsec:        proto.Int64(300),
+	}
+	r4Check(t, retry.run.signals.finish(ctx, partial, r4Pass, row.Created))
+	_, corrected, err := st.LastAttempt(ctx, under.RequestId)
+	r4Check(t, err)
+	if corrected.GetSignedError().GetRamBytes() != 400 || corrected.Actual.CpuCores != nil ||
+		corrected.Actual.GpuCount != nil ||
+		corrected.SignedError.GpuCount != nil ||
+		corrected.Provenance.Sizing.GetRamBytes() != 900 {
+		t.Fatal(corrected)
+	}
+	t.Log(
+		"capture underestimate; missing wall time and GPU count remain unknown despite utilization",
+		fleet.PairText(corrected),
 	)
 }
 
@@ -387,4 +443,90 @@ func TestFleetR4_EstimatePages(t *testing.T) {
 	t.Log(
 		"project comparison: 5 attempts across writer and gatherer, requester/device IDs redacted; 2 successful priors; foreign, anonymous, incomplete and incomparable excluded",
 	)
+}
+
+// Bind the actual gate profile, then append a journal chain. The indexed
+// feedback must use the linked sample and result, not an unverified summary.
+func r4Journal(t *testing.T, st *store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	repo := stepGitTestRepo(t)
+	commit := stepGitTestCommit(
+		t,
+		repo,
+		map[string]string{fleet.DeclarationPath: paperProfile, "paper.lock": "pinned", "check.sh": "true"},
+	)
+	input := FleetInputs{
+		Selection: fleet.Selection{Repository: repo, CommonDir: filepath.Join(repo, ".git"), CodeCommit: commit},
+		RequestID: "journal",
+		Origin:    &fleetv1.FleetMachine{MachineId: "origin", Incarnation: "boot"},
+		Runner: paperComponent(
+			"runner",
+		),
+		Capabilities: paperComponent("capabilities"),
+		Policy:       paperComponent("policy"),
+		Submitted:    &fleetv1.FleetDimensions{RamBytes: proto.Int64(0)},
+		Provenance: &fleetv1.FleetProvenance{
+			Project:     "paper",
+			Role:        "check",
+			Workload:    "check",
+			Environment: "pinned",
+		},
+	}
+	binding, err := input.Gate(
+		"run",
+		commandStartTime(),
+		store.EpicGate{Name: "check", Argv: []string{"/bin/sh", "check.sh"}, Limit: 10},
+	)
+	r4Check(t, err)
+	request := bindPaper(t, binding)
+	p := request.Provenance
+	if p.Sizing.GetCpuCores() != 1.25 || p.SizingSources["cpu_cores"] != "profile" || p.Sizing.GetRamBytes() != 4096 ||
+		p.SizingSources["ram_bytes"] != "minimum" {
+		t.Fatal(p)
+	}
+	r4Check(t, st.SaveFleetRequest(ctx, request))
+	batch := r4JournalEntries(request)
+	r4Check(t, st.AppendFleetRecords(ctx, batch))
+	key, pair, err := st.LastAttempt(ctx, request.RequestId)
+	r4Check(t, err)
+	if key.GrantID != "grant" || pair.GetReadingsId() != "sample" || pair.ResultId != "result" ||
+		pair.SignedError.GetRamBytes() != 900 ||
+		pair.Outcome != r4Pass ||
+		!proto.Equal(pair.Provenance, p) {
+		t.Fatal(key, pair)
+	}
+	t.Log(
+		"journal gate: linked attempt, grant, readings, result and feedback; profile CPU 1.25, minimum RAM 4096;",
+		fleet.PairText(pair),
+	)
+}
+
+func r4JournalEntries(request *fleetv1.FleetRequest) fleet.Append {
+	machine := request.Origin
+	measured := r4Measured()
+	measured.AttemptId, measured.Machine = "attempt", machine
+	board := &fleetv1.FleetBoard{Generation: 1, RequestIds: []string{request.RequestId}}
+	ruling := &fleetv1.FleetRuling{
+		BoardId:         "board",
+		BoardGeneration: 1,
+		Decision:        fleetv1.FleetDecision_FLEET_DECISION_GRANT,
+	}
+	lease := &fleetv1.FleetLease{RulingId: "ruling", HolderId: "worker", GrantId: "grant", Machine: machine}
+	attempt := &fleetv1.FleetAttempt{LeaseId: "lease", HolderId: "worker", GrantId: "grant", Machine: machine}
+	result := &fleetv1.FleetResult{AttemptId: "attempt", LeaseId: "lease", Machine: machine, Outcome: r4Pass}
+	link := &fleetv1.FleetFeedback{AttemptId: "attempt", ReadingsId: "sample", ResultId: "result"}
+	entries := []*fleetv1.FleetRecord{
+		{RecordId: "board", Body: &fleetv1.FleetRecord_Board{Board: board}},
+		{RecordId: "ruling", Body: &fleetv1.FleetRecord_Ruling{Ruling: ruling}},
+		{RecordId: "lease", Body: &fleetv1.FleetRecord_Lease{Lease: lease}},
+		{RecordId: "attempt", Body: &fleetv1.FleetRecord_Attempt{Attempt: attempt}},
+		{RecordId: "sample", Body: &fleetv1.FleetRecord_Readings{Readings: measured}},
+		{RecordId: "result", Body: &fleetv1.FleetRecord_Result{Result: result}},
+		{RecordId: "feedback", Body: &fleetv1.FleetRecord_Feedback{Feedback: link}},
+	}
+	for _, record := range entries {
+		record.RequestId, record.Recorded = request.RequestId, timestamppb.New(commandStartTime())
+	}
+	return fleet.Append{RequestID: request.RequestId, Records: entries}
 }

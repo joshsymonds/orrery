@@ -110,6 +110,7 @@ func FleetWardenPrompt(in FleetWardenPromptInput) string {
 	var out strings.Builder
 	out.WriteString(fleetRole)
 	out.WriteString(wardenOwnerRole)
+	out.WriteString(estimateAdvice)
 	out.WriteString(fleetBoardText(in.Board))
 	out.WriteString(fleetWakeText(in.Wake))
 	out.WriteString(fleetLastText(in.Board, in.Last))
@@ -187,6 +188,7 @@ func fleetWaitingText(board grants.FleetBoard) string {
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, purpose %s, argv %s. Expected %s; waited %s; reason %s.\n",
 			wait.Request, wait.Ref, wait.Epic, fleetPurposeText(wait.Kind), argvText(wait.Command),
 			fleetExpectedText(wait.Expected), wardenAgeText(board.At, wait.Since), wardenReasonText("", wait))
+		out.WriteString(wait.Comparison)
 	}
 	if more := total - len(board.First); more > 0 {
 		fmt.Fprintf(&out, "- and %d more waiting.\n", more)

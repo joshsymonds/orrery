@@ -858,6 +858,18 @@ func (c *Captures) endContext(ctx context.Context) (context.Context, context.Can
 // recordEnd stores end as the end of the capture with id, retrying a write the store refuses until it lands or ctx ends. It
 // reports whether the end was stored; one that was not is left for a restart to take up.
 func (c *Captures) recordEnd(ctx context.Context, id string, end store.EvidenceCapture) bool {
+	if end.NotCaptured != "" {
+		var warden wardenCancelError
+		if feedbackErr := finishAbandoned(
+			ctx,
+			c.store,
+			captureEventPrefix+id,
+			end.At,
+			errors.As(context.Cause(ctx), &warden),
+		); feedbackErr != nil {
+			c.logger.ErrorContext(ctx, "close capture attempt", "capture", id, "err", feedbackErr)
+		}
+	}
 	err := c.retry(ctx, "capture end", id, func(storeCtx context.Context) error {
 		return c.store.RecordCaptureEnd(storeCtx, id, end)
 	})

@@ -97,6 +97,60 @@ func (s *Store) Begin(ctx context.Context, key fleet.AttemptKey, at time.Time) e
 	return s.write(ctx, func(queries *sqlcgen.Queries) error { return beginSignal(ctx, queries, key, at) })
 }
 
+// BeginSized stores the sizing actually granted with the new ordinal. Only the
+// current sizing changes: the submitted dimensions and identities are immutable,
+// and completed attempts retain their own copy in feedback.
+func (s *Store) BeginSized(
+	ctx context.Context,
+	key fleet.AttemptKey,
+	at time.Time,
+	granted *fleetv1.FleetProvenance,
+) error {
+	if granted == nil {
+		return s.Begin(ctx, key, at)
+	}
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
+		row, err := queries.GetSignalRequest(ctx, key.RequestID)
+		if err != nil {
+			return fmt.Errorf("load granted request: %w", err)
+		}
+		request := new(fleetv1.FleetRequest)
+		if err = proto.Unmarshal(row.RequestPb, request); err != nil {
+			return fmt.Errorf("decode granted request: %w", err)
+		}
+		if !proto.Equal(request.Provenance, granted) {
+			if saveErr := saveGrantedSize(ctx, db, request, granted, key); saveErr != nil {
+				return saveErr
+			}
+		}
+		return beginSignal(ctx, queries, key, at)
+	})
+}
+
+func saveGrantedSize(ctx context.Context, db sqlcgen.DBTX, request *fleetv1.FleetRequest,
+	granted *fleetv1.FleetProvenance, key fleet.AttemptKey) error {
+	request.Provenance.Sizing, request.Provenance.SizingSources = granted.Sizing, granted.SizingSources
+	if !proto.Equal(request.Provenance, granted) || !fleet.ValidSubmission(granted.Sizing) {
+		return errors.New("invalid grant sizing or identity")
+	}
+	data, err := proto.Marshal(request)
+	if err != nil {
+		return fmt.Errorf("encode granted request: %w", err)
+	}
+	result, err := db.ExecContext(ctx, `UPDATE signal_requests SET request_pb=? WHERE request_id=?
+ AND NOT EXISTS (SELECT 1 FROM signal_attempts WHERE request_id=? AND (attempt_no>=? OR completed_usec IS NULL))`,
+		data, key.RequestID, key.RequestID, key.Ordinal)
+	if err != nil {
+		return fmt.Errorf("save granted sizing: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		return errors.Join(errors.New("stale grant sizing"), err)
+	}
+	return nil
+}
+
 func beginSignal(ctx context.Context, queries *sqlcgen.Queries, key fleet.AttemptKey, at time.Time) error {
 	row, err := queries.GetSignalAttempt(ctx, key.AttemptID)
 	if err == nil {
@@ -305,10 +359,8 @@ func indexFleetFeedback(
 		}
 		switch entry.RecordId {
 		case linked.AttemptId:
-			key.Ordinal, key.LeaseID, key.GrantID = ordinal, entry.GetAttempt().
-				GetLeaseId(),
-				entry.GetAttempt().
-					GetGrantId()
+			attempt := entry.GetAttempt()
+			key.Ordinal, key.LeaseID, key.GrantID = ordinal, attempt.LeaseId, attempt.GrantId
 			started = entry.Recorded.AsTime()
 		case linked.ReadingsId:
 			comparison.Readings = entry.GetReadings()
@@ -322,11 +374,11 @@ func indexFleetFeedback(
 		return fmt.Errorf("compare journal result: %w", err)
 	}
 	pair.ReadingsId, pair.ResultId, pair.Completed = linked.ReadingsId, linked.ResultId, record.Recorded
-	if err := submitSignal(ctx, queries, history.Request); err != nil {
-		return err
+	if submitErr := submitSignal(ctx, queries, history.Request); submitErr != nil {
+		return submitErr
 	}
-	if err := beginSignal(ctx, queries, key, started); err != nil {
-		return err
+	if beginErr := beginSignal(ctx, queries, key, started); beginErr != nil {
+		return beginErr
 	}
 	return completeSignal(ctx, queries, key, pair)
 }

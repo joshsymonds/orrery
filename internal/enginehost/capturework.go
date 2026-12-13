@@ -43,7 +43,7 @@ func CaptureWorkKind(captures CaptureEndStore, stateDir string) WorkKind {
 				if readErr != nil {
 					return "", fmt.Errorf("capture feedback: %w", readErr)
 				}
-				if pair != nil && pair.GetProvenance().GetSession() == capture.Step {
+				if pair != nil && work.Session == capture.Step && pair.GetProvenance().GetSession() == capture.Step {
 					text, textErr := captureEndText(blobs, capture)
 					if textErr != nil {
 						return "", textErr

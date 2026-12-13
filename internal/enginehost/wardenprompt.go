@@ -134,6 +134,7 @@ func WardenPrompt(in WardenPromptInput) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, wardenRole, in.Board.Host)
 	out.WriteString(wardenOwnerRole)
+	out.WriteString(estimateAdvice)
 	out.WriteString(wardenBoardText(in))
 	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
 	out.WriteString(wardenWakeText(in.Wake))
@@ -165,6 +166,7 @@ func wardenBoardText(in WardenPromptInput) string {
 		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s%s.\n",
 			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), expected,
 			memory, wardenAgeText(board.At, run.Since), wardenAdmitText(run.Admit))
+		out.WriteString(run.Comparison)
 	}
 	fmt.Fprintf(&out, "Waiting (%d), in queue order:\n", len(board.Waiting))
 	if len(board.Waiting) == 0 {
@@ -175,6 +177,7 @@ func wardenBoardText(in WardenPromptInput) string {
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s%s.\n",
 			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), expected,
 			wardenAgeText(board.At, wait.Since), wardenReasonText(board.Host, wait), wardenAdmitText(wait.Admit))
+		out.WriteString(wait.Comparison)
 	}
 	sample := board.Sample
 	switch {

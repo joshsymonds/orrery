@@ -146,8 +146,8 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		}
 		for _, record := range batch.Records {
 			if record.GetFeedback() != nil && history.Request.Provenance != nil {
-				if err := indexFleetFeedback(ctx, queries, history, record); err != nil {
-					return err
+				if indexErr := indexFleetFeedback(ctx, queries, history, record); indexErr != nil {
+					return indexErr
 				}
 			}
 			data, encodeErr := proto.Marshal(record)

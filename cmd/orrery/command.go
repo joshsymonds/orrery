@@ -207,8 +207,8 @@ func queueAndFollow(
 		commands: commands, clock: clock, runID: queued.Msg.GetId(), stdout: stdout, stderr: stderr,
 	}
 	for _, pair := range queued.Msg.GetPrior() {
-		if err := verb.printf("orrery: prior %s\n", fleet.PairText(pair)); err != nil {
-			return 0, err
+		if printErr := verb.printf("orrery: prior %s\n", fleet.PairText(pair)); printErr != nil {
+			return 0, printErr
 		}
 	}
 	return verb.follow(ctx, signals)

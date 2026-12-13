@@ -109,7 +109,7 @@ func (r estimateReader) read(
 	if err != nil {
 		return nil, fmt.Errorf("estimate key: %w", err)
 	}
-	seal, err := cipher.NewGCMWithRandomNonce(block)
+	seal, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, fmt.Errorf("estimate cursor: %w", err)
 	}
@@ -152,8 +152,10 @@ func (r estimateReader) read(
 	}
 	if result.Omitted > 0 {
 		data := fmt.Appendf(nil, "%d %d %d %d", page.cut, page.asOf, page.offset, total)
+		nonce := make([]byte, seal.NonceSize())
+		rand.Read(nonce)
 		result.NextCursor = base64.RawURLEncoding.EncodeToString(
-			seal.Seal(nil, make([]byte, seal.NonceSize()), data, []byte(binding+page.snapshot)),
+			seal.Seal(nonce, nonce, data, []byte(binding+page.snapshot)),
 		)
 	}
 	return &v1.RunEstimatesResponse{Page: result, Attempts: pairs}, nil
@@ -172,10 +174,11 @@ func (r estimateReader) page(
 	stale := refuseEpic(connect.CodeFailedPrecondition, "stale estimate page; start again")
 	page := estimatePage{snapshot: input.GetSnapshot()}
 	encoded, err := base64.RawURLEncoding.DecodeString(input.GetCursor())
-	if err != nil {
+	if err != nil || len(encoded) < seal.NonceSize() {
 		return page, stale
 	}
-	data, err := seal.Open(nil, nil, encoded, []byte(binding+page.snapshot))
+	nonce, body := encoded[:seal.NonceSize()], encoded[seal.NonceSize():]
+	data, err := seal.Open(nil, nonce, body, []byte(binding+page.snapshot))
 	if err != nil {
 		return page, stale
 	}

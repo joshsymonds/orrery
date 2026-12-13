@@ -361,15 +361,15 @@ func Comparable(p *fleetv1.FleetProvenance, pair *fleetv1.FleetFeedback) bool {
 type Comparisons struct{}
 
 // Compare computes actual minus submitted for each known pair.
-func (Comparisons) Compare(c Comparison) (*fleetv1.FleetFeedback, error) {
-	key := c.Key
-	if key.AttemptID == "" || key.RequestID == "" || c.Request.GetRequestId() != key.RequestID ||
-		c.Result.GetAttemptId() != key.AttemptID ||
-		c.Result.LeaseId != key.LeaseID ||
-		!ValidSubmission(c.Request.Submitted) {
+func (Comparisons) Compare(comparison Comparison) (*fleetv1.FleetFeedback, error) {
+	key := comparison.Key
+	if key.AttemptID == "" || key.RequestID == "" || comparison.Request.GetRequestId() != key.RequestID ||
+		comparison.Result.GetAttemptId() != key.AttemptID ||
+		comparison.Result.LeaseId != key.LeaseID ||
+		!ValidSubmission(comparison.Request.Submitted) {
 		return nil, errors.New("invalid attempt comparison")
 	}
-	readings := proto.CloneOf(c.Readings)
+	readings := proto.CloneOf(comparison.Readings)
 	if readings == nil {
 		readings = new(fleetv1.FleetReadings)
 	}
@@ -381,13 +381,21 @@ func (Comparisons) Compare(c Comparison) (*fleetv1.FleetFeedback, error) {
 	if !ValidEstimate(actual) {
 		return nil, errors.New("invalid actual")
 	}
-	outcome := c.Result.Outcome
-	if c.Result.EffectUncertain {
+	outcome := comparison.Result.Outcome
+	if comparison.Result.EffectUncertain {
 		outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_UNCERTAIN
 	}
-	pair := &fleetv1.FleetFeedback{RequestId: key.RequestID, AttemptId: key.AttemptID, GrantId: key.GrantID,
-		Provenance: c.Request.Provenance, Submitted: c.Request.Submitted, Actual: actual, Readings: readings,
-		SignedError: estimateError(actual, c.Request.Submitted), Outcome: outcome}
+	pair := &fleetv1.FleetFeedback{
+		RequestId:   key.RequestID,
+		AttemptId:   key.AttemptID,
+		GrantId:     key.GrantID,
+		Provenance:  comparison.Request.Provenance,
+		Submitted:   comparison.Request.Submitted,
+		Actual:      actual,
+		Readings:    readings,
+		SignedError: estimateError(actual, comparison.Request.Submitted),
+		Outcome:     outcome,
+	}
 	if outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED {
 		pair.Estimate = actual
 	}

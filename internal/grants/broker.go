@@ -1095,7 +1095,10 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 // machine it is judged on, at its size, as a grant granted with a Kind does. Either way it reads its normal run time
 // too (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
 func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
-	held.req.Submitted, held.req.Provenance, held.req.Prior = req.Submitted, req.Provenance, req.Prior
+	if held.req.Provenance == nil {
+		held.req.Submitted, held.req.Provenance, held.req.Prior = req.Submitted, req.Provenance, req.Prior
+		held.req.Starting = req.Starting
+	}
 	held.req.Epic = req.Epic
 	held.req.Ref = req.Ref
 	held.req.Task = req.Task
@@ -2531,35 +2534,49 @@ func requestSize(req Request, expected Expectation) Expectation {
 }
 
 func applyHistoryAndFloors(provenance *fleetv1.FleetProvenance, expected Expectation, floor Requirement) {
-	const history, minimum = "history", "minimum"
+	const cpuKey, ramKey, vramKey = "cpu_cores", "ram_bytes", "vram_bytes"
+	const history, minimum, processHistory = "history", "minimum", "process_history"
 	dimensions := provenance.Sizing
 	if provenance.SizingSources == nil {
 		provenance.SizingSources = map[string]string{}
 	}
 	if expected.Measured {
-		dimensions.CpuCores, dimensions.RamBytes = proto.Float64(expected.Cores()), proto.Int64(expected.PeakBytes)
-		provenance.SizingSources["cpu_cores"], provenance.SizingSources["ram_bytes"] = history, history
-		if expected.VRAMBytes > 0 {
+		// The older process ledger is not an execution sample from the same
+		// environment. Keep its admission sizing where no comparable figure
+		// or pinned floor is available; never present it as a prior pair.
+		canFill := func(name string) bool {
+			source := provenance.SizingSources[name]
+			return source != history && source != minimum
+		}
+		if canFill(cpuKey) {
+			dimensions.CpuCores = proto.Float64(expected.Cores())
+			provenance.SizingSources[cpuKey] = processHistory
+		}
+		if canFill(ramKey) {
+			dimensions.RamBytes = proto.Int64(expected.PeakBytes)
+			provenance.SizingSources[ramKey] = processHistory
+		}
+		if expected.VRAMBytes > 0 && canFill(vramKey) {
 			dimensions.VramBytes = proto.Int64(expected.VRAMBytes)
-			provenance.SizingSources["vram_bytes"] = history
+			provenance.SizingSources[vramKey] = processHistory
 		}
 	}
 
 	if floor.Cores > dimensions.GetCpuCores() {
 		dimensions.CpuCores = &floor.Cores
-		provenance.SizingSources["cpu_cores"] = minimum
+		provenance.SizingSources[cpuKey] = minimum
 	}
 	if floor.MemBytes > dimensions.GetRamBytes() {
 		dimensions.RamBytes = &floor.MemBytes
-		provenance.SizingSources["ram_bytes"] = minimum
+		provenance.SizingSources[ramKey] = minimum
 	}
 	if floor.VRAMBytes > dimensions.GetVramBytes() {
 		dimensions.VramBytes = &floor.VRAMBytes
-		provenance.SizingSources["vram_bytes"] = minimum
+		provenance.SizingSources[vramKey] = minimum
 	}
 }
 
-// ComparisonText is a bounded projection for the host and fleet judges, with no raw telemetry.
+// comparisonText is a bounded projection for the host and fleet judges, with no raw telemetry.
 func (req Request) comparisonText() string {
 	if req.Provenance == nil {
 		return ""

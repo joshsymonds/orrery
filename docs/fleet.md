@@ -332,6 +332,23 @@ optional quantity is unknown; a present zero was measured or supplied. Use field
   actual minus submitted in the same units, only for known pairs. Positive means underestimated. The original
   feedback `estimate` remains a revision, not the submission. Keep outcomes distinct, including stopped work.
 
+Requesters can submit any subset of estimated cores, peak RAM bytes, physical GPU count and peak VRAM bytes.
+An omission has no signed error; an explicit zero does. For example, 300 CPU microseconds over 200 execution
+microseconds is 1.5 cores. Against 2.5 submitted cores the error is −1 core; 900 peak bytes against 500 is +400.
+A device with multiple observed heaps counts once. A utilization reading alone supplies no device count.
+A measured size can displace a hint without erasing it. Sizing records the source for each dimension (history,
+requester, profile, minimum, process_history or fallback). Older process-ledger sizing is not a comparable
+execution pair. The broker preserves placement and active grant sizes. The Warden weighs
+comparable measurements, uncertainty and contention; the numbers do not authorize a new machine or route.
+
+Submission and pending command or capture are committed together. A fresh attempt has a new ordinal even on a
+reused grant. Detach leaves the attempt open: readoption uses the stored request and attempt, not today's defaults.
+The next request previews up to two successful, measured pairs with matching project, workload and environment.
+Stopped, failed and uncertain attempts remain inspectable via `run_estimates` without becoming success examples.
+A missing execution measurement is unknown, never queue or transfer time. A legacy occurrence creates no journal
+lease or result. Journal-backed feedback is indexed only after the actual attempt, readings and result links pass
+the journal's head and ownership checks. Replaying identical completion is harmless; conflicting data is refused.
+
 `fleetinventory.Observer` is bound to an already authenticated node or existing SSH connection, never an address
 or program from a project. `fleet.Sampling` takes a clock, source, normalizer, sink and complete lifecycle demand.
 Missing adapters must refuse: `ClosedObserver` and `ClosedSignals` do not confer eligibility, synthesize samples

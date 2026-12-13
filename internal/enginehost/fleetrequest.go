@@ -9,18 +9,15 @@ import (
 	"math"
 	"slices"
 	"strconv"
-
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
-
-	"github.com/joshsymonds/orrery/internal/grants"
-
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -129,6 +126,7 @@ func (in FleetInputs) Command(row store.CommandRun) (fleet.Binding, error) {
 // estimateLedger is optional for old ledger adapters. A supplied estimate needs a durable sink.
 type estimateLedger interface {
 	fleet.AttemptSink
+	BeginSized(context.Context, fleet.AttemptKey, time.Time, *fleetv1.FleetProvenance) error
 	SignalRequest(context.Context, string) (*fleetv1.FleetRequest, error)
 	LastAttempt(context.Context, string) (fleet.AttemptKey, *fleetv1.FleetFeedback, error)
 	PriorEstimates(context.Context, *fleetv1.FleetProvenance) ([]*fleetv1.FleetFeedback, error)
@@ -176,7 +174,12 @@ func (c *CommandRuns) commandSignal(
 	if err != nil {
 		return nil, fmt.Errorf("%w: unverified command requester: %w", ErrCommandRefused, err)
 	}
-	environment := signalIdentity(run.Host, run.Repository, run.Dir, fmt.Sprint(run.Run[:len(run.Run)-len(run.Argv)]))
+	environment := signalIdentity(
+		run.Host,
+		run.Repository,
+		run.Dir,
+		signalIdentity(run.Run[:len(run.Run)-len(run.Argv)]...),
+	)
 	request := signalSubmission(run.Caller, scope.Role, scope.Project, environment, run.Argv, run.Created, estimate)
 	return request, sizeSubmission(ctx, c.cfg.Store, request)
 }
@@ -237,11 +240,18 @@ func signalID(req grants.Request, run gateRun) string {
 	}
 }
 
+func (c *gateCourse) withoutSignals() error {
+	if c.req.Submitted != nil {
+		return fleet.ErrSignalsUnavailable
+	}
+	return nil
+}
+
 func (c *gateCourse) prepareSignals(ctx context.Context, readopt string) error {
 	ledger, ok := c.run.Ledger.ledger.(estimateLedger)
 	id := signalID(c.req, c.run)
 	if !ok || id == "" || c.req.Ref == "" {
-		return nil
+		return c.withoutSignals()
 	}
 	request, err := ledger.SignalRequest(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -250,15 +260,27 @@ func (c *gateCourse) prepareSignals(ctx context.Context, readopt string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		// A pre-upgrade holder has no recorded submission. Never invent one at readoption.
 		if readopt != "" || c.req.Kind == grants.KindCommand {
-			return nil
+			return c.withoutSignals()
 		}
 		request, err = c.defaultSubmission(ctx, ledger, id)
 		if err != nil {
 			return err
 		}
 	}
+	if c.req.Submitted != nil && !proto.Equal(c.req.Submitted, request.Submitted) {
+		return errors.New("estimate differs from stored submission")
+	}
 	c.req.Submitted, c.req.Provenance, c.req.Prior = request.Submitted, request.Provenance, request.Prior
-	key, pair, err := ledger.LastAttempt(ctx, id)
+	return c.restoreAttempt(ctx, ledger, request, readopt)
+}
+
+func (c *gateCourse) restoreAttempt(
+	ctx context.Context,
+	ledger estimateLedger,
+	request *fleetv1.FleetRequest,
+	readopt string,
+) error {
+	key, pair, err := ledger.LastAttempt(ctx, request.RequestId)
 	if err != nil {
 		return fmt.Errorf("load attempt: %w", err)
 	}
@@ -345,7 +367,7 @@ func (s *gateSignals) begin(ctx context.Context, held grants.Grant, at time.Time
 		Ordinal:   ordinal,
 		AttemptID: fmt.Sprintf("%s/%d", id, ordinal),
 	}
-	if err := s.ledger.Begin(ctx, key, at); err != nil {
+	if err := s.ledger.BeginSized(ctx, key, at, held.Provenance); err != nil {
 		return fmt.Errorf("begin attempt: %w", err)
 	}
 	if held.Provenance != nil {
@@ -377,6 +399,31 @@ func (s *gateSignals) finish(
 	}
 	s.closed = true
 	return nil
+}
+
+// finishAbandoned closes an open attempt when recovery ends an occurrence
+// before it reaches the gate (for instance, its workspace is gone). A queued
+// request, a pre-upgrade holder and a recorded outcome are left alone.
+func finishAbandoned(ctx context.Context, source any, id string, at time.Time, cancelled bool) error {
+	ledger, ok := source.(estimateLedger)
+	if !ok {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	key, pair, err := ledger.LastAttempt(ctx, id)
+	if err != nil || key.AttemptID == "" || pair != nil {
+		return err
+	}
+	request, err := ledger.SignalRequest(ctx, id)
+	if err != nil {
+		return err
+	}
+	outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
+	if cancelled {
+		outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_CANCELLED
+	}
+	signals := gateSignals{ledger: ledger, request: request, key: key}
+	return signals.finish(ctx, nil, outcome, at)
 }
 
 const estimateAdvice = "\nWeigh comparable measured history against the submitted estimate, current contention and uncertainty. Missing readings are unknown, not free capacity; an estimate cannot waive a hard requirement.\n"

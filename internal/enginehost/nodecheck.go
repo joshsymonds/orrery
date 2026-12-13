@@ -352,6 +352,11 @@ func fetchMissingRevision(ctx context.Context, host hostexec.Host, repo, revisio
 // restart, as it ends any check whose gate it cannot readopt, and a check lost at a restart runs again.
 func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckEnd) {
 	at := n.now()
+	if end.NotRun != "" || end.Stopped != "" {
+		if feedbackErr := finishAbandoned(ctx, n.store, "check:"+id, at, end.Stopped != ""); feedbackErr != nil {
+			n.logger.ErrorContext(ctx, "close check attempt", "check", id, "err", feedbackErr)
+		}
+	}
 	err := n.retry(ctx, "node check end", id,
 		func(storeCtx context.Context) error { return n.store.EndNodeCheck(storeCtx, id, end, at) })
 	if err != nil {

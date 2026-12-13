@@ -21,6 +21,7 @@ func TestGathererWeighsCost(t *testing.T) {
 	}
 	prompt := gathererPrompt("weigh-epic", runners, nil, blocks)
 	for _, want := range []string{
+		"Estimate unfamiliar work in evidence_capture", "cores (fractional)", "memory and vram (peak bytes)", "gpus (whole devices)", "Revise from prior pairs", "actual minus submitted error and run_estimates",
 		"  evidence_captures {\"commit\":\"SHA\"}: lists every capture at SHA, from every epic, " +
 			"with its state (queued, running or ended) and the briefs it answers.",
 		"  evidence_attach {\"capture\":\"CAPTURE\",\"briefs\":[\"RUN\",...]}: attaches a capture to the briefs it answers",
