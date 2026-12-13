@@ -50,7 +50,6 @@ func sealInput(t *testing.T, writer ReceiptWriter, input *v1.FleetExercise) Rece
 }
 
 func TestFleetR12_ReceiptSeal(t *testing.T) {
-	t.Parallel()
 	t.Run("redacted exact bytes and stable joins", testReceiptProjection)
 	t.Run("one publication per identity under contention", testReceiptWriters)
 	t.Run("no implicit repair or rollback", testReceiptDamage)
@@ -254,7 +253,7 @@ func testReceiptOrigin(t *testing.T) {
 }
 
 func testReceiptDamage(t *testing.T) {
-	for _, damage := range []string{"dangling", "pointer", "rollback", "missing", "unsafe", "tamper", "origin", "protobuf", "symlink", "hardlink", "staging", "directory", "locked"} {
+	for _, damage := range []string{"dangling", "pointer", "rollback", "missing", "unsafe", "tamper", "origin", "protobuf", "fixture", "unredacted", "identity", "symlink", "hardlink", "staging", "directory", "locked"} {
 		t.Run(damage, func(t *testing.T) {
 			writer, reader := receiptStore(t)
 			sealInput(t, writer, receiptInput("a"))
@@ -291,8 +290,22 @@ func testReceiptDamage(t *testing.T) {
 				data = bytes.ReplaceAll(data, []byte(liveOrigin), []byte("fixture"))
 				replace(ref, data)
 				replace(latest, data)
-			case "protobuf":
-				data := []byte{0xff}
+			case "protobuf", "fixture", "unredacted", "identity":
+				// Even a matching digest cannot authorize the wrong source, projection or identity.
+				input := receiptInput("b")
+				switch damage {
+				case "fixture":
+					input.Provenance = v1.ProofProvenance_PROOF_PROVENANCE_SYNTHETIC
+				case "unredacted":
+					input.Histories = []*v1.ProofHistory{{RequestId: "private"}}
+				case "identity":
+					input.ExerciseId = "other"
+				}
+				data, err := proto.MarshalOptions{Deterministic: true}.Marshal(input)
+				must(err)
+				if damage == "protobuf" {
+					data = []byte{0xff}
+				}
 				replace(object, data)
 				pub := publication{2, "exercise-b", "b", checksum(data)}
 				replace(ref, pub.reference())

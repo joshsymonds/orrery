@@ -133,14 +133,15 @@ func (writer ReceiptWriter) Seal(ctx context.Context, input *v1.FleetExercise) (
 		return Receipt{}, err
 	}
 	pub.sequence = current.sequence + 1
-	if err = publish(dir, pub.id+".pb", data); err != nil {
-		return Receipt{}, err
+	if writeErr := publish(dir, pub.id+".pb", data); writeErr != nil {
+		return Receipt{}, writeErr
 	}
-	if err = publish(dir, pub.id+".ref", pub.reference()); err != nil {
-		return Receipt{}, err
+	ref := pub.reference()
+	if sealErr := publish(dir, pub.id+".ref", ref); sealErr != nil {
+		return Receipt{}, sealErr
 	}
-	if err = publish(dir, latestName, pub.reference()); err != nil {
-		return Receipt{}, err
+	if advanceErr := publish(dir, latestName, ref); advanceErr != nil {
+		return Receipt{}, advanceErr
 	}
 	return pub.receipt(data), nil
 }
@@ -207,8 +208,8 @@ func (reader ReceiptReader) read(ctx context.Context, id string) (Receipt, error
 	if err != nil || checksum(data) != pub.digest {
 		return Receipt{}, errDamaged
 	}
-	if err = validateObject(data, pub); err != nil {
-		return Receipt{}, err
+	if validationErr := validateObject(data, pub); validationErr != nil {
+		return Receipt{}, validationErr
 	}
 	after, err := dir.Stat()
 	if err != nil || !unchanged(before, after) {
@@ -278,8 +279,8 @@ func catalog(dir *os.File, candidate publication) (publication, error) {
 	if err != nil || latest.sequence != (len(names)-1)/filesPerObject || (len(names)-1)%filesPerObject != 0 {
 		return publication{}, errDamaged
 	}
-	if err = checkCatalog(dir, names, latest, candidate); err != nil {
-		return publication{}, err
+	if catalogErr := checkCatalog(dir, names, latest, candidate); catalogErr != nil {
+		return publication{}, catalogErr
 	}
 	return latest, nil
 }
@@ -422,10 +423,6 @@ func openState(path string) (*os.File, error) {
 		if err != nil {
 			return nil, errStorage
 		}
-		if !trustedDirectory(dir) {
-			defer dir.Close()
-			return nil, errStorage
-		}
 	}
 	info, err := dir.Stat()
 	if err != nil || !owned(info, dirMode) {
@@ -437,7 +434,15 @@ func openState(path string) (*os.File, error) {
 
 func openChild(parent *os.File, part string) (*os.File, error) {
 	defer parent.Close()
-	return openAt(parent, part, unix.O_DIRECTORY|unix.O_RDONLY)
+	dir, err := openAt(parent, part, unix.O_DIRECTORY|unix.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	if !trustedDirectory(dir) {
+		defer dir.Close()
+		return nil, errStorage
+	}
+	return dir, nil
 }
 
 func trustedDirectory(dir *os.File) bool {

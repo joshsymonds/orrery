@@ -698,6 +698,20 @@ The seven evidence tools call the `orrery.engine.v1.Evidence` service on `sessio
 
 `evidence_capture`, `evidence_attach`, `evidence_captures` and `evidence_leave` are the gatherer's tools (see [Evidence](contract.md#evidence), **Captured runs**). `evidence_capture` takes `commit`, `argv` and `briefs`, all required, where `argv` and `briefs` are non-empty arrays, and optionally `runner` and `files`. It answers `{"capture": ID, "next": NEXT}` as JSON text, where `NEXT` is `stepmcp.CaptureNext`, and a call that never connected is sent again (`stepmcp.evidenceCaptureHandler`). `evidence_attach` takes `capture` and `briefs`, both required, and answers the `AttachEvidenceResponse` as protobuf JSON. `evidence_captures` takes `commit`, required, and answers each capture at the commit as one text line, in the order `orreryd` gives, with no line when it has none (`stepmcp.evidenceCapturesHandler`). `evidence_leave` takes `briefs`, required, and `reason`, and answers each run it left as one text line: its id, item, phase and state (`stepmcp.evidenceLeaveHandler`). `evidence_attach`, `evidence_captures` and `evidence_leave` send a call again only when it never connected. A missing required argument is a tool error that names its field, and nothing is sent (`stepmcp.requireString`, `stepmcp.requireList`).
 
+#### fleet_receipt_get
+
+Both the step and Director tables expose this read only. For example, send `{"receiptId":"sample"}` to
+`orrery tool fleet_receipt_get` on stdin. Each page calls `orrery.engine.v1.FleetReceipts.GetFleetReceipt` on
+`sessions.sock`, with separate authorization for that ID, never the exercise service. Supply the immutable ID from
+[the capture](fleet-proof.md#redaction-sealing-and-lookup), not a path or a latest selector. Optional `offsetBytes`
+starts at zero; `limitBytes` defaults to and is capped at 4096 decoded bytes.
+
+The result is protobuf JSON. Decode each `page` from base64 separately. Require the same `receipt` (version, ID and
+SHA-256) and `totalBytes` throughout. Check `offsetBytes` against the bytes already collected. Pass `nextOffsetBytes`
+(a decimal string in the response) as the next numeric offset only if it equals the new length. Stop when absent.
+Compare the length with `totalBytes` and the lowercase hex SHA-256 of the joined bytes with **both** `receipt.sha256`
+and the captured digest. Never hash the JSON or accept partial data after an error.
+
 #### Failure tools
 
 The three failure tools call the `orrery.engine.v1.Failures` service on `sessions.sock` (`proto/orrery/engine/v1/failure.proto: Failures`). `failure_list` and `failure_get` read the failure ledger and change nothing in it, and they are reads, so the cancel ends their call. `failure_set` moves an item, and is detached from the cancel like the other mutating tools (see [Protocol](#protocol)). Their input schemas are inferred from the argument structs `failureListArgs`, `failureGetArgs` and `failureSetArgs` (`stepmcp.failureListArgs`, `stepmcp.failureGetArgs`, `stepmcp.failureSetArgs`; `stepmcp.argumentSchema`). Every argument object refuses unknown keys, and a refusal is a tool error (`stepmcp.decodeProto`). A server built without a Failures client answers each call with the tool error `orrery failure ledger is unavailable: there is no orreryd connection` (`stepmcp.failureUnavailable`). `orrery mcp` always passes one.
