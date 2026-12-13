@@ -284,6 +284,7 @@ type Broker struct {
 	// fleetWake holds the function the fleet wakes are delivered to, and the state each fleet fact fires by (see
 	// fleetwake.go).
 	fleetWake fleetWakeState
+	looks     fleetLooks
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
@@ -494,6 +495,9 @@ func NewBroker(cfg Config) *Broker {
 	}
 	if broker.now == nil {
 		broker.now = time.Now
+		if broker.Ruled() && cfg.Clock != nil {
+			broker.now = cfg.Clock.Now
+		}
 	}
 	if broker.logger == nil {
 		broker.logger = slog.New(slog.DiscardHandler)
@@ -1184,8 +1188,12 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 			member, host, strings.Join(b.grantHosts(), ", "), ErrBadHost)
 	}
 	storeCtx := context.WithoutCancel(ctx)
+	var changed string
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer func() {
+		b.mu.Unlock()
+		b.holdChanged(storeCtx, host, member, changed)
+	}()
 	if b.closed {
 		return ErrClosed
 	}
@@ -1198,6 +1206,7 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 		return fmt.Errorf("hold member %q of host %q: %w", member, host, err)
 	}
 	b.holds[key] = since
+	changed = "operator hold"
 	b.stopHolderLocked(key)
 	return nil
 }
@@ -1294,8 +1303,12 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 		return fmt.Errorf("free member %q of host %q: %w", member, host, ErrBadMember)
 	}
 	storeCtx := context.WithoutCancel(ctx)
+	var changed string
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer func() {
+		b.mu.Unlock()
+		b.holdChanged(storeCtx, host, member, changed)
+	}()
 	if b.closed {
 		return ErrClosed
 	}
@@ -1307,6 +1320,7 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 		return fmt.Errorf("free member %q of host %q: %w", member, host, err)
 	}
 	delete(b.holds, key)
+	changed = "operator hold lifted"
 	b.settleLocked(storeCtx)
 	return nil
 }
@@ -1411,6 +1425,7 @@ func (b *Broker) Close() {
 		b.unwatchLocked(entry)
 	}
 	b.mu.Unlock()
+	b.looks.close()
 	b.commands.Wait()
 }
 
@@ -1836,6 +1851,17 @@ func (b *Broker) admitKind(req Request) Kind {
 		return ""
 	}
 	return req.Kind
+}
+
+// Observe consumes injected destination samples independently of waiter-driven
+// Sample. A ruled observation can wake the fleet even on an empty broker. It
+// never calls settleLocked or changes a process watchdog's deadlines.
+func (b *Broker) Observe(ctx context.Context, signal fleet.Signal) error {
+	b.looks.mu.Lock()
+	lanes, err := b.observeLocked(ctx, signal)
+	b.looks.mu.Unlock()
+	b.notifyLooks(ctx, lanes)
+	return err
 }
 
 // sampleLocked runs after each settle. It starts a sample of each host that a waiting request with a Kind needs and that

@@ -359,3 +359,34 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
    unique `fleet_attempt_fences` claim before shedding a verified restartable victim. Watchdog, completion, loss and
    cancellation contend on that same R1 attempt. Record dump evidence and one result; at most one safe reoffer can
    follow, requiring a new decision. Reconcile unresolved claims or uncertain effects instead of replaying them.
+
+### Incident delivery and recovery
+
+Feed destination observations to `Broker.Observe` even without waiters. This is a push input, separate from host
+sampling for placement and from the process watchdog's stall and let-run clocks. Supply the actual incarnation,
+boot, sample time, passing windows and missing/reset fields. Include `Broker.FleetSignals()` in the board for the
+latest readings, even quiet ones. Each pressure reason also pins its triggering sample. For each of CPU, occupied
+memory, IO, GPU and occupied VRAM the comparison uses the latest applicable successful window ending by the sample,
+not an all-time maximum. The reason reports range, source, run count, age at observation and confidence. Inspect the
+windows for gaps and other evidence. A crossing above that range, a change while above it or relief merits a look.
+Without history the first reading supplies a reference, then changes show direction, not a diagnosis. A missing
+reading is not zero. Neither pressure nor a lack of history admits, stops or moves work.
+
+An OOM increment needs two counts on the same destination incarnation and known boot. A falling count, declared
+reset or new boot establishes a new reference. Network traffic alone never wakes. The last judged board and newer
+pending reasons supply comparison points after restart; quiet samples not yet on a board are not a durable counter
+log. Feed current evidence again after reconnect. Do not treat an old reading as a fresh probe.
+
+`Raise` appends a display-safe reason with a stable event ID (supply one on replay). Arrival and distress have
+separate nudges. One unread nudge covers concurrent ready reasons in that lane. Guidance changes, operator holds and
+relief, loss and watchdog handoffs need no waiter. A handoff with a later recheck gets a separate reason in the same
+write. The driver drains `Pending` at startup, on notification and after each decision commit. Reading cuts a batch,
+not an acknowledgement: a new event during judgment can nudge again. Acknowledge only covered IDs, not a whole
+incident. Never acknowledge a future check just because it appeared on the board.
+
+Commit the model's absolute next looks for deferred, held and observation-pending work as separate reasons with the
+decision. On unavailable or failed judgment leave demand pending; raise a visible fault with the recovery opportunity
+as `Due`. The broker supplies no retry interval, count or fallback decision. One independent timer follows the
+earliest future reason. A drain restores the timer and nudges once per lane of unseen overdue work. The callback
+rechecks the inbox, so an acknowledgement or replacement while it was queued cannot consume another look. A nudge
+is never authority: if a read fails, even a previously armed wake needs a fresh board before judgment.

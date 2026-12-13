@@ -86,21 +86,6 @@ func (*Broker) BeforeStart(context.Context, fleet.Use) error {
 	return fleet.ErrRulingsUnavailable
 }
 
-// Observe accepts a destination observation even when no work is queued.
-func (*Broker) Observe(context.Context, fleet.Signal) error {
-	return fleet.ErrRulingsUnavailable
-}
-
-// Raise records a reason before signaling the fleet driver.
-func (*Broker) Raise(context.Context, fleet.Reason) error {
-	return fleet.ErrRulingsUnavailable
-}
-
-// Pending includes future looks and unacknowledged reasons from both lanes.
-func (*Broker) Pending(context.Context) ([]fleet.Reason, error) {
-	return nil, fleet.ErrRulingsUnavailable
-}
-
 // CurrentAttempt resolves a grant for watchdog use, never by process name alone.
 func (*Broker) CurrentAttempt(context.Context, string) (fleet.AttemptFence, error) {
 	return fleet.AttemptFence{}, fleet.ErrRulingsUnavailable
