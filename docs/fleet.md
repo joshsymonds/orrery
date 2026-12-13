@@ -83,7 +83,8 @@ capability and route lists must not repeat an entry.
 - All paths below `tree` are relative to that tree. Use canonical slash-separated paths, never absolute paths, `..`,
   empty segments, patterns, Git metadata, links, special files or redirects. Reject overlapping input classifications,
   edit, lock and output paths, including ancestor aliases. Enforce containment and private restrictions both when
-  preparing inputs and when accepting results. A broad tree is not permission to include private material.
+  preparing inputs and when accepting results. A broad tree is not permission to include private material. Even a
+  different profile must not export a tree covering a site-bound path or make a protected lock writable.
 - `routes` is a nonempty array of alternative `{class, name}` tables. Both values are abstract identifiers. Neither
   creates a class, route, pool, launcher or network permission. `exclusive.host` and `exclusive.device` are booleans
   requesting the entire eligible host or the selected devices respectively. `exclusive.resources` lists other named
@@ -115,6 +116,47 @@ source/ref, format version, profile, lock path/digest, tool entry and each compo
 all pins by resolving again, not just comparing ref names. Reject a changed binding. Only truly unconfigured work
 can become `LEGACY_ORIGIN_ONLY`: an explicit request with the actual command, code and component provenance,
 `origin_only` set, no invented declaration and no permission for local fallback. A refusal returns no request.
+
+### Example: a local installation for old Loom revisions
+
+Loom already runs `tools/loom test --label 'blue paper'` in `pkg`. Its controller can inspect this synthetic draft with
+`TOMLParser.Parse` before installing anything. Parsing yields data, **not** a trusted revision, runner or request.
+The label is one literal argument. The local raw samples and reports must stay at the origin.
+
+```toml
+version = 1
+[profiles.weave]
+argv = ["tools/loom", "test", "--label", "blue paper"]
+tree = "pkg"
+base = "edited"
+edits = ["test/pattern"]
+locality = "origin"
+routes = [{class="lab", name="build"}, {class="studio", name="test"}]
+toolchain = {lock="loom.lock", entry="loom-4", cache="attempt"}
+inputs = {portable=["samples"], site_bound=["local/raw"]}
+outputs = {paths=["out/log"], max_bytes=4096, return="local", dump="deny"}
+capabilities = {platform="linux-amd64", tools=["loom"], gpu="violet", icd="ink-icd", fork="ink-r7", heap="shared"}
+exclusive = {host=false, device=true, resources=["press"]}
+minimum = {cpu_cores=0.5, ram_bytes=0, gpu_count=1, vram_bytes=512}
+estimate = {cpu_cores=3, gpu_count=0}
+```
+
+`LocalResolver` uses this precedence, without searching or merging:
+
+1. Start with the requesting worktree root, its controller-side common directory and the full code commit ID. Check the
+   roots against Git, including the backlink for a linked worktree. Read objects only, ignoring dirty files and HEAD.
+2. With no installation pin, only the code commit's declaration counts. A ref existing on disk is not an installation.
+   With an explicit installation pin, the exact local ref must directly name that commit and **only** it may supply the
+   declaration. If the code commit also contains a declaration the selection is ambiguous; do not pick a winner.
+3. Check every profile and its lock against the **code** commit. Here `pkg/loom.lock` comes from the old revision,
+   regardless of what the installation contains. No runner or release configuration is needed in either revision.
+   The code SHA-256 covers the sorted repository file modes, paths and SHA-256 content digests plus the explicit
+   tree-relative edits (path, deletion flag, new digest) in request order. The declaration SHA-256 covers its raw bytes.
+4. `LocalBinder` matches the whole argv. Required source and profile are constraints, never tie breakers. A missing
+   declaration or unmatched command with neither a required profile nor a required declaration and no edits can only
+   request origin-constrained work. Invalid declarations, stale locks, moved refs and lookup failures block even this
+   path. Rebuild from fresh controller inputs and compare the complete request on revalidation, including independent
+   component versions and digests. Passing that check still starts nothing.
 
 ## Private facts and offline checks
 
