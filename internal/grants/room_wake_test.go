@@ -350,6 +350,30 @@ func TestBehindForecastWakesTheWardenOncePerRequest(t *testing.T) {
 	r.none(t)
 }
 
+// Let every pool command finish before the first sample. The next settle is
+// already on its way and will grant the request without a warden ruling.
+func TestFirstSampleInFlightDoesNotWakeIdleWarden(t *testing.T) {
+	r := newRoomRig(t, admitState(admitMemory, 0), func(string) Expectation {
+		return Expectation{PeakBytes: admitPeak, Measured: true}
+	})
+	c := func() *call {
+		r.hosts.mu.Lock()
+		defer r.hosts.mu.Unlock()
+		queued := start(t.Context(), r.b, captureRequest(r.fleet, "a"))
+		if e := queued.next(t); e.Position != 1 {
+			t.Fatalf("event = %+v, want position 1", e)
+		}
+		for commandsInFlight(r.b) != 0 {
+			<-r.ends
+		}
+		r.wantWaits(t, "a", WaitHostUnread)
+		return queued
+	}()
+	r.quiet()
+	awaitGrant(t, c)
+	r.none(t)
+}
+
 // TestUnsizedWithNoReadingWakesTheWardenOnce checks an unsized request judged on a machine with no reading: it waits
 // with the reason unsized with no reading, and wakes the warden once for it, since nothing the engine reads will admit it.
 // Further samples wake no one again, and an admit grants it.

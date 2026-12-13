@@ -302,3 +302,41 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		endReadyTake(t, cancelTake, takeDone)
 	})
 }
+
+// A node reconnect must receive the original cleanup work even after a
+// long outage. The gate owner is still waiting for that exact receipt.
+func TestFinishGroupResumesOriginalRequest(t *testing.T) {
+	t.Parallel()
+	clock := newReadyClock()
+	keeper := newReadyKeeper(t, clock)
+	reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
+	remote := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
+	guarded, err := hostexec.GuardPass(hostexec.Map{readyHost: remote.Exec()}, nil).Host(readyHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	works, cancel, done := openReadyTake(t, keeper)
+	answer := make(chan error, 1)
+	go func() { answer <- hostexec.FinishGroup(t.Context(), guarded, "/gate") }()
+	first := <-works
+	if first.GetKillLeftovers().GetHolderDir() != "/gate" {
+		t.Fatalf("cleanup work %v", first)
+	}
+	endReadyTake(t, cancel, done)
+	clock.advance(15 * time.Minute)
+	reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
+	again, stop, ended := openReadyTake(t, keeper)
+	defer endReadyTake(t, stop, ended)
+	select {
+	case reply := <-answer:
+		t.Fatalf("ended without acknowledgement: %v", reply)
+	case replay := <-again:
+		if replay.GetId() != first.GetId() || replay.GetKillLeftovers() == nil {
+			t.Fatalf("replayed %v for %v", replay, first)
+		}
+	}
+	reportResult(t, keeper, &fleetv1.Result{Id: first.GetId(), Ok: true})
+	if err = <-answer; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -379,3 +379,50 @@ func TestDeliveryDirectorRecordsOwnerBeginFromInbox(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDeliveryPlanBasePinnedBeforeBegin(t *testing.T) {
+	f := newDeliveryFixture(t, false)
+	change := f.proposal.Proposed.Changes[0]
+	want := change.Base
+	change.Specification = strings.Replace(change.Specification, want, "main", 1)
+	change.Base = "main"
+	begin := f.plan(t)
+	saved, err := f.store.Delivery(t.Context(), &v1.DeliveryGetRequest{Contract: epicServiceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := saved.GetPlan().GetChanges()[0]
+	spec, err := store.DeliverySpecification(first)
+	if err != nil || first.Base != want || spec.GetBase() != want {
+		t.Fatalf("saved base %q, specification base %q, want %q: %v", first.Base, spec.GetBase(), want, err)
+	}
+	stepGitTestCommit(t, change.Repository, map[string]string{"README": "later\n"})
+	if _, err := f.owner.Decide(t.Context(), connect.NewRequest(begin)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.prepare(t); got.State != "active" {
+		t.Fatal(got.Judgment)
+	}
+	row, err := f.store.Epic(t.Context(), change.Id)
+	if err != nil || row.Base != want {
+		t.Fatalf("started at %q, want %q: %v", row.Base, want, err)
+	}
+}
+
+func TestDeliveryPlanBaseUnknownRefusesWholeProposal(t *testing.T) {
+	f := newDeliveryFixture(t, false)
+	change := f.proposal.Proposed.Changes[1]
+	change.Specification = strings.Replace(change.Specification, change.Base, "absent", 1)
+	change.Base = "absent"
+	req := connect.NewRequest(f.proposal)
+	headlessCaller(req.Header())
+	_, err := f.client.Decide(t.Context(), req)
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), change.Id) {
+		t.Fatalf("want invalid base naming %s, got %v", change.Id, err)
+	}
+	saved, err := f.store.Delivery(t.Context(), &v1.DeliveryGetRequest{Contract: epicServiceID})
+	if err != nil || saved.GetPlan().GetRevision() != 0 || len(saved.GetDecisions()) != 0 {
+		t.Fatalf("invalid proposal recorded: %v, %v", saved, err)
+	}
+	f.stillProposed(t)
+}

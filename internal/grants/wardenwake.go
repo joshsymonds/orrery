@@ -172,7 +172,9 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 	b.forecastLocked(host, view, now)
 }
 
-// unpreparedLocked returns the requests of waits that wait for something other than members the pools are preparing.
+// unpreparedLocked excludes requests waiting on preparation that ends in a new settle.
+// A first host sample, like pool preparation, can grant the request on its own.
+// A failed sample counts as sampled, so a real unread host can still wake the warden.
 // A request waits on members while the members it needs are not all admitted, and the broker moves them there itself:
 // a status reads an unknown member, a wake wakes an asleep one and an admit admits an awake one, and each command ends
 // in a settle that grants the request once its members are admitted. While a command runs for a member of a pool the
@@ -184,6 +186,9 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 func (b *Broker) unpreparedLocked(waits []*waiter) []*waiter {
 	var unprepared []*waiter
 	for _, waiting := range waits {
+		if waiting.reason == WaitHostUnread && len(b.unsampledOfLocked(waiting)) > 0 {
+			continue
+		}
 		if (waiting.reason == WaitMembers || waiting.reason == "") && b.preparingLocked(waiting) {
 			continue
 		}

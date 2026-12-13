@@ -782,3 +782,36 @@ func TestFollowSettlesRefusedAttach(t *testing.T) {
 	}
 	h.check(t)
 }
+
+func TestEndedFollowTrimmedOffset(t *testing.T) {
+	local, stateDir := nodeLocal(t)
+	agent, _ := awaitAgent(t, local, stateDir)
+	h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
+	spool, err := holder.NewSpool(h.dir, holder.SpoolConfig{SegmentBytes: awaitFrom})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = spool.Append([]byte(awaitFirst + awaitRest)); err != nil {
+		t.Fatal(err)
+	}
+	if err = spool.Ack(awaitEnd, awaitFrom); err != nil {
+		t.Fatal(err)
+	}
+	spool.Seal()
+	if err = spool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.writeExit(t)
+	if err = h.release(); err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []int64{0, awaitEnd + 1} {
+		t.Run(strconv.FormatInt(offset, 10), func(t *testing.T) {
+			res := startFollow(t, agent, followWork(awaitSession, offset), &followPushes{}).await()
+			wantCode(t, res, fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE)
+			if offset == 0 && !strings.Contains(res.GetDetail(), holder.ErrTrimmed.Error()) {
+				t.Errorf("missing trim reason: %v", res)
+			}
+		})
+	}
+}
