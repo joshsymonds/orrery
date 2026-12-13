@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -7,6 +6,7 @@ import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { options } from "preact";
 import { act } from "preact/test-utils";
 
+import fixture from "../../testdata/usage/replay.json";
 import { App } from "./app";
 import { createClients } from "./client";
 import { accountsServe, registry, type AccountsServe } from "./fixtures/accounts";
@@ -44,8 +44,7 @@ interface Scenario {
   storedActions: Record<string, string[]>;
   steps: Step[];
 }
-const fixture = new URL("../../testdata/usage/replay.json", import.meta.url);
-const { scenarios }: { scenarios: Scenario[] } = JSON.parse(readFileSync(fixture, "utf8"));
+const { scenarios } = fixture as { scenarios: Scenario[] };
 const cases = {
   legacy: "legacy server and separate totals",
   native: "native unknowns without gateway accounts",
