@@ -62,9 +62,9 @@ step with no memory of earlier ones, so judge from this prompt alone.
 
 // fleetChoices closes a fleet warden prompt: the choices a step may make and what the engine does with each.
 const fleetChoices = `
-Return one choice as JSON, for example {"choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
-choice, the arguments of that choice, reason, which says why you decided as you did, and nextLook, how many seconds to
-wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook. Any
+Return one choice as JSON, for example {"status":"done","choice":"wait","reason":"the queue is moving","nextLook":300}.
+Always return status "done", choice, the arguments of that choice, reason (why you decided as you did), and nextLook
+(a positive integer number of seconds to wait before the fleet is looked at again). Any
 choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then alerts the
 owner once that it cleared, with your reason and this board.
 
@@ -80,8 +80,9 @@ owner once that it cleared, with your reason and this board.
 
 // fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its five choices, the argument of that
 // choice, a reason, a nextLook above zero, and whether its standing notice cleared.
-const fleetWardenSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason","nextLook"],` +
-	`"properties":{` +
+const fleetWardenSchema = `{"type":"object","additionalProperties":false,` +
+	`"required":["status","choice","reason","nextLook"],` +
+	`"properties":{"status":{"type":"string","enum":["done"]},` +
 	`"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"class":{"type":"string","description":"for launch: the launched class to launch one machine of"},` +
@@ -93,7 +94,7 @@ const fleetWardenSchema = `{"type":"object","additionalProperties":false,"requir
 	`"cleared":{"type":"boolean",` +
 	`"description":"true when what your standing notice told the owner no longer holds; not with tell"},` +
 	`"reason":{"type":"string","description":"why you decided as you did"},` +
-	`"nextLook":{"type":"integer","minimum":1,` +
+	`"nextLook":{"type":"integer",` +
 	`"description":"after how many seconds the fleet is looked at again, above zero"}}}`
 
 // FleetWardenSchema returns the JSON schema a fleet warden's return follows, which is FleetWardenReturn.

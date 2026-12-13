@@ -40,7 +40,9 @@ const (
 // failure ledger keeps when it is FleetReport, and NextLook, how many seconds to wait before the fleet is looked at
 // again. Cleared says that what the warden's standing notice told the owner no longer holds, with any choice but
 // FleetTell, which replaces or changes that notice itself.
+// Status is "done" on new steps. Older completed rows omit it; their step end records completion.
 type FleetWardenReturn struct {
+	Status   string      `json:"status"`
 	Choice   FleetChoice `json:"choice"`
 	Class    string      `json:"class"`
 	Instance string      `json:"instance"`
