@@ -509,3 +509,58 @@ func TestVerificationLines(t *testing.T) {
 		t.Errorf("lines %q say a gate passed", got)
 	}
 }
+
+func TestBatchReproductionSelection(t *testing.T) {
+	t.Parallel()
+	epic := reproEpic()
+	epic.Tasks[0].Requirements = []string{"R1"}
+	rows := Rows{Epic: epic, Checks: gatesPassed()}
+	node := batchNode(testRev, unverifiedOne, true)
+	const reply = `{"status":"done","gates":[],"requirements":[],
+	"reproductions":[{"requirement":"R1","run":true,"reason":"new assertions"},
+	{"requirement":"R3","run":false,"reason":"unrelated fixture"}]}`
+	choice := SettleVerification(VerifyEnd{Done: true, Return: reply}, verifyGates(), VerifyScopeOf(node.Run, rows, 0))
+	node.Run.Result = verifiedOne(choice)
+	decide := func() Action { return (Integrate{}).Decide(node, rows) }
+	if act := decide(); act.Kind != ActCapture {
+		t.Fatalf("mandatory captures bypassed: %+v", act)
+	}
+	rows.Evidence = []store.EvidenceRun{greenCapture("capture R1", true), greenCapture("capture R2", true)}
+	if act := decide(); act.Kind != ActRepro || !slices.Equal(act.Items, []string{"R1"}) {
+		t.Fatalf("want only the relevant reproduction, got %+v", act)
+	}
+	rows.Checks = append(rows.Checks, passedCheck("repro R1"))
+	if act := decide(); act.Kind != ActReproJudge || act.Items[1] != "R1" {
+		t.Fatalf("missing reproduction judge: %+v", act)
+	}
+	rows.Rulings = []store.ReproRuling{ruled("repro R1", "holds")}
+	act := decide()
+	if act.Kind != ActAdvance || !strings.Contains(act.Output, "skipped reproduction R3") ||
+		!strings.Contains(act.Output, "unrelated fixture") || strings.Contains(act.Output, "R3 green") {
+		t.Fatalf("want explicit skip without a pass: %+v", act)
+	}
+}
+
+func TestBatchReproductionDefaultsToRun(t *testing.T) {
+	t.Parallel()
+	rows := Rows{Epic: reproEpic(), Checks: gatesPassed(), Evidence: []store.EvidenceRun{
+		greenCapture("capture R1", true), greenCapture("capture R2", true), greenCapture("capture R3", true),
+	}}
+	node := batchNode(testRev, unverifiedOne, false)
+	for _, tail := range []string{
+		"",
+		`,"reproductions":[]`,
+		`,"reproductions":[{"requirement":"R1","run":false,"reason":" " }]`,
+		`,"reproductions":[{"requirement":"R1","reason":"missing decision"}]`,
+		`,"reproductions":[{"requirement":"R1","run":true,"reason":"new tests"},
+		{"requirement":"R1","run":false,"reason":"conflict"}]`,
+	} {
+		reply := `{"status":"done","gates":[],"requirements":[]` + tail + "}"
+		choice := SettleVerification(VerifyEnd{Done: true, Return: reply}, verifyGates(), VerifyScopeOf(node.Run, rows, 0))
+		node.Run.Result = verifiedOne(choice)
+		act := (Integrate{}).Decide(node, rows)
+		if act.Kind != ActRepro || !slices.Equal(act.Items, []string{"R1", "R3"}) {
+			t.Fatalf("unsafe skip for %s: %+v", reply, act)
+		}
+	}
+}

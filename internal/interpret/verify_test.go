@@ -381,7 +381,7 @@ func TestVerifySchemaIsAStepSchema(t *testing.T) {
 	if schema.Type != "object" || schema.Properties["status"].Type != "string" {
 		t.Errorf("schema = %+v, want an object with a string status", schema)
 	}
-	for _, list := range []string{"gates", "requirements"} {
+	for _, list := range []string{"gates", "requirements", "reproductions"} {
 		if !slices.Contains(schema.Properties[list].Items.Required, "reason") {
 			t.Errorf("%s entries require %v, want reason among them", list, schema.Properties[list].Items.Required)
 		}
