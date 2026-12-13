@@ -191,11 +191,13 @@ type signalView struct {
 	page    signalPage
 	cut     grants.SignalSnapshot
 	rows    []*signalRow
-	byGrant map[string]*signalRow
+	byGrant map[string]*signalRow // live or latest attempt for grant-only reads
+	prior   map[string][]*signalRow
 }
 
 type signalRow struct {
 	entry                       *v1.WardenEntry
+	earlier                     bool // not the target of current grant-level data
 	request                     *fleetv1.FleetRequest
 	destination                 *fleetv1.FleetMachine
 	source                      GuidanceSource
@@ -233,7 +235,11 @@ func (r *MachineReads) view(ctx context.Context, scope SignalScope, query proto.
 	if err != nil {
 		return nil, err
 	}
-	view := &signalView{scope: scope, page: page, cut: cut, byGrant: map[string]*signalRow{}}
+	view := &signalView{
+		scope: scope, page: page, cut: cut,
+		byGrant: map[string]*signalRow{},
+		prior:   map[string][]*signalRow{},
+	}
 	if joinErr := view.join(work); joinErr != nil {
 		return nil, joinErr
 	}

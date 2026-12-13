@@ -252,6 +252,10 @@ func (view *signalView) metricCommand(
 		return commandRef{}, err
 	}
 	row := rows[len(rows)-1]
+	if grant := row.entry.Grant; grant != "" {
+		// Broker rows precede stored history in the board, even on a retry.
+		row = view.byGrant[grant]
+	}
 	entry := row.entry
 	if query.GetProject() != "" && query.GetProject() != entry.Project ||
 		len(query.GetArgv()) > 0 && !slices.Equal(query.GetArgv(), row.argv) {
@@ -335,11 +339,7 @@ func (m *MachineReads) metricRuns(
 		if readErr != nil {
 			return readErr
 		}
-		if row := view.byGrant[run.Grant]; row != nil && row.entry.Project == run.Repository {
-			msg.Request = row.entry.Request
-			msg.Attempt = row.entry.Attempt
-			msg.Feedback = row.entry.Feedback
-		}
+		view.linkRun(run, msg)
 		out.Runs = append(out.Runs, msg)
 	}
 	if row := view.byGrant[cmd.grant]; row != nil && row.entry.Attempt != "" &&
@@ -364,6 +364,30 @@ func (m *MachineReads) metricRuns(
 		)
 	}
 	return nil
+}
+
+// A legacy process may name only a grant. Once the grant has been reused,
+// that proves the request but not which execution supplied the measurements.
+func (view *signalView) linkRun(run store.ProcessRun, msg *v1.CommandRun) {
+	row := view.byGrant[run.Grant]
+	if row == nil || row.entry.Project != run.Repository {
+		return
+	}
+	msg.Request = row.entry.Request
+	prior := view.prior[run.Grant]
+	id := run.Execution.GetAttemptId()
+	if id == "" && len(prior) != 0 {
+		return
+	}
+	if id != "" && id != row.entry.Attempt {
+		i := slices.IndexFunc(prior, func(r *signalRow) bool { return r.entry.Attempt == id })
+		if i < 0 {
+			return
+		}
+		row = prior[i]
+	}
+	msg.Attempt = row.entry.Attempt
+	msg.Feedback = row.entry.Feedback
 }
 
 func (view *signalView) metricsPage(
