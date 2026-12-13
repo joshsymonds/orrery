@@ -116,6 +116,19 @@ internal fun UsageBand(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    UsageBandFrame(spend, onOpen, modifier) {
+        BandHeads()
+        rows.forEach { row -> BandRow(row, now) }
+    }
+}
+
+@Composable
+internal fun UsageBandFrame(
+    spend: SpendTotals?,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -127,8 +140,7 @@ internal fun UsageBand(
             .padding(OrreryTokens.Space.eight),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
-        BandHeads()
-        rows.forEach { row -> BandRow(row, now) }
+        content()
         spend?.let { totals ->
             Text(
                 billedLine(totals),

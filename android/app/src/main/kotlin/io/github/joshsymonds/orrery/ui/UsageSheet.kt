@@ -85,6 +85,19 @@ internal fun UsageSheet(
     onUse: (UsageRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    UsageAccountsFrame("Claude accounts", onClose, onOpenAccounts, modifier) {
+        rows.forEach { row -> AccountCard(row, now, onUse) }
+    }
+}
+
+@Composable
+internal fun UsageAccountsFrame(
+    title: String,
+    onClose: () -> Unit,
+    onOpenAccounts: () -> Unit,
+    modifier: Modifier = Modifier,
+    cards: @Composable () -> Unit,
+) {
     BackHandler(onBack = onClose)
     Column(modifier = modifier.fillMaxSize().testTag(USAGE_SHEET_TAG)) {
         Box(
@@ -112,8 +125,8 @@ internal fun UsageSheet(
                     .clip(CircleShape)
                     .background(OrreryTokens.Line.firm),
             )
-            SheetHead(onClose)
-            rows.forEach { row -> AccountCard(row, now, onUse) }
+            SheetHead(title, onClose)
+            cards()
             TextButton(
                 onClick = onOpenAccounts,
                 modifier = Modifier
@@ -128,7 +141,7 @@ internal fun UsageSheet(
 
 /** The sheet's head: its title, and Close at the end of it. */
 @Composable
-private fun SheetHead(onClose: () -> Unit) {
+private fun SheetHead(title: String, onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -136,7 +149,7 @@ private fun SheetHead(onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Claude accounts",
+            title,
             modifier = Modifier.weight(1f),
             style = OrreryTokens.Type.title,
             color = OrreryTokens.Ink.one,
