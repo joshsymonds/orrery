@@ -18,6 +18,7 @@ import { couldNotTell, nothingChanged } from "./accountswrite";
 import type { Account } from "./gen/orrery/v1/accounts_pb";
 import { ageText } from "./inboxrow";
 import { Sheet } from "./sheet";
+import { QuotaRows, snapshotView } from "./usageband";
 import { windowClaims } from "./usagedata";
 import { type BandRow, dollarsText, type SpendTotals, type WindowDraw } from "./usagemodel";
 import type { UsageTableInput } from "./usagequotaview";
@@ -139,14 +140,16 @@ function WindowCell({ draw, hue, now }: { draw: WindowDraw | null; hue: (typeof 
 
 // AccountRow draws one account: its name, what sits under it, when it was read, its Use or its "in use", and its three windows.
 // A question or the words of a call sit under the row, across its columns.
-function AccountRow({ row, now, use }: { row: BandRow; now: number; use: RowUse | null }): JSX.Element {
-  const who = whoText(row);
+function AccountRow({ row, now, use, storedOnly }: {
+  row: BandRow; now: number; use: RowUse | null; storedOnly: boolean;
+}): JSX.Element {
+  const who = storedOnly ? row.account.plan : whoText(row);
   return (
     <div class={row.isDefault ? "up-row inuse" : "up-row"} data-account={row.account.id}>
       <div class="up-acct">
         <span class="up-nm">{row.account.name}</span>
         {who !== "" && <span class="up-who">{who}</span>}
-        {row.readAt !== null && (
+        {!storedOnly && row.readAt !== null && (
           <span class={row.stale === null ? "up-read" : "up-read stale"}>{`read ${ageText(row.readAt, now)} ago`}</span>
         )}
         {use !== null && !row.isDefault && (
@@ -154,9 +157,9 @@ function AccountRow({ row, now, use }: { row: BandRow; now: number; use: RowUse 
             Use
           </button>
         )}
-        {row.isDefault && <span class="up-inuse">in use</span>}
+        {row.isDefault && <span class="up-inuse">{storedOnly ? "Routing default" : "in use"}</span>}
       </div>
-      {row.windows.map((draw, index) => (
+      {!storedOnly && row.windows.map((draw, index) => (
         <WindowCell key={windowClaims[index]} draw={draw} hue={windowHues[index]} now={now} />
       ))}
       {use !== null && use.question !== null && (
@@ -186,6 +189,7 @@ function AccountRow({ row, now, use }: { row: BandRow; now: number; use: RowUse 
 // its own.
 export function UsagePopover({
   rows = [],
+  quota,
   now,
   spend,
   use,
@@ -225,7 +229,27 @@ export function UsagePopover({
     };
   }, [onClose]);
 
+  const view = snapshotView(quota);
+  const title = view ? "Account usage" : "Claude accounts";
   const accounts = rows.map((row) => row.account);
+
+  // Use belongs to the stored list, never a sample. Drop an open confirmation if its stored target
+  // disappears, becomes default, or its verified association changes under the question.
+  const association = (id: string) => {
+    const links = view?.rows.flatMap((sample) => {
+      if (sample.kind !== "account" || sample.storedAccountId !== id) return [];
+      return [JSON.stringify([sample.key, ...sample.actions])];
+    });
+    return JSON.stringify(links?.sort());
+  };
+  const askedLink = useRef<string | undefined>(undefined);
+  const invalid = pending.kind === "asking" && !pending.making && (
+    !rows.some((row) => row.account.id === pending.account && !row.isDefault) ||
+    askedLink.current !== association(pending.account)
+  );
+  useEffect(() => {
+    if (invalid) setPending({ kind: "none" });
+  }, [invalid]);
 
   // makeDefault makes account the default with one Accounts.SetDefault. It says how the call ended in the row. A call that set
   // the default calls onDone; every call calls onRead.
@@ -252,13 +276,16 @@ export function UsagePopover({
     }
     const calls = use;
     const id = row.account.id;
-    const asked = pending.kind === "asking" && pending.account === id ? pending : null;
+    const asked = !invalid && pending.kind === "asking" && pending.account === id ? pending : null;
     const words = pending.kind === "words" && pending.account === id ? pending.words : null;
     return {
       question: asked === null ? null : askWords(id, accounts),
       busy: pending.kind === "asking" && pending.making,
       words,
-      onAsk: () => setPending({ kind: "asking", account: id, making: false }),
+      onAsk: () => {
+        askedLink.current = association(id);
+        setPending({ kind: "asking", account: id, making: false });
+      },
       onCancel: () => setPending({ kind: "none" }),
       onMake: () => void makeDefault(calls, id),
     };
@@ -269,7 +296,7 @@ export function UsagePopover({
   const table = (
     <>
       <div class="up-head">
-        {!narrow && <h3 class="up-title">Claude accounts</h3>}
+        {!narrow && <h3 class="up-title">{title}</h3>}
         <a
           class="up-link"
           href="#/accounts"
@@ -281,15 +308,23 @@ export function UsagePopover({
           Accounts and routes
         </a>
       </div>
-      <div class="up-table">
-        <span class="up-hd nm">account</span>
-        <span class="up-hd c5">5h</span>
-        <span class="up-hd c7">7d</span>
-        <span class="up-hd cf">Fable</span>
-        {rows.map((row) => (
-          <AccountRow key={row.account.id} row={row} now={now} use={rowUse(row)} />
-        ))}
-      </div>
+      {view && <QuotaRows view={view} detail now={now} />}
+      {view && rows.length > 0 && <strong>Stored accounts</strong>}
+      {(!view || rows.length > 0) && (
+        <div class={view ? "stored-table" : "up-table"}>
+          {!view && (
+            <>
+              <span class="up-hd nm">account</span>
+              <span class="up-hd c5">5h</span>
+              <span class="up-hd c7">7d</span>
+              <span class="up-hd cf">Fable</span>
+            </>
+          )}
+          {rows.map((row) => (
+            <AccountRow key={row.account.id} row={row} storedOnly={!!view} now={now} use={rowUse(row)} />
+          ))}
+        </div>
+      )}
       {spend && <SpendFoot spend={spend} />}
     </>
   );
@@ -300,7 +335,7 @@ export function UsagePopover({
     // place of the table, and Cancel or Back returns to the table. The stop on the click keeps a press in a sheet from reaching
     // the band.
     const calls = use;
-    const asked = calls !== undefined && pending.kind !== "none" ? pending : null;
+    const asked = calls !== undefined && !invalid && pending.kind !== "none" ? pending : null;
     return (
       <div class="upop-sheets" ref={root} onClick={(event) => event.stopPropagation()}>
         {calls !== undefined && asked !== null ? (
@@ -351,7 +386,7 @@ export function UsagePopover({
             </div>
           </Sheet>
         ) : (
-          <Sheet title="Claude accounts" onClose={onClose}>
+          <Sheet title={title} onClose={onClose}>
             <div class="sheet-body">{table}</div>
           </Sheet>
         )}
@@ -359,7 +394,7 @@ export function UsagePopover({
     );
   }
   return (
-    <div class="upop" role="dialog" aria-label="Claude accounts" ref={root} onClick={(event) => event.stopPropagation()}>
+    <div class={view ? "upop quota-pop" : "upop"} role="dialog" aria-label={title} ref={root} onClick={(event) => event.stopPropagation()}>
       {table}
     </div>
   );

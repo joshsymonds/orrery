@@ -1,8 +1,8 @@
 import type { JSX } from "preact";
 
 import { Icon, StateGlyph } from "./glyphs";
-import { type BandRow, dollarsText, type LastCell, type SpendTotals, type WindowDraw } from "./usagemodel";
-import type { UsageTableInput } from "./usagequotaview";
+import { type BandRow, dollarsText, type LastCell, levelOf, type SpendTotals, type WindowDraw } from "./usagemodel";
+import type { QuotaRowView, QuotaView, QuotaWindowView, UsageTableInput } from "./usagequotaview";
 
 // The hue class of each window column, in the order of windowClaims: 5h, 7d, and Fable for 7d_oi.
 const windowHues = ["d5", "d7", "fb"] as const;
@@ -75,6 +75,107 @@ function windowCell(draw: WindowDraw | null, hue: (typeof windowHues)[number]): 
   );
 }
 
+export function snapshotView(quota?: QuotaView): QuotaView | undefined {
+  return quota?.mode === "Legacy" || quota?.mode === "Unread" ? undefined : quota;
+}
+
+export function providerName(provider: string): string {
+  return provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : provider;
+}
+
+function quotaNotice(view: QuotaView): string {
+  if (view.mode === "Unavailable") return "Unavailable";
+  if (view.rows.length) return "";
+  return view.mode === "Complete" ? "No quota accounts" : "Inventory incomplete";
+}
+
+function provenance(row: QuotaRowView): string {
+  return row.sources.map((source) => [source.host && `host ${source.host}`, source.seat && `seat ${source.seat}`]
+    .filter(Boolean).join(" · ") || source.key).join(", ");
+}
+
+function quotaName(row: QuotaRowView, view: QuotaView): string {
+  const provider = providerName(row.provider);
+  if (row.kind === "source") {
+    const source = provenance(row);
+    const duplicate = view.rows.some((other) => other.kind === "source" && other.key !== row.key &&
+      other.provider === row.provider && provenance(other) === source);
+    return [provider, "Account unknown", source, (!source || duplicate) && row.sourceKey].filter(Boolean).join(" · ");
+  }
+  const duplicate = view.rows.some((other) => other.kind === "account" && other.key !== row.key &&
+    other.provider === row.provider && other.label === row.label);
+  return [provider, row.label, (duplicate || !row.label) && row.accountKey].filter(Boolean).join(" · ");
+}
+
+function markers(row: QuotaRowView): string {
+  return [row.kind === "account" && row.current && "Current", row.kind === "account" && row.isDefault && "Default",
+    row.unavailable && "Unavailable"].filter(Boolean).join(" · ");
+}
+
+export function quotaPercent(window: QuotaWindowView): number | null {
+  return window.reset === "Expired" || window.freshness === "Expired" || window.freshness === "No reading yet"
+    ? null : window.percent;
+}
+
+function value(window: QuotaWindowView, detail: boolean): string {
+  const label = !detail && window.claim === "7d_oi" ? "Fable" : window.label;
+  if (window.reset === "Expired" || window.freshness === "Expired") return `${label} Expired`;
+  if (window.freshness === "No reading yet") return `${label} No reading yet`;
+  const reading = window.percent === null ? window.status ?? (window.limited ? "Limited" : "Percentage unknown") : `${window.percent}%`;
+  const notes = !detail ? [window.reset === "Reset unknown" && window.reset, window.freshness === "Stale" && "Stale",
+    window.percent !== null && window.limited && "Limited"] : [];
+  return [`${label} ${reading}`, ...notes].filter(Boolean).join(" · ");
+}
+
+export function quotaSummary(view: QuotaView): string {
+  return [quotaNotice(view), ...view.rows.map((row) => [quotaName(row, view),
+    row.windows.map((window) => value(window, false)).join(" · "), markers(row)].filter(Boolean).join(" "))]
+    .filter(Boolean).join("; ");
+}
+
+function evidence(window: QuotaWindowView, now: number): JSX.Element | null {
+  if (window.freshness === "No reading yet") return null;
+  const age = window.age === null ? "Age unknown" : `${window.age}s ago`;
+  if (window.reset === "Expired" || window.freshness === "Expired") return <span>{age}</span>;
+  const reset = typeof window.reset === "number" ? `Resets in ${window.reset}s` : window.reset;
+  return (
+    <span title={typeof window.reset === "number" ? new Date((now + window.reset) * 1000).toLocaleString() : undefined}>
+      {[reset, age, window.freshness, window.percent !== null && window.status,
+        window.limited === undefined ? "Limit unknown" : window.limited ? "Limited" : "Not limited"].filter(Boolean).join(" · ")}
+    </span>
+  );
+}
+
+// Each meter owns its label and evidence. A provider slot's duration is never inferred from its place in the row.
+export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now: number; detail?: boolean }): JSX.Element {
+  return (
+    <span class={detail ? "quota-list detail" : "quota-list"}>
+      {quotaNotice(view)}
+      {view.rows.map((row) => (
+        <span class="quota-row" key={row.key}>
+          <strong>{quotaName(row, view)}</strong>{" "}
+          <span class="quota-windows">
+            {row.windows.map((window, index) => {
+              const percent = quotaPercent(window);
+              const level = percent === null ? "" : window.limited ? "crit" : levelOf(percent);
+              const hue = window.claim === "7d_oi" ? "fb" : window.claim === "7d" || window.claim === "secondary" ? "d7" : "d5";
+              return (
+                <span class={`quota-window uv ${hue} ${level}`} key={window.claim}>
+                  <span class="v">{!detail && index > 0 && " · "}{value(window, detail)}</span>
+                  {percent !== null && <span class="bar"><i style={{ width: `${percent}%` }} /></span>}
+                  {detail && evidence(window, now)}
+                </span>
+              );
+            })}
+          </span>
+          {markers(row) && <span> · {markers(row)}</span>}
+          {detail && row.kind === "account" && provenance(row) && <span>{provenance(row)}</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 // UsageBand draws the usage band under the inbox head: a table with a row for each account, in the order of rows, and
 // the columns 5h, 7d and Fable, then the last column. A limited account has the limited glyph in its dot's place, and its
 // last column is the time until its limit lifts. A stale account that is not limited has its age in the last column, and
@@ -84,6 +185,7 @@ function windowCell(draw: WindowDraw | null, hue: (typeof windowHues)[number]): 
 // right, or under 760px is a sheet over the page.
 export function UsageBand({
   rows = [],
+  quota,
   now,
   spend,
   onOpen,
@@ -96,11 +198,12 @@ export function UsageBand({
   onAccounts: () => void;
   popover?: JSX.Element;
 }): JSX.Element {
+  const view = snapshotView(quota);
   return (
     <section class="uband" aria-label="usage" onClick={() => onOpen()}>
       <div class="ugrid">
         <span class="hd nm">
-          Claude
+          {view ? "Usage" : "Claude"}
           <button
             type="button"
             class="ctlq"
@@ -115,28 +218,36 @@ export function UsageBand({
             <Icon name="gear" />
           </button>
         </span>
-        <span class="hd c5">5h</span>
-        <span class="hd c7">7d</span>
-        <span class="hd cf">Fable</span>
-        <span class="hd">resets</span>
-        {rows.map((row) => {
-          const classes = ["urow", row.none ? "span" : ""].filter((name) => name !== "");
-          return (
-            <div
-              key={row.account.id}
-              class={classes.join(" ")}
-              title={row.account.plan === "" ? row.account.name : `${row.account.name} · ${row.account.plan}`}
-            >
-              <span class="uname">
-                {marker(row)}
-                <span class="t">{row.account.name}</span>
-              </span>
-              {row.windows.map((draw, index) => windowCell(draw, windowHues[index]))}
-              <span class={row.last.kind === "age" ? "urs stale" : "urs"}>{lastText(row.last, now)}</span>
-              {row.none && <span class="note">no reading yet</span>}
-            </div>
-          );
-        })}
+        {view ? (
+          <button type="button" class="quota-trigger" aria-label={quotaSummary(view)}>
+            <QuotaRows view={view} now={now} />
+          </button>
+        ) : (
+          <>
+            <span class="hd c5">5h</span>
+            <span class="hd c7">7d</span>
+            <span class="hd cf">Fable</span>
+            <span class="hd">resets</span>
+            {rows.map((row) => {
+              const classes = ["urow", row.none ? "span" : ""].filter((name) => name !== "");
+              return (
+                <div
+                  key={row.account.id}
+                  class={classes.join(" ")}
+                  title={row.account.plan === "" ? row.account.name : `${row.account.name} · ${row.account.plan}`}
+                >
+                  <span class="uname">
+                    {marker(row)}
+                    <span class="t">{row.account.name}</span>
+                  </span>
+                  {row.windows.map((draw, index) => windowCell(draw, windowHues[index]))}
+                  <span class={row.last.kind === "age" ? "urs stale" : "urs"}>{lastText(row.last, now)}</span>
+                  {row.none && <span class="note">no reading yet</span>}
+                </div>
+              );
+            })}
+          </>
+        )}
       </div>
       {spend !== null && (
         <div class="uspend">
