@@ -381,6 +381,10 @@ type waiter struct {
 	// placed is the candidate the grant runs on, zero when the request was granted with no candidates. A granted run
 	// counts on its machine (see countedOnLocked). The store keeps no place, so a grant Restore kept has none.
 	placed Candidate
+	// A restored grant has no authoritative placement, even after adoption.
+	restored bool
+	// A ruling cannot be carried across a drain or into a replacement.
+	permits []*capacityPermit
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait, and reasonOn is the machine that decision judged the reason on, empty for a reason no one machine holds
 	// (see recordReasonsLocked and Wait).
@@ -792,6 +796,12 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // Restore also reads the machine sizes the store keeps (see readMachines), which Plan judges sized requests by on a
 // machine no node agent reads.
 func (b *Broker) Restore(ctx context.Context) error {
+	b.mu.Lock()
+	b.fleet.restored = false
+	for _, l := range b.fleet.capacity {
+		l.permit = nil
+	}
+	b.mu.Unlock()
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
 		return fmt.Errorf("read stored holds: %w", err)
@@ -829,6 +839,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 			return err
 		}
 	}
+	b.fleet.restored = true
 	return nil
 }
 
@@ -911,6 +922,7 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		poolsJSON:    row.Pools,
 		expected:     expected,
 		kindUnstored: !row.KindStored,
+		restored:     true,
 		grant:        kept,
 		queuedAt:     row.Granted,
 		grantedAt:    row.Granted,
@@ -1186,6 +1198,11 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 		return fmt.Errorf("hold member %q of host %q: %w", member, host, err)
 	}
 	b.holds[key] = since
+	for _, latch := range b.fleet.capacity {
+		if latch.names[key.host] || latch.names[key.name] {
+			latch.permit = nil
+		}
+	}
 	b.stopHolderLocked(key)
 	return nil
 }
@@ -1361,6 +1378,11 @@ func (b *Broker) ReportMachine(grant, machine string) {
 		return
 	}
 	run.watch.machine = machine
+	for _, latch := range b.fleet.capacity {
+		if _, possible := latch.legacyOwner(run); possible && run.placed.permit == nil {
+			latch.permit = nil
+		}
+	}
 	if b.normal != nil && run.req.Kind != "" {
 		b.readNormalLocked(context.Background(), run)
 	}
@@ -2051,7 +2073,7 @@ func (b *Broker) runningLocked() []Running {
 	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
-		if b.admitKind(run.req) == "" {
+		if b.admitKind(run.req) == "" || b.replacedLocked(run) {
 			continue
 		}
 		machine := b.countedOnLocked(run, live)
@@ -2151,8 +2173,10 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		if kind != "" {
 			unsampled = b.unsampledOfLocked(entry)
 		}
+		candidates, pending := b.capacityDemandLocked(entry, candidates)
 		views = append(views, Waiting{
-			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
+			capacityPending: pending,
+			ID:              entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})
@@ -2201,6 +2225,14 @@ func (b *Broker) prepareLocked(ctx context.Context, reserved Member) {
 // that grants it again, and any other store error fails the request and leaves its members free.
 func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	queued := b.queuedLocked(assignment.Request)
+	// Revalidate before the first durable change, still under the placement lock.
+	if queued == nil || b.closed {
+		return
+	}
+	if !b.capacityAssignmentLocked(queued, assignment.Placed) {
+		queued.reason = WaitCapacity
+		return
+	}
 	id := rand.Text()
 	stored := make([]store.GrantMember, 0, len(assignment.Members))
 	for _, m := range assignment.Members {
@@ -2273,9 +2305,14 @@ func (b *Broker) clientStartOf(ctx context.Context, req Request) int64 {
 	return start
 }
 
-// queuedLocked returns the queued request with id, which Plan named.
+// queuedLocked returns the queued request Plan named, or nil if it has already left.
 func (b *Broker) queuedLocked(id string) *waiter {
-	return b.waiting[slices.IndexFunc(b.waiting, func(entry *waiter) bool { return entry.id == id })]
+	for _, entry := range b.waiting {
+		if entry.id == id {
+			return entry
+		}
+	}
+	return nil
 }
 
 // failLocked ends the queued request queued with err, which its Acquire returns.
@@ -2381,6 +2418,8 @@ func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
 	queued.afterLoss = b.takeLossLocked(queued.grant.ID, queued.waitedFor)
 	queued.req.GrantID = queued.grant.ID
 	queued.grant = nil
+	queued.restored = false
+	queued.permits = nil
 	queued.stopping = false
 	queued.stopMembers = nil
 	queued.ruling = nil
