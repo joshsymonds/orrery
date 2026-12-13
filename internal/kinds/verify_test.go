@@ -556,7 +556,8 @@ func TestBatchReproductionDefaultsToRun(t *testing.T) {
 		{"requirement":"R1","run":false,"reason":"conflict"}]`,
 	} {
 		reply := `{"status":"done","gates":[],"requirements":[]` + tail + "}"
-		choice := SettleVerification(VerifyEnd{Done: true, Return: reply}, verifyGates(), VerifyScopeOf(node.Run, rows, 0))
+		end := VerifyEnd{Done: true, Return: reply}
+		choice := SettleVerification(end, verifyGates(), VerifyScopeOf(node.Run, rows, 0))
 		node.Run.Result = verifiedOne(choice)
 		act := (Integrate{}).Decide(node, rows)
 		if act.Kind != ActRepro || !slices.Equal(act.Items, []string{"R1", "R3"}) {
