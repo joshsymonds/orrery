@@ -1906,6 +1906,11 @@ type PlannerUnresolvable struct {
 	Recommended string
 }
 
+type ProcessExecution struct {
+	Run        int64
+	ReadingsPb []byte
+}
+
 type ProcessRun struct {
 	ID               int64
 	Kind             string
