@@ -32,6 +32,9 @@ type Rig struct {
 	Store                                              *store.Store
 	Home, Dir, Socket                                  string
 	Held, NoProvider                                   atomic.Bool
+	LoseReply, DelayLookup                             bool
+	Lookups                                            atomic.Int32
+	interruptVisible                                   bool
 	Submitted, Probes, Losses, Destinations, Providers atomic.Int32
 	events                                             *v1.FleetExercise
 	now                                                int64
@@ -225,6 +228,7 @@ func (rig *Rig) read(source v1.ProofSource) enginehost.ProofRead {
 			result = append(result, event)
 			if source == provider {
 				rig.Providers.Add(1)
+				rig.interruptVisible = rig.interruptVisible || event.GetProvider().GetAction() == interruptAction
 			}
 			if source == destination {
 				rig.Destinations.Add(1)
@@ -313,12 +317,19 @@ func (rig *Rig) InterruptIf(
 	}
 	rig.Losses.Add(1)
 	fact.GetIntervention().InterventionId = target.InterventionID
+	if rig.LoseReply {
+		return nil, errors.New("interrupt reply lost")
+	}
 	return fact, nil
 }
 
 // LookupIntervention never creates an effect.
 func (rig *Rig) LookupIntervention(_ context.Context, target fleetproof.Intervention) (*observation, error) {
 	fact := factByID(rig.events, "operator-loss")
+	reads := rig.Lookups.Add(1)
+	if rig.DelayLookup && (reads == 1 || !rig.interruptVisible) {
+		return nil, errors.New("operator report pending")
+	}
 	if fact.GetIntervention().InterventionId != target.InterventionID {
 		return nil, errors.New("unconfirmed")
 	}

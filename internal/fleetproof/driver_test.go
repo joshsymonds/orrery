@@ -490,7 +490,7 @@ func checkReplacement(t *testing.T, exercise *v1.FleetExercise) {
 	}
 	var ids []string
 	for _, fact := range exercise.Observations {
-		if fact.GetProvider() != nil || fact.GetAcceptance().GetLate() {
+		if fact.GetProvider() != nil || fact.GetIntervention() != nil || fact.GetAcceptance().GetLate() {
 			ids = append(ids, fact.ObservationId)
 		}
 		if fact.ObservationId == "late" &&
@@ -498,7 +498,7 @@ func checkReplacement(t *testing.T, exercise *v1.FleetExercise) {
 			t.Fatal("late result not fenced")
 		}
 	}
-	if !slices.Equal(ids, []string{"before", "gone", "late", "replaced", "retired"}) {
+	if !slices.Equal(ids, []string{"before", "interrupted", "gone", "late", "replaced", "retired"}) {
 		t.Fatalf("provider order: %v", ids)
 	}
 	for _, history := range exercise.Histories {
