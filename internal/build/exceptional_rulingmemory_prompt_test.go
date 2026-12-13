@@ -77,7 +77,7 @@ func TestRulingMemoryPromptListsFiveAndSaysTwoMore(t *testing.T) {
 	if got := strings.Count(section, "\n- "); got != 5 {
 		t.Errorf("section lists %d rulings, want 5:\n%s", got, section)
 	}
-	want := `2 more rulings on this run are not listed here; command_metrics with {"run":"grant-7"} reads them.`
+	want := `2 more rulings on this run are not listed here; command_metrics with {"grant":"grant-7"} reads them.`
 	if !strings.Contains(section, want) {
 		t.Errorf("section does not hold %q:\n%s", want, section)
 	}

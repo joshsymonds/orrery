@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -233,8 +234,12 @@ func RulingLines(ex ExceptionalRun) []string {
 		if ex.RulingsMore == 1 {
 			count = "1 more ruling on this run is"
 		}
-		lines = append(lines, fmt.Sprintf("%s not listed here; command_metrics with {\"run\":%q} reads them.",
-			count, ex.Run.Grant))
+		grant, err := json.Marshal(ex.Run.Grant)
+		if err != nil {
+			return append(lines, fmt.Sprintf("%s not listed here; cannot encode grant: %v", count, err))
+		}
+		lines = append(lines, fmt.Sprintf(`%s not listed here; command_metrics with {"grant":%s} reads them.`,
+			count, grant))
 	}
 	return lines
 }

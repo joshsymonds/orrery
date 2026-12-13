@@ -142,7 +142,7 @@ func TestRulingMemoryWardenListsFiveAndSaysTwoMore(t *testing.T) {
 			t.Errorf("warden text lists ruling %d, which is beyond the five shown:\n%s", i, text)
 		}
 	}
-	want := `2 more rulings on this run are not listed here; command_metrics with {"run":"g-memory"} reads them.`
+	want := `2 more rulings on this run are not listed here; command_metrics with {"grant":"g-memory"} reads them.`
 	if !strings.Contains(text, want) {
 		t.Errorf("warden text does not hold %q:\n%s", want, text)
 	}
