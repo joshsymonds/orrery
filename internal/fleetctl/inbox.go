@@ -248,9 +248,9 @@ func (k *Keeper) claimQueued(
 	return claimed, nil
 }
 
-// sendQueued claims the unsettled items of host that open may send now, in one write (see claimQueued), and sends each item it
-// claims, in id order, adding each to handled. It sends nothing once open has ended, and an item that is claimed but not sent
-// stays unsettled for the next Take to send, as an item a failed send leaves does.
+// sendQueued claims the unsettled items of host that open may send now, in one write (see claimQueued), and sends them in
+// id order, adding each to handled after sending it. If open ends or falls behind, unsent claims stay unsettled for a later
+// pass or Take.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
 	host string,
@@ -263,7 +263,12 @@ func (k *Keeper) sendQueued(
 		return err
 	}
 	for _, item := range claimed {
-		if open.ended(ctx) {
+		// A heartbeat can arrive during a send. If the next item must wait, noteProtocol has already woken the Take
+		// to reconsider the rest in order, including any updates it can still send.
+		k.mu.Lock()
+		allowed := mayTakeLocked(open, item.Kind)
+		k.mu.Unlock()
+		if open.ended(ctx) || !allowed {
 			return nil
 		}
 		if sendErr := sendItem(host, item, send); sendErr != nil {
