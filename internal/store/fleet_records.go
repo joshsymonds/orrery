@@ -136,36 +136,46 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		if err != nil {
 			return err
 		}
-		seq := int64(len(history.Records))
-		if batch.ExpectedSequence != seq {
-			return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
-		}
-		history.Records = append(history.Records, batch.Records...)
-		if err = history.ValidateLinks(); err != nil {
-			return fmt.Errorf("append fleet records: %w", err)
-		}
-		for _, record := range batch.Records {
-			data, encodeErr := proto.Marshal(record)
-			if encodeErr != nil {
-				return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
-			}
-			seq++
-			if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
-				RecordID:  record.RecordId,
-				RequestID: batch.RequestID,
-				Sequence:  seq,
-				BodyTag:   fleet.BodyTag(record),
-				Supersedes: sql.NullString{
-					String: record.SupersedesRecordId,
-					Valid:  record.SupersedesRecordId != "",
-				},
-				RecordPb: data,
-			}); err != nil {
-				return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
-			}
-		}
-		return nil
+		return appendFleetHistory(ctx, queries, history, batch)
 	})
+}
+
+func appendFleetHistory(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+) error {
+	var err error
+	seq := int64(len(history.Records))
+	if batch.ExpectedSequence != seq {
+		return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
+	}
+	history.Records = append(history.Records, batch.Records...)
+	if err = history.ValidateLinks(); err != nil {
+		return fmt.Errorf("append fleet records: %w", err)
+	}
+	for _, record := range batch.Records {
+		data, encodeErr := proto.Marshal(record)
+		if encodeErr != nil {
+			return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
+		}
+		seq++
+		if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
+			RecordID:  record.RecordId,
+			RequestID: batch.RequestID,
+			Sequence:  seq,
+			BodyTag:   fleet.BodyTag(record),
+			Supersedes: sql.NullString{
+				String: record.SupersedesRecordId,
+				Valid:  record.SupersedesRecordId != "",
+			},
+			RecordPb: data,
+		}); err != nil {
+			return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		}
+	}
+	return nil
 }
 
 func loadFleetHistory(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.FleetRequest) (fleet.History, error) {

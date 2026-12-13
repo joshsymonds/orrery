@@ -38,7 +38,7 @@ func (s *Store) InstanceRuns(ctx context.Context, instance string, from, to time
 	}
 	runs := make([]ProcessRun, 0, len(rows))
 	for _, row := range rows {
-		run, readErr := processRunOf(row)
+		run, readErr := processRunOf(ctx, sqlcgen.New(s.read), row)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -58,7 +58,7 @@ func (s *Store) GrantRun(ctx context.Context, grant string) (ProcessRun, bool, e
 	if err != nil {
 		return ProcessRun{}, false, fmt.Errorf("read process run of grant %s: %w", grant, err)
 	}
-	run, err := processRunOf(row)
+	run, err := processRunOf(ctx, sqlcgen.New(s.read), row)
 	if err != nil {
 		return ProcessRun{}, false, err
 	}

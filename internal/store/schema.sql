@@ -2071,6 +2071,10 @@ CREATE TABLE signal_samples (
 );
 CREATE INDEX signal_sample_window ON signal_samples(machine_id, incarnation, received_usec, sample_id);
 CREATE INDEX signal_sample_boot ON signal_samples(machine_id, incarnation, boot_id, source, observed_usec, sample_id);
+CREATE TABLE process_execution (
+    run INTEGER PRIMARY KEY REFERENCES process_runs(id) ON DELETE CASCADE,
+    readings_pb BLOB NOT NULL
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2214,6 +2218,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (224,23
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (225,238,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (226,239,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (227,240,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (228,241,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);

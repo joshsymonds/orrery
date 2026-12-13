@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // ErrUndrained means the session dir holds an exit file from an earlier holder, so no new holder may start on the
@@ -57,10 +60,12 @@ type Config struct {
 	gpu gpuCommand
 	// procfs is the root of the procfs a gate's pulse reads its processes from. Empty takes procRoot.
 	procfs string
+	source string
 }
 
 // withDefaults returns cfg with each zero field set to its default.
 func (cfg Config) withDefaults() Config {
+	cfg.source = os.Getenv(runinfo.SourceEnv)
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
@@ -284,6 +289,13 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 	// The last live write ends before the exit record is written, so no live write follows the record.
 	<-publishing
 
+	if pulse != nil && h.cfg.source == runinfo.Forwarded && h.ownsDir() {
+		// Pick up a last or sub-second sample, including stop evidence.
+		_, end, _ := h.child.proc.Execution()
+		if err := pulse.take(h.child, end); err != nil {
+			h.cfg.Logger.DebugContext(ctx, "holder: final pulse", "err", err)
+		}
+	}
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
 	exit = h.withGateCost(exit, gpu)
 	var writeErr error
@@ -333,6 +345,12 @@ func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 	if !h.child.gate {
 		return exit
 	}
+	if h.cfg.source == runinfo.Direct || h.cfg.source == runinfo.Forwarded {
+		if gpu != nil {
+			<-gpu
+		}
+		return h.executionExit(exit)
+	}
 	cost, unread := h.cfg.memory.cost()
 	if unread != "" {
 		exit.CostUnread = unread
@@ -355,6 +373,14 @@ func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 // once it has ended. It returns nil for a child that is no gate, and for a holder that runs in no scope, since nothing
 // is sampled then.
 func (h *holder) startGPU(ctx context.Context) <-chan *GPUUse {
+	if h.cfg.source == runinfo.Forwarded {
+		return nil
+	}
+	if h.cfg.source == runinfo.Direct && h.child.gate {
+		done := make(chan *GPUUse)
+		go func() { defer close(done); h.watchDevices(ctx) }()
+		return done
+	}
 	if !h.child.gate {
 		return nil
 	}
@@ -408,6 +434,21 @@ func (h *holder) startPulse() *pulseSampling {
 	pulse := &pulseSampling{
 		report: pulseReport{path: filepath.Join(h.cfg.Dir, PulseFileName)},
 		logger: h.cfg.Logger,
+	}
+	if h.cfg.source == runinfo.Forwarded {
+		return pulse
+	}
+	if h.cfg.source == runinfo.Direct {
+		scope, _ := h.cfg.memory.dir()
+		h.child.pulse = &pulseTracker{}
+		pulse.scope = &pulseSampler{
+			tree:   true,
+			procfs: h.cfg.procfs,
+			scope:  scope,
+			self:   os.Getpid(),
+			child:  h.child.Pid(),
+		}
+		return pulse
 	}
 	if scope, ok := h.cfg.memory.dir(); ok {
 		h.child.pulse = &pulseTracker{}
@@ -899,4 +940,107 @@ func (c *conn) close() error {
 		}
 	})
 	return err
+}
+
+// executionExit runs only after the publishers have joined. Never fill a
+// forwarded sample's holes with local time, scope totals or helper output.
+func (h *holder) executionExit(exit Exit) Exit {
+	if h.cfg.source == runinfo.Forwarded {
+		exit.Cost = h.forwardedCost()
+	} else if tracker := h.child.pulse; tracker != nil {
+		start, end, state := h.child.proc.Execution()
+		tracker.flushDevices()
+		readings := tracker.window.finish(start, end, state)
+		readings.Scope.Source = runinfo.Direct
+		if scope, ok := h.cfg.memory.dir(); ok {
+			if held, known := readHeldUsec(filepath.Join(scope, "cpu.pressure")); known {
+				readings.Progress.HeldUsec = &held
+			}
+		}
+		output := exit.StdoutBytes + exit.StderrBytes
+		readings.Progress.OutputBytes = &output
+		exit.Cost = executionCost(readings)
+	}
+	if exit.Cost == nil {
+		exit.CostUnread = "no destination execution report"
+	}
+	return exit
+}
+
+func (h *holder) forwardedCost() *GateCost {
+	tracker := h.child.pulse
+	if h.ownsDir() {
+		// The controller may clear a stopped holder before reading its run-info.
+		if final := h.reportedExecution(); final != nil {
+			if tracker == nil {
+				tracker = &pulseTracker{}
+			}
+			tracker.window.complete(final)
+		}
+	}
+	if tracker == nil {
+		return nil
+	}
+	// Legacy runner pulses measure stalls without a signal. They do not
+	// create an execution record that would mask the scalar run-info cost.
+	stall, measured := tracker.longestStall()
+	if tracker.window.readings == nil {
+		if !measured {
+			return nil
+		}
+		return &GateCost{LongestStallUsec: &stall}
+	}
+	readings := tracker.window.finish(time.Time{}, time.Time{}, nil)
+	readings.Scope.Source = runinfo.Forwarded
+	if readings.Progress.LongestStallUsec == nil && measured {
+		readings.Progress.LongestStallUsec = &stall
+	}
+	return executionCost(readings)
+}
+
+func executionCost(readings *fleetv1.FleetReadings) *GateCost {
+	return &GateCost{
+		Execution:        readings,
+		CPUUsec:          readings.GetCpuUsec(),
+		PeakBytes:        readings.Actual.GetRamBytes(),
+		HeldUsec:         readings.Progress.HeldUsec,
+		LongestStallUsec: readings.Progress.LongestStallUsec,
+		GPU:              executionGPU(readings),
+	}
+}
+
+func executionGPU(readings *fleetv1.FleetReadings) *GPUUse {
+	var gpuTime *int64
+	for _, device := range readings.Devices {
+		if device.GpuUsec != nil {
+			if gpuTime == nil {
+				gpuTime = new(int64)
+			}
+			*gpuTime += *device.GpuUsec
+		}
+	}
+	if gpuTime != nil && readings.Actual.VramBytes != nil {
+		return &GPUUse{GPUUsec: *gpuTime, PeakVRAMBytes: *readings.Actual.VramBytes}
+	}
+	return nil
+}
+
+func (h *holder) reportedExecution() *fleetv1.FleetReadings {
+	path := filepath.Join(h.cfg.Dir, runinfo.FileName)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			h.cfg.Logger.Debug("holder: destination report", "err", err)
+		}
+		return nil
+	}
+	info, err := runinfo.Parse(data)
+	if err != nil {
+		h.cfg.Logger.Debug("holder: destination report", "err", err)
+		return nil
+	}
+	return info.Execution
 }

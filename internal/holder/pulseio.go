@@ -19,6 +19,7 @@ const (
 // ioProc is one process a sample kept, as the running byte total takes it: its pid and parent, and the bytes its io
 // file gave. A process whose io file could not be read has no bytes and is unreadable.
 type ioProc struct {
+	start      int64
 	pid, ppid  int
 	bytes      int64
 	unreadable bool
@@ -78,6 +79,7 @@ func parsePidIO(data string) (int64, error) {
 
 // ioSeen is what the previous sample saw of one process it kept: the process's parent and the bytes it had then.
 type ioSeen struct {
+	start int64
 	ppid  int
 	bytes int64
 }
@@ -97,15 +99,15 @@ type ioTally struct {
 // observe takes a sample of procs, the processes it kept, and returns the running byte total with the number of procs
 // whose io file could not be read. A process the previous sample kept and this one does not has departed.
 func (t *ioTally) observe(procs []ioProc) (int64, int) {
-	here := make(map[int]bool, len(procs))
+	here := make(map[int]int64, len(procs))
 	for _, p := range procs {
-		here[p.pid] = true
+		here[p.pid] = p.start
 	}
 	for pid, prev := range t.seen {
-		if here[pid] {
+		if start, found := here[pid]; found && start == prev.start {
 			continue
 		}
-		if !here[prev.ppid] {
+		if start, found := here[prev.ppid]; !found || start != t.seen[prev.ppid].start {
 			t.kept += prev.bytes
 		}
 	}
@@ -117,7 +119,7 @@ func (t *ioTally) observe(procs []ioProc) (int64, int) {
 		if p.unreadable {
 			unreadable++
 		}
-		seen[p.pid] = ioSeen{ppid: p.ppid, bytes: p.bytes}
+		seen[p.pid] = ioSeen{start: p.start, ppid: p.ppid, bytes: p.bytes}
 	}
 	t.seen = seen
 	return total, unreadable
