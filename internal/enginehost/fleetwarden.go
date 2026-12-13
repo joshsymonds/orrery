@@ -292,7 +292,7 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 	step, err := f.cfg.Steps.Start(ctx, StepStart{
 		Agent:       role.Name,
 		Prompt:      FleetWardenPrompt(in),
-		Schema:      fleetWardenSchema,
+		Schema:      fleetStepSchema,
 		Workspace:   home,
 		ReadOnly:    true,
 		Task:        fleetWardenTask,

@@ -64,7 +64,8 @@ failure_list and failure_get by item. On a guidance wake, tell once what your ch
 
 // fleetChoices closes a fleet warden prompt: the choices a step may make and what the engine does with each.
 const fleetChoices = `
-Return one choice as JSON, for example {"choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
+Return one choice as JSON with status done, for example
+{"status":"done","choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
 choice, the arguments of that choice, reason, which says why you decided as you did, and nextLook, how many seconds to
 wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook. Any
 choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then alerts the
@@ -83,8 +84,15 @@ owner once that it cleared, with your reason and this board.
 // fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its five choices, the argument of that
 // choice, a reason, a nextLook above zero, and whether its standing notice cleared.
 const fleetWardenSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason","nextLook"],` +
-	`"properties":{` +
-	`"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
+	`"properties":{` + fleetChoiceFields + `"minimum":1,` + fleetNextLookDescription
+
+// The step envelope requires status and supports no minimum keyword. Its ReturnCheck enforces the same
+// positive nextLook as the standalone FleetWardenReturn contract before a choice can be carried out.
+const fleetStepSchema = `{"type":"object","additionalProperties":false,` +
+	`"required":["status","choice","reason","nextLook"],` +
+	`"properties":{"status":{"type":"string","enum":["done"]},` + fleetChoiceFields + fleetNextLookDescription
+
+const fleetChoiceFields = `"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"class":{"type":"string","description":"for launch: the launched class to launch one machine of"},` +
 	`"instance":{"type":"string","description":"for retire: the machine of a launched class to retire"},` +
@@ -95,8 +103,9 @@ const fleetWardenSchema = `{"type":"object","additionalProperties":false,"requir
 	`"cleared":{"type":"boolean",` +
 	`"description":"true when what your standing notice told the owner no longer holds; not with tell"},` +
 	`"reason":{"type":"string","description":"why you decided as you did"},` +
-	`"nextLook":{"type":"integer","minimum":1,` +
-	`"description":"after how many seconds the fleet is looked at again, above zero"}}}`
+	`"nextLook":{"type":"integer",`
+
+const fleetNextLookDescription = `"description":"after how many seconds the fleet is looked at again, above zero"}}}`
 
 // FleetWardenSchema returns the JSON schema a fleet warden's return follows, which is FleetWardenReturn.
 func FleetWardenSchema() string {
