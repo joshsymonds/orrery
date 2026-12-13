@@ -114,7 +114,8 @@ func (p *followProcess) register(
 ) (FollowFeed, error) {
 	keeper, name := p.host.cfg.Keeper, p.host.cfg.Name
 	feed := keeper.Feed(name, follow, from)
-	if err := keeper.Cursor(ctx, name, follow, consumed, min(replayFrom, consumed)); err != nil {
+	cursor := &fleetv1.Cursor{Follow: follow, Consumed: consumed, ReplayFrom: min(replayFrom, consumed), Register: true}
+	if err := keeper.Cursor(ctx, name, cursor); err != nil {
 		return nil, errors.Join(fmt.Errorf("fleethost: cursor of follow %s on %s: %w", follow, name, err), feed.Close())
 	}
 	return feed, nil
@@ -364,8 +365,8 @@ func (p *followProcess) readOnce(buf []byte) (int, <-chan struct{}, error) {
 // StoreConsumed stores the cursor of the follow once a Writer flush has stored the output it covers. consumed is the stdout
 // offset the store holds as consumed, and replayFrom the replay-from that flush stored, which raises the one SetReplayFrom
 // allowed and never lowers it. The cursor's replay-from is no higher than consumed. It stores nothing when consumed equals the
-// replay-from while the reads have taken bytes past consumed: the node restarts a stream whose cursor says it holds nothing
-// past its replay-from (node.tender.restartsLocked), and the controller holds those bytes already. The next flush that stores
+// replay-from while the reads have taken bytes past consumed: a stale flush must not replace a pending registration
+// at that offset while the controller is reading ahead. The next flush that stores
 // past them stores the cursor. A cursor that cannot be stored is logged, and the next flush's cursor covers it.
 func (p *followProcess) StoreConsumed(consumed, replayFrom int64) {
 	p.mu.Lock()
@@ -375,7 +376,8 @@ func (p *followProcess) StoreConsumed(consumed, replayFrom int64) {
 	if stored == consumed && read > consumed {
 		return
 	}
-	if err := p.host.cfg.Keeper.Cursor(context.Background(), p.host.cfg.Name, followID, consumed, stored); err != nil {
+	cursor := &fleetv1.Cursor{Follow: followID, Consumed: consumed, ReplayFrom: stored}
+	if err := p.host.cfg.Keeper.Cursor(context.Background(), p.host.cfg.Name, cursor); err != nil {
 		p.host.cfg.Logger.Warn("fleethost: store the cursor of a session", "session", p.session, "err", err)
 	}
 }

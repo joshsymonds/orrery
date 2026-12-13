@@ -78,7 +78,7 @@ func (*declinedKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor refuses the call, since the declined host runs no follow.
-func (*declinedKeeper) Cursor(context.Context, string, string, int64, int64) error {
+func (*declinedKeeper) Cursor(context.Context, string, *fleetv1.Cursor) error {
 	return errors.New("declinedKeeper: a declined host runs no follow")
 }
 

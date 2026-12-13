@@ -343,9 +343,9 @@ func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Wo
 }
 
 // Cursor stores a follow's cursor in host's inbox, and counts the round trip.
-func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error {
+func (k *inboxCounter) Cursor(ctx context.Context, host string, cursor *fleetv1.Cursor) error {
 	k.count(ctx, host)
-	if err := k.Keeper.Cursor(ctx, host, follow, consumed, replayFrom); err != nil {
+	if err := k.Keeper.Cursor(ctx, host, cursor); err != nil {
 		return fmt.Errorf("fleettest: cursor on host %s: %w", host, err)
 	}
 	return nil

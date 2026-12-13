@@ -262,8 +262,8 @@ func (k *fakeKeeper) Feed(_ string, id string, from int64) fleethost.FollowFeed 
 
 // Cursor stores the cursor of follow on the node, which acks the holder. A cursor stored before the follow's node has pushed is
 // answered by its first push (see fakeFollow.answerEarly).
-func (k *fakeKeeper) Cursor(ctx context.Context, _, follow string, consumed, replayFrom int64) error {
-	cursor := &fleetv1.Cursor{Follow: follow, Consumed: consumed, ReplayFrom: replayFrom}
+func (k *fakeKeeper) Cursor(ctx context.Context, _ string, cursor *fleetv1.Cursor) error {
+	follow := cursor.GetFollow()
 	k.mu.Lock()
 	f := k.follows[follow]
 	k.mu.Unlock()

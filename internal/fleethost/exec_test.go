@@ -246,7 +246,7 @@ func (localFeed) Close() error {
 }
 
 // Cursor refuses the call, since the fake host runs no follow.
-func (*localKeeper) Cursor(context.Context, string, string, int64, int64) error {
+func (*localKeeper) Cursor(context.Context, string, *fleetv1.Cursor) error {
 	return errors.New("local keeper: no follow")
 }
 
@@ -619,7 +619,7 @@ func (*downKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor answers that the host is unavailable, since the down host runs no follow.
-func (*downKeeper) Cursor(context.Context, string, string, int64, int64) error {
+func (*downKeeper) Cursor(context.Context, string, *fleetv1.Cursor) error {
 	return &fleetctl.UnavailableError{Host: "h1"}
 }
 
@@ -1285,7 +1285,7 @@ func (*offlineKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor answers that the host is unavailable, since the offline host runs no follow.
-func (*offlineKeeper) Cursor(context.Context, string, string, int64, int64) error {
+func (*offlineKeeper) Cursor(context.Context, string, *fleetv1.Cursor) error {
 	return &fleetctl.UnavailableError{Host: "h1"}
 }
 

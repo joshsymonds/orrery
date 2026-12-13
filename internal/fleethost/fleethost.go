@@ -46,10 +46,9 @@ type Keeper interface {
 	// Feed registers the reader of the pushes of the follow named follow on host, from the stdout offset from. The
 	// returned FollowFeed gives the bytes of each push once each, in offset order, and its Close ends the registration.
 	Feed(host, follow string, from int64) FollowFeed
-	// Cursor stores the cursor of the follow named follow on host: the stdout offset consumed, and the offset replayFrom
-	// that the follow's pushes start at. It replaces a cursor that no Take has sent. The cursor is stored whether or not
-	// host holds an open Take.
-	Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error
+	// Cursor stores a reader registration or a flush acknowledgment for a follow, replacing a cursor no Take has sent.
+	// The cursor is stored whether or not host holds an open Take.
+	Cursor(ctx context.Context, host string, cursor *fleetv1.Cursor) error
 }
 
 // WrittenKeeper is a Keeper that also tells which stdin writes of a follow's session its host has applied. The fleetctl Keeper is

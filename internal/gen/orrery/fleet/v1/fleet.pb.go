@@ -3393,7 +3393,9 @@ type Cursor struct {
 	// The stdout offset just past the last byte the controller has consumed.
 	Consumed int64 `protobuf:"varint,2,opt,name=consumed,proto3" json:"consumed,omitempty"`
 	// The stdout offset that the follow's pushes start at from this cursor on.
-	ReplayFrom    int64 `protobuf:"varint,3,opt,name=replay_from,json=replayFrom,proto3" json:"replay_from,omitempty"`
+	ReplayFrom int64 `protobuf:"varint,3,opt,name=replay_from,json=replayFrom,proto3" json:"replay_from,omitempty"`
+	// A reader registered a new feed. Output already pushed to an older feed may need replay.
+	Register      bool `protobuf:"varint,4,opt,name=register,proto3" json:"register,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3447,6 +3449,13 @@ func (x *Cursor) GetReplayFrom() int64 {
 		return x.ReplayFrom
 	}
 	return 0
+}
+
+func (x *Cursor) GetRegister() bool {
+	if x != nil {
+		return x.Register
+	}
+	return false
 }
 
 // OpenPane names the picker action an open_pane Work carries out on the host's own tmux. When action is unset and session
@@ -7748,12 +7757,13 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05Write\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x19\n" +
 	"\bwrite_id\x18\x02 \x01(\tR\awriteId\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"]\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"y\n" +
 	"\x06Cursor\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x1a\n" +
 	"\bconsumed\x18\x02 \x01(\x03R\bconsumed\x12\x1f\n" +
 	"\vreplay_from\x18\x03 \x01(\x03R\n" +
-	"replayFrom\"Y\n" +
+	"replayFrom\x12\x1a\n" +
+	"\bregister\x18\x04 \x01(\bR\bregister\"Y\n" +
 	"\bOpenPane\x123\n" +
 	"\x06action\x18\x01 \x01(\v2\x1b.orrery.fleet.v1.OpenActionR\x06action\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\"\x93\x01\n" +

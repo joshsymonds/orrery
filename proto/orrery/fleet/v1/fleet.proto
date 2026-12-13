@@ -742,6 +742,9 @@ message Cursor {
 
   // The stdout offset that the follow's pushes start at from this cursor on.
   int64 replay_from = 3;
+
+  // A reader registered a new feed. Output already pushed to an older feed may need replay.
+  bool register = 4;
 }
 
 // OpenPane names the picker action an open_pane Work carries out on the host's own tmux. When action is unset and session

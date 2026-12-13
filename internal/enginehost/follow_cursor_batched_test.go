@@ -76,6 +76,7 @@ func (a *batchApplier) storedCount() int {
 type cursorCall struct {
 	consumed   int64
 	replayFrom int64
+	register   bool
 	applied    int
 }
 
@@ -224,10 +225,13 @@ func (k *registrationKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor records the cursor that is stored.
-func (k *registrationKeeper) Cursor(_ context.Context, _, _ string, consumed, replayFrom int64) error {
+func (k *registrationKeeper) Cursor(_ context.Context, _ string, cursor *fleetv1.Cursor) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.cursors = append(k.cursors, cursorCall{consumed: consumed, replayFrom: replayFrom})
+	k.cursors = append(
+		k.cursors,
+		cursorCall{consumed: cursor.GetConsumed(), replayFrom: cursor.GetReplayFrom(), register: cursor.GetRegister()},
+	)
 	return nil
 }
 
@@ -250,7 +254,7 @@ func TestFollowCursorBatchedRegistrationAtOnce(t *testing.T) {
 	})
 	keeper.mu.Lock()
 	defer keeper.mu.Unlock()
-	want := []cursorCall{{consumed: from, replayFrom: from}}
+	want := []cursorCall{{consumed: from, replayFrom: from, register: true}}
 	if !reflect.DeepEqual(keeper.cursors, want) {
 		t.Fatalf("the cursors stored at registration are %+v, want %+v", keeper.cursors, want)
 	}

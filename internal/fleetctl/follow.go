@@ -416,10 +416,9 @@ func (k *Keeper) unregisterFeed(feed *followFeed) {
 // so it waits for no Take pass, claim or settle, and mu is taken only to signal host's Take. A claim reads each item inside its
 // own write, so a cursor a claim takes is sent with the body that claim returns, and a cursor put after the claim is a new item,
 // which the Take that this signals sends.
-func (k *Keeper) Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error {
-	body, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{
-		Follow: follow, Consumed: consumed, ReplayFrom: replayFrom,
-	}}})
+func (k *Keeper) Cursor(ctx context.Context, host string, cursor *fleetv1.Cursor) error {
+	follow, replayFrom := cursor.GetFollow(), cursor.GetReplayFrom()
+	body, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: cursor}})
 	if err != nil {
 		return fmt.Errorf("marshal the cursor of %s on %s: %w", follow, host, err)
 	}

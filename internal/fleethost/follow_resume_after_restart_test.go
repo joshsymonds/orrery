@@ -40,6 +40,7 @@ func (f *pendingFeed) Close() error { return nil }
 type cursorRecord struct {
 	consumed   int64
 	replayFrom int64
+	register   bool
 }
 
 // readAheadKeeper is a fleethost.Keeper whose follows queue at once, whose feed holds data, and which records the cursors stored.
@@ -63,10 +64,17 @@ func (k *readAheadKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor records the cursor that is stored.
-func (k *readAheadKeeper) Cursor(_ context.Context, _, _ string, consumed, replayFrom int64) error {
+func (k *readAheadKeeper) Cursor(_ context.Context, _ string, cursor *fleetv1.Cursor) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.cursors = append(k.cursors, cursorRecord{consumed: consumed, replayFrom: replayFrom})
+	k.cursors = append(
+		k.cursors,
+		cursorRecord{
+			consumed:   cursor.GetConsumed(),
+			replayFrom: cursor.GetReplayFrom(),
+			register:   cursor.GetRegister(),
+		},
+	)
 	return nil
 }
 
@@ -93,7 +101,11 @@ func TestStoreConsumedHoldsCursorThatRestartsPushes(t *testing.T) {
 	storeConsumed(t, process, 10, 5)
 	// The flush stores 10 with a replay-from of 10, which the reads are not past: it is stored.
 	storeConsumed(t, process, 10, 10)
-	want := []cursorRecord{{consumed: 0, replayFrom: 0}, {consumed: 10, replayFrom: 5}, {consumed: 10, replayFrom: 10}}
+	want := []cursorRecord{
+		{consumed: 0, replayFrom: 0, register: true},
+		{consumed: 10, replayFrom: 5},
+		{consumed: 10, replayFrom: 10},
+	}
 	keeper.mu.Lock()
 	defer keeper.mu.Unlock()
 	if len(keeper.cursors) != len(want) {

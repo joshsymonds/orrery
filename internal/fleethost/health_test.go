@@ -79,7 +79,7 @@ func (k *healthKeeper) Feed(string, string, int64) fleethost.FollowFeed {
 }
 
 // Cursor counts the call and refuses it, since a health read queues no Work.
-func (k *healthKeeper) Cursor(context.Context, string, string, int64, int64) error {
+func (k *healthKeeper) Cursor(context.Context, string, *fleetv1.Cursor) error {
 	k.calls++
 	return errors.New("health keeper: unexpected cursor")
 }

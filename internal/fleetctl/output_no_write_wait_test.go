@@ -48,7 +48,9 @@ func TestOutputNoWriteWaitDuringCursorWrite(t *testing.T) {
 	held := counter.Hold(func(call store.Call) bool { return batchCount(call, "ReplaceUntakenCursor") > 0 })
 	defer held.Release()
 	cursor := make(chan error, 1)
-	go func() { cursor <- keeper.Cursor(ctx, followHost, follow, 0, 0) }()
+	go func() {
+		cursor <- keeper.Cursor(ctx, followHost, &fleetv1.Cursor{Follow: follow, Consumed: 0, ReplayFrom: 0})
+	}()
 	<-held.Reached()
 
 	pushAndRead(t, keeper, follow, feed, 0, "abcdef")

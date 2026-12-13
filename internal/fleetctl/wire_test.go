@@ -27,7 +27,7 @@ func wireFingerprints() map[uint32]string {
 		3: "93759ed3ec57d8c5746d153a4a3f1d9b40ae07f1d9eff953caa59dbab393bf4b",
 		4: "da93dd401102b8e187cf5bd4e5866ee71d6d95bbb490efe94fef77d5010a8864",
 		5: "111245a3f5255eaf520bfadd329cb5ab7ee8e413b28862b616bca5fbf8d7e638",
-		6: "c93c85a088c8edd32b0992a0948710e53e5aee21ee4a0ea19efa285166d5d8a0",
+		6: "de33f67238cac4df62768a8c7f2f90248faaf3da3e0d0fe92b0f4ebda9096627",
 	}
 }
 

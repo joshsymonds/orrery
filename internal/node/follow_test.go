@@ -276,17 +276,22 @@ func TestFirstCursorAfterNodeRestart(t *testing.T) {
 		name       string
 		consumed   int64
 		replayFrom int64
+		register   bool
 		restart    bool
 	}{
-		{name: "replacement", consumed: 4, replayFrom: 4, restart: true},
-		{name: "replacement at zero", restart: true},
-		{name: "caught up", consumed: 12, replayFrom: 12},
+		{name: "replacement", consumed: 4, replayFrom: 4, register: true, restart: true},
+		{name: "replacement at zero", register: true, restart: true},
+		{name: "caught up", consumed: 12, replayFrom: 12, register: true},
+		{name: "reader with buffered data", consumed: 8, replayFrom: 4, register: true},
 		{name: "partial flush", consumed: 8, replayFrom: 4},
+		{name: "ack at zero"},
+		{name: "ack behind frontier", consumed: 4, replayFrom: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stream := tender{changed: make(chan struct{})}
 			stream.advance(12)
-			if err := stream.cursor(tc.consumed, tc.replayFrom); err != nil {
+			spec := &fleetv1.Cursor{Consumed: tc.consumed, ReplayFrom: tc.replayFrom, Register: tc.register}
+			if err := stream.cursor(spec); err != nil {
 				t.Fatal(err)
 			}
 			from, restart := stream.takeRestart()

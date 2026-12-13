@@ -152,10 +152,14 @@ func TestSessionOutputPushedKeeperCursorReplaced(t *testing.T) {
 	ctx := t.Context()
 	follow := followItem(t, keeper)
 
-	if err := keeper.Cursor(ctx, followHost, follow, 5, 5); err != nil {
+	if err := keeper.Cursor(ctx, followHost, &fleetv1.Cursor{Follow: follow, Consumed: 5, ReplayFrom: 5}); err != nil {
 		t.Fatalf("Cursor: %v", err)
 	}
-	if err := keeper.Cursor(ctx, followHost, follow, 9, 9); err != nil {
+	if err := keeper.Cursor(
+		ctx,
+		followHost,
+		&fleetv1.Cursor{Follow: follow, Consumed: 9, ReplayFrom: 9, Register: true},
+	); err != nil {
 		t.Fatalf("Cursor replacing: %v", err)
 	}
 	cursors := unsettledOfKind(t, st, followHost, fleetv1.WorkKind_WORK_KIND_CURSOR)
@@ -167,11 +171,18 @@ func TestSessionOutputPushedKeeperCursorReplaced(t *testing.T) {
 	if sent[0].GetFollow() == nil {
 		t.Fatalf("the first Work a Take sent is %v, want the follow", sent[0])
 	}
+	if !sent[1].GetCursor().GetRegister() {
+		t.Fatal("the registration marker was lost when replacing an unsent cursor")
+	}
 	if got := sent[1].GetCursor().GetConsumed(); got != 9 {
 		t.Fatalf("the cursor a Take sent consumed %d, want 9", got)
 	}
 
-	if err := keeper.Cursor(ctx, followHost, follow, 12, 12); err != nil {
+	if err := keeper.Cursor(
+		ctx,
+		followHost,
+		&fleetv1.Cursor{Follow: follow, Consumed: 12, ReplayFrom: 12},
+	); err != nil {
 		t.Fatalf("Cursor after a Take: %v", err)
 	}
 	cursors = unsettledOfKind(t, st, followHost, fleetv1.WorkKind_WORK_KIND_CURSOR)
@@ -188,7 +199,7 @@ func TestSessionOutputPushedKeeperNotCancelledAtStart(t *testing.T) {
 	keeper, st, _ := testKeeper(t, io.Discard)
 	ctx := t.Context()
 	follow := followItem(t, keeper)
-	if err := keeper.Cursor(ctx, followHost, follow, 4, 0); err != nil {
+	if err := keeper.Cursor(ctx, followHost, &fleetv1.Cursor{Follow: follow, Consumed: 4, ReplayFrom: 0}); err != nil {
 		t.Fatalf("Cursor: %v", err)
 	}
 	write, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_Write{Write: &fleetv1.Write{
@@ -341,7 +352,7 @@ func TestSessionOutputPushedKeeperFollowTracksCursor(t *testing.T) {
 		t.Fatalf("first Take sent the follow at %d, want 0", got)
 	}
 
-	if err = keeper.Cursor(ctx, followHost, follow, 64, 40); err != nil {
+	if err = keeper.Cursor(ctx, followHost, &fleetv1.Cursor{Follow: follow, Consumed: 64, ReplayFrom: 40}); err != nil {
 		t.Fatalf("Cursor: %v", err)
 	}
 	if got := sentFollowFrom(t, keeper, 2); got != 40 {
