@@ -249,9 +249,10 @@ func (s *Steps) sourcesGuidance(ctx context.Context, id, hostName string, guidan
 
 func prioritizeGuidance(wake string, sources []GuidanceSource, reads []sourceRead) []GuidanceSource {
 	ordered := sources
+	lines := strings.Split(wake, "\n")
 	next := 0
 	for i, item := range reads {
-		if item.read.GitDir != "" && strings.Contains(wake, "owner guidance changed in "+item.read.GitDir) {
+		if item.read.GitDir != "" && slices.Contains(lines, "owner guidance changed in "+item.read.GitDir) {
 			ordered[next], ordered[i] = ordered[i], ordered[next]
 			reads[next], reads[i] = reads[i], reads[next]
 			next++

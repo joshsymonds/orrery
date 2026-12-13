@@ -691,7 +691,7 @@ func runLines(epic store.ChangeRow, run enginehost.ExceptionalRun, now time.Time
 		"Machine: " + valueOrNone(run.Run.Machine),
 		"Repository: " + valueOrNone(run.Run.Repository),
 		"Workspace: " + valueOrNone(run.Run.Workspace),
-		"Command: " + valueOrNone(enginehost.JudgeCommand(run.Run.Command, false)),
+		"Command: " + valueOrNone(commandText(run)),
 		"Mark: " + markText(run.Run.Mark),
 		"Woken by: " + wokenText(run.Run, run.Woken),
 		"Purpose: " + valueOrNone(run.Purpose),
@@ -765,9 +765,9 @@ func choiceList(offered []enginehost.ExceptionalChoice) string {
 	return strings.Join(names, ", ")
 }
 
-// commandText returns the command the run runs, its argv joined with spaces.
+// commandText shares the bounded, redacted argv between the prompt and recorded decision.
 func commandText(run enginehost.ExceptionalRun) string {
-	return strings.Join(run.Run.Command, " ")
+	return enginehost.JudgeCommand(run.Run.Command, false)
 }
 
 // markText returns what the run's mark says of it, and none when it has none.

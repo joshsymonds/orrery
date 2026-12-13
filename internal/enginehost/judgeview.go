@@ -232,7 +232,7 @@ func judgeCut(ctx context.Context, cut *grants.SignalSnapshot, host, grant strin
 			len(cut.Pending),
 		),
 	)
-	if len(cut.Waiting) > 0 {
+	if grant == "" && len(cut.Waiting) > 0 {
 		first := cut.Waiting[0]
 		add("Queue head", fmt.Sprintf("%s for %s", first.Reason, judgeAge(cut.At, first.Since)))
 	}

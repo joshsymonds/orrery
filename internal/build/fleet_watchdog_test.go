@@ -53,7 +53,11 @@ func TestFleetR5_WatchdogContext(t *testing.T) {
 		for i := range count {
 			cut.Waiting = append(
 				cut.Waiting,
-				grants.BoardWait{Request: fmt.Sprintf("other-%d", i), Command: []string{script}},
+				grants.BoardWait{
+					Request: fmt.Sprintf("other-%d", i),
+					Reason:  "private-other",
+					Command: []string{script},
+				},
 			)
 			run.KeyLines = append(run.KeyLines, script)
 			if i < 5 {

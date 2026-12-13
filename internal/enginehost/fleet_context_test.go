@@ -150,6 +150,14 @@ func judgeStarts(t *testing.T, broker judgeBroker, fixture *guidanceFixture) []S
 		handed[0].Preview.Next.Grant != "g-live" {
 		t.Fatalf("missing scoped handoff: %+v", handed)
 	}
+	for i, ruling := range memory.rulings {
+		ruling.Grant = "g-live"
+		ruling.At = broker.cut.At.Add(-time.Duration(i) * time.Minute)
+		ruling.Who = "task ruling"
+		if _, err := fixture.store.AddRunRuling(t.Context(), ruling); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fw := NewFleetWarden(
 		FleetWardenConfig{
 			Broker:     broker,
@@ -207,10 +215,9 @@ func checkJudgeBytes(t *testing.T, text string, maxBytes int, parts ...string) {
 }
 
 func TestFleetR5_JudgeBudgets(t *testing.T) {
-	fixture := newGuidanceFixture(t)
-
-	judgeReads(fixture.steps, "")
 	for _, count := range []int{40, 400} {
+		fixture := newGuidanceFixture(t)
+		judgeReads(fixture.steps, "")
 		broker := judgeFixture(count)
 		for _, start := range judgeStarts(t, broker, fixture) {
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
@@ -258,16 +265,9 @@ func TestFleetR5_JudgeBudgets(t *testing.T) {
 				`warden_board {"request":"rq-002"} then part=guidance with returned key`,
 				"blob-p002",
 			)
+			checkJudgeBytes(t, prompt, 33<<10, "let_run", `command_metrics {"grant":"g-live"}`, "(1 omitted)")
 			if start.Role == wardenStepRole {
-				checkJudgeBytes(
-					t,
-					prompt,
-					33<<10,
-					"let_run",
-					`command_metrics {"grant":"g-live"}`,
-					"(1 omitted)",
-					"- admit:",
-				)
+				checkJudgeBytes(t, prompt, 33<<10, "- admit:")
 			}
 			t.Logf(
 				"%s: %d long scripts/projects, final prompt=%d bytes; waiting=%d omitted=%d, guidance omitted=%d; next %s; redacted argv r-live/dump r-prev, guidance rq-002 blob-p002; 2026-12-12 Warden + 2026-12-11 small context, measured peaks/error, holds, pressure, cost, pending; active T2 handoff g-live delivered with two rulings",
