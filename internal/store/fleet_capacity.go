@@ -469,18 +469,19 @@ func checkRuling(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error {
 	if prev.NextLook != nil && next.NextLook != nil && prev.NextLook.LookID == next.NextLook.LookID {
 		return errors.New("new ruling reused a capacity look identity")
 	}
-	return checkAction(next)
+	return checkAction(prev, entry)
 }
 
-func checkAction(next fleet.CapacitySnapshot) error {
+func checkAction(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error {
+	next := entry.After
 	switch next.Action {
 	case fleet.CapacityWait:
 		if next.NextLook == nil {
 			return errors.New("capacity wait needs a next look")
 		}
 	case fleet.CapacityDrain:
-		if !next.Draining {
-			return errors.New("drain did not close placement")
+		if !validDrain(prev, entry) {
+			return errors.New("drain must close placement and drain or fence its target")
 		}
 	case fleet.CapacityLaunch,
 		fleet.CapacityReplace,
@@ -492,6 +493,20 @@ func checkAction(next fleet.CapacitySnapshot) error {
 		return errors.New("missing or unknown capacity action")
 	}
 	return nil
+}
+
+func validDrain(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) bool {
+	next := entry.After
+	if next.PlacementOpen || entry.Intent != nil {
+		return false
+	}
+	if len(next.Fenced) == len(prev.Fenced) {
+		return next.Draining && sameTarget(prev.Target, next.Target)
+	}
+	// Loss overtook the ruling. checkIdentity requires the added fence to
+	// match this exact target and a covered absence, on commit and replay.
+	return identifiedTarget(prev.Target) && next.Target == (fleet.CapacityIdentity{}) &&
+		!next.Draining && next.Pending == nil
 }
 
 func sameLook(a, b *fleet.CapacityLook) bool {
@@ -600,14 +615,18 @@ func corroborated(entry fleet.CapacityEntry) bool {
 		!f.ObservedAt.IsZero() && !entry.Recorded.Before(f.ObservedAt) && entry.Recorded.Before(f.ValidUntil)
 }
 
+func identifiedTarget(target fleet.CapacityIdentity) bool {
+	return target.Generation > 0 && target.LaunchID != "" && target.ProviderID != "" &&
+		target.Machine.GetMachineId() != "" && target.Machine.GetIncarnation() != ""
+}
+
 func verifiedPresent(entry fleet.CapacityEntry) bool {
 	target, obs := entry.After.Target, entry.After.Observation
 	if !corroborated(entry) || obs.Presence != fleet.CapacityPresent || !obs.OwnershipVerified ||
 		!sameTarget(target, obs.Target) || len(obs.Provider.Instances) != 1 {
 		return false
 	}
-	if target.Generation <= 0 || target.LaunchID == "" || target.ProviderID == "" ||
-		target.Machine.GetMachineId() == "" || target.Machine.GetIncarnation() == "" {
+	if !identifiedTarget(target) {
 		return false
 	}
 	instance := obs.Provider.Instances[0]

@@ -386,6 +386,11 @@ attempt to its actual result, evidence, independent effect uncertainty and recov
 surviving leases; collection is separate from result arrival. Reject stale completions, new leases or attempts through
 any fenced path, including ordinary request appends. A replacement inherits neither work nor leases. No automatic replay.
 
+If the provider confirms loss after Warden sees a drain board but before the ruling commits, there is no boot left to
+drain. Commit the drain ruling, refusal reason and chosen next look with the exact fence, interruption accounting and
+new loss wake. Keep placement closed, clear the target and drain flag, and dispatch nothing. A replacement does not
+inherit the drain.
+
 ### What the private adapter can establish
 
 Supply `CapacityLauncher` as both observer and provider. Its `Class` is the controller's private `hosts.LoadClasses`
