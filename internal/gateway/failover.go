@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"github.com/joshsymonds/orrery/internal/accountroute"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -15,15 +16,15 @@ func (g *Gateway) limitPlacement(snap *store.RoutesSnapshot, place placement) pl
 		return place
 	}
 	now := g.clock.Now().Unix()
-	answer, limit, answered := accountroute.Answered(
-		g.loadReadings(), store.LimitAnswerRoutes(snap.LimitAnswers), from, now)
+	readings := g.loadReadings()
+	answer, limit, answered := accountroute.Answered(readings, store.LimitAnswerRoutes(snap.LimitAnswers), from, now)
 	switch {
 	case answered && answer.Choice == accountroute.WaitChoice:
 	case answered:
 		place.account = answer.Choice
 		place.reason = accountroute.AnswerReason(limit.Claim, limit.Until)
 	default:
-		if failover, ok := g.failoverFor(snap, from, now); ok {
+		if failover, ok := g.failoverFor(snap, readings, from, now); ok {
 			place.account = failover.Account
 			place.reason = accountroute.FailoverReason(failover.Claim, failover.Until)
 		}
@@ -32,13 +33,11 @@ func (g *Gateway) limitPlacement(snap *store.RoutesSnapshot, place placement) pl
 	return place
 }
 
-// failoverFor returns the subscription account a request whose directory resolved to from runs on instead, and whether
-// it runs on one at now. from is limited when a claim limits it now, by the readings of the last re-read. The choice is
-// kept while from stays limited and the chosen account does not. Once the chosen account is limited, or no account is
-// eligible, the choice is made again by headroom, and once from is no longer limited it is dropped, so the request goes
-// back to from. The caller's own login is never passed here, since it never fails over.
-func (g *Gateway) failoverFor(snap *store.RoutesSnapshot, from string, now int64) (accountroute.Failover, bool) {
-	readings := g.loadReadings()
+// failoverFor keeps an eligible choice for the same limit, even when the ranking changes. A different claim or
+// reset starts a new choice. Judge it from the same readings as the standing answer.
+func (g *Gateway) failoverFor(
+	snap *store.RoutesSnapshot, readings []ledger.Reading, from string, now int64,
+) (accountroute.Failover, bool) {
 	accounts := store.FailoverAccounts(snap.Accounts)
 
 	g.failoversMu.Lock()
@@ -50,8 +49,9 @@ func (g *Gateway) failoverFor(snap *store.RoutesSnapshot, from string, now int64
 
 		return accountroute.Failover{}, false
 	}
-	if held, ok := g.failovers[from]; ok && accountroute.Eligible(accounts, readings, from, held, now) {
-		return accountroute.Failover{Account: held, Claim: limit.Claim, Until: limit.Until}, true
+	if held, ok := g.failovers[from]; ok && held.Claim == limit.Claim && held.Until == limit.Until &&
+		accountroute.Eligible(accounts, readings, from, held.Account, now) {
+		return held, true
 	}
 
 	delete(g.failovers, from)
@@ -59,7 +59,7 @@ func (g *Gateway) failoverFor(snap *store.RoutesSnapshot, from string, now int64
 	if !ok {
 		return accountroute.Failover{}, false
 	}
-	g.failovers[from] = target.Account
+	g.failovers[from] = target
 
 	return target, true
 }

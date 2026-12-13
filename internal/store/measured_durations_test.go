@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +74,36 @@ func TestWatchMeasuredDurationsStoreOneCommandAcrossWorktrees(t *testing.T) {
 	}
 	requireMeasuredDurations(t, s, "orrery", []MeasuredDuration{
 		{Kind: "node check", Argv: []string{"just", "check", "--dir", "/w/check-2"}, RunUsec: 2_000_000},
+	})
+}
+
+// TestMeasuredDurationsQueryPlan catches a repository scan nested inside each historical run.
+func TestMeasuredDurationsQueryPlan(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	const name = "MeasuredDurations"
+	query := sqlcQueryTexts(t)[name]
+	details := planDetails(t, s.read.DB, name, query)
+	for _, detail := range details {
+		if strings.Contains(detail, "CORRELATED") {
+			t.Errorf("per-run subquery in duration history: %s", detail)
+		}
+	}
+	if !strings.Contains(strings.Join(details, " "), "repository=?") {
+		t.Errorf("missing indexed project lookup: %v", details)
+	}
+}
+
+func TestMeasuredDurationsEqualEnds(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	argv := []string{"check"}
+	recordRunTime(t, s, "app", "release step", argv, GateCost{}, 10, false, 100)
+	recordRunTime(t, s, "app", "capture", argv, GateCost{}, 20, false, 100)
+	recordRunTime(t, s, "app", "release step", argv, GateCost{}, 30, false, 100)
+	recordRunTime(t, s, "app", "command", argv, GateCost{}, 40, false, 101)
+	requireMeasuredDurations(t, s, "app", []MeasuredDuration{
+		{Kind: "release step", Argv: argv, RunUsec: 30},
+		{Kind: "capture", Argv: argv, RunUsec: 20},
 	})
 }

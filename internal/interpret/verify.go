@@ -252,17 +252,18 @@ func doneGatesOf(resolved []resolvedGate) []kinds.DoneGate {
 // resolve them, the Done gates whose checks already passed at the commit under a task integrator round of the run, its
 // Requirements, and the scope its Requirements settle within.
 type verifyFacts struct {
-	what         string
-	base, head   string
-	stat         string
-	paths        string
-	resolutions  []string
-	tasks        []store.ChangeTask
-	merged       int64
-	gates        []resolvedGate
-	passed       []kinds.PassedGate
-	requirements []store.ChangeRequirement
-	scope        kinds.VerifyScope
+	what          string
+	base, head    string
+	stat          string
+	paths         string
+	resolutions   []string
+	tasks         []store.ChangeTask
+	merged        int64
+	gates         []resolvedGate
+	passed        []kinds.PassedGate
+	reproductions []string
+	requirements  []store.ChangeRequirement
+	scope         kinds.VerifyScope
 }
 
 // verifyFacts reads the facts of act's target from the store and git. The batch's change runs from the base its result
@@ -329,7 +330,11 @@ func (r *Runner) verifyFacts(
 		return verifyFacts{}, changeErr
 	}
 	facts.gates = r.resolveDoneGates(ctx, epic)
-	facts.passed = kinds.GatesPassedAt(act.Run, flowRows(flow), facts.head)
+	rows := flowRows(flow)
+	facts.passed = kinds.GatesPassedAt(act.Run, rows, facts.head)
+	if target.seq == 0 {
+		facts.reproductions = kinds.ReproductionFacts(rows)
+	}
 	return facts, nil
 }
 

@@ -18,6 +18,68 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
+func TestFleetR1_SnapshotSchema(t *testing.T) {
+	t.Parallel()
+	const (
+		noHosts  = `DROP TABLE fleet_hosts;`
+		noHealth = noHosts + `DROP TABLE host_health;`
+		noTables = noHealth + `DROP TABLE host_reports;`
+	)
+	// Keep the real table definitions and vary just the inventory layout and
+	// applied migration history. No migrations run on these fixtures.
+	read := func(t *testing.T, change string) (store.FleetInventory, error) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "snapshot.db")
+		storetest.Seed(t, path)
+		if change != "" {
+			if _, err := rawStore(t, path).ExecContext(t.Context(), change); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return store.NewReader(path).FleetInventory(t.Context())
+	}
+	for name, change := range map[string]string{
+		"172 no tables":          noTables + `DELETE FROM goose_db_version WHERE version_id>172`,
+		"173 reports only":       noHealth + `DELETE FROM goose_db_version WHERE version_id>173`,
+		"187 reports and health": noHosts + `DELETE FROM goose_db_version WHERE version_id>187`,
+		"220 before hosts":       noHosts + `DELETE FROM goose_db_version WHERE version_id>220`,
+	} {
+		t.Run("unavailable/"+name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := read(t, change); !errors.Is(err, store.ErrUnavailable) {
+				t.Fatalf("expected unavailable observations: %v", err)
+			}
+		})
+	}
+	t.Run("empty current inventory is available", func(t *testing.T) {
+		t.Parallel()
+		snapshot, err := read(t, "")
+		if err != nil || len(snapshot.Hosts)+len(snapshot.Reports)+len(snapshot.Health) != 0 {
+			t.Fatalf("expected empty current snapshot: %+v, %v", snapshot, err)
+		}
+	})
+	for name, change := range map[string]string{
+		"current missing hosts":         noHosts,
+		"current missing reports":       `DROP TABLE host_reports`,
+		"current missing health":        `DROP TABLE host_health`,
+		"current missing all three":     noTables,
+		"221 missing hosts":             noHosts + `DELETE FROM goose_db_version WHERE version_id>221`,
+		"187 missing health":            noHealth + `DELETE FROM goose_db_version WHERE version_id>187`,
+		"173 missing reports":           noTables + `DELETE FROM goose_db_version WHERE version_id>173`,
+		"unexpected health before 187":  noHosts + `DELETE FROM goose_db_version WHERE version_id>186`,
+		"no migration metadata":         noTables + `DROP TABLE goose_db_version`,
+		"no applied migrations":         noTables + `UPDATE goose_db_version SET is_applied=0`,
+		"current corrupt recorded time": `INSERT INTO host_reports VALUES ('desk','bad',X'00')`,
+	} {
+		t.Run("error/"+name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := read(t, change); err == nil || errors.Is(err, store.ErrUnavailable) {
+				t.Fatalf("expected a snapshot fault, got %v", err)
+			}
+		})
+	}
+}
+
 func TestFleetR1_ProviderSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

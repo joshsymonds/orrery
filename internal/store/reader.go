@@ -13,7 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ErrUnavailable reports a store the reader cannot read right now: the file is missing or the database is busy.
+// ErrUnavailable reports a missing or busy store, or, for FleetInventory only,
+// an older store that does not yet have a complete fleet snapshot.
 var ErrUnavailable = errors.New("store unavailable")
 
 // readBusyTimeoutMillis is how long a reader waits for a lock. In WAL mode a read never waits for the write lock, the

@@ -69,6 +69,7 @@ func TestNodeChecksCleanupFailureLeavesAPassingCheckPassed(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	nodeCheckEnded(t, ended)
+	checks.Close()
 
 	got := nodeCheckStored(t, st)
 	if got.State != store.NodeEnded || got.NotRun != "" || got.TimedOut || got.Exit != 0 || got.Stdout != "out\n" {

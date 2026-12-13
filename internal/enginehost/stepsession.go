@@ -97,17 +97,16 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		ID: step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
 		Harness: sp.harness, Model: sp.model, Effort: sp.effort,
 	}
-	// The lock of the step's host is held from the row to the registered process, as start holds it (see start), so a
+	// The step's lock is held from the row to the registered process, as start holds it (see start), so a
 	// reconcile pass of the host never reads the step's new holder before its process is live.
-	lock := m.hostLock(place.name)
-	lock.Lock()
+	lock := m.lockSession(step.ID)
 	if err = m.writer.Commit(ctx, step.ID, append([]store.EngineOp{add}, step.Ops...)...); err != nil {
-		lock.Unlock()
+		m.unlockSession(step.ID, lock)
 		return fmt.Errorf("record step %s: %w", step.ID, err)
 	}
 	sp.host, sp.hostName = place.host, place.name
 	live, err := m.spawnLive(ctx, step.ID, step.Dir, sp)
-	lock.Unlock()
+	m.unlockSession(step.ID, lock)
 	if err != nil {
 		recordErr := m.writeFailed(ctx, step.ID, err)
 		return fmt.Errorf("start step %s: %w", step.ID, errors.Join(err, recordErr))
@@ -140,8 +139,8 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 // set (see retireLocked). It returns nil for an id with no live session, or a session Close has begun closing.
 func (m *Manager) Release(ctx context.Context, id string) error {
 	defer m.calls.enter()()
-	m.resumeMu.Lock()
-	defer m.resumeMu.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	m.mu.Lock()
 	live := m.sessions[id]
 	if live == nil {

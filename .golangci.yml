@@ -422,6 +422,11 @@ linters:
         # fleethost.Keeper's Feed returns the FollowFeed interface, the reader of a follow's pushes that the Keeper hands
         # out by its contract, and fleetctl.Keeper answers it with the same interface.
         - github.com/joshsymonds/orrery/internal/fleethost.FollowFeed
+        # The fleet transport assembly contract fixes both adapter constructors and the handles they return.
+        - github.com/joshsymonds/orrery/internal/fleettransport.Egress
+        - github.com/joshsymonds/orrery/internal/fleettransport.Spool
+        - github.com/joshsymonds/orrery/internal/fleettransport.ResultStore
+        - github.com/joshsymonds/orrery/internal/fleettransport.Import
 
     wrapcheck:
       ignore-sigs:

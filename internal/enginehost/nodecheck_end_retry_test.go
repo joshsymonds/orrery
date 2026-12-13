@@ -102,14 +102,13 @@ func TestNodeChecksRetriesARefusedEndUntilTheStoreTakesIt(t *testing.T) {
 	}
 }
 
-// TestNodeChecksLeavesAnEndUnstoredAtCloseForResumeToEndLost runs a check whose end the store refuses every time. Close
-// stops the retries after one last try, and leaves the check running with the grant it ran under. A restarted runner's
-// Resume then ends it lost at a restart, the end a check that runs again gets, without running its gate again.
-func TestNodeChecksLeavesAnEndUnstoredAtCloseForResumeToEndLost(t *testing.T) {
+// The holder record must outlive an interrupted end write. Resume reclaims
+// the original grant and recovers the actual exit and output without a launch.
+func TestNodeChecksResumePendingEnd(t *testing.T) {
 	t.Parallel()
 	f := nodeCheckSetup(t)
 	refusing, clock := refuseEnds(f, 1000)
-	if _, err := f.checks.Run(t.Context(), nodeCheckOf(f.head, 60, "/bin/sh", "-c", "exit 0")); err != nil {
+	if _, err := f.checks.Run(t.Context(), nodeCheckOf(f.head, 60, "/bin/sh", "-c", "echo saved; exit 4")); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	wantRefusedEnd(t, refusing, clock)
@@ -140,11 +139,15 @@ func TestNodeChecksLeavesAnEndUnstoredAtCloseForResumeToEndLost(t *testing.T) {
 		t.Fatalf("Resume: %v", err)
 	}
 	nodeCheckEnded(t, ended)
-	if got := nodeCheckStored(t, f.st); got.State != store.NodeEnded || got.NotRun != store.LostAtRestart {
-		t.Fatalf("stored check after Resume = %+v, want ended %q", got, store.LostAtRestart)
+	if got := nodeCheckStored(
+		t,
+		f.st,
+	); got.State != store.NodeEnded || got.NotRun != "" || got.Exit != 4 ||
+		got.Stdout != "saved\n" {
+		t.Fatalf("stored check after Resume = %+v, want original exit and output", got)
 	}
-	if n := len(f.pools.requested()); n != granted {
-		t.Fatalf("grant requests after Resume = %d, want %d: the lost gate is not run again", n, granted)
+	if requests := f.pools.requested(); len(requests) != granted+1 || requests[granted].GrantID != left.Grant {
+		t.Fatalf("want reclaim only, got %+v", requests)
 	}
 }
 

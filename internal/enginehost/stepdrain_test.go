@@ -370,13 +370,9 @@ func TestContinueWaitsForDrainedStepsPumpBeforeRespawn(t *testing.T) {
 		)
 	}()
 	waitUntil(t, engineOf(rig.manager, restarted), "the Continue to wait for the drained step's pump", func() bool {
-		// Only a Continue that finds no live session holds resumeMu, so holding it means the Continue is in respawnStep,
+		// Only a Continue that finds no live session holds the session lock, so holding it means the Continue is in respawnStep,
 		// and the held hand-off keeps that Continue from respawning until the hold opens.
-		if restarted.resumeMu.TryLock() {
-			restarted.resumeMu.Unlock()
-			return false
-		}
-		return true
+		return processLocked(restarted, stepA)
 	})
 	if starts := fakeArgs(t, dir); len(starts) != 1 {
 		t.Fatalf("fake claude starts = %q while the drained step's pump has not ended, want the first only", starts)

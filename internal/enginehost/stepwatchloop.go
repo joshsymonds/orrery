@@ -136,13 +136,18 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 // interrupts the running turn, drops the nudges pending for it, and marks the run held in the held stage with the evidence
 // as its escalation, which its orchestrator rules on (see ResumeEscalated and EndEscalated). It runs in the loop goroutine
 // and returns watchActHold. The caller stores the loop state with the verdict and publishes the held step. A turn that is
-// not running has nothing to interrupt, and the end the session gives it is handled as a held turn's. A failed interrupt
-// leaves the run unheld and returns watchActNone, so the watch keeps watching, as a failed nudge does.
+// not running has nothing to interrupt, and the end the session gives it is handled as a held turn's. A missing session has no turn end
+// left to wait for. Other interrupt failures leave the watch active.
 func (r *stepRun) watchEscalate(ctx context.Context, evidence string) watchActionKind {
 	if r.watch.turnRunning() {
 		if err := r.sessions.Interrupt(ctx, r.id); err != nil {
-			r.logger.ErrorContext(ctx, "interrupt step for escalation", "step", r.id, "err", err)
-			return watchActNone
+			if !errors.Is(err, ErrNoSession) {
+				r.logger.ErrorContext(ctx, "interrupt step for escalation", "step", r.id, "err", err)
+				return watchActNone
+			}
+			r.watch.restore(false, false, false)
+			r.heldEnded = true
+			evidence += "\nInterrupt found no live session: " + err.Error()
 		}
 	}
 	r.nudge, r.ownerNudge = "", ""

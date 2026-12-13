@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-one step tools, each with the
+// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-two step tools, each with the
 // Director's description and input schema.
 const stepToolsListFixture = "testdata/step_tools_list.json"
 
-// stepToolNames returns the twenty-one tools a step session is served, in name order.
+// stepToolNames returns the twenty-two tools a step session is served, in name order.
 func stepToolNames() []string {
 	return []string{
 		"change_get",
@@ -26,6 +26,7 @@ func stepToolNames() []string {
 		"evidence_list",
 		"failure_get",
 		"failure_list",
+		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
 		"plan_decide",
@@ -79,8 +80,8 @@ func sortedToolNames(tools []listedTool) []string {
 	return names
 }
 
-// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-one step
-// tools, that the committed fixture names the same twenty-one, and that each served tool has the fixture's description
+// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-two step
+// tools, that the committed fixture names the same twenty-two, and that each served tool has the fixture's description
 // and input schema.
 func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	t.Parallel()
