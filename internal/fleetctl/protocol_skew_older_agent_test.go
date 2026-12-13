@@ -231,7 +231,7 @@ func TestFleetR1_ClaimedBatchDowngrade(t *testing.T) {
 	rig := newPaneRig(t)
 	update := queueUpdate(t, rig.keeper, paneHost, "1111")
 	follow := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_FOLLOW, followWork("synthetic-session"))
-	send := queueHeldSend(t, rig.store, "held")
+	send := queueHeldSend(t, rig.store, "queued before downgrade")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
