@@ -58,12 +58,14 @@ machines the engine launches and retires, up to the class's most at once. A hear
 there and that no class launches. The engine places each check on the machine with the most room and counts it there,
 so you never choose where a run lands. Judge the fleet below by what work waits for and what runs on it. You are
 read-only: you change nothing except through the choice you return, and the engine carries it out. Each wake is a new
-step with no memory of earlier ones, so judge from this prompt alone.
+step with no memory of earlier ones, so judge from this prompt and its read-only tools. Use machine_now by machine, command_metrics by grant,
+failure_list and failure_get by item. On a guidance wake, tell once what your choices cannot carry out.
 `
 
 // fleetChoices closes a fleet warden prompt: the choices a step may make and what the engine does with each.
 const fleetChoices = `
-Return one choice as JSON, for example {"choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
+Return one choice as JSON with status done, for example
+{"status":"done","choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
 choice, the arguments of that choice, reason, which says why you decided as you did, and nextLook, how many seconds to
 wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook. Any
 choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then alerts the
@@ -82,8 +84,15 @@ owner once that it cleared, with your reason and this board.
 // fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its five choices, the argument of that
 // choice, a reason, a nextLook above zero, and whether its standing notice cleared.
 const fleetWardenSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason","nextLook"],` +
-	`"properties":{` +
-	`"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
+	`"properties":{` + fleetChoiceFields + `"minimum":1,` + fleetNextLookDescription
+
+// The step envelope requires status and supports no minimum keyword. Its ReturnCheck enforces the same
+// positive nextLook as the standalone FleetWardenReturn contract before a choice can be carried out.
+const fleetStepSchema = `{"type":"object","additionalProperties":false,` +
+	`"required":["status","choice","reason","nextLook"],` +
+	`"properties":{"status":{"type":"string","enum":["done"]},` + fleetChoiceFields + fleetNextLookDescription
+
+const fleetChoiceFields = `"choice":{"type":"string","enum":["launch","retire","wait","tell","report"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"class":{"type":"string","description":"for launch: the launched class to launch one machine of"},` +
 	`"instance":{"type":"string","description":"for retire: the machine of a launched class to retire"},` +
@@ -94,8 +103,9 @@ const fleetWardenSchema = `{"type":"object","additionalProperties":false,"requir
 	`"cleared":{"type":"boolean",` +
 	`"description":"true when what your standing notice told the owner no longer holds; not with tell"},` +
 	`"reason":{"type":"string","description":"why you decided as you did"},` +
-	`"nextLook":{"type":"integer","minimum":1,` +
-	`"description":"after how many seconds the fleet is looked at again, above zero"}}}`
+	`"nextLook":{"type":"integer",`
+
+const fleetNextLookDescription = `"description":"after how many seconds the fleet is looked at again, above zero"}}}`
 
 // FleetWardenSchema returns the JSON schema a fleet warden's return follows, which is FleetWardenReturn.
 func FleetWardenSchema() string {
@@ -111,13 +121,14 @@ func FleetWardenPrompt(in FleetWardenPromptInput) string {
 	out.WriteString(fleetRole)
 	out.WriteString(wardenOwnerRole)
 	out.WriteString(estimateAdvice)
+	out.WriteString(judgeDirection)
+	out.WriteString(JudgeView(in.Preview))
 	out.WriteString(fleetBoardText(in.Board))
-	out.WriteString(fleetWakeText(in.Wake))
-	out.WriteString(fleetLastText(in.Board, in.Last))
-	out.WriteString(wardenToldText(in.Told, in.Standing, fleetBoardHead))
-	out.WriteString(wardenReportsText(in.Home, in.Name, in.Reports))
-	out.WriteString(fleetChoices)
-	return out.String()
+	out.WriteString(JudgeText(fleetWakeText(in.Wake), judgeWakeBytes))
+	out.WriteString(JudgeText(fleetLastText(in.Board, in.Last), judgeWakeBytes))
+	out.WriteString(JudgeText(wardenToldText(in.Told, in.Standing, fleetBoardHead), judgeStandingBytes))
+	out.WriteString(JudgeText(wardenReportsText(in.Home, in.Name, in.Reports), judgeStandingBytes))
+	return JudgeText(out.String(), judgeBodyBytes-len(fleetChoices)) + fleetChoices
 }
 
 // fleetBoardText returns the fleet board: its classes, its machines and its waiting requests.
@@ -125,17 +136,17 @@ func fleetBoardText(board grants.FleetBoard) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n"+fleetBoardHead+"%s.\n", board.At.UTC().Format(time.RFC3339))
 	if board.ClassesErr != "" {
-		fmt.Fprintf(&out, "Classes not read: %s.\n", board.ClassesErr)
+		fmt.Fprintf(&out, "Classes not read: %s.\n", JudgeText(board.ClassesErr, judgeLabelBytes))
 	}
 	fmt.Fprintf(&out, "Launched classes (%d):\n", len(board.Classes))
 	if len(board.Classes) == 0 {
 		out.WriteString("- none\n")
 	}
-	for _, class := range board.Classes {
+	for _, class := range firstRows(board.Classes) {
 		fmt.Fprintf(&out, "- class %s: live %d, launching %d, most %d", class.Name, class.Live, class.Launching,
 			class.Most)
 		if class.ListErr != "" {
-			fmt.Fprintf(&out, "; its last list failed: %s", class.ListErr)
+			fmt.Fprintf(&out, "; its last list failed: %s", JudgeText(class.ListErr, 100))
 		}
 		out.WriteString(".\n")
 	}
@@ -143,11 +154,17 @@ func fleetBoardText(board grants.FleetBoard) string {
 	if len(board.Machines) == 0 {
 		out.WriteString("- none\n")
 	}
-	for _, machine := range board.Machines {
-		out.WriteString(fleetMachineText(machine))
+	for _, machine := range firstRows(board.Machines) {
+		out.WriteString(JudgeText(fleetMachineText(machine), judgeLineBytes))
+	}
+	if n := len(board.Machines) - judgeRows; n > 0 {
+		fmt.Fprintf(&out, "%d more machines; machine_now {\"machine\":%q}\n", n, board.Machines[judgeRows].Name)
+	}
+	if n := len(board.Classes) - judgeRows; n > 0 {
+		fmt.Fprintf(&out, "%d more classes; warden_board {}\n", n)
 	}
 	out.WriteString(fleetWaitingText(board))
-	return out.String()
+	return JudgeText(out.String(), judgeBoardBytes)
 }
 
 // fleetMachineText returns one machine of the board: whether it is a heard host or an instance of a class, its CPUs and
@@ -184,14 +201,14 @@ func fleetWaitingText(board grants.FleetBoard) string {
 		fmt.Fprintf(&out, " by purpose: %s", strings.Join(purposes, ", "))
 	}
 	out.WriteString(".\n")
-	for _, wait := range board.First {
+	for _, wait := range firstRows(board.First) {
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, purpose %s, argv %s. Expected %s; waited %s; reason %s.\n",
-			wait.Request, wait.Ref, wait.Epic, fleetPurposeText(wait.Kind), argvText(wait.Command),
+			wait.Request, wait.Ref, wait.Epic, fleetPurposeText(wait.Kind), JudgeCommand(wait.Command, true),
 			fleetExpectedText(wait.Expected), wardenAgeText(board.At, wait.Since), wardenReasonText("", wait))
 		out.WriteString(wait.Comparison)
 	}
-	if more := total - len(board.First); more > 0 {
-		fmt.Fprintf(&out, "- and %d more waiting.\n", more)
+	if more := total - len(firstRows(board.First)); more > 0 {
+		fmt.Fprintf(&out, "- and %d more waiting. Read warden_board {} and follow nextCursor.\n", more)
 	}
 	return out.String()
 }

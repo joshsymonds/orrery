@@ -63,8 +63,7 @@ func wardenGuidancePrompt(t *testing.T, f *guidanceFixture, w *Warden) string {
 }
 
 // fleetGuidancePrompt returns the prompt the fleet warden's step starts with, over a fleet whose First waits are first,
-// with home as its home. The fleet warden's start is recorded by fake steps rather than started on f's Steps, since
-// Steps.Start refuses the fleet warden's schema (see fleetWardenSchema). The start's guidance is then added as
+// with home as its home. Fake steps record the fleet start. The start's guidance is then added as
 // Steps.Start adds it, by withGuidance on f's Steps, which reads the repositories by git. The test fails if no step
 // starts.
 func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
@@ -90,6 +89,9 @@ func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []
 	starts := steps.stepStarts()
 	if len(starts) != 1 {
 		t.Fatalf("%d fleet warden steps started, want 1", len(starts))
+	}
+	if err := checkStepSchema(starts[0].Schema); err != nil {
+		t.Fatalf("fleet guidance step schema: %v", err)
 	}
 	return f.steps.withGuidance(t.Context(), wardenTestController, hostexec.NewLocal(), starts[0]).Prompt
 }

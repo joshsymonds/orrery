@@ -244,6 +244,7 @@ func (w *Warden) liveRun(ctx context.Context, grant string) LiveRun {
 // handExceptional hands each run of wake that names a task to the task's orchestrator, which rules on it before the
 // drive goes on (see taskRuns). A run with a task and no Tasks to hand it to is logged, and is ruled by no one.
 func (w *Warden) handExceptional(ctx context.Context, host string, in WardenPromptInput, wake grants.WardenWake) {
+	cut := snapshotOf(ctx, w.cfg.Broker)
 	for _, run := range taskRuns(in.Board, wake) {
 		if w.cfg.Tasks == nil {
 			w.logFailure(ctx, errNoExceptionalTasks, "hand exceptional run to its task",
@@ -251,6 +252,11 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 			continue
 		}
 		ex := w.exceptionalRun(ctx, host, in, run, wake)
+		machine := run.Machine
+		if machine == "" {
+			machine = host
+		}
+		ex.Preview = WatchdogPreview(ctx, cut, machine, run.Grant)
 		if err := w.taskRuling(ctx, ex); err != nil {
 			w.logFailure(ctx, err, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
