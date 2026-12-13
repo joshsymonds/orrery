@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -19,7 +20,7 @@ import (
 )
 
 // MachineNow answers how the machine the request names is doing now. A heard host answers its newest readings, the age
-// of them, and its size; a class's instance answers its size and says that no node runs on it. Either answers each
+// of them, and its size; an instance answers its size and any bound SSH observations. Either answers each
 // granted run counted on it, with its whole pulse. A name that is neither a heard host nor a fleet host is refused, and
 // the refusal names every machine there is.
 func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest) (*v1.MachineNowResponse, error) {
@@ -61,7 +62,11 @@ func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest
 	}
 	res.Instance = res.Class != ""
 	now := r.Now()
-	if res.Instance {
+	if boardIndex >= 0 && board.Machines[boardIndex].Sample.GetSource() == sshSampleSource {
+		sample := proto.CloneOf(board.Machines[boardIndex].Sample)
+		res.Readings = &v1.MachineReadings{Sample: sample}
+		ageSample(res, now, sample.Received.AsTime())
+	} else if res.Instance {
 		res.NoReadings = fmt.Sprintf("no node runs on %s, so it has no readings", name)
 	} else if readErr := r.readHost(ctx, name, now, res); readErr != nil {
 		return nil, readErr
@@ -92,10 +97,31 @@ func (r *MachineReads) readHost(ctx context.Context, host string, now time.Time,
 		res.NoReadings = fmt.Sprintf("the health of %s carries no readings", host)
 	default:
 		res.Readings = machineReadingsOf(health.GetReadings())
-		res.ReadAtMs = unixMilliOf(row.Received)
-		res.AgeSeconds = int64(now.Sub(row.Received).Seconds())
+	}
+	if res.Readings != nil || health.GetReadings().GetSample() != nil {
+		if res.Readings == nil {
+			res.Readings = &v1.MachineReadings{}
+		}
+		res.Readings.Sample = grants.HealthSample(health, row.Received)
+		ageSample(res, now, row.Received)
 	}
 	return nil
+}
+
+func ageSample(res *v1.MachineNowResponse, now, received time.Time) {
+	sample := res.Readings.Sample
+	if sample.GetReceived().IsValid() {
+		received = sample.Received.AsTime()
+	}
+	res.ReadAtMs = unixMilliOf(received)
+	res.AgeSeconds = int64(now.Sub(received).Seconds())
+	if sample != nil &&
+		(!fleetctl.Online(received, now) || sample.Observed.IsValid() && !fleetctl.Online(sample.Observed.AsTime(), now)) {
+		if sample.Missing == nil {
+			sample.Missing = make(map[string]string)
+		}
+		sample.Missing["freshness"] = "stale"
+	}
 }
 
 // machineReadingsOf returns readings as the Machines answer carries them. The busy CPUs are the share of the host's

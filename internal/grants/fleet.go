@@ -620,7 +620,7 @@ func (b *Broker) MachineGone(machine string) []string {
 	}
 	delete(b.samples, machine)
 	delete(b.telemetry, machine)
-	if cancel := b.cancelSample[machine]; cancel != nil {
+	if cancel := b.stopReads[machine]; cancel != nil {
 		cancel()
 	}
 	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.

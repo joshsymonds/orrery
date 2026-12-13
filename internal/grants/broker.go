@@ -265,10 +265,10 @@ type Broker struct {
 	// hosts a sample is in flight for.
 	samples map[string]hostSample
 	// Extra polls feed presentation only, not admission or wake decisions.
-	telemetry    map[string]hostSample
-	remote       RemoteSignals
-	cancelSample map[string]context.CancelFunc
-	sampling     map[string]bool
+	telemetry map[string]hostSample
+	remote    RemoteSignals
+	stopReads map[string]context.CancelFunc
+	sampling  map[string]bool
 	// sampleTimer is the armed sample of the host states, nil when none is armed.
 	sampleTimer *sampleArm
 	// machines holds the size of each machine the store's fleet_machines keeps, as Restore and CommandRecorded last read
@@ -488,11 +488,13 @@ func NewBroker(cfg Config) *Broker {
 		holds:      make(map[memberKey]time.Time),
 		cancels:    make(map[uint64]context.CancelFunc),
 		samples:    make(map[string]hostSample),
-		telemetry:  make(map[string]hostSample), remote: cfg.Remote, cancelSample: make(map[string]context.CancelFunc),
-		sampling:  make(map[string]bool),
-		wake:      cfg.Wake,
-		warden:    newWardenState(),
-		fleetWake: newFleetWakeState(),
+		telemetry:  make(map[string]hostSample),
+		remote:     cfg.Remote,
+		stopReads:  make(map[string]context.CancelFunc),
+		sampling:   make(map[string]bool),
+		wake:       cfg.Wake,
+		warden:     newWardenState(),
+		fleetWake:  newFleetWakeState(),
 	}
 	if broker.now == nil {
 		broker.now = time.Now
@@ -1397,7 +1399,7 @@ func (b *Broker) Close() {
 		b.retryArmed = false
 	}
 	b.stopSampleLocked()
-	for _, cancel := range b.cancelSample {
+	for _, cancel := range b.stopReads {
 		cancel()
 	}
 	b.stopWardenLocked()
@@ -1861,7 +1863,7 @@ func (b *Broker) sampleLocked(ctx context.Context) {
 // readHostsLocked returns the hosts whose state the broker reads for the waiting request entry: each host its needs
 // name, and the machine it is judged on when that machine is this broker's own host or one Config.Hosts names. Only such
 // a machine has a node agent to read, and a sized request judged on it waits until its state is read. A machine with no
-// agent, such as a gate box, is never sampled: a failed sample would read it as unread, and it is judged by its stored
+// agent, such as a gate box, is never sampled for admission: it is judged by its stored
 // size (see Plan). A request with routes also reads its candidate hosts (see routedHostsLocked), so a fixed host is
 // heard before it is a candidate.
 func (b *Broker) readHostsLocked(entry *waiter) []string {
@@ -1939,7 +1941,7 @@ func (b *Broker) sampledHostsLocked() []string {
 // armSampleLocked leaves exactly one timer while any destination is in demand.
 func (b *Broker) armSampleLocked(ctx context.Context) {
 	hosts := b.sampledHostsLocked()
-	for name, cancel := range b.cancelSample {
+	for name, cancel := range b.stopReads {
 		if !slices.Contains(hosts, name) {
 			cancel()
 		}
@@ -1990,13 +1992,13 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 		b.sampling[host] = true
 		began := b.now()
 		sampleCtx, cancel := context.WithCancel(ctx)
-		b.cancelSample[host] = cancel
+		b.stopReads[host] = cancel
 		admission := b.admissionReadLocked(host)
 		previous := b.lastSampleLocked(host).state.Sample
 		b.commands.Go(func() {
 			defer cancel()
 			state, err := b.readDestination(sampleCtx, host, previous)
-			b.finishSample(ctx, host, began, state, err, admission, sampleCtx.Err() != nil)
+			b.finishSample(ctx, sampleCtx, host, began, state, err, admission)
 		})
 	}
 }
@@ -2007,28 +2009,33 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 // keeps that one's unreadSince and names its time as unreadBefore. Then the broker settles, so Plan runs on the new state
 // and the warden is woken for the requests that wait on an unread host (see unreadWaitsLocked), and the ended hook runs.
 func (b *Broker) finishSample(
-	ctx context.Context,
+	ctx, sampleCtx context.Context,
 	host string,
 	began time.Time,
 	state HostState,
 	err error,
-	admission, canceled bool,
+	admission bool,
 ) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sampling, host)
-	delete(b.cancelSample, host)
+	delete(b.stopReads, host)
 	if b.ended != nil {
 		defer b.ended()
 	}
 	if b.closed {
 		return
 	}
-	if canceled {
+	if sampleCtx.Err() != nil {
 		b.sampleLocked(ctx)
 		return
 	}
+	admission = admission || b.admissionReadLocked(host)
 	prev := b.lastSampleLocked(host)
+	if admission {
+		// Display-only polls must not contribute failed reads to an unread wake.
+		prev = b.samples[host]
+	}
 	sampled := !prev.at.IsZero()
 	sample := hostSample{at: b.now(), began: began, state: HostState{Sample: state.Sample}}
 	if err != nil {
@@ -2043,7 +2050,7 @@ func (b *Broker) finishSample(
 		sample.read, sample.state = true, state
 		sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
 	}
-	if admission || b.admissionReadLocked(host) {
+	if admission {
 		delete(b.telemetry, host)
 		b.samples[host] = sample
 		b.settleLocked(ctx)

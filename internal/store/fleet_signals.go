@@ -205,7 +205,7 @@ func (s *Store) DestinationMax(ctx context.Context, key fleet.AttemptKey, readin
 			return decodeErr
 		}
 		at := sample.Observed.AsTime()
-		if at.Before(start) || at.After(end) {
+		if at.Before(start) || at.After(end) || !matchesBoot(readings, sample) {
 			continue
 		}
 		if peak == nil {
@@ -219,6 +219,7 @@ func (s *Store) DestinationMax(ctx context.Context, key fleet.AttemptKey, readin
 		if peak.BootId != sample.BootId || peak.Source != sample.Source {
 			return errors.New("execution spans incompatible observations")
 		}
+		excludeTransferRates(sample, at.Sub(start))
 		addPeak(peak, sample)
 	}
 	if err = rows.Err(); err != nil {
@@ -226,6 +227,25 @@ func (s *Store) DestinationMax(ctx context.Context, key fleet.AttemptKey, readin
 	}
 	readings.DestinationMax = peak
 	return nil
+}
+
+func matchesBoot(readings *fleetv1.FleetReadings, sample *fleetv1.FleetSample) bool {
+	boot := readings.Scope.GetBootId()
+	return boot == "" || boot == sample.BootId
+}
+
+// The first observation can fall inside execution while its deltas still
+// include transfer. Keep instantaneous readings, but not those deltas.
+func excludeTransferRates(sample *fleetv1.FleetSample, elapsed time.Duration) {
+	if sample.GetIntervalUsec() <= elapsed.Microseconds() {
+		return
+	}
+	sample.BusyCores = nil
+	for _, link := range sample.Network {
+		link.RxBytesPerSecond = nil
+		link.TxBytesPerSecond = nil
+		link.RetransmitsPerSecond = nil
+	}
 }
 
 func maximize[T int64 | float64 | uint64](dst **T, v *T) {

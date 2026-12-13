@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -141,7 +145,17 @@ func TestAdmissionQueueShownWaiterShowsCostReasonAndWait(t *testing.T) {
 // TestAdmissionQueueShownHostSampleAgainstTotals shows a read host's last sample: its pressure, its available memory
 // against its total, and the gate slice's memory against the total and its CPU against the host's CPUs.
 func TestAdmissionQueueShownHostSampleAgainstTotals(t *testing.T) {
-	out, _ := runPoolsAgainst(t, admissionQueueResponse())
+	response := admissionQueueResponse()
+	response.Hosts[0].Sample = &fleetv1.FleetSample{
+		Source:   "node",
+		Observed: timestamppb.New(poolsTestNow().Add(-9 * time.Second)),
+		Received: timestamppb.New(poolsTestNow().Add(-5 * time.Second)),
+	}
+	out, _ := runPoolsAgainst(t, response)
+	if !strings.Contains(out, `origin "node"  observed age 9s  received age 5s`) ||
+		!strings.Contains(out, "busy cores unknown") {
+		t.Errorf("missing source age or unknown busy cores: %s", out)
+	}
 	want := "  box  sampled 5s ago  pressure some avg10 3.25  memory 8.0 GiB of 16.0 GiB available" +
 		"  gate slice 1.0 GiB of 16.0 GiB memory, 1.0 of 8 CPUs"
 	if !hasLine(strings.Split(out, "\n"), want) {
@@ -159,6 +173,10 @@ func TestAdmissionQueueShownUnreadHostSaysWhy(t *testing.T) {
 		Unread:    "no /proc/pressure/memory",
 	}}}
 	out, _ := runPoolsAgainst(t, resp)
+	if !strings.Contains(out, "destination unavailable: origin and age unknown") ||
+		strings.Contains(out, "busy cores 0") {
+		t.Errorf("unread shown as measured: %s", out)
+	}
 	want := "  lab  sampled 5s ago  not read: no /proc/pressure/memory"
 	if !hasLine(strings.Split(out, "\n"), want) {
 		t.Errorf("stdout %q does not show lab as %q", out, want)

@@ -104,6 +104,12 @@ func TestFleetR3_LinuxCounters(t *testing.T) {
 		t.Fatal(late)
 	}
 	raw.Observed = at.Add(4 * time.Second)
+	// A remote source may hand the last received (late) row back as predecessor.
+	var remote Linux
+	afterLate, err := remote.Normalize(raw, late)
+	if err != nil || afterLate.Network[0].TxBytesPerSecond != nil || afterLate.IntervalUsec != nil {
+		t.Fatalf("late baseline produced a delta: %v err=%v", afterLate, err)
+	}
 	raw.Files[statFile] = []byte("cpu 5 0 0 10 0")
 	raw.Files[netFile] = []byte("eth0: 1 0 0 0 0 0 0 0 110")
 	raw.Files["proc/vmstat"] = []byte("oom_kill 0")

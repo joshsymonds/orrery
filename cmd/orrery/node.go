@@ -346,25 +346,13 @@ func nodeReadings(
 	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
-	var linux hostload.Linux
-	var prev *fleetv1.FleetSample
-	sample := func(raw fleet.RawSample, gpus hostload.GPUs) (*fleetv1.FleetSample, error) {
-		raw.Files["nvidia-smi"] = []byte(gpus.Report)
-		current, err := linux.Normalize(raw, prev)
-		if err != nil {
-			return nil, fmt.Errorf("node: normalize counters: %w", err)
-		}
-		if current.Missing["interval_usec"] == "" {
-			prev = current
-		}
-		return current, nil
-	}
+	var samples nodeSamples
 	return func(ctx context.Context) (fleetagent.Readings, error) {
 		raw := hostload.NodeFiles(rootFS, name, now(), cpus)
 		gpus, gpuErr := gpuRead(ctx)
 		var partial fleetagent.Readings
 		if raw.BootID != "" {
-			current, err := sample(raw, gpus)
+			current, err := samples.read(raw, gpus)
 			if err != nil {
 				return partial, err
 			}
@@ -394,6 +382,23 @@ func nodeReadings(
 		state.VRAMBytes, state.VRAMUsed = gpus.VRAMTotal, gpus.VRAMUsed
 		return fleetagent.Readings{Load: load, State: state}, nil
 	}
+}
+
+type nodeSamples struct {
+	linux hostload.Linux
+	prev  *fleetv1.FleetSample
+}
+
+func (n *nodeSamples) read(raw fleet.RawSample, gpus hostload.GPUs) (*fleetv1.FleetSample, error) {
+	raw.Files["nvidia-smi"] = []byte(gpus.Report)
+	current, err := n.linux.Normalize(raw, n.prev)
+	if err != nil {
+		return nil, fmt.Errorf("node: normalize counters: %w", err)
+	}
+	if current.Missing["interval_usec"] == "" {
+		n.prev = current
+	}
+	return current, nil
 }
 
 // nodeBuild returns the full commit that the running orrery was built from. A build records it in buildCommitFile, two

@@ -149,9 +149,11 @@ func continuity(sample, prev *fleetv1.FleetSample) string {
 	case !proto.Equal(sample.Machine, prev.Machine) || sample.Source != prev.Source || prev.BootId != sample.BootId:
 		sample.Reset_ = append(sample.Reset_, "identity")
 		return "boot, machine or source changed"
-	case prev.Observed == nil || sample.Observed.AsTime().Sub(prev.Observed.AsTime()).Microseconds() <= 0:
+	case !prev.Observed.IsValid() || sample.Observed.AsTime().Sub(prev.Observed.AsTime()).Microseconds() <= 0:
 		sample.Missing["interval_usec"] = "out of order"
 		return "out of order"
+	case prev.Missing["interval_usec"] != "":
+		return "no ordered baseline"
 	default:
 		return ""
 	}
