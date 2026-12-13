@@ -56,16 +56,24 @@ type RequirementChoice struct {
 	Floor       string `json:"floor,omitempty"`
 }
 
+// ReproductionChoice records the batch judge's decision about running a test against the original base.
+type ReproductionChoice struct {
+	Requirement string `json:"requirement"`
+	Run         bool   `json:"run"`
+	Reason      string `json:"reason"`
+}
+
 // Verification is the settled choice of what verifies one candidate: the step that chose it, why it fell back to
 // running everything when it did (Fallback, "" when the step's choice was read), the choice of each Done gate in Done
 // gate order and of each Requirement that names an evidence item in contract order, each with the floor code applied,
 // and each entry of the step's return that named no Done gate or no such Requirement, which was ignored.
 type Verification struct {
-	Step         string              `json:"step"`
-	Fallback     string              `json:"fallback,omitempty"`
-	Gates        []GateChoice        `json:"gates"`
-	Requirements []RequirementChoice `json:"requirements"`
-	Ignored      []string            `json:"ignored,omitempty"`
+	Step          string               `json:"step"`
+	Fallback      string               `json:"fallback,omitempty"`
+	Gates         []GateChoice         `json:"gates"`
+	Requirements  []RequirementChoice  `json:"requirements"`
+	Reproductions []ReproductionChoice `json:"reproductions,omitempty"`
+	Ignored       []string             `json:"ignored,omitempty"`
 }
 
 // RoundVerification is the verification of the merged commit of round Round of the task integrator of task Task.
@@ -111,6 +119,7 @@ type VerifyEnd struct {
 // contract order, those captured whatever the step chooses (Floor), and those captured when the choice falls back to
 // what ran before it was made (Fallback).
 type VerifyScope struct {
+	Tests    []string // Test items eligible for reproduction in a batch. Rounds have none.
 	Items    []string
 	Floor    []string
 	Fallback []string
@@ -119,8 +128,9 @@ type VerifyScope struct {
 // VerifyReturn is the structured return of a verification step: a choice for Done gates and one for Requirements, each
 // with its reason. Its Floor fields are always empty, since the step's schema has none.
 type VerifyReturn struct {
-	Gates        []GateChoice
-	Requirements []RequirementChoice
+	Reproductions []ReproductionChoice
+	Gates         []GateChoice
+	Requirements  []RequirementChoice
 }
 
 // verifyEntry is one entry of a verification step's return as it decodes: a pointer marks a field the entry left out.
@@ -134,8 +144,9 @@ type verifyEntry struct {
 
 // verifyReturn is a verification step's return as it decodes.
 type verifyReturn struct {
-	Gates        *[]verifyEntry `json:"gates"`
-	Requirements *[]verifyEntry `json:"requirements"`
+	Reproductions []verifyEntry  `json:"reproductions"`
+	Gates         *[]verifyEntry `json:"gates"`
+	Requirements  *[]verifyEntry `json:"requirements"`
 }
 
 // VerifyID returns the step id of the verification step of run: NodeWorkID of the run's id and attempt with the work
@@ -187,7 +198,23 @@ func DecodeVerifyReturn(raw string) (VerifyReturn, string) {
 			Requirement: strings.TrimSpace(*entry.Requirement), Capture: *entry.Capture, Reason: reason,
 		})
 	}
+	if why := out.readReproductions(decoded.Reproductions); why != "" {
+		return VerifyReturn{}, why
+	}
 	return out, ""
+}
+
+func (out *VerifyReturn) readReproductions(entries []verifyEntry) string {
+	for i, entry := range entries {
+		if entry.Requirement == nil || strings.TrimSpace(*entry.Requirement) == "" ||
+			entry.Run == nil || strings.TrimSpace(entry.Reason) == "" {
+			return fmt.Sprintf("reproductions[%d] needs a Requirement, run and reason", i)
+		}
+		out.Reproductions = append(out.Reproductions, ReproductionChoice{
+			Requirement: strings.TrimSpace(*entry.Requirement), Run: *entry.Run, Reason: strings.TrimSpace(entry.Reason),
+		})
+	}
+	return ""
 }
 
 // SettleVerification returns the verification an ended verification step settles, with code's floors applied. A step
@@ -204,9 +231,11 @@ func SettleVerification(end VerifyEnd, gates []DoneGate, scope VerifyScope) Veri
 	}
 	settledGates, ignoredGates := SettleGates(gates, chosen.Gates)
 	settledRequirements, ignoredRequirements := SettleRequirements(scope, chosen.Requirements)
+	repros, ignoredRepros := settleReproductions(scope.Tests, chosen.Reproductions)
 	return Verification{
-		Step: end.Step, Gates: settledGates, Requirements: settledRequirements,
-		Ignored: slices.Concat(ignoredGates, ignoredRequirements),
+		Reproductions: repros,
+		Step:          end.Step, Gates: settledGates, Requirements: settledRequirements,
+		Ignored: slices.Concat(ignoredGates, ignoredRequirements, ignoredRepros),
 	}
 }
 
@@ -399,7 +428,8 @@ func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 	items := requirementIDs(preReleaseItems(rows.Epic.Requirements))
 	if seq == 0 {
 		floor := requirementIDs(batchRequirements(run, rows))
-		return VerifyScope{Items: items, Floor: floor, Fallback: floor}
+		return VerifyScope{Items: items, Floor: floor, Fallback: floor,
+			Tests: requirementIDs(testRequirements(rows.Epic.Requirements))}
 	}
 	return VerifyScope{Items: items, Floor: requirementIDs(roundRequirements(run, rows, seq)), Fallback: items}
 }
@@ -448,6 +478,9 @@ func chosenRequirements(
 
 // requirementIDs returns the ids of requirements, in their order.
 func requirementIDs(requirements []store.ChangeRequirement) []string {
+	if len(requirements) == 0 {
+		return nil
+	}
 	ids := make([]string, 0, len(requirements))
 	for _, requirement := range requirements {
 		ids = append(ids, requirement.ID)
@@ -529,6 +562,13 @@ func VerificationLines(chosen Verification) []string {
 		if line := requirementLine(requirement); line != "" {
 			lines = append(lines, line)
 		}
+	}
+	for _, choice := range chosen.Reproductions {
+		action := "requested"
+		if !choice.Run {
+			action = "skipped"
+		}
+		lines = append(lines, withWhy("verification "+action+" reproduction "+choice.Requirement, "", choice.Reason))
 	}
 	for _, ignored := range chosen.Ignored {
 		lines = append(lines, "verification ignored "+ignored)
