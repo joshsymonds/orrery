@@ -327,6 +327,46 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
   `fleet.Watchdog` separately to the task judge and as `WardenConfig.Fleet` to the taskless judge. Do not offer
   handoff without a working port. The taskless judge raises fleet incidents directly, not through a task or Acquire.
 
+### Fleet Warden step protocol
+
+With `FleetRulingConfig` installed, connect post-commit notifications to `FleetWarden.Notify`. Restore the broker
+and call `FleetWarden.Resume` before opening the notification relay. The driver coalesces wakes during a judgment,
+not answers. It joins an open ruling step before draining due demand. Route re-adoption of pinned fleet-warden steps
+to `FleetWarden.ReadoptCheck`; the stored prompt's first line identifies the original snapshot. An empty cursor on
+`FleetPage` starts **that** snapshot, never the latest head. If it cannot be recovered, get a new ruling. Do not
+replay finished steps. The legacy single-choice schema still applies with no ruling configuration.
+
+Supply either a `Judge` for a typed proposal or the normal read-only controller Steps, home and role for a real
+model. Neither goes through work admission. Supply `Guidance` to resolve project IDs to trusted repository sources
+across pages, never paths from diagnostic data. The step has a small index, exact omission counts and a detail
+request. Return `status: "done"`, the exact `snapshot` object (`id`, `generation`, `factsVersion`), empty `actions`
+and `ack` arrays and e.g. `"detail":{"section":"waiting","index":7,"offset":0}`. The return check sends the
+record back in the same session, without applying anything. Indices are zero-based across pages. Continue at the
+end rune offset for a long record. Use the printed section names, or `guidance` with the waiting index for current
+owner guidance when mounted. Board durations are nanoseconds; absent readings are unknown.
+
+A final answer has the same status and snapshot, no detail, an explicit `ack` list of due reason IDs addressed,
+and an ordered `actions` array. Each action has `kind` and a nonblank `reason`. The following are its arguments:
+
+- `admit`: `target` (copy the waiting Version with requestId, revision and sequence), `placement` (copy the eligible
+  Placement including destination machine_id and incarnation, routeId, holderId, deviceIds and members; omit null
+  lists). Repeat for each packed grant, in the desired order. Unmentioned requests are not decided.
+- `defer`: target and `nextLook`; `decline`: target and `remedy`. `look` takes nextLook alone. All these batch
+  deadlines and a hold's nextLook are absolute RFC3339 instants strictly in the future.
+- `hold`: new `holdId`, explicit `scope` and nextLook. Fleet scope stands alone. `exception`: active holdId and
+  target, before its admit. `lift`: active holdId. With `CanShed` set only for a wired fenced stop adapter,
+  `shed` takes active holdId and `victim`, the complete restartable attempt fence. A new hold must come first.
+- When offered, `capacity` is a separate optional object on the answer, using the legacy choice fields including
+  status, reason and positive nextLook **seconds**. This requests a final durable look. Only after successful
+  batch application does the driver carry out the choice through the standing notice, ledger or class adapters.
+  Launch and retirement require explicit `Capacity` authorization, installed controls and unchanged class and
+  instance facts. The launcher's list, most and provider checks still govern. No provider action is a grant.
+
+The driver checks the whole proposal again at consumption, including after resume. The broker has final authority
+at Apply. Failed, unavailable, invalid, stale or refused rulings and changed facts raise a durable recovery reason
+with a due look, not a default grant or a replay. Omitted demand without a fleet look also gets a recovery look.
+The incident clock owns delivery. Only a failed incident write needs a local fallback wake.
+
 ### Durable order
 
 1. Build `fleet.Binding` from trusted occurrence metadata (including associated keys), not argv matching. Bind with

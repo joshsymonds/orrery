@@ -2,9 +2,15 @@ package enginehost
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // FleetRulingConfig selects the independent admission driver. The broker owns
@@ -12,7 +18,11 @@ import (
 type FleetRulingConfig struct {
 	Queue     fleet.RulingQueue
 	Incidents fleet.Incidents
-	Judge     fleet.Judge
+	Judge     fleet.Judge // optional replacement for Steps, e.g. a recording judge
+	CanShed   bool        // only with a fenced stop adapter behind Apply
+	Capacity  bool        // authorize existing class launch and retirement controls
+	// Guidance resolves a project to its trusted repository. Never take paths from a model or diagnostic.
+	Guidance func(project string) (GuidanceSource, bool)
 }
 
 // JudgeFleet calls only the configured judge. Even a successful batch is a
@@ -42,3 +52,254 @@ func FleetRuled(pools PoolCommands) bool {
 }
 
 func (q *commandQueue) Ruled() bool { return FleetRuled(q.PoolCommands) }
+
+// Notify is the post-commit nudge. It never reads the broker synchronously.
+func (f *FleetWarden) Notify(ctx context.Context, lane fleet.Lane) {
+	f.Wake(ctx, grants.FleetWake{Why: string(lane), At: f.cfg.Now()})
+}
+
+// Only rejoin open steps. Never replay a completed capacity effect after a crash.
+func (f *FleetWarden) resumeRuling(ctx context.Context) error {
+	if f.cfg.Store != nil && f.cfg.Steps != nil {
+		rows, err := f.cfg.Store.OpenSteps(ctx)
+		if err != nil {
+			return fmt.Errorf("find open fleet step: %w", err)
+		}
+		for _, row := range rows {
+			if isFleetDecision(row) {
+				f.mu.Lock()
+				if !f.closed {
+					f.resume = &row
+					f.driveLocked(ctx)
+				}
+				f.mu.Unlock()
+				return nil
+			}
+		}
+	}
+	return f.wakeDue(ctx)
+}
+
+func (f *FleetWarden) wakeDue(ctx context.Context) error {
+	if f.cfg.Rulings.Incidents == nil {
+		return fleet.ErrRulingsUnavailable
+	}
+	pending, err := f.cfg.Rulings.Incidents.Pending(ctx)
+	if err != nil {
+		return fmt.Errorf("pending fleet reasons: %w", err)
+	}
+	for _, reason := range pending {
+		if !reason.Due.After(f.cfg.Now()) {
+			f.Notify(ctx, reason.Lane)
+			break
+		}
+	}
+	return nil
+}
+
+const fleetPageSize = 16
+
+// Follow the immutable cursor, not the broker's current head. Selection and guidance
+// span all projects, including those that don't fit on the first page.
+func (f *FleetWarden) fleetView(ctx context.Context, first fleet.BoardPage) (*fleetView, error) {
+	if first.Snapshot.ID == "" {
+		return nil, fleet.ErrStaleRuling
+	}
+	view := &fleetView{BoardPage: first}
+	seen := make(map[string]bool)
+	for view.Next != "" {
+		if seen[view.Next] {
+			return nil, errors.New("repeated fleet snapshot cursor")
+		}
+		seen[view.Next] = true
+		page, err := f.cfg.Rulings.Queue.FleetPage(ctx, fleet.PageRequest{
+			Snapshot: first.Snapshot, Cursor: view.Next, Limit: fleetPageSize,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read fleet detail: %w", err)
+		}
+		if page.Snapshot != first.Snapshot {
+			return nil, fleet.ErrStaleRuling
+		}
+		view.Waiting = append(view.Waiting, page.Waiting...)
+		view.Running = append(view.Running, page.Running...)
+		view.Leases = append(view.Leases, page.Leases...)
+		view.OperatorHolds = append(view.OperatorHolds, page.OperatorHolds...)
+		view.Holds = append(view.Holds, page.Holds...)
+		view.Reasons = append(view.Reasons, page.Reasons...)
+		view.Signals = append(view.Signals, page.Signals...)
+		view.Next = page.Next
+	}
+	return view, nil
+}
+
+func isFleetDecision(row store.StepRow) bool {
+	return row.Task == fleetWardenTask && row.Role == fleetWardenStepRole && strings.HasPrefix(row.Prompt, fleetHeader)
+}
+
+func (f *FleetWarden) restoreView(ctx context.Context, row store.StepRow) (*fleetView, error) {
+	var pin fleetPin
+	line, _, _ := strings.Cut(strings.TrimPrefix(row.Prompt, fleetHeader), "\n")
+	if err := json.Unmarshal([]byte(line), &pin); err != nil {
+		return nil, fmt.Errorf("read stored fleet pin: %w", err)
+	}
+	if f.cfg.Rulings == nil || f.cfg.Rulings.Queue == nil {
+		return nil, fleet.ErrRulingsUnavailable
+	}
+	page, err := f.cfg.Rulings.Queue.FleetPage(ctx, fleet.PageRequest{Snapshot: pin.Ref, Limit: fleetPageSize})
+	if err != nil {
+		return nil, fmt.Errorf("recover fleet snapshot: %w", err)
+	}
+	if pin.Ref != page.Snapshot {
+		return nil, fleet.ErrStaleRuling
+	}
+	view, err := f.fleetView(ctx, page)
+	if err != nil {
+		return nil, err
+	}
+	view.pin = pin
+	if pin.Capacity != "" {
+		if f.cfg.Broker == nil {
+			return nil, fleet.ErrRulingsUnavailable
+		}
+		current, capacity := f.choicePin(f.cfg.Broker.FleetBoard())
+		if current.Capacity != pin.Capacity {
+			return nil, fleet.ErrStaleRuling
+		}
+		view.capacity = capacity
+	}
+	return view, nil
+}
+
+// ReadoptCheck restores the step's detail reader and checks from its durable pin.
+// The consuming driver independently checks the final row, even on re-adoption.
+func (f *FleetWarden) ReadoptCheck(
+	ctx context.Context,
+	row store.StepRow,
+) (func(context.Context, json.RawMessage) []string, error) {
+	if !isFleetDecision(row) {
+		return nil, errors.New("not a pinned fleet ruling step")
+	}
+	view, err := f.restoreView(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	return f.decisionCheck(view), nil
+}
+
+func (f *FleetWarden) driveRuling(ctx context.Context, work fleetWork) {
+	if err := f.rule(ctx, work); err != nil && ctx.Err() == nil {
+		f.recoverRuling(ctx, err)
+	}
+}
+
+// The injected judge and real step meet at exactly the same validation and
+// commit boundary. No attempt to salvage part of a refused batch.
+func (f *FleetWarden) rule(ctx context.Context, work fleetWork) error {
+	cfg := f.cfg.Rulings
+	if cfg.Queue == nil || cfg.Incidents == nil {
+		return fleet.ErrRulingsUnavailable
+	}
+	if work.resume != nil {
+		view, err := f.restoreView(ctx, *work.resume)
+		if err != nil {
+			return err
+		}
+		if finishErr := f.finishRuling(ctx, work.resume.ID, view); finishErr != nil {
+			return finishErr
+		}
+		return f.wakeDue(ctx)
+	}
+	first, err := cfg.Queue.Snapshot(ctx, fleetPageSize)
+	if err != nil {
+		return fmt.Errorf("fleet snapshot unavailable: %w", err)
+	}
+	view, err := f.fleetView(ctx, first)
+	if err != nil {
+		return err
+	}
+	if cfg.Judge != nil {
+		batch, judgeErr := f.JudgeFleet(ctx, first)
+		if judgeErr != nil {
+			return fmt.Errorf("judge unavailable or failed: %w", judgeErr)
+		}
+		return f.applyDecision(ctx, view, batch)
+	}
+	step, err := f.startOn(ctx, work, view)
+	if err != nil {
+		return fmt.Errorf("judge unavailable: %w", err)
+	}
+	return f.finishRuling(ctx, step, view)
+}
+
+func (f *FleetWarden) finishRuling(ctx context.Context, step string, view *fleetView) error {
+	row, err := f.await(ctx, step)
+	if err != nil {
+		return err
+	}
+	if row.ID != step || row.End != stepLoopEndDone {
+		return fmt.Errorf("fleet step %s failed or gave no decision (%s)", step, row.End)
+	}
+	answer, err := f.decodeDecision(view, json.RawMessage(row.Result))
+	if err != nil {
+		return fmt.Errorf("invalid fleet response: %w", err)
+	}
+	if applyErr := f.applyDecision(ctx, view, answer.Batch); applyErr != nil {
+		return applyErr
+	}
+	if answer.Choice != nil {
+		if refused := f.finishChoice(context.WithoutCancel(ctx), row, *answer.Choice); refused != "" {
+			return fmt.Errorf("fleet %s refused: %w", answer.Choice.Choice, errors.New(refused))
+		}
+	}
+	return nil
+}
+
+func (f *FleetWarden) applyDecision(ctx context.Context, view *fleetView, batch fleet.Batch) error {
+	if err := f.checkBatch(view, batch); err != nil {
+		return fmt.Errorf("invalid batch: %w", err)
+	}
+	effects, err := f.cfg.Rulings.Queue.Apply(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("fleet batch refused: %w", err)
+	}
+	if len(effects.Changed) != 0 {
+		return fmt.Errorf("fleet facts changed: %s: %s", effects.Changed[0].Code, effects.Changed[0].Summary)
+	}
+	if view.needsLook(batch) {
+		f.recoverRuling(ctx, errors.New("pending fleet demand or uncovered wake reasons"))
+	}
+	return nil
+}
+
+// Keep transport, launcher and model error payloads out of the durable board.
+// Stale comparisons and the public Changed diagnostics are safe to describe.
+func recoverySummary(cause error) string {
+	if errors.Is(cause, fleet.ErrStaleRuling) {
+		return "stale fleet ruling refused; read a new snapshot"
+	}
+	if inner := errors.Unwrap(cause); inner != nil {
+		return fleetExcerpt(strings.TrimSuffix(cause.Error(), ": "+inner.Error()))
+	}
+	return fleetExcerpt(cause.Error())
+}
+
+// Incidents owns the durable clock. A failed write leaves the original demand
+// unacknowledged and also arms a local nudge while the store is unavailable.
+func (f *FleetWarden) recoverRuling(ctx context.Context, cause error) {
+	ctx = context.WithoutCancel(ctx)
+	f.cfg.Logger.WarnContext(ctx, "fleet needs another look", "err", cause)
+	id, err := newSessionID()
+	if err == nil && f.cfg.Rulings.Incidents != nil {
+		now := f.cfg.Now()
+		err = f.cfg.Rulings.Incidents.Raise(ctx, fleet.Reason{
+			ID: id, IncidentID: id, Lane: fleet.Distress, Raised: now, Due: now.Add(evidenceSubscribeRetry),
+			Cause: "fleet ruling recovery", Explanation: recoverySummary(cause),
+		})
+		if err == nil {
+			return
+		}
+	}
+	f.cfg.Logger.ErrorContext(ctx, "cannot persist fleet recovery look", "err", err)
+	f.lookAfter(ctx, int(evidenceSubscribeRetry/time.Second))
+}
