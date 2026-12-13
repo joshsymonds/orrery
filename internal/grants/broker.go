@@ -2328,14 +2328,22 @@ func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
 // leaves the queue, unless it is a requeued one, which stays queued unattached for its client's next reclaim. The queue
 // is then reconsidered. After Close it changes nothing and returns ErrClosed, so stored grants stay for the next broker.
 func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
-	if b.Ruled() {
-		return b.leaveRuled(ctx, queued, cause)
-	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.closed {
+		b.mu.Unlock()
 		return ErrClosed
 	}
+	// End the stream under the protocol that owns it. A reattached grant
+	// carries its reservation even when its original request predates rulings.
+	if queued.req.Fleet != nil || (queued.grant != nil && queued.grant.Fleet != nil) {
+		reasons, err := b.endStreamLocked(ctx, queued)
+		b.mu.Unlock()
+		if err == nil {
+			b.notify(ctx, reasons)
+		}
+		return errors.Join(cause, err)
+	}
+	defer b.mu.Unlock()
 	var endErr error
 	switch {
 	case queued.grant != nil:

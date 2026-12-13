@@ -343,20 +343,6 @@ func (b *Broker) cancelLocked(ctx context.Context, version fleet.RequestVersion,
 	return change.Reasons, nil
 }
 
-func (b *Broker) leaveRuled(ctx context.Context, queued *waiter, cause error) error {
-	b.mu.Lock()
-	if b.closed {
-		b.mu.Unlock()
-		return ErrClosed
-	}
-	reasons, err := b.endStreamLocked(ctx, queued)
-	b.mu.Unlock()
-	if err == nil {
-		b.notify(ctx, reasons)
-	}
-	return errors.Join(cause, err)
-}
-
 func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.Reason, error) {
 	state, err := b.readFleet(ctx)
 	if err != nil {
