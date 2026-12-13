@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -40,11 +41,20 @@ func (in FleetInputs) Gate(id string, arrived time.Time, gate store.EpicGate) (f
 	if err != nil || gate.Agent != "" {
 		return fleet.Binding{}, errors.New("invalid fleet argv gate")
 	}
-	start := defined[0].Starting
+	return in.gateBinding(id, arrived, gate.Argv, grants.Requirement(defined[0].Starting))
+}
+
+// gateBinding also accepts requirements already resolved at the gate's base.
+func (in FleetInputs) gateBinding(
+	id string,
+	arrived time.Time,
+	argv []string,
+	start grants.Requirement,
+) (fleet.Binding, error) {
 	if start.GPU >= math.MaxInt64 || math.Trunc(start.GPU) != start.GPU {
 		return fleet.Binding{}, errors.New("gate requires an unrepresentable GPU count")
 	}
-	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_GATE, id, arrived, gate.Argv)
+	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_GATE, id, arrived, argv)
 	if start.Cores != 0 {
 		binding.Minimum.CPUCores = &start.Cores
 	}

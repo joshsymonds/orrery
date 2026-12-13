@@ -231,7 +231,7 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	if runner == "" {
 		runner = localRunnerName
 	}
-	prefix, found, err := runnerPrefix(ctx, host, row, runner)
+	prefix, found, err := c.legacyPrefix(ctx, host, row, runner)
 	if err != nil {
 		return store.Capture{}, fmt.Errorf("capture evidence: %w", err)
 	}
@@ -454,6 +454,44 @@ func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.Chan
 	return row, name, resolved, nil
 }
 
+// Ruled captures resolve their wrapper at the turn, so an unavailable one
+// still has a persisted occurrence to submit for a diagnostic ruling.
+func (c *Captures) legacyPrefix(
+	ctx context.Context,
+	host hostexec.Host,
+	row store.ChangeRow,
+	runner string,
+) ([]string, bool, error) {
+	if FleetRuled(c.captures.pools) {
+		return nil, true, nil
+	}
+	return runnerPrefix(ctx, host, row, runner)
+}
+
+func (c *Captures) prepareCapture(
+	ctx context.Context,
+	host hostexec.Host,
+	capture store.Capture,
+	item *evidence.Item,
+) (evidenceCapture, error) {
+	captures := c.captures.forEpic(capture.Epic)
+	if !FleetRuled(captures.pools) {
+		routes, err := c.captureRoutes(ctx, host, capture)
+		return captures.forRoutes(routes), err
+	}
+	captures.row = &capture
+	if capture.Runner != "" && capture.Runner != localRunnerName {
+		row, err := c.store.Epic(ctx, capture.Epic)
+		if err != nil {
+			return evidenceCapture{}, fmt.Errorf("read capture project: %w", err)
+		}
+		prefix, found, lookupErr := runnerPrefix(ctx, host, row, capture.Runner)
+		captures.invalidRoute = lookupErr != nil || !found
+		*item = captureItem(capture, prefix)
+	}
+	return captures, nil
+}
+
 // runnerPrefix returns the argv a capture on runner runs before its own argv, when the capture runs here. The local runner has
 // none, and so does a runner that names machines: orreryd runs that runner's argv ahead of the capture's own on the machine its
 // grant places the capture on (see captureRoutes), and runs the capture here when the grant places it on this host. Any other
@@ -541,7 +579,7 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	key := captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
 	started, err := c.begin(startctx.Leave(ctx), capture.ID, func(driveCtx context.Context) {
-		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
+		prefix, found, prefixErr := c.legacyPrefix(driveCtx, host, row, capture.Runner)
 		switch {
 		case prefixErr != nil:
 			c.unresumed(driveCtx, host, key, entry, capture, fmt.Errorf("runner %s: %w", capture.Runner, prefixErr))
@@ -654,11 +692,18 @@ func (c *Captures) readoptGranted(
 	if err != nil {
 		return store.EvidenceCapture{}, err
 	}
-	routes, err := c.captureRoutes(ctx, host, capture)
+	captures, err := c.prepareCapture(ctx, host, capture, &item)
 	if err != nil {
 		return store.EvidenceCapture{}, err
 	}
-	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).forRoutes(routes)
+	captures = captures.onHost(key.host, host).forTask(task)
+	if FleetRuled(captures.pools) {
+		captures.resumeStart = func(ctx context.Context, grant, holder string) error {
+			return c.retry(ctx, "capture grant", capture.ID, func(ctx context.Context) error {
+				return c.store.SetCaptureGrant(ctx, capture.ID, grant, holder, c.now())
+			})
+		}
+	}
 	_, err = host.Lstat(ctx, own)
 	switch {
 	case err == nil:
@@ -707,7 +752,7 @@ func (c *Captures) runTurn(
 		c.settle(ctx, capture, store.EvidenceCapture{}, taskErr, false)
 		return
 	}
-	routes, routesErr := c.captureRoutes(ctx, host, capture)
+	captures, routesErr := c.prepareCapture(ctx, host, capture, &item)
 	if routesErr != nil {
 		release()
 		c.settle(ctx, capture, store.EvidenceCapture{}, routesErr, false)
@@ -723,7 +768,8 @@ func (c *Captures) runTurn(
 		launched = true
 		return nil
 	}
-	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).forRoutes(routes).run(
+	captures = captures.onHost(key.host, host).forTask(task)
+	end, err := captures.run(
 		ctx, key.repository, capture.Commit, capture.ID, item, started,
 	)
 	if !errors.Is(err, errGateDetach) {

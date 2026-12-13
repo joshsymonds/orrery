@@ -1170,7 +1170,7 @@ func (s *Steps) stepRoutes(
 	epic string,
 	argv []string,
 ) ([]grants.Route, error) {
-	if epic == "" || s.store == nil {
+	if FleetRuled(s.pools) || epic == "" || s.store == nil {
 		return nil, nil
 	}
 	row, err := s.store.Epic(ctx, epic)
