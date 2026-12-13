@@ -1346,6 +1346,11 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 // members are freed when the call ends. A grant that is stopping already is left as it is. It returns ErrNotRunning,
 // wrapped with the grant id, when no granted run has the grant id, and ErrClosed after Close.
 func (b *Broker) StopRun(ruling RunStop) error {
+	return b.StopRunContext(context.Background(), ruling)
+}
+
+// StopRunContext lets a competing controller cancel before it owns the stop.
+func (b *Broker) StopRunContext(ctx context.Context, ruling RunStop) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -1358,7 +1363,7 @@ func (b *Broker) StopRun(ruling RunStop) error {
 	if granted.stopping {
 		return nil
 	}
-	if err := b.claimStopLocked(context.Background(), granted); err != nil {
+	if err := b.claimStopLocked(ctx, granted); err != nil {
 		return err
 	}
 	granted.ruling = &ruling

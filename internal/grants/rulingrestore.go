@@ -82,16 +82,8 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 		if restoreErr := b.restoreLocked(ctx, row); restoreErr != nil {
 			return restoreErr
 		}
-		kept := b.detached[row.ID]
-		owner := ownerOf(state, row.ID)
-		if len(b.heldLocked(kept.grant.Members)) > 0 && (owner.AttemptID != "" || !slices.ContainsFunc(state.Claims, func(c fleet.AttemptClaim) bool { return c.Attempt.GrantID == row.ID })) {
-			b.stopLocked(kept)
-		}
-		kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
-		if owner.AttemptID != "" {
-			kept.id = owner.RequestID
-			kept.queuedAt = historyFor(state, owner.RequestID).Request.Arrived.AsTime()
-			kept.grant.QueuedAt = kept.queuedAt
+		if restoreErr := b.restoreStopLocked(ctx, state, row.ID); restoreErr != nil {
+			return restoreErr
 		}
 	}
 	if len(state.Grants) > 0 || len(state.Claims) > len(state.Finishes) {
@@ -106,6 +98,30 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 		}
 	}
 	b.ruledReady = true
+	return nil
+}
+
+func (b *Broker) restoreStopLocked(ctx context.Context, state store.FleetRestore, grantID string) error {
+	kept := b.detached[grantID]
+	owner := ownerOf(state, grantID)
+	kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
+	// A claimed attempt is still charged but can't be stopped again, even
+	// after a client reattaches or an operator repeats the hold.
+	kept.stopping = slices.ContainsFunc(
+		state.Claims,
+		func(c fleet.AttemptClaim) bool { return c.Attempt.GrantID == grantID },
+	)
+	if !kept.stopping && len(b.heldLocked(kept.grant.Members)) > 0 {
+		if err := b.claimStopLocked(ctx, kept); err != nil {
+			return err
+		}
+		b.stopLocked(kept)
+	}
+	if owner.AttemptID != "" {
+		kept.id = owner.RequestID
+		kept.queuedAt = historyFor(state, owner.RequestID).Request.Arrived.AsTime()
+		kept.grant.QueuedAt = kept.queuedAt
+	}
 	return nil
 }
 
@@ -282,24 +298,8 @@ func intakeChange(
 	case version.Revision == 0 && previous == nil:
 		change.Intakes = []fleet.Intake{item}
 		version = fleet.RequestVersion{RequestID: id, Revision: 1}
-	case entry.State == store.FleetFinished && previous != nil && item.Request != nil &&
-		proto.Equal(historyFor(state, id).Request, item.Request) && entry.PreviousAttemptID == previous.AttemptID && claimed(state, *previous):
-		// Only trusted reoffer adapters supply Previous after verifying a
-		// terminal exit and replay authority. Compare the exact result once.
-		for _, finish := range state.Finishes {
-			if finish.AttemptID == previous.AttemptID {
-				change.Reoffers = []store.FleetReoffer{{AttemptID: finish.AttemptID, ResultID: finish.ResultID, Revision: version.Revision + 1}}
-			}
-		}
-		if len(change.Reoffers) != 1 {
-			return change, fleet.ErrStaleRuling
-		}
-		change.Changes = []store.FleetChange{{Expected: version, State: store.FleetWaiting, PreviousAttemptID: previous.AttemptID}}
-		version.Revision++
-	case entry.State == store.FleetWaiting && item.Request != nil && proto.Equal(historyFor(state, id).Request, item.Request):
-		if previous != nil && !slices.ContainsFunc(state.Claims, func(claim fleet.AttemptClaim) bool {
-			return entry.PreviousAttemptID == claim.Attempt.AttemptID && store.SameAttempt(claim.Attempt, *previous)
-		}) {
+	case item.Request != nil && proto.Equal(historyFor(state, id).Request, item.Request):
+		if !resumeIntake(&change, state, entry, previous) {
 			return change, fleet.ErrStaleRuling
 		}
 		change.Changes = []store.FleetChange{
@@ -313,6 +313,38 @@ func intakeChange(
 	reason.Request = &version
 	change.Reasons = []fleet.Reason{reason}
 	return change, nil
+}
+
+// Only trusted reoffer adapters supply Previous after verifying a terminal
+// exit and replay authority. Match the exact attempt and link its result
+// once, unless a shed already made this occurrence waiting.
+func resumeIntake(
+	change *store.FleetCommit,
+	state store.FleetRestore,
+	entry store.FleetQueueEntry,
+	previous *fleet.AttemptFence,
+) bool {
+	if previous == nil {
+		return entry.State == store.FleetWaiting
+	}
+	if entry.PreviousAttemptID != previous.AttemptID || !claimed(state, *previous) {
+		return false
+	}
+	if entry.State == store.FleetWaiting {
+		return true
+	}
+	if entry.State != store.FleetFinished {
+		return false
+	}
+	for _, finish := range state.Finishes {
+		if finish.AttemptID == previous.AttemptID {
+			change.Reoffers = []store.FleetReoffer{
+				{AttemptID: finish.AttemptID, ResultID: finish.ResultID, Revision: entry.Version.Revision + 1},
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // Cancel fences a waiting revision even when its submitting stream is gone.
@@ -362,15 +394,20 @@ func (b *Broker) cancelLocked(ctx context.Context, version fleet.RequestVersion,
 
 // Serialize owner/watchdog stop with shed and completion, before sending
 // the event. An unresolved claim found on restart is never dispatched again.
-func (b *Broker) claimStopLocked(ctx context.Context, w *waiter) error {
-	if w.stopping || w.grant.Fleet == nil || w.grant.Fleet.Use.Attempt.AttemptID == "" {
+func (b *Broker) claimStopLocked(ctx context.Context, held *waiter) error {
+	if held.stopping || held.grant.Fleet == nil || held.grant.Fleet.Use.Attempt.AttemptID == "" {
 		return nil
 	}
-	claim := fleet.AttemptClaim{ID: rand.Text(), Attempt: w.grant.Fleet.Use.Attempt, Claimed: b.now(), Cause: "process stop"}
+	claim := fleet.AttemptClaim{
+		ID:      rand.Text(),
+		Attempt: held.grant.Fleet.Use.Attempt,
+		Claimed: b.now(),
+		Cause:   "process stop",
+	}
 	if err := b.ClaimFleetEnd(ctx, claim); err != nil {
 		return err
 	}
-	w.stopClaim = &claim
+	held.stopClaim = &claim
 	return nil
 }
 

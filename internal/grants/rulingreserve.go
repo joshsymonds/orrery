@@ -132,7 +132,8 @@ func checkSelection(
 
 func executable(req Request, route fleet.Route, local bool) (Route, bool) {
 	// A kindless shell client executes its exact argv on the origin.
-	if local && req.Kind == "" && len(req.Routes) == 1 && req.Routes[0].Runner == "" && slices.Equal(req.Routes[0].Argv, req.Command) {
+	if local && req.Kind == "" && len(req.Routes) == 1 && req.Routes[0].Runner == "" &&
+		slices.Equal(req.Routes[0].Argv, req.Command) {
 		return req.Routes[0], true
 	}
 	var selected Route
@@ -289,20 +290,8 @@ func (b *Broker) Apply(ctx context.Context, batch fleet.Batch) (fleet.Effects, e
 	if err = plan.targets(); err != nil {
 		return stale(err.Error())
 	}
-	// Stage ownership alongside holds and reservations, never as a
-	// second transaction against an already acknowledged decision.
-	for i, action := range batch.Actions {
-		if action.Kind != fleet.Shed {
-			continue
-		}
-		if !plan.hasHold(action.HoldID) {
-			return stale("shed needs an active hold")
-		}
-		at := slices.IndexFunc(plan.view.state.Holds, func(h fleet.WardenHold) bool { return h.ID == action.HoldID })
-		id := fmt.Sprintf("relief/%s/%d", plan.decision.ID, i)
-		if err = b.stageShed(ctx, plan.view.state, &plan.change, plan.view.state.Holds[at], action, id, b.rulings.Current); err != nil {
-			return fleet.Effects{}, err
-		}
+	if stopErr := b.stageStops(ctx, &plan); stopErr != nil {
+		return fleet.Effects{}, stopErr
 	}
 	if err = b.publish(ctx, &plan); err != nil {
 		if errors.Is(err, fleet.ErrStaleRuling) || errors.Is(err, store.ErrMemberGranted) {
@@ -316,6 +305,33 @@ func (b *Broker) Apply(ctx context.Context, batch fleet.Batch) (fleet.Effects, e
 		stops = append(stops, b.dispatchShed(ctx, claim, b.rulings.Current))
 	}
 	return fleet.Effects{DecisionID: plan.decision.ID, Uses: plan.uses}, errors.Join(stops...)
+}
+
+func (b *Broker) stageStops(ctx context.Context, plan *proposal) error {
+	// Stage ownership alongside holds and reservations, never as a
+	// second transaction against an already acknowledged decision.
+	for i, action := range plan.decision.Batch.Actions {
+		if action.Kind != fleet.Shed {
+			continue
+		}
+		at := slices.IndexFunc(plan.view.state.Holds, func(h fleet.WardenHold) bool { return h.ID == action.HoldID })
+		if at < 0 {
+			return fmt.Errorf("shed needs an active hold: %w", fleet.ErrStaleRuling)
+		}
+		id := fmt.Sprintf("relief/%s/%d", plan.decision.ID, i)
+		if err := b.stageShed(
+			ctx,
+			plan.view.state,
+			&plan.change,
+			plan.view.state.Holds[at],
+			action,
+			id,
+			b.rulings.Current,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type proposal struct {
@@ -703,14 +719,14 @@ func (b *Broker) BeforeStart(ctx context.Context, use fleet.Use) error {
 	checked := b.recheck(ctx, view, use, decision.Batch)
 	if len(checked.findings) > 0 {
 		_, err = changed(checked.findings)
-		return b.rejectStart(ctx, err)
+		return b.rejectStart(ctx, use.Version, checked.findings[0], err)
 	}
 	if !sameCharge(checked.charge, decision.Allocations[owner.LeaseID]) {
-		return b.rejectStart(ctx, fleet.ErrStaleRuling)
+		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fleet.ErrStaleRuling)
 	}
 	if b.rulings.PreStart != nil {
 		if err = b.rulings.PreStart(ctx, use); err != nil {
-			return b.rejectStart(ctx, fmt.Errorf("pre-start: %w", err))
+			return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fmt.Errorf("pre-start: %w", err))
 		}
 	}
 	return b.consume(ctx, view, owner, entry)

@@ -204,12 +204,19 @@ func changed(findings []fleet.Diagnostic) (fleet.Effects, error) {
 	return fleet.Effects{Changed: findings}, err
 }
 
-func (b *Broker) rejectStart(ctx context.Context, err error) error {
-	return errors.Join(
-		err,
-		b.Raise(
-			context.WithoutCancel(ctx),
-			eventAt(b.now(), fleet.Arrival, "changed", "start refused; check current eligibility and ownership"),
-		),
-	)
+// Report public eligibility findings against the exact request. Never put
+// a private inventory, transport or pre-start error on the shared board.
+func (b *Broker) rejectStart(
+	ctx context.Context,
+	version fleet.RequestVersion,
+	finding fleet.Diagnostic,
+	err error,
+) error {
+	detail := "start refused; check current eligibility and ownership"
+	if finding.Field != "" {
+		detail = finding.Field + ": " + finding.Summary
+	}
+	reason := eventAt(b.now(), fleet.Arrival, "changed", detail)
+	reason.Request = &version
+	return errors.Join(err, b.Raise(context.WithoutCancel(ctx), reason))
 }

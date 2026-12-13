@@ -221,7 +221,8 @@ func (check *fleetValidation) ack(ids []string) error {
 		// names the original cut; address today's waiting revision. A
 		// cancellation or release leaves only the event to acknowledge.
 		if reason.Request != nil && slices.ContainsFunc(check.view.Waiting, func(wait fleet.WaitingRequest) bool {
-			return wait.Version.RequestID == reason.Request.RequestID && check.decided[wait.Version.RequestID] != wait.Version
+			return wait.Version.RequestID == reason.Request.RequestID &&
+				check.decided[wait.Version.RequestID] != wait.Version
 		}) {
 			return fmt.Errorf("reason %q names an unaddressed request", id)
 		}

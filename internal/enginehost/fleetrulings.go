@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
@@ -340,6 +342,35 @@ type RuledController struct {
 	Live     *LiveRuns
 }
 
+// The broker can report process and launcher events before the step drivers
+// have resumed. These wakes, unlike journal notifications, have no durable
+// inbox to drain. Publish the receiver and forward the backlog in order.
+type controllerRelay[T any] struct {
+	mu      sync.Mutex
+	send    func(T)
+	pending []T
+}
+
+func (r *controllerRelay[T]) wake(event T) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.send == nil {
+		r.pending = append(r.pending, event)
+		return
+	}
+	r.send(event)
+}
+
+func (r *controllerRelay[T]) connect(send func(T)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.send = send
+	for _, event := range r.pending {
+		send(event)
+	}
+	r.pending = nil
+}
+
 // OpenRuledController publishes no ingress until restoration and timer
 // recovery succeed. Neither restoration nor the caller waits for the judge.
 func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*RuledController, error) {
@@ -347,41 +378,57 @@ func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*Ruled
 	if st == nil || clk == nil || cfg.Ingress.Binder == nil {
 		return nil, fleet.ErrRulingsUnavailable
 	}
-	c := &RuledController{Managed: &cfg.Ingress, Shell: &cfg.Shell}
+	controller := &RuledController{Managed: &cfg.Ingress, Shell: &cfg.Shell}
+	var processes controllerRelay[grants.WardenWake]
+	var launches controllerRelay[grants.FleetWake]
+	var driver atomic.Pointer[FleetWarden]
 	canShed := cfg.Shed.Lookup != nil && cfg.Shed.Keep != nil
-	rc := &grants.RulingConfig{Journal: st, Binder: cfg.Ingress.Binder, Inventory: cfg.Inventory, PreStart: cfg.PreStart,
-		Notify: func(ctx context.Context, lane fleet.Lane) { c.Fleet.Notify(ctx, lane) },
+	rc := &grants.RulingConfig{
+		Journal:   st,
+		Binder:    cfg.Ingress.Binder,
+		Inventory: cfg.Inventory,
+		PreStart:  cfg.PreStart,
+		Notify: func(ctx context.Context, lane fleet.Lane) {
+			// Earlier reasons are already committed; Resume drains them once.
+			if f := driver.Load(); f != nil {
+				f.Notify(ctx, lane)
+			}
+		},
 	}
 	if canShed {
 		rc.Stop, rc.Current = cfg.Shed.Stop, cfg.Shed.Current
 	}
 	cfg.Broker.Rulings = rc
 	cfg.Broker.Now, cfg.Broker.AfterFunc = clk.Now, clk.AfterFunc
-	cfg.Broker.Wake = func(w grants.WardenWake) { c.Watchdog.Wake(ctx, w) }
-	b := grants.NewBroker(cfg.Broker)
-	c.Broker = b
-	if err := b.Restore(ctx); err != nil {
-		b.Close()
+	cfg.Broker.Wake = processes.wake
+	broker := grants.NewBroker(cfg.Broker)
+	controller.Broker = broker
+	broker.OnFleetWake(launches.wake)
+	if err := broker.Restore(ctx); err != nil {
+		broker.Close()
 		return nil, fmt.Errorf("restore ruled broker: %w", err)
 	}
-	c.Managed.PoolCommands, c.Shell.PoolCommands, c.Shell.Now = b, b, clk.Now
-	c.Live = NewLiveRuns(b.ReportMachine)
-	c.Live.ReportStalls(b.ReportStall)
-	cfg.Commands.Store, cfg.Commands.Pools, cfg.Commands.Live, cfg.Commands.Now = st, c.Managed, c.Live, clk.Now
-	c.Commands = NewCommandRuns(cfg.Commands)
-	cfg.Checks.Store, cfg.Checks.Pools, cfg.Checks.Live = st, c.Managed, c.Live
+	controller.Managed.PoolCommands, controller.Shell.PoolCommands, controller.Shell.Now = broker, broker, clk.Now
+	controller.Live = NewLiveRuns(broker.ReportMachine)
+	controller.Live.ReportStalls(broker.ReportStall)
+	cfg.Commands.Store, cfg.Commands.Pools, cfg.Commands.Live, cfg.Commands.Now = st, controller.Managed, controller.Live, clk.Now
+	controller.Commands = NewCommandRuns(cfg.Commands)
+	cfg.Checks.Store, cfg.Checks.Pools, cfg.Checks.Live = st, controller.Managed, controller.Live
 	cfg.Checks.Now, cfg.Checks.After = clk.Now, clk.After
-	c.Checks = NewNodeChecks(cfg.Checks)
-	c.wireSteps(cfg)
-	if err := c.Watchdog.Resume(ctx); err != nil {
-		c.Close()
+	controller.Checks = NewNodeChecks(cfg.Checks)
+	controller.wireSteps(cfg)
+	if err := controller.Watchdog.Resume(ctx); err != nil {
+		controller.Close()
 		return nil, fmt.Errorf("resume process watchdog: %w", err)
 	}
-	if err := c.Fleet.Resume(ctx); err != nil {
-		c.Close()
+	driver.Store(controller.Fleet)
+	if err := controller.Fleet.Resume(ctx); err != nil {
+		controller.Close()
 		return nil, fmt.Errorf("resume ruled fleet: %w", err)
 	}
-	return c, nil
+	processes.connect(func(w grants.WardenWake) { controller.Watchdog.Wake(ctx, w) })
+	launches.connect(func(w grants.FleetWake) { controller.Fleet.Wake(ctx, w) })
+	return controller, nil
 }
 
 func (c *RuledController) wireSteps(cfg RuledControllerConfig) {
@@ -392,14 +439,14 @@ func (c *RuledController) wireSteps(cfg RuledControllerConfig) {
 		ch := make(chan time.Time, 1)
 		return ch, clk.AfterFunc(d, func() { ch <- clk.Now() })
 	}
-	steps.ReadoptCheck = func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
+	steps.ReadoptCheck = func(ctx context.Context, row store.StepRow) (check func(context.Context, json.RawMessage) []string, err error) {
 		if isFleetDecision(row) {
 			return c.Fleet.ReadoptCheck(ctx, row)
 		}
-		if cfg.Steps.ReadoptCheck == nil {
-			return nil, nil
+		if cfg.Steps.ReadoptCheck != nil {
+			return cfg.Steps.ReadoptCheck(ctx, row)
 		}
-		return cfg.Steps.ReadoptCheck(ctx, row)
+		return check, nil // No return check for other steps unless supplied.
 	}
 	c.Steps = NewSteps(steps)
 	driver, watch := cfg.Driver, cfg.Watchdog
@@ -407,7 +454,9 @@ func (c *RuledController) wireSteps(cfg RuledControllerConfig) {
 	if driver.Rulings != nil {
 		rules = *driver.Rulings
 	}
-	rules.Queue, rules.Incidents, rules.CanShed = c.Broker, controllerIncidents{c.Broker}, cfg.Broker.Rulings.Stop != nil
+	rules.Queue, rules.Incidents, rules.CanShed = c.Broker, controllerIncidents{
+		c.Broker,
+	}, cfg.Broker.Rulings.Stop != nil
 	driver.Rulings, driver.Broker, driver.Store = &rules, c.Broker, st
 	driver.Now, driver.After = clk.Now, clk.After
 	if driver.Steps == nil && steps.Sessions != nil {
@@ -427,7 +476,11 @@ func (c *RuledController) wireSteps(cfg RuledControllerConfig) {
 type controllerIncidents struct{ *grants.Broker }
 
 func (i controllerIncidents) Pending(ctx context.Context) ([]fleet.Reason, error) {
-	return i.DrainFleet(ctx)
+	pending, err := i.DrainFleet(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("drain pending fleet reasons: %w", err)
+	}
+	return pending, nil
 }
 
 // Close quiesces both judges before releasing their shared ports.
