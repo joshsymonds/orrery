@@ -84,6 +84,9 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 		}
 		kept := b.detached[row.ID]
 		owner := ownerOf(state, row.ID)
+		if len(b.heldLocked(kept.grant.Members)) > 0 && (owner.AttemptID != "" || !slices.ContainsFunc(state.Claims, func(c fleet.AttemptClaim) bool { return c.Attempt.GrantID == row.ID })) {
+			b.stopLocked(kept)
+		}
 		kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
 		if owner.AttemptID != "" {
 			kept.id = owner.RequestID
@@ -279,6 +282,20 @@ func intakeChange(
 	case version.Revision == 0 && previous == nil:
 		change.Intakes = []fleet.Intake{item}
 		version = fleet.RequestVersion{RequestID: id, Revision: 1}
+	case entry.State == store.FleetFinished && previous != nil && item.Request != nil &&
+		proto.Equal(historyFor(state, id).Request, item.Request) && entry.PreviousAttemptID == previous.AttemptID && claimed(state, *previous):
+		// Only trusted reoffer adapters supply Previous after verifying a
+		// terminal exit and replay authority. Compare the exact result once.
+		for _, finish := range state.Finishes {
+			if finish.AttemptID == previous.AttemptID {
+				change.Reoffers = []store.FleetReoffer{{AttemptID: finish.AttemptID, ResultID: finish.ResultID, Revision: version.Revision + 1}}
+			}
+		}
+		if len(change.Reoffers) != 1 {
+			return change, fleet.ErrStaleRuling
+		}
+		change.Changes = []store.FleetChange{{Expected: version, State: store.FleetWaiting, PreviousAttemptID: previous.AttemptID}}
+		version.Revision++
 	case entry.State == store.FleetWaiting && item.Request != nil && proto.Equal(historyFor(state, id).Request, item.Request):
 		if previous != nil && !slices.ContainsFunc(state.Claims, func(claim fleet.AttemptClaim) bool {
 			return entry.PreviousAttemptID == claim.Attempt.AttemptID && store.SameAttempt(claim.Attempt, *previous)
@@ -343,6 +360,20 @@ func (b *Broker) cancelLocked(ctx context.Context, version fleet.RequestVersion,
 	return change.Reasons, nil
 }
 
+// Serialize owner/watchdog stop with shed and completion, before sending
+// the event. An unresolved claim found on restart is never dispatched again.
+func (b *Broker) claimStopLocked(ctx context.Context, w *waiter) error {
+	if w.stopping || w.grant.Fleet == nil || w.grant.Fleet.Use.Attempt.AttemptID == "" {
+		return nil
+	}
+	claim := fleet.AttemptClaim{ID: rand.Text(), Attempt: w.grant.Fleet.Use.Attempt, Claimed: b.now(), Cause: "process stop"}
+	if err := b.ClaimFleetEnd(ctx, claim); err != nil {
+		return err
+	}
+	w.stopClaim = &claim
+	return nil
+}
+
 func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.Reason, error) {
 	state, err := b.readFleet(ctx)
 	if err != nil {
@@ -355,7 +386,13 @@ func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.R
 		return b.cancelLocked(ctx, entryFor(state, queued.id).Version, "acquire withdrawn")
 	}
 	grant := queued.grant
+	if b.attached[grant.ID] != queued {
+		return nil, nil
+	}
 	owner := ownerOf(state, grant.ID)
+	if queued.stopClaim != nil {
+		owner = queued.stopClaim.Attempt
+	}
 	if owner.AttemptID == "" {
 		if slices.ContainsFunc(state.Histories, func(history fleet.History) bool {
 			live, _ := store.FleetOwner(history)
@@ -382,7 +419,11 @@ func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.R
 		result.Explanation = "withdrawn before start"
 	}
 	change := finishChange(state, claim, result, now)
-	change.Claims = []fleet.AttemptClaim{claim}
+	if queued.stopClaim != nil {
+		change.Finishes[0].ClaimID = queued.stopClaim.ID
+	} else {
+		change.Claims = []fleet.AttemptClaim{claim}
+	}
 	if writeErr := b.commit(ctx, change); writeErr != nil {
 		return nil, writeErr
 	}

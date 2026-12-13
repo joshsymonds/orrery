@@ -217,7 +217,12 @@ func (check *fleetValidation) ack(ids []string) error {
 		if reason.Due.After(check.view.AsOf) {
 			return fmt.Errorf("reason %q was not due on this board", id)
 		}
-		if reason.Request != nil && check.decided[reason.Request.RequestID] != *reason.Request {
+		// A defer or reattachment advances the revision. The wake still
+		// names the original cut; address today's waiting revision. A
+		// cancellation or release leaves only the event to acknowledge.
+		if reason.Request != nil && slices.ContainsFunc(check.view.Waiting, func(wait fleet.WaitingRequest) bool {
+			return wait.Version.RequestID == reason.Request.RequestID && check.decided[wait.Version.RequestID] != wait.Version
+		}) {
 			return fmt.Errorf("reason %q names an unaddressed request", id)
 		}
 	}
@@ -329,7 +334,8 @@ func inFleetScope(scope *fleet.HoldScope, placement fleet.Placement) bool {
 }
 
 func fleetEligible(wait fleet.WaitingRequest, placement *fleet.Placement) bool {
-	if wait.Version.Sequence <= 0 || placement == nil || !fleetIdentity(placement.Destination) ||
+	// A new request has a durable revision but no history records yet.
+	if wait.Version.Sequence < 0 || placement == nil || !fleetIdentity(placement.Destination) ||
 		placement.RouteID == "" || placement.HolderID == "" {
 		return false
 	}

@@ -439,6 +439,15 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 	if err = b.rulings.Journal.CommitFleet(ctx, tx); err != nil {
 		return fmt.Errorf("finish fleet claim %s: %w", claim.ID, err)
 	}
+	// Never free twice if the old stream disconnects after resolution.
+	b.mu.Lock()
+	if held := b.holderLocked(claim.Attempt.GrantID); held != nil {
+		delete(b.attached, claim.Attempt.GrantID)
+		delete(b.detached, claim.Attempt.GrantID)
+		b.freeLocked(held.grant)
+		b.forgetLocked()
+	}
+	b.mu.Unlock()
 	if len(tx.Reoffers) != 0 && b.rulings.Notify != nil {
 		b.rulings.Notify(ctx, fleet.Arrival)
 	}

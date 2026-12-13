@@ -43,6 +43,16 @@ func (looks *fleetLooks) close() {
 // batch. It is not an acknowledgement. New reasons after this cut get their
 // own nudge even while the judge is still working on the preceding board.
 func (b *Broker) Pending(ctx context.Context) ([]fleet.Reason, error) {
+	return b.pending(ctx, true)
+}
+
+// DrainFleet arms future deadlines like Pending, but the calling driver
+// consumes the ready lanes itself, without a second self-notification.
+func (b *Broker) DrainFleet(ctx context.Context) ([]fleet.Reason, error) {
+	return b.pending(ctx, false)
+}
+
+func (b *Broker) pending(ctx context.Context, notify bool) ([]fleet.Reason, error) {
 	b.looks.mu.Lock()
 	state, err := b.readLooks(ctx)
 	if err != nil {
@@ -51,7 +61,9 @@ func (b *Broker) Pending(ctx context.Context) ([]fleet.Reason, error) {
 	}
 	lanes := b.scheduleLooks(ctx, state.Pending, true)
 	b.looks.mu.Unlock()
-	b.notifyLooks(ctx, lanes)
+	if notify {
+		b.notifyLooks(ctx, lanes)
+	}
 	return state.Pending, nil
 }
 
