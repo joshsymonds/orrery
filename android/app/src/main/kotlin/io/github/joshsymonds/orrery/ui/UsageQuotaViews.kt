@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.LlmAccount
+import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /** Snapshot surfaces only. The inbox retains ownership of navigation and the existing Use confirmation. */
@@ -44,6 +45,7 @@ internal interface UsageQuotaViews {
         onClose: () -> Unit,
         onOpenAccounts: () -> Unit,
         onUse: (LlmAccount) -> Unit,
+        stored: LlmAccounts? = null,
     )
 }
 
@@ -70,19 +72,50 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
         onClose: () -> Unit,
         onOpenAccounts: () -> Unit,
         onUse: (LlmAccount) -> Unit,
+        stored: LlmAccounts?,
     ) {
         UsageAccountsFrame("Account usage", onClose, onOpenAccounts) {
+            val links = quota.storedLinks()
             QuotaRows(quota, "sheet") { row ->
-                val linked = row.storedAccountId?.takeIf { it.isNotBlank() }
-                val account = linked?.let(eligibleUse::get)
-                if (row.identity.kind == QuotaKeyKind.Account && account != null && account.id == linked) {
-                    TextButton(
-                        onClick = { onUse(account) },
-                        modifier = Modifier.testTag("${quotaRowTag("sheet", row.identity)}/use"),
-                    ) { Text("Use") }
+                links[row.identity]?.let { id ->
+                    StoredControl(id, quotaRowTag("sheet", row.identity), eligibleUse, stored?.defaultAccount, onUse)
+                }
+            }
+            // A withdrawal removes quota evidence, not the stored account or its controls.
+            val others = stored?.accounts.orEmpty().filterNot { it.id in links.values }
+            if (others.isNotEmpty()) {
+                Column(Modifier.padding(horizontal = OrreryTokens.Space.sixteen)) {
+                    QuotaNote("Stored accounts")
+                    for (account in others) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(account.name, Modifier.weight(1f), color = OrreryTokens.Ink.one)
+                            StoredControl(account.id, "stored/${account.id}", eligibleUse, stored?.defaultAccount, onUse)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+internal fun QuotaPresentation.storedLinks() = rows.mapNotNull { row ->
+    row.storedAccountId?.takeIf { row.identity.kind == QuotaKeyKind.Account && it.isNotBlank() }
+        ?.let { row.identity to it }
+}.toMap()
+
+@Composable
+private fun StoredControl(
+    id: String,
+    tag: String,
+    eligible: Map<String, LlmAccount>,
+    defaultId: String?,
+    onUse: (LlmAccount) -> Unit,
+) {
+    val account = eligible[id]
+    if (id == defaultId) {
+        QuotaNote("in use")
+    } else if (account != null && account.id == id) {
+        TextButton(onClick = { onUse(account) }, modifier = Modifier.testTag("$tag/use")) { Text("Use") }
     }
 }
 
@@ -109,6 +142,9 @@ private fun QuotaRows(
     val inset = if (sheet) Modifier.padding(horizontal = OrreryTokens.Space.sixteen) else Modifier
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
         Text("Unavailable", modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Level.warn)
+    } else if (quota.rows.isEmpty()) {
+        val message = if (quota.mode == QuotaMode.Complete) "No quota accounts" else "Quota incomplete"
+        Text(message, modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
     }
     val counts = quota.rows.groupingBy { it.heading(false) }.eachCount()
     quota.rows.forEach { row ->

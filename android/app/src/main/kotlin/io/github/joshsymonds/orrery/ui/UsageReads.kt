@@ -44,6 +44,10 @@ class UsageReads internal constructor(
     private var latestRead: UsageQuota.Attempt? = null
     private var latestSpend: UsageQuota.Attempt? = null
 
+    internal val eligibleUse get() = environment.capabilities(accounts).let { actions ->
+        accounts.eligibleUse().filterKeys { id -> "use" in actions[id].orEmpty() }
+    }
+
     internal fun updateQuota() {
         quota.update(now(), environment.capabilities(accounts))
     }
@@ -124,10 +128,18 @@ private fun controllerQuotas(): (String) -> UsageQuota {
     return { key -> caches.getOrPut(key) { QuotaCache() } }
 }
 
+/** Same Use targets as the legacy sheet: stored accounts other than the selected default. */
+private fun LlmAccounts?.eligibleUse() = this?.accounts.orEmpty()
+    .filter { it.id.isNotBlank() && it.id != this?.defaultAccount }
+    .associateBy { it.id }
+
+internal fun LlmAccounts?.storedCapabilities(actions: (String) -> List<String> = { listOf("use") }): QuotaCapabilities =
+    eligibleUse().mapValues { (id, _) -> actions(id) }
+
 internal class UsageReadEnvironment(
     val now: () -> Long = { System.currentTimeMillis() / 1000 },
     val quotaFor: (controllerKey: String) -> UsageQuota = controllerQuotas(),
-    val capabilities: (LlmAccounts?) -> QuotaCapabilities = { emptyMap() },
+    val capabilities: (LlmAccounts?) -> QuotaCapabilities = { it.storedCapabilities() },
     val lifecycle: Lifecycle? = null,
     val whileStarted: suspend UsageReads.() -> Unit = {
         while (true) {

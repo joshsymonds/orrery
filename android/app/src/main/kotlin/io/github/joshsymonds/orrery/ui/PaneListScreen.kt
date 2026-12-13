@@ -47,6 +47,7 @@ import io.github.joshsymonds.orrery.api.HostStatus
 import io.github.joshsymonds.orrery.api.ListChange
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LlmAccount
+import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -168,8 +169,8 @@ internal class TreeData(
  * at the foot, whose Undo reads the tree again. An answer that moved rows marks them in the tree and shows no toast.
  * New opens the Starter as a bottom sheet, and a start it answers opens that session through [onStartedSession]. The Hosts button opens the hosts view through [onOpenHosts],
  * and the Pools button the pools view through [onOpenPools]. The bell counts the unread alerts in the alert book of the
- * live streams, which the streams read as they open Inbox.Take, and opens the notices through [onOpenNotices]. Under the head, the usage band shows the accounts
- * the usage reads hold, when they hold one; a tap on it opens the accounts sheet, whose Accounts and routes calls
+ * live streams, which the streams read as they open Inbox.Take, and opens the notices through [onOpenNotices]. Under the head, the usage band shows provider
+ * quota or the legacy stored accounts; a tap on it opens the accounts sheet, whose Accounts and routes calls
  * [onOpenAccounts]. A Use on that sheet opens the confirm sheet, whose Make default sets the default account.
  *
  * Until the first answer the inbox says it is loading. A read that fails, the panes, a headless or archived list, or an
@@ -204,8 +205,14 @@ internal fun PaneListScreen(
 ) {
     val usage = rememberUsageReads(client, now)
     var usageOpen by remember(client) { mutableStateOf(false) }
-    var useTarget by remember(client) { mutableStateOf<LlmAccount?>(null) }
-    var useRefusal by remember(client) { mutableStateOf<String?>(null) }
+    val quota by usage.quota.presentation
+    val accounts = usage.accounts
+    val eligible = usage.eligibleUse
+    // A confirmation belongs to this controller, stored selection and verified links, not a display name.
+    val links = quota.storedLinks()
+    val defaults = quota.rows.filter { it.isDefault == true }.map { it.identity }.toSet()
+    var useTarget by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<LlmAccount?>(null) }
+    var useRefusal by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var data by remember(client) { mutableStateOf<TreeData?>(null) }
     var failed by remember(client) { mutableStateOf(false) }
@@ -293,10 +300,12 @@ internal fun PaneListScreen(
 
     BackHandler(enabled = state.search != null) { state.search = null }
 
-    // The usage band's rows, drawn when the reads hold an account. A failed read keeps what it held, so it never hides the inbox.
+    // Once a snapshot has arrived, even a complete empty inventory supersedes field 1.
     val at = now()
-    val accounts = usage.accounts?.takeIf { it.accounts.isNotEmpty() }
-    val bandRows = accounts?.let { usageRows(it.accounts, it.defaultAccount, usage.readings.orEmpty(), at) }
+    val legacy = accounts?.takeIf { quota.revision == null && it.accounts.isNotEmpty() }
+        ?.let { usageRows(it.accounts, it.defaultAccount, usage.readings.orEmpty(), at) }
+    val showQuota = quota.revision != null || (quota.readFailed && legacy == null)
+    val spend = usage.spend?.let { spendTotals(it, accounts?.routes ?: LlmRoutes("", emptyList(), emptyList())) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -309,13 +318,10 @@ internal fun PaneListScreen(
                 onSettings = onOpenSettings,
                 onNew = { picking = true },
             )
-            if (accounts != null && bandRows != null) {
-                UsageBand(
-                    rows = bandRows,
-                    spend = usage.spend?.let { spendTotals(it, accounts.routes) },
-                    now = at,
-                    onOpen = { usageOpen = true },
-                )
+            if (showQuota) {
+                SnapshotQuotaViews.Band(quota, spend, onOpen = { usageOpen = true })
+            } else if (legacy != null) {
+                UsageBand(legacy, spend, at, onOpen = { usageOpen = true }, unavailable = quota.readFailed)
             }
             state.search?.let { words ->
                 SearchField(
@@ -376,21 +382,24 @@ internal fun PaneListScreen(
                 )
             }
         }
-        if (usageOpen && bandRows != null) {
-            UsageSheet(
-                rows = bandRows,
-                now = at,
-                onClose = { usageOpen = false },
-                onOpenAccounts = {
-                    usageOpen = false
-                    onOpenAccounts()
-                },
-                onUse = { row ->
-                    usageOpen = false
-                    useRefusal = null
-                    useTarget = row.account
-                },
-            )
+        if (usageOpen) {
+            val close = { usageOpen = false }
+            val openAccounts = {
+                close()
+                onOpenAccounts()
+            }
+            val confirm: (LlmAccount) -> Unit = { account ->
+                close()
+                useRefusal = null
+                useTarget = eligible[account.id]
+            }
+            if (showQuota) {
+                SnapshotQuotaViews.Sheet(quota, eligible, close, openAccounts, confirm, accounts)
+            } else if (legacy != null) {
+                UsageSheet(legacy, at, close, openAccounts, { confirm(it.account) }, unavailable = quota.readFailed)
+            } else {
+                LaunchedEffect(Unit) { close() }
+            }
         }
         val target = useTarget
         if (target != null) {
