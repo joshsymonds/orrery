@@ -7,9 +7,20 @@ import (
 	"fmt"
 )
 
-// ReadingsQuery selects every usage limit reading, one row for each account and claim, in account then claim order. It
-// reads only limit_readings, so it never reads requests.
-const ReadingsQuery = `SELECT account, claim, utilization, reset_at, status, observed_at, dropped
+// ReadingsQuery returns history, not a judgment about expiry. Only the old omission writer set dropped. Discount
+// that mark only for an intact gateway observation: check its exact source and carrier by primary key, including
+// NULL fields. Never replay older claims or change the file; an unsupported mark remains an invalidation.
+const ReadingsQuery = `SELECT account, claim, utilization, reset_at, status, observed_at,
+	CASE WHEN dropped = 0 THEN 0 WHEN EXISTS (
+		SELECT 1 FROM requests
+		JOIN request_claims c ON c.request_id = requests.id AND c.claim = limit_readings.claim
+		JOIN limit_claim_models m ON m.account = requests.account AND m.claim = c.claim
+			AND m.model = requests.resolved_model
+		WHERE requests.id = limit_readings.request_id AND requests.id > 0
+		AND requests.account = limit_readings.account AND requests.completed_at = limit_readings.observed_at
+		AND c.status = limit_readings.status
+		AND c.utilization IS limit_readings.utilization AND c.reset_at IS limit_readings.reset_at
+	) THEN 0 ELSE dropped END AS dropped
 	FROM limit_readings
 	ORDER BY account, claim`
 
