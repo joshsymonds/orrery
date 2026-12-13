@@ -111,6 +111,10 @@ func TestFleetR7_Routes(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("probe build: %v: %s", err, out)
 	}
+	// Pin a runnable probe with an inert trailer so the SSH test can change
+	// its digest without changing either its size or handshake behavior.
+	probe := routeFile(t, root+"helper")
+	exectest.WriteFile(t, root+"helper", append(probe, 'A'), 0o700)
 	t.Setenv("SSH_AUTH_SOCK", "/synthetic/agent")
 	t.Setenv("PRIVATE_TOKEN", "must-not-travel")
 	for _, name := range []string{"local", "SSH"} {
@@ -276,6 +280,14 @@ func exerciseRoute(t *testing.T, root string, local bool) {
 		}
 		exectest.WriteFile(t, installed, []byte("wrong"), 0o700)
 		deny()
+		other := routeFile(t, root+"helper")
+		other[len(other)-1] = 'B'
+		exectest.WriteFile(t, installed, other, 0o700)
+		deny()
+		if !bytes.Equal(first, routeFile(t, root+"seen")) {
+			t.Fatal("unverified installed helper reached handshake")
+		}
+		t.Log("short installation and same-length runnable helper with mismatched SHA-256 refused before handshake")
 		exectest.WriteFile(t, installed, routeFile(t, root+"helper"), 0o700)
 		t.Log(
 			"cold helper transferred; mismatched installation refused; SSH forwarding disabled and credentials confined",
