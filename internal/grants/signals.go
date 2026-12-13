@@ -2,7 +2,15 @@ package grants
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -31,7 +39,84 @@ type SnapshotSource interface {
 	SignalSnapshot(context.Context) (SignalSnapshot, error)
 }
 
-// SignalSnapshot refuses until the broker can capture a complete cut.
-func (*Broker) SignalSnapshot(context.Context) (SignalSnapshot, error) {
-	return SignalSnapshot{}, fleet.ErrSignalsUnavailable
+// SignalSnapshot captures every broker-owned row under one lock. Encoding and all
+// enrichment (store, holder, guidance) happen after the lock is released.
+func (b *Broker) SignalSnapshot(ctx context.Context) (SignalSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return SignalSnapshot{}, fmt.Errorf("snapshot: %w", err)
+	}
+	b.mu.Lock()
+	cut := b.signalCutLocked()
+	b.mu.Unlock()
+	data, err := json.Marshal(
+		[]any{
+			cut.Status,
+			cut.Machines,
+			cut.Classes,
+			cut.Waiting,
+			cut.Running,
+			cut.Settling,
+			cut.Requests,
+			cut.Attempts,
+			cut.Samples,
+		},
+	)
+	if err != nil {
+		return SignalSnapshot{}, fmt.Errorf("encode snapshot: %w", err)
+	}
+	cut.ID = fmt.Sprintf("%x", sha256.Sum256(data))
+	return cut, nil
+}
+
+func (b *Broker) signalCutLocked() SignalSnapshot {
+	cut := SignalSnapshot{
+		At:       b.now(),
+		Status:   b.statusLocked(),
+		Machines: b.fleetMachinesLocked(),
+		Classes:  b.fleetClassesLocked(),
+		Settling: b.settlingLocked(),
+		Requests: map[string]*fleetv1.FleetRequest{},
+		Attempts: map[string]fleet.AttemptKey{},
+		Samples:  map[string]*fleetv1.FleetSample{},
+	}
+	for i := range cut.Status.Classes {
+		c := &cut.Status.Classes[i]
+		c.Hosts = slices.Clone(c.Hosts)
+		c.Reach = slices.Clone(c.Reach)
+		c.Launch = slices.Clone(c.Launch)
+		c.List = slices.Clone(c.List)
+		c.Retire = slices.Clone(c.Retire)
+	}
+	for i := range cut.Status.Hosts {
+		h := &cut.Status.Hosts[i]
+		h.State.Scopes = maps.Clone(h.State.Scopes)
+		h.State.Sample = proto.CloneOf(h.State.Sample)
+		if h.Read && h.State.Sample != nil {
+			cut.Samples[h.Host] = proto.CloneOf(h.State.Sample)
+		}
+	}
+	for _, w := range b.waiting {
+		cut.Waiting = append(cut.Waiting, b.boardWaitLocked(w))
+		cut.Requests[w.id] = w.signalRequest()
+	}
+	live, granted := b.liveLocked(), b.countedLocked()
+	for _, id := range slices.Sorted(maps.Keys(granted)) {
+		w := granted[id]
+		run := b.boardRunLocked(b.hostOr(w.req.Host), id, w)
+		run.Machine = b.countedOnLocked(w, live)
+		cut.Running = append(cut.Running, run)
+		cut.Requests[w.id] = w.signalRequest()
+		cut.Attempts[id] = fleet.AttemptKey{GrantID: id, RequestID: w.id}
+	}
+	return cut
+}
+
+func (w *waiter) signalRequest() *fleetv1.FleetRequest {
+	return &fleetv1.FleetRequest{
+		RequestId:  w.id,
+		Arrived:    timestamppb.New(w.queuedAt),
+		Argv:       slices.Clone(w.req.Command),
+		Submitted:  proto.CloneOf(w.req.Submitted),
+		Provenance: proto.CloneOf(w.req.Provenance),
+	}
 }

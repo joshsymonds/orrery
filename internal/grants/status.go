@@ -93,6 +93,10 @@ type HoldStatus struct {
 func (b *Broker) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.statusLocked()
+}
+
+func (b *Broker) statusLocked() Status {
 	var status Status
 	pools := slices.SortedFunc(maps.Keys(b.pools), func(x, y poolKey) int {
 		return cmp.Or(cmp.Compare(x.name, y.name), cmp.Compare(x.host, y.host))
@@ -145,7 +149,7 @@ func (b *Broker) poolStatusLocked(use *poolUse) PoolStatus {
 			continue
 		}
 		ps.Waiters = append(ps.Waiters, WaiterStatus{
-			Position: i + 1, Project: entry.req.Project, Command: entry.req.Command,
+			Position: i + 1, Project: entry.req.Project, Command: slices.Clone(entry.req.Command),
 			Count: count, Since: entry.queuedAt, Reason: entry.reason, Expected: entry.expected,
 		})
 	}
@@ -161,8 +165,12 @@ func (b *Broker) holderStatusLocked(id string) *Holder {
 		return &Holder{GrantID: id}
 	}
 	return &Holder{
-		GrantID: id, Project: owner.req.Project, ClientPID: owner.req.ClientPID, Command: owner.req.Command,
-		Since: owner.grantedAt, Stopping: owner.stopping,
+		GrantID:   id,
+		Project:   owner.req.Project,
+		ClientPID: owner.req.ClientPID,
+		Command:   slices.Clone(owner.req.Command),
+		Since:     owner.grantedAt,
+		Stopping:  owner.stopping,
 	}
 }
 
