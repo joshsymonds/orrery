@@ -20,6 +20,7 @@ import { ageText } from "./inboxrow";
 import { Sheet } from "./sheet";
 import { windowClaims } from "./usagedata";
 import { type BandRow, dollarsText, type SpendTotals, type WindowDraw } from "./usagemodel";
+import type { UsageTableInput } from "./usagequotaview";
 import { type AccountsClient, setDefault } from "./usageuse";
 
 // windowHues are the hue classes of the window cells, in the order of windowClaims: 5h, 7d, and Fable for 7d_oi.
@@ -184,7 +185,7 @@ function AccountRow({ row, now, use }: { row: BandRow; now: number; use: RowUse 
 // gives none. narrow draws the popover as a sheet, under 760px: the table in a Sheet, and a Use's question in a Sheet of
 // its own.
 export function UsagePopover({
-  rows,
+  rows = [],
   now,
   spend,
   use,
@@ -192,8 +193,7 @@ export function UsagePopover({
   narrow = false,
   onAccounts,
   onClose,
-}: {
-  rows: readonly BandRow[];
+}: UsageTableInput & {
   now: number;
   spend?: SpendTotals | null;
   use?: UseCalls;

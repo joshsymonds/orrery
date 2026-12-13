@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 
 import { Icon, StateGlyph } from "./glyphs";
 import { type BandRow, dollarsText, type LastCell, type SpendTotals, type WindowDraw } from "./usagemodel";
+import type { UsageTableInput } from "./usagequotaview";
 
 // The hue class of each window column, in the order of windowClaims: 5h, 7d, and Fable for 7d_oi.
 const windowHues = ["d5", "d7", "fb"] as const;
@@ -82,14 +83,13 @@ function windowCell(draw: WindowDraw | null, hue: (typeof windowHues)[number]): 
 // and routes page through onAccounts. popover, when given, is the usage popover, which lies beside the band at its top
 // right, or under 760px is a sheet over the page.
 export function UsageBand({
-  rows,
+  rows = [],
   now,
   spend,
   onOpen,
   onAccounts,
   popover,
-}: {
-  rows: readonly BandRow[];
+}: UsageTableInput & {
   now: number;
   spend: SpendTotals | null;
   onOpen: () => void;
