@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -192,10 +193,22 @@ func TestReattachOutsideTheSpoolIsUnattachableAndTheHolderKeepsRunning(t *testin
 func TestReattachStopEndsTheHolderAndItsChild(t *testing.T) {
 	t.Parallel()
 
-	p1, dir := launchHolder(t, launchRoot(t), launchChild(t, "exec cat"))
-	if err := p1.Detach(); err != nil {
-		t.Fatalf("Detach the first controller: %v", err)
-	}
+	cfg := newHolderConfig(t)
+	dir := cfg.Dir
+	grace := newFakeClock()
+	rec := &signalRecorder{}
+	cfg.Child.Path = shPath(t)
+	cfg.Child.Args = []string{"-c", "exec cat"}
+	cfg.Child.Clock = grace
+	cfg.Child.kill = rec.kill
+	run := startHolder(t.Context(), t, cfg)
+	// On early failure, let the context's stop escalate before startHolder's cleanup waits for Run.
+	t.Cleanup(func() { passGraces(grace, run.done) })
+
+	first := dialHolder(t, run, socketOf(t, dir))
+	first.hello(WireVersion)
+	first.attachAt(0)
+	first.detach()
 	p, _, err := Reattach(t.Context(), dir, 0, WireVersion)
 	if err != nil {
 		t.Fatalf("Reattach: %v", err)
@@ -212,12 +225,21 @@ func TestReattachStopEndsTheHolderAndItsChild(t *testing.T) {
 	}
 
 	stopProcess(t, p)
+	if runErr := run.wait(t); runErr != nil {
+		t.Fatalf("Run: %v", runErr)
+	}
 	requireHolderRemoved(t, dir)
-	// The stop's QUIT ends cat, so the child is reaped on QUIT and never sees TERM.
 	waitErr := awaitResult(t, "Wait", startAsync(p.Wait))
+	signals := rec.signals()
+	t.Logf("controlled grace held through reaping; signals = %v; Wait = %v", signals, waitErr)
+	if !slices.Equal(signals, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Fatalf("signals = %v, want SIGQUIT only, no TERM or KILL", signals)
+	}
 	if waitErr == nil || waitErr.Error() != "signal: quit" {
 		t.Fatalf("Wait = %v, want signal: quit", waitErr)
 	}
+	// Even if cat exited before escalation was scheduled, its grace must be on the controlled clock.
+	grace.waitArmed(t, 1)
 }
 
 func TestReattachAttachesAHolderAtTheControllersVersionAndReportsItsVersion(t *testing.T) {
