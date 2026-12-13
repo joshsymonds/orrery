@@ -239,22 +239,7 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
-	entry.Machine = req.Host
-	execution := result.execution
-	if result.placed.Runner != "" {
-		// A remote runner's local holder accounts for the wrapper, not the work.
-		execution = nil
-	}
-	execution = l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry, execution)
-	if err := run.signals.finish(ctx, execution, attemptOutcome(result), ended); err != nil {
-		l.log().ErrorContext(ctx, "record execution feedback", "err", err)
-	}
-	if result.placed.Machine != "" {
-		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
-		entry.Runner = result.placed.Runner
-		entry.Machine = result.placed.Machine
-		entry.MachineInstance = result.placed.Instance
-	}
+	l.recordExecution(ctx, run, result, &entry)
 	if result.stopChoice != "" {
 		entry.StopChoice = result.stopChoice
 		entry.StopReason = result.stopReason
@@ -269,6 +254,26 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 		return 0
 	}
 	return id
+}
+
+// recordExecution reconciles the holder, destination and granted placement before storing the attempt's feedback.
+func (l gateLedger) recordExecution(ctx context.Context, run gateRun, result gateResult, entry *store.ProcessRun) {
+	entry.Machine = entry.Host
+	execution := result.execution
+	if result.placed.Runner != "" {
+		// A remote runner's local holder accounts for the wrapper, not the work.
+		execution = nil
+	}
+	execution = l.reportedMachine(ctx, run.Host, result.Holder, entry.Host, entry, execution)
+	if err := run.signals.finish(ctx, execution, attemptOutcome(result), entry.Ended); err != nil {
+		l.log().ErrorContext(ctx, "record execution feedback", "err", err)
+	}
+	if result.placed.Machine != "" {
+		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
+		entry.Runner = result.placed.Runner
+		entry.Machine = result.placed.Machine
+		entry.MachineInstance = result.placed.Instance
+	}
 }
 
 // reportedMachine sets entry's machine from the run-info file the gate's run wrote in its holder directory dir on host.

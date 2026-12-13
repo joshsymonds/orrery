@@ -272,24 +272,38 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 		ID: id, Epic: epic, Repository: row.Repository, Step: caller, Role: role, Runner: runner, Host: field,
 		Commit: commit, Argv: args.Argv, Files: args.Files, Briefs: args.Briefs, Limit: limit, Created: c.now(),
 	}
-	if _, ok := c.store.(estimateLedger); ok || args.Estimate != nil {
-		capture.Signal, err = c.captureSignal(ctx, capture, args.Estimate)
-		if err != nil {
-			return store.Capture{}, err
-		}
-	}
-	if err = c.store.AddCapture(ctx, capture); err != nil {
-		return store.Capture{}, fmt.Errorf("add capture %s: %w", id, err)
-	}
-	stored, err := c.store.Capture(ctx, id)
+	stored, err := c.storeSubmission(ctx, capture, args.Estimate)
 	if err != nil {
-		return store.Capture{}, fmt.Errorf("read capture %s: %w", id, err)
+		return store.Capture{}, err
 	}
 	item := captureItem(stored, prefix)
 	if _, err = c.begin(ctx, id, func(driveCtx context.Context) {
 		c.runFresh(driveCtx, host, row.Repository, stored, item)
 	}); err != nil {
 		return store.Capture{}, fmt.Errorf("capture %s: %w", id, err)
+	}
+	return stored, nil
+}
+
+// storeSubmission records the estimate with the capture before its drive can run.
+func (c *Captures) storeSubmission(
+	ctx context.Context,
+	capture store.Capture,
+	estimate *fleetv1.FleetDimensions,
+) (store.Capture, error) {
+	if _, ok := c.store.(estimateLedger); ok || estimate != nil {
+		signal, err := c.captureSignal(ctx, capture, estimate)
+		if err != nil {
+			return store.Capture{}, err
+		}
+		capture.Signal = signal
+	}
+	if err := c.store.AddCapture(ctx, capture); err != nil {
+		return store.Capture{}, fmt.Errorf("add capture %s: %w", capture.ID, err)
+	}
+	stored, err := c.store.Capture(ctx, capture.ID)
+	if err != nil {
+		return store.Capture{}, fmt.Errorf("read capture %s: %w", capture.ID, err)
 	}
 	stored.Signal = capture.Signal
 	return stored, nil
