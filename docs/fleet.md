@@ -339,6 +339,45 @@ or acknowledge writes. `grants.SignalSnapshot` is a private consistent cut inclu
 settling and pending outcomes; `FleetBoard.First` cannot stand in for it. `JudgeEvidence` and `JudgePreview` are
 the shared projection boundary. Raw snapshots are not tool responses.
 
+### Live observation provenance and recovery
+
+The dormant executor adapter is `enginehost.FleetProbe`. Its `Current` callback must read a fresh private
+`fleetinventory.Reader` snapshot with current provider and hold facts. The candidate selects endpoints but cannot
+supply authority. `Constraints.ProbeRoute` checks the exact route, roles, locality, private reach and membership
+(including the existing provider checks for a launched worker) **before contact**. `Live` checks again after each
+read, puts the PC and destination observations in the latest snapshot and returns a candidate, not a grant.
+Run the ordinary `Constraints.Check` against that candidate. Use the same probe's `ReadSample` for destination
+load and execution-window samples, never the forwarding PC's counters. Offline validation does none of these reads;
+a heartbeat, stored health or an old list result is not a substitute.
+
+- Supply a binding for the authenticated **connection**, independent of its replies. Pin the configured name,
+  Linux machine ID, installation or instance incarnation, kernel boot ID, authorized device UUIDs and private
+  `Mapping` revision. Rotate that revision when the binding, connection trust or policy (including tool pins)
+  changes. A shared node token or inbox name alone does not identify a peer. Use `FleetNodeObserver` only with
+  an already authorized fixed node and its private state directory. For an SSH-only destination supply the existing
+  authenticated connection to `ProbePolicy.SSH`; it must preserve literal arguments and `/` as the working directory.
+  Neither adapter dials, installs software, forwards credentials or chooses another channel.
+- The embedded Linux request uses isolated Python 3 with an empty inherited environment and a fixed system PATH.
+  It reads machine and boot IDs, a sample UUID, source time and kernel counters. The controller records receipt time;
+  age at receipt is `Received - Observed`. Unknown counters have separate missing reasons. A future timestamp or
+  age at least `MaxAge` invalidates the read. Do not extend validity by re-reading history.
+- Inventory separates online logical CPUs and `MemTotal` from affinity and ancestor cgroup v2 `cpu.max` and
+  `memory.max` ceilings. Unreadable limits or an unmapped device-memory ceiling are not unlimited. `vulkaninfo`
+  associates each hardware UUID with its vendor/device pair, driver ID (ICD), driver name and device-local heap.
+  Discrete cards use separate domains; integrated devices share one RAM domain limited by the smallest reported
+  heap and the RAM ceiling. Never add that domain to RAM. GPU counters are filtered by pinned UUID, not ordinal.
+  Tool discovery hashes system executables without running them. Only an exact private `ToolPin` digest can
+  attest a tool; the locked environment and cache boundary come from the controller's verified association, not
+  a project command or a filename on the destination.
+
+On refusal, discard the observation. Check private reach and the authenticated peer first. After a reboot, machine
+or device replacement, re-establish the independent pins and mapping before taking a fresh reading. For clock skew,
+missing limits, missing ICD or a changed tool digest, verify the destination clock, controller visibility, driver or
+trusted environment respectively, then observe and check again. Until then leave affected capabilities unknown;
+do not loosen the profile, use a different host's data or enable another transport.
+
+### Signal storage
+
 Migration `00240_fleet_signals` adds side tables only. Use the R1 journal and its ownership checks for real
 journal work. For legacy occurrences `signal_requests.request_pb` retains the request projection, keyed by
 request and `signal_work_keys` (repository, kind, occurrence). `signal_attempts` fences attempt ID and ordinal
