@@ -99,20 +99,26 @@ func (old readingState) merge(fields Claim, at, id int64) (readingState, bool) {
 	if at < old.updated || old.stalePeriod(fields.Reset, at) {
 		return old, false
 	}
-	invalid := old.dropped || old.Status == withdrawn
-	changed := fields.Reset != nil && (old.Reset == nil || *old.Reset != *fields.Reset)
-	expired := old.Reset != nil && at >= *old.Reset
+	next := readingState{Claim: fields, observed: at, requestID: id, updated: at}
+	if old.dropped || old.Status == withdrawn || (old.Reset != nil && at >= *old.Reset) {
+		return next, at > old.updated && canReplace(old, next)
+	}
+	if fields.Reset != nil && (old.Reset == nil || *old.Reset != *fields.Reset) {
+		return next, old.acceptBoundary(next)
+	}
 	if at == old.updated {
-		if invalid || changed || expired {
-			return old, false
-		}
 		return old.complete(fields, id)
 	}
-	next := readingState{Claim: fields, observed: at, requestID: id, updated: at}
-	if invalid || expired || changed {
-		return next, canReplace(old, next)
-	}
 	return old.retain(next), true
+}
+
+func (old readingState) acceptBoundary(next readingState) bool {
+	if next.updated == old.updated {
+		// An explicit rejection through a later reset extends the limit without lifting it. Use only
+		// the new window's fields; neither a bare boundary nor an allowance can do this on a tie.
+		return old.Reset != nil && next.Status == rejected
+	}
+	return canReplace(old, next)
 }
 
 func canReplace(old, next readingState) bool {

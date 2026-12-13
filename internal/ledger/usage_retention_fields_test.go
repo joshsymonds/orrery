@@ -203,6 +203,11 @@ func fieldTies(f *fieldFixture) {
 	f.push(ten+1, Claim{Name: window, Status: "rejected"})
 	id = f.push(ten+1, Claim{Name: window, Utilization: new(0.8)})
 	f.check("first value this second", claimOf(window, 0.8, boundary, "rejected"), ten+1, ten+1, id, false)
+	extension := Claim{Name: window, Reset: new(boundary + 60), Status: "rejected"}
+	id = f.push(ten+1, extension)
+	f.push(ten+1, claimOf(window, 0.8, boundary, "rejected"))
+	f.push(ten+1, Claim{Name: window, Reset: new(boundary + 120)})
+	f.check("later rejection, no borrowed value", extension, ten+1, ten+1, id, false)
 }
 
 func fieldRollover(f *fieldFixture) {
