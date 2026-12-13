@@ -1665,9 +1665,31 @@ type FleetMachine struct {
 	Updated  int64
 }
 
+type FleetRecord struct {
+	RecordID   string
+	RequestID  string
+	Sequence   int64
+	BodyTag    int64
+	Supersedes sql.NullString
+	RecordPb   []byte
+}
+
+type FleetRequest struct {
+	RequestID   string
+	ArrivedUsec int64
+	RequestPb   []byte
+}
+
 type FleetWait struct {
 	Request string
 	Arrival int64
+}
+
+type FleetWorkPin struct {
+	Repository string
+	WorkKind   int64
+	WorkID     string
+	RequestID  string
 }
 
 type GateTriage struct {

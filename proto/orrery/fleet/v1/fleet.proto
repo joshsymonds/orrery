@@ -917,6 +917,230 @@ message Heartbeat {
 
   // The version of this protocol the host speaks.
   uint32 protocol = 7;
+
+  // Absent on older agents. Transport compatibility alone implies neither feature.
+  FleetFeatures fleet_features = 8;
+}
+
+// FleetFeatures advertises declaration formats separately from execution. No executor is active in v1.
+message FleetFeatures {
+  repeated uint32 reader_versions = 1;
+  repeated uint32 executor_versions = 2;
+}
+
+// FleetDimensions preserves missing measurements and undeclared limits, including on a partial estimate.
+message FleetDimensions {
+  optional double cpu_cores = 1;
+  optional int64 ram_bytes = 2;
+  optional int64 gpu_count = 3;
+  optional int64 vram_bytes = 4;
+}
+
+// FleetMachine identifies an authenticated machine across aliases, but not across replacements.
+message FleetMachine {
+  string machine_id = 1;
+  string incarnation = 2;
+}
+
+// FleetWorkKey names an existing work occurrence in its owning repository, not a command spelling.
+message FleetWorkKey {
+  string repository = 1;
+  FleetWorkKind kind = 2;
+  string work_id = 3;
+}
+
+enum FleetWorkKind {
+  FLEET_WORK_KIND_UNSPECIFIED = 0;
+  FLEET_WORK_KIND_GATE = 1;
+  FLEET_WORK_KIND_CAPTURE = 2;
+  FLEET_WORK_KIND_EVIDENCE_RUN = 3;
+  FLEET_WORK_KIND_REPRODUCTION = 4;
+  FLEET_WORK_KIND_COMMAND = 5;
+}
+
+// FleetRevision pins both the git objects and the digest of the selected content.
+message FleetRevision {
+  string commit = 1;
+  string tree = 2;
+  string blob = 3;
+  string sha256 = 4;
+}
+
+message FleetComponent {
+  string version = 1;
+  string sha256 = 2;
+}
+
+enum FleetSource {
+  FLEET_SOURCE_UNSPECIFIED = 0;
+  FLEET_SOURCE_PROJECT = 1;
+  FLEET_SOURCE_INSTALLED = 2;
+  FLEET_SOURCE_LEGACY_ORIGIN_ONLY = 3;
+}
+
+// FleetPins never embeds a mutable ref in place of its resolved objects. Only legacy work lacks a declaration.
+message FleetPins {
+  FleetRevision code_revision = 1;
+  FleetSource source = 2;
+  string declaration_ref = 3;
+  FleetRevision declaration = 4;
+  uint32 declaration_version = 5;
+  string profile = 6;
+  string lock_path = 7;
+  string lock_sha256 = 8;
+  string tool_entry = 9;
+  FleetComponent runner = 10;
+  FleetComponent capabilities = 11;
+  FleetComponent policy = 12;
+}
+
+// FleetRequest is an immutable record, not a Work. Keys can include a capture and its associated evidence runs.
+message FleetRequest {
+  string request_id = 1;
+  google.protobuf.Timestamp arrived = 2;
+  repeated FleetWorkKey keys = 3;
+  repeated string argv = 4;
+  FleetMachine origin = 5;
+  FleetPins pins = 6;
+  FleetDimensions minimum = 7;
+  FleetDimensions estimate = 8;
+  bool origin_only = 9;
+  FleetWorkKey reproduces = 10;
+}
+
+// FleetEvidence references immutable content, never an executable instruction or an inline payload.
+message FleetEvidence {
+  string artifact_id = 1;
+  string sha256 = 2;
+  int64 size_bytes = 3;
+}
+
+// FleetRecord is an immutable entry in one request's history. record_id is the identity of the selected body
+// (e.g. a pulse_id or an attempt_id). Supersession links to the older record, never erases it.
+message FleetRecord {
+  string record_id = 1;
+  string request_id = 2;
+  google.protobuf.Timestamp recorded = 3;
+  string supersedes_record_id = 4;
+  repeated FleetEvidence evidence = 5;
+  oneof body {
+    FleetBoard board = 10;
+    FleetRuling ruling = 11;
+    FleetHold hold = 12;
+    FleetLease lease = 13;
+    FleetAttempt attempt = 14;
+    FleetWake wake = 15;
+    FleetNextLook next_look = 16;
+    FleetPulse pulse = 17;
+    FleetReadings readings = 18;
+    FleetFeedback feedback = 19;
+    FleetResult result = 20;
+  }
+}
+
+message FleetBoard {
+  uint64 generation = 1;
+  repeated string request_ids = 2;
+}
+
+message FleetRuling {
+  string board_id = 1;
+  uint64 board_generation = 2;
+  string wake_id = 3;
+  string explanation = 4;
+  FleetDecision decision = 5;
+}
+
+enum FleetDecision {
+  FLEET_DECISION_UNSPECIFIED = 0;
+  FLEET_DECISION_HOLD = 1;
+  FLEET_DECISION_GRANT = 2;
+  FLEET_DECISION_RELEASE = 3;
+  FLEET_DECISION_RECONCILE = 4;
+  FLEET_DECISION_DECLINE = 5;
+}
+
+message FleetHold {
+  string ruling_id = 1;
+  string explanation = 2;
+  string next_look_id = 3;
+}
+
+// The lease record id fences ownership even if the holder name is reused.
+message FleetLease {
+  string ruling_id = 1;
+  string grant_id = 2;
+  string holder_id = 3;
+  FleetMachine machine = 4;
+  repeated string device_ids = 5;
+  repeated string resources = 6;
+  bool exclusive_host = 7;
+  google.protobuf.Timestamp expires = 8;
+  bool released = 9;
+}
+
+message FleetAttempt {
+  string lease_id = 1;
+  string grant_id = 2;
+  FleetMachine machine = 3;
+  string holder_id = 4;
+}
+
+message FleetWake {
+  string next_look_id = 1;
+  string pulse_id = 2;
+  string explanation = 3;
+}
+
+message FleetNextLook {
+  string ruling_id = 1;
+  google.protobuf.Timestamp due = 2;
+  string explanation = 3;
+}
+
+message FleetPulse {
+  string attempt_id = 1;
+  string readings_id = 2;
+  string observation = 3;
+}
+
+// Actuals are scoped to a single attempt. GPU count is distinct from utilization.
+message FleetReadings {
+  string attempt_id = 1;
+  FleetMachine machine = 2;
+  FleetDimensions actual = 3;
+  optional int64 wall_usec = 4;
+  optional int64 cpu_usec = 5;
+  optional double gpu_utilization = 6;
+  repeated string device_ids = 7;
+}
+
+message FleetFeedback {
+  string attempt_id = 1;
+  string readings_id = 2;
+  string result_id = 3;
+  FleetDimensions estimate = 4;
+  string explanation = 5;
+}
+
+message FleetResult {
+  string attempt_id = 1;
+  string lease_id = 2;
+  FleetMachine machine = 3;
+  FleetOutcome outcome = 4;
+  optional int32 exit_status = 5;
+  string explanation = 6;
+  bool effect_uncertain = 7;
+}
+
+enum FleetOutcome {
+  FLEET_OUTCOME_UNSPECIFIED = 0;
+  FLEET_OUTCOME_SUCCEEDED = 1;
+  FLEET_OUTCOME_FAILED = 2;
+  FLEET_OUTCOME_INTERRUPTED = 3;
+  FLEET_OUTCOME_UNCERTAIN = 4;
+  FLEET_OUTCOME_CANCELLED = 5;
+  FLEET_OUTCOME_LOST = 6;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
