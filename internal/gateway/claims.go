@@ -89,8 +89,9 @@ func codexClaim(header http.Header, window string, receivedAt int64) ledger.Clai
 	claim := ledger.Claim{Name: "codex-" + window, Provider: ledger.ProviderCodex, Slot: window}
 	if minutes, err := strconv.ParseInt(field("Window-Minutes"), 10, 64); err == nil && minutes > 0 {
 		claim.Name += "-" + strconv.FormatInt(minutes, 10) + "m"
-		if minutes <= math.MaxInt64/60 {
-			claim.DurationSeconds = new(minutes * 60)
+		const secondsPerMinute = 60
+		if minutes <= math.MaxInt64/secondsPerMinute {
+			claim.DurationSeconds = new(minutes * secondsPerMinute)
 		}
 	}
 	if used, err := strconv.ParseFloat(field("Used-Percent"), 64); err == nil && used >= 0 && used <= 100 {

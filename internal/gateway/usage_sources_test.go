@@ -15,11 +15,13 @@ import (
 func TestUsageSourcesGateway(t *testing.T) {
 	t.Parallel()
 	t.Run("BilledSeat", func(t *testing.T) {
+		t.Parallel()
 		start, finish := sourceRequest(t, dirAcctClientPane, "", dirAcctBilledKey)
 		checkSource(t, start, dirAcctBilledSeat, ledger.StoredBilled, dirAcctBilledID)
 		checkWindows(t, finish, "claude 7d - 7d utilization=0.4 reset=none status=")
 	})
 	t.Run("ActualSubscription", func(t *testing.T) {
+		t.Parallel()
 		// A loopback limit probe pins a subscription other than the default.
 		start, finish := sourceRequest(t, "", dirAcctAcmeID, dirAcctAcmeToken)
 		checkSource(t, start, "example-forward", ledger.StoredSubscription, dirAcctAcmeID)
@@ -37,9 +39,10 @@ func TestUsageSourcesGateway(t *testing.T) {
 		checkSource(t, moved, "alpha", ledger.StoredSubscription, "work-3")
 	})
 	t.Run("SharedSeatUnknown", func(t *testing.T) {
+		t.Parallel()
 		body := ledgerBody(t, "chatgpt/astra", claudeUserID(t, dirLedgerCaller, dirLedgerSession))
 		start, finish := codexRequest(t, body, sourceAnswer, map[string]string{
-			"ChatGPT-Account-ID": dirAcctDefaultID, "X-Codex-Account-ID": dirAcctDefaultID,
+			"Chatgpt-Account-Id": dirAcctDefaultID, "X-Codex-Account-ID": dirAcctDefaultID,
 			"X-Codex-Primary-Used-Percent": "0",
 		})
 		if rowAccount(start) != dirLedgerCaller || start.ResolvedAccount != dirAcctDefaultID {
@@ -50,6 +53,7 @@ func TestUsageSourcesGateway(t *testing.T) {
 		checkUsageTotals(t, finish, 25, 1, 10, 0, 0, 244_000)
 	})
 	t.Run("MixedWindows", func(t *testing.T) {
+		t.Parallel()
 		_, finish := codexRequest(t, astraBody, sourceAnswer, map[string]string{
 			"Anthropic-Ratelimit-Unified-5h-Utilization":    "0",
 			"Anthropic-Ratelimit-Unified-7d-Status":         "rejected",
@@ -67,6 +71,7 @@ func TestUsageSourcesGateway(t *testing.T) {
 		checkUsageTotals(t, finish, 25, 1, 10, 0, 0, 244_000)
 	})
 	t.Run("ChangedDuration", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct{ minutes, seconds, suffix string }{
 			{"300", "18000", "-300m"}, {"45", "2700", "-45m"}, {"0", "-", ""},
 			{"9223372036854775807", "-", "-9223372036854775807m"},
@@ -93,7 +98,7 @@ func sourceRequest(t *testing.T, session, pin, token string) (ledger.Start, ledg
 	recorder := &recordingLedger{}
 	gw := newDirLedgerGateway(t, routes, fake.url(), recorder)
 	req := dirLedgerRequest(t, plainBody, session, pin)
-	req.Header.Set("ChatGPT-Account-ID", dirAcctDefaultID)
+	req.Header.Set("Chatgpt-Account-Id", dirAcctDefaultID)
 	gw.ServeHTTP(httptest.NewRecorder(), req)
 	if onlyRequest(t, fake).header.Get("Authorization") != "Bearer "+token {
 		t.Fatal("unexpected upstream credential")
@@ -123,13 +128,13 @@ func checkUsageTotals(t *testing.T, f ledger.Finish, input, output, read, write,
 	}
 	checkCost(t, "billed", f.BilledCostNanoUSD, billed)
 	checkCost(t, "list", f.ListCostNanoUSD, list)
-	t.Logf("matched requests=1 Start=1 Finish=1 tokens=%d (input=%d output=%d read=%d write=%d) billed=%d list=%d nanoUSD",
+	t.Logf("requests=1 Start=1 Finish=1 tokens=%d (in=%d out=%d read=%d write=%d) billed=%d list=%d nanoUSD",
 		input+output+read+write, input, output, read, write, billed, list)
 }
 
 func checkWindows(t *testing.T, finish ledger.Finish, want ...string) {
 	t.Helper()
-	var got []string
+	got := make([]string, 0, len(finish.Claims))
 	for _, c := range finish.Claims {
 		seconds := "-"
 		if c.DurationSeconds != nil {
@@ -148,6 +153,7 @@ func checkWindows(t *testing.T, finish ledger.Finish, want ...string) {
 }
 
 func testSourceReset(t *testing.T) {
+	t.Parallel()
 	answer := ledgerAnswer(t, http.StatusOK, map[string]string{
 		"X-Codex-Primary-Reset-At": "invalid", "X-Codex-Primary-Reset-After-Seconds": "30",
 		"X-Codex-Secondary-Reset-After-Seconds": "9223372036854775807", "X-Codex-Secondary-Used-Percent": "0",
