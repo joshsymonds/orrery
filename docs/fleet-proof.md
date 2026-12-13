@@ -104,3 +104,38 @@ needs both contributions. Missing facts leave the result `Incomplete`. Conflicti
 other facts are missing. Only positive evidence for all applicable checks yields `Proven`. Synthetic checks exercise
 the verifier, never satisfy the live obligation. `Reporter` shows only safe identities, fingerprints, timeline, measured
 results, cost, cleanup and findings, including the receipt ID and exact digest for comparison with authorized reads.
+
+## Contribution evidence
+
+Use `fleetproof.Contributions{Checks: checks}` with the whole-trace verifier. `Contribution` runs `Compare` and
+`Common` for every selector. Empty and `R12` require both projects. These are receipt predicates, not routes or
+project settings. The following workload IDs are roles in the protected scenario. The current installation, not a
+requester, binds each role to a private slot, project alias, released pins and exact invocation digest.
+
+* `R10`: `oracle` and a separate `oracle-check` source check.
+* `R11`: `strict` game-free source tests, `strict-suite` for the full normal suite, and `relocation` for a synthetic
+  site-bound gate request. Each companion uses the same slot, project, code and declaration as its primary gate.
+
+For each executed gate, join the journal gate key and pins to one certain, non-late origin acceptance. Destination and
+report observations name that result and its request, attempt, lease, grant, holder and machine incarnation. Match the
+base, worktree, inputs, lock, invocation, process interval and actual readings. The test report's artifact ID, digest
+and positive size must appear on that result. Require matching platform and tool list, observed game-free execution,
+positive passes, zero failures and skips, and successful exit throughout. `strict` additionally requires observed
+strict mode; a successful normal suite cannot substitute for it.
+
+For `oracle`, the destination device observation names the attempt during execution. `amd` and `vulkan` are the
+family and ICD aliases; the installed fork digest identifies the required RADV build. Require authorization and fork
+verification, the same device ID in tests, actual readings, exclusive resources and lease, and no overlapping device
+or host conflict. Expiry alone does not resolve a hold. Match an isolated, unshared cache ID and declared scope.
+Record heap ID, shared or dedicated kind, usable bytes meeting the declared minimum, and transient free bytes
+separately. Free bytes need not meet the minimum and there is no additional dedicated-memory floor.
+
+For `relocation`, bind the policy observation to the decline ruling, with `relocation_id` equal to the request ID and
+`policy_sha256` equal to the pinned policy. Require observed site binding, synthetic input, relocation requested and
+denied, and explicit false for fallback, transfer, local output escape and dump escape. A grant, execution, linked
+fallback or contradictory transfer defeats the refusal. Never send real content to probe a denial.
+
+This proves consistency of the supplied observations, not their independent collection. The installed scenario must
+identify the complete suites and fork; the predicate cannot infer them from counts or inspect raw commands, binaries
+or private data. Origin protection, live applicability, full queue and transfer coverage, cost and cleanup remain
+whole-exercise obligations. The invented contribution tests supply a separate common verdict, not a live receipt.
