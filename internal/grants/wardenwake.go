@@ -276,7 +276,7 @@ func waitsForRoom(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling:
 		return true
-	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitFreshReading, WaitNoReading, "":
+	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false
