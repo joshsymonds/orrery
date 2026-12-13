@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -28,6 +29,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holdertest"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -38,7 +40,15 @@ import (
 // restart tests, since each session the agent launches runs under orrery holder, and TestNodeLocalVerbsDesk, since the
 // desk runs orrery as a process (see holdertest.Main).
 func TestMain(m *testing.M) {
-	os.Exit(holdertest.Main(m, "TestNodeAgentServe", "TestNodeRestart", "TestNodeLocalVerbsDesk"))
+	os.Exit(
+		holdertest.Main(
+			m,
+			"TestNodeAgentServe",
+			"TestNodeAgentServeCodexSocket",
+			"TestNodeRestart",
+			"TestNodeLocalVerbsDesk",
+		),
+	)
 }
 
 const (
@@ -446,6 +456,58 @@ func nodeTestTmux(t *testing.T) tmuxctl.Server {
 		t.Fatalf("start tmux: %v", err)
 	}
 	return server
+}
+
+// TestNodeAgentServeCodexSocket verifies that the host's --socket takes precedence over inherited ORRERY_SOCKET.
+func TestNodeAgentServeCodexSocket(t *testing.T) {
+	const fake = `#!/bin/sh
+trap 'exit 0' QUIT TERM
+for arg in "$@"; do
+  case "$arg" in mcp_servers.orrery.args=*) printf '%s\n%s\n' "$arg" "$ORRERY_SOCKET"; break;; esac
+done
+while IFS= read -r _; do :; done
+`
+	root := shortStateDir(t)
+	bin := t.TempDir()
+	exectest.WriteFile(t, filepath.Join(bin, "codex"), []byte(fake), 0o700)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("SHELL", nodeAgentLookPath(t, "sh"))
+	t.Setenv("ORRERY_SOCKET", "/run/stale.sock")
+	cfg := nodeConfig{daemonSocket: filepath.Join(root, "node.sock")}
+	agent, _, err := newNodeAgent(t.Context(), cfg, root, newNodeAgentLog(t).logger(), os.Getenv, localSockets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := &fleetv1.Work{Id: "app", Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+		Session: nodeAgentSession,
+		Native:  &fleetv1.LaunchSpec{Harness: roles.HarnessCodex, Dir: t.TempDir(), Step: true},
+	}}}
+	if got := agent.Answer(t.Context(), work); !got.GetOk() {
+		t.Fatalf("launch failed: %v", got)
+	}
+	dir := filepath.Join(root, "holders", nodeAgentSession)
+	t.Cleanup(func() {
+		if clearErr := holder.Clear(context.Background(), dir); clearErr != nil {
+			t.Error(clearErr)
+		}
+	})
+	process, _, err := holder.Reattach(t.Context(), dir, 0, holder.WireVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Detach()
+	reader := bufio.NewReader(process.Stdout())
+	got, err := reader.ReadString('\n')
+	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]` + "\n"
+	if err != nil || got != want {
+		t.Fatalf("MCP args = %q, %v; want %q", got, err, want)
+	}
+	got, err = reader.ReadString('\n')
+	if err != nil || got != cfg.daemonSocket+"\n" {
+		t.Fatalf("ORRERY_SOCKET for CLI tools = %q, %v; want %q", got, err, cfg.daemonSocket)
+	}
 }
 
 // TestNodeAgentServeLaunchesAndAttaches has the controller launch a session on the agent, lists it among the sessions,

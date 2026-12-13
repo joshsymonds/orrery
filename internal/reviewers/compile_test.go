@@ -102,6 +102,88 @@ prompt = "Review the interface."
 	}
 }
 
+func TestProjectReviewerCodexInlineRole(t *testing.T) {
+	t.Parallel()
+	entries, err := ParseProject(project, []byte(`[[reviewers]]
+name = "alpha"
+harness = "codex"
+model = "example-review"
+tools = []
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := Merge([]Entry{modelEntry()}, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := merged[0]
+	want := roles.Role{
+		Name: "orrery-reviewer-alpha", Description: "orrery reviewer alpha", Harness: roles.HarnessCodex,
+		Model: "example-review", Effort: "high", Prompt: "review it", Allow: []string{},
+	}
+	if got := r.Role(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("role = %+v, want %+v", got, want)
+	}
+	definition, err := r.Agents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs map[string]map[string]any
+	if err := json.Unmarshal([]byte(definition), &defs); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(defs[r.Gate().Agent], map[string]any{
+		"harness": want.Harness, "model": want.Model, "effort": want.Effort, "prompt": want.Prompt, "tools": []any{},
+	}) {
+		t.Fatalf("inline definition = %s, want native role with explicit empty policy", definition)
+	}
+	named, err := Merge([]Entry{modelEntry()}, entries, []Entry{{Name: "alpha", Agent: str("review")}})
+	if err != nil || named[0].AgentName() != "review" || !reflect.DeepEqual(named[0].Role(), roles.Role{}) {
+		t.Fatalf("named reviewer over native role = %+v, %v", named, err)
+	}
+}
+
+func TestCodexReviewKeepsExplicitToolsOnly(t *testing.T) {
+	t.Parallel()
+	for _, tools := range [][]string{nil, {}, {"Read", "Bash"}} {
+		projectLayer := []Entry{{Source: project, Name: "floor", Tools: tools}}
+		override := []Entry{{Name: "floor", Harness: str(roles.HarnessCodex), Model: str("example-review")}}
+		merged, err := Merge(Defaults(), projectLayer, override)
+		if err != nil {
+			t.Fatal(err)
+		}
+		floor := merged[0]
+		if !reflect.DeepEqual(floor.Tools, tools) {
+			t.Errorf("project tools %#v, merged Codex reviewer tools %#v", tools, floor.Tools)
+		}
+		definition, err := floor.Agents()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var defs map[string]roles.Inline
+		if err := json.Unmarshal([]byte(definition), &defs); err != nil {
+			t.Fatal(err)
+		}
+		if got := defs[floor.AgentName()]; got.Harness != roles.HarnessCodex || !reflect.DeepEqual(got.Tools, tools) {
+			t.Errorf("inline role tools = %#v, want %#v", got.Tools, tools)
+		}
+	}
+}
+
+func TestProjectReviewerRefusesBadHarness(t *testing.T) {
+	t.Parallel()
+	for _, config := range []string{`harness = "mystery"`, `harness = ""`, "harness = \"codex\"\nagent = \"review\""} {
+		entries, err := ParseProject(project, []byte("[[reviewers]]\nname = \"alpha\"\n"+config))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = Merge([]Entry{modelEntry()}, entries); err == nil {
+			t.Errorf("accepted invalid reviewer: %s", config)
+		}
+	}
+}
+
 func TestNamedReviewerReplacesInlineRole(t *testing.T) {
 	t.Parallel()
 	merged, err := Merge([]Entry{modelEntry()}, []Entry{{Name: "alpha", Agent: str("project-reviewer")}})

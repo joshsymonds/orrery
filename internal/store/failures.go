@@ -310,7 +310,7 @@ func knownFailureTrigger(
 		if occurrence.Epic != rec.Epic || occurrence.Source == rec.Source {
 			continue
 		}
-		var step sqlcgen.Step
+		var step sqlcgen.StepDetail
 		step, err = queries.GetStep(ctx, occurrence.Source)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

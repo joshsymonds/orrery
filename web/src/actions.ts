@@ -266,9 +266,11 @@ export async function propose(clients: Clients, text: string): Promise<StartProp
   return reply.proposals;
 }
 
-// start sends the folder, the message, the start id and the host to Control.Start, with no model, and resolves the
-// session id the reply carries. An empty host is the controller's own.
-export async function start(clients: Clients, dir: string, message: string, id: string, host: string): Promise<string> {
-  const reply = await clients.control.start({ dir, prompt: message, id, host });
+// An empty host is the controller's own. Empty overrides leave the harness and model to the Director role.
+export async function start(
+  clients: Clients, dir: string, message: string, id: string, host: string,
+  overrides: { harness?: string; model?: string } = {},
+): Promise<string> {
+  const reply = await clients.control.start({ dir, prompt: message, id, host, ...overrides });
   return reply.id;
 }

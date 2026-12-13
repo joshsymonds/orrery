@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -189,7 +191,7 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 	if err != nil {
 		return "", fmt.Errorf("list work of %s: %w", host, err)
 	}
-	for _, item := range items {
+	for _, item := range slices.Backward(items) {
 		if item.Kind != kind {
 			continue
 		}
@@ -198,6 +200,13 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 			return "", workErr
 		}
 		if sameHolder(held.GetFollow(), work.GetFollow()) {
+			launch, launchErr := k.holderLaunch(ctx, host, work.GetFollow(), math.MaxInt64)
+			if launchErr != nil {
+				return "", launchErr
+			}
+			if item.ID < launch {
+				break // All earlier follows belong to a different process too.
+			}
 			id := strconv.FormatInt(item.ID, 10)
 			if err = k.cfg.Store.RaiseFollowReplayFrom(ctx, host, id, work.GetFollow().GetReplayFrom()); err != nil {
 				return "", fmt.Errorf("follow on %s: %w", host, err)
@@ -434,7 +443,8 @@ func (k *Keeper) Cursor(ctx context.Context, host string, cursor *fleetv1.Cursor
 
 // Written returns the write ids that the holder of the session that the follow named follow on host belongs to has applied, as
 // the controller holds them: each write Work of a follow of that session that the host answered ok, a duplicate answer included.
-// The writes of every follow of the session count, since a follow that is queued again leaves its writes under its earlier id.
+// Count earlier follows of this process, since requeueing a follow leaves its writes under the earlier id.
+// A replacement process reuses the session id but has a new stream and its own handshake.
 // Each id is listed once, in the order its first write was queued. A write that is unsettled, or that the host did not answer
 // ok, is not listed, so the controller delivers it again.
 func (k *Keeper) Written(ctx context.Context, host, follow string) ([]string, error) {
@@ -453,21 +463,63 @@ func (k *Keeper) Written(ctx context.Context, host, follow string) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	sessionFollows, err := k.followIDsOf(ctx, host, held.GetFollow())
+	sessionFollows, err := k.followIDsOf(ctx, host, held.GetFollow(), id)
 	if err != nil {
 		return nil, err
 	}
 	return k.appliedWrites(ctx, host, sessionFollows)
 }
 
-// followIDsOf returns the ids, in decimal, of the follows of host whose holder is the holder that held names.
-func (k *Keeper) followIDsOf(ctx context.Context, host string, held *fleetv1.Follow) (map[string]bool, error) {
+// holderLaunch finds the successful launch preceding a follow, in inbox order.
+// A refusal (including HOLDER_LIVE) starts no new process. Directory-only follows
+// are gate holders, not sessions, and have no session launch.
+func (k *Keeper) holderLaunch(ctx context.Context, host string, held *fleetv1.Follow, before int64) (int64, error) {
+	if held.GetSession() == "" {
+		return 0, nil
+	}
+	launches, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_LAUNCH)
+	if err != nil {
+		return 0, fmt.Errorf("list launches of %s: %w", host, err)
+	}
+	for _, item := range slices.Backward(launches) {
+		if item.ID >= before || item.Settled.IsZero() {
+			continue
+		}
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return 0, workErr
+		}
+		if work.GetLaunch().GetSession() != held.GetSession() {
+			continue
+		}
+		result := &fleetv1.Result{}
+		if err = proto.Unmarshal(item.Result, result); err != nil {
+			return 0, fmt.Errorf("decode the result of launch %d of %s: %w", item.ID, host, err)
+		}
+		if result.GetOk() {
+			return item.ID, nil
+		}
+	}
+	return 0, nil
+}
+
+// followIDsOf returns the ids, in decimal, of this holder's follows through the requested follow.
+func (k *Keeper) followIDsOf(
+	ctx context.Context, host string, held *fleetv1.Follow, id int64,
+) (map[string]bool, error) {
+	launch, err := k.holderLaunch(ctx, host, held, id)
+	if err != nil {
+		return nil, err
+	}
 	follows, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_FOLLOW)
 	if err != nil {
 		return nil, fmt.Errorf("list follows of %s: %w", host, err)
 	}
 	ids := make(map[string]bool)
 	for _, item := range follows {
+		if item.ID < launch || item.ID > id {
+			continue
+		}
 		fw, workErr := workOf(item)
 		if workErr != nil {
 			return nil, workErr

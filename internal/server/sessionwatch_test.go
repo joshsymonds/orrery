@@ -239,10 +239,12 @@ func TestSessionWatchFirstDeltaResetsWithNewestItems(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	addEngine(t, s)
+	applyEngineOps(t, s, store.EngineAdd{ID: eventEngine, Dir: "/a", State: "idle", Harness: "codex", Model: "gpt-5"})
 	seedSessionReplies(t, s, 3)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
+	session := promptedEngineSession("idle")
+	session.Harness, session.Model = "codex", "gpt-5"
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 2))
 	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
@@ -252,7 +254,7 @@ func TestSessionWatchFirstDeltaResetsWithNewestItems(t *testing.T) {
 		Items:      []*orreryv1.ConversationItem{reply(2), reply(3)},
 		State: &orreryv1.ConversationState{
 			Origin:  "fix the bug",
-			Session: promptedEngineSession("idle"),
+			Session: session,
 		},
 	})
 }

@@ -80,12 +80,11 @@ const stepDefaultModelLimit = 60 * time.Minute
 // its prompt is built from Prompt. Such a start is refused unless it is read-only and leaves Agent, Schema and
 // DoneValue empty.
 //
-// Agents, when set, is the JSON object of inline agent definitions the step's claude is started with as its --agents
-// argument, and Agent may name one of them: the step then runs that inline definition. Otherwise Agent names a role the
-// role file defines, read on the controller at each spawn, and the step runs it as the role's name with the role's
-// rendering as --agents (see session.StepAgents) and its effort as --effort, with no --model. Agents is stored, and
-// a respawn of the step passes it again, or the role again when Agent is not one of them. Agents that is not a JSON
-// object whose every member is a JSON object is refused with an error matching ErrBadAgents, and nothing is stored.
+// Agents, when set, is a JSON object of inline definitions. Agent selects an inline definition or, if none,
+// a role read on the controller at each spawn. The step stores Agents for respawn. Claude receives the original
+// --agents JSON or the role's rendering (see session.StepAgents) and --effort, without --model. Codex receives
+// the selected model, effort, instructions, tool policy and schema directly. Invalid definitions are refused
+// with an error matching ErrBadAgents before anything is stored.
 //
 // AgentGate, when set, is an agent gate given as data in place of a named gate, and the step runs it as a named agent
 // gate does, without reading any gates or project file. Such a start is refused unless it is read-only and leaves
@@ -595,26 +594,23 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hosts:      s.hosts, roots: s.roots,
 		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
 	}
-	sessionHost := stepSessionHost(hostName, s.host)
-	step := StepSession{
-		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: sessionHost, Files: host, Role: start.Role, Section: promptSection(start),
-	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
 			return s.refuseStart(ctx, id, cfg.cleanup, err)
 		}
-		step.Dir = cfg.dir
 	} else {
 		cfg.dir = start.Workspace
 	}
-	if err = s.bindHaiku(ctx, host, &cfg, step.Dir); err != nil {
+	if err = s.bindHaiku(ctx, host, &cfg, cfg.dir); err != nil {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}
 
 	run := newStepRun(cfg)
-	step.Observer = run
-	step.Ops = []store.EngineOp{add}
+	step := StepSession{
+		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
+		Schema: offered, Host: stepSessionHost(hostName, s.host), Files: host, ReadOnly: start.ReadOnly,
+		Role: start.Role, Section: promptSection(start), Observer: run, Ops: []store.EngineOp{add},
+	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		return s.startFailed(ctx, id, run, err)
 	}

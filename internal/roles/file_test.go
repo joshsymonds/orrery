@@ -212,18 +212,57 @@ func TestRoleFileUnknownKeyNamesPathAndKey(t *testing.T) {
 	}
 }
 
+func TestRoleFileCodexWriterAlongsideClaudeDirector(t *testing.T) {
+	t.Parallel()
+	xdg := t.TempDir()
+	writeRoleDefinitions(t, xdg, `[director]
+harness = "claude"
+[implementer]
+harness = "codex"
+model = "example-coder"
+effort = "high"
+writer_guide = "Build the feature."
+prompt = "Implement the proof."
+[implementer.tools]
+allow = []
+deny = ["Bash"]
+`)
+	file, err := Read(roleFileGetenv(xdg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Role{
+		Name: "implementer", Harness: HarnessCodex, Model: "example-coder", Effort: "high",
+		WriterGuide: "Build the feature.", Prompt: "Implement the proof.", Allow: []string{}, Deny: []string{"Bash"},
+	}
+	if got, err := file.Writer(want.Name); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Writer = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestRoleFileUnknownHarnessNamesPathAndClaude(t *testing.T) {
 	t.Parallel()
 	xdg := t.TempDir()
-	path := writeRoleDefinitions(t, xdg, "[implementer]\nharness = \"codex\"\n")
+	path := writeRoleDefinitions(t, xdg, "[implementer]\nharness = \"unknown\"\n")
 
 	_, err := Get(roleFileGetenv(xdg), "implementer")
 	if err == nil {
-		t.Fatal("Get with harness codex returned no error")
+		t.Fatal("Get with harness unknown returned no error")
 	}
-	for _, want := range []string{path, "codex", HarnessClaude} {
+	for _, want := range []string{path, "unknown", HarnessClaude, HarnessCodex} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+}
+
+func TestRoleFileInvalidHarnessDoesNotFallBack(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{`""`, `"unknown"`, `false`, `123`} {
+		xdg := t.TempDir()
+		writeRoleDefinitions(t, xdg, "[director]\nharness = "+value+"\n[fallback]\nharness = \"claude\"\n")
+		if _, err := GetOr(roleFileGetenv(xdg), "director", "fallback"); !errors.Is(err, ErrBadHarness) {
+			t.Errorf("harness = %s: %v, want ErrBadHarness", value, err)
 		}
 	}
 }

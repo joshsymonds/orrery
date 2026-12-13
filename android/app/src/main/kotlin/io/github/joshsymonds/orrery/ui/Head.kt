@@ -61,6 +61,7 @@ internal fun Head(
     onUsage: () -> Unit = {},
     presence: HostPresence? = null,
     nowSeconds: Long = 0L,
+    engine: String = "",
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val open = fold == HeadFold.OPEN
@@ -91,6 +92,7 @@ internal fun Head(
             usage = usage,
             onUsage = onUsage,
         )
+        if (open) EngineLine(engine)
         band?.let { MachineBand(it) }
     }
 }

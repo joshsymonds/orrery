@@ -18,7 +18,7 @@ type launchCounter struct {
 }
 
 // Launch counts the launch, and then starts the session on the Local.
-func (c launchCounter) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (c launchCounter) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	*c.launches++
 	return c.Local.Launch(ctx, spec)
 }
@@ -30,7 +30,7 @@ type lockedHolders struct {
 }
 
 // Launch fails with holder.ErrLocked, as a holder launch does when the session's lock is held.
-func (lockedHolders) Launch(context.Context, holderhost.Spec) (*session.Session, error) {
+func (lockedHolders) Launch(context.Context, holderhost.Spec) (*session.Attached, error) {
 	return nil, fmt.Errorf("session: start process: %w", holder.ErrLocked)
 }
 

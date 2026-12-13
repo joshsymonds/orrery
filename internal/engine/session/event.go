@@ -24,6 +24,7 @@ type Line struct {
 // its init line lists, in the same order. Agents is nil when the init line has no agents field, and Tools is
 // nil when it has no tools field.
 type Started struct {
+	Model          string
 	SessionID      string
 	PermissionMode string
 	Agents         []string
@@ -57,6 +58,7 @@ func (ThinkingDelta) isEvent() {}
 // ToolCallStarted reports that a tool call's content block began: its tool use id and tool name. It
 // is keyed the same way as TextDelta.
 type ToolCallStarted struct {
+	Action          ToolAction
 	MessageID       string
 	Index           int
 	ParentToolUseID string
@@ -83,6 +85,7 @@ const (
 // block carries its text and never its signature. APIError is the API error the block's message carries, such as
 // "invalid_request" on a refused prompt, and is empty when the message carries none.
 type Block struct {
+	Action          ToolAction
 	Kind            BlockKind
 	Role            string
 	MessageID       string
@@ -171,9 +174,10 @@ func (Notice) isEvent() {}
 // status, the rate-limit type it applies to and the time it resets. Kind is empty when the line gives
 // no type and ResetsAt is the zero time when it gives no reset.
 type RateLimit struct {
-	Status   string
-	Kind     string
-	ResetsAt time.Time
+	Utilization *float64 // Fraction used, nil when the provider gave no reading.
+	Status      string
+	Kind        string
+	ResetsAt    time.Time
 }
 
 func (RateLimit) isEvent() {}

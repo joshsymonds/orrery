@@ -101,7 +101,12 @@ func newBlockingSession(t *testing.T, id string, step bool) blockingSession {
 			t.Errorf("stop fake session: %v", err)
 		}
 	})
-	live := &liveSession{id: id, sess: sess, step: step, requests: map[string]struct{}{}}
+	live := &liveSession{
+		id:       id,
+		sess:     &session.Attached{Driver: sess, Harness: "claude"},
+		step:     step,
+		requests: map[string]struct{}{},
+	}
 	return blockingSession{live: live, rec: newRecorder(id)}
 }
 

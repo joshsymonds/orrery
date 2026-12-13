@@ -78,7 +78,7 @@ func testLocal(t *testing.T, claude string, cronHook bool) *Local {
 
 // launch starts the headless session id on l in a new directory, and returns the session and the directory. The
 // session's holder is cleared when the test ends, so no holder outlives the test.
-func launch(t *testing.T, l *Local, id string) (*session.Session, string) {
+func launch(t *testing.T, l *Local, id string) (*session.Attached, string) {
 	t.Helper()
 	dir := t.TempDir()
 	sess, err := l.Launch(t.Context(), Spec{Session: id, Dir: dir})
@@ -95,7 +95,7 @@ func launch(t *testing.T, l *Local, id string) (*session.Session, string) {
 
 // awaitFirstLine receives the first stdout line of sess, which the fake claude writes after it records its arguments. It
 // fails the test when the session ends first.
-func awaitFirstLine(t *testing.T, sess *session.Session) session.Line {
+func awaitFirstLine(t *testing.T, sess session.Driver) session.Line {
 	t.Helper()
 	line, ok := <-sess.Lines()
 	if !ok {

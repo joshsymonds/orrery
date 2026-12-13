@@ -35,6 +35,42 @@ func followItem(t *testing.T, keeper *fleetctl.Keeper) string {
 	return id
 }
 
+// A delayed follow result may leave a prior process's follow unsettled when
+// the replacement starts. A rejected launch never replaces a process.
+func TestFollowReusesOnlyTheCurrentHolder(t *testing.T) {
+	t.Parallel()
+	keeper, st, _ := testKeeper(t, io.Discard)
+	first := followItem(t, keeper)
+	launch := func(host, id string, ok bool) {
+		t.Helper()
+		work := &fleetv1.Work{Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+			Session: id, Native: &fleetv1.LaunchSpec{Harness: "codex"},
+		}}}
+		result := resultReport(queueRaw(t, st, host, fleetv1.WorkKind_WORK_KIND_LAUNCH, work))
+		if !ok {
+			result.GetResult().Ok = false
+			result.GetResult().ResultCode = fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE
+		}
+		if _, err := keeper.Report(t.Context(), host, result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launch("c", followSession, true)
+	launch(followHost, "another", true)
+	launch(followHost, followSession, false)
+	if got := followItem(t, keeper); got != first {
+		t.Fatalf("unrelated or refused launch replaced follow %s with %s", first, got)
+	}
+	launch(followHost, followSession, true)
+	second := followItem(t, keeper)
+	if second == first {
+		t.Fatalf("replacement reused old follow %s", first)
+	}
+	if got := followItem(t, keeper); got != second {
+		t.Fatalf("follow changed within the replacement: %s to %s", second, got)
+	}
+}
+
 // followPush reports one push of the stdout of follow, from offset, with data, as followHost sends it, and returns the answer. It
 // fails the test when the report is refused.
 func followPush(

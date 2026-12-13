@@ -97,6 +97,16 @@ writer_guide = "Prefer for substantial changes."
 
 [astra-medium.tools]
 allow = []
+
+[native]
+harness = "codex"
+model = "gpt-5"
+effort = "medium"
+prompt = "Check the change."
+
+[native.tools]
+allow = []
+deny = ["Agent"]
 EOF
 
 cat > "$agents/planner.md" <<'EOF'
@@ -131,7 +141,7 @@ disallowedTools: Bash
 Review the change.
 EOF
 
-# The output of `orrery roles --file`, as the candidate prints it. Each role's step line carries its --agents JSON.
+# The output of `orrery roles --file`, including the native Codex config and Claude's --agents JSON.
 cat > "$fix/roles-match.txt" <<'EOF'
 role astra-medium
   harness: claude
@@ -163,6 +173,16 @@ role judge
   tools.deny: none
   step: --agents {"judge":{"description":"orrery role judge","prompt":"Judge the evidence."}} --agent judge --strict-mcp-config
   director: --append-system-prompt Judge the evidence.
+role native
+  harness: codex
+  model: gpt-5
+  effort: medium
+  prompt:
+    Check the change.
+  tools.allow: none
+  tools.deny: Agent
+  step: codex app-server config: {"harness":"codex","model":"gpt-5","effort":"medium","prompt":"Check the change.","tools":[],"disallowedTools":["Agent"]}
+  director: codex app-server config: {"harness":"codex","model":"gpt-5","effort":"medium","prompt":"Check the change.","tools":[],"disallowedTools":["Agent"]}
 role planner
   harness: claude
   model: opus
@@ -376,7 +396,7 @@ expect "match: the read leaves the store files unchanged" "$state_before" \
 # roles.toml nor the interactive agents are needed to verify the step arguments.
 run_registry() {
     out=$(env -i PATH="$PATH" HOME="$fix/empty-home" ORRERY_BIN="$fix/bin/orrery" ROLE_OUT="$1" \
-        ROLE_DEFINITIONS="$config/role-definitions.toml" ORRERY_STORE="$fix/store.db" "$script" 2>&1)
+        ROLE_DEFINITIONS="${2:-$config/role-definitions.toml}" ORRERY_STORE="$fix/store.db" "$script" 2>&1)
     status=$?
 }
 run_registry "$fix/roles-match.txt"
@@ -384,6 +404,28 @@ expect "registry alone: every role agrees with its step arguments" "$out (exit $
 expect "registry alone: checks model, effort, prompt, tools and director" "$out" \
     all_lines "$out" "planner model same" "planner effort same" "planner prompt same" "planner tools same" \
     "director defined with nothing set"
+expect "registry alone: Codex keeps its native config, including an empty allow list" "$out" \
+    all_lines "$out" "native model same" "native effort same" "native prompt same" "native tools same"
+sed '/^  step: codex/s/"tools":\[\]/"tools":["StructuredOutput"]/' "$fix/roles-match.txt" > "$fix/roles-native-tools.txt"
+run_registry "$fix/roles-native-tools.txt"
+expect "registry alone: adding a Claude tool to the Codex role fails" "$out (exit $status)" test "$status" -ne 0
+expect "registry alone: names the wrong native tool list" "$out" has_text "$out" 'native tools differs:'
+sed 's/^  step: codex .*/  step: --effort medium --agents {"native":{"model":"gpt-5","effort":"medium","prompt":"Check the change.","tools":[],"disallowedTools":["Agent"]}} --agent native --strict-mcp-config/' \
+    "$fix/roles-match.txt" > "$fix/roles-native-harness.txt"
+run_registry "$fix/roles-native-harness.txt"
+expect "registry alone: wrong harness fails even with identical fields" "$out (exit $status)" test "$status" -ne 0
+expect "registry alone: names both harnesses" "$out" has_line "$out" 'native harness differs: role "claude", registry "codex"'
+# A configured native Director must match both the registry and its session rendering.
+sed '/^\[director\]$/,+1c\[director]\nharness = "codex"\nmodel = "gpt-6.3-astra"\neffort = "high"' \
+    "$config/role-definitions.toml" > "$fix/director.toml"
+sed '/^role director$/,/^  director:/c\role director\n  step: codex app-server config: {"harness":"codex","model":"gpt-6.3-astra","effort":"high"}\n  director: codex app-server config: {"harness":"codex","model":"gpt-6.3-astra","effort":"high"}' \
+    "$fix/roles-match.txt" > "$fix/director.txt"
+run_registry "$fix/director.txt" "$fix/director.toml"
+expect "native Director: matches the registry" "$out (exit $status)" test "$status" -eq 0
+sed '/^  director:/s/gpt-6.3-astra/gpt-5/' "$fix/director.txt" > "$fix/director-wrong.txt"
+run_registry "$fix/director-wrong.txt" "$fix/director.toml"
+expect "native Director: changing only the conversation model fails" "$out (exit $status)" test "$status" -ne 0
+expect "native Director: reports the conversation mismatch" "$out" has_text "$out" 'director: Codex Director config differs'
 # The session flag and the selected agent's JSON must agree, even if one still matches the registry.
 sed 's/^  step: --effort high /  step: --effort low /' "$fix/roles-match.txt" > "$fix/roles-effort.txt"
 run_registry "$fix/roles-effort.txt"

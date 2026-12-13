@@ -474,6 +474,7 @@ internal fun SessionScreen(
                 presence = presence,
                 nowSeconds = nowSeconds,
             )
+            EngineLine(engineLabel(pane, stepRow))
             detail?.let { shown ->
                 ContextBand(
                     detail = shown,
@@ -498,6 +499,7 @@ internal fun SessionScreen(
                         dir = lastPathElement(shown.cwd),
                         host = shown.host.ifEmpty { servingHost },
                         title = shown.label.ifEmpty { shown.command },
+                        engine = engineLabel(shown),
                         context = conversation?.context,
                         note = refreshFailure?.let(::refreshFailedText) ?: headNote,
                         fold = fold,

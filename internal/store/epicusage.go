@@ -11,15 +11,16 @@ import (
 )
 
 // EpicUsageSession is one session whose usage an epic spent. Session names the sessions row with that id, and
-// ClaudeSession is that row's claude_session, or "" when the row is gone. Shared is true for the session that steers
-// the epic or, for a record epic, that called the epic's steps, and false for a step of the epic.
+// ClaudeSession is its ledger key (a native thread id or Claude session id), or "" when the row is gone.
+// Shared is true for the session that steers the epic or, for a record epic, that called the epic's steps,
+// and false for a step of the epic.
 type EpicUsageSession struct {
 	Session       string
 	ClaudeSession string
 	Shared        bool
 }
 
-// SessionClaude returns the claude_session of the sessions row with id, of any kind, and true. It returns "" and false,
+// SessionClaude returns the ledger key of the sessions row with id, of any kind, and true. It returns "" and false,
 // and no error, when no row has the id. It returns an error that matches ErrUnavailable when the file is missing or the
 // database is busy. It never creates the file and never writes the database.
 func (r *Reader) SessionClaude(ctx context.Context, id string) (string, bool, error) {
@@ -40,7 +41,7 @@ func (r *Reader) SessionClaude(ctx context.Context, id string) (string, bool, er
 	return claude, found, nil
 }
 
-// readSessionClaude reads the claude_session of the row with id in one read transaction.
+// readSessionClaude reads the ledger key of the row with id in one read transaction.
 func readSessionClaude(ctx context.Context, db *sql.DB, id string) (string, bool, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -104,7 +105,7 @@ func readEpicUsageSessions(ctx context.Context, db *sql.DB, epic string) ([]Epic
 	stepIDs := make(map[string]bool, len(steps))
 	for _, step := range steps {
 		stepIDs[step.Session] = true
-		listed = append(listed, EpicUsageSession{Session: step.Session, ClaudeSession: step.ClaudeSession})
+		listed = append(listed, EpicUsageSession{Session: step.Session, ClaudeSession: step.UsageKey})
 	}
 	for _, session := range shared {
 		if !stepIDs[session.Session] {
@@ -122,7 +123,7 @@ func epicSharedSessions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 		return nil, fmt.Errorf("read steerer of epic %s: %w", epic, err)
 	}
 	if err == nil && steerer.Session != "" {
-		return []EpicUsageSession{{Session: steerer.Session, ClaudeSession: steerer.ClaudeSession, Shared: true}}, nil
+		return []EpicUsageSession{{Session: steerer.Session, ClaudeSession: steerer.UsageKey, Shared: true}}, nil
 	}
 	callers, err := queries.ListEpicCallerSessions(ctx, epic)
 	if err != nil {
@@ -131,7 +132,7 @@ func epicSharedSessions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	shared := make([]EpicUsageSession, 0, len(callers))
 	for _, caller := range callers {
 		shared = append(shared, EpicUsageSession{
-			Session: caller.Session, ClaudeSession: caller.ClaudeSession, Shared: true,
+			Session: caller.Session, ClaudeSession: caller.UsageKey, Shared: true,
 		})
 	}
 	return shared, nil
@@ -175,8 +176,8 @@ func (r *Reader) readClaudeSessionChunks(
 	})
 }
 
-// StepEpics returns, for each Claude session in claudeSessions, the ids of the epics whose step sessions ran on it,
-// sorted. A Claude session no step ran on has no entry. An empty id is skipped, and a duplicate is read once. It runs
+// StepEpics returns, for each ledger key in claudeSessions, the sorted ids of the epics whose steps ran on it.
+// A key no step ran on has no entry. An empty id is skipped, and a duplicate is read once. It runs
 // no query when no id is left. It returns an error that matches ErrUnavailable when the file is missing or the database
 // is busy. It never creates the file and never writes the database.
 func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[string][]string, error) {
@@ -188,7 +189,7 @@ func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[st
 				return fmt.Errorf("list step epics: %w", readErr)
 			}
 			for _, row := range rows {
-				epics[row.ClaudeSession] = append(epics[row.ClaudeSession], row.Epic)
+				epics[row.UsageKey] = append(epics[row.UsageKey], row.Epic)
 			}
 			return nil
 		})
@@ -205,8 +206,8 @@ type SessionUse struct {
 	Agent string
 }
 
-// SessionUses returns, for each Claude session in claudeSessions that an orrery session carries, what that session
-// was. When several sessions carry one Claude session, the one with the least id answers. A Claude session no orrery
+// SessionUses returns, for each ledger key in claudeSessions that an orrery session carries, what that session
+// was. When several sessions carry one key, the one with the least id answers. A ledger key no orrery
 // session carries has no entry. An empty id is skipped, and a duplicate is read once. It runs no query when no id is
 // left. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It never
 // creates the file and never writes the database.
@@ -219,8 +220,8 @@ func (r *Reader) SessionUses(ctx context.Context, claudeSessions []string) (map[
 				return fmt.Errorf("list session uses: %w", readErr)
 			}
 			for _, row := range rows {
-				if _, answered := uses[row.ClaudeSession]; !answered {
-					uses[row.ClaudeSession] = SessionUse{Kind: row.Kind, Agent: row.Agent}
+				if _, answered := uses[row.UsageKey]; !answered {
+					uses[row.UsageKey] = SessionUse{Kind: row.Kind, Agent: row.Agent}
 				}
 			}
 			return nil

@@ -122,6 +122,18 @@ func TestTwoTurnsFixtureSequence(t *testing.T) {
 	}
 }
 
+func TestStartedCarriesInitModel(t *testing.T) {
+	t.Parallel()
+	got := translateLines(t, newTranslator(),
+		`{"type":"system","subtype":"init","session_id":"session_1","model":"example-effective-model"}`,
+		`{"type":"system","subtype":"init","session_id":"session_1"}`,
+	)
+	requireEvents(t, got, []Event{
+		Started{SessionID: "session_1", Model: "example-effective-model"},
+		Started{SessionID: "session_1"},
+	})
+}
+
 func TestStartedCarriesInitAgents(t *testing.T) {
 	t.Parallel()
 	tr := newTranslator()
@@ -192,6 +204,36 @@ func TestInterleavedSubagentStreamsKeepTheirMessage(t *testing.T) {
 	})
 }
 
+func TestClaudeToolActions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		action ToolAction
+	}{
+		{"Bash", ActionCommand},
+		{"Edit", ActionEdit},
+		{"Write", ActionEdit},
+		{"MultiEdit", ActionEdit},
+		{"NotebookEdit", ActionEdit},
+		{"mcp__example__Bash", ActionMCP},
+		{"Read", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			block := `{"type":"tool_use","id":"toolu_1","name":"` + tc.name + `","input":{}}`
+			got := translateLines(t, newTranslator(),
+				`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":`+block+`}}`,
+				`{"type":"assistant","message":{"id":"msg_1","role":"assistant","content":[`+block+`]}}`,
+			)
+			requireEvents(t, got, []Event{
+				ToolCallStarted{ToolUseID: "toolu_1", Name: tc.name, Action: tc.action},
+				Block{Kind: BlockToolCall, Role: "assistant", MessageID: "msg_1", ToolUseID: "toolu_1",
+					Name: tc.name, Action: tc.action, Input: json.RawMessage(`{}`)},
+			})
+		})
+	}
+}
+
 func TestAssistantLineBlocksKeepOrderAndDropSignature(t *testing.T) {
 	t.Parallel()
 	tr := newTranslator()
@@ -219,7 +261,7 @@ func TestAssistantLineBlocksKeepOrderAndDropSignature(t *testing.T) {
 		},
 		Block{
 			Kind: BlockToolCall, Role: "assistant", MessageID: "msg_asst", ParentToolUseID: "toolu_task",
-			ToolUseID: "toolu_bash", Name: "Bash", Input: json.RawMessage(`{"command":"ls"}`),
+			ToolUseID: "toolu_bash", Name: "Bash", Action: ActionCommand, Input: json.RawMessage(`{"command":"ls"}`),
 		},
 	})
 }

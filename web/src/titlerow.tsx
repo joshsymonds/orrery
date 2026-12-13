@@ -42,6 +42,7 @@ export function TitleRow({
   glyph,
   blocker,
   blockerTone,
+  engine,
   strip,
   note,
   children,
@@ -53,6 +54,7 @@ export function TitleRow({
   glyph?: string;
   blocker?: string;
   blockerTone?: WordTone;
+  engine?: string;
   strip?: ComponentChildren;
   note?: string;
   children?: ComponentChildren;
@@ -106,6 +108,7 @@ export function TitleRow({
           {blocker ? <span class={pillClass("blocker", blockerTone)}>{blocker}</span> : null}
           <div class="acts">{children}</div>
         </div>
+        {engine && <div class="session-engine">{engine}</div>}
         {strip}
       </header>
       {note ? (

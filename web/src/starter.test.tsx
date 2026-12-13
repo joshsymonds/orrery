@@ -209,9 +209,9 @@ async function click(element: HTMLElement): Promise<void> {
   });
 }
 
-async function chooseHost(select: HTMLSelectElement, host: string): Promise<void> {
+async function chooseValue(select: HTMLSelectElement, value: string): Promise<void> {
   await act(() => {
-    select.value = host;
+    select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
@@ -222,6 +222,42 @@ async function ask(container: HTMLElement, text: string): Promise<void> {
   await typeInto(box, text);
   await pressKey(box, "Enter");
 }
+
+test("Starter: harness and model are independent overrides, editable after refusal on the phone", (t) =>
+  withStarter(t.signal, { folder: api.dir, sheet: true }, async (container, services) => {
+    const harness = container.querySelector<HTMLSelectElement>('select[aria-label="Harness"]');
+    const model = container.querySelector<HTMLInputElement>('input[aria-label="Model"]');
+    assert.ok(harness, "the Starter offers a harness choice");
+    assert.ok(model, "the Starter accepts a native model ID");
+    assert.deepEqual([...harness.options].map((option) => [option.value, option.textContent]), [
+      ["", "Director default"], ["claude", "Claude Code"], ["codex", "Codex"],
+    ]);
+    assert.equal(harness.value, "");
+    assert.equal(model.value, "");
+    await typeInto(promptBox(container), prompt);
+    services.startError = new ConnectError("internal details", Code.InvalidArgument);
+    await chooseValue(harness, "codex");
+    await typeInto(model, "  example-native  ");
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(alertTexts(container), [startFailure]);
+    assert.equal(harness.value, "codex");
+    assert.equal(model.value, "  example-native  ");
+    await chooseValue(harness, "claude");
+    await typeInto(model, "  ");
+    await click(startButton(container));
+    await act(turn);
+    await chooseValue(harness, "");
+    await typeInto(model, "example-model-only");
+    services.startError = null;
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map((call) => [call.harness, call.model]), [
+      ["codex", "example-native"], ["claude", ""], ["", "example-model-only"],
+    ]);
+    assert.equal(new Set(services.startCalls.map((call) => call.id)).size, 1);
+    assert.deepEqual(alertTexts(container), []);
+  }));
 
 test("HostsWebStarter: Enter in the prompt calls Picker.Propose with the prompt", (t) =>
   withStarter(t.signal, {}, async (container, services) => {
@@ -342,7 +378,7 @@ test("HostsWebStarter: a folder typed on a chosen host closes the list, and Star
     services.places = [api, web];
     await ask(container, prompt);
     await untilTurn(t.signal, () => optionsOf(container).length === 2, "the proposals are listed");
-    await chooseHost(hostSelect(container), "dock");
+    await chooseValue(hostSelect(container), "dock");
     await untilTurn(t.signal, () => optionsOf(container).length === 0, "choosing a host closes the list");
     assert.ok(
       textOf(container).includes("The folder is checked on dock when the session starts."),
@@ -376,6 +412,8 @@ test("HostsWebStarter: Start after a picked proposal sends its host, folder, pro
     assert.equal(call.host, "dock", "Control.Start names the picked proposal's host");
     assert.equal(call.dir, "/work/web", "Control.Start names the picked proposal's folder");
     assert.equal(call.prompt, prompt, "Control.Start carries the prompt");
+    assert.equal(call.harness, "", "Control.Start keeps the Director harness by default");
+    assert.equal(call.model, "", "Control.Start keeps the Director model by default");
     assert.match(call.id, /^[0-9a-f]{32}$/, "Control.Start carries a start id of 32 hex digits");
   });
 });

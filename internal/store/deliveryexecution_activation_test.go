@@ -14,7 +14,7 @@ func TestDeliveryHoldsMigrationLeavesHistoricalHoldsAlone(t *testing.T) {
 	s, provider := storeAtVersion(t, 233)
 	row := fullEpic("repo/held")
 	row.Phase = PhaseHeld
-	createEpic(t, s, row)
+	createHistoricalChange(t, s, row)
 	if _, err := provider.UpTo(t.Context(), 234); err != nil {
 		t.Fatal(err)
 	}

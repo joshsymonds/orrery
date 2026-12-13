@@ -17,6 +17,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
@@ -31,7 +32,7 @@ const sessionURLFlag = "--url"
 const sessionVerbUsage = "session: want a verb: start, say, answer, interrupt, stop, seen, or watch"
 
 // sessionStartForm names the arguments of `session start`.
-const sessionStartForm = "[--model MODEL] DIR PROMPT"
+const sessionStartForm = "[--harness claude|codex] [--model MODEL] DIR PROMPT"
 
 // Argument counts of the session verbs that take arguments after the verb.
 const (
@@ -121,26 +122,37 @@ func session(
 
 // sessionStartArgs is the parsed arguments of `session start`.
 type sessionStartArgs struct {
-	model  string
-	dir    string
-	prompt string
+	harness string
+	model   string
+	dir     string
+	prompt  string
 }
 
-// parseStartArgs reads `[--model MODEL] DIR PROMPT`. It returns false when args have another form.
+// parseStartArgs accepts the two overrides in either order. Omitted values are resolved by the Director role.
 func parseStartArgs(args []string) (sessionStartArgs, bool) {
 	var start sessionStartArgs
-	if len(args) >= sessionTwoArgs && args[0] == "--model" {
-		start.model = args[1]
+	for len(args) >= sessionTwoArgs {
+		switch args[0] {
+		case "--harness":
+			if start.harness != "" || roles.CheckHarness(args[1]) != nil {
+				return sessionStartArgs{}, false
+			}
+			start.harness = args[1]
+		case "--model":
+			if start.model != "" || args[1] == "" {
+				return sessionStartArgs{}, false
+			}
+			start.model = args[1]
+		default:
+			start.dir, start.prompt = args[0], args[1]
+			return start, len(args) == sessionTwoArgs
+		}
 		args = args[sessionTwoArgs:]
 	}
-	if len(args) != sessionTwoArgs {
-		return sessionStartArgs{}, false
-	}
-	start.dir, start.prompt = args[0], args[1]
-	return start, true
+	return sessionStartArgs{}, false
 }
 
-// sessionStart sends the start RPC for `session start [--model MODEL] DIR PROMPT` and writes the new id to out.
+// sessionStart sends the start RPC for `session start` and writes the new id to out.
 func sessionStart(
 	ctx context.Context,
 	clock rpcretry.Clock,
@@ -167,10 +179,11 @@ func sessionStart(
 	attempt := askingAttempt(daemonSocket, func(callCtx context.Context) error {
 		var callErr error
 		resp, callErr = client.Start(callCtx, connect.NewRequest(&v1.StartRequest{
-			Dir:    dir,
-			Prompt: start.prompt,
-			Model:  start.model,
-			Id:     id,
+			Dir:     dir,
+			Prompt:  start.prompt,
+			Harness: start.harness,
+			Model:   start.model,
+			Id:      id,
 		}))
 		return errors.Join(callErr)
 	})

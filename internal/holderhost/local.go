@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/stamp"
 )
 
@@ -31,6 +32,10 @@ type LocalConfig struct {
 	Shell string
 	// Claude is the claude binary, an absolute path.
 	Claude string
+	// Codex is the app-server executable. Empty resolves codex on this host's PATH at launch.
+	Codex string
+	// Socket names the host's daemon socket for the Codex MCP server. Empty uses protocol.SocketPath's environment.
+	Socket string
 	// Environ is the environment each session inherits, as session.Config takes it.
 	Environ []string
 	// StateDir is the state directory. Each session's holder directory is under StateDir/holders, as holder.Launch and
@@ -70,13 +75,19 @@ func (l *Local) SetAttachTimeout(d time.Duration) {
 	l.attachTimeout.Store(int64(d))
 }
 
-// Launch starts the session that spec describes on this machine under a holder in StateDir/holders, as session.Start
-// does with the claude, shell, environment and state directory of the Local's configuration. claude is resolved with
-// exec.LookPath at each launch. A step's settings carry the stamp's env and exclude the owner's CLAUDE.md; any other
-// session's settings carry the cron hook only when the Local's CronHook is set. A step's MCP config names orrery's step
-// MCP server, run by the orrery binary this host resolves with holder.Binary(""). Settings or an MCP config that cannot
-// be read or resolved fail the launch before claude runs.
-func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error) {
+// Launch starts the selected harness under a holder and attaches its controller-side driver.
+// A Codex session never resolves Claude or reads Claude's account stamp.
+func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error) {
+	if spec.Harness == roles.HarnessCodex {
+		process, err := l.LaunchCodex(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		return AttachCodex(ctx, process, spec)
+	}
+	if spec.Harness != "" && spec.Harness != roles.HarnessClaude {
+		return nil, fmt.Errorf("launch %q: %w", spec.Harness, roles.ErrBadHarness)
+	}
 	claude, err := exec.LookPath(l.cfg.Claude)
 	if err != nil {
 		return nil, fmt.Errorf("find claude: %w", err)
@@ -115,7 +126,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error)
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)
 	}
-	return sess, nil
+	return &session.Attached{Driver: sess, Harness: roles.HarnessClaude}, nil
 }
 
 // settings returns the --settings JSON of a launch of spec in spec.Dir. The stamp is looked up under the HOME entry of

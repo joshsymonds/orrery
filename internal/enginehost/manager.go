@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -21,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -178,6 +180,7 @@ type Store interface {
 // means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
 // it names, which a LossJudge is shown for a lost session.
 type Config struct {
+	NativeUsage   *ledger.Ledger
 	Shell         string
 	Claude        string
 	Environ       []string
@@ -242,9 +245,12 @@ type Config struct {
 // working, not done, until the turn claude starts when the task ends. Anything that marks a turn running clears it, and
 // so does an exit, the owner's interrupt and an idle stop; the manager's lock guards it.
 type liveSession struct {
+	hostName       string
+	model          string
+	effort         string
 	id             string
 	dir            string
-	sess           *session.Session
+	sess           *session.Attached
 	host           holderhost.Host
 	rec            *recorder
 	done           chan struct{}
@@ -303,6 +309,7 @@ type liveSession struct {
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
 // events through the Writer. Close stops every session and waits for the pumps.
 type Manager struct {
+	nativeUsage *ledger.Ledger
 	environ     []string
 	holderScope string
 	// hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from. The controller's
@@ -430,6 +437,7 @@ type Manager struct {
 // NewManager returns a Manager for cfg.
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
+		nativeUsage:   cfg.NativeUsage,
 		hostLocks:     remoteLocks(cfg.Hosts),
 		watching:      map[string]context.CancelFunc{},
 		environ:       cfg.Environ,
@@ -501,7 +509,7 @@ func (m *Manager) flushedConsumed(_ context.Context, stored []store.EngineConsum
 
 // consumerOf returns the session of id that holds a process to store a cursor on: a running session, one that is stopping, or a
 // drained one that is kept. It returns nil when the Manager holds none of them.
-func (m *Manager) consumerOf(id string) *session.Session {
+func (m *Manager) consumerOf(id string) *session.Attached {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, held := range []map[string]*liveSession{m.sessions, m.stopping, m.kept} {
@@ -572,17 +580,18 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 }
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
-// An empty Model takes the director role's model, or claude's default. An empty ID mints a session id; a non-empty ID is the id the session takes.
+// An empty Model takes the matching Director role's model or the harness default. An empty ID mints a session id; a non-empty ID is the id the session takes.
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
 type StartRequest struct {
-	Dir    string
-	Prompt string
-	Model  string
-	ID     string
-	Client string
-	Host   string
+	Harness string
+	Dir     string
+	Prompt  string
+	Model   string
+	ID      string
+	Client  string
+	Host    string
 }
 
 // Start starts a session as req describes and returns its id. An empty req.ID mints one. A non-empty req.ID must be 32
@@ -702,14 +711,18 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := m.checkOpen(); err != nil {
 		return "", err
 	}
-	sp := m.directorSpawn(ctx, id, req.Dir, req.Model)
-	sp.host = place.host
+	sp, err := m.directorSpawn(ctx, id, req.Dir, req.Harness, req.Model)
+	if err != nil {
+		return "", err
+	}
+	sp.host, sp.hostName = place.host, place.name
 	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
 	lock := m.hostLock(place.name)
 	lock.Lock()
-	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name}
-	if err := m.writer.Commit(ctx, id, add); err != nil {
+	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name,
+		Harness: sp.harness, Model: sp.model, Effort: sp.effort}
+	if err = m.writer.Commit(ctx, id, add); err != nil {
 		lock.Unlock()
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
@@ -1045,7 +1058,7 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 // Resume sends resumePrompt to the session id as its next prompt, through Say's path, so that its interrupted or lost
 // turn continues on its Claude session. The prompt is recorded with the engine as its sender, not the owner's. It
 // returns an error wrapping ErrNoSession when no engine row has id, and an error wrapping ErrNotResumable, saying which
-// condition failed, when the row is neither interrupted nor lost, or has no Claude session. A refused Resume sends
+// condition failed, when the row is neither interrupted nor lost, or has no saved thread. A refused Resume sends
 // nothing.
 func (m *Manager) Resume(ctx context.Context, id string) error {
 	defer m.calls.enter()()
@@ -1059,7 +1072,10 @@ func (m *Manager) Resume(ctx context.Context, id string) error {
 			stateLost,
 		)
 	}
-	if row.ClaudeSession == "" {
+	if savedThread(row) == "" {
+		if row.Harness == roles.HarnessCodex {
+			return fmt.Errorf("resume session %s: %w: it has no Codex thread", id, ErrNotResumable)
+		}
 		return fmt.Errorf("resume session %s: %w: it has no Claude session", id, ErrNotResumable)
 	}
 	return m.sayAs(ctx, SayRequest{ID: id, Text: resumePrompt}, store.PromptSenderEngine)
@@ -1593,14 +1609,25 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
-	sp, err := m.stepSpawn(StepSession{ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered})
+	sp, err := m.stepSpawn(
+		StepSession{ID: id, Agent: step.Agent, Agents: step.Agents, Schema: offered, ReadOnly: step.ReadOnly},
+	)
 	if err != nil {
+		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
+	}
+	if original := savedHarness(row); sp.harness != original {
+		err = fmt.Errorf(
+			"cannot resume %s step with %s: restore role %q or start a new step",
+			original,
+			sp.harness,
+			step.Agent,
+		)
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	m.mu.Lock()
 	sp.observer = m.stepObservers[id]
 	m.mu.Unlock()
-	sp.claudeSession, sp.host = row.ClaudeSession, place.host
+	sp.threadID, sp.host, sp.hostName = savedThread(row), place.host, place.name
 	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, sp)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
@@ -1680,7 +1707,7 @@ func (m *Manager) Answer(ctx context.Context, id, requestID, answer string) erro
 
 // answerPermission allows or denies the open permission request requestID for answer, which must be allow or deny.
 // It returns ErrBadAnswer, without claiming the request, for any other answer.
-func answerPermission(sess *session.Session, requestID, answer string) error {
+func answerPermission(sess *session.Attached, requestID, answer string) error {
 	switch answer {
 	case "allow":
 		if err := sess.Allow(requestID, nil); err != nil {
@@ -2115,9 +2142,15 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err != nil {
 		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
 	}
-	sp := m.directorSpawn(ctx, row.ID, row.Dir, "")
-	sp.claudeSession = row.ClaudeSession
-	sp.host = place.host
+	sp, err := m.directorSpawn(ctx, row.ID, row.Dir, savedHarness(row), "")
+	if err != nil {
+		return nil, err
+	}
+	if sp.harness == roles.HarnessCodex || sp.crossHarness {
+		sp.model, sp.effort = row.Model, row.Effort
+	}
+	sp.threadID = savedThread(row)
+	sp.host, sp.hostName = place.host, place.name
 	sp.carried = carriedPrompts(owed)
 	live, err := m.spawnLive(ctx, row.ID, row.Dir, sp)
 	if err != nil {
@@ -2159,7 +2192,7 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 		return nil, err
 	}
 	rec := newRecorder(id)
-	rec.claudeSession = sp.claudeSession
+	rec.harness, rec.threadID, rec.model = sp.harness, sp.threadID, sp.model
 	return m.register(ctx, sess, id, dir, sp, rec, nil)
 }
 
@@ -2196,12 +2229,28 @@ func (m *Manager) stepRunning(id string) bool {
 // once. A process that starts after the manager closed is ended (see endClosed), and the error reports the close. An error that returns
 // here leaves nothing registered; a re-adopted session whose prime fails is left running, for the caller to end.
 func (m *Manager) register(
-	ctx context.Context, sess *session.Session, id, dir string, sp spawnSpec, rec *recorder, re *readoption,
+	ctx context.Context, sess *session.Attached, id, dir string, sp spawnSpec, rec *recorder, re *readoption,
 ) (*liveSession, error) {
 	pumpCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	live := &liveSession{id: id, dir: dir, sess: sess, host: sp.host, rec: rec, done: make(chan struct{}),
-		cancel: cancel, step: sp.step, agent: sp.agent, schema: sp.schema != "", observer: sp.observer,
-		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
+	live := &liveSession{
+		id:       id,
+		dir:      dir,
+		sess:     sess,
+		host:     sp.host,
+		hostName: sp.hostName,
+		rec:      rec,
+		done:     make(chan struct{}),
+		model:    sp.model,
+		effort:   sp.effort,
+		cancel:   cancel,
+		step:     sp.step,
+		agent:    sp.agent,
+		schema:   sp.schema != "",
+		observer: sp.observer,
+		requests: map[string]struct{}{},
+		draining: re != nil && re.draining,
+		followed: re != nil && re.followed,
+	}
 	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
 	// step's current one, and the holder is the one it replaced (see errStepRunning).
 	if re != nil && sp.step && m.stepRunning(id) {
@@ -2244,7 +2293,7 @@ func (m *Manager) register(
 // endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
 // holder that Close detaches from is detached, so a re-adoption that answers as the close begins leaves its holder running, as Close
 // does. Any other process is stopped.
-func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Session) error {
+func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Attached) error {
 	var err error
 	if readopted && m.detaches(live) {
 		err = sess.Detach()
@@ -2435,7 +2484,9 @@ func restoredTracker(seeds []callSeed, now time.Time) callTracker {
 			tracker.pause(seed.at, seed.call.id)
 			continue
 		}
-		tracker.startAt(seed.at, seed.at, seed.call.id, seed.call.name, "")
+		tracker.startAt(seed.at, seed.at, session.ToolCallStarted{
+			ToolUseID: seed.call.id, Name: seed.call.name, Action: seed.call.action,
+		})
 		tracker.input(seed.at, seed.call.id, "", seed.call.input)
 	}
 	tracker.advance(now)
@@ -2495,6 +2546,15 @@ func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts 
 		role = promptRoleContinue
 	}
 	for _, prompt := range prompts {
+		// Native history can prove acceptance by a previous holder. Retire the carried
+		// write before its proof is trimmed, without marking a new turn in progress.
+		if live.sess.Applied(prompt.WriteID) {
+			op := store.EngineReconcilePrompt{ID: live.id, WriteID: prompt.WriteID}
+			if err := m.writer.Commit(ctx, live.id, op); err != nil {
+				return fmt.Errorf("reconcile carried prompt of session %s: %w", live.id, err)
+			}
+			continue
+		}
 		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
@@ -2851,6 +2911,11 @@ func checkStart(req StartRequest) error {
 	if req.Prompt == "" {
 		return ErrEmptyPrompt
 	}
+	if req.Harness != "" {
+		if err := roles.CheckHarness(req.Harness); err != nil {
+			return fmt.Errorf("start: %w", err)
+		}
+	}
 	return checkModel(req.Model)
 }
 
@@ -2875,7 +2940,7 @@ func isHexByte(c byte) bool {
 // maxModelBytes is the longest model alias a start may name.
 const maxModelBytes = 64
 
-// checkModel reports whether model is usable. An empty model runs claude's default. Any other model must be 1 to
+// checkModel reports whether model is usable. An empty model leaves the choice to the role or harness. Any other model must be 1 to
 // maxModelBytes bytes of letters, digits and . _ - [ ] :, not starting with -. It returns ErrBadModel otherwise. The
 // model reaches claude's argv, so only these bytes may pass.
 func checkModel(model string) error {
@@ -2979,12 +3044,16 @@ func newWriteID() (string, error) {
 // directorRole is the role a session that is not a step runs under, read from the role file (see directorSpawn).
 const directorRole = "director"
 
-// spawnSpec describes the process a spawn starts: the claude session it resumes, the model it runs, and for a step the
+// spawnSpec describes the process a spawn starts: the provider thread it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
 // step session. The role supplies the effort and, for a Director, the prompt and tool flags. host starts the process.
 // carried holds owner messages still owed, recorded by write id on this launch (see resume).
 type spawnSpec struct {
-	claudeSession      string
+	hostName           string
+	harness            string
+	readOnly           bool
+	threadID           string
+	crossHarness       bool
 	model              string
 	agent              string
 	agents             string
@@ -2999,24 +3068,33 @@ type spawnSpec struct {
 	carried            []store.HolderPrompt
 }
 
-// directorSpawn returns the spawn options of a session id in dir that is not a step, from the director role the role file
-// defines. The role is read through the manager's environment on each call. startModel is the model a start names, which
-// replaces the role's model when it is set; a resume passes "" and takes the role's. When the role cannot be read, the
-// spawn keeps startModel and takes no role option, and the owner is told why (see tellDirectorCause).
-func (m *Manager) directorSpawn(ctx context.Context, id, dir, startModel string) spawnSpec {
+// directorSpawn reads the Director's instructions and policy on each launch. Only a matching
+// harness supplies a default model: a Claude gateway selector is not a Codex model id.
+func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model string) (spawnSpec, error) {
 	role, err := roles.Get(m.getenv, directorRole)
+	if errors.Is(err, roles.ErrBadHarness) {
+		return spawnSpec{}, fmt.Errorf("director: %w", err)
+	}
 	if err != nil {
 		m.tellDirectorCause(ctx, id, dir, err)
-		return spawnSpec{model: startModel}
 	}
-	cfg := session.DirectorConfig(session.Config{}, role, startModel)
+	harness = cmp.Or(harness, role.Harness, roles.HarnessClaude)
+	if checkErr := roles.CheckHarness(harness); checkErr != nil {
+		return spawnSpec{}, fmt.Errorf("director: %w", checkErr)
+	}
+	if role.Harness != harness {
+		role.Model = ""
+	}
+	cfg := session.DirectorConfig(session.Config{}, role, model)
 	return spawnSpec{
+		harness:            harness,
+		crossHarness:       harness != role.Harness,
 		model:              cfg.Model,
 		effort:             cfg.Effort,
 		appendSystemPrompt: cfg.AppendSystemPrompt,
 		tools:              cfg.Tools,
 		disallowedTools:    cfg.DisallowedTools,
-	}
+	}, nil
 }
 
 // tellDirectorCause tells the owner, with a notice of session id in dir, that the director role does not apply and why:
@@ -3045,19 +3123,37 @@ func (m *Manager) getenv(name string) string {
 // The launch of id, which records the write ids sp carries, is committed before the holder starts, so a commit that fails
 // fails the spawn too. The host sp names starts the process (see holderhost.Local.Launch), which resolves claude and builds
 // the process's settings, so settings that cannot be read fail the spawn before claude runs.
-func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*session.Session, error) {
+func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*session.Attached, error) {
 	carried := make([]string, 0, len(sp.carried))
 	for _, prompt := range sp.carried {
 		carried = append(carried, prompt.WriteID)
 	}
-	if err := m.writer.Commit(ctx, id, store.EngineLaunch{ID: id, Carried: carried}); err != nil {
+	if err := m.writer.Commit(
+		ctx,
+		id,
+		store.EngineLaunch{ID: id, Carried: carried, Model: sp.model, Effort: sp.effort},
+	); err != nil {
 		return nil, fmt.Errorf("launch session %s: %w", id, err)
 	}
-	sess, err := sp.host.Launch(ctx, holderhost.Spec{
+	sess, err := sp.host.Launch(ctx, sp.launchSpec(id, dir))
+	if err != nil {
+		return nil, fmt.Errorf("spawn session %s: %w", id, err)
+	}
+	return sess, nil
+}
+
+func (sp spawnSpec) launchSpec(id, dir string) holderhost.Spec {
+	model := sp.model
+	if sp.step && sp.harness == roles.HarnessClaude {
+		// A Claude step's inline agent already names its model.
+		model = ""
+	}
+	return holderhost.Spec{
+		Harness: sp.harness, ReadOnly: sp.readOnly,
 		Session:            id,
 		Dir:                dir,
-		Resume:             sp.claudeSession,
-		Model:              sp.model,
+		Resume:             sp.threadID,
+		Model:              model,
 		Effort:             sp.effort,
 		AppendSystemPrompt: sp.appendSystemPrompt,
 		Tools:              sp.tools,
@@ -3066,11 +3162,7 @@ func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*ses
 		Agents:             sp.agents,
 		Schema:             sp.schema,
 		Step:               sp.step,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("spawn session %s: %w", id, err)
 	}
-	return sess, nil
 }
 
 // pump records the events of one running session, line by line and in order, until its lines close, and tells the owner
@@ -3090,10 +3182,8 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	}
 	m.disarmIdleLocked(live)
 	disarmAllCallLongsLocked(live)
-	if live.holderEnd != nil {
-		// The drain of the session is a stop of it, which the engine's work waits on until the drain has settled its row.
-		m.beginStopLocked(live)
-	}
+	// An exit moves the session to stopping in noteEvent. Keep that claim until any final drain settles the row.
+	exiting := !live.step && live.exited && m.stopping[live.id] == live
 	if !live.step || !live.retired {
 		m.wakeEvent()
 	}
@@ -3106,6 +3196,8 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	}
 	if live.holderEnd != nil {
 		m.drainEnded(ctx, live.id, followedEndOf(*live.holderEnd, live.process))
+	}
+	if exiting {
 		m.endStop(live)
 	}
 	close(live.done)
@@ -3210,6 +3302,7 @@ func (m *Manager) lineOps(
 			m.answerStepRequest(ctx, live, request)
 			continue
 		}
+		m.recordNativeUsage(ctx, live, event)
 		note := m.noteEvent(live, event, true)
 		if !note.record {
 			continue
@@ -3251,7 +3344,7 @@ func (m *Manager) lineOps(
 // one as noteEvent judged it, which knows the commands a Bash call started (see awaitsCommand). A line that holds a turn's end waits until the
 // store has the ops, and the session's replay-from is then set to the line's end. The line that holds the session's exit
 // waits for the store too: the pump ends after it, and a session with no pump is settled from its stored row (see
-// Reconcile), so the row holds what the exit recorded before the session leaves the live set.
+// Reconcile), so the row holds what the exit recorded before the pump leaves the stopping set.
 func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session.Line, ops []store.EngineOp) bool {
 	ended := false
 	if !holdsExit(line) {
@@ -3328,6 +3421,9 @@ func observe(live *liveSession, event session.Event, handed bool, lost *lostExit
 	live.observer.Event(event)
 	switch ev := event.(type) {
 	case session.Started:
+		if live.sess != nil && live.sess.Harness == roles.HarnessCodex {
+			return
+		}
 		switch {
 		case live.step && !initNamesAgent(ev.Agents, live.agent):
 			live.observer.Exited(fmt.Sprintf("claude's init event does not run the step's agent %q", live.agent))
@@ -3477,22 +3573,35 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 		note.turn = turn
 		return note
 	case session.Exited:
-		live.turning = false
-		live.held = false
-		live.ownerInterrupt = false
-		clear(live.requests)
-		clear(live.bashCalls)
-		clear(live.commandTasks)
-		live.listed = nil
-		live.background = false
-		live.awaited = false
-		live.agents = false
-		if live.closing || live.idleStopped || live.retired {
-			return noted{}
-		}
-		live.exited = true
+		return m.noteExitLocked(live, pumping)
 	}
 	return noted{record: true, opened: opened}
+}
+
+// Stop accepting prompts before the exit becomes visible in the store. The pump
+// retains the row for reconciliation, and a new launch waits for its final write.
+func (m *Manager) noteExitLocked(live *liveSession, pumping bool) noted {
+	live.turning = false
+	live.held = false
+	live.ownerInterrupt = false
+	clear(live.requests)
+	clear(live.bashCalls)
+	clear(live.commandTasks)
+	live.listed = nil
+	live.background = false
+	live.awaited = false
+	live.agents = false
+	if live.closing || live.idleStopped || live.retired {
+		return noted{}
+	}
+	live.exited = true
+	// A step stays claimed through its observer's Exited callback: Continue must record
+	// a failed send there, rather than wait for that same callback to allow a respawn.
+	if pumping && !live.step && m.sessions[live.id] == live {
+		delete(m.sessions, live.id)
+		m.beginStopLocked(live)
+	}
+	return noted{record: true}
 }
 
 // noteCallsLocked feeds the main-conversation tool calls of live the event gives, at the manager's clock reading: a call
@@ -3505,7 +3614,7 @@ func (m *Manager) noteCallsLocked(live *liveSession, event session.Event) *callT
 	defer m.syncCallLongsLocked(live, at)
 	switch ev := event.(type) {
 	case session.ToolCallStarted:
-		live.calls.start(at, ev.ToolUseID, ev.Name, ev.ParentToolUseID)
+		live.calls.start(at, ev)
 	case session.Block:
 		if ev.Kind == session.BlockToolCall {
 			live.calls.input(at, ev.ToolUseID, ev.ParentToolUseID, string(ev.Input))
@@ -3596,7 +3705,7 @@ func (m *Manager) noteTurnEndedLocked(live *liveSession, ended session.TurnEnded
 // the stop, so a new holder never starts over this one's directory. The
 // caller holds the lock.
 func (m *Manager) retireLocked(live *liveSession) {
-	if !live.draining || live.retired || live.sending > 0 || live.sess.UnansweredPrompts() > 0 {
+	if !live.draining || live.exited || live.retired || live.sending > 0 || live.sess.UnansweredPrompts() > 0 {
 		return
 	}
 	if live.turning || live.background || len(live.requests) > 0 {
@@ -3639,8 +3748,8 @@ func (m *Manager) untrackStopped(ctx context.Context, live *liveSession) {
 	}
 }
 
-// beginStopLocked registers live, which Release or stopIdle has just taken out of the live set, as stopping until endStop
-// is called once its stop has returned. Until then Close waits for live.stopped, and awaitStopping waits for the holder's
+// beginStopLocked registers live, which Release, stopIdle or an exit just took out of the live set, as stopping until
+// endStop runs after the stop or final drain. Until then Close waits for live.stopped, and awaitStopping waits for the holder's
 // directory, so no stop of this manager is left touching a holder directory that a new holder takes. The caller holds the
 // lock. Its stuck clocks are disarmed, since no call of a session being stopped is noticed.
 func (m *Manager) beginStopLocked(live *liveSession) {

@@ -1,0 +1,37 @@
+# An offline app-server. Each process records its handshake before answering.
+import json
+import os
+from pathlib import Path
+import sys
+
+with open('launches', 'a') as log:
+    print(json.dumps({
+        'argv': sys.argv[1:],
+        'home': os.environ['CODEX_HOME'],
+        'session': os.environ['ORRERY_SESSION'],
+        'leaked': [k for k in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'TMUX', 'ORRERY_SUMMARIZER') if k in os.environ],
+    }), file=log)
+
+initialized = False
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    with open('requests', 'a') as log:
+        print(line, end='', file=log)
+    if method == 'initialize':
+        assert not initialized
+        initialized = True
+        result = {'userAgent': 'test-orrery', 'codexHome': os.environ['CODEX_HOME']}
+    elif method == 'initialized':
+        continue
+    elif method in ('thread/start', 'thread/resume'):
+        params = request['params']
+        result = {'thread': {'id': params.get('threadId', 'example-thread'), 'turns': []},
+                  'model': params['model'], 'cwd': str(Path.cwd()),
+                  'sandbox': {'type': 'readOnly' if params['sandbox'] == 'read-only' else 'workspaceWrite'},
+                  'approvalPolicy': params['approvalPolicy']}
+    elif method == 'mcpServerStatus/list':
+        result = {'data': [{'name': 'orrery', 'tools': {'step_list': {'name': 'step_list'}}}]}
+    else:
+        raise AssertionError(method)
+    print(json.dumps({'id': request['id'], 'result': result}), flush=True)

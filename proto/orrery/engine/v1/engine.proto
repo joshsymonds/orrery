@@ -64,7 +64,7 @@ message StartRequest {
   // The session's first prompt.
   string prompt = 2;
 
-  // The model alias the session runs, such as haiku. Empty runs claude's default.
+  // The model to run. Empty takes the matching Director role's model or the selected harness default.
   string model = 3;
 
   // A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
@@ -99,6 +99,9 @@ message StartRequest {
 
   // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
   optional sint32 place_row = 13;
+
+  // The requested harness (claude or codex). Empty selects the Director role’s harness.
+  string harness = 14;
 }
 
 // StartResponse names the started session.

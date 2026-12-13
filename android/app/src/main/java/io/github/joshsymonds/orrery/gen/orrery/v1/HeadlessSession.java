@@ -36,6 +36,8 @@ public  final class HeadlessSession extends
     symbol_ = "";
     description_ = "";
     startFailure_ = "";
+    harness_ = "";
+    model_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1649,6 +1651,140 @@ public  final class HeadlessSession extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     startFailure_ = value.toStringUtf8();
+
+  }
+
+  public static final int HARNESS_FIELD_NUMBER = 28;
+  private java.lang.String harness_;
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  @java.lang.Override
+  public java.lang.String getHarness() {
+    return harness_;
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHarnessBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(harness_);
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @param value The harness to set.
+   */
+  private void setHarness(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    harness_ = value;
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   */
+  private void clearHarness() {
+
+    harness_ = getDefaultInstance().getHarness();
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @param value The bytes for harness to set.
+   */
+  private void setHarnessBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    harness_ = value.toStringUtf8();
+
+  }
+
+  public static final int MODEL_FIELD_NUMBER = 29;
+  private java.lang.String model_;
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @return The model.
+   */
+  @java.lang.Override
+  public java.lang.String getModel() {
+    return model_;
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getModelBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(model_);
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @param value The model to set.
+   */
+  private void setModel(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    model_ = value;
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   */
+  private void clearModel() {
+
+    model_ = getDefaultInstance().getModel();
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @param value The bytes for model to set.
+   */
+  private void setModelBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    model_ = value.toStringUtf8();
 
   }
 
@@ -3436,6 +3572,144 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 28 [json_name = "harness"];</code>
+     * @return The harness.
+     */
+    @java.lang.Override
+    public java.lang.String getHarness() {
+      return instance.getHarness();
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 28 [json_name = "harness"];</code>
+     * @return The bytes for harness.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHarnessBytes() {
+      return instance.getHarnessBytes();
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 28 [json_name = "harness"];</code>
+     * @param value The harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarness(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHarness(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 28 [json_name = "harness"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHarness() {
+      copyOnWrite();
+      instance.clearHarness();
+      return this;
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 28 [json_name = "harness"];</code>
+     * @param value The bytes for harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarnessBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHarnessBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 29 [json_name = "model"];</code>
+     * @return The model.
+     */
+    @java.lang.Override
+    public java.lang.String getModel() {
+      return instance.getModel();
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 29 [json_name = "model"];</code>
+     * @return The bytes for model.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getModelBytes() {
+      return instance.getModelBytes();
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 29 [json_name = "model"];</code>
+     * @param value The model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModel(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setModel(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 29 [json_name = "model"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearModel() {
+      copyOnWrite();
+      instance.clearModel();
+      return this;
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 29 [json_name = "model"];</code>
+     * @param value The bytes for model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModelBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setModelBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -3481,13 +3755,15 @@ public  final class HeadlessSession extends
             "description_",
             "titleByOwner_",
             "startFailure_",
+            "harness_",
+            "model_",
           };
           java.lang.String info =
-              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001d\u0000\u0001\u0001\u001d\u001d\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007" +
               "\u000b\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0010\u001b\u0011\u0002\u0012" +
               "\u0208\u0013\u1009\u0000\u0014\u0208\u0015\u100b\u0001\u0016\u0208\u0017\u100f\u0002" +
-              "\u0018\u100f\u0003\u0019\u0208\u001a\u0007\u001b\u0208";
+              "\u0018\u100f\u0003\u0019\u0208\u001a\u0007\u001b\u0208\u001c\u0208\u001d\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

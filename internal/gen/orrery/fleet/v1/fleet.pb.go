@@ -1760,7 +1760,9 @@ type Launch struct {
 	// The session the launch starts. Its holder is found by this id.
 	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	// The launch the session starts with.
-	Launch        *LaunchSpec `protobuf:"bytes,2,opt,name=launch,proto3" json:"launch,omitempty"`
+	Launch *LaunchSpec `protobuf:"bytes,2,opt,name=launch,proto3" json:"launch,omitempty"`
+	// A non-Claude launch is distinct so a node unaware of this protocol refuses it.
+	Native        *LaunchSpec `protobuf:"bytes,3,opt,name=native,proto3" json:"native,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1809,6 +1811,13 @@ func (x *Launch) GetLaunch() *LaunchSpec {
 	return nil
 }
 
+func (x *Launch) GetNative() *LaunchSpec {
+	if x != nil {
+		return x.Native
+	}
+	return nil
+}
+
 // LaunchSpec describes one session's launch on a host: the directory it runs in and the claude options it takes, each
 // empty or false when unset.
 type LaunchSpec struct {
@@ -1835,8 +1844,12 @@ type LaunchSpec struct {
 	Tools *ToolList `protobuf:"bytes,10,opt,name=tools,proto3" json:"tools,omitempty"`
 	// The tools the launch may not use, or none.
 	DisallowedTools []string `protobuf:"bytes,11,rep,name=disallowed_tools,json=disallowedTools,proto3" json:"disallowed_tools,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The session harness (claude or codex). Empty on records predating harness selection.
+	Harness string `protobuf:"bytes,12,opt,name=harness,proto3" json:"harness,omitempty"`
+	// Require a read-only workspace in the harness.
+	ReadOnly      bool `protobuf:"varint,13,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LaunchSpec) Reset() {
@@ -1944,6 +1957,20 @@ func (x *LaunchSpec) GetDisallowedTools() []string {
 		return x.DisallowedTools
 	}
 	return nil
+}
+
+func (x *LaunchSpec) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *LaunchSpec) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
 }
 
 // ToolList is a list of tool names. Its presence in a message tells a set list, even an empty one, from an unset one.
@@ -7645,10 +7672,11 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04home\x18\x03 \x01(\tR\x04home\x12\x1d\n" +
 	"\n" +
 	"config_dir\x18\x04 \x01(\tR\tconfigDir\x12\x18\n" +
-	"\amanaged\x18\x05 \x01(\tR\amanaged\"W\n" +
+	"\amanaged\x18\x05 \x01(\tR\amanaged\"\x8c\x01\n" +
 	"\x06Launch\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x123\n" +
-	"\x06launch\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06launch\"\xcc\x02\n" +
+	"\x06launch\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06launch\x123\n" +
+	"\x06native\x18\x03 \x01(\v2\x1b.orrery.fleet.v1.LaunchSpecR\x06native\"\x83\x03\n" +
 	"\n" +
 	"LaunchSpec\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
@@ -7662,7 +7690,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x14append_system_prompt\x18\t \x01(\tR\x12appendSystemPrompt\x12/\n" +
 	"\x05tools\x18\n" +
 	" \x01(\v2\x19.orrery.fleet.v1.ToolListR\x05tools\x12)\n" +
-	"\x10disallowed_tools\x18\v \x03(\tR\x0fdisallowedTools\" \n" +
+	"\x10disallowed_tools\x18\v \x03(\tR\x0fdisallowedTools\x12\x18\n" +
+	"\aharness\x18\f \x01(\tR\aharness\x12\x1b\n" +
+	"\tread_only\x18\r \x01(\bR\breadOnly\" \n" +
 	"\bToolList\x12\x14\n" +
 	"\x05names\x18\x01 \x03(\tR\x05names\" \n" +
 	"\x04Stop\x12\x18\n" +
@@ -8378,106 +8408,107 @@ var file_orrery_fleet_v1_fleet_proto_depIdxs = []int32{
 	43,  // 34: orrery.fleet.v1.Work.open_pane:type_name -> orrery.fleet.v1.OpenPane
 	14,  // 35: orrery.fleet.v1.Work.agent_folder:type_name -> orrery.fleet.v1.AgentFolder
 	16,  // 36: orrery.fleet.v1.Launch.launch:type_name -> orrery.fleet.v1.LaunchSpec
-	17,  // 37: orrery.fleet.v1.LaunchSpec.tools:type_name -> orrery.fleet.v1.ToolList
-	24,  // 38: orrery.fleet.v1.Git.git:type_name -> orrery.fleet.v1.GitSpec
-	26,  // 39: orrery.fleet.v1.Command.command:type_name -> orrery.fleet.v1.CommandSpec
-	28,  // 40: orrery.fleet.v1.File.file:type_name -> orrery.fleet.v1.FileSpec
-	1,   // 41: orrery.fleet.v1.FileSpec.operation:type_name -> orrery.fleet.v1.FileOperation
-	30,  // 42: orrery.fleet.v1.GateLaunch.gate:type_name -> orrery.fleet.v1.GateSpec
-	44,  // 43: orrery.fleet.v1.OpenPane.action:type_name -> orrery.fleet.v1.OpenAction
-	2,   // 44: orrery.fleet.v1.OpenAction.kind:type_name -> orrery.fleet.v1.OpenKind
-	51,  // 45: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
-	58,  // 46: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
-	61,  // 47: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
-	60,  // 48: orrery.fleet.v1.ReportRequest.pane_delta:type_name -> orrery.fleet.v1.PaneDelta
-	52,  // 49: orrery.fleet.v1.ReportRequest.health:type_name -> orrery.fleet.v1.Health
-	47,  // 50: orrery.fleet.v1.ReportRequest.output:type_name -> orrery.fleet.v1.Output
-	48,  // 51: orrery.fleet.v1.Output.attach_wait:type_name -> orrery.fleet.v1.AttachWait
-	49,  // 52: orrery.fleet.v1.Output.stall:type_name -> orrery.fleet.v1.StallReport
-	108, // 53: orrery.fleet.v1.AttachWait.since:type_name -> google.protobuf.Timestamp
-	57,  // 54: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
-	108, // 55: orrery.fleet.v1.Health.time:type_name -> google.protobuf.Timestamp
-	109, // 56: orrery.fleet.v1.Health.stats:type_name -> orrery.v1.HostStat
-	53,  // 57: orrery.fleet.v1.Health.readings:type_name -> orrery.fleet.v1.HostReadings
-	98,  // 58: orrery.fleet.v1.HostReadings.scopes:type_name -> orrery.fleet.v1.HostReadings.ScopesEntry
-	54,  // 59: orrery.fleet.v1.HostReadings.cpu:type_name -> orrery.fleet.v1.HostCpu
-	55,  // 60: orrery.fleet.v1.HostReadings.disk:type_name -> orrery.fleet.v1.HostDisk
-	56,  // 61: orrery.fleet.v1.HostReadings.net:type_name -> orrery.fleet.v1.HostNet
-	110, // 62: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
-	57,  // 63: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
-	59,  // 64: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
-	3,   // 65: orrery.fleet.v1.PaneTransition.from_state:type_name -> orrery.fleet.v1.PaneState
-	3,   // 66: orrery.fleet.v1.PaneTransition.to_state:type_name -> orrery.fleet.v1.PaneState
-	111, // 67: orrery.fleet.v1.PaneDelta.delta:type_name -> orrery.v1.WatchConversationResponse
-	4,   // 68: orrery.fleet.v1.Result.result_code:type_name -> orrery.fleet.v1.ResultCode
-	112, // 69: orrery.fleet.v1.Result.screen:type_name -> orrery.v1.ScreenResponse
-	113, // 70: orrery.fleet.v1.Result.conversation:type_name -> orrery.v1.ConversationResponse
-	114, // 71: orrery.fleet.v1.Result.send_text:type_name -> orrery.v1.SendTextResponse
-	115, // 72: orrery.fleet.v1.Result.send_keys:type_name -> orrery.v1.SendKeysResponse
-	116, // 73: orrery.fleet.v1.Result.mark_seen:type_name -> orrery.v1.MarkSeenResponse
-	117, // 74: orrery.fleet.v1.Result.rename:type_name -> orrery.v1.PanesRenameResponse
-	118, // 75: orrery.fleet.v1.Result.pull_queued:type_name -> orrery.v1.PullQueuedResponse
-	119, // 76: orrery.fleet.v1.Result.older:type_name -> orrery.v1.OlderResponse
-	62,  // 77: orrery.fleet.v1.Result.sessions:type_name -> orrery.fleet.v1.SessionsAnswer
-	63,  // 78: orrery.fleet.v1.Result.exit_record:type_name -> orrery.fleet.v1.ExitAnswer
-	67,  // 79: orrery.fleet.v1.Result.git:type_name -> orrery.fleet.v1.GitAnswer
-	68,  // 80: orrery.fleet.v1.Result.command:type_name -> orrery.fleet.v1.CommandAnswer
-	69,  // 81: orrery.fleet.v1.Result.file:type_name -> orrery.fleet.v1.FileAnswer
-	71,  // 82: orrery.fleet.v1.Result.process_alive:type_name -> orrery.fleet.v1.AliveAnswer
-	71,  // 83: orrery.fleet.v1.Result.holder_alive:type_name -> orrery.fleet.v1.AliveAnswer
-	72,  // 84: orrery.fleet.v1.Result.wake_pane:type_name -> orrery.fleet.v1.WakePaneAnswer
-	63,  // 85: orrery.fleet.v1.Result.follow:type_name -> orrery.fleet.v1.ExitAnswer
-	73,  // 86: orrery.fleet.v1.Result.write:type_name -> orrery.fleet.v1.WriteAnswer
-	45,  // 87: orrery.fleet.v1.Result.open_pane:type_name -> orrery.fleet.v1.OpenAnswer
-	74,  // 88: orrery.fleet.v1.Result.agent_folder:type_name -> orrery.fleet.v1.AgentFolderAnswer
-	64,  // 89: orrery.fleet.v1.ExitAnswer.exit:type_name -> orrery.fleet.v1.Exit
-	65,  // 90: orrery.fleet.v1.Exit.cost:type_name -> orrery.fleet.v1.GateCost
-	5,   // 91: orrery.fleet.v1.Exit.exit_reason:type_name -> orrery.fleet.v1.ExitReason
-	66,  // 92: orrery.fleet.v1.GateCost.gpu:type_name -> orrery.fleet.v1.GPUUse
-	70,  // 93: orrery.fleet.v1.FileAnswer.info:type_name -> orrery.fleet.v1.FileInfo
-	70,  // 94: orrery.fleet.v1.FileAnswer.entries:type_name -> orrery.fleet.v1.FileInfo
-	6,   // 95: orrery.fleet.v1.FileAnswer.error:type_name -> orrery.fleet.v1.FileErrno
-	108, // 96: orrery.fleet.v1.FileInfo.mod_time:type_name -> google.protobuf.Timestamp
-	83,  // 97: orrery.fleet.v1.PaneSendsResponse.sends:type_name -> orrery.fleet.v1.PaneSend
-	7,   // 98: orrery.fleet.v1.WatchDeskResponse.line_kind:type_name -> orrery.fleet.v1.DeskLineKind
-	8,   // 99: orrery.fleet.v1.WatchDeskResponse.notice_state:type_name -> orrery.fleet.v1.NoticeState
-	88,  // 100: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
-	89,  // 101: orrery.fleet.v1.HostRecord.updates:type_name -> orrery.fleet.v1.QueuedUpdate
-	11,  // 102: orrery.fleet.v1.HostsCallRequest.work:type_name -> orrery.fleet.v1.Work
-	61,  // 103: orrery.fleet.v1.HostsCallResponse.result:type_name -> orrery.fleet.v1.Result
-	11,  // 104: orrery.fleet.v1.HostsSendRequest.work:type_name -> orrery.fleet.v1.Work
-	61,  // 105: orrery.fleet.v1.HostsSendResponse.result:type_name -> orrery.fleet.v1.Result
-	107, // 106: orrery.fleet.v1.HostsWatchRequest.request:type_name -> orrery.v1.WatchConversationRequest
-	111, // 107: orrery.fleet.v1.HostsWatchResponse.delta:type_name -> orrery.v1.WatchConversationResponse
-	9,   // 108: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
-	46,  // 109: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
-	75,  // 110: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
-	77,  // 111: orrery.fleet.v1.Fleet.ReportRead:input_type -> orrery.fleet.v1.ReportReadRequest
-	79,  // 112: orrery.fleet.v1.Fleet.ReportInput:input_type -> orrery.fleet.v1.ReportInputRequest
-	81,  // 113: orrery.fleet.v1.Fleet.PaneSends:input_type -> orrery.fleet.v1.PaneSendsRequest
-	84,  // 114: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
-	86,  // 115: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
-	90,  // 116: orrery.fleet.v1.Hosts.QueueUpdate:input_type -> orrery.fleet.v1.HostsQueueUpdateRequest
-	92,  // 117: orrery.fleet.v1.Hosts.Call:input_type -> orrery.fleet.v1.HostsCallRequest
-	94,  // 118: orrery.fleet.v1.Hosts.Send:input_type -> orrery.fleet.v1.HostsSendRequest
-	96,  // 119: orrery.fleet.v1.Hosts.Watch:input_type -> orrery.fleet.v1.HostsWatchRequest
-	10,  // 120: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
-	50,  // 121: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
-	76,  // 122: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
-	78,  // 123: orrery.fleet.v1.Fleet.ReportRead:output_type -> orrery.fleet.v1.ReportReadResponse
-	80,  // 124: orrery.fleet.v1.Fleet.ReportInput:output_type -> orrery.fleet.v1.ReportInputResponse
-	82,  // 125: orrery.fleet.v1.Fleet.PaneSends:output_type -> orrery.fleet.v1.PaneSendsResponse
-	85,  // 126: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
-	87,  // 127: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
-	91,  // 128: orrery.fleet.v1.Hosts.QueueUpdate:output_type -> orrery.fleet.v1.HostsQueueUpdateResponse
-	93,  // 129: orrery.fleet.v1.Hosts.Call:output_type -> orrery.fleet.v1.HostsCallResponse
-	95,  // 130: orrery.fleet.v1.Hosts.Send:output_type -> orrery.fleet.v1.HostsSendResponse
-	97,  // 131: orrery.fleet.v1.Hosts.Watch:output_type -> orrery.fleet.v1.HostsWatchResponse
-	120, // [120:132] is the sub-list for method output_type
-	108, // [108:120] is the sub-list for method input_type
-	108, // [108:108] is the sub-list for extension type_name
-	108, // [108:108] is the sub-list for extension extendee
-	0,   // [0:108] is the sub-list for field type_name
+	16,  // 37: orrery.fleet.v1.Launch.native:type_name -> orrery.fleet.v1.LaunchSpec
+	17,  // 38: orrery.fleet.v1.LaunchSpec.tools:type_name -> orrery.fleet.v1.ToolList
+	24,  // 39: orrery.fleet.v1.Git.git:type_name -> orrery.fleet.v1.GitSpec
+	26,  // 40: orrery.fleet.v1.Command.command:type_name -> orrery.fleet.v1.CommandSpec
+	28,  // 41: orrery.fleet.v1.File.file:type_name -> orrery.fleet.v1.FileSpec
+	1,   // 42: orrery.fleet.v1.FileSpec.operation:type_name -> orrery.fleet.v1.FileOperation
+	30,  // 43: orrery.fleet.v1.GateLaunch.gate:type_name -> orrery.fleet.v1.GateSpec
+	44,  // 44: orrery.fleet.v1.OpenPane.action:type_name -> orrery.fleet.v1.OpenAction
+	2,   // 45: orrery.fleet.v1.OpenAction.kind:type_name -> orrery.fleet.v1.OpenKind
+	51,  // 46: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
+	58,  // 47: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
+	61,  // 48: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
+	60,  // 49: orrery.fleet.v1.ReportRequest.pane_delta:type_name -> orrery.fleet.v1.PaneDelta
+	52,  // 50: orrery.fleet.v1.ReportRequest.health:type_name -> orrery.fleet.v1.Health
+	47,  // 51: orrery.fleet.v1.ReportRequest.output:type_name -> orrery.fleet.v1.Output
+	48,  // 52: orrery.fleet.v1.Output.attach_wait:type_name -> orrery.fleet.v1.AttachWait
+	49,  // 53: orrery.fleet.v1.Output.stall:type_name -> orrery.fleet.v1.StallReport
+	108, // 54: orrery.fleet.v1.AttachWait.since:type_name -> google.protobuf.Timestamp
+	57,  // 55: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
+	108, // 56: orrery.fleet.v1.Health.time:type_name -> google.protobuf.Timestamp
+	109, // 57: orrery.fleet.v1.Health.stats:type_name -> orrery.v1.HostStat
+	53,  // 58: orrery.fleet.v1.Health.readings:type_name -> orrery.fleet.v1.HostReadings
+	98,  // 59: orrery.fleet.v1.HostReadings.scopes:type_name -> orrery.fleet.v1.HostReadings.ScopesEntry
+	54,  // 60: orrery.fleet.v1.HostReadings.cpu:type_name -> orrery.fleet.v1.HostCpu
+	55,  // 61: orrery.fleet.v1.HostReadings.disk:type_name -> orrery.fleet.v1.HostDisk
+	56,  // 62: orrery.fleet.v1.HostReadings.net:type_name -> orrery.fleet.v1.HostNet
+	110, // 63: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
+	57,  // 64: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
+	59,  // 65: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
+	3,   // 66: orrery.fleet.v1.PaneTransition.from_state:type_name -> orrery.fleet.v1.PaneState
+	3,   // 67: orrery.fleet.v1.PaneTransition.to_state:type_name -> orrery.fleet.v1.PaneState
+	111, // 68: orrery.fleet.v1.PaneDelta.delta:type_name -> orrery.v1.WatchConversationResponse
+	4,   // 69: orrery.fleet.v1.Result.result_code:type_name -> orrery.fleet.v1.ResultCode
+	112, // 70: orrery.fleet.v1.Result.screen:type_name -> orrery.v1.ScreenResponse
+	113, // 71: orrery.fleet.v1.Result.conversation:type_name -> orrery.v1.ConversationResponse
+	114, // 72: orrery.fleet.v1.Result.send_text:type_name -> orrery.v1.SendTextResponse
+	115, // 73: orrery.fleet.v1.Result.send_keys:type_name -> orrery.v1.SendKeysResponse
+	116, // 74: orrery.fleet.v1.Result.mark_seen:type_name -> orrery.v1.MarkSeenResponse
+	117, // 75: orrery.fleet.v1.Result.rename:type_name -> orrery.v1.PanesRenameResponse
+	118, // 76: orrery.fleet.v1.Result.pull_queued:type_name -> orrery.v1.PullQueuedResponse
+	119, // 77: orrery.fleet.v1.Result.older:type_name -> orrery.v1.OlderResponse
+	62,  // 78: orrery.fleet.v1.Result.sessions:type_name -> orrery.fleet.v1.SessionsAnswer
+	63,  // 79: orrery.fleet.v1.Result.exit_record:type_name -> orrery.fleet.v1.ExitAnswer
+	67,  // 80: orrery.fleet.v1.Result.git:type_name -> orrery.fleet.v1.GitAnswer
+	68,  // 81: orrery.fleet.v1.Result.command:type_name -> orrery.fleet.v1.CommandAnswer
+	69,  // 82: orrery.fleet.v1.Result.file:type_name -> orrery.fleet.v1.FileAnswer
+	71,  // 83: orrery.fleet.v1.Result.process_alive:type_name -> orrery.fleet.v1.AliveAnswer
+	71,  // 84: orrery.fleet.v1.Result.holder_alive:type_name -> orrery.fleet.v1.AliveAnswer
+	72,  // 85: orrery.fleet.v1.Result.wake_pane:type_name -> orrery.fleet.v1.WakePaneAnswer
+	63,  // 86: orrery.fleet.v1.Result.follow:type_name -> orrery.fleet.v1.ExitAnswer
+	73,  // 87: orrery.fleet.v1.Result.write:type_name -> orrery.fleet.v1.WriteAnswer
+	45,  // 88: orrery.fleet.v1.Result.open_pane:type_name -> orrery.fleet.v1.OpenAnswer
+	74,  // 89: orrery.fleet.v1.Result.agent_folder:type_name -> orrery.fleet.v1.AgentFolderAnswer
+	64,  // 90: orrery.fleet.v1.ExitAnswer.exit:type_name -> orrery.fleet.v1.Exit
+	65,  // 91: orrery.fleet.v1.Exit.cost:type_name -> orrery.fleet.v1.GateCost
+	5,   // 92: orrery.fleet.v1.Exit.exit_reason:type_name -> orrery.fleet.v1.ExitReason
+	66,  // 93: orrery.fleet.v1.GateCost.gpu:type_name -> orrery.fleet.v1.GPUUse
+	70,  // 94: orrery.fleet.v1.FileAnswer.info:type_name -> orrery.fleet.v1.FileInfo
+	70,  // 95: orrery.fleet.v1.FileAnswer.entries:type_name -> orrery.fleet.v1.FileInfo
+	6,   // 96: orrery.fleet.v1.FileAnswer.error:type_name -> orrery.fleet.v1.FileErrno
+	108, // 97: orrery.fleet.v1.FileInfo.mod_time:type_name -> google.protobuf.Timestamp
+	83,  // 98: orrery.fleet.v1.PaneSendsResponse.sends:type_name -> orrery.fleet.v1.PaneSend
+	7,   // 99: orrery.fleet.v1.WatchDeskResponse.line_kind:type_name -> orrery.fleet.v1.DeskLineKind
+	8,   // 100: orrery.fleet.v1.WatchDeskResponse.notice_state:type_name -> orrery.fleet.v1.NoticeState
+	88,  // 101: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
+	89,  // 102: orrery.fleet.v1.HostRecord.updates:type_name -> orrery.fleet.v1.QueuedUpdate
+	11,  // 103: orrery.fleet.v1.HostsCallRequest.work:type_name -> orrery.fleet.v1.Work
+	61,  // 104: orrery.fleet.v1.HostsCallResponse.result:type_name -> orrery.fleet.v1.Result
+	11,  // 105: orrery.fleet.v1.HostsSendRequest.work:type_name -> orrery.fleet.v1.Work
+	61,  // 106: orrery.fleet.v1.HostsSendResponse.result:type_name -> orrery.fleet.v1.Result
+	107, // 107: orrery.fleet.v1.HostsWatchRequest.request:type_name -> orrery.v1.WatchConversationRequest
+	111, // 108: orrery.fleet.v1.HostsWatchResponse.delta:type_name -> orrery.v1.WatchConversationResponse
+	9,   // 109: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
+	46,  // 110: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
+	75,  // 111: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
+	77,  // 112: orrery.fleet.v1.Fleet.ReportRead:input_type -> orrery.fleet.v1.ReportReadRequest
+	79,  // 113: orrery.fleet.v1.Fleet.ReportInput:input_type -> orrery.fleet.v1.ReportInputRequest
+	81,  // 114: orrery.fleet.v1.Fleet.PaneSends:input_type -> orrery.fleet.v1.PaneSendsRequest
+	84,  // 115: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
+	86,  // 116: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
+	90,  // 117: orrery.fleet.v1.Hosts.QueueUpdate:input_type -> orrery.fleet.v1.HostsQueueUpdateRequest
+	92,  // 118: orrery.fleet.v1.Hosts.Call:input_type -> orrery.fleet.v1.HostsCallRequest
+	94,  // 119: orrery.fleet.v1.Hosts.Send:input_type -> orrery.fleet.v1.HostsSendRequest
+	96,  // 120: orrery.fleet.v1.Hosts.Watch:input_type -> orrery.fleet.v1.HostsWatchRequest
+	10,  // 121: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
+	50,  // 122: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
+	76,  // 123: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
+	78,  // 124: orrery.fleet.v1.Fleet.ReportRead:output_type -> orrery.fleet.v1.ReportReadResponse
+	80,  // 125: orrery.fleet.v1.Fleet.ReportInput:output_type -> orrery.fleet.v1.ReportInputResponse
+	82,  // 126: orrery.fleet.v1.Fleet.PaneSends:output_type -> orrery.fleet.v1.PaneSendsResponse
+	85,  // 127: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
+	87,  // 128: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
+	91,  // 129: orrery.fleet.v1.Hosts.QueueUpdate:output_type -> orrery.fleet.v1.HostsQueueUpdateResponse
+	93,  // 130: orrery.fleet.v1.Hosts.Call:output_type -> orrery.fleet.v1.HostsCallResponse
+	95,  // 131: orrery.fleet.v1.Hosts.Send:output_type -> orrery.fleet.v1.HostsSendResponse
+	97,  // 132: orrery.fleet.v1.Hosts.Watch:output_type -> orrery.fleet.v1.HostsWatchResponse
+	121, // [121:133] is the sub-list for method output_type
+	109, // [109:121] is the sub-list for method input_type
+	109, // [109:109] is the sub-list for extension type_name
+	109, // [109:109] is the sub-list for extension extendee
+	0,   // [0:109] is the sub-list for field type_name
 }
 
 func init() { file_orrery_fleet_v1_fleet_proto_init() }

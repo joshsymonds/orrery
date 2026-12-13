@@ -167,7 +167,7 @@ func TestFollowCursorBatchedOncePerFlush(t *testing.T) {
 		}
 	})
 	m.mu.Lock()
-	m.sessions[id] = &liveSession{id: id, sess: sess}
+	m.sessions[id] = &liveSession{id: id, sess: &session.Attached{Driver: sess, Harness: "claude"}}
 	m.mu.Unlock()
 
 	const reads = 20

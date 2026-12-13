@@ -1299,6 +1299,8 @@ type sessionHost struct {
 	// paneSends records the texts sent to panes, nil without a store. The PaneSends service on the session socket
 	// serves it.
 	paneSends enginehost.PaneSendRecorder
+	// nativeUsage stays open until the last session pump has returned.
+	nativeUsage *ledger.Ledger
 	// logger logs each phase of the shutdown.
 	logger *slog.Logger
 }
@@ -1412,7 +1414,7 @@ func startSessions(
 		if err != nil {
 			return nil, err
 		}
-		host.newWriter(opts, st, logger)
+		host.newWriters(ctx, opts, st, getenv)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, remotes, stateDir, logger)
 		haiku := newSessionHaiku(opts)
@@ -1424,6 +1426,7 @@ func startSessions(
 			HostName:    opts.orrery,
 			StateDir:    stateDir,
 			Writer:      host.writer,
+			NativeUsage: host.nativeUsage,
 			Notifier:    enginehost.NewNotifier(enginehost.NotifierConfig{Route: router}),
 			Store:       st,
 			Logger:      logger,
@@ -2953,11 +2956,19 @@ func (p passedPass) Pass(ctx context.Context) error {
 	return nil
 }
 
-// newWriter builds the host's writer over st, which stores the events of the sessions and steps, as h.writer.
-func (h *sessionHost) newWriter(opts options, st *store.Store, logger *slog.Logger) {
+// newWriters builds the session and step event writer and opens the usage ledger beside the store.
+// Native processes report usage through their session pumps even when no gateway is running.
+func (h *sessionHost) newWriters(ctx context.Context, opts options, st *store.Store, getenv func(string) string) {
 	h.writer = enginehost.NewWriter(enginehost.WriterConfig{
-		Applier: st, Logger: logger, Metrics: opts.metrics,
+		Applier: st, Logger: h.logger, Metrics: opts.metrics,
 	})
+	storePath, err := store.Path(getenv)
+	if err == nil {
+		h.nativeUsage, err = ledger.Open(ctx, ledger.Path(storePath))
+	}
+	if err != nil {
+		h.logger.WarnContext(ctx, "native usage ledger unavailable", "err", err)
+	}
 }
 
 // newCron builds the host's cron scheduler over st, and stores it as h.cron. Each due fire goes through the manager's
@@ -3361,6 +3372,11 @@ func (h *sessionHost) shutdown() {
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
+	}
+	if h.nativeUsage != nil {
+		if err := h.nativeUsage.Close(); err != nil {
+			h.logger.Warn("close native usage ledger", "err", err)
+		}
 	}
 	if h.writer != nil {
 		h.phase("writer", func() {

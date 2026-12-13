@@ -28,6 +28,7 @@ public  final class StartRequest extends
     title_ = "";
     description_ = "";
     code_ = "";
+    harness_ = "";
   }
   private int bitField0_;
   public static final int DIR_FIELD_NUMBER = 1;
@@ -168,7 +169,7 @@ public  final class StartRequest extends
   private java.lang.String model_;
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -180,7 +181,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -193,7 +194,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -207,7 +208,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -218,7 +219,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -792,6 +793,73 @@ public  final class StartRequest extends
     placeRow_ = 0;
   }
 
+  public static final int HARNESS_FIELD_NUMBER = 13;
+  private java.lang.String harness_;
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  @java.lang.Override
+  public java.lang.String getHarness() {
+    return harness_;
+  }
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHarnessBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(harness_);
+  }
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @param value The harness to set.
+   */
+  private void setHarness(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    harness_ = value;
+  }
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   */
+  private void clearHarness() {
+
+    harness_ = getDefaultInstance().getHarness();
+  }
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @param value The bytes for harness to set.
+   */
+  private void setHarnessBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    harness_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1033,7 +1101,7 @@ public  final class StartRequest extends
 
     /**
      * <pre>
-     * The model alias. Empty runs claude's default.
+     * The model to run. Empty takes the matching Director role's model or the selected harness default.
      * </pre>
      *
      * <code>string model = 3 [json_name = "model"];</code>
@@ -1045,7 +1113,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * The model alias. Empty runs claude's default.
+     * The model to run. Empty takes the matching Director role's model or the selected harness default.
      * </pre>
      *
      * <code>string model = 3 [json_name = "model"];</code>
@@ -1058,7 +1126,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * The model alias. Empty runs claude's default.
+     * The model to run. Empty takes the matching Director role's model or the selected harness default.
      * </pre>
      *
      * <code>string model = 3 [json_name = "model"];</code>
@@ -1073,7 +1141,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * The model alias. Empty runs claude's default.
+     * The model to run. Empty takes the matching Director role's model or the selected harness default.
      * </pre>
      *
      * <code>string model = 3 [json_name = "model"];</code>
@@ -1086,7 +1154,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * The model alias. Empty runs claude's default.
+     * The model to run. Empty takes the matching Director role's model or the selected harness default.
      * </pre>
      *
      * <code>string model = 3 [json_name = "model"];</code>
@@ -1679,6 +1747,75 @@ public  final class StartRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The requested harness (claude or codex). Empty selects the Director role’s harness.
+     * </pre>
+     *
+     * <code>string harness = 13 [json_name = "harness"];</code>
+     * @return The harness.
+     */
+    @java.lang.Override
+    public java.lang.String getHarness() {
+      return instance.getHarness();
+    }
+    /**
+     * <pre>
+     * The requested harness (claude or codex). Empty selects the Director role’s harness.
+     * </pre>
+     *
+     * <code>string harness = 13 [json_name = "harness"];</code>
+     * @return The bytes for harness.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHarnessBytes() {
+      return instance.getHarnessBytes();
+    }
+    /**
+     * <pre>
+     * The requested harness (claude or codex). Empty selects the Director role’s harness.
+     * </pre>
+     *
+     * <code>string harness = 13 [json_name = "harness"];</code>
+     * @param value The harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarness(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHarness(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The requested harness (claude or codex). Empty selects the Director role’s harness.
+     * </pre>
+     *
+     * <code>string harness = 13 [json_name = "harness"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHarness() {
+      copyOnWrite();
+      instance.clearHarness();
+      return this;
+    }
+    /**
+     * <pre>
+     * The requested harness (claude or codex). Empty selects the Director role’s harness.
+     * </pre>
+     *
+     * <code>string harness = 13 [json_name = "harness"];</code>
+     * @param value The bytes for harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarnessBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHarnessBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.StartRequest)
   }
   @java.lang.Override
@@ -1708,11 +1845,12 @@ public  final class StartRequest extends
             "colour_",
             "placeColumn_",
             "placeRow_",
+            "harness_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u100b\u0000\u000b" +
-              "\u100f\u0001\f\u100f\u0002";
+              "\u100f\u0001\f\u100f\u0002\r\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

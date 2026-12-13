@@ -468,6 +468,7 @@ func newNodeAgent(
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    shell,
 		Claude:   claude,
+		Socket:   cfg.daemonSocket,
 		Environ:  environ,
 		StateDir: stateDir,
 		Scope:    cfg.holderScope,

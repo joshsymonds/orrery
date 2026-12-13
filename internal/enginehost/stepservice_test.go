@@ -184,6 +184,8 @@ func fullStepRow() store.StepRow {
 	return store.StepRow{
 		ID:        "s1",
 		Agent:     "reviewer",
+		Harness:   "codex",
+		Model:     "gpt-5",
 		Prompt:    "check the change",
 		Schema:    `{"type":"object"}`,
 		Workspace: "/work",
@@ -214,6 +216,8 @@ func fullStep() *v1.Step {
 	return &v1.Step{
 		Id:        "s1",
 		Agent:     "reviewer",
+		Harness:   "codex",
+		Model:     "gpt-5",
 		Epic:      "orrery",
 		Task:      "h3e1",
 		Workspace: "/work",
@@ -668,6 +672,7 @@ func TestStepErrorsMapToConnectCodes(t *testing.T) {
 		{name: "bad schema", err: ErrBadSchema, code: connect.CodeInvalidArgument},
 		{name: "bad agent", err: ErrBadAgent, code: connect.CodeInvalidArgument},
 		{name: "undefined role", err: wrapf(roles.ErrNoRole, "reviewer"), code: connect.CodeInvalidArgument},
+		{name: "bad harness", err: wrapf(roles.ErrBadHarness, "reviewer"), code: connect.CodeInvalidArgument},
 		{name: "bad directory", err: ErrBadDir, code: connect.CodeInvalidArgument},
 		{name: "bad owned path", err: ErrBadOwned, code: connect.CodeInvalidArgument},
 		{name: "bad gate", err: ErrBadGate, code: connect.CodeInvalidArgument},

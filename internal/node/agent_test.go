@@ -145,7 +145,7 @@ type launchRecorder struct {
 }
 
 // Launch records spec, and refuses the launch with an error that names it.
-func (r launchRecorder) Launch(_ context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (r launchRecorder) Launch(_ context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	r.specs <- spec
 	return nil, errors.New("recorded launch")
 }

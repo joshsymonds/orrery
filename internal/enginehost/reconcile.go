@@ -1421,8 +1421,7 @@ func (m *Manager) recordEnded(ctx context.Context, row store.EngineRow, end *fol
 	if absent {
 		return nil
 	}
-	rec := newRecorder(row.ID)
-	rec.claudeSession = row.ClaudeSession
+	rec := savedRecorder(row)
 	if err = m.writer.Commit(recordCtx, row.ID, rec.exitedOps(exitChanges(end.exit))...); err != nil {
 		return fmt.Errorf("record exit of session %s: %w", row.ID, err)
 	}
@@ -1464,7 +1463,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	if err != nil {
 		return err
 	}
-	sp.host = place.host
+	sp.host, sp.hostName = place.host, place.name
 	if timer, ok := place.host.(attachTimer); ok {
 		timer.SetAttachTimeout(m.attachTimeout)
 	}
@@ -1478,9 +1477,9 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 		return errors.Join(err, process.Detach())
 	}
 	draining := process.Version() == m.holderVersion-1
-	sess, lines, err := session.Readopt(ctx, process, session.ReadoptOptions{
+	sess, lines, err := sp.readopt(ctx, process, row, session.ReadoptOptions{
 		From: row.ReplayFrom, Consumed: row.Consumed, Written: written, Owed: owed,
-	})
+	}, false)
 	if err != nil {
 		return replayErr(row.ID, process, err)
 	}
@@ -1497,8 +1496,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 		}
 	})
 	defer stop()
-	rec := newRecorder(row.ID)
-	rec.claudeSession = row.ClaudeSession
+	rec := savedRecorder(row)
 	re := &readoption{
 		row: row, lines: lines, written: written, draining: draining, followed: !sp.step && !readsSpools(place.host),
 		process: process, ado: ado,
@@ -1560,22 +1558,20 @@ func followSettles(err error) bool {
 func (m *Manager) endFollowed(
 	ctx context.Context,
 	row store.EngineRow,
-	sess *session.Session,
+	sess *session.Attached,
 	lines []session.Line,
 	process holderhost.Process,
 	cause error,
 ) error {
 	recordCtx := context.WithoutCancel(ctx)
-	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
-	rec := newRecorder(row.ID)
-	rec.claudeSession = row.ClaudeSession
-	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	live := replaySession(row, sess)
+	reply, err := m.replayCalls(recordCtx, live, live.rec, row.ID, lines)
 	if err != nil {
 		return errors.Join(err, registerErr(row.ID, process, cause), sess.Detach())
 	}
 	for line := range sess.Lines() {
 		if !exitLine(line) {
-			reply = m.recordLine(recordCtx, live, rec, line, reply)
+			reply = m.recordLine(recordCtx, live, live.rec, line, reply)
 		}
 	}
 	return errors.Join(registerErr(row.ID, process, cause), sess.Detach())
@@ -1658,11 +1654,21 @@ func (m *Manager) owedPrompts(ctx context.Context, id string, written []string) 
 	return max(unanswered-len(unwrittenPrompts(prompts, written)), 0), nil
 }
 
-// readoptSpec returns the spec the session of row is registered with when it is re-adopted. An engine session has none. A
-// step has the agent and schema of its steps row and the observer expected for it, so it is registered as a step.
+// readoptSpec restores a running process's protocol from its row, even if its role
+// has since changed or disappeared. A native step needs its schema for every new turn.
 func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSpec, error) {
+	saved := savedSelection(row)
+	if err := roles.CheckHarness(saved.harness); err != nil {
+		return spawnSpec{}, fmt.Errorf("readopt session %s: %w", row.ID, err)
+	}
 	if row.Kind != store.KindStep {
-		return spawnSpec{}, nil
+		if saved.harness == roles.HarnessCodex && saved.threadID == "" {
+			role, err := roles.Get(m.getenv, directorRole)
+			if err == nil {
+				saved.appendSystemPrompt = role.Prompt
+			}
+		}
+		return saved, nil
 	}
 	step, err := m.store.Step(ctx, row.ID)
 	if err != nil {
@@ -1671,14 +1677,34 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 	m.mu.Lock()
 	observer := m.stepObservers[row.ID]
 	m.mu.Unlock()
-	sp, err := m.stepSpawn(
-		StepSession{ID: row.ID, Agent: step.Agent, Agents: step.Agents, Schema: step.Schema, Observer: observer},
-	)
-	if errors.Is(err, roles.ErrNoRole) {
-		// A live holder already has its definition. A missing role only prevents the next launch.
-		return spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: observer}, nil
+	schema := step.Schema
+	if saved.harness == roles.HarnessCodex && schema != "" {
+		schema, err = offeredSchema(schema, step.Epic, step.ReadOnly)
+		if err != nil {
+			return spawnSpec{}, err
+		}
 	}
-	return sp, err
+	sp, err := m.stepSpawn(
+		StepSession{
+			ID:       row.ID,
+			Agent:    step.Agent,
+			Agents:   step.Agents,
+			Schema:   schema,
+			ReadOnly: step.ReadOnly,
+			Observer: observer,
+		},
+	)
+	if err != nil && !errors.Is(err, roles.ErrNoRole) {
+		return spawnSpec{}, err
+	}
+	if sp.harness != saved.harness {
+		sp = spawnSpec{agent: step.Agent, schema: schema, readOnly: step.ReadOnly, step: true, observer: observer}
+	}
+	sp.harness, sp.threadID = saved.harness, saved.threadID
+	if row.Harness != "" {
+		sp.model, sp.effort = saved.model, saved.effort
+	}
+	return sp, nil
 }
 
 // expectsStep reports whether ExpectStep registered an observer for the step id.
@@ -1771,11 +1797,15 @@ func (m *Manager) ExpectStep(id string, observer StepObserver) {
 // holder is waiting for its answer (see readoptHolder). A step held for a host it could not list is held until its host
 // reads reachable, when its holder is re-adopted, or the step is ended as lost.
 func (m *Manager) StepLive(id string) bool {
+	// A settling adoption stays registered until after it tells the observer of the
+	// exit. Check the handoff before m.mu, then look for a successful registration.
+	if m.waitingAttach(id) {
+		return true
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	live, ok := m.sessions[id]
-	_, waiting := m.attachWaits[id]
-	return (ok && live.step) || m.kept[id] != nil || m.unlisted[id] || waiting
+	return (ok && live.step) || m.kept[id] != nil || m.unlisted[id]
 }
 
 // reconcileRow settles row in one write as a restart leaves it (see settleOps), and untracks it, since its holder has ended
@@ -1838,7 +1868,7 @@ func (m *Manager) resumeOrNotify(ctx context.Context, row store.EngineRow) {
 // not be resumePrompt already, so that a turn a restart interrupts again after its resume is interrupted, not resumed
 // again. A prompt that cannot be read leaves the turn interrupted.
 func (m *Manager) resumable(ctx context.Context, row store.EngineRow) bool {
-	if row.State != string(protocol.StateWorking) || row.ClaudeSession == "" || m.resumeHeld(row.ID) {
+	if row.State != string(protocol.StateWorking) || savedThread(row) == "" || m.resumeHeld(row.ID) {
 		return false
 	}
 	prompts, err := m.store.HolderPrompts(ctx, row.ID)

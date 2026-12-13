@@ -1022,6 +1022,8 @@ func (w *sessionWatch) state(
 			Question: history.Question,
 			PutOff:   putOff,
 			Host:     history.Host,
+			Harness:  history.Harness,
+			Model:    history.Model,
 		},
 		Interrupting:      interrupting,
 		InterruptingSince: interruptingSince,

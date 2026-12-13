@@ -55,7 +55,7 @@ func (s *Store) CallerWakes(ctx context.Context) ([]CallerWake, error) {
 	}
 	out := make([]CallerWake, 0, len(rows))
 	for _, row := range rows {
-		step, stepErr := toStepRow(row.Step)
+		step, stepErr := toStepRow(row.StepDetail)
 		if stepErr != nil {
 			return nil, stepErr
 		}

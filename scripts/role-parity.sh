@@ -4,11 +4,12 @@
 #
 #   scripts/role-parity.sh [--since-release]
 #
-# For each role it compares model, effort, prompt and tools. A configured effort must also appear as --effort before
-# --agents. A schema step adds StructuredOutput to an explicit allow list. To also compare a previous deployment,
+# It compares harness, model, effort, prompt and tools. Claude needs --effort before --agents when configured and
+# StructuredOutput on a schema step's explicit allow list. Codex carries the role as app-server config instead.
+# To also compare a previous deployment,
 # pass ROLES_TOML pointing at its role-to-agent map and AGENTS_DIR at
 # its agent files. The comparison expects those agents' disallowedTools and no allow list.
-# It then prints a line that director is defined with nothing set, and each name in flight with the
+# It checks the inherited Claude Director defaults or the native Director's exact configuration, and each name in flight with the
 # role it resolves to. A name in flight is the judge of a Requirement's evidence item (epic_requirements.item), the judge
 # of each primary, additional or versioned task proof, the current or checking writer of an open task, the agent of an
 # agent gate or an agent reviewer, when the epic that names it is not released, done or closed, and the agent of each
@@ -113,6 +114,8 @@ import urllib.parse
 FAILED_ENDS = ("failed", "checks_failed", "gate_failed")
 INLINE_PREFIX = "orrery-reviewer-"
 STEP_FLAGS = re.compile(r"^  step: (?:--effort (\S+) )?--agents ")
+CODEX_CONFIG = "  step: codex app-server config: "
+CODEX_DIRECTOR = "  director: codex app-server config: "
 COMMIT = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 OPEN_PHASE = "e.phase NOT IN ('released', 'done') AND e.phase NOT LIKE 'closed%'"
 
@@ -163,10 +166,24 @@ def read_roles_toml(path):
 def parse_roles(text):
     decoder = json.JSONDecoder()
     roles = {}
+    directors = {}
     name = None
     for line in text.split("\n"):
         if line.startswith("role "):
             name = line[len("role "):].strip()
+        elif name is not None and line.startswith((CODEX_CONFIG, CODEX_DIRECTOR)):
+            director = line.startswith(CODEX_DIRECTOR)
+            try:
+                config = json.loads(line.removeprefix(CODEX_DIRECTOR if director else CODEX_CONFIG))
+            except ValueError as err:
+                fail_setup(f"the Codex config of role {name} is not JSON: {err}")
+            if not isinstance(config, dict) or config.get("harness") != "codex":
+                fail_setup(f"{name}: expected a Codex role config")
+            if director:
+                directors[name] = config
+                name = None
+            else:
+                roles[name] = config
         elif name is not None and line.startswith("  step: "):
             flags = STEP_FLAGS.match(line)
             if not flags:
@@ -183,8 +200,11 @@ def parse_roles(text):
             agent_effort = agents[name].get("effort", "")
             if effort != agent_effort:
                 flag(f"{name} --effort differs: step {json.dumps(effort)}, agent {json.dumps(agent_effort)}")
-            roles[name] = agents[name]
+            roles[name] = {**agents[name], "harness": "claude"}
             name = None
+    for name, role in roles.items():
+        if role["harness"] == "codex" and directors.get(name) != role:
+            flag(f"{name}: Codex Director config differs from the step config or is missing")
     return roles
 
 
@@ -260,9 +280,12 @@ def check_registry(registry, roles):
         if name not in roles:
             flag(f"{name}: no step arguments for this registry role")
             continue
+        harness = roles[name]["harness"]
+        if harness != role.get("harness"):
+            flag(f"{name} harness differs: role {json.dumps(harness)}, registry {json.dumps(role.get('harness'))}")
         tools = role.get("tools", {})
         allow = tools.get("allow")
-        if allow is not None and "StructuredOutput" not in allow:
+        if role.get("harness") == "claude" and allow is not None and "StructuredOutput" not in allow:
             allow = [*allow, "StructuredOutput"]
         check_key(name, roles[name], "registry", {**role, "allow": allow, "deny": tools.get("deny", [])})
 
@@ -292,6 +315,9 @@ def check_keys(config, roles):
 def check_director(roles):
     if "director" not in roles:
         flag("director is not defined in the role file")
+        return
+    if roles["director"]["harness"] == "codex":
+        say("director defined with native Codex configuration")
         return
     view = role_view(roles["director"])
     if view["model"] or view["effort"] or view["prompt"] or view["allow"] is not None or view["deny"]:

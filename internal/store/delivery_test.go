@@ -905,6 +905,33 @@ func TestDeliveryHistoricalDesignResolvesEachActualAgreement(t *testing.T) {
 	}
 }
 
+// createHistoricalChange seeds all sections of a pre-delivery change. Its reviewers
+// use the columns that existed before migration 237 added the harness.
+func createHistoricalChange(t *testing.T, s *Store, row ChangeRow) {
+	t.Helper()
+	reviewers := row.Reviewers
+	row.Reviewers = nil
+	createEpic(t, s, row)
+	list := func(items []string) string {
+		t.Helper()
+		text, err := encodeStrings(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	for i, r := range reviewers {
+		_, err := s.db.DB.ExecContext(t.Context(), `INSERT INTO epic_reviewers
+			(epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
+			 limit_seconds, verify, gate_output) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.ID, i+1, r.Name, boolInt(r.Enabled), list(r.Stage), list(r.Must), list(r.MustNot),
+			r.Prompt, r.Agent, r.Model, list(r.Tools), r.Effort, r.Limit, boolInt(r.Verify), boolInt(r.GateOutput))
+		if err != nil {
+			t.Fatalf("seed historical reviewer %s: %v", r.Name, err)
+		}
+	}
+}
+
 func TestDeliveryMigrationKeepsHistoryWithoutInventingAssent(t *testing.T) {
 	t.Parallel()
 	store, provider := storeAtVersion(t, 231)
@@ -917,7 +944,7 @@ func TestDeliveryMigrationKeepsHistoryWithoutInventingAssent(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedAgreementAcceptance(t, store, graphContractID, ContractChange{Session: "writer", Words: "delegated", At: 105})
-	createEpic(t, store, fullEpic(graphContractID))
+	createHistoricalChange(t, store, fullEpic(graphContractID))
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}

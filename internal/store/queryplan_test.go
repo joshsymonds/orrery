@@ -185,8 +185,9 @@ func TestSessionHeadlineQueryPlans(t *testing.T) {
 // steps' listings for every epic list and an epic's listings for every epic page. A search of steps is not a scan and
 // passes. ListLabelledSteps and ListLabelledStepListings list the labeled steps of every epic and so read the whole
 // table; no pass reads them, and they are not listed. A read of one task's steps of an epic searches both labels, in
-// the order it returns them. The read of an epic's open steps, which every read of its flow makes, searches the open
-// steps by the epic and takes their ids from that index alone, in the order it returns them. The count of the labeled
+// the order it returns them. Its steps and the listings look up the harness by session id using its primary key.
+// The read of an epic's open steps, which every read of its flow makes, searches the open steps by the epic and takes
+// their ids from that index alone, in the order it returns them. The count of the labeled
 // steps by label, which an epic list takes its ended counts from, reads the label index alone and no step's row.
 func TestStepQueryPlans(t *testing.T) {
 	t.Parallel()
@@ -209,7 +210,8 @@ func TestStepQueryPlans(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"SEARCH steps USING INDEX steps_epic_task (epic=? AND task=?)"}
+	const bySessionID = "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?) LEFT-JOIN"
+	want := []string{"SEARCH steps USING INDEX steps_epic_task (epic=? AND task=?)", bySessionID}
 	if got := planDetails(t, s.db.DB, "ListEpicTaskSteps", texts["ListEpicTaskSteps"]); !reflect.DeepEqual(got, want) {
 		t.Errorf("ListEpicTaskSteps plan = %q, want %q", got, want)
 	}
@@ -222,8 +224,9 @@ func TestStepQueryPlans(t *testing.T) {
 		"ListEpicTaskStepListings": "SEARCH steps USING INDEX steps_epic_task (epic=? AND task=?)",
 		"ListOpenStepListings":     "SCAN steps USING INDEX steps_open",
 	} {
-		if got := planDetails(t, s.db.DB, name, texts[name]); len(got) == 0 || got[0] != first {
-			t.Errorf("%s plan = %q, want it to read steps by %q", name, got, first)
+		got := planDetails(t, s.db.DB, name, texts[name])
+		if len(got) < 2 || got[0] != first || got[1] != bySessionID {
+			t.Errorf("%s plan = %q, want %q followed by %q", name, got, first, bySessionID)
 		}
 	}
 	want = []string{"SCAN steps USING COVERING INDEX steps_epic_task"}

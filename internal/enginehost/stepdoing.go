@@ -18,19 +18,39 @@ const stepDoingBytes = 100
 // stepDoingFilePath is the input key that holds the file a file tool works on.
 const stepDoingFilePath = "file_path"
 
-// stepDoingArg returns the input key that holds the main argument of the tool named tool: the file it reads, edits or
-// writes, the pattern it searches for, or the command it runs. It returns false for a tool that shows its name alone.
-func stepDoingArg(tool string) (string, bool) {
-	switch tool {
-	case "Read", "Edit", "Write":
-		return stepDoingFilePath, true
-	case "Grep", "Glob":
-		return "pattern", true
-	case "Bash":
-		return "command", true
-	default:
-		return "", false
+// stepDoingArg returns the tool's main argument, or an empty string for a name alone.
+func stepDoingArg(block session.Block, dir string) string {
+	if block.Action == session.ActionMCP {
+		return ""
 	}
+	var input map[string]json.RawMessage
+	if err := json.Unmarshal(block.Input, &input); err != nil {
+		return ""
+	}
+	switch {
+	case block.Action.IsCommand(block.Name):
+		return stringField(input, "command")
+	case block.Action == session.ActionEdit, block.Name == "Read", block.Name == "Edit", block.Name == "Write":
+		return stepDoingRelative(stepFilePath(input), dir)
+	case block.Name == "Grep", block.Name == "Glob":
+		return stringField(input, "pattern")
+	default:
+		return ""
+	}
+}
+
+// stepFilePath reads a single file or the first file of a batch, leaving patch text out of the doing line.
+func stepFilePath(input map[string]json.RawMessage) string {
+	if file := stringField(input, stepDoingFilePath); file != "" {
+		return strings.TrimSpace(file)
+	}
+	var changes []struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(input["changes"], &changes); err != nil || len(changes) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(changes[0].Path)
 }
 
 // stepDoingWords returns the doing line of a top-level tool call block a step runs: the tool's name and its main
@@ -38,23 +58,7 @@ func stepDoingArg(tool string) (string, bool) {
 // a command shows its first line. The line is kept to stepDoingBytes at a rune boundary. A tool with no main argument
 // in its input shows its name alone.
 func stepDoingWords(block session.Block, dir string) string {
-	key, named := stepDoingArg(block.Name)
-	if !named {
-		return stepDoingCut(block.Name)
-	}
-	var input map[string]json.RawMessage
-	if err := json.Unmarshal(block.Input, &input); err != nil {
-		return stepDoingCut(block.Name)
-	}
-	var arg string
-	if err := json.Unmarshal(input[key], &arg); err != nil {
-		return stepDoingCut(block.Name)
-	}
-	arg = strings.TrimSpace(arg)
-	if key == stepDoingFilePath {
-		arg = stepDoingRelative(arg, dir)
-	}
-	arg, _, _ = strings.Cut(arg, "\n")
+	arg, _, _ := strings.Cut(strings.TrimSpace(stepDoingArg(block, dir)), "\n")
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return stepDoingCut(block.Name)

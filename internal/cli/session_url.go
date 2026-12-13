@@ -45,17 +45,17 @@ func sessionURL(ctx context.Context, clock rpcretry.Clock, rawURL string, args [
 	}
 }
 
-// sessionStartURL calls Control.Start for `session --url URL start [--model MODEL] DIR PROMPT` and writes the new id
-// to out. DIR is sent as given.
+// sessionStartURL calls Control.Start for `session --url URL start` and writes the new id to out. DIR is sent as given.
 func sessionStartURL(ctx context.Context, control orreryv1connect.ControlClient, args []string, out io.Writer) error {
 	start, ok := parseStartArgs(args)
 	if !ok {
 		return sessionForm("start", sessionStartForm)
 	}
 	resp, err := control.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
-		Dir:    start.dir,
-		Prompt: start.prompt,
-		Model:  start.model,
+		Dir:     start.dir,
+		Prompt:  start.prompt,
+		Harness: start.harness,
+		Model:   start.model,
 	}))
 	if err != nil {
 		return sessionRPCFailure("start", err)

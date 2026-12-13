@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -234,6 +235,101 @@ func (r stepRoleRig) respawn(t *testing.T, id string, observer *stepRoleObserver
 	observer.awaitReturn(t)
 }
 
+func TestStepRoleCodexRunsWithItsOwnPolicy(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	role := reviewerRole("Examine the proof.")
+	role.Harness, role.Model, role.Effort = roles.HarnessCodex, "example-review", "high"
+	r.writeRoles(t, role, roles.Role{Name: directorRole, Harness: roles.HarnessClaude, Model: "director-model"})
+	step := r.stepOf(stepA, "", stepRoleSchema, nil)
+	step.ReadOnly = true
+	sp, err := r.m.stepSpawn(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp.harness != role.Harness || sp.model != role.Model || sp.effort != role.Effort ||
+		sp.agent != role.Name || sp.agents != "" || sp.appendSystemPrompt != role.Prompt ||
+		!reflect.DeepEqual(sp.tools, role.Allow) || !reflect.DeepEqual(sp.disallowedTools, role.Deny) ||
+		!sp.readOnly || !sp.step || sp.schema != step.Schema {
+		t.Fatalf("spawn = %+v, want native step with role %+v and schema %s", sp, role, step.Schema)
+	}
+	role.Harness, role.Model = roles.HarnessClaude, "chatgpt/astra"
+	r.writeRoles(t, role, roles.Role{Name: directorRole, Harness: roles.HarnessCodex, Model: "director-model"})
+	sp, err = r.m.stepSpawn(step)
+	if err != nil || sp.harness != roles.HarnessClaude || !strings.Contains(sp.agents, role.Model) {
+		t.Fatalf("spawn after reassignment = %+v, %v; want the current Claude role", sp, err)
+	}
+}
+
+func TestStepRoleCodexReviewerLaunch(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"inline", "named"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			host := &selectionHost{}
+			r := newStepRoleRig(t, map[string]holderhost.Host{"b": host})
+			rev := reviewers.Reviewer{
+				Name:    "quality",
+				Harness: roles.HarnessCodex,
+				Model:   "example-review",
+				Effort:  "high",
+				Prompt:  "Review.",
+			}
+			role := rev.Role()
+			if mode == "named" {
+				r.writeRoles(t, role)
+				rev = reviewers.Reviewer{Name: rev.Name, Agent: role.Name}
+			}
+			agents, err := rev.Agents()
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := StepSession{
+				ID: stepA, Host: "b", Dir: r.dir, Files: r.files, ReadOnly: true,
+				Agent: rev.Gate().Agent, Agents: agents, Prompt: "Check the proof.", Schema: stepRoleSchema,
+			}
+			err = r.m.StartStep(t.Context(), step)
+			if err == nil || !strings.Contains(err.Error(), "end of launch probe") {
+				t.Fatalf("StartStep = %v, want the host probe's refusal", err)
+			}
+			got := host.spec
+			if got.Harness != role.Harness || got.Model != role.Model || got.Effort != role.Effort ||
+				got.AppendSystemPrompt != role.Prompt || got.Agent != role.Name || got.Agents != "" ||
+				!got.Step || !got.ReadOnly || got.Schema != step.Schema || got.Tools != nil {
+				t.Errorf("launch = %+v; want read-only native role %+v", got, role)
+			}
+			row, err := r.m.store.EngineSession(t.Context(), stepA)
+			if err != nil || row.Harness != role.Harness || row.Model != role.Model || row.Effort != role.Effort {
+				t.Fatalf("launch record = %+v, %v; want role %+v", row, err, role)
+			}
+		})
+	}
+}
+
+func TestStepRoleInlineHarness(t *testing.T) {
+	t.Parallel()
+	m := new(Manager)
+	step := StepSession{Agent: "reviewer", ReadOnly: true, Schema: stepRoleSchema, Agents: `{"reviewer":{
+		"harness":"codex","model":"example-review","effort":"medium","prompt":"Review.",
+		"tools":[],"disallowedTools":["Bash"]}}`}
+	sp, err := m.stepSpawn(step)
+	if err != nil || sp.harness != roles.HarnessCodex || sp.model != "example-review" || sp.effort != "medium" ||
+		sp.agent != step.Agent || sp.agents != "" || sp.appendSystemPrompt != "Review." ||
+		sp.tools == nil || len(sp.tools) != 0 || !slices.Equal(sp.disallowedTools, []string{"Bash"}) ||
+		!sp.readOnly || sp.schema != step.Schema {
+		t.Fatalf("inline spawn = %+v, %v; want native role with no tools", sp, err)
+	}
+	for _, fields := range []string{
+		`"harness":"mystery"`, `"harness":true`, `"harness":""`, `"harness":null`,
+		`"harness":"codex","tools":"Read"`, `"harness":"codex","tools":null`,
+	} {
+		step.Agents = `{"reviewer":{` + fields + `}}`
+		if _, err := m.stepSpawn(step); !errors.Is(err, ErrBadAgents) {
+			t.Errorf("inline role with %s returned %v, want ErrBadAgents", fields, err)
+		}
+	}
+}
+
 func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 	t.Parallel()
 	r := newStepRoleRig(t, nil)
@@ -244,6 +340,10 @@ func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 	}
 	observer.awaitReturn(t)
 
+	row, err := r.m.store.EngineSession(t.Context(), stepA)
+	if err != nil || row.Harness != roles.HarnessClaude || row.Model != "claude-haiku-5-5" || row.Effort != "low" {
+		t.Fatalf("step launch identity = %q/%q/%q, %v", row.Harness, row.Model, row.Effort, err)
+	}
 	starts := spawnArgvs(t, r.record)
 	if len(starts) != 1 {
 		t.Fatalf("claude starts = %d, want one", len(starts))

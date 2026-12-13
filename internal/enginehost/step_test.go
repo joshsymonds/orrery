@@ -340,6 +340,9 @@ func TestStepsStartReadOnlyRunsDetachedWorktreeAndRemovesItAtEnd(t *testing.T) {
 
 	wt := filepath.Join(f.worktrees, id)
 	step := f.sessions.first(t)
+	if !step.ReadOnly {
+		t.Error("StartStep did not receive the read-only policy")
+	}
 	if step.Dir != wt {
 		t.Fatalf("StartStep dir = %q, want %q", step.Dir, wt)
 	}

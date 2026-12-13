@@ -15,8 +15,22 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// HarnessClaude is the harness that runs a role's sessions through claude, the only harness orrery runs.
-const HarnessClaude = "claude"
+// Harness identifiers used in roles, the session store and launch requests.
+const (
+	HarnessClaude = "claude"
+	HarnessCodex  = "codex"
+)
+
+// ErrBadHarness reports an absent or unknown harness in a role or launch request.
+var ErrBadHarness = errors.New("session harness must be " + HarnessClaude + " or " + HarnessCodex)
+
+// CheckHarness validates an explicit harness selection. Callers decide when a default applies.
+func CheckHarness(harness string) error {
+	if harness != HarnessClaude && harness != HarnessCodex {
+		return ErrBadHarness
+	}
+	return nil
+}
 
 // ErrNoRole is the error for a role the role file does not define. An error that wraps it lists the roles the file
 // defines.
@@ -40,6 +54,25 @@ type Role struct {
 	WriterGuide string
 }
 
+// Inline is the controller's stored definition of a native step role. An omitted tool list means unrestricted;
+// an explicit empty list must survive serialization. Claude definitions use Claude's own --agents format.
+type Inline struct {
+	Harness         string   `json:"harness"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	Prompt          string   `json:"prompt"`
+	Tools           []string `json:"tools,omitzero"`
+	DisallowedTools []string `json:"disallowedTools,omitempty"`
+}
+
+// Inline selects the launch fields shared by named and inline roles, leaving controller metadata behind.
+func (r Role) Inline() Inline {
+	return Inline{
+		Harness: r.Harness, Model: r.Model, Effort: r.Effort, Prompt: r.Prompt,
+		Tools: r.Allow, DisallowedTools: r.Deny,
+	}
+}
+
 // File is the role file as read: its path and the roles it defines, by name.
 type File struct {
 	Path  string
@@ -49,7 +82,8 @@ type File struct {
 // roleTable is one role's table as the role file writes it. Every key the file may hold is named here, so a key that
 // is not named is undecoded and refused.
 type roleTable struct {
-	Harness     string     `toml:"harness"`
+	// Keep the TOML type until validation so a non-string selection also reports ErrBadHarness.
+	Harness     any        `toml:"harness"`
 	Model       string     `toml:"model"`
 	Effort      string     `toml:"effort"`
 	Prompt      string     `toml:"prompt"`
@@ -184,7 +218,7 @@ func ReadFile(path string) (File, error) {
 	names := slices.Sorted(maps.Keys(tables))
 	roles := make(map[string]Role, len(names))
 	for _, name := range names {
-		role, roleErr := roleFrom(path, name, tables[name], md.IsDefined(name, "harness"))
+		role, roleErr := roleFrom(path, name, tables[name])
 		if roleErr != nil {
 			return File{}, roleErr
 		}
@@ -193,24 +227,25 @@ func ReadFile(path string) (File, error) {
 	return File{Path: path, Roles: roles}, nil
 }
 
-// roleFrom returns the role that table defines under name. hasHarness reports whether the table sets its harness. Every
-// error names path.
-func roleFrom(path, name string, table roleTable, hasHarness bool) (Role, error) {
+// roleFrom returns the role that table defines under name. Every error names path.
+func roleFrom(path, name string, table roleTable) (Role, error) {
 	if !roleNamePattern.MatchString(name) {
 		return Role{}, fmt.Errorf("role file %s: role name %q is not 1 to 64 letters, digits, '.', '_' or '-', "+
 			"not starting with '-'", path, name)
 	}
-	if !hasHarness {
-		return Role{}, fmt.Errorf("role file %s: role %s names no harness; the harnesses are: %s",
-			path, name, HarnessClaude)
+	if table.Harness == nil {
+		return Role{}, fmt.Errorf("role file %s: role %s names no harness: %w", path, name, ErrBadHarness)
 	}
-	if table.Harness != HarnessClaude {
-		return Role{}, fmt.Errorf("role file %s: role %s has harness %q; the harnesses are: %s",
-			path, name, table.Harness, HarnessClaude)
+	harness, ok := table.Harness.(string)
+	if !ok {
+		return Role{}, fmt.Errorf("role file %s: role %s harness must be a string: %w", path, name, ErrBadHarness)
+	}
+	if err := CheckHarness(harness); err != nil {
+		return Role{}, fmt.Errorf("role file %s: role %s has harness %q: %w", path, name, harness, err)
 	}
 	return Role{
 		Name:        name,
-		Harness:     table.Harness,
+		Harness:     harness,
 		Model:       table.Model,
 		Effort:      table.Effort,
 		Prompt:      table.Prompt,

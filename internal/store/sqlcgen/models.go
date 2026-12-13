@@ -1162,6 +1162,7 @@ type EpicReviewer struct {
 	LimitSeconds int64
 	Verify       int64
 	GateOutput   int64
+	Harness      string
 }
 
 type EpicRevision struct {
@@ -2086,6 +2087,16 @@ type Session struct {
 	Description         string
 	TitleByOwner        bool
 	Carried             string
+	Harness             string
+	Model               string
+	Effort              string
+	NativeThread        string
+}
+
+type SessionUsageKey struct {
+	ID       string
+	Kind     string
+	UsageKey string
 }
 
 type Step struct {
@@ -2160,6 +2171,73 @@ type StepCallerWake struct {
 	Created int64
 }
 
+type StepDetail struct {
+	ID              string
+	Agent           string
+	Prompt          string
+	OutputSchema    string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	DoneValue       string
+	ReadOnly        bool
+	Owned           string
+	Gate            string
+	GateLimit       int64
+	Started         int64
+	Checks          string
+	Result          string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	ModelLimit      int64
+	Doing           string
+	Verdicts        string
+	Epic            string
+	Task            string
+	GateName        string
+	GateSource      string
+	GateNeeds       string
+	LoopRound       int64
+	LoopNudge       string
+	LoopOwnerNudge  string
+	LoopNudged      bool
+	LoopHeld        bool
+	LoopSeq         int64
+	GateGrant       string
+	GateHolder      string
+	GateRound       int64
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	LoopGateFrom    int64
+	CheckoutHead    string
+	CheckoutHash    string
+	LoopStage       string
+	LoopStageFrom   int64
+	Agents          string
+	Unowned         int64
+	Caller          string
+	LinesCounted    int64
+	LinesFiles      int64
+	LinesAdded      int64
+	LinesRemoved    int64
+	Host            string
+	Purpose         string
+	LoopFailures    string
+	LoopJudged      string
+	Unjudged        int64
+	Fault           string
+	TriageGate      int64
+	LoopEscalated   string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
+	Harness         string
+	Model           string
+}
+
 type StepListing struct {
 	ID              string
 	Agent           string
@@ -2188,6 +2266,38 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
+}
+
+type StepSessionListing struct {
+	ID              string
+	Agent           string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	ReadOnly        bool
+	Started         int64
+	Checks          string
+	Doing           string
+	Verdicts        string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	Epic            string
+	Task            string
+	Purpose         string
+	GateName        string
+	GateLimit       int64
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	LoopStage       string
+	LoopStageFrom   int64
+	Caller          string
+	Summary         string
+	Host            string
+	Harness         string
+	Model           string
 }
 
 type User struct {

@@ -26,7 +26,7 @@ type stepMCPDecoded struct {
 
 // launchStep starts the step session id on l in a new directory, and returns the session and the directory. As launch
 // does, it clears the session's holder when the test ends.
-func launchStep(t *testing.T, l *Local, id string) (*session.Session, string) {
+func launchStep(t *testing.T, l *Local, id string) (*session.Attached, string) {
 	t.Helper()
 	dir := t.TempDir()
 	sess, err := l.Launch(t.Context(), Spec{Session: id, Dir: dir, Step: true})

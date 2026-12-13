@@ -44,6 +44,30 @@ type EnginePromptState struct {
 	State   string
 }
 
+// EngineReconcilePrompt removes a write the native thread already accepted from the holder's carried prompts and
+// records PromptStarted if the write is still queued. A write this launch did not carry is left untouched.
+type EngineReconcilePrompt struct {
+	ID      string
+	WriteID string
+}
+
+func (op EngineReconcilePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+	removed, err := queries.RemoveCarriedPrompt(ctx, sqlcgen.RemoveCarriedPromptParams{ID: op.ID, WriteID: op.WriteID})
+	if err != nil {
+		return fmt.Errorf("remove carried prompt %s of session %s: %w", op.WriteID, op.ID, err)
+	}
+	if removed == 0 {
+		return nil
+	}
+	if err = queries.StartQueuedPrompt(
+		ctx,
+		sqlcgen.StartQueuedPromptParams{SessionID: op.ID, WriteID: op.WriteID},
+	); err != nil {
+		return fmt.Errorf("start carried prompt %s of session %s: %w", op.WriteID, op.ID, err)
+	}
+	return nil
+}
+
 // EnginePromptsDiscard records PromptDiscarded for every prompt of the engine session ID above the session's
 // prompts_from whose newest state is queued or that has no state, so a prompt the session has started or finished keeps
 // its state. It appends no event. It also deletes the caller_events mark of each event prompt it discards, as

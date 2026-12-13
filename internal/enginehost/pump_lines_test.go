@@ -219,7 +219,11 @@ func readoptLive(t *testing.T, process session.Process) *liveSession {
 			t.Errorf("stop fake session: %v", err)
 		}
 	})
-	return &liveSession{id: chosenID, sess: sess, requests: map[string]struct{}{}}
+	return &liveSession{
+		id:       chosenID,
+		sess:     &session.Attached{Driver: sess, Harness: "claude"},
+		requests: map[string]struct{}{},
+	}
 }
 
 // launchSession adds the engine row of chosenID and tracks its consumed offset from zero, as a launch does.

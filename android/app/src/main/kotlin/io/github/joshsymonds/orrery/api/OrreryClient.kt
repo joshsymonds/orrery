@@ -322,6 +322,9 @@ data class Pane(
     val conversationSummary: String = "",
     /** The row's context figure, read from its transcript; null when none was read, or from an older server. */
     val context: ConversationContext? = null,
+    /** A headless session's harness and native model, empty when unknown. */
+    val harness: String = "",
+    val model: String = "",
 )
 
 /**
@@ -735,6 +738,8 @@ data class StepRow(
     val verdicts: List<StepVerdictRow> = emptyList(),
     val purpose: String = "",
     val host: String = "",
+    val harness: String = "",
+    val model: String = "",
 )
 
 /**
@@ -2163,10 +2168,18 @@ class OrreryClient(
     /**
      * Starts a headless session in [dir] on [host], with [prompt] as its first message, under the client-chosen [id],
      * and waits up to [composeReadTimeoutMillis] for the answer. [host] is an orrery host name, empty for the
-     * controller's own. Returns the id the server answers. Failures are as for [say].
+     * controller's own. Empty [harness] and [model] leave the choice to the Director role. Returns the id the server
+     * answers. Failures are as for [say].
      */
-    fun start(dir: String, prompt: String, id: String, host: String = ""): String {
-        val request = StartRequest.newBuilder().setDir(dir).setPrompt(prompt).setId(id).setHost(host).build()
+    fun start(dir: String, prompt: String, id: String, host: String = "", harness: String = "", model: String = ""): String {
+        val request = StartRequest.newBuilder()
+            .setDir(dir)
+            .setPrompt(prompt)
+            .setId(id)
+            .setHost(host)
+            .setHarness(harness)
+            .setModel(model)
+            .build()
         return call(write = true) { compose.control.start(request, CLIENT_HEADERS) }.id
     }
 
@@ -2933,6 +2946,8 @@ class OrreryClient(
             verdicts = verdictsList.map { it.toStepVerdictRow() },
             purpose = purpose,
             host = host,
+            harness = harness,
+            model = model,
         )
 
     private fun EpicStepCheckProto.toStepCheckRow(): StepCheckRow =
@@ -3177,6 +3192,8 @@ class OrreryClient(
             started = started,
             conversationSummary = conversationSummary,
             context = if (hasContextFigure()) contextFigure.toConversationContext() else null,
+            harness = harness,
+            model = model,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =

@@ -77,6 +77,7 @@ func (t *translator) variantEvents(variant wire.SDKMessageVariant, line []byte) 
 	switch message := variant.(type) {
 	case wire.SDKSystemMessage:
 		return []Event{Started{
+			Model:          message.Model,
 			SessionID:      message.SessionID,
 			PermissionMode: message.PermissionMode,
 			Agents:         message.Agents,
@@ -414,6 +415,27 @@ func blockEvents(
 	return events, nil
 }
 
+// claudeToolAction classifies Claude's native names at the wire boundary. Both the start and the
+// completed input block carry the action, while their name stays as the harness reported it.
+func claudeToolAction(name string) ToolAction {
+	switch name {
+	case "Bash":
+		return ActionCommand
+	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+		return ActionEdit
+	}
+	if strings.HasPrefix(name, "mcp__") {
+		return ActionMCP
+	}
+	return ""
+}
+
+// IsCommand reports whether the tool runs a command. Only events without an action need the
+// historical Claude spelling; a named MCP tool must not override its driver-supplied action.
+func (action ToolAction) IsCommand(name string) bool {
+	return action == ActionCommand || (action == "" && claudeToolAction(name) == ActionCommand)
+}
+
 func assistantBlock(item wire.ContentBlock, base Block) (Block, error) {
 	switch item.Type {
 	case contentText:
@@ -422,6 +444,7 @@ func assistantBlock(item wire.ContentBlock, base Block) (Block, error) {
 		base.Kind, base.Text = BlockThinking, item.Thinking
 	case contentToolUse:
 		base.Kind, base.ToolUseID, base.Name, base.Input = BlockToolCall, item.ID, item.Name, item.Input
+		base.Action = claudeToolAction(item.Name)
 	default:
 		return Block{}, fmt.Errorf("undeclared assistant content block type %q", item.Type)
 	}
@@ -481,6 +504,7 @@ func (t *translator) blockStartEvents(event wire.BetaRawMessageStreamEvent, pare
 			ParentToolUseID: parent,
 			ToolUseID:       block.ID,
 			Name:            block.Name,
+			Action:          claudeToolAction(block.Name),
 		}}, nil
 	default:
 		return nil, fmt.Errorf("undeclared stream content block type %q", block.Type)

@@ -208,6 +208,13 @@ test("WorkerSession: the reader at its top asks for the older page while older i
   });
 });
 
+test("WorkerSession: the step names its own harness and model, even before the conversation arrives", async () => {
+  const worker = step({ harness: "claude", model: "example-worker" });
+  await withStep([], { step: worker, conversation: null }, async (container) => {
+    assert.equal(textOf(container, ".session-engine"), "Claude Code · example-worker");
+  });
+});
+
 test("WorkerSession: a null conversation shows the reader's loading line", async () => {
   await withPage([], { conversation: null }, async (container) => {
     assert.equal(textOf(container, ".reader-loading"), "loading the conversation…");

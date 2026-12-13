@@ -179,6 +179,34 @@ func TestDesignStepDoingWordsShowToolAndMainArgument(t *testing.T) {
 	}
 }
 
+func TestDesignStepDoingNativeEdit(t *testing.T) {
+	t.Parallel()
+	block := toolCall("fileChange", map[string]any{"changes": []map[string]string{
+		{"path": stepDoingDir + "/push/send.go", "diff": "patch text"}, {"path": "another.go"},
+	}})
+	block.Action = session.ActionEdit
+	if got := stepDoingWords(block, stepDoingDir); got != "fileChange push/send.go" {
+		t.Errorf("doing = %q, want the native tool name and first relative file", got)
+	}
+	block.Input = json.RawMessage(`{"changes":[]}`)
+	if got := stepDoingWords(block, stepDoingDir); got != block.Name {
+		t.Errorf("empty edit doing = %q, want %q", got, block.Name)
+	}
+}
+
+func TestDesignStepDoingNativeCommand(t *testing.T) {
+	t.Parallel()
+	block := toolCall("commandExecution", map[string]any{"command": "  make check\nmake clean"})
+	block.Action = session.ActionCommand
+	if got := stepDoingWords(block, stepDoingDir); got != "commandExecution make check" {
+		t.Errorf("doing = %q, want the native tool name and first command line", got)
+	}
+	block.Name, block.Action = "Bash", session.ActionMCP
+	if got := stepDoingWords(block, stepDoingDir); got != "Bash" {
+		t.Errorf("MCP tool's command argument exposed as a shell command: %q", got)
+	}
+}
+
 // TestDesignStepDoingWordsNameAloneWithoutMainArgument checks that a tool with no main argument in its input, a tool
 // whose input is not an object, and a tool whose doing line names no argument, show their name alone.
 func TestDesignStepDoingWordsNameAloneWithoutMainArgument(t *testing.T) {

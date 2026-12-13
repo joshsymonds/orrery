@@ -89,7 +89,7 @@ func promptID(n int) string {
 // write that waits on the host does not hold the test. A write returns once the agent has carried it out, so after each prompt the
 // agent of host b must have carried out the session's initialize write and each prompt up to it. It sends the first error it gets
 // on errs, and closes errs once it returns.
-func sendPrompts(tb testing.TB, fleet *fleettest.Fleet, sess *session.Session, from, to int, errs chan<- error) {
+func sendPrompts(tb testing.TB, fleet *fleettest.Fleet, sess session.Driver, from, to int, errs chan<- error) {
 	tb.Helper()
 	defer close(errs)
 	for n := from; n <= to; n++ {
@@ -157,7 +157,7 @@ func repeatedIDs(lines, ids []string) []string {
 // the offset the lines the test read end at. The write ids the re-attached process is given are the writes the controller settled,
 // which the session must not write again, so they are checked against ids, in order.
 func requireWrittenOnReattach(
-	t *testing.T, fleet *fleettest.Fleet, sess *session.Session, id string, replayFrom int64, ids ...string,
+	t *testing.T, fleet *fleettest.Fleet, sess session.Driver, id string, replayFrom int64, ids ...string,
 ) {
 	t.Helper()
 	sess.SetReplayFrom(replayFrom)
@@ -176,6 +176,30 @@ func requireWrittenOnReattach(
 	if !slices.Equal(written, ids) {
 		t.Fatalf("Reattach wrote ids = %v, want the writes settled, %v", written, ids)
 	}
+}
+
+// A new holder reuses the session id, but must never inherit the old process's
+// handshake or prompt receipts. Reattachment still needs every write of its own.
+func TestReattachAfterRelaunchForgetsPreviousHolderWrites(t *testing.T) {
+	t.Parallel()
+	fleet, _ := writeFleet(t)
+	const id = "relaunched"
+	first := launchFollowed(t, fleet, id)
+	if err := first.Prompt("codex:thread", "old process"); err != nil {
+		t.Fatal(err)
+	}
+	prompt(t, first, 1)
+	readLines(t, first, 3)
+	if err := first.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.Holders["b"].Clear(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	second := launchFollowed(t, fleet, id)
+	prompt(t, second, 2)
+	lines := readLines(t, second, 2)
+	requireWrittenOnReattach(t, fleet, second, id, lines[1].End, "initialize", promptID(2))
 }
 
 // TestStdinWriteOnceNodeRestart checks that a write made while the host's agent is down reaches the child once, when the agent

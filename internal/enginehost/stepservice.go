@@ -358,6 +358,8 @@ func listingMessage(row store.StepListing, held bool) (*v1.Step, error) {
 	step := &v1.Step{
 		Id:               row.ID,
 		Agent:            row.Agent,
+		Harness:          row.Harness,
+		Model:            row.Model,
 		Epic:             row.Epic,
 		Task:             row.Task,
 		Purpose:          row.Purpose,
@@ -407,7 +409,7 @@ func stepCommandError(err error) error {
 		errors.Is(err, ErrBadDir), errors.Is(err, ErrBadOwned), errors.Is(err, ErrBadGate),
 		errors.Is(err, ErrBadResultRead), errors.Is(err, ErrBadCheckRead), errors.Is(err, ErrNotGit),
 		errors.Is(err, ErrMainWorktree),
-		errors.Is(err, roles.ErrNoRole):
+		errors.Is(err, roles.ErrNoRole), errors.Is(err, roles.ErrBadHarness):
 		code = connect.CodeInvalidArgument
 	}
 	return errors.Join(connect.NewError(code, err))

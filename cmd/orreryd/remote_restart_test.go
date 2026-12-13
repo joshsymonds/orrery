@@ -175,7 +175,7 @@ type restartHolders struct {
 }
 
 // Launch starts the session as the Local does, and records the launch.
-func (h restartHolders) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (h restartHolders) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	sess, err := h.Local.Launch(ctx, spec)
 	if err != nil {
 		return nil, err

@@ -431,7 +431,9 @@ type EpicReviewer struct {
 	// The reviewer's time limit in seconds.
 	Limit *int64 `protobuf:"varint,11,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	// Whether the reviewer's findings go to a verifier. Off, each finding counts as confirmed and is marked unverified.
-	Verify        *bool `protobuf:"varint,12,opt,name=verify,proto3,oneof" json:"verify,omitempty"`
+	Verify *bool `protobuf:"varint,12,opt,name=verify,proto3,oneof" json:"verify,omitempty"`
+	// The harness of an inline reviewer. Named roles own their harness.
+	Harness       *string `protobuf:"bytes,13,opt,name=harness,proto3,oneof" json:"harness,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -548,6 +550,13 @@ func (x *EpicReviewer) GetVerify() bool {
 		return *x.Verify
 	}
 	return false
+}
+
+func (x *EpicReviewer) GetHarness() string {
+	if x != nil && x.Harness != nil {
+		return *x.Harness
+	}
+	return ""
 }
 
 // EpicRequirement is one requirement: a thing that will be true when the epic is done.
@@ -8257,7 +8266,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\blocation\x18\x01 \x01(\tR\blocation\x12\x12\n" +
 	"\x04what\x18\x02 \x01(\tR\x04what\x12\x10\n" +
 	"\x03why\x18\x03 \x01(\tR\x03why\x12\x12\n" +
-	"\x04cost\x18\x04 \x01(\tR\x04cost\"\x8f\x03\n" +
+	"\x04cost\x18\x04 \x01(\tR\x04cost\"\xba\x03\n" +
 	"\fEpicReviewer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\aenabled\x18\x02 \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x14\n" +
@@ -8271,7 +8280,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x06effort\x18\n" +
 	" \x01(\tH\x04R\x06effort\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\v \x01(\x03H\x05R\x05limit\x88\x01\x01\x12\x1b\n" +
-	"\x06verify\x18\f \x01(\bH\x06R\x06verify\x88\x01\x01B\n" +
+	"\x06verify\x18\f \x01(\bH\x06R\x06verify\x88\x01\x01\x12\x1d\n" +
+	"\aharness\x18\r \x01(\tH\aR\aharness\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
 	"\a_promptB\b\n" +
@@ -8279,7 +8289,9 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x06_modelB\t\n" +
 	"\a_effortB\b\n" +
 	"\x06_limitB\t\n" +
-	"\a_verify\"\x8d\x02\n" +
+	"\a_verifyB\n" +
+	"\n" +
+	"\b_harness\"\x8d\x02\n" +
 	"\x0fEpicRequirement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +

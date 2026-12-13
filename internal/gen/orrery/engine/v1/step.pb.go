@@ -504,8 +504,12 @@ type Step struct {
 	PromptBytes int64 `protobuf:"varint,33,opt,name=prompt_bytes,json=promptBytes,proto3" json:"prompt_bytes,omitempty"`
 	// The largest sections of the prompt by bytes, as the step recorded them. Empty when the prompt has none.
 	PromptSections []*StepPromptSection `protobuf:"bytes,34,rep,name=prompt_sections,json=promptSections,proto3" json:"prompt_sections,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The session harness (claude or codex). Empty on records predating harness selection.
+	Harness string `protobuf:"bytes,35,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The model selected for this session, when known.
+	Model         string `protobuf:"bytes,36,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Step) Reset() {
@@ -760,6 +764,20 @@ func (x *Step) GetPromptSections() []*StepPromptSection {
 		return x.PromptSections
 	}
 	return nil
+}
+
+func (x *Step) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *Step) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
 }
 
 // StepPromptSection is one section of a step's prompt and the bytes it takes up.
@@ -1869,7 +1887,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11StepStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
 	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xdc\a\n" +
+	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\x8c\b\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1904,7 +1922,9 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\apurpose\x18\x1f \x01(\tR\apurpose\x12\x12\n" +
 	"\x04role\x18  \x01(\tR\x04role\x12!\n" +
 	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
-	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSectionsJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\fred_evidenceR\x0egreen_evidence\"=\n" +
+	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
+	"\aharness\x18# \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\fred_evidenceR\x0egreen_evidence\"=\n" +
 	"\x11StepPromptSection\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\x7f\n" +

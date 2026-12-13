@@ -16,13 +16,18 @@ import (
 // and TurnOutput are the re-adoption state the row holds. Host is the orrery name of the host the session runs on, or
 // "" when none is named. Held is set while the row's working state is held by a background task, with no turn running
 // (see EngineChanges). LatestReply is the text of the newest reply of the session's main conversation, "" when it has
-// none.
+// none. Harness and Effort are the launch choices; Model follows any later model change. Empty Harness means Claude.
+// NativeThread is a native harness's resume id and ledger key. Only ClaudeSession is used for Claude routing.
 type EngineRow struct {
+	Harness       string
+	Model         string
+	Effort        string
 	ID            string
 	Dir           string
 	State         string
 	Question      string
 	ClaudeSession string
+	NativeThread  string
 	Reason        string
 	Kind          string
 	Host          string
@@ -204,6 +209,7 @@ func (s *Store) QuietSessions(ctx context.Context) ([]string, error) {
 
 func toEngineRow(row sqlcgen.Session) EngineRow {
 	return EngineRow{
+		Harness: row.Harness, Model: row.Model, Effort: row.Effort, NativeThread: row.NativeThread,
 		ID: row.ID, Dir: row.Dir, State: row.State, Question: row.Question,
 		ClaudeSession: row.ClaudeSession, Reason: row.Reason, Kind: row.Kind, Host: row.Host,
 		Tracked: row.Consumed.Valid, Consumed: row.Consumed.Int64, ReplayFrom: row.ReplayFrom,

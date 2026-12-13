@@ -250,7 +250,7 @@ type routingHolders struct {
 
 // Launch releases the session's fake claude, starts the session as the Local does, records it, and, for a planner,
 // answers its turn.
-func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	if err := os.WriteFile(filepath.Join(spec.Dir, fakeClaudeRelease), nil, 0o600); err != nil {
 		return nil, fmt.Errorf("release the fake claude of %s: %w", spec.Session, err)
 	}

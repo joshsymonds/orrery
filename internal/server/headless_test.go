@@ -80,7 +80,9 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 	now := time.Now()
 
 	// alpha is waiting on a question, and its newest reply is older than the question.
-	applyHeadless(t, s, now.Add(-3*time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/alpha", State: "idle"})
+	applyHeadless(t, s, now.Add(-3*time.Hour), store.EngineAdd{
+		ID: headlessAlphaID, Dir: "/work/alpha", State: "idle", Harness: "codex", Model: "gpt-5",
+	})
 	applyHeadless(t, s, now.Add(-2*time.Hour), store.EngineBlock{
 		ID: headlessAlphaID, Kind: "text", Role: "assistant", MessageID: "m-1", Text: "Working on it.",
 	})
@@ -124,6 +126,8 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 		Sessions: []*orreryv1.HeadlessSession{
 			{
 				Id:          headlessAlphaID,
+				Harness:     "codex",
+				Model:       "gpt-5",
 				Dir:         "/work/alpha",
 				Label:       "alpha",
 				State:       "waiting",

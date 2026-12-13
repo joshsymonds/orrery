@@ -103,7 +103,7 @@ func TestExceptionalRunChoicesStepWatchNoHistoryForNewCommand(t *testing.T) {
 }
 
 // The history is not available for a step with no store or whose repository is not known yet, and a failed read says why.
-// A step with no open long Bash call says so, and a monitor call is still made in each case.
+// A step with no open long command says so, and a monitor call is still made in each case.
 func TestExceptionalRunChoicesStepWatchHistoryWhenUnavailable(t *testing.T) {
 	t.Parallel()
 	const dir = "/work/orrery"
@@ -137,9 +137,9 @@ func TestExceptionalRunChoicesStepWatchHistoryWhenUnavailable(t *testing.T) {
 				"run history unreachable.",
 		},
 		{
-			name: "no open long Bash call",
+			name: "no open long command",
 			cfg:  stepRunConfig{store: &exceptionalStepStore{}, dir: dir, grant: grant},
-			want: "No open main-conversation Bash call has run past 2m0s.",
+			want: "No open main-conversation command has run past 2m0s.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

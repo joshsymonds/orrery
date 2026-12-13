@@ -161,6 +161,31 @@ func TestEpicReviewersContractOverridesAndDisables(t *testing.T) {
 	}
 }
 
+func TestEpicReviewerContractHarness(t *testing.T) {
+	t.Parallel()
+	repo := stepGitTestRepo(t)
+	declared := &v1.EpicReviewer{
+		Name: "proof", Stage: []string{"task"}, Must: []string{"Verify the proof."},
+		Harness: new("codex"), Model: new("example-review"), Prompt: new("Check the change."),
+	}
+	contract := epicReviewerTestContract(repo, []*v1.EpicReviewer{declared}, nil)
+	rs, err := epicReviewers(t.Context(), hostexec.NewLocal(), contract, epicTestGetenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := epicReviewerTestNamed(t, rs, "proof").Role(); got.Harness != "codex" || got.Model != "example-review" {
+		t.Errorf("contract reviewer runs %+v, want native Codex and the declared model", got)
+	}
+	for _, invalid := range []string{"", "mystery"} {
+		declared.Harness = &invalid
+		_, err := epicReviewers(t.Context(), hostexec.NewLocal(), contract, epicTestGetenv)
+		var refusal *reviewers.Error
+		if !errors.As(err, &refusal) || refusal.Key != "harness" || refusal.Source != epicCreateSource {
+			t.Errorf("contract harness %q: %v, want an epic_create harness refusal", invalid, err)
+		}
+	}
+}
+
 // TestEpicReviewersRefusesBadProjectEntry asserts a project file's entry the layer cannot hold is refused with an
 // error naming the file, the entry and the key.
 func TestEpicReviewersRefusesBadProjectEntry(t *testing.T) {
@@ -211,6 +236,7 @@ func TestEpicReviewerMessageKeepsEveryKey(t *testing.T) {
 		Must:    []string{"Synthetic must holds."},
 		MustNot: []string{"Synthetic must not holds."},
 		Prompt:  "Synthetic prompt.",
+		Harness: "codex",
 		Model:   "synthetic-model",
 		Tools:   []string{"Read"},
 		Effort:  "high",
@@ -224,6 +250,7 @@ func TestEpicReviewerMessageKeepsEveryKey(t *testing.T) {
 		Must:    []string{"Synthetic must holds."},
 		MustNot: []string{"Synthetic must not holds."},
 		Prompt:  new("Synthetic prompt."),
+		Harness: new("codex"),
 		Model:   new("synthetic-model"),
 		Tools:   []string{"Read"},
 		Effort:  new("high"),

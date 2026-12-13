@@ -104,7 +104,7 @@ func (m *Manager) noticeCallLong(live *liveSession, id string, timer *longTimer)
 	}
 	live.longs.notice(id)
 	notice := store.EngineCallLong{
-		ID: live.id, ToolUseID: id, Tool: call.name, Label: callLabel(call.name, call.input), Start: call.started,
+		ID: live.id, ToolUseID: id, Tool: call.name, Label: callLabel(*call), Start: call.started,
 	}
 	m.mu.Unlock()
 	if err := m.writer.Queue(live.id, notice); err != nil {

@@ -26,6 +26,9 @@ type EngineEvent struct {
 // row holds, empty when it has none. Host is the orrery name of the host the session runs on, or "" when none is
 // named. Unfinished is empty when the session has no unfinished block.
 type EngineHistory struct {
+	Harness       string
+	Model         string
+	Effort        string
 	Kind          string
 	Dir           string
 	Host          string
@@ -197,6 +200,7 @@ func readEngineHistory(
 		})
 	}
 	return EngineHistory{
+		Harness: session.Harness, Model: session.Model, Effort: session.Effort,
 		Kind: session.Kind, Dir: session.Dir, Host: session.Host, Title: session.Title, FirstPrompt: firstPrompt,
 		State: session.State, Changed: session.Changed,
 		Seen: session.Seen, Question: session.Question, Reason: session.Reason,

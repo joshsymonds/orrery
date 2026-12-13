@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -421,12 +422,13 @@ func (s *service) Start(
 		return nil, err
 	}
 	id, err := s.commands.Start(ctx, StartRequest{
-		Dir:    req.Msg.GetDir(),
-		Prompt: req.Msg.GetPrompt(),
-		Model:  req.Msg.GetModel(),
-		ID:     req.Msg.GetId(),
-		Client: req.Msg.GetClient(),
-		Host:   req.Msg.GetHost(),
+		Dir:     req.Msg.GetDir(),
+		Prompt:  req.Msg.GetPrompt(),
+		Harness: req.Msg.GetHarness(),
+		Model:   req.Msg.GetModel(),
+		ID:      req.Msg.GetId(),
+		Client:  req.Msg.GetClient(),
+		Host:    req.Msg.GetHost(),
 	})
 	if err != nil {
 		return nil, commandError(err)
@@ -668,8 +670,9 @@ func commandError(err error) error {
 	case errors.Is(err, ErrNoSession), errors.Is(err, session.ErrNoPendingRequest):
 		code = connect.CodeNotFound
 	case errors.Is(err, ErrBadDir), errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadModel),
-		errors.Is(err, ErrBadID), errors.Is(err, ErrBadAnswer), errors.Is(err, session.ErrUnverifiedAnswer),
-		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost), errors.Is(err, store.ErrBadTitle):
+		errors.Is(err, roles.ErrBadHarness), errors.Is(err, ErrBadID), errors.Is(err, ErrBadAnswer),
+		errors.Is(err, session.ErrUnverifiedAnswer), errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost),
+		errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
 		errors.Is(err, ErrPaneInMode):

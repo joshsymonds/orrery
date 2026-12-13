@@ -759,6 +759,8 @@ func epicStepMessage(step *enginev1.Step) *orreryv1.EpicStep {
 		Verdicts:     epicStepVerdictMessages(step.GetVerdicts()),
 		Purpose:      step.GetPurpose(),
 		Host:         step.GetHost(),
+		Harness:      step.GetHarness(),
+		Model:        step.GetModel(),
 	}
 }
 

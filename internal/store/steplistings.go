@@ -11,13 +11,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// StepListing is a step as a list of steps reads it, from the step_listings view: the fields of its row a listed step
+// StepListing is a step as a list of steps reads it, from the step_session_listings view: the fields of its row a listed step
 // carries, without the prompt, the schema, the agents, the owned paths, the gate's argv, source and needs, the checkout
 // and the loop's nudges, and with its result cut to what a list reads of it: Summary, the result's string summary (see
 // StepRow.Listing).
 // Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown, and LoopStageFrom is zero
 // when the stage was stored with no start.
 type StepListing struct {
+	Harness         string
+	Model           string
 	ID              string
 	Agent           string
 	Workspace       string
@@ -47,11 +49,13 @@ type StepListing struct {
 	Host            string
 }
 
-// Listing returns the listing of row, as step_listings reads it from the stored row. The result is read as a JSON
+// Listing returns the listing of row, as step_session_listings reads it from the stored row. The result is read as a JSON
 // object: its summary is the string at its summary key, read at its last value when the key is held more than once. A
 // result that does not parse, or is not an object, has no summary, and neither has one whose summary is not a string.
 func (row StepRow) Listing() StepListing {
 	return StepListing{
+		Harness:         row.Harness,
+		Model:           row.Model,
 		ID:              row.ID,
 		Agent:           row.Agent,
 		Workspace:       row.Workspace,
@@ -126,7 +130,7 @@ func (s *Store) RunningStepListings(ctx context.Context, epic, task string) ([]S
 
 // readStepListings reads the listings StepListings returns with queries.
 func readStepListings(ctx context.Context, queries *sqlcgen.Queries, epic, task string) ([]StepListing, error) {
-	var rows []sqlcgen.StepListing
+	var rows []sqlcgen.StepSessionListing
 	var err error
 	switch {
 	case epic == "":
@@ -187,8 +191,8 @@ func readRunningStepListings(
 	return listings, ended, nil
 }
 
-// stepListingOf returns the listing a step_listings row holds, its checks and verdicts decoded.
-func stepListingOf(row sqlcgen.StepListing) (StepListing, error) {
+// stepListingOf returns the listing a step_session_listings row holds, its checks and verdicts decoded.
+func stepListingOf(row sqlcgen.StepSessionListing) (StepListing, error) {
 	checks, err := decodeStepChecks(row.Checks)
 	if err != nil {
 		return StepListing{}, fmt.Errorf("decode checks of step %s: %w", row.ID, err)
@@ -198,6 +202,8 @@ func stepListingOf(row sqlcgen.StepListing) (StepListing, error) {
 		return StepListing{}, fmt.Errorf("decode verdicts of step %s: %w", row.ID, err)
 	}
 	listing := StepListing{
+		Harness:       row.Harness,
+		Model:         row.Model,
 		ID:            row.ID,
 		Agent:         row.Agent,
 		Workspace:     row.Workspace,

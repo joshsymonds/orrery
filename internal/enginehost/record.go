@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -81,10 +82,10 @@ func awaitedTaskType(taskType string) bool {
 func (live *liveSession) noteTaskEvent(event session.Event) bool {
 	switch ev := event.(type) {
 	case session.ToolCallStarted:
-		live.noteToolCall(ev.ParentToolUseID, ev.ToolUseID, ev.Name)
+		live.noteToolCall(ev.ParentToolUseID, ev.ToolUseID, ev.Action.IsCommand(ev.Name))
 	case session.Block:
 		if ev.Kind == session.BlockToolCall {
-			live.noteToolCall(ev.ParentToolUseID, ev.ToolUseID, ev.Name)
+			live.noteToolCall(ev.ParentToolUseID, ev.ToolUseID, ev.Action.IsCommand(ev.Name))
 		}
 	case session.TaskStarted:
 		live.noteTaskStarted(ev)
@@ -100,10 +101,10 @@ func (live *liveSession) noteTaskEvent(event session.Event) bool {
 	return true
 }
 
-// noteToolCall records a top-level Bash tool call of the running turn by its tool use id, so a background task it starts
+// noteToolCall records each top-level command of the running turn by its tool use id, so a background task it starts
 // is known as a command (see noteTaskStarted). A subagent's call, or any other tool's, records nothing.
-func (live *liveSession) noteToolCall(parentToolUseID, toolUseID, name string) {
-	if parentToolUseID != "" || toolUseID == "" || name != bashToolName {
+func (live *liveSession) noteToolCall(parentToolUseID, toolUseID string, command bool) {
+	if parentToolUseID != "" || toolUseID == "" || !command {
 		return
 	}
 	if live.bashCalls == nil {
@@ -146,11 +147,8 @@ func (live *liveSession) listsCommand(tasks []session.BackgroundTask) bool {
 	})
 }
 
-// The tool name of a Bash call and the task type of the background shell task it starts, as the wire gives them.
-const (
-	bashToolName  = "Bash"
-	shellTaskType = "local_bash"
-)
+// shellTaskType is the task type Claude reports for a background shell command.
+const shellTaskType = "local_bash"
 
 // awaitsTask reports whether tasks lists a task that runs a model (see awaitedTaskType). A step waits for such a task,
 // and so does a command a Bash call started (see awaitsCommand); a session that is not a step is held working by one
@@ -172,15 +170,17 @@ func taskEndStatus(status string) string {
 }
 
 // recorder translates the events of one headless session into the store ops that record them. It keeps the
-// unfinished text of each open block, the claude session it last recorded and the background tasks still running. Its
+// unfinished text of each open block, the provider thread it last recorded and the background tasks still running. Its
 // running tasks are guarded, because a Stop and a Close may both record the session's stopped tasks once its pump has
 // ended; the rest is used by the pump alone.
 type recorder struct {
-	id            string
-	claudeSession string
-	texts         map[textKey]openText
-	tasks         map[string]runningTask
-	mu            sync.Mutex // guards tasks
+	id       string
+	harness  string
+	threadID string
+	model    string
+	texts    map[textKey]openText
+	tasks    map[string]runningTask
+	mu       sync.Mutex // guards tasks
 }
 
 // newRecorder returns a recorder for the session id.
@@ -188,16 +188,32 @@ func newRecorder(id string) *recorder {
 	return &recorder{id: id, texts: map[textKey]openText{}, tasks: map[string]runningTask{}}
 }
 
+func (r *recorder) started(ev session.Started) []store.EngineOp {
+	var changes store.EngineChanges
+	if ev.SessionID != "" && ev.SessionID != r.threadID {
+		r.threadID = ev.SessionID
+		if r.harness == roles.HarnessCodex {
+			changes.NativeThread = &ev.SessionID
+		} else {
+			changes.ClaudeSession = &ev.SessionID
+		}
+	}
+	if ev.Model != "" && ev.Model != r.model {
+		r.model = ev.Model
+		changes.Model = &ev.Model
+	}
+	if changes.NativeThread == nil && changes.ClaudeSession == nil && changes.Model == nil {
+		return nil
+	}
+	return []store.EngineOp{store.EngineSet{ID: r.id, Changes: changes}}
+}
+
 // ops returns the store ops that record event, in the order they apply. A finished block and the removal of its
 // unfinished row are returned together, so one ApplyEngine call stores both or neither.
 func (r *recorder) ops(event session.Event) []store.EngineOp {
 	switch ev := event.(type) {
 	case session.Started:
-		if ev.SessionID == r.claudeSession {
-			return nil
-		}
-		r.claudeSession = ev.SessionID
-		return []store.EngineOp{store.EngineSet{ID: r.id, Changes: store.EngineChanges{ClaudeSession: &ev.SessionID}}}
+		return r.started(ev)
 	case session.TextDelta:
 		return r.delta(string(session.BlockText), ev.MessageID, ev.Index, ev.ParentToolUseID, ev.Text)
 	case session.ThinkingDelta:

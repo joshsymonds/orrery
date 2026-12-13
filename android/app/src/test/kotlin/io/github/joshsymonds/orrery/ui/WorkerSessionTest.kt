@@ -96,9 +96,11 @@ class WorkerSessionTest {
     fun theCrumbsAndTheBandSitAtTheTopAndTheDockUnderThem() {
         FakeOrreryServer().use { server ->
             serveStream(server, state = "working")
-            showSession(server, detail(step()))
+            val worker = step().toBuilder().setHarness("claude").setModel("example-worker").build()
+            showSession(server, detail(worker))
 
             composeRule.awaitExactlyOne(hasTestTag("epic-pin"))
+            composeRule.onNodeWithText("Claude Code · example-worker").assertExists()
             composeRule.onNodeWithTag("crumb:0").assertTextEquals(EPIC_SLUG)
             composeRule.onNodeWithTag("crumb:1").assertTextEquals(TITLE)
             composeRule.onNodeWithTag("crumb:2").assertTextEquals("Worker session")

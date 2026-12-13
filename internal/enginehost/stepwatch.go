@@ -110,6 +110,7 @@ type watchAction struct {
 type openCall struct {
 	id      string
 	name    string
+	action  session.ToolAction
 	input   string
 	started time.Time
 	from    time.Time
@@ -160,9 +161,10 @@ type watchToolRun struct {
 	end      string
 }
 
-// watchBashCall is an open main-conversation Bash call that has run past watchToolLong: how long it has run, and its input,
-// which is empty until the call's block has finished.
-type watchBashCall struct {
+// watchCommand is an open main-conversation command that has run past watchToolLong. Its input
+// is empty until the call's block has finished.
+type watchCommand struct {
+	name  string
 	ran   time.Duration
 	input string
 }
@@ -278,7 +280,7 @@ func (w *stepWatch) event(at time.Time, ev session.Event) {
 		w.running = false
 		w.closeTurnCalls(at)
 	case session.ToolCallStarted:
-		w.calls.start(at, evt.ToolUseID, evt.Name, evt.ParentToolUseID)
+		w.calls.start(at, evt)
 	case session.Block:
 		if evt.Kind == session.BlockToolCall {
 			w.calls.input(at, evt.ToolUseID, evt.ParentToolUseID, string(evt.Input))
@@ -317,24 +319,26 @@ func (t *callTracker) advance(at time.Time) {
 	}
 }
 
-// start opens the call id, named name, at the reading at. See startAt.
-func (t *callTracker) start(at time.Time, id, name, parent string) {
-	t.startAt(at, at, id, name, parent)
+// start opens a call with its driver-supplied action and the name shown in the transcript.
+func (t *callTracker) start(at time.Time, event session.ToolCallStarted) {
+	t.startAt(at, at, event)
 }
 
-// startAt opens the call id, named name, that started at started, which is at or before the reading at. A re-adopted call
+// startAt opens the call that started at started, which is at or before the reading at. A re-adopted call
 // keeps its stored start, and counts from it, and its stuck clock counts from it too. Blocked time is credited from the
 // later of started and the tracker's last reading, since the tracker has no reading before that. A call whose parent is
 // set, a sub-agent's, is ignored.
-func (t *callTracker) startAt(at, started time.Time, id, name, parent string) {
-	if parent != "" {
+func (t *callTracker) startAt(at, started time.Time, event session.ToolCallStarted) {
+	if event.ParentToolUseID != "" {
 		return
 	}
 	t.advance(started)
 	if t.calls == nil {
 		t.calls = map[string]*openCall{}
 	}
-	t.calls[id] = &openCall{id: id, name: name, started: started, from: started, runFrom: started}
+	t.calls[event.ToolUseID] = &openCall{
+		id: event.ToolUseID, name: event.Name, action: event.Action, started: started, from: started, runFrom: started,
+	}
 	t.had = true
 	t.advance(at)
 }
@@ -393,7 +397,7 @@ func (t *callTracker) close(at time.Time, call openCall, end string) callRun {
 		counted += at.Sub(call.runFrom)
 	}
 	run := callRun{
-		id: call.id, tool: call.name, input: call.input, label: callLabel(call.name, call.input), start: call.started,
+		id: call.id, tool: call.name, input: call.input, label: callLabel(call), start: call.started,
 		counted: counted, end: end,
 	}
 	if t.longest == nil || run.counted > t.longest.counted {
@@ -510,12 +514,12 @@ func watchToolLabel(tool, input string) string {
 	return "call " + tool + ": " + watchCut(input)
 }
 
-// callLabel names a call by what it is blocking the turn on, as the blocked time is shown it: a Bash call's command, else
-// the input's description when it has one, else the whole input, cut to watchCutBytes.
-func callLabel(tool, input string) string {
+// callLabel names a call by what it blocks the turn on: its command for a shell action, else the
+// input's description when it has one, else the whole input, cut to watchCutBytes.
+func callLabel(call openCall) string {
 	var fields map[string]json.RawMessage
-	if json.Unmarshal([]byte(input), &fields) == nil {
-		if tool == implementerBashTool {
+	if json.Unmarshal([]byte(call.input), &fields) == nil {
+		if call.action.IsCommand(call.name) {
 			if command := stringField(fields, "command"); command != "" {
 				return watchCut(command)
 			}
@@ -524,7 +528,7 @@ func callLabel(tool, input string) string {
 			return watchCut(description)
 		}
 	}
-	return watchCut(input)
+	return watchCut(call.input)
 }
 
 // stringField returns the string field name of an input's fields, or "" when it has none or it is not a string.
@@ -850,18 +854,18 @@ func (w *stepWatch) toolLog(at time.Time) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
-// longBashCalls returns the open main-conversation Bash calls that have run past watchToolLong at a clock reading,
+// longCommands returns the open main-conversation commands that have run past watchToolLong at a clock reading,
 // earliest-started first.
-func (w *stepWatch) longBashCalls(at time.Time) []watchBashCall {
+func (w *stepWatch) longCommands(at time.Time) []watchCommand {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var calls []watchBashCall
+	var calls []watchCommand
 	for _, call := range w.calls.open() {
 		ran := at.Sub(call.started)
-		if call.name != implementerBashTool || ran <= watchToolLong {
+		if !call.action.IsCommand(call.name) || ran <= watchToolLong {
 			continue
 		}
-		calls = append(calls, watchBashCall{ran: ran, input: call.input})
+		calls = append(calls, watchCommand{name: call.name, ran: ran, input: call.input})
 	}
 	return calls
 }

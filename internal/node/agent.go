@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // holdersName is the subdirectory of the state directory that holds each session's holder directory.
@@ -139,16 +140,33 @@ func (a *Agent) sessions(ctx context.Context, result *fleetv1.Result) error {
 	return nil
 }
 
-// launch starts the session that launch names under a holder on this machine, and then detaches the launch's own
-// process. The launch's step flag, its claude agent, agents and schema options, and its effort, append-system-prompt,
-// tools and disallowed-tools flags pass to the holder unchanged, so a step or a session that names those options runs on
-// this machine too. A launch that names no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so
-// does a holder launch that reports the session's lock held, since the launch does not start a second holder over a live
-// one.
+// A native launch deliberately leaves the Claude field empty: a node that does not
+// know the native field must reject the work rather than launch the wrong harness.
+func launchOptions(launch *fleetv1.Launch) (*fleetv1.LaunchSpec, error) {
+	spec, native := launch.GetLaunch(), launch.GetNative()
+	switch {
+	case spec != nil && native != nil:
+		return nil, errors.New("node: launch names two specs")
+	case native != nil:
+		if native.GetHarness() != roles.HarnessCodex {
+			return nil, fmt.Errorf("node: unsupported native harness %q", native.GetHarness())
+		}
+		return native, nil
+	case spec == nil:
+		return nil, errors.New("node: launch names no spec")
+	case spec.GetHarness() != "" && spec.GetHarness() != roles.HarnessClaude:
+		return nil, fmt.Errorf("node: invalid Claude launch harness %q", spec.GetHarness())
+	default:
+		return spec, nil
+	}
+}
+
+// launch starts a holder and detaches. A duplicate launch reports HOLDER_LIVE without
+// starting another process; the controller will follow the one already started.
 func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
-	spec := launch.GetLaunch()
-	if spec == nil {
-		return errors.New("node: launch names no spec")
+	spec, err := launchOptions(launch)
+	if err != nil {
+		return err
 	}
 	session := launch.GetSession()
 	dir, err := a.holderPath(session)
@@ -162,7 +180,9 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	if live {
 		return holderLive(session)
 	}
-	sess, err := a.cfg.Holders.Launch(ctx, holderhost.Spec{
+	return a.launchDetached(ctx, holderhost.Spec{
+		Harness:            spec.GetHarness(),
+		ReadOnly:           spec.GetReadOnly(),
 		Session:            session,
 		Dir:                spec.GetDir(),
 		Resume:             spec.GetResume(),
@@ -176,14 +196,34 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		DisallowedTools:    spec.GetDisallowedTools(),
 		Step:               spec.GetStep(),
 	})
+}
+
+// A Codex holder must be started raw. Only the controller initializes the app-server
+// and starts or resumes the thread, after its follow is attached.
+type codexLauncher interface {
+	LaunchCodex(context.Context, holderhost.Spec) (*holder.Process, error)
+}
+
+func (a *Agent) launchDetached(ctx context.Context, spec holderhost.Spec) error {
+	var sess interface{ Detach() error }
+	var err error
+	if spec.Harness == roles.HarnessCodex {
+		local, ok := a.cfg.Holders.(codexLauncher)
+		if !ok {
+			return errors.New("node: this host cannot launch Codex")
+		}
+		sess, err = local.LaunchCodex(ctx, spec)
+	} else {
+		sess, err = a.cfg.Holders.Launch(ctx, spec)
+	}
 	if err != nil {
 		if errors.Is(err, holder.ErrLocked) {
-			return holderLive(session)
+			return holderLive(spec.Session)
 		}
-		return fmt.Errorf("node: launch session %s: %w", session, err)
+		return fmt.Errorf("node: launch session %s: %w", spec.Session, err)
 	}
 	if err = sess.Detach(); err != nil {
-		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", session, "err", err)
+		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", spec.Session, "err", err)
 	}
 	return nil
 }

@@ -360,6 +360,57 @@ func TestSessionLocalStartSendsModel(t *testing.T) {
 	}
 }
 
+func TestSessionStartHarnessSelection(t *testing.T) {
+	t.Parallel()
+	const dir, prompt = "sub/dir", "first prompt"
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		harness string
+		model   string
+	}{
+		{"harness only", []string{"--harness", "codex"}, "codex", ""},
+		{"harness first", []string{"--harness", "codex", "--model", "gpt-5"}, "codex", "gpt-5"},
+		{"model first", []string{"--model", "haiku", "--harness", "claude"}, "claude", "haiku"},
+	} {
+		args := append([]string{"start"}, tc.flags...)
+		args = append(args, dir, prompt)
+		t.Run(tc.name+"/url", func(t *testing.T) {
+			t.Parallel()
+			fake := &urlFake{}
+			out, err := sessionURLCall(t, serveURLFake(t, fake), args...)
+			if err != nil || out != sessionFakeID+"\n" {
+				t.Fatalf("Session(%v) = %q, %v", args, out, err)
+			}
+			want := &orreryv1.StartRequest{Dir: dir, Prompt: prompt, Harness: tc.harness, Model: tc.model}
+			if got := fake.received(); len(got) != 1 || !proto.Equal(got[0], want) {
+				t.Fatalf("requests = %v, want one %v", got, want)
+			}
+		})
+		t.Run(tc.name+"/socket", func(t *testing.T) {
+			t.Parallel()
+			fake := &sessionFake{}
+			var out strings.Builder
+			if err := cli.Session(t.Context(), sessionServe(t, fake), args, &out, nil); err != nil {
+				t.Fatalf("Session(%v): %v", args, err)
+			}
+			want := &v1.StartRequest{Dir: absDir, Prompt: prompt, Harness: tc.harness, Model: tc.model}
+			got := fake.received()
+			if len(got) != 1 {
+				t.Fatalf("requests = %v, want one %v", got, want)
+			}
+			adoptRequestID(t, got[0], want)
+			if !proto.Equal(got[0], want) {
+				t.Fatalf("request = %v, want %v", got[0], want)
+			}
+		})
+	}
+}
+
 func TestSessionURLRPCErrorReportsItsMessage(t *testing.T) {
 	t.Parallel()
 	const message = "no session s9 to say to"
@@ -393,6 +444,14 @@ func TestSessionURLWrongFormsMatchErrUsage(t *testing.T) {
 		{[]string{"--url", url, "start"}, "session start: want"},
 		{[]string{"--url", url, "start", "dir"}, "session start: want"},
 		{[]string{"--url", url, "start", "--model"}, "session start: want"},
+		{[]string{"--url", url, "start", "--harness"}, "--harness claude|codex"},
+		{[]string{"--url", url, "start", "--harness", "other", "dir", "prompt"}, "--harness claude|codex"},
+		{[]string{"--url", url, "start", "--harness", "", "dir", "prompt"}, "--harness claude|codex"},
+		{
+			[]string{"--url", url, "start", "--harness", "claude", "--harness", "codex", "dir", "prompt"},
+			"session start: want",
+		},
+		{[]string{"--url", url, "start", "--model", "a", "--model", "b", "dir", "prompt"}, "session start: want"},
 		{[]string{"--url", url, "start", "dir", "prompt", "extra"}, "session start: want"},
 		{[]string{"--url", url, "say"}, "session say: want"},
 		{[]string{"--url", url, "answer", "s1", "q1"}, "session answer: want"},

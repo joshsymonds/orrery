@@ -64,11 +64,18 @@ const insertClaimSQL = `INSERT INTO request_claims (request_id, claim, utilizati
 // Start records the start of a request and returns the id the request is known by. The request is stored under
 // Start.Account, or under Start.CallerAccount when Account is empty.
 func (l *Ledger) Start(ctx context.Context, start Start) (int64, error) {
+	return startRequest(ctx, l.db, start)
+}
+
+// startRequest inserts a request on the gateway's connection or inside a native usage transaction.
+func startRequest(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, start Start) (int64, error) {
 	account := start.Account
 	if account == "" {
 		account = start.CallerAccount
 	}
-	result, err := l.db.ExecContext(ctx, insertRequestSQL,
+	result, err := db.ExecContext(ctx, insertRequestSQL,
 		start.StartedAt, account, start.Seat, start.Context, start.RequestedModel, start.ClaudeSession,
 		start.AgentID, start.AgentType, start.Directory, start.PinnedBy, start.ResolvedAccount, start.Reason,
 		start.ReasoningEffort)

@@ -408,7 +408,7 @@ func readLabeledSteps(ctx context.Context, queries *sqlcgen.Queries, epic string
 	if err != nil {
 		return nil, fmt.Errorf("list steps of the review, closure, rerun and release runs of epic %s: %w", epic, err)
 	}
-	byPath := make(map[string][]sqlcgen.Step, len(paths))
+	byPath := make(map[string][]sqlcgen.StepDetail, len(paths))
 	for _, row := range rows {
 		byPath[row.Task] = append(byPath[row.Task], row)
 	}

@@ -248,6 +248,9 @@ message EpicReviewer {
 
   // Whether the reviewer's findings go to a verifier. Off, each finding counts as confirmed and is marked unverified.
   optional bool verify = 12;
+
+  // The harness of an inline reviewer. Named roles own their harness.
+  optional string harness = 13;
 }
 
 // EpicRequirement is one requirement: a thing that will be true when the epic is done.

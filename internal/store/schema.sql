@@ -20,7 +20,7 @@ CREATE TABLE sessions (
     tool TEXT NOT NULL DEFAULT '',
     claude_session TEXT NOT NULL DEFAULT '',
     transcript TEXT NOT NULL DEFAULT ''
-, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0, carried TEXT NOT NULL DEFAULT '[]');
+, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0, carried TEXT NOT NULL DEFAULT '[]', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '', native_thread TEXT NOT NULL DEFAULT '');
 CREATE TABLE events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -348,7 +348,7 @@ CREATE TABLE epic_reviewers (
     tools TEXT NOT NULL,
     effort TEXT NOT NULL,
     limit_seconds INTEGER NOT NULL,
-    verify INTEGER NOT NULL, gate_output INTEGER NOT NULL DEFAULT 0,
+    verify INTEGER NOT NULL, gate_output INTEGER NOT NULL DEFAULT 0, harness TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position),
     UNIQUE (epic, name)
 );
@@ -1986,6 +1986,20 @@ WHEN NEW.design <> ''
 BEGIN
     SELECT RAISE(ABORT, 'design already has a delivery agreement; revise its Plan or agreement');
 END;
+CREATE VIEW session_usage_keys AS
+SELECT id, kind, CAST(COALESCE(NULLIF(native_thread, ''), claude_session) AS TEXT) AS usage_key
+FROM sessions;
+CREATE INDEX sessions_usage_key ON sessions (CAST(COALESCE(NULLIF(native_thread, ''), claude_session) AS TEXT));
+CREATE VIEW step_details AS
+SELECT steps.*,
+       CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
+FROM steps LEFT JOIN sessions ON sessions.id = steps.id AND sessions.kind = 'step';
+CREATE VIEW step_session_listings AS
+SELECT step_listings.*,
+       CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
+FROM step_listings LEFT JOIN sessions ON sessions.id = step_listings.id AND sessions.kind = 'step';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2125,6 +2139,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (220,23
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (221,234,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (222,235,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (223,236,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (224,237,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);

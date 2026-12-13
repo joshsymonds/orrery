@@ -1,4 +1,4 @@
-package ratecard
+package ratecard_test
 
 import (
 	"database/sql"
@@ -6,12 +6,19 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/ratecard"
 )
 
 // cardUsage is a request's tokens with every kind present, the 5-minute and 1-hour cache writes at different counts.
 // Input is 1,001,234 tokens, so its cost includes a part that is not a whole million.
-func cardUsage() Usage {
-	return Usage{Input: 1_001_234, Output: 500_000, CacheRead: 2_000_000, CacheWrite5m: 300_000, CacheWrite1h: 200_000}
+func cardUsage() ratecard.Usage {
+	return ratecard.Usage{
+		Input:        1_001_234,
+		Output:       500_000,
+		CacheRead:    2_000_000,
+		CacheWrite5m: 300_000,
+		CacheWrite1h: 200_000,
+	}
 }
 
 // openLedgerPair opens a ledger at a new path in a temp dir. It returns the Ledger, which writes, and a second handle
@@ -79,14 +86,19 @@ func readListColumns(t *testing.T, db *sql.DB, id int64) listColumns {
 // published one for claude-opus-5-5: $4 input, $20 output, $0.20 cache read, $5 5-minute and $8 1-hour cache write.
 // The expected costs are worked by hand from those rates.
 func TestGatewayListPriceCardModel(t *testing.T) {
-	cost, ok := Price("claude-opus-5-5", cardUsage())
+	cost, ok := ratecard.Price("claude-opus-5-5", cardUsage())
 	if !ok {
 		t.Fatal("Price(claude-opus-5-5): unknown, but the card names it")
 	}
 	// Input: 1,001,234 at $4/MTok is $4.004936. Output: 500,000 at $20/MTok is $10.
 	// Cache read: 2,000,000 at $0.20/MTok is $0.40. Cache write: 300,000 at $5/MTok is $1.50 and 200,000 at $8/MTok is
 	// $1.60, so $3.10.
-	want := Cost{Input: 4_004_936_000, Output: 10_000_000_000, CacheRead: 400_000_000, CacheWrite: 3_100_000_000}
+	want := ratecard.Cost{
+		Input:      4_004_936_000,
+		Output:     10_000_000_000,
+		CacheRead:  400_000_000,
+		CacheWrite: 3_100_000_000,
+	}
 	if cost != want {
 		t.Errorf("Price(claude-opus-5-5) = %+v, want %+v", cost, want)
 	}
@@ -98,7 +110,7 @@ func TestGatewayListPriceCardModel(t *testing.T) {
 // TestGatewayListPriceStoredKinds finishes a card model's request in a temp ledger with its four kinds and reads the
 // four columns back. The four stored kinds sum to the stored list_cost_nano_usd.
 func TestGatewayListPriceStoredKinds(t *testing.T) {
-	cost, ok := Price("claude-opus-5-5", cardUsage())
+	cost, ok := ratecard.Price("claude-opus-5-5", cardUsage())
 	if !ok {
 		t.Fatal("Price(claude-opus-5-5): unknown, but the card names it")
 	}
@@ -149,11 +161,11 @@ func TestGatewayListPriceStoredKinds(t *testing.T) {
 // Both leave the request's list cost unknown.
 func TestGatewayListPriceUnknownModel(t *testing.T) {
 	const model = "claude-invented-9-9"
-	cost, ok := Price(model, cardUsage())
+	cost, ok := ratecard.Price(model, cardUsage())
 	if ok {
 		t.Errorf("Price(%s) reports a price, but the card does not name it", model)
 	}
-	if cost != (Cost{}) {
+	if cost != (ratecard.Cost{}) {
 		t.Errorf("Price(%s) = %+v, want a zero Cost", model, cost)
 	}
 	l, db := openLedgerPair(t)
@@ -191,13 +203,13 @@ func TestGatewayListPriceUnknownModel(t *testing.T) {
 func TestGatewayListPriceAstra(t *testing.T) {
 	for _, tc := range []struct {
 		input int64
-		want  Cost
+		want  ratecard.Cost
 	}{
-		{1_000, Cost{Input: 8_000_000, Output: 40_000_000, CacheRead: 108_000_000, CacheWrite: 10_000_000}},
-		{1_001, Cost{Input: 16_016_000, Output: 60_000_000, CacheRead: 216_000_000, CacheWrite: 20_000_000}},
+		{1_000, ratecard.Cost{Input: 8_000_000, Output: 40_000_000, CacheRead: 108_000_000, CacheWrite: 10_000_000}},
+		{1_001, ratecard.Cost{Input: 16_016_000, Output: 60_000_000, CacheRead: 216_000_000, CacheWrite: 20_000_000}},
 	} {
-		usage := Usage{Input: tc.input, Output: 1_000, CacheRead: 270_000, CacheWrite30m: 1_000}
-		got, ok := Price("gpt-6.3-astra", usage)
+		usage := ratecard.Usage{Input: tc.input, Output: 1_000, CacheRead: 270_000, CacheWrite30m: 1_000}
+		got, ok := ratecard.Price("gpt-6.3-astra", usage)
 		if !ok || got != tc.want {
 			t.Errorf("Astra at %d prompt tokens = %+v, known %t; want %+v", usage.Prompt(), got, ok, tc.want)
 		}
@@ -205,43 +217,15 @@ func TestGatewayListPriceAstra(t *testing.T) {
 }
 
 func TestGatewayListPriceUnknownCacheLifetime(t *testing.T) {
-	if _, ok := Price("gpt-6.3-astra", Usage{Input: 42, CacheWrite1h: 50}); ok {
+	if _, ok := ratecard.Price("gpt-6.3-astra", ratecard.Usage{Input: 42, CacheWrite1h: 50}); ok {
 		t.Error("a write with no rate at its reported lifetime must leave the request unpriced")
-	}
-}
-
-// TestGatewayListPriceCardLoads checks the embedded card loads and names each card model once. It also checks that
-// loadCard refuses a card that does not parse and a card that names a model twice, with invented models.
-func TestGatewayListPriceCardLoads(t *testing.T) {
-	rates, err := loadCard(embeddedCard)
-	if err != nil {
-		t.Fatalf("loadCard(prices.json): %v", err)
-	}
-	for _, model := range []string{
-		"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
-		"gpt-6.3-astra",
-	} {
-		if _, ok := rates[model]; !ok {
-			t.Errorf("prices.json does not name %s", model)
-		}
-	}
-	if _, err := loadCard([]byte(`[{"model":"claude-invented-1-1"},`)); err == nil {
-		t.Error("loadCard of malformed JSON: want an error, got nil")
-	}
-	twice := []byte(`[{"model":"claude-invented-1-1"},{"model":"claude-invented-1-1"}]`)
-	if _, err := loadCard(twice); err == nil {
-		t.Error("loadCard of a card naming one model twice: want an error, got nil")
-	}
-	unbounded := []byte(`[{"model":"claude-invented-1-1","longPrompt":{"overTokens":0}}]`)
-	if _, err := loadCard(unbounded); err == nil {
-		t.Error("loadCard of a long-prompt tier over 0 tokens: want an error, got nil")
 	}
 }
 
 // haikuUsage is a Claude Haiku 5.5 request whose prompt is input more than 90,000 tokens: 80,000 cache reads, and
 // 5,000 cache writes at each time to live. With input 10,000 its prompt is exactly 100,000 tokens.
-func haikuUsage(input int64) Usage {
-	return Usage{Input: input, Output: 2_000, CacheRead: 80_000, CacheWrite5m: 5_000, CacheWrite1h: 5_000}
+func haikuUsage(input int64) ratecard.Usage {
+	return ratecard.Usage{Input: input, Output: 2_000, CacheRead: 80_000, CacheWrite5m: 5_000, CacheWrite1h: 5_000}
 }
 
 // TestGatewayListPriceLongPromptTier prices Claude Haiku 5.5 on each side of its 100,000-token prompt threshold. The
@@ -252,28 +236,28 @@ func haikuUsage(input int64) Usage {
 func TestGatewayListPriceLongPromptTier(t *testing.T) {
 	for _, c := range []struct {
 		name   string
-		usage  Usage
+		usage  ratecard.Usage
 		prompt int64
-		want   Cost
+		want   ratecard.Cost
 	}{
 		{
 			// Input 10,000 at $0.10 is $0.001, output 2,000 at $0.50 is $0.001, cache read 80,000 at $0.01 is
 			// $0.0008, and cache writes 5,000 at $0.125 and 5,000 at $0.20 are $0.001625.
 			name: "a prompt of exactly 100,000 tokens", usage: haikuUsage(10_000), prompt: 100_000,
-			want: Cost{Input: 1_000_000, Output: 1_000_000, CacheRead: 800_000, CacheWrite: 1_625_000},
+			want: ratecard.Cost{Input: 1_000_000, Output: 1_000_000, CacheRead: 800_000, CacheWrite: 1_625_000},
 		},
 		{
 			// Input 10,001 at $0.50 is $0.0050005, output 2,000 at $2.50 is $0.005, cache read 80,000 at $0.05 is
 			// $0.004, and cache writes 5,000 at $0.625 and 5,000 at $1 are $0.008125.
 			name: "a prompt of 100,001 tokens", usage: haikuUsage(10_001), prompt: 100_001,
-			want: Cost{Input: 5_000_500, Output: 5_000_000, CacheRead: 4_000_000, CacheWrite: 8_125_000},
+			want: ratecard.Cost{Input: 5_000_500, Output: 5_000_000, CacheRead: 4_000_000, CacheWrite: 8_125_000},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := c.usage.Prompt(); got != c.prompt {
 				t.Errorf("Prompt() = %d, want %d", got, c.prompt)
 			}
-			cost, ok := Price("claude-haiku-5-5", c.usage)
+			cost, ok := ratecard.Price("claude-haiku-5-5", c.usage)
 			if !ok {
 				t.Fatal("Price(claude-haiku-5-5): unknown, but the card names it")
 			}

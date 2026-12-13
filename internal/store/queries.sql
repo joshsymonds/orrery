@@ -73,7 +73,8 @@ WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
   AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)));
 
 -- name: InsertEngineSession :exec
-INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started) VALUES (?, '', '', ?, ?, ?, ?, ?, ?);
+INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started, harness, model, effort)
+VALUES (?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NameUnhostedSessions :execrows
 UPDATE sessions SET host = sqlc.arg(host) WHERE host = '';
@@ -207,7 +208,7 @@ SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id;
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
-    sessions.claude_session,
+    sessions.claude_session, sessions.harness, sessions.model, sessions.effort,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -219,7 +220,7 @@ ORDER BY sessions.id;
 
 -- name: UpdateEngineSession :execrows
 UPDATE sessions
-SET state = ?, changed = ?, seen = ?, question = ?, claude_session = ?, reason = ?, held = ?
+SET state = ?, changed = ?, seen = ?, question = ?, claude_session = ?, reason = ?, held = ?, model = ?, native_thread = ?
 WHERE id = ? AND kind IN ('engine', 'step');
 
 -- name: SetSessionLatestReply :exec
@@ -251,7 +252,7 @@ WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 -- name: UpdateEngineLaunch :execrows
 UPDATE sessions
 SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from),
-    carried = sqlc.arg(carried)
+    carried = sqlc.arg(carried), model = sqlc.arg(model), effort = sqlc.arg(effort)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineUntrack :execrows
@@ -424,44 +425,44 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', ''
         ?, ?, ?, ?, ?);
 
 -- name: GetStep :one
-SELECT * FROM steps WHERE id = ?;
+SELECT * FROM step_details WHERE id = ?;
 
 -- name: ListOpenSteps :many
-SELECT * FROM steps WHERE end_value = '' ORDER BY id;
+SELECT * FROM step_details WHERE end_value = '' ORDER BY id;
 
 -- name: ListLabelledSteps :many
-SELECT * FROM steps
+SELECT * FROM step_details
 WHERE epic <> '' AND (CAST(sqlc.arg(task) AS TEXT) = '' OR task = CAST(sqlc.arg(task) AS TEXT))
 ORDER BY started, id;
 
 -- name: ListEpicSteps :many
-SELECT * FROM steps WHERE epic = sqlc.arg(epic) ORDER BY started, id;
+SELECT * FROM step_details WHERE epic = sqlc.arg(epic) ORDER BY started, id;
 
 -- name: ListEpicTaskSteps :many
-SELECT * FROM steps WHERE epic = sqlc.arg(epic) AND task IN (sqlc.slice(tasks)) ORDER BY started, id;
+SELECT * FROM step_details WHERE epic = sqlc.arg(epic) AND task IN (sqlc.slice(tasks)) ORDER BY started, id;
 
 -- name: ListLabelledStepListings :many
-SELECT * FROM step_listings
+SELECT * FROM step_session_listings
 WHERE epic <> '' AND (CAST(sqlc.arg(task) AS TEXT) = '' OR task = CAST(sqlc.arg(task) AS TEXT))
 ORDER BY started, id;
 
 -- name: ListEpicStepListings :many
-SELECT * FROM step_listings WHERE epic = sqlc.arg(epic) ORDER BY started, id;
+SELECT * FROM step_session_listings WHERE epic = sqlc.arg(epic) ORDER BY started, id;
 
 -- name: ListEpicTaskStepListings :many
-SELECT * FROM step_listings WHERE epic = sqlc.arg(epic) AND task = sqlc.arg(task) ORDER BY started, id;
+SELECT * FROM step_session_listings WHERE epic = sqlc.arg(epic) AND task = sqlc.arg(task) ORDER BY started, id;
 
 -- name: ListOpenStepListings :many
-SELECT * FROM step_listings WHERE end_value = '' AND epic <> '' ORDER BY started, id;
+SELECT * FROM step_session_listings WHERE end_value = '' AND epic <> '' ORDER BY started, id;
 
 -- name: CountLabelledSteps :many
 SELECT epic, task, COUNT(*) AS steps FROM steps WHERE epic <> '' GROUP BY epic, task;
 
 -- name: ListLimitedSteps :many
-SELECT * FROM steps WHERE end_value = '' AND loop_limited = 1 ORDER BY started, id;
+SELECT * FROM step_details WHERE end_value = '' AND loop_limited = 1 ORDER BY started, id;
 
 -- name: ListPendingCallerSteps :many
-SELECT * FROM steps
+SELECT * FROM step_details AS steps
 WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
   AND NOT EXISTS (
       SELECT 1 FROM caller_events
@@ -473,16 +474,16 @@ ORDER BY steps.ended, steps.id;
 INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?);
 
 -- name: ListCallerWakes :many
-SELECT step_caller_wakes.wake_id, step_caller_wakes.cause, sqlc.embed(steps),
+SELECT step_caller_wakes.wake_id, step_caller_wakes.cause, sqlc.embed(step_details),
        sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
        sessions.pane AS caller_pane, sessions.state AS caller_state
 FROM step_caller_wakes
-JOIN steps ON steps.id = step_caller_wakes.step
-JOIN sessions ON sessions.id = steps.caller
-WHERE steps.caller <> ''
+JOIN step_details ON step_details.id = step_caller_wakes.step
+JOIN sessions ON sessions.id = step_details.caller
+WHERE step_details.caller <> ''
   AND NOT EXISTS (
       SELECT 1 FROM caller_events
-      WHERE caller_events.event = step_caller_wakes.wake_id AND caller_events.session = steps.caller
+      WHERE caller_events.event = step_caller_wakes.wake_id AND caller_events.session = step_details.caller
   )
 ORDER BY step_caller_wakes.created, step_caller_wakes.wake_id;
 
@@ -491,7 +492,7 @@ SELECT id, loop_round, started, ended, lines_counted, lines_files, lines_added, 
 FROM steps WHERE id IN (sqlc.slice(ids)) ORDER BY id;
 
 -- name: ListCallerStepListings :many
-SELECT * FROM step_listings
+SELECT * FROM step_session_listings AS step_listings
 WHERE step_listings.caller = sqlc.arg(caller)
   AND (CAST(sqlc.arg(epic) AS TEXT) = '' OR step_listings.epic = CAST(sqlc.arg(epic) AS TEXT))
   AND (step_listings.end_value = '' OR step_listings.id IN (
@@ -1212,8 +1213,8 @@ VALUES (
 
 -- name: InsertEpicReviewer :exec
 INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
-                            limit_seconds, verify, gate_output)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            limit_seconds, verify, gate_output, harness)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReviewers :many
 SELECT * FROM epic_reviewers WHERE epic = ? ORDER BY position;
@@ -1955,37 +1956,37 @@ WHERE epic_sessions.epic = ?
 ORDER BY epic_sessions.at DESC, epic_sessions.session;
 
 -- name: GetSessionClaude :one
-SELECT claude_session FROM sessions WHERE id = ?;
+SELECT usage_key FROM session_usage_keys WHERE id = ?;
 
 -- name: GetEpicSteererSession :one
-SELECT epics.steerer AS session, CAST(COALESCE(sessions.claude_session, '') AS TEXT) AS claude_session
-FROM epics LEFT JOIN sessions ON sessions.id = epics.steerer
+SELECT epics.steerer AS session, CAST(COALESCE(session_usage_keys.usage_key, '') AS TEXT) AS usage_key
+FROM epics LEFT JOIN session_usage_keys ON session_usage_keys.id = epics.steerer
 WHERE epics.id = ?;
 
 -- name: ListEpicStepSessions :many
-SELECT steps.id AS session, CAST(COALESCE(sessions.claude_session, '') AS TEXT) AS claude_session
-FROM steps LEFT JOIN sessions ON sessions.id = steps.id
+SELECT steps.id AS session, CAST(COALESCE(session_usage_keys.usage_key, '') AS TEXT) AS usage_key
+FROM steps LEFT JOIN session_usage_keys ON session_usage_keys.id = steps.id
 WHERE steps.epic = ?
 ORDER BY steps.id;
 
 -- name: ListEpicCallerSessions :many
-SELECT DISTINCT steps.caller AS session, CAST(COALESCE(sessions.claude_session, '') AS TEXT) AS claude_session
-FROM steps LEFT JOIN sessions ON sessions.id = steps.caller
+SELECT DISTINCT steps.caller AS session, CAST(COALESCE(session_usage_keys.usage_key, '') AS TEXT) AS usage_key
+FROM steps LEFT JOIN session_usage_keys ON session_usage_keys.id = steps.caller
 WHERE steps.epic = sqlc.arg(epic) AND steps.caller <> ''
   AND NOT EXISTS (SELECT 1 FROM steps AS own WHERE own.id = steps.caller AND own.epic = sqlc.arg(epic))
 ORDER BY steps.caller;
 
 -- name: ListStepEpicsOfClaudeSessions :many
-SELECT DISTINCT sessions.claude_session, steps.epic
-FROM steps JOIN sessions ON sessions.id = steps.id
-WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
-ORDER BY sessions.claude_session, steps.epic;
+SELECT DISTINCT session_usage_keys.usage_key, steps.epic
+FROM steps JOIN session_usage_keys ON session_usage_keys.id = steps.id
+WHERE session_usage_keys.usage_key IN (sqlc.slice(usage_keys))
+ORDER BY session_usage_keys.usage_key, steps.epic;
 
 -- name: ListSessionUsesOfClaudeSessions :many
-SELECT sessions.claude_session, sessions.kind, CAST(COALESCE(steps.agent, '') AS TEXT) AS agent
-FROM sessions LEFT JOIN steps ON steps.id = sessions.id
-WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
-ORDER BY sessions.claude_session, sessions.id;
+SELECT session_usage_keys.usage_key, session_usage_keys.kind, CAST(COALESCE(steps.agent, '') AS TEXT) AS agent
+FROM session_usage_keys LEFT JOIN steps ON steps.id = session_usage_keys.id
+WHERE session_usage_keys.usage_key IN (sqlc.slice(usage_keys))
+ORDER BY session_usage_keys.usage_key, session_usage_keys.id;
 
 -- name: ListBilledAccountSeats :many
 SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
@@ -2331,6 +2332,24 @@ WHERE NOT EXISTS (
     WHERE states.session_id = sqlc.arg(session_id) AND states.write_id = sqlc.arg(write_id)
       AND states.state = 'started')
    OR ('canceled' <> sqlc.arg(state) AND 'discarded' <> sqlc.arg(state));
+
+-- name: RemoveCarriedPrompt :execrows
+UPDATE sessions
+SET carried = (
+    SELECT json_group_array(value) FROM (
+        SELECT value FROM json_each(sessions.carried) WHERE value <> CAST(sqlc.arg(write_id) AS TEXT) ORDER BY key
+    )
+)
+WHERE id = sqlc.arg(id) AND EXISTS (
+    SELECT 1 FROM json_each(sessions.carried) WHERE value = CAST(sqlc.arg(write_id) AS TEXT)
+);
+
+-- name: StartQueuedPrompt :exec
+INSERT INTO prompt_states (session_id, write_id, state)
+SELECT session_id, write_id, 'started' FROM prompt_states
+WHERE seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
+             WHERE newest.session_id = sqlc.arg(session_id) AND newest.write_id = sqlc.arg(write_id))
+  AND state = 'queued';
 
 -- name: DiscardUnstartedPrompts :exec
 INSERT INTO prompt_states (session_id, write_id, state)

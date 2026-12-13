@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import type { StartProposal } from "./gen/orrery/v1/orrery_pb";
+import { harnesses } from "./harness";
 import { HostLabel } from "./hostlabel";
 import { Icon } from "./glyphs";
 
@@ -25,7 +26,7 @@ type Phase = "prompt" | "loading" | "several" | "none" | "failed" | "typed";
 // it to Picker.Propose, and the answer's proposals on reachable hosts are a listbox under the prompt, the top one
 // preselected and set as the host and folder below. Choosing another proposal sets them; typing a folder or choosing a
 // host closes the listbox. Start is on once the prompt has words and there is a folder. It sends the host, the folder,
-// the prompt and the start id made when the Starter opens to Control.Start, and onStarted receives the session it
+// the prompt, optional harness and model, and the form's start id to Control.Start, and onStarted receives the session it
 // started. A refused or failed Start keeps everything and shows the fixed line. ⌘⏎ or Ctrl+⏎ starts it at the desk, and
 // Escape closes it through onClose. A folder and a host given open the Starter with them typed.
 export function Starter({
@@ -51,6 +52,8 @@ export function Starter({
   const [current, setCurrent] = useState(0);
   const [chosenHost, setChosenHost] = useState(host !== undefined && hosts.includes(host) ? host : (hosts[0] ?? ""));
   const [chosenFolder, setChosenFolder] = useState(folder ?? "");
+  const [harness, setHarness] = useState("");
+  const [model, setModel] = useState("");
   const [startId] = useState(() => actions.newStartId());
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
@@ -102,7 +105,8 @@ export function Starter({
     }
     setStarting(true);
     setStartError("");
-    void actions.start(clients, chosenFolder.trim(), prompt, startId, chosenHost).then(
+    const overrides = { harness, model: model.trim() };
+    void actions.start(clients, chosenFolder.trim(), prompt, startId, chosenHost, overrides).then(
       (session) => {
         setStarting(false);
         onStarted(session);
@@ -200,6 +204,36 @@ export function Starter({
         {phase === "typed" && chosenHost !== "" && (
           <p class="inote">The folder is checked on {chosenHost} when the session starts.</p>
         )}
+        <div class="starter-engine">
+          <label class="form-row">
+            <span class="t-label">Harness</span>
+            <span class="field">
+              <select
+                aria-label="Harness"
+                disabled={starting}
+                value={harness}
+                onChange={(event) => setHarness(event.currentTarget.value)}
+              >
+                <option value="">Director default</option>
+                {harnesses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </span>
+          </label>
+          <label class="form-row">
+            <span class="t-label">Model (optional)</span>
+            <span class="field">
+              <input
+                aria-label="Model"
+                placeholder="Native model ID"
+                autoCapitalize="none"
+                spellcheck={false}
+                disabled={starting}
+                value={model}
+                onInput={(event) => setModel(event.currentTarget.value)}
+              />
+            </span>
+          </label>
+        </div>
       </div>
     );
 

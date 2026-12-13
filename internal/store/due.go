@@ -210,7 +210,7 @@ func dueID(kind, target string, resets int64) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// DueClaudeSession returns the claude_session of the step whose usage the due row row waits on, and whether it has one:
+// DueClaudeSession returns the ledger key of the step whose usage the due row waits on, and whether it has one:
 // for a step row, its step's, and for an epic row, the step of the epic's latest ended planner turn, which the limit
 // freed. A step or turn with no sessions row, or a turn with no step, has none.
 func (s *Store) DueClaudeSession(ctx context.Context, row DueResume) (string, bool, error) {
@@ -234,7 +234,7 @@ func (s *Store) DueClaudeSession(ctx context.Context, row DueResume) (string, bo
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("read claude session of step %s: %w", step, err)
+		return "", false, fmt.Errorf("read ledger key of step %s: %w", step, err)
 	}
 	return claude, claude != "", nil
 }

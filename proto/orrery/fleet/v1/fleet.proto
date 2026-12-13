@@ -401,6 +401,9 @@ message Launch {
 
   // The launch the session starts with.
   LaunchSpec launch = 2;
+
+  // A non-Claude launch is distinct so a node unaware of this protocol refuses it.
+  LaunchSpec native = 3;
 }
 
 // LaunchSpec describes one session's launch on a host: the directory it runs in and the claude options it takes, each
@@ -438,6 +441,12 @@ message LaunchSpec {
 
   // The tools the launch may not use, or none.
   repeated string disallowed_tools = 11;
+
+  // The session harness (claude or codex). Empty on records predating harness selection.
+  string harness = 12;
+
+  // Require a read-only workspace in the harness.
+  bool read_only = 13;
 }
 
 // ToolList is a list of tool names. Its presence in a message tells a set list, even an empty one, from an unset one.

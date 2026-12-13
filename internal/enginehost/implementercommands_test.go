@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// implementerBashTool names Claude's command tool in events recorded before tool actions.
+const implementerBashTool = "Bash"
 
 // implementerStart returns the clock reading the implementer command tests start at.
 func implementerStart() time.Time { return time.Unix(1700000000, 0) }
@@ -75,6 +79,66 @@ func implementerRuns(t *testing.T, st *store.Store) []store.ProcessRun {
 		runs[i].ID = 0
 	}
 	return runs
+}
+
+func TestNativeCommandHistoryAwaitingInput(t *testing.T) {
+	t.Parallel()
+	run := newStepRun(stepRunConfig{
+		store: &exceptionalStepStore{}, grant: grants.Request{Project: "orrery"}, now: watchEpoch,
+	})
+	start := session.ToolCallStarted{ToolUseID: "exec", Name: "commandExecution", Action: session.ActionCommand}
+	run.Event(start)
+	at := watchAt(3 * time.Minute)
+	const waiting = "commandExecution has run 3m0s; its command has not been read yet."
+	if got := run.commandHistory(t.Context(), at); got != waiting {
+		t.Errorf("history awaiting command input = %q, want %q", got, waiting)
+	}
+	run.Event(callInput("exec", start.Name, `{"command":42}`))
+	const malformed = "commandExecution has run 3m0s; its command could not be read: command input:"
+	if got := run.commandHistory(t.Context(), at); !strings.HasPrefix(got, malformed) {
+		t.Errorf("malformed command history = %q", got)
+	}
+}
+
+func TestImplementerNativeCommandHistory(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	clock := &implementerClock{now: implementerStart()}
+	loads := &processRunLoads{loads: []float64{1, 2, 3, 4}}
+	run := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/step-1"))
+	runBashCall(t, run, clock, "prior", "make check", 3*time.Minute)
+	for _, start := range []session.ToolCallStarted{
+		{ToolUseID: "exec", Name: "commandExecution", Action: session.ActionCommand},
+		{ToolUseID: "mcp", Name: "Bash", Action: session.ActionMCP},
+		{ToolUseID: "inner", Name: "commandExecution", Action: session.ActionCommand, ParentToolUseID: "parent"},
+	} {
+		command := "make check"
+		if start.ToolUseID != "exec" {
+			command = "ignored"
+		}
+		run.Event(start)
+		run.Event(session.Block{
+			Kind: session.BlockToolCall, Name: start.Name, Action: start.Action, ToolUseID: start.ToolUseID,
+			ParentToolUseID: start.ParentToolUseID, Input: implementerInput(t, command),
+		})
+	}
+	clock.advance(3 * time.Minute)
+	const want = `Command "make check" has run 3m0s. Its earlier runs in orrery, newest first:` + "\n" +
+		"6m0s ago, kind implementer command: ran 3m0s, exit unknown, killed unknown, on machine engine-a."
+	if history := run.commandHistory(t.Context(), clock.Now()); history != want {
+		t.Errorf("command history = %q, want %q", history, want)
+	}
+	const label = `call commandExecution: {"command":"make check"}`
+	if got := run.watch.toolLog(clock.Now()); !strings.Contains(got, label) {
+		t.Errorf("tool log lost the native tool name and input: %q", got)
+	}
+	run.Event(callResult("exec"))
+	run.Event(callResult("mcp"))
+	run.Event(subCallResult("parent", "inner"))
+	runs := implementerRuns(t, st)
+	if len(runs) != 2 || runs[1].CommandKey != "make check" || runs[1].Output != "step step-1 tool use exec" {
+		t.Fatalf("want only the historical and native top-level commands, got %+v", runs)
+	}
 }
 
 // TestProcessRunRecordedImplementerCommand checks the process run entered for each long top-level Bash call of a task's

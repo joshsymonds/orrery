@@ -213,10 +213,13 @@ class PhoneHeadSessionScreenTest {
     @Test
     fun headIsOpenAtTheNewestLine() {
         FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta()))
+            val delta = fullDelta()
+            val director = delta.state.session.toBuilder().setHarness("codex").setModel("example-director")
+            serveStreams(server, streamOf(delta.toBuilder().setState(delta.state.toBuilder().setSession(director)).build()))
             setScreen(server)
             awaitNewestReply()
 
+            composeRule.onNode(hasText("Codex · example-director") and hasAnyAncestor(hasTestTag(HEAD_TAG))).assertIsDisplayed()
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
             assertNothingAsksInTheHead()
         }

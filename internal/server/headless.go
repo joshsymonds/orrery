@@ -116,6 +116,8 @@ func headlessMessage(row store.HeadlessRow) (*orreryv1.HeadlessSession, error) {
 		Question:            row.Question,
 		NewestReply:         row.NewestReply,
 		Host:                row.Host,
+		Harness:             row.Harness,
+		Model:               row.Model,
 		Started:             row.Started,
 	}, nil
 }

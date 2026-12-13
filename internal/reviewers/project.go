@@ -153,20 +153,29 @@ func (entry *Entry) set(key string, value any) (known, typed bool) {
 		return true, assignPtr(value, &entry.Prompt)
 	case "prompt_file":
 		return true, assignPtr(value, &entry.PromptFile)
-	case "agent":
-		return true, assignPtr(value, &entry.Agent)
-	case "model":
-		return true, assignPtr(value, &entry.Model)
-	case "tools":
-		return true, assignList(value, &entry.Tools)
-	case "effort":
-		return true, assignPtr(value, &entry.Effort)
 	case "limit":
 		return true, assignPtr(value, &entry.Limit)
 	case "verify":
 		return true, assignPtr(value, &entry.Verify)
 	case "gate_output":
 		return true, assignPtr(value, &entry.GateOutput)
+	}
+	return entry.setRole(key, value)
+}
+
+// setRole reads the named agent or inline role keys.
+func (entry *Entry) setRole(key string, value any) (known, typed bool) {
+	switch key {
+	case "agent":
+		return true, assignPtr(value, &entry.Agent)
+	case "harness":
+		return true, assignPtr(value, &entry.Harness)
+	case "model":
+		return true, assignPtr(value, &entry.Model)
+	case "tools":
+		return true, assignList(value, &entry.Tools)
+	case "effort":
+		return true, assignPtr(value, &entry.Effort)
 	}
 	return false, false
 }

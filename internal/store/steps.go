@@ -244,8 +244,10 @@ type StepBlock struct {
 // none resolved. Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started
 // unjudged, TriageGate whether it was started with its failed gates asked of the triage, and Fault the StepFault value
 // its failed end names, "" for none. Role, PromptBytes and PromptSections are as StepAdd stored them: a step stored before
-// they were kept reads "", 0 and none.
+// they were kept reads "", 0 and none. Harness and Model come from the step's session, empty when it has none.
 type StepRow struct {
+	Harness         string
+	Model           string
 	ID              string
 	Agent           string
 	Agents          string
@@ -549,7 +551,7 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 // "<kind> ended", with the end's reason as its words, or its end value when it has no reason. row is the step as it
 // was before the end was stored. It appends nothing when the step has no design_steps row.
 func appendStepEndLine(
-	ctx context.Context, queries *sqlcgen.Queries, op StepEnd, row sqlcgen.Step, now time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, op StepEnd, row sqlcgen.StepDetail, now time.Time,
 ) error {
 	designStep, err := queries.GetDesignStep(ctx, op.ID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -682,7 +684,7 @@ func (s *Store) LimitedSteps(ctx context.Context) ([]StepRow, error) {
 // epic searches the steps by their epic and task labels; only a read not narrowed to an epic reads the whole table.
 func (s *Store) LabelledSteps(ctx context.Context, epic, task string) ([]StepRow, error) {
 	queries := sqlcgen.New(s.read)
-	var rows []sqlcgen.Step
+	var rows []sqlcgen.StepDetail
 	var err error
 	switch {
 	case epic == "":
@@ -699,18 +701,18 @@ func (s *Store) LabelledSteps(ctx context.Context, epic, task string) ([]StepRow
 }
 
 // requireStep returns the step row with id, or an error matching ErrNoStep when there is none.
-func requireStep(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.Step, error) {
+func requireStep(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.StepDetail, error) {
 	row, err := queries.GetStep(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcgen.Step{}, fmt.Errorf("step %s: %w", id, ErrNoStep)
+		return sqlcgen.StepDetail{}, fmt.Errorf("step %s: %w", id, ErrNoStep)
 	}
 	if err != nil {
-		return sqlcgen.Step{}, fmt.Errorf("read step %s: %w", id, err)
+		return sqlcgen.StepDetail{}, fmt.Errorf("read step %s: %w", id, err)
 	}
 	return row, nil
 }
 
-func toStepRows(rows []sqlcgen.Step) ([]StepRow, error) {
+func toStepRows(rows []sqlcgen.StepDetail) ([]StepRow, error) {
 	out := make([]StepRow, 0, len(rows))
 	for _, row := range rows {
 		step, err := toStepRow(row)
@@ -722,7 +724,7 @@ func toStepRows(rows []sqlcgen.Step) ([]StepRow, error) {
 	return out, nil
 }
 
-func toStepRow(row sqlcgen.Step) (StepRow, error) {
+func toStepRow(row sqlcgen.StepDetail) (StepRow, error) {
 	owned, err := decodeStrings(row.Owned)
 	if err != nil {
 		return StepRow{}, fmt.Errorf("decode owned paths of step %s: %w", row.ID, err)
@@ -760,6 +762,8 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		ended = time.Unix(row.Ended, 0)
 	}
 	return StepRow{
+		Harness:         row.Harness,
+		Model:           row.Model,
 		ID:              row.ID,
 		Agent:           row.Agent,
 		Agents:          row.Agents,

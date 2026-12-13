@@ -4626,7 +4626,11 @@ type EpicStep struct {
 	// The orrery name of the host the step lives on.
 	Host string `protobuf:"bytes,23,opt,name=host,proto3" json:"host,omitempty"`
 	// What the step is for, as stored at its start; empty when none is stored yet.
-	Purpose       string `protobuf:"bytes,24,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Purpose string `protobuf:"bytes,24,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// The session harness (claude or codex). Empty on records predating harness selection.
+	Harness string `protobuf:"bytes,25,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The model selected for this session, when known.
+	Model         string `protobuf:"bytes,26,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4825,6 +4829,20 @@ func (x *EpicStep) GetHost() string {
 func (x *EpicStep) GetPurpose() string {
 	if x != nil {
 		return x.Purpose
+	}
+	return ""
+}
+
+func (x *EpicStep) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *EpicStep) GetModel() string {
+	if x != nil {
+		return x.Model
 	}
 	return ""
 }
@@ -6495,7 +6513,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\ashipped\x18\x02 \x03(\tR\ashipped\x12\x1f\n" +
 	"\vnot_shipped\x18\x03 \x03(\tR\n" +
 	"notShipped\x12\x10\n" +
-	"\x03why\x18\x04 \x01(\tR\x03why\"\x96\x05\n" +
+	"\x03why\x18\x04 \x01(\tR\x03why\"\xc6\x05\n" +
 	"\bEpicStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x14\n" +
@@ -6523,7 +6541,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\asummary\x18\x15 \x01(\tR\asummary\x126\n" +
 	"\bverdicts\x18\x16 \x03(\v2\x1a.orrery.v1.EpicStepVerdictR\bverdicts\x12\x12\n" +
 	"\x04host\x18\x17 \x01(\tR\x04host\x12\x18\n" +
-	"\apurpose\x18\x18 \x01(\tR\apurpose\"\xd3\x01\n" +
+	"\apurpose\x18\x18 \x01(\tR\apurpose\x12\x18\n" +
+	"\aharness\x18\x19 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x1a \x01(\tR\x05model\"\xd3\x01\n" +
 	"\rEpicStepCheck\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +

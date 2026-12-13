@@ -54,6 +54,7 @@ func epicReviewerEntry(rev *v1.EpicReviewer, index int) reviewers.Entry {
 		MustNot: epicList(rev.GetMustNot()),
 		Prompt:  rev.Prompt,
 		Agent:   rev.Agent,
+		Harness: rev.Harness,
 		Model:   rev.Model,
 		Tools:   epicList(rev.GetTools()),
 		Effort:  rev.Effort,
@@ -88,6 +89,9 @@ func epicReviewerMessage(rev reviewers.Reviewer) *v1.EpicReviewer {
 	}
 	if rev.Agent != "" {
 		msg.Agent = &rev.Agent
+	}
+	if rev.Harness != "" {
+		msg.Harness = &rev.Harness
 	}
 	if rev.Model != "" {
 		msg.Model = &rev.Model

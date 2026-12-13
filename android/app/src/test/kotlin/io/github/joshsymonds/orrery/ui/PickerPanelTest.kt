@@ -153,6 +153,12 @@ class PickerPanelTest {
             submit(PROMPT)
             composeRule.awaitUntil { errorShown() }
             composeRule.onNodeWithTag("picker-error").assertTextEquals(sentence)
+
+            // Even with no proposal to redisplay, the manual place stays in the sheet after tapping Start.
+            server.fail(START_PATH, Code.FAILED_PRECONDITION, "refused")
+            composeRule.onNodeWithTag("start-dir").performTextReplacement(OTHER_FOLDER)
+            tap("start-submit")
+            assertEquals(OTHER_FOLDER, fieldText("start-dir"))
         }
     }
 
@@ -311,11 +317,15 @@ class PickerPanelTest {
                 release.await()
                 Reply.Message(StartResponse.newBuilder().setId(ANSWERED_ID).build(), 0L)
             }
-            startTopProposal(server)
-            composeRule.onNodeWithTag("start-starting").assertTextEquals("starting…")
-            composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
-
-            release.countDown()
+            try {
+                startTopProposal(server)
+                composeRule.onNodeWithTag("start-starting").assertTextEquals("starting…")
+                composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
+                composeRule.onNodeWithTag("start-harness").assertIsNotEnabled()
+                composeRule.onNodeWithTag("start-model").assertIsNotEnabled()
+            } finally {
+                release.countDown()
+            }
             composeRule.awaitUntil { started.get() != null }
             assertEquals(0, countTagged("start-starting"))
         }
@@ -351,6 +361,8 @@ class PickerPanelTest {
             assertEquals(FULL_FOLDER, request.dir)
             assertEquals("halyard", request.host)
             assertEquals(PROMPT, request.prompt)
+            assertEquals("", request.harness)
+            assertEquals("", request.model)
             assertTrue(ID_FORM.matches(request.id))
             assertEquals(ANSWERED_ID, started.get())
         }
@@ -466,16 +478,30 @@ class PickerPanelTest {
     fun aStartForAnotherFolderAfterARefusedStartKeepsTheFormsId() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
-            startTopProposal(server)
+            proposeAndWait(server)
+            composeRule.onNodeWithText("Director default").assertExists()
+            tap("start-harness")
+            tap("start-harness:codex")
+            composeRule.onNodeWithTag("start-model").performTextInput("  example-native  ")
+            tap("start-submit")
             composeRule.awaitUntil { errorShown() }
 
+            composeRule.onNodeWithText("Codex").assertExists()
+            assertEquals("  example-native  ", fieldText("start-model"))
             composeRule.onNodeWithTag("start-dir").performTextReplacement(OTHER_FOLDER)
+            tap("start-harness")
+            tap("start-harness:claude")
+            composeRule.onNodeWithTag("start-model").performTextReplacement(" ")
             tap("start-submit")
             composeRule.awaitUntil { startIds(server).size == 2 }
 
             val starts = postsTo(server, START_PATH).map { StartRequest.parseFrom(it.body) }
             assertEquals(FULL_FOLDER, starts[0].dir)
+            assertEquals("codex", starts[0].harness)
+            assertEquals("example-native", starts[0].model)
             assertEquals(OTHER_FOLDER, starts[1].dir)
+            assertEquals("claude", starts[1].harness)
+            assertEquals("", starts[1].model)
             assertEquals(starts[0].id, starts[1].id)
         }
     }

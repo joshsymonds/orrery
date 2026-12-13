@@ -136,6 +136,8 @@ func epicTableColumns() map[string][]string {
 			"effort", "limit_seconds", "verify",
 			// gate_output, whether the reviewer is given the gate output, is 00177_reviewer_gate_output.sql.
 			"gate_output",
+			// The inline reviewer's harness is 00237_session_harness.sql.
+			"harness",
 		},
 		"epic_workflow_nodes": {"epic", "position", "id", "parent", "kind"},
 		"epic_node_runs": {
@@ -384,6 +386,11 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
 		{"epic_reviewers", "gate_output", "INTEGER", "0"},
+		{"epic_reviewers", "harness", "TEXT", "''"},
+		{"sessions", "harness", "TEXT", "''"},
+		{"sessions", "model", "TEXT", "''"},
+		{"sessions", "effort", "TEXT", "''"},
+		{"sessions", "native_thread", "TEXT", "''"},
 	}
 	for _, c := range added {
 		var typ, dflt string

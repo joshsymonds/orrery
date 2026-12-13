@@ -15,10 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// implementerBashTool is the name of the tool an implementer's shell commands run through.
-const implementerBashTool = "Bash"
-
-// implementerCall is a top-level Bash call of a writing step that is open: when it started, the engine host's load as it
+// implementerCall is a top-level command of a writing step that is open: when it started, the engine host's load as it
 // started, and the command its input names, which is empty until the call's block has finished.
 type implementerCall struct {
 	started       time.Time
@@ -26,7 +23,7 @@ type implementerCall struct {
 	command       string
 }
 
-// implementerCommands enters the long top-level Bash calls of a task's writing step as process runs of kind implementer
+// implementerCommands enters the long top-level commands of a task's writing step as process runs of kind implementer
 // command. A call is long when it runs past watchToolLong, the line the step watch keeps long calls at. It is entered with
 // its command, its step, epic, task, host and workspace, its start and end on the step's clock, and the engine host's
 // load as the call started and as it ended. A call that a turn's end or exit interrupts is entered with its end at the
@@ -48,7 +45,7 @@ type implementerCommands struct {
 
 	// mu guards open, project, known and pending.
 	mu sync.Mutex
-	// open holds the top-level Bash calls not yet ended, by tool use id.
+	// open holds the top-level commands not yet ended, by tool use id.
 	open map[string]*implementerCall
 	// project is the step's repository, its gate grant's Project, and known says whether it is known yet. A re-adopted step
 	// knows it only once its host state is rebuilt (see stepRun.restoreHostState).
@@ -79,7 +76,7 @@ func newImplementerCommands(cfg stepRunConfig) *implementerCommands {
 	}
 }
 
-// event hands the tracker an event of the step's session, read at the clock reading at. A top-level Bash call opens when
+// event hands the tracker an event of the step's session, read at the clock reading at. A top-level command opens when
 // the session starts it, takes its command from its input block, and ends at its result; a turn's end or exit ends every
 // call still open. A call that ended past watchToolLong is entered (see enter).
 func (c *implementerCommands) event(at time.Time, event session.Event) {
@@ -90,7 +87,7 @@ func (c *implementerCommands) event(at time.Time, event session.Event) {
 	defer c.mu.Unlock()
 	switch ev := event.(type) {
 	case session.ToolCallStarted:
-		if ev.ParentToolUseID == "" && ev.Name == implementerBashTool {
+		if ev.ParentToolUseID == "" && ev.Action.IsCommand(ev.Name) {
 			c.open[ev.ToolUseID] = &implementerCall{started: at, hostLoadStart: c.readLoad(context.Background())}
 		}
 	case session.Block:
@@ -112,22 +109,20 @@ func (c *implementerCommands) event(at time.Time, event session.Event) {
 	}
 }
 
-// bashCommand returns the command a Bash call's input names. An input that is not a JSON object with a string command is
-// an error.
-func bashCommand(input json.RawMessage) (string, error) {
+// toolCommand reads the command field shared by the drivers' command inputs.
+func toolCommand(input json.RawMessage) (string, error) {
 	var in struct {
 		Command string `json:"command"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
-		return "", fmt.Errorf("bash call input: %w", err)
+		return "", fmt.Errorf("command input: %w", err)
 	}
 	return in.Command, nil
 }
 
-// commandOf returns the command a Bash call's input names. An input that is not a JSON object with a string command is
-// logged, and names none.
+// commandOf returns the command a tool's input names, logging a malformed input.
 func (c *implementerCommands) commandOf(input json.RawMessage) string {
-	command, err := bashCommand(input)
+	command, err := toolCommand(input)
 	if err != nil {
 		c.log().WarnContext(context.Background(), "implementer command input not parsed", "step", c.step, "err", err)
 		return ""

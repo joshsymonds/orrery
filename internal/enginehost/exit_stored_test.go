@@ -7,8 +7,60 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// exitStream separates the exit notice from the closing of its stream.
+type exitStream struct {
+	session.Driver
+	lines chan session.Line
+}
+
+func (s *exitStream) Lines() <-chan session.Line { return s.lines }
+
+func TestGoneHolderStopsTakingPromptsBeforeStreamClose(t *testing.T) {
+	t.Parallel()
+	rig := newRecordingRig(t)
+	m := rig.manager
+	if err := rig.store.ApplyEngine(t.Context(), []store.EngineOp{
+		store.EngineAdd{ID: chosenID, Dir: "/work", State: "done"},
+		store.EngineLaunch{ID: chosenID},
+	}, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	live := readoptLive(t, &fakeProcess{})
+	stream := &exitStream{Driver: live.sess.Driver, lines: make(chan session.Line)}
+	live.sess.Driver = stream
+	live.done = make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	live.cancel = cancel
+	m.sessions[live.id] = live
+	m.pumps.Add(1)
+	go m.pump(ctx, live, newRecorder(live.id), "")
+	stream.lines <- session.Line{Events: []session.Event{session.Exited{ExitErr: holder.ErrGone}}}
+	<-rig.applier.notify
+	// The writer has seen the exit. Wait for the commit, but keep the pump in its read loop.
+	live.order.Lock()
+	row, err := rig.store.EngineSession(t.Context(), live.id)
+	live.order.Unlock()
+	if err != nil || row.Tracked || row.State != "done" {
+		t.Errorf("exit row: %v, %v", row, err)
+	}
+	if slices.Contains(m.Live(), live.id) || m.isLive(live) {
+		t.Error("gone holder still accepts prompts after committing its exit")
+	}
+	if !m.pumping(live.id) {
+		t.Error("reconcile lost the pump before the stream closed")
+	}
+	close(stream.lines)
+	<-live.done
+	if m.pumping(live.id) {
+		t.Error("stopping entry survived the pump")
+	}
+}
 
 // lossGate is an Applier over inner that holds the first batch that records a session lost: held closes once the writer has
 // handed it that batch, and the batch is applied only once free is called. A test uses it to stand at the point where a

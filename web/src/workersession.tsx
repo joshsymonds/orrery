@@ -8,6 +8,7 @@ import { stepFacts } from "./dockfacts";
 import { StepCard, type StepEvent } from "./eventring";
 import type { Trouble } from "./follow";
 import type { EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
+import { engineLabel } from "./harness";
 import type { Phase } from "./phases";
 import { recordTasksOf } from "./record";
 import { clock, Reader } from "./reader";
@@ -63,7 +64,7 @@ export function WorkerSessionPage({
   ];
   return (
     <div class="worker-session">
-      <TitleRow crumbs={crumbs} onBack={onBack} strip={strip} />
+      <TitleRow crumbs={crumbs} onBack={onBack} engine={engineLabel(step, conversation?.state?.session)} strip={strip} />
       <ContextBand detail={detail} now={now} current={task} onOpenEpic={onOpenEpic} onOpenTask={onOpenTask} />
       <Reader
         conversation={conversation}

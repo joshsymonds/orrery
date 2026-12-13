@@ -29,7 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.HostStatus
@@ -86,6 +90,35 @@ private fun reachableNames(status: HostStatus?, nowSeconds: Long): List<String> 
     return hosts.filter { !presenceOf(hosts, it.name, nowSeconds).offline }.map { it.name }
 }
 
+@Composable
+private fun HarnessField(choice: HarnessChoice, enabled: Boolean, onSelect: (HarnessChoice) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Harness", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                enabled = enabled,
+                modifier = Modifier.testTag("start-harness").semantics { contentDescription = "Harness: ${choice.label}" },
+            ) {
+                Text(choice.label)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                HarnessChoice.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        onClick = {
+                            onSelect(option)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("start-harness:${option.id}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * The Starter, a bottom sheet titled Start a session, with the prompt first. Nothing is proposed until the owner
  * submits the prompt: then [OrreryClient.propose] answers the host and folder proposals, and "Finding where to run it…"
@@ -94,8 +127,8 @@ private fun reachableNames(status: HostStatus?, nowSeconds: Long): List<String> 
  * from the hosts that [OrreryClient.host] lists and are not offline at [now], and a folder, from a proposal or typed.
  * Typing either closes the list until a proposal is picked again. A failed proposal shows one fixed sentence, keeps the
  * prompt, and offers Try again and a typed place.
- * Start sends the prompt, the folder and the host to [OrreryClient.start] under the one session id this sheet keeps,
- * so a retry starts one session, and reports the session through [onStarted]. A [startIn] that is not blank opens the sheet
+ * Start sends the prompt, folder, host and optional harness and model to [OrreryClient.start] under the one session id
+ * this sheet keeps, so a retry starts one session. [onStarted] reports it. A non-blank [startIn] opens the sheet
  * with that folder typed, on [startHost] or else the serving host. A failure shows one fixed sentence and leaves the
  * sheet usable with what was typed. Dismissing the sheet calls [onClose]. [now] is the unix seconds the offline judgement
  * is made at.
@@ -118,6 +151,8 @@ fun PickerPanel(
     var picked by remember { mutableStateOf<Int?>(null) }
     var host by remember { mutableStateOf(startHost.orEmpty()) }
     var folder by remember { mutableStateOf(typedAtOpen.orEmpty()) }
+    var harness by remember { mutableStateOf(HarnessChoice.DEFAULT) }
+    var model by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<HostStatus?>(null) }
     var hostMenu by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -172,12 +207,13 @@ fun PickerPanel(
         val where = host
         val dir = folder
         val message = text
+        val selected = harness.id
+        val nativeModel = model.trim()
         work = StarterWork.STARTING
         failure = null
-        askFailed = false
         scope.launch {
             val answer = try {
-                withContext(Dispatchers.IO) { client.start(dir, message, id, where) }
+                withContext(Dispatchers.IO) { client.start(dir, message, id, where, selected, nativeModel) }
             } catch (error: IOException) {
                 failure = START_FAILED
                 null
@@ -210,9 +246,6 @@ fun PickerPanel(
             }
             if (work == StarterWork.PROPOSING) {
                 Text(PROPOSING_TEXT, modifier = Modifier.testTag("picker-working"))
-            }
-            failure?.let { reason ->
-                Text(reason, modifier = Modifier.testTag("picker-error"), color = OrreryTokens.Role.bad)
             }
             proposals?.let { found ->
                 if (found.isEmpty()) {
@@ -301,6 +334,24 @@ fun PickerPanel(
                             "The folder is checked on ${host.ifEmpty { "the server" }} when the session starts.",
                             style = OrreryTokens.Type.small,
                             modifier = Modifier.testTag("picker-checked"),
+                        )
+                    }
+                    HarnessField(harness, enabled = work == StarterWork.IDLE) { harness = it }
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        modifier = Modifier.fillMaxWidth().testTag("start-model"),
+                        label = { Text("Model (optional)") },
+                        placeholder = { Text("Native model ID") },
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                        singleLine = true,
+                        enabled = work == StarterWork.IDLE,
+                    )
+                    failure?.let { reason ->
+                        Text(
+                            reason,
+                            modifier = Modifier.testTag("picker-error").semantics { liveRegion = LiveRegionMode.Polite },
+                            color = OrreryTokens.Role.bad,
                         )
                     }
                     Row(

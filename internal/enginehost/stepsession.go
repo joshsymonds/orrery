@@ -27,12 +27,13 @@ type StepObserver interface {
 	Exited(reason string)
 }
 
-// StepSession is one step session: its id, its directory, the prompt it starts with, the claude agent it runs, the JSON
-// object of inline agent definitions claude is started with, the JSON schema its result must match, the engine ops
-// written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host is the host the step
+// StepSession describes one launch: its id, directory, read-only policy, initial prompt, agent name, inline
+// definitions, JSON result schema, engine ops written with its row, and the observer of its hand-offs.
+// A nil Observer receives nothing. Host is the host the step
 // runs on, and Files is that host's file system, which the step's directory is checked through.
 // Role and Section are the labels used to measure this step's prompt (see StartStep).
 type StepSession struct {
+	ReadOnly bool
 	ID       string
 	Dir      string
 	Prompt   string
@@ -68,8 +69,8 @@ func (r stepRefusedError) Error() string { return r.err.Error() }
 func (r stepRefusedError) Unwrap() error { return r.err }
 
 // StartStep starts the step session step as step describes. It checks step, that its agent is defined and that the
-// manager is open, records the row as working with its Ops in one write, spawns claude with its agent, inline agents
-// and schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty
+// manager is open, records the row as working with its Ops in one write, starts the role's harness with the result
+// schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty
 // name, or the controller's own, runs it on the controller. Its process is launched through that host's
 // holderhost.Host, and its row stores that host's name. A step whose host is unknown is refused before anything is
 // stored. A step is listed as a step, never as a session, and sends no notice. A step refused before anything is
@@ -94,6 +95,7 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	}
 	add := store.EngineAdd{
 		ID: step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
+		Harness: sp.harness, Model: sp.model, Effort: sp.effort,
 	}
 	// The lock of the step's host is held from the row to the registered process, as start holds it (see start), so a
 	// reconcile pass of the host never reads the step's new holder before its process is live.
@@ -103,7 +105,7 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		lock.Unlock()
 		return fmt.Errorf("record step %s: %w", step.ID, err)
 	}
-	sp.host = place.host
+	sp.host, sp.hostName = place.host, place.name
 	live, err := m.spawnLive(ctx, step.ID, step.Dir, sp)
 	lock.Unlock()
 	if err != nil {
@@ -134,7 +136,7 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 
 // Release stops the live session id's process without ending it, as checkIdle stops an idle session: it records nothing,
 // its observer is told of no exit, and its row stays as it was. Release waits for the session's pump to end. A later
-// Continue respawns the step in its claude session with --resume. A drained step with no live session leaves the drained
+// Continue resumes the step's session in a new process. A drained step with no live session leaves the drained
 // set (see retireLocked). It returns nil for an id with no live session, or a session Close has begun closing.
 func (m *Manager) Release(ctx context.Context, id string) error {
 	defer m.calls.enter()()
@@ -183,56 +185,94 @@ func checkStep(ctx context.Context, step StepSession) error {
 	return nil
 }
 
-// stepSpawn reads a role once per launch on the controller. The model belongs to the selected agent;
-// effort is also a session flag so the process itself runs at that level. An inline agent takes precedence
-// and its original JSON travels unchanged, including any other definitions the caller supplied.
+// stepSpawn resolves only the step's selected role. A named role is read on each launch; an inline one
+// comes from the original step row. Only Claude uses an agent definition at the process boundary.
 func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
-	sp := spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer}
-	defs, err := inlineAgents(step.Agents)
+	role, err := inlineRole(step.Agents, step.Agent)
 	if err != nil {
 		return spawnSpec{}, fmt.Errorf("inline agents of step %s: %w", step.ID, err)
 	}
-	if fields, ok := defs[step.Agent]; ok && step.Agent != "web-fetch" {
-		sp.agents = step.Agents
-		if effort, set := fields["effort"]; set {
-			value, valid := effort.(string)
-			if !valid {
-				return spawnSpec{}, fmt.Errorf("%w: agent %q effort must be a string", ErrBadAgents, step.Agent)
-			}
-			sp.effort = value
+	agents := step.Agents
+	if role.Harness == "" {
+		role, agents, err = m.namedStepRole(step)
+		if err != nil {
+			return spawnSpec{}, err
 		}
-		return sp, nil
 	}
+	sp := spawnSpec{
+		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
+		harness: role.Harness, model: role.Model, effort: role.Effort,
+	}
+	if role.Harness == roles.HarnessCodex {
+		sp.appendSystemPrompt, sp.tools, sp.disallowedTools = role.Prompt, role.Tools, role.DisallowedTools
+	} else {
+		sp.agents = agents
+	}
+	return sp, nil
+}
+
+func (m *Manager) namedStepRole(step StepSession) (roles.Inline, string, error) {
 	role, err := roles.Get(m.getenv, step.Agent)
 	if err != nil {
 		if !errors.Is(err, roles.ErrNoRole) {
 			err = fmt.Errorf("%w: %w", roles.ErrNoRole, err)
 		}
-		return spawnSpec{}, fmt.Errorf("role %q of step %s: %w", step.Agent, step.ID, err)
+		return roles.Inline{}, "", fmt.Errorf("role %q of step %s: %w", step.Agent, step.ID, err)
 	}
-	sp.agent, sp.agents, err = session.StepAgents(role, step.Schema != "")
-	if err != nil {
-		return spawnSpec{}, fmt.Errorf("render role of step %s: %w", step.ID, err)
+	var agents string
+	if role.Harness == roles.HarnessClaude {
+		_, agents, err = session.StepAgents(role, step.Schema != "")
+		if err != nil {
+			return roles.Inline{}, "", fmt.Errorf("render role of step %s: %w", step.ID, err)
+		}
 	}
-	sp.effort = role.Effort
-	return sp, nil
+	return role.Inline(), agents, nil
 }
 
-// inlineAgents checks every definition, including ones other than the named agent. Empty means no definitions.
-func inlineAgents(agents string) (map[string]map[string]any, error) {
+// inlineRole checks every definition and returns the zero value if the step needs a named role.
+// Unmarked definitions are Claude's original --agents JSON; preserve those byte for byte.
+func inlineRole(agents, agent string) (roles.Inline, error) {
 	if agents == "" {
-		return map[string]map[string]any{}, nil
+		return roles.Inline{}, nil
 	}
-	var defs map[string]map[string]any
+	var defs map[string]map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(agents), &defs); err != nil || defs == nil {
-		return nil, fmt.Errorf("%w: expected an object of definitions", ErrBadAgents)
+		return roles.Inline{}, fmt.Errorf("%w: expected an object of definitions", ErrBadAgents)
 	}
 	for name, def := range defs {
 		if def == nil {
-			return nil, fmt.Errorf("%w: agent %q is not a JSON object", ErrBadAgents, name)
+			return roles.Inline{}, fmt.Errorf("%w: agent %q is not a JSON object", ErrBadAgents, name)
 		}
 	}
-	return defs, nil
+	fields, found := defs[agent]
+	if !found || agent == "web-fetch" {
+		return roles.Inline{}, nil
+	}
+	return decodeInlineRole(agent, fields)
+}
+
+func decodeInlineRole(agent string, fields map[string]json.RawMessage) (roles.Inline, error) {
+	var role roles.Inline
+	if value, set := fields["harness"]; !set {
+		role.Harness = roles.HarnessClaude
+	} else if err := json.Unmarshal(value, &role.Harness); err != nil {
+		return roles.Inline{}, fmt.Errorf("%w: agent %q harness must be a string", ErrBadAgents, agent)
+	}
+	if err := roles.CheckHarness(role.Harness); err != nil {
+		return roles.Inline{}, fmt.Errorf("%w: agent %q harness %q: %w", ErrBadAgents, agent, role.Harness, err)
+	}
+	targets := map[string]any{"model": &role.Model, "effort": &role.Effort}
+	if role.Harness == roles.HarnessCodex {
+		targets["prompt"] = &role.Prompt
+		targets["tools"] = &role.Tools
+		targets["disallowedTools"] = &role.DisallowedTools
+	}
+	for key, target := range targets {
+		if value, set := fields[key]; set && (string(value) == "null" || json.Unmarshal(value, target) != nil) {
+			return roles.Inline{}, fmt.Errorf("%w: agent %q invalid %s", ErrBadAgents, agent, key)
+		}
+	}
+	return role, nil
 }
 
 // claimRespawn takes the step id out of the drained set for its respawn (see retireLocked). It refuses when the manager is

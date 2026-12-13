@@ -235,6 +235,12 @@ message Step {
 
   // The largest sections of the prompt by bytes, as the step recorded them. Empty when the prompt has none.
   repeated StepPromptSection prompt_sections = 34;
+
+  // The session harness (claude or codex). Empty on records predating harness selection.
+  string harness = 35;
+
+  // The model selected for this session, when known.
+  string model = 36;
 }
 
 // StepPromptSection is one section of a step's prompt and the bytes it takes up.

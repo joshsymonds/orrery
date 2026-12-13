@@ -50,12 +50,16 @@ type EngineOp interface {
 
 // EngineAdd inserts a session row of Kind and appends engine_added. Kind is KindEngine or KindStep; empty is KindEngine.
 // Host is the orrery name of the host the session runs on, stored in the row's host column; empty stores "".
+// Harness, Model and Effort record the launch choice with the session. An empty Harness means Claude.
 type EngineAdd struct {
-	ID    string
-	Dir   string
-	State string
-	Kind  string
-	Host  string
+	Harness string
+	Model   string
+	Effort  string
+	ID      string
+	Dir     string
+	State   string
+	Kind    string
+	Host    string
 }
 
 // EngineChanges holds the fields an EngineSet may change. A nil field is left as it is, except Reason and Held: a State
@@ -64,10 +68,12 @@ type EngineAdd struct {
 // turn's end writes while a background task that runs a model is listed, so the session is working with no turn
 // running. Held is not a field of the engine_changed event.
 type EngineChanges struct {
+	Model         *string
 	State         *string
 	Seen          *string
 	Question      *string
 	ClaudeSession *string
+	NativeThread  *string
 	Reason        *string
 	Held          *bool
 }
@@ -104,10 +110,12 @@ type EnginePrompt struct {
 // EngineLaunch starts tracking an engine session's consumed offset from zero. It sets consumed and replay_from to
 // 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only
 // the prompts sent after the launch and the prompts Carried names. Carried is the write ids of the prompts the launch
-// carries into the holder. It replaces the carried list the previous launch stored, and nil stores none. It appends no
-// event.
+// carries into the holder. It replaces the carried list the previous launch stored, and nil stores none. Model and
+// Effort replace the previous launch's settings, including when the role now leaves them empty. It appends no event.
 type EngineLaunch struct {
 	ID      string
+	Model   string
+	Effort  string
 	Carried []string
 }
 
@@ -395,7 +403,7 @@ func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}
 	if err := queries.InsertEngineSession(ctx, sqlcgen.InsertEngineSessionParams{
 		ID: op.ID, Kind: kind, Dir: op.Dir, State: op.State, Changed: engineStamp(now), Host: op.Host,
-		Started: now.Unix(),
+		Started: now.Unix(), Harness: op.Harness, Model: op.Model, Effort: op.Effort,
 	}); err != nil {
 		return fmt.Errorf("insert engine session %s: %w", op.ID, err)
 	}
@@ -413,6 +421,7 @@ func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}
 	params := sqlcgen.UpdateEngineSessionParams{
 		State: row.State, Changed: row.Changed, Seen: row.Seen, Question: row.Question,
+		Model: row.Model, NativeThread: row.NativeThread,
 		ClaudeSession: row.ClaudeSession, Reason: row.Reason, Held: row.Held, ID: op.ID,
 	}
 	fields := map[string]string{}
@@ -427,10 +436,12 @@ func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 		fields["changed"] = params.Changed
 		params.Held = op.Changes.Held != nil && *op.Changes.Held
 	}
+	set("model", op.Changes.Model, &params.Model)
 	set("state", op.Changes.State, &params.State)
 	set("seen", op.Changes.Seen, &params.Seen)
 	set("question", op.Changes.Question, &params.Question)
 	set("claudeSession", op.Changes.ClaudeSession, &params.ClaudeSession)
+	set("nativeThread", op.Changes.NativeThread, &params.NativeThread)
 	set("reason", op.Changes.Reason, &params.Reason)
 	// A row's reason is the reason of the state change that set it: a failed or an interrupted state carries one. A later
 	// state change that carries none, such as working after a resume, clears it.
@@ -474,6 +485,7 @@ func (op EngineClearReason) applyEngine(ctx context.Context, queries *sqlcgen.Qu
 	}
 	affected, err := queries.UpdateEngineSession(ctx, sqlcgen.UpdateEngineSessionParams{
 		State: row.State, Changed: row.Changed, Seen: row.Seen, Question: row.Question,
+		Model: row.Model, NativeThread: row.NativeThread,
 		ClaudeSession: row.ClaudeSession, Reason: "", Held: row.Held, ID: op.ID,
 	})
 	if err != nil {
@@ -559,7 +571,7 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 		return fmt.Errorf("encode carried prompts of engine session %s: %w", op.ID, err)
 	}
 	affected, err := queries.UpdateEngineLaunch(ctx, sqlcgen.UpdateEngineLaunchParams{
-		PromptsFrom: promptsFrom, Carried: string(list), ID: op.ID,
+		PromptsFrom: promptsFrom, Carried: string(list), ID: op.ID, Model: op.Model, Effort: op.Effort,
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)

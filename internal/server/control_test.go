@@ -297,11 +297,12 @@ func controlCalls(dir, resolved string) []controlCall {
 			name: "Start",
 			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
 				return replyOf(c.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
-					Dir: dir, Prompt: "synthetic prompt", Model: "haiku", Id: synthSessionID,
+					Dir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5", Id: synthSessionID,
 				})))
 			},
 			engine: &enginev1.StartRequest{
-				Dir: resolved, Prompt: "synthetic prompt", Model: "haiku", Id: synthSessionID, Client: client,
+				Dir: resolved, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
+				Id: synthSessionID, Client: client,
 			},
 			reply: &orreryv1.StartResponse{Id: fakeStartedID},
 		},

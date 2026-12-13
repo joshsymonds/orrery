@@ -478,7 +478,11 @@ type HeadlessSession struct {
 	TitleByOwner bool `protobuf:"varint,26,opt,name=title_by_owner,json=titleByOwner,proto3" json:"title_by_owner,omitempty"`
 	// The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
 	// start.
-	StartFailure  string `protobuf:"bytes,27,opt,name=start_failure,json=startFailure,proto3" json:"start_failure,omitempty"`
+	StartFailure string `protobuf:"bytes,27,opt,name=start_failure,json=startFailure,proto3" json:"start_failure,omitempty"`
+	// The session harness (claude or codex). Empty on records predating harness selection.
+	Harness string `protobuf:"bytes,28,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The model selected for this session, when known.
+	Model         string `protobuf:"bytes,29,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -698,6 +702,20 @@ func (x *HeadlessSession) GetTitleByOwner() bool {
 func (x *HeadlessSession) GetStartFailure() string {
 	if x != nil {
 		return x.StartFailure
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetModel() string {
+	if x != nil {
+		return x.Model
 	}
 	return ""
 }
@@ -2033,7 +2051,7 @@ type StartRequest struct {
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The first prompt.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// The model alias. Empty runs claude's default.
+	// The model to run. Empty takes the matching Director role's model or the selected harness default.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
@@ -2054,7 +2072,9 @@ type StartRequest struct {
 	// The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
 	PlaceColumn *int32 `protobuf:"zigzag32,11,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
 	// The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-	PlaceRow      *int32 `protobuf:"zigzag32,12,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
+	PlaceRow *int32 `protobuf:"zigzag32,12,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
+	// The requested harness (claude or codex). Empty selects the Director role’s harness.
+	Harness       string `protobuf:"bytes,13,opt,name=harness,proto3" json:"harness,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2171,6 +2191,13 @@ func (x *StartRequest) GetPlaceRow() int32 {
 		return *x.PlaceRow
 	}
 	return 0
+}
+
+func (x *StartRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
 }
 
 // StartResponse carries the id of the started session.
@@ -3423,7 +3450,11 @@ type EngineChanged struct {
 	// The Claude Code session id, once the process has reported it.
 	ClaudeSession *string `protobuf:"bytes,5,opt,name=claude_session,json=claudeSession,proto3,oneof" json:"claude_session,omitempty"`
 	// Why the state changed, when the event changed it.
-	Reason        *string `protobuf:"bytes,6,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
+	Reason *string `protobuf:"bytes,6,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
+	// The model the driver reported for the session.
+	Model *string `protobuf:"bytes,7,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	// The Codex thread id, kept separate from a Claude Code session id.
+	NativeThread  *string `protobuf:"bytes,8,opt,name=native_thread,json=nativeThread,proto3,oneof" json:"native_thread,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3496,6 +3527,20 @@ func (x *EngineChanged) GetClaudeSession() string {
 func (x *EngineChanged) GetReason() string {
 	if x != nil && x.Reason != nil {
 		return *x.Reason
+	}
+	return ""
+}
+
+func (x *EngineChanged) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *EngineChanged) GetNativeThread() string {
+	if x != nil && x.NativeThread != nil {
+		return *x.NativeThread
 	}
 	return ""
 }
@@ -8995,7 +9040,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xe7\x06\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\x97\a\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -9024,7 +9069,9 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\tplace_row\x18\x18 \x01(\x11H\x02R\bplaceRow\x88\x01\x01\x12 \n" +
 	"\vdescription\x18\x19 \x01(\tR\vdescription\x12$\n" +
 	"\x0etitle_by_owner\x18\x1a \x01(\bR\ftitleByOwner\x12#\n" +
-	"\rstart_failure\x18\x1b \x01(\tR\fstartFailureB\t\n" +
+	"\rstart_failure\x18\x1b \x01(\tR\fstartFailure\x12\x18\n" +
+	"\aharness\x18\x1c \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x1d \x01(\tR\x05modelB\t\n" +
 	"\a_colourB\x0f\n" +
 	"\r_place_columnB\f\n" +
 	"\n" +
@@ -9140,7 +9187,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0f_claude_sessionB\r\n" +
 	"\v_transcriptB\x17\n" +
 	"\x15_conversation_summary\"\x10\n" +
-	"\x0eSessionRemoved\"\xe5\x02\n" +
+	"\x0eSessionRemoved\"\xff\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -9154,7 +9201,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x06colour\x18\n" +
 	" \x01(\rH\x00R\x06colour\x88\x01\x01\x12&\n" +
 	"\fplace_column\x18\v \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
-	"\tplace_row\x18\f \x01(\x11H\x02R\bplaceRow\x88\x01\x01B\t\n" +
+	"\tplace_row\x18\f \x01(\x11H\x02R\bplaceRow\x88\x01\x01\x12\x18\n" +
+	"\aharness\x18\r \x01(\tR\aharnessB\t\n" +
 	"\a_colourB\x0f\n" +
 	"\r_place_columnB\f\n" +
 	"\n" +
@@ -9225,21 +9273,25 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0eRenameResponse\"5\n" +
 	"\vEngineAdded\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x14\n" +
-	"\x05state\x18\x02 \x01(\tR\x05state\"\x96\x02\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\"\xf7\x02\n" +
 	"\rEngineChanged\x12\x19\n" +
 	"\x05state\x18\x01 \x01(\tH\x00R\x05state\x88\x01\x01\x12\x1d\n" +
 	"\achanged\x18\x02 \x01(\tH\x01R\achanged\x88\x01\x01\x12\x17\n" +
 	"\x04seen\x18\x03 \x01(\tH\x02R\x04seen\x88\x01\x01\x12\x1f\n" +
 	"\bquestion\x18\x04 \x01(\tH\x03R\bquestion\x88\x01\x01\x12*\n" +
 	"\x0eclaude_session\x18\x05 \x01(\tH\x04R\rclaudeSession\x88\x01\x01\x12\x1b\n" +
-	"\x06reason\x18\x06 \x01(\tH\x05R\x06reason\x88\x01\x01B\b\n" +
+	"\x06reason\x18\x06 \x01(\tH\x05R\x06reason\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\a \x01(\tH\x06R\x05model\x88\x01\x01\x12(\n" +
+	"\rnative_thread\x18\b \x01(\tH\aR\fnativeThread\x88\x01\x01B\b\n" +
 	"\x06_stateB\n" +
 	"\n" +
 	"\b_changedB\a\n" +
 	"\x05_seenB\v\n" +
 	"\t_questionB\x11\n" +
 	"\x0f_claude_sessionB\t\n" +
-	"\a_reason\"\x85\x01\n" +
+	"\a_reasonB\b\n" +
+	"\x06_modelB\x10\n" +
+	"\x0e_native_thread\"\x85\x01\n" +
 	"\fEnginePrompt\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1b\n" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x16\n" +

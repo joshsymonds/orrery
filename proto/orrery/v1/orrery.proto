@@ -260,6 +260,12 @@ message HeadlessSession {
   // The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
   // start.
   string start_failure = 27;
+
+  // The session harness (claude or codex). Empty on records predating harness selection.
+  string harness = 28;
+
+  // The model selected for this session, when known.
+  string model = 29;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -542,7 +548,7 @@ message StartRequest {
   // The first prompt.
   string prompt = 2;
 
-  // The model alias. Empty runs claude's default.
+  // The model to run. Empty takes the matching Director role's model or the selected harness default.
   string model = 3;
 
   // A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
@@ -573,6 +579,9 @@ message StartRequest {
 
   // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
   optional sint32 place_row = 12;
+
+  // The requested harness (claude or codex). Empty selects the Director role’s harness.
+  string harness = 13;
 }
 
 // StartResponse carries the id of the started session.
@@ -786,6 +795,12 @@ message EngineChanged {
 
   // Why the state changed, when the event changed it.
   optional string reason = 6;
+
+  // The model the driver reported for the session.
+  optional string model = 7;
+
+  // The Codex thread id, kept separate from a Claude Code session id.
+  optional string native_thread = 8;
 }
 
 // EnginePrompt carries a prompt sent to a headless session.

@@ -28,7 +28,7 @@ type StartRequest struct {
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The session's first prompt.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	// The model alias the session runs, such as haiku. Empty runs claude's default.
+	// The model to run. Empty takes the matching Director role's model or the selected harness default.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
 	// an existing session starts nothing and returns that id.
@@ -52,7 +52,9 @@ type StartRequest struct {
 	// The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
 	PlaceColumn *int32 `protobuf:"zigzag32,12,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
 	// The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
-	PlaceRow      *int32 `protobuf:"zigzag32,13,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
+	PlaceRow *int32 `protobuf:"zigzag32,13,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
+	// The requested harness (claude or codex). Empty selects the Director role’s harness.
+	Harness       string `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -176,6 +178,13 @@ func (x *StartRequest) GetPlaceRow() int32 {
 		return *x.PlaceRow
 	}
 	return 0
+}
+
+func (x *StartRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
 }
 
 // StartResponse names the started session.
@@ -1484,7 +1493,7 @@ var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\xfd\x02\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\x97\x03\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -1499,7 +1508,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	" \x01(\tR\x04code\x12\x1b\n" +
 	"\x06colour\x18\v \x01(\rH\x00R\x06colour\x88\x01\x01\x12&\n" +
 	"\fplace_column\x18\f \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
-	"\tplace_row\x18\r \x01(\x11H\x02R\bplaceRow\x88\x01\x01B\t\n" +
+	"\tplace_row\x18\r \x01(\x11H\x02R\bplaceRow\x88\x01\x01\x12\x18\n" +
+	"\aharness\x18\x0e \x01(\tR\aharnessB\t\n" +
 	"\a_colourB\x0f\n" +
 	"\r_place_columnB\f\n" +
 	"\n" +

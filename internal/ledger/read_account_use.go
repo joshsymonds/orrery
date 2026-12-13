@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // AccountUseQuery lists the distinct seat, account, directory and Claude session of the finalized requests that started
@@ -23,9 +24,12 @@ type AccountMap struct {
 	Stored map[string]bool
 }
 
-// Of returns the account a request ran on, given its row's seat and account: the billed account that names the seat;
-// else the row's account when it is a stored account; else the empty account, the requests that ran on none.
+// Of identifies native Codex requests by their explicit per-host seat and account. For gateway
+// requests it returns the billed account that names the seat, else a stored account, else none.
 func (m AccountMap) Of(seat, account string) string {
+	if seat == account && strings.HasPrefix(account, codexAccountPrefix) {
+		return account
+	}
 	if billed, ok := m.Billed[seat]; ok {
 		return billed
 	}

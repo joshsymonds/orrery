@@ -11,6 +11,7 @@ import (
 
 // HeadlessRow is one headless engine session the phone lists, with its newest main-conversation reply.
 type HeadlessRow struct {
+	Harness, Model, Effort                          string
 	ID, Dir, State, Changed, Seen, Question, Reason string
 	// Title is the session's generated title, or "" until one is stored.
 	Title string
@@ -77,7 +78,7 @@ func readHeadlessSessions(ctx context.Context, db *sql.DB, cutoff int64) ([]Head
 			Question: row.Question, Reason: row.Reason, Title: row.Title, Headline: row.Headline,
 			ConversationSummary: row.ConversationSummary, FirstPrompt: row.FirstPrompt, Reply: row.Reply,
 			NewestReply: row.NewestReply, RequestID: row.RequestID, Host: row.Host, Started: row.Started,
-			ClaudeSession: row.ClaudeSession,
+			ClaudeSession: row.ClaudeSession, Harness: row.Harness, Model: row.Model, Effort: row.Effort,
 		})
 	}
 	return headless, nil

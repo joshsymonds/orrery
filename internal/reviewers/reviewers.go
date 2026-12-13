@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // Stages a reviewer runs at: each task, the epic once its tasks are done, and the release once its candidate is prepared.
@@ -19,8 +21,8 @@ const (
 )
 
 // Reviewer is one reviewer after the layers merge. Limit is in seconds. An agent reviewer names Agent; a model
-// reviewer names Model with the Tools and Effort it runs under. GateOutput gives the reviewer the gate output its stage
-// keeps.
+// reviewer names Model with the Harness (Claude if unset), Tools and Effort it runs under. GateOutput gives the
+// reviewer the gate output its stage keeps.
 type Reviewer struct {
 	Name       string
 	Enabled    bool
@@ -29,6 +31,7 @@ type Reviewer struct {
 	MustNot    []string
 	Prompt     string
 	Agent      string
+	Harness    string
 	Model      string
 	Tools      []string
 	Effort     string
@@ -52,6 +55,7 @@ type Entry struct {
 	Prompt     *string
 	PromptFile *string
 	Agent      *string
+	Harness    *string
 	Model      *string
 	Tools      []string
 	Effort     *string
@@ -89,9 +93,10 @@ const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 
 // pending is one reviewer under merge, with the entry that last set it: the entry an Error names.
 type pending struct {
-	r      Reviewer
-	source string
-	index  int
+	r            Reviewer
+	source       string
+	index        int
+	defaultTools bool
 }
 
 // Merge applies the layers in order and returns the reviewers they declare, in the order their names first appear.
@@ -122,6 +127,11 @@ func Merge(layers ...[]Entry) ([]Reviewer, error) {
 	for _, pend := range order {
 		if key, reason := incomplete(pend.r); key != "" {
 			return nil, &Error{Source: pend.source, Index: pend.index, Name: pend.r.Name, Key: key, Reason: reason}
+		}
+		// The built-in tool names are Claude defaults. A Codex reviewer uses its read-only sandbox;
+		// any explicit project or contract policy still reaches the host for enforcement or refusal.
+		if pend.defaultTools && pend.r.Harness == roles.HarnessCodex {
+			pend.r.Tools = nil
 		}
 		out = append(out, pend.r)
 	}
@@ -156,16 +166,19 @@ func (pend *pending) apply(entry Entry) {
 	if entry.GateOutput != nil {
 		rev.GateOutput = *entry.GateOutput
 	}
-	// Agent clears the model, tools and effort, and each of those clears the agent. checkKeys keeps one entry from
-	// setting agent beside them, so the order of these blocks within an entry does not matter.
+	// A named role and an inline model definition replace each other, never mixing policy across the two.
 	if entry.Agent != nil {
-		rev.Agent, rev.Model, rev.Tools, rev.Effort = *entry.Agent, "", nil, ""
+		rev.Agent, rev.Harness, rev.Model, rev.Tools, rev.Effort = *entry.Agent, "", "", nil, ""
+	}
+	if entry.Harness != nil {
+		rev.Harness, rev.Agent = *entry.Harness, ""
 	}
 	if entry.Model != nil {
 		rev.Model, rev.Agent = *entry.Model, ""
 	}
 	if entry.Tools != nil {
 		rev.Tools, rev.Agent = entry.Tools, ""
+		pend.defaultTools = entry.Source == defaultsSource
 	}
 	if entry.Effort != nil {
 		rev.Effort, rev.Agent = *entry.Effort, ""
@@ -232,11 +245,17 @@ func checkLists(entry Entry) *Error {
 	return nil
 }
 
-// checkKeys refuses a scalar key no layer can hold: agent beside model, tools or effort; an empty agent, model or
-// prompt; an effort off the list; a limit outside 1 to maxLimitSeconds seconds.
-func checkKeys(entry Entry) *Error {
+// checkRole refuses unsupported harnesses and mixing a named role with inline role settings.
+func checkRole(entry Entry) *Error {
+	if entry.Harness != nil {
+		if err := roles.CheckHarness(*entry.Harness); err != nil {
+			return refuse(entry, "harness", fmt.Sprintf("%q: %v", *entry.Harness, err))
+		}
+	}
 	if entry.Agent != nil {
 		switch {
+		case entry.Harness != nil:
+			return refuse(entry, "harness", "cannot sit beside agent")
 		case entry.Model != nil:
 			return refuse(entry, "model", "cannot sit beside agent")
 		case entry.Tools != nil:
@@ -250,11 +269,19 @@ func checkKeys(entry Entry) *Error {
 	if entry.Model != nil && *entry.Model == "" {
 		return refuse(entry, "model", "is empty")
 	}
-	if entry.Prompt != nil && *entry.Prompt == "" {
-		return refuse(entry, "prompt", "is empty")
-	}
 	if entry.Effort != nil && !validEffort(*entry.Effort) {
 		return refuse(entry, "effort", fmt.Sprintf("%q is not low, medium, high, xhigh or max", *entry.Effort))
+	}
+	return nil
+}
+
+// checkKeys checks the role definition, prompt and execution limit.
+func checkKeys(entry Entry) *Error {
+	if err := checkRole(entry); err != nil {
+		return err
+	}
+	if entry.Prompt != nil && *entry.Prompt == "" {
+		return refuse(entry, "prompt", "is empty")
 	}
 	if entry.Limit != nil {
 		switch {

@@ -183,4 +183,62 @@ public interface EngineChangedOrBuilder extends
    */
   com.google.protobuf.ByteString
       getReasonBytes();
+
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return Whether the model field is set.
+   */
+  boolean hasModel();
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return The model.
+   */
+  java.lang.String getModel();
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  com.google.protobuf.ByteString
+      getModelBytes();
+
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return Whether the nativeThread field is set.
+   */
+  boolean hasNativeThread();
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return The nativeThread.
+   */
+  java.lang.String getNativeThread();
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return The bytes for nativeThread.
+   */
+  com.google.protobuf.ByteString
+      getNativeThreadBytes();
 }

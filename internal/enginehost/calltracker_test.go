@@ -14,12 +14,12 @@ func callAt(d time.Duration) time.Time { return callEpoch().Add(d) }
 
 func TestCallTrackerBlockedTimeAndLongestCall(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "bash", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("bash", implementerBashTool))
 	tracker.input(callAt(0), "bash", "", `{"command":"go test ./...","description":"run the tests"}`)
 	if _, ok := tracker.finish(callAt(7*time.Minute), "bash", "", false); !ok {
 		t.Fatal("the Bash call did not end")
 	}
-	tracker.start(callAt(7*time.Minute), "read", "Read", "")
+	tracker.start(callAt(7*time.Minute), callStart("read", "Read"))
 	tracker.input(callAt(7*time.Minute), "read", "", `{"file_path":"/x/y.go"}`)
 	if _, ok := tracker.finish(callAt(8*time.Minute), "read", "", false); !ok {
 		t.Fatal("the Read call did not end")
@@ -49,8 +49,8 @@ func TestCallTrackerBlockedTimeAndLongestCall(t *testing.T) {
 
 func TestCallTrackerCallsOpenTogetherCountOnce(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
-	tracker.start(callAt(0), "b", "Read", "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
+	tracker.start(callAt(0), callStart("b", "Read"))
 	tracker.finish(callAt(3*time.Minute), "a", "", false)
 	tracker.finish(callAt(3*time.Minute), "b", "", false)
 	turn, ok := tracker.endTurn(callAt(3 * time.Minute))
@@ -64,8 +64,8 @@ func TestCallTrackerCallsOpenTogetherCountOnce(t *testing.T) {
 
 func TestCallTrackerSubAgentCallAddsNothing(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "main", "Read", "")
-	tracker.start(callAt(0), "sub", "Read", "main")
+	tracker.start(callAt(0), callStart("main", "Read"))
+	tracker.start(callAt(0), subCallStart("main", "sub", "Read"))
 	tracker.input(callAt(0), "sub", "main", `{"file_path":"x"}`)
 	if _, ok := tracker.finish(callAt(time.Minute), "main", "", false); !ok {
 		t.Fatal("the main call did not end")
@@ -87,7 +87,7 @@ func TestCallTrackerSubAgentCallAddsNothing(t *testing.T) {
 
 func TestCallTrackerCallOpenAtTurnEndIsInterrupted(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
 	tracker.input(callAt(0), "a", "", `{"command":"sleep 999"}`)
 	turn, ok := tracker.endTurn(callAt(4 * time.Minute))
 	if !ok {
@@ -106,7 +106,7 @@ func TestCallTrackerCallOpenAtTurnEndIsInterrupted(t *testing.T) {
 
 func TestCallTrackerFailedResultEndsFailed(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
 	tracker.input(callAt(0), "a", "", `{"command":"make"}`)
 	run, ok := tracker.finish(callAt(90*time.Second), "a", "", true)
 	if !ok {
@@ -126,7 +126,7 @@ func TestCallTrackerFailedResultEndsFailed(t *testing.T) {
 
 func TestCallTrackerPausedTimeIsNeitherBlockedNorCounted(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
 	tracker.pause(callAt(0), "a")
 	tracker.resume(callAt(10*time.Minute), "a")
 	tracker.finish(callAt(12*time.Minute), "a", "", false)
@@ -144,7 +144,7 @@ func TestCallTrackerPausedTimeIsNeitherBlockedNorCounted(t *testing.T) {
 
 func TestCallTrackerCallPausedForItsWholeLifeCountsNothing(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
 	tracker.pause(callAt(0), "a")
 	tracker.finish(callAt(5*time.Minute), "a", "", false)
 	turn, ok := tracker.endTurn(callAt(5 * time.Minute))
@@ -161,7 +161,7 @@ func TestCallTrackerCallPausedForItsWholeLifeCountsNothing(t *testing.T) {
 
 func TestCallTrackerReportsCountedTimeAndPause(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", implementerBashTool, "")
+	tracker.start(callAt(0), callStart("a", implementerBashTool))
 	if counted, paused, ok := tracker.counted(callAt(time.Minute), "a"); !ok || paused || counted != time.Minute {
 		t.Errorf("running at 1m: counted %s, paused %v, open %v, want 1m0s, not paused, open", counted, paused, ok)
 	}
@@ -191,7 +191,7 @@ func TestCallTrackerTurnWithNoCallReturnsNone(t *testing.T) {
 
 func TestCallTrackerCallOpenedAtStoredStartCountsFromIt(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.startAt(callAt(2*time.Minute), callAt(0), "a", implementerBashTool, "")
+	tracker.startAt(callAt(2*time.Minute), callAt(0), callStart("a", implementerBashTool))
 	if counted, _, ok := tracker.counted(callAt(2*time.Minute), "a"); !ok || counted != 2*time.Minute {
 		t.Errorf("counted at 2m = %s, open %v, want 2m0s from the stored start", counted, ok)
 	}
@@ -226,7 +226,7 @@ func TestCallTrackerLabelFollowsCommandDescriptionOrInput(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tracker := newCallTracker(callEpoch())
-			tracker.start(callAt(0), "a", tc.tool, "")
+			tracker.start(callAt(0), callStart("a", tc.tool))
 			tracker.input(callAt(0), "a", "", tc.input)
 			tracker.finish(callAt(time.Minute), "a", "", false)
 			turn, ok := tracker.endTurn(callAt(time.Minute))
@@ -242,12 +242,12 @@ func TestCallTrackerLabelFollowsCommandDescriptionOrInput(t *testing.T) {
 
 func TestCallTrackerEndTurnResetsForTheNextTurn(t *testing.T) {
 	tracker := newCallTracker(callEpoch())
-	tracker.start(callAt(0), "a", "Read", "")
+	tracker.start(callAt(0), callStart("a", "Read"))
 	tracker.finish(callAt(time.Minute), "a", "", false)
 	if _, ok := tracker.endTurn(callAt(time.Minute)); !ok {
 		t.Fatal("the first turn had a main-conversation call, but reported none")
 	}
-	tracker.start(callAt(2*time.Minute), "b", "Read", "")
+	tracker.start(callAt(2*time.Minute), callStart("b", "Read"))
 	tracker.finish(callAt(3*time.Minute), "b", "", false)
 	turn, ok := tracker.endTurn(callAt(3 * time.Minute))
 	if !ok {

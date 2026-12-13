@@ -132,6 +132,49 @@ func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 	}
 }
 
+func TestWatchNativeSessionChanges(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	applyEngineOps(t, s, store.EngineAdd{
+		ID: eventEngine, Dir: "/a", State: "working", Harness: "codex", Model: "requested",
+	})
+	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
+	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
+	wantState := func(seq int64, model string) {
+		t.Helper()
+		session := engineSession("working")
+		session.Harness, session.Model = "codex", model
+		wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+			Transcript: eventEngine, Seq: seq, Reset_: seq == 1,
+			State: &orreryv1.ConversationState{Session: session, TurnSince: eventAt},
+		})
+	}
+	wantState(1, "requested")
+	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{
+		NativeThread: optional("thread-1"), Model: optional("gpt-5"),
+	}})
+	wantState(2, "gpt-5")
+	// A reroute changes only the model. The working turn and its start time stay in place.
+	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{Model: optional("rerouted")}})
+	wantState(3, "rerouted")
+
+	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	w := openWatch(t, events, 1)
+	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+		Seq: 2, SessionId: eventEngine, At: eventAt,
+		Event: &orreryv1.WatchResponse_EngineChanged{
+			EngineChanged: &orreryv1.EngineChanged{NativeThread: optional("thread-1"), Model: optional("gpt-5")},
+		},
+	})
+	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+		Seq: 3, SessionId: eventEngine, At: eventAt,
+		Event: &orreryv1.WatchResponse_EngineChanged{
+			EngineChanged: &orreryv1.EngineChanged{Model: optional("rerouted")},
+		},
+	})
+}
+
 func TestWatchSendsUnfinishedTextToLateJoiner(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")

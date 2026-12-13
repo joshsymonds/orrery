@@ -1,6 +1,8 @@
 package reviewers
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -22,7 +24,7 @@ func (r Reviewer) Role() roles.Role {
 	return roles.Role{
 		Name:        r.AgentName(),
 		Description: "orrery reviewer " + r.Name,
-		Harness:     roles.HarnessClaude,
+		Harness:     cmp.Or(r.Harness, roles.HarnessClaude),
 		Model:       r.Model,
 		Effort:      r.Effort,
 		Prompt:      r.Prompt,
@@ -30,7 +32,7 @@ func (r Reviewer) Role() roles.Role {
 	}
 }
 
-// AgentName is the agent claude runs for the reviewer: the agent it names, or else the inline agent named from it.
+// AgentName is the reviewer's named role or the name of its inline role.
 func (r Reviewer) AgentName() string {
 	if r.Agent != "" {
 		return r.Agent
@@ -38,12 +40,19 @@ func (r Reviewer) AgentName() string {
 	return agentPrefix + r.Name
 }
 
-// Agents renders the inline role for --agents. Review gates always return a verdict through a schema,
-// so StepAgents adds StructuredOutput to any explicit tool list, even an empty one.
+// Agents returns the inline definition stored with the step. Only Claude receives --agents and needs
+// StructuredOutput added to an explicit tool list. Codex receives the schema separately from the policy.
 func (r Reviewer) Agents() (string, error) {
 	role := r.Role()
 	if role.Name == "" {
 		return "", nil
+	}
+	if role.Harness == roles.HarnessCodex {
+		encoded, err := json.Marshal(map[string]roles.Inline{role.Name: role.Inline()})
+		if err != nil {
+			return "", fmt.Errorf("encode reviewer %s: %w", r.Name, err)
+		}
+		return string(encoded), nil
 	}
 	_, agents, err := session.StepAgents(role, true)
 	if err != nil {

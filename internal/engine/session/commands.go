@@ -114,7 +114,7 @@ func (s *Session) observeCancel(canceled RequestCancelled) RequestCancelled {
 // is not refused: the session writes nothing for a replayed line. A refusal that cannot be written leaves the request
 // unrefused, so the host still sees it.
 func (s *Session) observeRequest(request Request) Request {
-	request.Answered = s.written[responseWriteID(request.RequestID)]
+	request.Answered = s.Applied(responseWriteID(request.RequestID))
 	if request.Answered {
 		return request
 	}

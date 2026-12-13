@@ -52,7 +52,7 @@ public interface StartRequestOrBuilder extends
 
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -61,7 +61,7 @@ public interface StartRequestOrBuilder extends
   java.lang.String getModel();
   /**
    * <pre>
-   * The model alias. Empty runs claude's default.
+   * The model to run. Empty takes the matching Director role's model or the selected harness default.
    * </pre>
    *
    * <code>string model = 3 [json_name = "model"];</code>
@@ -250,4 +250,24 @@ public interface StartRequestOrBuilder extends
    * @return The placeRow.
    */
   int getPlaceRow();
+
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  java.lang.String getHarness();
+  /**
+   * <pre>
+   * The requested harness (claude or codex). Empty selects the Director role’s harness.
+   * </pre>
+   *
+   * <code>string harness = 13 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  com.google.protobuf.ByteString
+      getHarnessBytes();
 }

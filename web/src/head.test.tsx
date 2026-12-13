@@ -8,12 +8,13 @@ import { act } from "preact/test-utils";
 import {
   ConversationContextSchema,
   ConversationStateSchema,
+  HeadlessSessionSchema,
   HostEntrySchema,
   HostStatusResponseSchema,
 } from "./gen/orrery/v1/orrery_pb";
 import type { Conversation } from "./conversation";
 import { Head, type HeadMenu, type HeadProps } from "./head";
-import type { Row } from "./rows";
+import { rowsFrom, type Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { styleDeclaration } from "./teststyle";
 
@@ -120,6 +121,25 @@ function menuItems(container: HTMLElement): Array<{ label: string; key: string |
     element,
   }));
 }
+
+test("HeadTitle: show the listed harness until the stream names the running model, only while open", async () => {
+  const session = create(HeadlessSessionSchema, { id: "example", harness: "codex" });
+  const [row] = rowsFrom([], [], [session]);
+  const props = headProps({ row });
+  await withHead(<Head {...props} />, (container) => {
+    assert.equal(container.querySelector(".session-engine")?.textContent, "Codex");
+  });
+  const conversation = {
+    ...conversationOf("", 0n, 0n),
+    state: create(ConversationStateSchema, { session: { ...session, model: "example-director" } }),
+  };
+  await withHead(<Head {...props} conversation={conversation} />, (container) => {
+    assert.equal(container.querySelector(".session-engine")?.textContent, "Codex · example-director");
+  });
+  await withHead(<Head {...props} conversation={conversation} fold="reading" narrow />, (container) => {
+    assertNone(container.querySelector(".session-engine"));
+  });
+});
 
 test("HeadTitle: the place crumb is the row's directory, the page crumb is the title, and no state or blocker is drawn", async () => {
   await withHead(<Head {...headProps({ row: makeRow({ project: "/home/owner/code/tidepool" }) })} />, (container) => {

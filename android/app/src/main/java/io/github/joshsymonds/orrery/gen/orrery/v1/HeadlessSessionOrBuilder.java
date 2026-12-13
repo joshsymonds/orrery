@@ -479,4 +479,44 @@ public interface HeadlessSessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getStartFailureBytes();
+
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  java.lang.String getHarness();
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 28 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  com.google.protobuf.ByteString
+      getHarnessBytes();
+
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @return The model.
+   */
+  java.lang.String getModel();
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 29 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  com.google.protobuf.ByteString
+      getModelBytes();
 }

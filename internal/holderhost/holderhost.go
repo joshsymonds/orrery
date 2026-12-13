@@ -22,7 +22,7 @@ var ErrUnreachable = errors.New("holderhost: host unreachable")
 type Host interface {
 	// Launch starts the session that spec describes under a holder on the host, and returns it as a session, as
 	// session.Start does. The session's id is spec.Session.
-	Launch(ctx context.Context, spec Spec) (*session.Session, error)
+	Launch(ctx context.Context, spec Spec) (*session.Attached, error)
 	// Reattach takes over the holder of session id, at replayFrom, speaking version, as holder.Reattach does. Its errors
 	// match holder.ErrGone, holder.ErrUnattachable and holder.ErrNoAnswer exactly as holder.Reattach's do, or match
 	// ErrUnreachable.
@@ -69,14 +69,15 @@ type Gone interface {
 
 var _ Gone = (*holder.Gone)(nil)
 
-// Spec describes one session's launch on a host. Session names the session, and the holder of the session is found by
-// that id. Dir is the session's working directory. Resume, when set, is the claude session the launch resumes. Model,
-// Agent, Agents and Schema are the claude options the launch takes, as session.Config has them, each empty when unset.
-// Effort, AppendSystemPrompt, Tools and DisallowedTools are the role flags, as session.Config has them: the
-// claude effort level, the text appended to its system prompt, the tools it may use and the tools it may not. Tools
-// is nil when unset, so every tool is left, and a non-nil list, even an empty one, means only those tools. Step marks
-// a step session.
+// Spec describes one session's launch on its host. Session names the holder, Dir the working directory,
+// and Resume the chosen harness's native thread or session ID. An empty Harness selects Claude.
+// Agent identifies the step role. Agents carries only Claude's inline definitions. Both harnesses
+// receive the role's model, effort, instructions, output schema and tool policy. Tools is nil when unset;
+// an explicit empty list allows no tools. A harness that cannot enforce a policy refuses the launch.
+// Step selects the restricted MCP server. ReadOnly selects Codex's read-only sandbox.
 type Spec struct {
+	Harness            string
+	ReadOnly           bool
 	Session            string
 	Dir                string
 	Resume             string

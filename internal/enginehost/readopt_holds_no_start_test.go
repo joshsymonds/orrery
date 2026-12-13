@@ -316,6 +316,17 @@ func overrunConsumed(t *testing.T, rig unreachableRig, id string) {
 	}
 }
 
+type endedStepObserver struct {
+	stepObserver
+	manager    *Manager
+	liveAtExit chan bool
+}
+
+func (o *endedStepObserver) Exited(reason string) {
+	o.stepObserver.Exited(reason)
+	o.liveAtExit <- o.manager.StepLive(stepA)
+}
+
 // checkWithheldStepEndsWhenHolderEnds checks a mid-turn step whose holder withholds its answer, and whose holder then ends. Its follow
 // settles, and the replay of the holder's output overruns the step's consumed offset, so the step is not re-adopted. The step's observer
 // is told its process ended, its holder directory is cleared, and no process of the step is left running.
@@ -327,7 +338,7 @@ func checkWithheldStepEndsWhenHolderEnds(t *testing.T) {
 	pids := holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], stepA))
 	overrunConsumed(t, rig, stepA)
 	second := rig.manager(t, nil)
-	obs := &stepObserver{}
+	obs := &endedStepObserver{manager: second, liveAtExit: make(chan bool, 1)}
 	second.ExpectStep(stepA, obs)
 	reconcileUntilWait(t, rig, second)
 	requireWaiting(t, second, stepA, true)
@@ -337,9 +348,9 @@ func checkWithheldStepEndsWhenHolderEnds(t *testing.T) {
 	}
 	rig.fleet.AwaitAttachTimer(t, "b")
 	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
-	waittest.Until(t, nil, "the step's exit once its holder has ended", func() bool {
-		return len(obs.exited()) > 0
-	})
+	if <-obs.liveAtExit {
+		t.Error("the observer saw a live step when told it had ended")
+	}
 
 	if got := obs.exited(); !slices.Equal(got, []string{stepHolderLost}) {
 		t.Fatalf("exits handed to the step's observer = %q, want [%q]", got, stepHolderLost)
@@ -358,7 +369,7 @@ func checkWithheldStepEndsWhenHolderEnds(t *testing.T) {
 // re-adopted nor drained. The holder answers, and its replay overruns the session's consumed offset, so the re-adoption fails with an
 // error no holder's word settles. The session's holder is cleared and its row is settled as a restart settles a running turn: it is
 // recorded interrupted, then resumed or noticed.
-func checkWithheldSettleResumes(t *testing.T) {
+func checkWithheldSettleResumes(t *testing.T, listed bool) {
 	t.Helper()
 	rig := newUnreachableRig(t)
 	id, dir := stallSession(t, rig, rig.manager(t, nil))
@@ -366,14 +377,40 @@ func checkWithheldSettleResumes(t *testing.T) {
 	overrunConsumed(t, rig, id)
 	sink := &fakeSink{}
 	second := rig.manager(t, sink)
-	reconcileUntilWait(t, rig, second)
+	if listed {
+		reconcileUntilWait(t, rig, second)
+	} else {
+		adoptUnlistedUntilWait(t, rig, second)
+	}
 	requireWaiting(t, second, id, false)
 
+	// leaveAttachWait signals after the settlement has run its resume queue and sent its notice.
+	ado := second.attachWaitOf(id)
 	resumeWithheld(t, rig, second, id, pid)
-	waittest.Until(t, nil, "the notice of the settled turn", func() bool {
-		return len(interruptedNotices(sink.got())) > 0
-	})
+	<-ado.left
+	if len(interruptedNotices(sink.got())) == 0 {
+		t.Fatalf("no interruption after settlement: row %+v, notices %+v", engineRowsOf(t, rig.s, id)[id], sink.got())
+	}
 	requireSettledResumed(t, sink, dir)
+}
+
+// The watcher starts from stored rows when the host was unavailable for listing.
+// If replay fails after the holder answers, it still owns the original directory.
+func adoptUnlistedUntilWait(t *testing.T, rig unreachableRig, second *Manager) {
+	t.Helper()
+	place, err := second.resolveHost("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := make(chan struct{})
+	go func() {
+		second.adoptRows(t.Context(), place)
+		close(adopted)
+	}()
+	rig.fleet.AwaitAttachTimer(t, "b")
+	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
+	rig.fleet.AwaitAttachTimer(t, "b")
+	<-adopted
 }
 
 // interruptedNotices returns the notices that record a turn interrupted, which are the settled turn's notice and no other. A resumed
@@ -435,6 +472,10 @@ func TestReadoptHoldsNoStartWhileHolderWithholds(t *testing.T) {
 	})
 	t.Run("settle neither re-adopts nor drains", func(t *testing.T) {
 		t.Parallel()
-		checkWithheldSettleResumes(t)
+		checkWithheldSettleResumes(t, true)
+	})
+	t.Run("settle after unlisted start", func(t *testing.T) {
+		t.Parallel()
+		checkWithheldSettleResumes(t, false)
 	})
 }

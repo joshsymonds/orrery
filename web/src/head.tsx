@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import type { Conversation } from "./conversation";
 import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
 import { Icon } from "./glyphs";
+import { engineLabel } from "./harness";
 import type { Fold } from "./headfold";
 import type { HeldMove } from "./held";
 import type { Row } from "./rows";
@@ -157,6 +158,7 @@ export function Head({
           { label: title },
         ]}
         onBack={onBack}
+        engine={fold === "open" ? engineLabel(row, conversation?.state?.session) : undefined}
         note={note}
         state={unreachable ? "offline" : undefined}
         glyph={unreachable ? "unreachable" : undefined}

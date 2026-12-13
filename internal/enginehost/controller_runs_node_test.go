@@ -33,7 +33,7 @@ type controllerFake struct {
 }
 
 // Launch records the session spec names, then launches it on the Local.
-func (h *controllerFake) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (h *controllerFake) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	h.mu.Lock()
 	h.launches = append(h.launches, spec.Session)
 	h.mu.Unlock()

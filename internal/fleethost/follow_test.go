@@ -67,7 +67,7 @@ func followFleetRecorded(t *testing.T, rec *removalRecorder) *fleettest.Fleet {
 
 // launchFollowed launches session id on the fleet's host b, and stops its holder when the test ends, so no holder outlives the
 // test. A holder that has ended already is not an error.
-func launchFollowed(t *testing.T, fleet *fleettest.Fleet, id string) *session.Session {
+func launchFollowed(t *testing.T, fleet *fleettest.Fleet, id string) *session.Attached {
 	t.Helper()
 	host := fleet.Holders["b"]
 	sess, err := host.Launch(t.Context(), holderhost.Spec{Session: id, Dir: t.TempDir()})
@@ -83,7 +83,7 @@ func launchFollowed(t *testing.T, fleet *fleettest.Fleet, id string) *session.Se
 }
 
 // prompt sends the n-th prompt of the session sess, and fails the test when the holder does not take it.
-func prompt(t *testing.T, sess *session.Session, n int) {
+func prompt(t *testing.T, sess session.Driver, n int) {
 	t.Helper()
 	if err := sess.Prompt(fmt.Sprintf("prompt-%d", n), "hello"); err != nil {
 		t.Fatalf("prompt %d: %v", n, err)
@@ -91,7 +91,7 @@ func prompt(t *testing.T, sess *session.Session, n int) {
 }
 
 // readLines reads the next count lines of sess, and fails the test when the session ends before them.
-func readLines(t *testing.T, sess *session.Session, count int) []session.Line {
+func readLines(t *testing.T, sess session.Driver, count int) []session.Line {
 	t.Helper()
 	lines := make([]session.Line, 0, count)
 	for len(lines) < count {

@@ -10,14 +10,20 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // Launch starts the session that spec describes under a holder on the host, and returns it as a session. The host's launch
 // Work starts the holder, and the session's output is the follow of the holder that the host's node pushes, queued at offset
 // 0 after the launch. A host whose holder of the session is live already answers RESULT_CODE_HOLDER_LIVE, which is not a
 // failure: Launch follows that holder the same way.
-func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	op := fmt.Sprintf("launch %q", spec.Session)
+	if spec.Harness != "" {
+		if err := roles.CheckHarness(spec.Harness); err != nil {
+			return nil, opErr(h, op, err)
+		}
+	}
 	res, err := call(ctx, h, op, launchWork(spec))
 	if err != nil {
 		return nil, err
@@ -31,11 +37,18 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Sessi
 	if err != nil {
 		return nil, err
 	}
+	if spec.Harness == roles.HarnessCodex {
+		attached, attachErr := holderhost.AttachCodex(ctx, process, spec)
+		if attachErr != nil {
+			return nil, opErr(h, op, attachErr)
+		}
+		return attached, nil
+	}
 	sess, err := session.New(process)
 	if err != nil {
 		return nil, fmt.Errorf("fleethost: start %s on %s: %w", spec.Session, h.cfg.Name, err)
 	}
-	return sess, nil
+	return &session.Attached{Driver: sess, Harness: roles.HarnessClaude}, nil
 }
 
 // Reattach takes over the holder of session id at replayFrom, speaking version: it queues the follow of the session at
@@ -238,22 +251,29 @@ func answerExit(answer *fleetv1.ExitAnswer) (holder.Exit, bool) {
 
 // launchWork returns the launch Work that starts the session spec describes.
 func launchWork(spec holderhost.Spec) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
-		Session: spec.Session,
-		Launch: &fleetv1.LaunchSpec{
-			Dir:                spec.Dir,
-			Resume:             spec.Resume,
-			Model:              spec.Model,
-			Agent:              spec.Agent,
-			Agents:             spec.Agents,
-			Schema:             spec.Schema,
-			Step:               spec.Step,
-			Effort:             spec.Effort,
-			AppendSystemPrompt: spec.AppendSystemPrompt,
-			Tools:              toolList(spec.Tools),
-			DisallowedTools:    spec.DisallowedTools,
-		},
-	}}}
+	launch := &fleetv1.Launch{Session: spec.Session}
+	options := &fleetv1.LaunchSpec{
+		Harness:            spec.Harness,
+		ReadOnly:           spec.ReadOnly,
+		Dir:                spec.Dir,
+		Resume:             spec.Resume,
+		Model:              spec.Model,
+		Agent:              spec.Agent,
+		Agents:             spec.Agents,
+		Schema:             spec.Schema,
+		Step:               spec.Step,
+		Effort:             spec.Effort,
+		AppendSystemPrompt: spec.AppendSystemPrompt,
+		Tools:              toolList(spec.Tools),
+		DisallowedTools:    spec.DisallowedTools,
+	}
+	// An older node must see a missing spec and refuse, never default the launch to Claude.
+	if spec.Harness == roles.HarnessCodex {
+		launch.Native = options
+	} else {
+		launch.Launch = options
+	}
+	return &fleetv1.Work{Kind: &fleetv1.Work_Launch{Launch: launch}}
 }
 
 // toolList returns the ToolList that names tools, or nil when tools is nil, so that an unset list stays unset on the wire

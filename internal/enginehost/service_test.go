@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // The Manager must satisfy Commands, or orreryd cannot serve it.
@@ -29,6 +30,7 @@ type call struct {
 	dir          string
 	prompt       string
 	model        string
+	harness      string
 	id           string
 	requestID    string
 	text         string
@@ -70,7 +72,7 @@ func (f *fakeCommands) recorded() []call {
 
 func (f *fakeCommands) Start(_ context.Context, req StartRequest) (string, error) {
 	if err := f.record(call{
-		method: "Start", dir: req.Dir, prompt: req.Prompt, model: req.Model, id: req.ID,
+		method: "Start", dir: req.Dir, prompt: req.Prompt, model: req.Model, harness: req.Harness, id: req.ID,
 	}); err != nil {
 		return "", err
 	}
@@ -307,7 +309,7 @@ func TestServeStartForwardsModel(t *testing.T) {
 
 	if _, err := client.Start(
 		context.Background(),
-		connect.NewRequest(&v1.StartRequest{Dir: "/work", Prompt: "hello", Model: "haiku"}),
+		connect.NewRequest(&v1.StartRequest{Dir: "/work", Prompt: "hello", Harness: "claude", Model: "haiku"}),
 	); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -315,7 +317,7 @@ func TestServeStartForwardsModel(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	want := []call{{method: "Start", dir: "/work", prompt: "hello", model: "haiku"}}
+	want := []call{{method: "Start", dir: "/work", prompt: "hello", harness: "claude", model: "haiku"}}
 	if got := fake.recorded(); !slices.Equal(got, want) {
 		t.Fatalf("commands received %+v, want %+v", got, want)
 	}
@@ -407,6 +409,12 @@ func TestServeMapsErrorsToConnectCodes(t *testing.T) {
 			err:  ErrEmptyPrompt,
 			code: connect.CodeInvalidArgument,
 			text: ErrEmptyPrompt.Error(),
+		},
+		{
+			name: "bad harness",
+			err:  wrapf(roles.ErrBadHarness, "start"),
+			code: connect.CodeInvalidArgument,
+			text: "start: " + roles.ErrBadHarness.Error(),
 		},
 		{
 			name: "bad model",

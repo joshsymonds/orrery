@@ -58,23 +58,27 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	if err != nil {
 		return fmt.Errorf("open holder of session %s: %w", row.ID, err)
 	}
-	sess, lines, err := session.Readopt(recordCtx, gone,
-		session.ReadoptOptions{From: row.ReplayFrom, Consumed: row.Consumed})
+	sp := savedSelection(row)
+	sess, lines, err := sp.readopt(
+		recordCtx,
+		gone,
+		row,
+		session.ReadoptOptions{From: row.ReplayFrom, Consumed: row.Consumed},
+		true,
+	)
 	if err != nil {
 		return fmt.Errorf("replay drained session %s: %w", row.ID, err)
 	}
-	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
+	live := replaySession(row, sess)
 	if exit, found := gone.Exit(); !found || exit.Reason != holder.ReasonExited {
 		live.closing = true
 	}
-	rec := newRecorder(row.ID)
-	rec.claudeSession = row.ClaudeSession
-	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	reply, err := m.replayCalls(recordCtx, live, live.rec, row.ID, lines)
 	if err != nil {
 		return errors.Join(fmt.Errorf("replay drained session %s: %w", row.ID, err), sess.Detach())
 	}
 	for line := range sess.Lines() {
-		reply = m.recordLine(recordCtx, live, rec, line, reply)
+		reply = m.recordLine(recordCtx, live, live.rec, line, reply)
 	}
 	return m.settleEnded(recordCtx, place.host, row.ID)
 }

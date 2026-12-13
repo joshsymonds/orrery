@@ -71,12 +71,13 @@ func (c controlServer) Start(
 	var id string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Start(ctx, connect.NewRequest(&enginev1.StartRequest{
-			Dir:    dir,
-			Prompt: req.Msg.GetPrompt(),
-			Model:  req.Msg.GetModel(),
-			Id:     req.Msg.GetId(),
-			Client: req.Header().Get(HeaderClient),
-			Host:   req.Msg.GetHost(),
+			Dir:     dir,
+			Prompt:  req.Msg.GetPrompt(),
+			Harness: req.Msg.GetHarness(),
+			Model:   req.Msg.GetModel(),
+			Id:      req.Msg.GetId(),
+			Client:  req.Header().Get(HeaderClient),
+			Host:    req.Msg.GetHost(),
 		}))
 		if err != nil {
 			return wrapEngine("start", err)

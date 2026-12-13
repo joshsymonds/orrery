@@ -42,6 +42,8 @@ func TestEpicStepMessageCopiesStageGateLimitAndReadOnly(t *testing.T) {
 	t.Parallel()
 	step := &enginev1.Step{
 		Id:               "s1",
+		Harness:          "codex",
+		Model:            "gpt-5",
 		ReadOnly:         true,
 		Stage:            "gate",
 		StageStarted:     1_700_000_100,
@@ -52,6 +54,9 @@ func TestEpicStepMessageCopiesStageGateLimitAndReadOnly(t *testing.T) {
 		LimitResets:      1_700_003_600,
 	}
 	got := epicStepMessage(step)
+	if got.GetHarness() != step.GetHarness() || got.GetModel() != step.GetModel() {
+		t.Errorf("step selection = (%q, %q), want codex and gpt-5", got.GetHarness(), got.GetModel())
+	}
 	if got.GetStage() != "gate" || got.GetStageStarted() != 1_700_000_100 ||
 		got.GetGateName() != "synthetic-gate" || got.GetGateLimit() != 600 ||
 		!got.GetLimited() || got.GetLimitKind() != "synthetic-kind" || got.GetLimitResets() != 1_700_003_600 ||

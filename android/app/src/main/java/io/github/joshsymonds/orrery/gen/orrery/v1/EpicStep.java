@@ -35,6 +35,8 @@ public  final class EpicStep extends
     verdicts_ = emptyProtobufList();
     host_ = "";
     purpose_ = "";
+    harness_ = "";
+    model_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -1564,6 +1566,140 @@ public  final class EpicStep extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     purpose_ = value.toStringUtf8();
+
+  }
+
+  public static final int HARNESS_FIELD_NUMBER = 25;
+  private java.lang.String harness_;
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 25 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  @java.lang.Override
+  public java.lang.String getHarness() {
+    return harness_;
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 25 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHarnessBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(harness_);
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 25 [json_name = "harness"];</code>
+   * @param value The harness to set.
+   */
+  private void setHarness(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    harness_ = value;
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 25 [json_name = "harness"];</code>
+   */
+  private void clearHarness() {
+
+    harness_ = getDefaultInstance().getHarness();
+  }
+  /**
+   * <pre>
+   * The session harness (claude or codex). Empty on records predating harness selection.
+   * </pre>
+   *
+   * <code>string harness = 25 [json_name = "harness"];</code>
+   * @param value The bytes for harness to set.
+   */
+  private void setHarnessBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    harness_ = value.toStringUtf8();
+
+  }
+
+  public static final int MODEL_FIELD_NUMBER = 26;
+  private java.lang.String model_;
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 26 [json_name = "model"];</code>
+   * @return The model.
+   */
+  @java.lang.Override
+  public java.lang.String getModel() {
+    return model_;
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 26 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getModelBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(model_);
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 26 [json_name = "model"];</code>
+   * @param value The model to set.
+   */
+  private void setModel(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    model_ = value;
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 26 [json_name = "model"];</code>
+   */
+  private void clearModel() {
+
+    model_ = getDefaultInstance().getModel();
+  }
+  /**
+   * <pre>
+   * The model selected for this session, when known.
+   * </pre>
+   *
+   * <code>string model = 26 [json_name = "model"];</code>
+   * @param value The bytes for model to set.
+   */
+  private void setModelBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    model_ = value.toStringUtf8();
 
   }
 
@@ -3267,6 +3403,144 @@ public  final class EpicStep extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 25 [json_name = "harness"];</code>
+     * @return The harness.
+     */
+    @java.lang.Override
+    public java.lang.String getHarness() {
+      return instance.getHarness();
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 25 [json_name = "harness"];</code>
+     * @return The bytes for harness.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHarnessBytes() {
+      return instance.getHarnessBytes();
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 25 [json_name = "harness"];</code>
+     * @param value The harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarness(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHarness(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 25 [json_name = "harness"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHarness() {
+      copyOnWrite();
+      instance.clearHarness();
+      return this;
+    }
+    /**
+     * <pre>
+     * The session harness (claude or codex). Empty on records predating harness selection.
+     * </pre>
+     *
+     * <code>string harness = 25 [json_name = "harness"];</code>
+     * @param value The bytes for harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarnessBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHarnessBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 26 [json_name = "model"];</code>
+     * @return The model.
+     */
+    @java.lang.Override
+    public java.lang.String getModel() {
+      return instance.getModel();
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 26 [json_name = "model"];</code>
+     * @return The bytes for model.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getModelBytes() {
+      return instance.getModelBytes();
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 26 [json_name = "model"];</code>
+     * @param value The model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModel(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setModel(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 26 [json_name = "model"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearModel() {
+      copyOnWrite();
+      instance.clearModel();
+      return this;
+    }
+    /**
+     * <pre>
+     * The model selected for this session, when known.
+     * </pre>
+     *
+     * <code>string model = 26 [json_name = "model"];</code>
+     * @param value The bytes for model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModelBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setModelBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicStep)
   }
   @java.lang.Override
@@ -3309,12 +3583,15 @@ public  final class EpicStep extends
             io.github.joshsymonds.orrery.gen.orrery.v1.EpicStepVerdict.class,
             "host_",
             "purpose_",
+            "harness_",
+            "model_",
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0000\u0001\u0018\u0018\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001a\u0000\u0000\u0001\u001a\u001a\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0007\u0007\u0002\b\u0002\t\u0208\n\u001b" +
               "\u000b\u0208\f\u0208\r\u0002\u000e\u0208\u000f\u0002\u0010\u0007\u0011\u0208\u0012" +
-              "\u0002\u0013\u0007\u0014\u0208\u0015\u0208\u0016\u001b\u0017\u0208\u0018\u0208";
+              "\u0002\u0013\u0007\u0014\u0208\u0015\u0208\u0016\u001b\u0017\u0208\u0018\u0208\u0019" +
+              "\u0208\u001a\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

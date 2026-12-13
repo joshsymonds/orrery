@@ -25,6 +25,8 @@ public  final class EngineChanged extends
     question_ = "";
     claudeSession_ = "";
     reason_ = "";
+    model_ = "";
+    nativeThread_ = "";
   }
   private int bitField0_;
   public static final int STATE_FIELD_NUMBER = 1;
@@ -499,6 +501,164 @@ public  final class EngineChanged extends
     checkByteStringIsUtf8(value);
     reason_ = value.toStringUtf8();
     bitField0_ |= 0x00000020;
+  }
+
+  public static final int MODEL_FIELD_NUMBER = 7;
+  private java.lang.String model_;
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return Whether the model field is set.
+   */
+  @java.lang.Override
+  public boolean hasModel() {
+    return ((bitField0_ & 0x00000040) != 0);
+  }
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return The model.
+   */
+  @java.lang.Override
+  public java.lang.String getModel() {
+    return model_;
+  }
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getModelBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(model_);
+  }
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @param value The model to set.
+   */
+  private void setModel(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000040;
+    model_ = value;
+  }
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   */
+  private void clearModel() {
+    bitField0_ = (bitField0_ & ~0x00000040);
+    model_ = getDefaultInstance().getModel();
+  }
+  /**
+   * <pre>
+   * The model the driver reported for the session.
+   * </pre>
+   *
+   * <code>optional string model = 7 [json_name = "model"];</code>
+   * @param value The bytes for model to set.
+   */
+  private void setModelBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    model_ = value.toStringUtf8();
+    bitField0_ |= 0x00000040;
+  }
+
+  public static final int NATIVE_THREAD_FIELD_NUMBER = 8;
+  private java.lang.String nativeThread_;
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return Whether the nativeThread field is set.
+   */
+  @java.lang.Override
+  public boolean hasNativeThread() {
+    return ((bitField0_ & 0x00000080) != 0);
+  }
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return The nativeThread.
+   */
+  @java.lang.Override
+  public java.lang.String getNativeThread() {
+    return nativeThread_;
+  }
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @return The bytes for nativeThread.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getNativeThreadBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(nativeThread_);
+  }
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @param value The nativeThread to set.
+   */
+  private void setNativeThread(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000080;
+    nativeThread_ = value;
+  }
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   */
+  private void clearNativeThread() {
+    bitField0_ = (bitField0_ & ~0x00000080);
+    nativeThread_ = getDefaultInstance().getNativeThread();
+  }
+  /**
+   * <pre>
+   * The Codex thread id, kept separate from a Claude Code session id.
+   * </pre>
+   *
+   * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+   * @param value The bytes for nativeThread to set.
+   */
+  private void setNativeThreadBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    nativeThread_ = value.toStringUtf8();
+    bitField0_ |= 0x00000080;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineChanged parseFrom(
@@ -1088,6 +1248,168 @@ public  final class EngineChanged extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @return Whether the model field is set.
+     */
+    @java.lang.Override
+    public boolean hasModel() {
+      return instance.hasModel();
+    }
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @return The model.
+     */
+    @java.lang.Override
+    public java.lang.String getModel() {
+      return instance.getModel();
+    }
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @return The bytes for model.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getModelBytes() {
+      return instance.getModelBytes();
+    }
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @param value The model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModel(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setModel(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearModel() {
+      copyOnWrite();
+      instance.clearModel();
+      return this;
+    }
+    /**
+     * <pre>
+     * The model the driver reported for the session.
+     * </pre>
+     *
+     * <code>optional string model = 7 [json_name = "model"];</code>
+     * @param value The bytes for model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModelBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setModelBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @return Whether the nativeThread field is set.
+     */
+    @java.lang.Override
+    public boolean hasNativeThread() {
+      return instance.hasNativeThread();
+    }
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @return The nativeThread.
+     */
+    @java.lang.Override
+    public java.lang.String getNativeThread() {
+      return instance.getNativeThread();
+    }
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @return The bytes for nativeThread.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getNativeThreadBytes() {
+      return instance.getNativeThreadBytes();
+    }
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @param value The nativeThread to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNativeThread(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setNativeThread(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNativeThread() {
+      copyOnWrite();
+      instance.clearNativeThread();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Codex thread id, kept separate from a Claude Code session id.
+     * </pre>
+     *
+     * <code>optional string native_thread = 8 [json_name = "nativeThread"];</code>
+     * @param value The bytes for nativeThread to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNativeThreadBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setNativeThreadBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineChanged)
   }
   @java.lang.Override
@@ -1111,11 +1433,13 @@ public  final class EngineChanged extends
             "question_",
             "claudeSession_",
             "reason_",
+            "model_",
+            "nativeThread_",
           };
           java.lang.String info =
-              "\u0000\u0006\u0000\u0001\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u1208\u0000\u0002" +
-              "\u1208\u0001\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005" +
-              "";
+              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u1208\u0000\u0002\u1208\u0001" +
+              "\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005\u0007\u1208" +
+              "\u0006\b\u1208\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

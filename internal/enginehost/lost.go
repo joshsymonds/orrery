@@ -144,7 +144,7 @@ func (m *Manager) resumableOf(ctx context.Context, row store.EngineRow, class lo
 // lostResumable reports whether the lost row is resumable: its turn was working, its session has a Claude id to resume,
 // and Reconcile does not hold it from resume (see resumable).
 func (m *Manager) lostResumable(row store.EngineRow) bool {
-	return row.State == string(protocol.StateWorking) && row.ClaudeSession != "" && !m.resumeHeld(row.ID)
+	return row.State == string(protocol.StateWorking) && savedThread(row) != "" && !m.resumeHeld(row.ID)
 }
 
 // settleLost settles the loss of lost.row, an engine row whose turn was working and that resumableOf accepts, whose holder

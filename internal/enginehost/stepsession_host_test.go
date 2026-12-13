@@ -38,7 +38,7 @@ type launchRecordingHost struct {
 }
 
 // Launch records the session spec names, then launches it on the Local, then runs hold if it is set.
-func (h *launchRecordingHost) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
+func (h *launchRecordingHost) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	h.mu.Lock()
 	h.sessions = append(h.sessions, spec.Session)
 	h.mu.Unlock()

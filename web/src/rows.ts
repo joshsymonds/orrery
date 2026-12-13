@@ -23,6 +23,9 @@ export interface Row {
   // The host the row runs on: a pane's host, or a headless session's, serving host included. Empty for a Sessions.List row,
   // which carries no host.
   host: string;
+  // A headless session's execution details, until its conversation stream updates them.
+  harness?: string;
+  model?: string;
   state: string;
   summary: string;
   // The conversation's stored summary of what it is about and where it stands, at most two lines: a pane's
@@ -171,6 +174,8 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       label: session.label,
       project: session.dir,
       host: session.host,
+      harness: session.harness,
+      model: session.model,
       state: session.state,
       summary: session.summary,
       conversationSummary: session.conversationSummary,

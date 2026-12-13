@@ -91,6 +91,36 @@ func TestRoleFileRendersEachRoleFromFlag(t *testing.T) {
 	}
 }
 
+func TestRoleFileRendersCodexWithoutClaudeFlags(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "role-definitions.toml")
+	writeFile(t, path, `[reviewer]
+harness = "codex"
+model = "gpt-5"
+effort = "high"
+prompt = "Check the change."
+[reviewer.tools]
+deny = ["Agent"]
+`)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"roles", "--file", path}, nil, &stdout, &stderr, envFrom(nil))
+	if code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	}
+	const native = `codex app-server config: {"harness":"codex","model":"gpt-5","effort":"high",` +
+		`"prompt":"Check the change.","disallowedTools":["Agent"]}`
+	for _, want := range []string{"harness: codex", "step: " + native, "director: " + native} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, stdout.String())
+		}
+	}
+	for _, wrong := range []string{"--agent", "--append-system-prompt", "StructuredOutput"} {
+		if strings.Contains(stdout.String(), wrong) {
+			t.Errorf("Codex role includes %q:\n%s", wrong, stdout.String())
+		}
+	}
+}
+
 // TestRoleFileRendersEachRoleFromXDGConfigHome prints the roles of the role file under an invented XDG_CONFIG_HOME,
 // which orrery roles reads when it is given no --file.
 func TestRoleFileRendersEachRoleFromXDGConfigHome(t *testing.T) {

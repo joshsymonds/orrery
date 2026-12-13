@@ -78,7 +78,7 @@ func flagValue(t *testing.T, args []string, flag string) string {
 
 // awaitArgs waits for the first line of sess, which the fake claude writes after it records its arguments, detaches sess, and
 // returns the arguments recorded in dir. Session id is cleared when the test ends.
-func awaitArgs(t *testing.T, f *fixture, id string, sess *session.Session, dir string) []string {
+func awaitArgs(t *testing.T, f *fixture, id string, sess session.Driver, dir string) []string {
 	t.Helper()
 	clearOnEnd(t, f, id)
 	if _, ok := <-sess.Lines(); !ok {
