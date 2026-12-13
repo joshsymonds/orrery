@@ -6,12 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/runinfo"
+	"google.golang.org/protobuf/proto"
 )
 
 // gpuSampleEvery is the interval between the holder's samples of a gate's GPU use. A sample covers one interval.
@@ -201,4 +208,269 @@ func scopeGPUUsec(report []byte, pids map[int]bool, interval time.Duration) (int
 		total += sm * interval.Microseconds() / 100
 	}
 	return total, nil
+}
+
+// A DRM client may be visible through many descriptors and inherited by
+// several processes. Deduplicate within a tick, but difference only a client
+// that retained its device, owner generation and engine across both ticks.
+type drmClient struct {
+	device, driver, id string
+	pid                int
+	birth              int64
+}
+
+type deviceCounters struct {
+	root     string // optional fdinfo mount; process identities still come from procfs
+	at       time.Time
+	previous map[drmClient]map[string]int64
+}
+
+func memoryBytes(text string) (int64, bool) {
+	fields := strings.Fields(text)
+	if len(fields) < 1 || len(fields) > 2 {
+		return 0, false
+	}
+	multiplier := int64(1)
+	if len(fields) == 2 {
+		switch fields[1] {
+		case "kB", "KiB":
+			multiplier = 1024
+		case "MiB":
+			multiplier = bytesPerMiB
+		case "bytes", "B":
+		default:
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64/multiplier {
+		return 0, false
+	}
+	return n * multiplier, true
+}
+
+type drmReading struct {
+	client  drmClient
+	engines map[string]int64
+	memory  map[string]int64
+}
+
+func parseDRM(b []byte, p sampledProc) drmReading {
+	r := drmReading{client: drmClient{pid: p.pid, birth: p.start}, engines: map[string]int64{}, memory: map[string]int64{}}
+	for _, line := range strings.Split(string(b), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch key {
+		case "drm-pdev":
+			r.client.device = value
+		case "drm-driver":
+			r.client.driver = value
+		case "drm-client-id":
+			r.client.id = value
+		default:
+			if name, ok := strings.CutPrefix(key, "drm-engine-"); ok && strings.HasSuffix(value, " ns") {
+				n, err := strconv.ParseInt(strings.TrimSuffix(value, " ns"), 10, 64)
+				if err == nil && n >= 0 {
+					r.engines[name] = n
+				}
+			}
+			for _, prefix := range []string{"drm-memory-", "drm-resident-"} {
+				if heap, ok := strings.CutPrefix(key, prefix); ok {
+					if n, valid := memoryBytes(value); valid {
+						r.memory[heap] = n
+					}
+				}
+			}
+		}
+	}
+	return r
+}
+
+func (d *deviceCounters) clients(procfs string, procs []sampledProc) []drmReading {
+	root := d.root
+	if root == "" {
+		root = procfs
+	}
+	var out []drmReading
+	for _, p := range procs {
+		dir := filepath.Join(root, strconv.Itoa(p.pid), "fdinfo")
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		var clients []drmReading
+		for _, file := range files {
+			b, e := os.ReadFile(filepath.Join(dir, file.Name()))
+			if e != nil || !bytes.Contains(b, []byte("drm-client-id:")) {
+				continue
+			}
+			r := parseDRM(b, p)
+			if r.client.device != "" && r.client.id != "" {
+				clients = append(clients, r)
+			}
+		}
+		if sameBirth(procfs, p.pid, p.start) {
+			out = append(out, clients...)
+		}
+	}
+	return out
+}
+
+func (d *deviceCounters) observe(scope *fleetv1.FleetSample, procfs string, procs []sampledProc, at time.Time) {
+	interval := at.Sub(d.at).Nanoseconds()
+	current := map[drmClient]map[string]int64{}
+	seen := map[[2]string]bool{}
+	busy := map[string]int64{}
+	devices := map[string]*fleetv1.FleetDeviceUsage{}
+	for _, r := range d.clients(procfs, procs) {
+		c := r.client
+		id := c.device
+		key := [2]string{id, c.id}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		current[c] = r.engines
+		if devices[id] == nil {
+			devices[id] = &fleetv1.FleetDeviceUsage{DeviceId: id}
+		}
+		usage := devices[id]
+		for heap, n := range r.memory {
+			switch {
+			case strings.HasPrefix(heap, "vram"), strings.HasPrefix(heap, "local"), strings.HasPrefix(heap, "lmem"):
+				usage.VramBytes = proto.Int64(usage.GetVramBytes() + n)
+				usage.HeapId = "local"
+				usage.SharedRam = proto.Bool(false)
+			case heap == "system" || heap == "gtt" || heap == "shared":
+				if usage.VramBytes == nil {
+					usage.HeapId = "system"
+					usage.SharedRam = proto.Bool(true)
+				}
+			}
+		}
+		for engine, n := range r.engines {
+			previous, ok := d.previous[c][engine]
+			if !ok || interval <= 0 {
+				continue
+			}
+			if n < previous {
+				scope.Reset_ = append(scope.Reset_, "devices."+id+"."+engine)
+				continue
+			}
+			busy[id] += min(n-previous, interval)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(devices)) {
+		usage := devices[id]
+		if n, ok := busy[id]; ok {
+			n = min(n, interval)
+			usage.GpuUsec = proto.Int64(n / 1000)
+			usage.Utilization = proto.Float64(float64(n) / float64(interval))
+		}
+		scope.Devices = append(scope.Devices, usage)
+	}
+	d.previous, d.at = current, at
+}
+
+// Run the blocking NVIDIA probe off the live publisher. pmon's numeric
+// index is local to this observation: match it to PCI identity each tick.
+func (h *holder) watchDevices(ctx context.Context) {
+	s := pulseSampler{tree: true, procfs: h.cfg.procfs, self: os.Getpid(), child: h.child.Pid()}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.cfg.Clock.After(gpuSampleEvery):
+		}
+		tree, err := s.readTree()
+		if err != nil {
+			continue
+		}
+		devices, err := h.nvidiaDevices(ctx, tree.procs)
+		if errors.Is(err, exec.ErrNotFound) {
+			return
+		}
+		if err != nil {
+			h.cfg.Logger.DebugContext(ctx, "holder: device observation", "err", err)
+			continue
+		}
+		if len(devices) != 0 {
+			t := h.child.pulse
+			t.mu.Lock()
+			t.window.add(&fleetv1.FleetPulse{Scope: &fleetv1.FleetSample{Source: runinfo.Direct, Devices: devices}})
+			t.mu.Unlock()
+		}
+	}
+}
+
+func (h *holder) nvidiaDevices(ctx context.Context, procs []sampledProc) ([]*fleetv1.FleetDeviceUsage, error) {
+	const csv = "--format=csv,noheader,nounits"
+	ids, err := h.cfg.gpu(ctx, nvidiaSMI, "--query-gpu=index,pci.bus_id", csv)
+	if err != nil {
+		return nil, err
+	}
+	index := map[string]string{}
+	for _, line := range strings.Split(string(ids), "\n") {
+		if i, id, ok := strings.Cut(line, ","); ok {
+			index[strings.TrimSpace(i)] = pciDevice(id)
+		}
+	}
+	apps, appErr := h.cfg.gpu(ctx, nvidiaSMI, "--query-compute-apps=pid,gpu_bus_id,used_memory", csv)
+	pmon, smErr := h.cfg.gpu(ctx, nvidiaSMI, "pmon", "-s", "um", "-c", "1")
+	if appErr != nil && smErr != nil {
+		return nil, errors.Join(appErr, smErr)
+	}
+	owned := map[int]bool{}
+	for _, p := range procs {
+		owned[p.pid] = sameBirth(h.cfg.procfs, p.pid, p.start)
+	}
+	byID := map[string]*fleetv1.FleetDeviceUsage{}
+	device := func(id string) *fleetv1.FleetDeviceUsage {
+		if byID[id] == nil {
+			byID[id] = &fleetv1.FleetDeviceUsage{DeviceId: id, HeapId: "local", SharedRam: proto.Bool(false)}
+		}
+		return byID[id]
+	}
+	for _, line := range strings.Split(string(apps), "\n") {
+		cols := strings.Split(line, ",")
+		if len(cols) != 3 || appErr != nil {
+			continue
+		}
+		pid, e := strconv.Atoi(strings.TrimSpace(cols[0]))
+		id := pciDevice(cols[1])
+		n, ok := memoryBytes(strings.TrimSpace(cols[2]) + " MiB")
+		if e == nil && owned[pid] && id != "" && ok {
+			d := device(id)
+			d.VramBytes = proto.Int64(d.GetVramBytes() + n)
+		}
+	}
+	for _, line := range strings.Split(string(pmon), "\n") {
+		cols := strings.Fields(line)
+		if len(cols) <= pmonSMColumn || smErr != nil {
+			continue
+		}
+		pid, e := strconv.Atoi(cols[pmonPidColumn])
+		id := index[cols[0]]
+		n, err := strconv.Atoi(cols[pmonSMColumn])
+		if e == nil && owned[pid] && id != "" && err == nil && n >= 0 && n <= 100 {
+			d := device(id)
+			d.GpuUsec = proto.Int64(min(usecPerSecond, d.GetGpuUsec()+int64(n)*usecPerSecond/100))
+		}
+	}
+	var devices []*fleetv1.FleetDeviceUsage
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		devices = append(devices, byID[id])
+	}
+	return devices, nil
+}
+
+func pciDevice(id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if len(id) == len("00000000:00:00.0") {
+		id = strings.TrimPrefix(id, "0000")
+	}
+	return id
 }

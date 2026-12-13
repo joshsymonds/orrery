@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // ErrUndrained means the session dir holds an exit file from an earlier holder, so no new holder may start on the
@@ -57,10 +59,12 @@ type Config struct {
 	gpu gpuCommand
 	// procfs is the root of the procfs a gate's pulse reads its processes from. Empty takes procRoot.
 	procfs string
+	source string
 }
 
 // withDefaults returns cfg with each zero field set to its default.
 func (cfg Config) withDefaults() Config {
+	cfg.source = os.Getenv(runinfo.SourceEnv)
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
@@ -333,6 +337,12 @@ func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 	if !h.child.gate {
 		return exit
 	}
+	if h.cfg.source == runinfo.Direct || h.cfg.source == runinfo.Forwarded {
+		if gpu != nil {
+			<-gpu
+		}
+		return h.executionExit(exit)
+	}
 	cost, unread := h.cfg.memory.cost()
 	if unread != "" {
 		exit.CostUnread = unread
@@ -355,6 +365,14 @@ func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
 // once it has ended. It returns nil for a child that is no gate, and for a holder that runs in no scope, since nothing
 // is sampled then.
 func (h *holder) startGPU(ctx context.Context) <-chan *GPUUse {
+	if h.cfg.source == runinfo.Forwarded {
+		return nil
+	}
+	if h.cfg.source == runinfo.Direct && h.child.gate {
+		done := make(chan *GPUUse)
+		go func() { defer close(done); h.watchDevices(ctx) }()
+		return done
+	}
 	if !h.child.gate {
 		return nil
 	}
@@ -408,6 +426,15 @@ func (h *holder) startPulse() *pulseSampling {
 	pulse := &pulseSampling{
 		report: pulseReport{path: filepath.Join(h.cfg.Dir, PulseFileName)},
 		logger: h.cfg.Logger,
+	}
+	if h.cfg.source == runinfo.Forwarded {
+		return pulse
+	}
+	if h.cfg.source == runinfo.Direct {
+		scope, _ := h.cfg.memory.dir()
+		h.child.pulse = &pulseTracker{}
+		pulse.scope = &pulseSampler{tree: true, procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
+		return pulse
 	}
 	if scope, ok := h.cfg.memory.dir(); ok {
 		h.child.pulse = &pulseTracker{}
@@ -899,4 +926,42 @@ func (c *conn) close() error {
 		}
 	})
 	return err
+}
+
+// executionExit runs only after the publishers have joined. Never fill a
+// forwarded sample's holes with local time, scope totals or helper output.
+func (h *holder) executionExit(exit Exit) Exit {
+	t := h.child.pulse
+	if t == nil || h.cfg.source == runinfo.Forwarded && t.window.readings == nil {
+		exit.CostUnread = "no destination execution report"
+		return exit
+	}
+	var start, end time.Time
+	var state *os.ProcessState
+	if h.cfg.source == runinfo.Direct {
+		start, end, state = h.child.proc.Execution()
+	}
+	r := t.window.finish(start, end, state)
+	if h.cfg.source == runinfo.Direct {
+		r.Scope.Source = runinfo.Direct
+		output := exit.StdoutBytes + exit.StderrBytes
+		r.Progress.OutputBytes = &output
+	} else {
+		r.Scope.Source = runinfo.Forwarded
+	}
+	cost := &GateCost{Execution: r, CPUUsec: r.GetCpuUsec(), PeakBytes: r.Actual.GetRamBytes(), HeldUsec: r.Progress.HeldUsec, LongestStallUsec: r.Progress.LongestStallUsec}
+	var gpuTime *int64
+	for _, d := range r.Devices {
+		if d.GpuUsec != nil {
+			if gpuTime == nil {
+				gpuTime = new(int64)
+			}
+			*gpuTime += *d.GpuUsec
+		}
+	}
+	if gpuTime != nil && r.Actual.VramBytes != nil {
+		cost.GPU = &GPUUse{GPUUsec: *gpuTime, PeakVRAMBytes: *r.Actual.VramBytes}
+	}
+	exit.Cost = cost
+	return exit
 }
