@@ -57,6 +57,15 @@ type GrantRow struct {
 // and writes nothing, when a live grant already holds one of the members. The write lock that the transaction takes
 // up front keeps the check and the insert atomic against other writers.
 func (s *Store) AddGrant(ctx context.Context, row GrantRow) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := bumpFleet(ctx, queries); err != nil {
+			return err
+		}
+		return addGrantTx(ctx, queries, row)
+	})
+}
+
+func addGrantTx(ctx context.Context, queries *sqlcgen.Queries, row GrantRow) error {
 	command := row.Command
 	if command == nil {
 		command = []string{}
@@ -65,48 +74,53 @@ func (s *Store) AddGrant(ctx context.Context, row GrantRow) error {
 	if encodeErr != nil {
 		return fmt.Errorf("encode command of grant %s: %w", row.ID, encodeErr)
 	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.InsertGrant(ctx, sqlcgen.InsertGrantParams{
-			ID: row.ID, Project: row.Project, ClientPid: int64(row.ClientPID), ClientStart: row.ClientStart,
-			Pools: row.Pools, Command: string(encoded), Granted: row.Granted.Unix(), Holder: row.Holder, Host: row.Host,
-			ClientHost:  sql.NullString{String: row.ClientHost, Valid: true},
-			Kind:        sql.NullString{String: row.Kind, Valid: true},
-			Expectation: sql.NullString{String: row.Expectation, Valid: true},
+	if err := queries.InsertGrant(ctx, sqlcgen.InsertGrantParams{
+		ID: row.ID, Project: row.Project, ClientPid: int64(row.ClientPID), ClientStart: row.ClientStart,
+		Pools: row.Pools, Command: string(encoded), Granted: row.Granted.Unix(), Holder: row.Holder, Host: row.Host,
+		ClientHost:  sql.NullString{String: row.ClientHost, Valid: true},
+		Kind:        sql.NullString{String: row.Kind, Valid: true},
+		Expectation: sql.NullString{String: row.Expectation, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("insert grant %s: %w", row.ID, err)
+	}
+	for i, member := range row.Members {
+		held, err := queries.CountMemberGrants(ctx, sqlcgen.CountMemberGrantsParams{
+			Host: member.Host, Member: member.Member,
+		})
+		if err != nil {
+			return fmt.Errorf("count grants of member %s of host %q: %w", member.Member, member.Host, err)
+		}
+		if held > 0 {
+			return fmt.Errorf("member %s of host %q: %w", member.Member, member.Host, ErrMemberGranted)
+		}
+		if err = queries.InsertGrantMember(ctx, sqlcgen.InsertGrantMemberParams{
+			Host: member.Host, Member: member.Member, GrantID: row.ID, Pool: member.Pool, Position: int64(i),
 		}); err != nil {
-			return fmt.Errorf("insert grant %s: %w", row.ID, err)
+			return fmt.Errorf("insert member %s of grant %s: %w", member.Member, row.ID, err)
 		}
-		for i, member := range row.Members {
-			held, err := queries.CountMemberGrants(ctx, sqlcgen.CountMemberGrantsParams{
-				Host: member.Host, Member: member.Member,
-			})
-			if err != nil {
-				return fmt.Errorf("count grants of member %s of host %q: %w", member.Member, member.Host, err)
-			}
-			if held > 0 {
-				return fmt.Errorf("member %s of host %q: %w", member.Member, member.Host, ErrMemberGranted)
-			}
-			if err = queries.InsertGrantMember(ctx, sqlcgen.InsertGrantMemberParams{
-				Host: member.Host, Member: member.Member, GrantID: row.ID, Pool: member.Pool, Position: int64(i),
-			}); err != nil {
-				return fmt.Errorf("insert member %s of grant %s: %w", member.Member, row.ID, err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // EndGrant removes the grant with id and its members, so its members are free to grant again. An unknown id is not
 // an error.
 func (s *Store) EndGrant(ctx context.Context, id string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.DeleteGrantMembers(ctx, id); err != nil {
-			return fmt.Errorf("delete members of grant %s: %w", id, err)
+		if err := bumpFleet(ctx, queries); err != nil {
+			return err
 		}
-		if err := queries.DeleteGrant(ctx, id); err != nil {
-			return fmt.Errorf("delete grant %s: %w", id, err)
-		}
-		return nil
+		return endGrantTx(ctx, queries, id)
 	})
+}
+
+func endGrantTx(ctx context.Context, queries *sqlcgen.Queries, id string) error {
+	if err := queries.DeleteGrantMembers(ctx, id); err != nil {
+		return fmt.Errorf("delete members of grant %s: %w", id, err)
+	}
+	if err := queries.DeleteGrant(ctx, id); err != nil {
+		return fmt.Errorf("delete grant %s: %w", id, err)
+	}
+	return nil
 }
 
 // Grants returns every live grant ordered by grant time then id, each with its members in the order AddGrant
@@ -117,18 +131,25 @@ func (s *Store) Grants(ctx context.Context) ([]GrantRow, error) {
 		return nil, fmt.Errorf("begin grants read: %w", err)
 	}
 	queries := sqlcgen.New(tx)
-	grants, err := queries.ListGrants(ctx)
+	rows, err := grantsTx(ctx, queries)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("list grants: %w", err), tx.Rollback())
-	}
-	members, err := queries.ListGrantMembers(ctx)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("list grant members: %w", err), tx.Rollback())
+		return nil, errors.Join(err, tx.Rollback())
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("end grants read: %w", err)
 	}
+	return rows, nil
+}
 
+func grantsTx(ctx context.Context, queries *sqlcgen.Queries) ([]GrantRow, error) {
+	grants, err := queries.ListGrants(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list grants: %w", err)
+	}
+	members, err := queries.ListGrantMembers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list grant members: %w", err)
+	}
 	byGrant := make(map[string][]GrantMember)
 	for _, member := range members {
 		byGrant[member.GrantID] = append(byGrant[member.GrantID], GrantMember{
