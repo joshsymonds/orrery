@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"math"
+	"slices"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -20,19 +22,39 @@ type Facts struct {
 	Machines  []Observation
 	Providers []Provider
 	Leases    []*fleetv1.FleetRecord // outstanding lease records, including their ownership IDs
+	PoolHolds []PoolHold
+}
+
+// PoolHold includes pending and unresolved holds. OtherProject excludes a
+// known unrelated holder only from the project cap, not member exclusion.
+type PoolHold struct {
+	Host, Member string
+	OtherProject bool
+}
+
+// RecordedHost is historical context only: the existing reports have no
+// authenticated incarnation. Never substitute these readings for Observation.
+type RecordedHost struct {
+	Name            string
+	Heard, Received time.Time
+	Transport       uint32
+	Features        *fleetv1.FleetFeatures
+	Hardware, Free  Dimensions
 }
 
 // Inventory keeps private authority separate from discoveries. Names in
 // Routes refer to configured hosts; they are not authenticators.
 type Inventory struct {
-	Facts     Facts
-	Hosts     []Authority
-	Classes   []Class
-	Pools     []Pool
-	Routes    []Reach
-	Known     Catalog
-	Policy    *fleetv1.FleetComponent
-	OutputCap Outputs
+	Recorded         []RecordedHost
+	StoreUnavailable bool
+	Facts            Facts
+	Hosts            []Authority
+	Classes          []Class
+	Pools            []Pool
+	Routes           []Reach
+	Known            Catalog
+	Policy           *fleetv1.FleetComponent
+	OutputCap        Outputs
 }
 
 // Catalog distinguishes an unsupported requirement from a known capability
@@ -48,12 +70,14 @@ type Catalog struct {
 
 // Authority binds a configured host and allowed devices to their trusted identity.
 type Authority struct {
-	Name       string
-	Machine    *fleetv1.FleetMachine
-	DeviceIDs  []string
-	OriginPC   bool
-	Worker     bool
-	Controller bool
+	Name          string
+	Machine       *fleetv1.FleetMachine
+	DeviceIDs     []string // immutable device incarnation IDs, not ordinals or model names
+	Resources     []string // named scopes outside machine pools
+	LaunchedClass string   // empty for fixed hosts
+	OriginPC      bool
+	Worker        bool
+	Controller    bool
 }
 
 // Class retains the private membership, reach and launcher bounds without command arguments.
@@ -130,6 +154,7 @@ type Heap struct {
 // Elapsed is supplied billable time, never derived from a list timestamp.
 type Provider struct {
 	Class           string
+	Launcher        string
 	Freshness       Freshness
 	ListFailed      bool
 	Uncertain       bool
@@ -141,10 +166,164 @@ type Provider struct {
 type Instance struct {
 	ID        string
 	Machine   *fleetv1.FleetMachine
+	Listed    time.Time // historical list time, not billing start
 	Pending   bool
 	Uncertain bool
 	Spot      bool
 	Billable  *time.Duration
 	HourlyUSD *float64
 	ActualUSD *float64
+}
+
+func sameMachine(left, right *fleetv1.FleetMachine) bool {
+	return left.GetMachineId() != "" && left.GetIncarnation() != "" &&
+		left.GetMachineId() == right.GetMachineId() && left.GetIncarnation() == right.GetIncarnation()
+}
+
+// single refuses ambiguity rather than giving slice order authority.
+func single[T any](items []T, match func(T) bool) (T, bool) {
+	index := slices.IndexFunc(items, match)
+	if index < 0 || slices.ContainsFunc(items[index+1:], match) {
+		var zero T
+		return zero, false
+	}
+	return items[index], true
+}
+
+func (e *evaluation) fresh(fact Freshness, field string) bool {
+	instant := e.Inventory.Facts.AsOf
+	switch {
+	case !fact.Authenticated:
+		e.deny("unauthenticated", field, "authenticated observation required")
+	case instant.IsZero(), fact.ObservedAt.IsZero(), instant.Before(fact.ObservedAt), !instant.Before(fact.ValidUntil):
+		e.deny("stale", field, "observation outside validity interval")
+	default:
+		return true
+	}
+	return false
+}
+
+func (e *evaluation) authority(machine *fleetv1.FleetMachine, field string) Authority {
+	host, found := single(e.Inventory.Hosts, func(item Authority) bool {
+		return item.Machine.GetMachineId() == machine.GetMachineId()
+	})
+	if !found || host.Name == "" || !sameMachine(machine, host.Machine) {
+		e.deny("identity", field, "missing, ambiguous or changed machine identity")
+		return Authority{}
+	}
+	if _, unique := single(e.Inventory.Hosts, func(item Authority) bool { return item.Name == host.Name }); !unique {
+		e.deny("identity", field, "ambiguous host name")
+	}
+	return host
+}
+
+func (e *evaluation) observations(origin, worker Authority) Observation {
+	facts := e.Inventory.Facts
+	if !origin.OriginPC || origin.LaunchedClass != "" {
+		e.deny("origin", "origin", "authorized originating PC required")
+	}
+	if !worker.Worker || worker.Controller {
+		e.deny("worker", "destination", "destination is not an authorized worker")
+	}
+	e.observe(facts.Origin, origin, "origin")
+	sample, found := single(facts.Machines, func(item Observation) bool {
+		return item.Host == worker.Name || item.Machine.GetMachineId() == worker.Machine.GetMachineId()
+	})
+	if !found {
+		e.deny("observation", "destination", "missing or ambiguous worker observation")
+		return Observation{}
+	}
+	return e.observe(sample, worker, "destination")
+}
+
+func (e *evaluation) observe(sample Observation, host Authority, field string) Observation {
+	switch {
+	case sample.Host == "" || sample.Machine == nil:
+		e.deny("observation", field, "observation required")
+	case sample.Host != host.Name || !sameMachine(sample.Machine, host.Machine):
+		e.deny("identity", field, "observed machine or incarnation changed")
+	case e.fresh(sample.Freshness, field):
+		return sample
+	}
+	return Observation{}
+}
+
+func (e *evaluation) reach(origin, worker Authority) {
+	if !slices.Contains(e.Profile.Routes, e.Route) || e.Route.Name == "" {
+		e.deny("route", "routes", "route not declared")
+	}
+	class, found := single(e.Inventory.Classes, func(item Class) bool { return item.Name == e.Route.Class })
+	if !found || class.Name == "" {
+		e.deny("class", "routes.class", "missing or ambiguous private class")
+		return
+	}
+	allowed := slices.ContainsFunc(e.Inventory.Routes, func(reach Reach) bool {
+		return reach.Route == e.Route && sameMachine(reach.Origin, e.Origin) &&
+			sameMachine(reach.Destination, e.Destination)
+	})
+	if !allowed || !slices.Contains(class.Reach, origin.Name) {
+		e.deny("unreachable", "routes.name", "route unreachable from originating PC")
+	}
+	if class.Launcher != "" {
+		e.provider(class, worker)
+	} else if worker.LaunchedClass != "" || !slices.Contains(class.Hosts, worker.Name) {
+		e.deny("membership", "routes.class", "worker not in fixed class")
+	}
+}
+
+// Consider only an existing identified spot instance. At most, reusing a
+// listed instance does not consume another slot. Never infer a launch.
+func (e *evaluation) provider(class Class, worker Authority) {
+	provider, found := single(e.Inventory.Facts.Providers, func(item Provider) bool { return item.Class == class.Name })
+	if !found || provider.ListFailed || provider.Uncertain {
+		e.deny("list", "provider", "missing, failed or uncertain provider list")
+	}
+	e.fresh(provider.Freshness, "provider")
+	_, configured := single(e.Inventory.Hosts, func(host Authority) bool {
+		return host.Name == class.Launcher && host.LaunchedClass == ""
+	})
+	if !configured || provider.Launcher != class.Launcher || !class.SpotOnly {
+		e.deny("launcher", "provider", "private spot launcher required")
+	}
+	if !withinBudget(class.BudgetUSD, provider) {
+		e.deny("budget", "provider.budget", "private budget unavailable or exhausted")
+	}
+	e.instance(class, worker, provider)
+}
+
+func (e *evaluation) instance(class Class, worker Authority, provider Provider) {
+	instance, listed := single(provider.Instances, func(item Instance) bool {
+		return item.ID == worker.Name || item.Machine.GetMachineId() == worker.Machine.GetMachineId()
+	})
+	occupied := len(provider.Instances)
+	if !listed {
+		occupied++
+	}
+	if class.Most == nil || occupied > *class.Most {
+		e.deny("cap", "provider.most", "class cap exceeded including pending and uncertain occupancy")
+	}
+	if worker.LaunchedClass != class.Name || instance.ID != worker.Name ||
+		!sameMachine(instance.Machine, worker.Machine) {
+		e.deny("membership", "routes.class", "no matching private instance identity")
+	}
+	if !instance.Spot || instance.Pending || instance.Uncertain {
+		e.deny("instance", "provider", "confirmed live spot instance required")
+	}
+}
+
+func withinBudget(budget *float64, provider Provider) bool {
+	remaining := provider.BudgetRemaining
+	if budget == nil || remaining == nil || math.IsInf(*budget, 0) || !(*remaining > 0 && *remaining <= *budget) {
+		return false
+	}
+	var spent float64
+	for _, instance := range provider.Instances {
+		if instance.ActualUSD != nil {
+			if *instance.ActualUSD < 0 {
+				return false
+			}
+			spent += *instance.ActualUSD
+		}
+	}
+	return spent < *budget
 }
