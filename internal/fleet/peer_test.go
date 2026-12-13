@@ -32,19 +32,22 @@ func legacyFields(t *testing.T, wire []byte) []byte {
 func TestFleetR1_PeerRoundTrip(t *testing.T) {
 	var reader Negotiator = ReadOnly{}
 	now := time.Unix(1700000000, 0)
-	peer := Peer{AsOf: now, Freshness: Freshness{Authenticated: true, ObservedAt: now, ValidUntil: now.Add(time.Minute)}}
+	peer := Peer{
+		AsOf:      now,
+		Freshness: Freshness{Authenticated: true, ObservedAt: now, ValidUntil: now.Add(time.Minute)},
+	}
 	// Old field 6 = build "old", field 7 = transport 6. Unknown field 99 = 1.
-	old := []byte{0x32, 3, 'o', 'l', 'd', 0x38, 6}
-	unknown := []byte{0x98, 6, 1}
+	fixture := []byte{0x32, 3, 'o', 'l', 'd', 0x38, 6, 0x98, 6, 1}
+	old, unknown := fixture[:7], fixture[7:]
 	var hb fleetv1.Heartbeat
-	if err := proto.Unmarshal(append(old, unknown...), &hb); err != nil {
+	if err := proto.Unmarshal(fixture, &hb); err != nil {
 		t.Fatal(err)
 	}
 	peer.Transport, peer.Features = hb.GetProtocol(), hb.GetFleetFeatures()
 	if peer.Transport != 6 || hb.GetBuild() != "old" || peer.Features != nil {
 		t.Fatalf("old-to-new heartbeat: %v", &hb)
 	}
-	checkPeer(t, reader, peer, 1, false, "features_absent")
+	checkPeer(t, peer, 1, false, "features_absent")
 	t.Log("old-to-new transport=6 old-reader absent features: no declaration support")
 
 	hb.FleetFeatures = reader.Advertise()
@@ -64,18 +67,18 @@ func TestFleetR1_PeerRoundTrip(t *testing.T) {
 	}
 	t.Log("new-to-old old-reader skips field 8, build and transport=6 unchanged; unknown field preserved")
 	peer.Features = received.GetFleetFeatures()
-	checkPeer(t, reader, peer, 1, true, "inactive")
+	checkPeer(t, peer, 1, true, "inactive")
 	t.Log("new-to-new compatible read version=1, inactive execution")
 	peer.Features.ReaderVersions = append(peer.Features.ReaderVersions, 2)
-	checkPeer(t, reader, peer, 2, false, "unsupported_version")
+	checkPeer(t, peer, 2, false, "unsupported_version")
 	t.Log("unsupported version=2 despite peer support: no downgrade, inactive execution")
 	peer.Freshness.Authenticated = false
-	checkPeer(t, reader, peer, 1, false, "unauthenticated")
+	checkPeer(t, peer, 1, false, "unauthenticated")
 }
 
-func checkPeer(t *testing.T, reader Negotiator, peer Peer, version uint32, readable bool, reason string) {
+func checkPeer(t *testing.T, peer Peer, version uint32, readable bool, reason string) {
 	t.Helper()
-	got := reader.Negotiate(peer, version)
+	got := ReadOnly{}.Negotiate(peer, version)
 	if got.Version != version || got.Readable != readable || got.Executable || len(got.Findings) == 0 ||
 		got.Findings[0].Code != reason || got.Findings[0].Summary == "" {
 		t.Fatalf("want version=%d readable=%t inactive reason=%s, got %+v", version, readable, reason, got)

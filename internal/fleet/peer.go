@@ -50,13 +50,13 @@ func (ReadOnly) Negotiate(peer Peer, requested uint32) Negotiation {
 	if requested != Version {
 		add("unsupported_version", "version", "Local reader does not support the requested declaration version.")
 	}
-	f := peer.Freshness
+	fresh := peer.Freshness
 	switch {
 	case peer.Features == nil:
 		add("features_absent", "fleet_features", "No declaration features were advertised.")
-	case !f.Authenticated:
+	case !fresh.Authenticated:
 		add("unauthenticated", "peer", "Peer report is not authenticated.")
-	case f.ObservedAt.IsZero() || peer.AsOf.Before(f.ObservedAt) || !peer.AsOf.Before(f.ValidUntil):
+	case fresh.ObservedAt.IsZero() || peer.AsOf.Before(fresh.ObservedAt) || !peer.AsOf.Before(fresh.ValidUntil):
 		add("stale", "peer", "No current heartbeat confirms the advertised features.")
 	case peer.Transport != protocol.FleetProtocolVersion:
 		add("incompatible_transport", "protocol", "Peer transport version differs from the controller's.")
