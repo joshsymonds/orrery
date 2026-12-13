@@ -103,7 +103,7 @@ func (view *signalView) join(work []store.SignalWork) error {
 func (view *signalView) bindRequests() error {
 	for _, record := range view.cut.Pending {
 		for _, row := range view.rows {
-			if row.entry.Request == record.GetRequestId() && row.entry.Request != "" {
+			if !row.earlier && row.entry.Request == record.GetRequestId() && row.entry.Request != "" {
 				row.applyRecord(record)
 			}
 		}
@@ -155,12 +155,8 @@ func signalProject(req *fleetv1.FleetRequest) string {
 	return project
 }
 
-func (view *signalView) joinWork(work store.SignalWork) error {
+func signalAttempts(work store.SignalWork) []store.SignalAttempt {
 	req := work.Request
-	project := signalProject(req)
-	if project == "" || req.GetRequestId() == "" {
-		return signalDenied()
-	}
 	attempts := slices.Clone(work.Attempts)
 	superseded := map[string]bool{}
 	for _, record := range work.Records {
@@ -187,8 +183,24 @@ func (view *signalView) joinWork(work store.SignalWork) error {
 	if len(attempts) == 0 {
 		attempts = []store.SignalAttempt{{Key: fleet.AttemptKey{RequestID: req.GetRequestId()}}}
 	}
-	for _, attempt := range attempts {
-		row, err := view.bindAttempt(req, project, attempt.Key)
+	return attempts
+}
+
+func (view *signalView) joinWork(work store.SignalWork) error {
+	req := work.Request
+	project := signalProject(req)
+	if project == "" || req.GetRequestId() == "" {
+		return signalDenied()
+	}
+	// The broker may know only the grant and request. Reserve its row for the
+	// last occurrence in store ordinal (or journal sequence) order, not the first stop.
+	attempts := signalAttempts(work)
+	last := make(map[string]int)
+	for i, attempt := range attempts {
+		last[attempt.Key.GrantID] = i
+	}
+	for i, attempt := range attempts {
+		row, err := view.bindAttempt(req, project, attempt.Key, i == last[attempt.Key.GrantID])
 		if err != nil {
 			return err
 		}
@@ -204,21 +216,29 @@ func (view *signalView) joinWork(work store.SignalWork) error {
 	return nil
 }
 
+func (view *signalView) existingRow(key fleet.AttemptKey, latest bool) *signalRow {
+	if key.GrantID != "" {
+		if latest {
+			return view.byGrant[key.GrantID]
+		}
+		return nil
+	}
+	for _, candidate := range view.rows {
+		entry := candidate.entry
+		if entry.Request == key.RequestID && entry.Grant == "" && entry.Attempt == "" {
+			return candidate
+		}
+	}
+	return nil
+}
+
 func (view *signalView) bindAttempt(
 	req *fleetv1.FleetRequest,
 	project string,
 	key fleet.AttemptKey,
+	latest bool,
 ) (*signalRow, error) {
-	row := view.byGrant[key.GrantID]
-	if key.GrantID == "" {
-		for _, candidate := range view.rows {
-			if candidate.entry.Request == key.RequestID && candidate.entry.Grant == "" &&
-				candidate.entry.Attempt == "" {
-				row = candidate
-				break
-			}
-		}
-	}
+	row := view.existingRow(key, latest)
 	if row == nil {
 		state := waitingState
 		if key.AttemptID != "" {
@@ -233,19 +253,36 @@ func (view *signalView) bindAttempt(
 			},
 		}
 		view.rows = append(view.rows, row)
-		if key.GrantID != "" {
+		if key.GrantID != "" && latest {
 			view.byGrant[key.GrantID] = row
+		} else if key.GrantID != "" {
+			row.earlier = true
+			view.prior[key.GrantID] = append(view.prior[key.GrantID], row)
 		}
 	}
 	entry := row.entry
 	if key.RequestID != req.GetRequestId() || entry.Project != project ||
-		entry.Attempt != "" && entry.Attempt != key.AttemptID || !row.matchesRequest(req) {
+		!view.matchesGrant(row, key) || !row.matchesRequest(req) {
 		return nil, signalDenied()
 	}
 	entry.Request = key.RequestID
 	entry.Attempt = key.AttemptID
 	row.request = req
 	return row, nil
+}
+
+func (view *signalView) matchesGrant(row *signalRow, key fleet.AttemptKey) bool {
+	if !matches(row.entry.Attempt, key.AttemptID) {
+		return false
+	}
+	if row.earlier || len(view.prior[key.GrantID]) == 0 {
+		return true
+	}
+	// On reuse the grant already has a durable request. Identical argv alone
+	// cannot authenticate a different request or override an explicit live key.
+	live := view.cut.Attempts[key.GrantID]
+	return matches(row.entry.Request, key.RequestID) && matches(row.request.GetRequestId(), key.RequestID) &&
+		matches(live.LeaseID, key.LeaseID) && (live.Ordinal == 0 || live.Ordinal == key.Ordinal)
 }
 
 // Broker queue numbers are transient. Only a broker-only (not yet bound)
@@ -566,7 +603,7 @@ func (r *MachineReads) enrich(ctx context.Context, view *signalView, row *signal
 	if err := r.readPart(ctx, view, row, part, focus); err != nil {
 		return err
 	}
-	if (part == rulingPart || focus && part == "") && entry.Grant != "" {
+	if !row.earlier && (part == rulingPart || focus && part == "") && entry.Grant != "" {
 		if err := r.rulings(ctx, row); err != nil {
 			return err
 		}
@@ -588,27 +625,32 @@ func (r *MachineReads) enrich(ctx context.Context, view *signalView, row *signal
 	return nil
 }
 
+func (row *signalRow) addDetailKeys() {
+	entry := row.entry
+	if len(row.argv) != 0 {
+		entry.DetailKeys = append(entry.DetailKeys, row.key(argvPart))
+	}
+	if entry.Attempt != "" && row.request != nil {
+		entry.DetailKeys = append(entry.DetailKeys, row.key("run_estimates"))
+	}
+	if entry.Grant != "" {
+		entry.DetailKeys = append(entry.DetailKeys, row.key("command_metrics"))
+	}
+}
+
 func (r *MachineReads) readPart(ctx context.Context, view *signalView, row *signalRow, part string, focus bool) error {
 	entry := row.entry
+	if !row.earlier && (part == "" || part == "handoff" || part == "settling") {
+		if err := r.decorate(ctx, view, row, focus && part == ""); err != nil {
+			return err
+		}
+	}
 	switch part {
 	case "":
-		if decorateErr := r.decorate(ctx, view, row, focus); decorateErr != nil {
-			return decorateErr
-		}
-		if len(row.argv) != 0 {
-			entry.DetailKeys = append(entry.DetailKeys, row.key(argvPart))
-		}
-		if entry.Attempt != "" && row.request != nil {
-			entry.DetailKeys = append(entry.DetailKeys, row.key("run_estimates"))
-		}
-		if entry.Grant != "" {
-			entry.DetailKeys = append(entry.DetailKeys, row.key("command_metrics"))
-		}
+		row.addDetailKeys()
 		if focus && row.source.Repository != "" && r.Guidance != nil {
 			return r.loadGuidance(ctx, row)
 		}
-	case "handoff", "settling":
-		return r.decorate(ctx, view, row, false)
 	case argvPart:
 		row.details = append(row.details, &v1.SignalDetail{Kind: part, Key: row.key(part), Argv: row.argv})
 	case guidancePart:
@@ -674,7 +716,7 @@ func (r *MachineReads) retained(ctx context.Context, row *signalRow) error {
 	for _, dump := range entry.GetPulse().GetSignal().GetDumps() {
 		row.details = append(row.details, &v1.SignalDetail{Kind: dumpPart, Key: row.key(dumpPart), Dump: dump})
 	}
-	if entry.Grant == "" {
+	if entry.Grant == "" || row.earlier {
 		return nil
 	}
 	run, ok, err := r.Store.GrantRun(ctx, entry.Grant)
@@ -816,5 +858,8 @@ func addCall(out *v1.WardenBoardResponse, key, tool string, call proto.Message) 
 }
 
 func (row *signalRow) selectKey(part, key string) bool {
+	if row.earlier && part == guidancePart {
+		return false
+	}
 	return key == "" || key == row.key(part) || part == guidancePart && strings.HasPrefix(key, row.key(part)+"@")
 }
