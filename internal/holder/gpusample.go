@@ -19,7 +19,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // gpuSampleEvery is the interval between the holder's samples of a gate's GPU use. A sample covers one interval.
@@ -384,7 +383,8 @@ func (h *holder) watchDevices(ctx context.Context) {
 		if len(devices) != 0 {
 			t := h.child.pulse
 			t.mu.Lock()
-			t.window.add(&fleetv1.FleetPulse{Scope: &fleetv1.FleetSample{Source: runinfo.Direct, Devices: devices}})
+			t.flushDevices()
+			t.nvidia = devices
 			t.mu.Unlock()
 		}
 	}
@@ -440,6 +440,7 @@ func nvidiaUsage(index map[string]string, owned map[int]bool, apps, pmon []byte)
 		if e == nil && owned[pid] && id != "" && err == nil && n >= 0 && n <= 100 {
 			d := device(id)
 			d.GpuUsec = proto.Int64(min(usecPerSecond, d.GetGpuUsec()+int64(n)*usecPerSecond/100))
+			d.Utilization = proto.Float64(float64(*d.GpuUsec) / usecPerSecond)
 		}
 	}
 	devices := make([]*fleetv1.FleetDeviceUsage, 0, len(byID))
@@ -504,4 +505,39 @@ func addComputeMemory(apps []byte, owned map[int]bool, device func(string) *flee
 			d.VramBytes = proto.Int64(d.GetVramBytes() + n)
 		}
 	}
+}
+
+// Different APIs can report the same client's work. Prefer DRM's measured
+// interval and use the process monitor only for missing device dimensions.
+func mergeDeviceSources(drm, nvidia []*fleetv1.FleetDeviceUsage) []*fleetv1.FleetDeviceUsage {
+	for _, gpu := range nvidia {
+		i := slices.IndexFunc(drm, func(d *fleetv1.FleetDeviceUsage) bool { return d.DeviceId == gpu.DeviceId })
+		if i < 0 {
+			drm = append(drm, gpu)
+			continue
+		}
+		usage := drm[i]
+		if usage.GpuUsec == nil {
+			usage.GpuUsec, usage.Utilization = gpu.GpuUsec, gpu.Utilization
+		}
+		if usage.VramBytes == nil && !usage.GetSharedRam() {
+			usage.VramBytes = gpu.VramBytes
+			usage.HeapId = gpu.HeapId
+		}
+	}
+	return drm
+}
+
+// flushDevices retains a completed interval when there is no live tick
+// to consume it (for instance, the command ended during the probe).
+func (t *pulseTracker) flushDevices() {
+	if len(t.nvidia) == 0 {
+		return
+	}
+	// A device-only observation cannot replace the last scope's timestamp or missing counters.
+	if t.window.readings == nil {
+		t.window.add(&fleetv1.FleetPulse{})
+	}
+	t.window.addDevices(t.nvidia)
+	t.nvidia = nil
 }

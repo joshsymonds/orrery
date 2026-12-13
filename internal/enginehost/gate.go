@@ -529,9 +529,6 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 	if !c.run.Lost.endedGone(ctx, result.placed) {
 		return false, nil
 	}
-	if result.execution != nil || result.placed.Runner != "" {
-		c.run.Ledger.record(ctx, c.run, c.req, result)
-	}
 	if err := gateClear(ctx, c.run.Host, result.Holder); err != nil {
 		return true, err
 	}

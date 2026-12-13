@@ -223,6 +223,7 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 
 func TestFleetR3_PulseReplay(t *testing.T) {
 	t.Run("forwarded holder", checkForwardedHolder)
+	t.Run("overlapping device reports", checkDeviceOverlap)
 	at := time.Unix(300, 0)
 	dir := t.TempDir()
 	root := t.TempDir()
@@ -414,5 +415,47 @@ func checkForwardedHolder(t *testing.T) {
 	t.Logf(
 		"wrapper scope 99000000 excluded before first report and at exit, last pulse and partial report retained: %v",
 		cost.Execution,
+	)
+}
+
+func checkDeviceOverlap(t *testing.T) {
+	const pci = "0000:01:00.0"
+	ids := map[string]string{"0": pci, "1": "0000:02:00.0"}
+	usage := nvidiaUsage(
+		ids,
+		map[int]bool{42: true},
+		[]byte("42, 00000000:01:00.0, 4\n99, 00000000:01:00.0, 125\n"),
+		[]byte("0 42 C 80\n0 99 C 90\n1 42 C -\n"),
+	)
+	if len(usage) != 1 || usage[0].GetVramBytes() != 4<<20 || usage[0].GetUtilization() != 0.8 {
+		t.Fatalf("per-device NVIDIA process input: %v", usage)
+	}
+	tracker := pulseTracker{nvidia: usage}
+	drm := &fleetv1.FleetDeviceUsage{DeviceId: pci, GpuUsec: proto.Int64(250000), Utilization: proto.Float64(.25)}
+	tracker.observe(
+		pulseObservation{
+			at:     time.Unix(50, 0),
+			signal: &fleetv1.FleetPulse{Scope: &fleetv1.FleetSample{Devices: []*fleetv1.FleetDeviceUsage{drm}}},
+		},
+	)
+	tracker.flushDevices()
+	readings := tracker.window.finish(time.Unix(49, 0), time.Unix(50, 0), nil)
+	if len(readings.Devices) != 1 || readings.GetGpuUtilization() != .25 || readings.Actual.GetVramBytes() != 4<<20 {
+		t.Fatalf("double-charged overlap: %v", readings)
+	}
+	var late pulseTracker
+	late.window.add(&fleetv1.FleetPulse{Scope: &fleetv1.FleetSample{
+		Source: runinfo.Direct, Missing: map[string]string{"memory_bytes": "process PSS unavailable"},
+	}})
+	late.nvidia = usage
+	late.flushDevices()
+	last := late.window.finish(time.Unix(49, 0), time.Unix(50, 0), nil)
+	if last.Scope.Source != runinfo.Direct || last.Scope.Missing["memory_bytes"] == "" || last.GetGpuUtilization() != .8 {
+		t.Fatalf("late device interval replaced the last scope or lost utilization: %v", last)
+	}
+	t.Logf(
+		"controlled overlapping NVIDIA and DRM process counters: 1 device, DRM utilization %.2f, NVIDIA-only memory %d bytes, PID 99 excluded",
+		readings.GetGpuUtilization(),
+		readings.Actual.GetVramBytes(),
 	)
 }

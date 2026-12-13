@@ -964,6 +964,7 @@ func (h *holder) executionExit(exit Exit) Exit {
 	if h.cfg.source == runinfo.Direct {
 		start, end, state = h.child.proc.Execution()
 	}
+	tracker.flushDevices()
 	readings := tracker.window.finish(start, end, state)
 	if h.cfg.source == runinfo.Direct {
 		readings.Scope.Source = runinfo.Direct

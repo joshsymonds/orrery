@@ -269,6 +269,8 @@ type pulseBase struct {
 type pulseTracker struct {
 	mu     sync.Mutex
 	window executionWindow
+	// NVIDIA reports arrive asynchronously; consume each only once.
+	nvidia []*fleetv1.FleetDeviceUsage
 	// history holds the observations of the last minute, oldest first. Its first is the newest observation at or before
 	// the minute's start, or the first observation when none is that old, so the minute's CPU and bytes are read from
 	// its first and its last.
@@ -303,6 +305,11 @@ func (t *pulseTracker) observe(obs pulseObservation) {
 		}
 	}
 	t.observeWaiting(obs)
+	if obs.signal != nil && obs.signal.Scope != nil && len(t.nvidia) > 0 {
+		scope := obs.signal.Scope
+		scope.Devices = mergeDeviceSources(scope.Devices, t.nvidia)
+		t.nvidia = nil
+	}
 	t.recordSignal(obs)
 	t.history = append(t.history, obs)
 	cutoff := obs.at.Add(-pulseWindow)
