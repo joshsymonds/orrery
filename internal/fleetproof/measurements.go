@@ -160,6 +160,14 @@ func (c check) compareMeasurements(actual, logged *fv.FleetReadings) {
 	}
 }
 
+// The driver assigns the measured repeat its own occurrence role. Nothing
+// else about the installed invocation may change under a feedback link.
+func sameInvocation(first, repeat *v1.ProofProfile) bool {
+	copyProfile := proto.CloneOf(repeat)
+	copyProfile.WorkloadId = first.WorkloadId
+	return proto.Equal(first, copyProfile)
+}
+
 func (a *audit) feedback(req *request) {
 	history := req.history
 	if dim := history.Estimate; dim != nil {
@@ -176,7 +184,7 @@ func (a *audit) feedback(req *request) {
 		req.add(Incomplete, "previous-request")
 		return
 	}
-	req.require(prev != req && prev.profile.WorkloadId == req.profile.WorkloadId, "feedback-workload")
+	req.require(prev != req && sameInvocation(prev.profile, req.profile), "feedback-workload")
 	rec := prev.records[history.FeedbackId]
 	feedback := rec.GetFeedback()
 	if feedback == nil {

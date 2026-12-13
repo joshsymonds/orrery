@@ -458,3 +458,45 @@ func trustedDirectory(dir *os.File) bool {
 	var marker unix.Stat_t
 	return errors.Is(unix.Fstatat(int(dir.Fd()), ".git", &marker, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
 }
+
+// Current reads only the projected release manifest maintained by installation,
+// never the receipt's view of what was deployed. Missing pins are not absence.
+func (reader ReceiptReader) Current(ctx context.Context, ref *v1.FleetScenarioRef) (*v1.ProofTuple, error) {
+	if ctx.Err() != nil || ref.GetVersion() != Version || !ValidReceiptID(ref.ScenarioId) {
+		return nil, errStorage
+	}
+	dir, err := openState(reader.StateDir)
+	if err != nil {
+		return nil, errStorage
+	}
+	defer dir.Close()
+	data, err := readPrivate(dir, "deployed-"+ref.ScenarioId+".pb", maxObject)
+	tuple := new(v1.ProofTuple)
+	if err != nil || proto.Unmarshal(data, tuple) != nil || walkProjection(tuple.ProtoReflect(), nil) != nil {
+		return nil, errStorage
+	}
+	return tuple, nil
+}
+
+// OpenIntents binds the runner's claims to the same checked controller state
+// as its publications. Verify identity across the path-based Root open.
+func (writer ReceiptWriter) OpenIntents() (*os.Root, error) {
+	state, err := openState(writer.StateDir)
+	if err != nil {
+		return nil, errStorage
+	}
+	defer state.Close()
+	expected, err := state.Stat()
+	if err != nil {
+		return nil, errStorage
+	}
+	root, err := os.OpenRoot(writer.StateDir)
+	if err != nil {
+		return nil, errStorage
+	}
+	actual, err := root.Stat(".")
+	if err != nil || !os.SameFile(expected, actual) {
+		return nil, errors.Join(errChanged, root.Close())
+	}
+	return root, nil
+}

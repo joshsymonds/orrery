@@ -162,6 +162,9 @@ func (work *job) matches(found *fv.FleetRequest) bool {
 		return false
 	}
 	want := proto.CloneOf(work.request)
+	if !work.arrival.IsZero() {
+		want.Arrived = timestamppb.New(work.arrival)
+	}
 	want.Estimate = found.Estimate
 	return proto.Equal(want, found)
 }

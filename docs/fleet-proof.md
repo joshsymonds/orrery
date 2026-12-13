@@ -40,29 +40,56 @@ able to exercise. Verification has no control client.
 
 ## Starting and stopping an exercise
 
-On vermissian, **outside a work grant**, use the existing authenticated operator session to invoke
-`FleetProofControl.ExerciseFleet` with `{scenario: {version: 1, scenarioId: "quartet"}, exerciseId: "run-amber"}`
-(invented IDs). Use a fresh key only for a genuinely new exercise. This is a controller operation, not
-`orrery command run`, an evidence capture, a step tool or an instruction to launch a box. A receipt means
+Only **after all releases**, the Director runs on vermissian in an authenticated local operator session,
+**outside a work grant**. With invented opaque handles, the command is:
+
+```sh
+orrery fleet exercise quartet run-amber
+```
+
+This invokes `FleetProofControl.ExerciseFleet` once. The first handle selects an installed private scenario; the
+second names this exercise and its receipt. Neither takes a path. Use a fresh key only for a genuinely new exercise.
+This is a controller operation, not `orrery command run`, an evidence capture, a step tool or an instruction to launch a box. A receipt means
 **published**, not proven. Verify it separately.
 
-Before enabling `enginehost.ProofControl`, supply `ProofController` with the session and current grant lookup,
-private installed references, ordinary nonblocking Warden queue, journal, active negotiation and current guard,
-probe and observation readers. Use `fleet.LocalBinder` and independent `Deployment.Current` with `fleetproof.Runner`.
-Provide its private owner-only state directory outside repositories, injected clock, redaction projector and sealer.
-The dormant reader cannot authorize execution. If any capability is missing or stale, correct the installation;
-there is no command-run fallback. Queue inspection must read the pinned profile and current private policy for each
-occurrence, including hard limits, game-free inputs, output and dump restrictions. Do not substitute predicted
+The daemon installs both handlers on `sessions.sock` after constructing the relay. It takes the clock, SQLite
+journal and ordinary pool controller from `CommandRuns`. Before fleet cutover the pool lacks `enginehost.FleetExecution`:
+exercise explicitly refuses without submission. There is no enable flag, command-run fallback or separate proof
+scheduler. At cutover the ordinary pool must supply that interface: active negotiation, normal binder (use
+`fleet.LocalBinder` for local objects), inspection and nonblocking enqueue, plus the following capabilities:
+
+* `ProofAuthority` must check the same-user Unix peer PID against existing local operator authority, process
+  identity and current grant/holder accounting, including ancestors. Reject unknown, remote, step and held-work
+  callers. The daemon rechecks before each action. Neither UID alone nor a session header authorizes exercise.
+* `OpenProof` resolves the two handles privately. Return the immutable bindings, program, queue ID, independent
+  current installation reader, alias key, guarded loss operator and buffered source readers in `ProofSession`.
+  Bind resources to the call context. Reads must work before the first enqueue, including an empty snapshot, and
+  be non-consuming. Advance the snapshot with `Next`, preserving causal collection order across the sources
+  (in particular budget before launch, absence before billing). Never populate a source from the scenario itself.
+* Install the owner-only `fleet-proof` directory beside the controller database, outside repositories. At each
+  deployment atomically replace `deployed-SCENARIO.pb` there (regular file, mode 0400) with the protobuf `ProofTuple`
+  from `ReceiptWriter.RedactTuple` of **current release and installation state** for that scenario. Invalidate the
+  old projection before changing deployment. Use the writer's stable private key, never copy pins from a receipt.
+  The controller compares this projection before driving and independently rechecks raw pins through
+  `Deployment.Current`. The local verifier needs only the projected file and the protected publications.
+
+Stop on a missing prerequisite, changed pins, unreachable route, uncertain authority or unresolved occupancy;
+restore the corresponding capability and revalidate before a new exercise. Queue inspection must read the pinned
+profile and current private policy for each occurrence, including hard limits, game-free inputs, output and dump restrictions. Do not substitute predicted
 placement, cached availability or a quote for spending authority. The existing guard must still enforce one spot
 instance, current budget and SSH reach at use. No controller worker, credential transfer, remote game input,
 on-demand capacity, second box or new launcher is permitted.
 
 The installed `Program` names workload IDs, not commands. Map the game-free device oracle and source gate to one
 slot, strict game-free source and full suite plus synthetic site-bound denial probe to another, both Orrery checks
-to a third, and a previously unrelated existing command with one fleet declaration to the fourth. Supply distinct
+to a third, and a previously unrelated existing command to the fourth. The fourth participant adds only
+`.orrery/fleet.toml` naming its existing command, lock, inputs, outputs and constraints. Validate the declaration
+with `orrery fleet validate --explain .orrery/fleet.toml`, then bind it like any other occurrence. Do not add a
+project adapter, placement rule or transport script. Supply distinct
 occurrences for compatible load, competing exclusivity, progress under handoff, disposable stall with permitted
 dump, separate disposable loss and the measured repeat of the compatible invocation. The controller must resolve
-the same occurrence IDs, keys and original bindings on recovery. `InvocationDigest` hashes deterministic v1
+the same occurrence IDs, keys and original preflight bindings on recovery. The driver stamps actual queue arrival
+at the first-wave claim and separately at the durable measured repeat intent. `InvocationDigest` hashes deterministic v1
 `FleetRequest` bytes with only argv populated. The probe is a **non-dispatchable** policy request; no input is sent.
 Enqueue all competitors without awaiting decisions. Only after successful measured work and independent acceptance
 is the distinct repeat submitted. Estimate correction belongs to the normal requester. Warden alone decides
@@ -220,3 +247,30 @@ This proves consistency of the supplied observations, not their independent coll
 identify the complete suites and fork; the predicate cannot infer them from counts or inspect raw commands, binaries
 or private data. Origin protection, live applicability, full queue and transfer coverage, cost and cleanup remain
 whole-exercise obligations. The invented contribution tests supply a separate common verdict, not a live receipt.
+
+## Local verification and combined acceptance
+
+Run these reads on vermissian with the controller user's actual state home (`$XDG_STATE_HOME/orrery/fleet-proof`,
+otherwise `$HOME/.local/state/orrery/fleet-proof`). They do not open the database or socket, consult credentials,
+write state, submit work or contact a launcher. In particular do not run the exercise from a capture.
+
+```sh
+orrery fleet verify --latest-receipt --allow-absent
+orrery fleet verify --latest-receipt --allow-absent --requirement R10
+orrery fleet verify --latest-receipt --allow-absent --requirement R11
+```
+
+The first checks R12 including both contributions; each other read checks the common timeline and its named
+contribution. Only genuine absence prints `no receipt` with success, a build observation **never** live proof.
+Present but inaccessible, stale, synthetic, incomplete or inconsistent evidence fails. Inspect findings by ID.
+Do not delete evidence or select an older success. Compare the publication ID and SHA-256 with every capture and
+with the complete `fleet_receipt_get` pages as described above. Base64-decode `sealed_base64` and compare the
+exact bytes; confirm the exercised and deployed release tuple, measurements, effects, billing and cleanup.
+
+After the releases and the single real mixed exercise, the Director obtains **three separate fresh applicable
+green evidence runs** on the proof Change at its recorded delivered revision: R12, R10 and R11, each with its own
+brief. Require the **same live receipt, digest and release tuple** throughout. Pair each contribution with the
+applicable run from its owning declaration Change; retain both declaration runs. Refresh the Plan snapshot and
+read exact claims, targets, owners, contributors, versions and applicability with `plan_get` before judging the
+combination on that one snapshot. R1–R9 retain their own proofs. A changed combination requires a new exercise
+and fresh evidence. Fixtures, absence, release counts and publication alone never fulfill the live obligation.

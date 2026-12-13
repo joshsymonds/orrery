@@ -168,18 +168,23 @@ func (run *exerciseRun) submit(ctx context.Context) {
 }
 
 func (work *job) enqueue(ctx context.Context, admission Admission) {
-	work.uncertain = admission.Submit(ctx, work.Occurrence, work.binding, proto.CloneOf(work.request)) != nil
+	binding := work.binding
+	binding.Arrived = work.arrival
+	request := proto.CloneOf(work.request)
+	request.Arrived = timestamppb.New(work.arrival)
+	work.uncertain = admission.Submit(ctx, work.Occurrence, binding, request) != nil
 }
 
 type claimRecord struct {
-	Fingerprint string            `json:"fingerprint"`
-	Occurrences map[string]string `json:"occurrences"`
-	Started     time.Time         `json:"started"`
+	Fingerprint  string            `json:"fingerprint"`
+	Occurrences  map[string]string `json:"occurrences"`
+	Started      time.Time         `json:"started"`
+	StampArrival bool              `json:"stampArrival,omitempty"`
 }
 
 // Only the digest of private bindings is written, not paths, argv or pins.
 func (run *exerciseRun) identity() (claimRecord, error) {
-	record := claimRecord{Started: run.Now(), Occurrences: make(map[string]string)}
+	record := claimRecord{Started: run.Now(), StampArrival: true, Occurrences: make(map[string]string)}
 	bindings := make([]fleet.Binding, 0, len(run.order))
 	for _, work := range run.order {
 		record.Occurrences[work.WorkloadID] = work.RequestID
@@ -226,6 +231,16 @@ func (run *exerciseRun) claim() (*os.File, error) {
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
+	// Installation bindings are preflight templates. Their timestamps cannot
+	// describe the arrival of a later wave. Pin arrival at the durable claim
+	// for this wave and restore that same instant after a lost reply.
+	if record.StampArrival {
+		for _, work := range run.order {
+			if work.WorkloadID != run.Program.Repeat {
+				work.arrival = record.Started
+			}
+		}
+	}
 	run.evidence.Started = timestamppb.New(record.Started)
 	return file, nil
 }
@@ -236,7 +251,10 @@ func (run *exerciseRun) restore(file *os.File, record *claimRecord) error {
 		!maps.Equal(saved.Occurrences, record.Occurrences) || saved.Started.IsZero() {
 		return ErrConflict
 	}
-	record.Started = saved.Started
+	record.Started, record.StampArrival = saved.Started, saved.StampArrival
+	if err := run.readIntent(".arrival", &run.jobs[run.Program.Repeat].arrival); err != nil {
+		return err
+	}
 	for _, work := range run.order {
 		work.uncertain = true
 	}
@@ -298,6 +316,10 @@ func (run *exerciseRun) measured(ctx context.Context) error {
 	if !run.rechecked(ctx, work) {
 		run.gap("resubmission-blocked")
 		return nil
+	}
+	work.arrival = run.Now()
+	if err := run.intent(".arrival", work.arrival); err != nil {
+		return err
 	}
 	if err := run.intent(".feedback", feedback); err != nil {
 		return err
