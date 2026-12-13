@@ -1,0 +1,178 @@
+# Fleet v1 contracts
+
+**Dormant.** A declaration describes work. It cannot place it, grant it, install tools, authorize a transfer, launch a
+machine or change how a release runs. Warden decides admission. Even a fully satisfied offline check is not a grant.
+The contracts below specify what readers and adapters must preserve. They add no dispatcher, executor, RPC, service,
+settings file or project configuration.
+
+## Declaration grammar
+
+The only document is `.orrery/fleet.toml`. This invented project has a single profile:
+
+```toml
+version = 1
+
+[profiles.paper-test]
+argv = ["paper", "test", "--strict"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "studio", name = "build"}]
+
+[profiles.paper-test.toolchain]
+lock = "paper.lock"
+entry = "paper-env"
+cache = "attempt"
+
+[profiles.paper-test.inputs]
+portable = ["fixtures/public"]
+site_bound = []
+
+[profiles.paper-test.outputs]
+paths = ["out/report.txt"]
+max_bytes = 65536
+return = "return"
+dump = "deny"
+
+[profiles.paper-test.capabilities]
+platform = "linux-amd64"
+tools = ["paper-4"]
+
+[profiles.paper-test.exclusive]
+host = false
+device = false
+resources = []
+
+[profiles.paper-test.minimum]
+cpu_cores = 0.5
+ram_bytes = 1073741824
+
+[profiles.paper-test.estimate]
+cpu_cores = 1.25
+gpu_count = 0
+```
+
+Keys and enum spellings are exact and case-sensitive. Reject unknown or duplicate keys at every level, wrong TOML
+types and versions other than integer `1`. The only root keys are `version` and `profiles`, both required. There must
+be at least one named profile. Use nonempty symbolic names, not endpoints, host names, account names, credentials,
+commands or paths for identifiers. Profiles have no inheritance, ordering preference or wildcard match.
+
+The example shows all required keys except that `minimum` and `estimate` and all their fields are optional. The
+additional optional keys are described below. Arrays are ordered strings unless specified otherwise; path, resource,
+capability and route lists must not repeat an entry.
+
+- `argv` is a nonempty literal argument vector with a nonempty executable. No NUL, interpolation, shell splitting,
+  implicit wrapper or appended arguments. Match the complete vector. Use distinct profiles for normal and strict
+  invocations. Refuse ambiguous matches; selecting a name must not relax the command match.
+- `tree` is the input directory in the requesting code revision. Only here may `.` mean the root. `base = "commit"`
+  means that immutable tree with empty `edits`. `base = "edited"` requires a nonempty allowlist of paths for the
+  explicit delta supplied with the request. Bind that delta to the base and resulting content digest. Do not infer a
+  delta from the ambient checkout. Neither the declaration nor the toolchain lock is editable.
+- `toolchain.lock` names a regular file in the code tree. Optional `lock_sha256` is the exact expected digest (64
+  lowercase hexadecimal characters); always pin the observed digest. Reject conflicting locks for the same entry or
+  inconsistent digests for the same lock. `entry` names the locked tool environment. `cache` is `attempt` (private
+  per try) or `project` (isolated by project, lock, tool and trust boundary). No shared global writable cache.
+- `inputs.portable` and `inputs.site_bound` name additional data paths. A site-bound input never moves, including
+  via the tree, edits, cache, reports or dumps. It requires `locality = "origin"` and no returns off site. `portable`
+  locality permits consideration of other authorized machines; it does not give transfer authority.
+- `outputs.paths` allowlists regular artifacts. `max_bytes` is the nonnegative integer total size ceiling in bytes,
+  including dumps. Zero is not unlimited. `return` and `dump` each take `deny` (no collection), `local` (stay at the
+  producing site) or `return` (eligible for return to the authorized requester). Dumps must satisfy **both** rules;
+  `dump` cannot widen `return`. No implicit return of unlisted files or raw diagnostic material.
+- All paths below `tree` are relative to that tree. Use canonical slash-separated paths, never absolute paths, `..`,
+  empty segments, patterns, Git metadata, links, special files or redirects. Reject overlapping input classifications,
+  edit, lock and output paths, including ancestor aliases. Enforce containment and private restrictions both when
+  preparing inputs and when accepting results. A broad tree is not permission to include private material.
+- `routes` is a nonempty array of alternative `{class, name}` tables. Both values are abstract identifiers. Neither
+  creates a class, route, pool, launcher or network permission. `exclusive.host` and `exclusive.device` are booleans
+  requesting the entire eligible host or the selected devices respectively. `exclusive.resources` lists other named
+  resources that must not be leased to another holder. A device scope requires an eligible device.
+- `capabilities.platform` and each member of `tools` are required matches, not suggestions. Optional `gpu`, `icd`
+  and `fork` are exact symbolic requirements on the **same** device, e.g. `"violet"`, `"ink-icd"`, `"ink-r7"`.
+  Optional `heap` takes `dedicated`, `shared` or `either` (no dedication requirement). Device properties imply a
+  device requirement; a count of zero cannot waive one. Reject unknown capabilities; never run a tool to discover it.
+- `minimum` sets hard usable totals. `estimate` describes expected demand only. Both take independent `cpu_cores`
+  (finite nonnegative number of cores, fractions allowed), `ram_bytes`, `gpu_count` and `vram_bytes` (nonnegative
+  signed 64-bit integers). Do not coerce units, round a GPU fraction or fill missing fields. In the example estimated
+  GPU count is explicitly zero; estimated RAM and VRAM are unknown. Neither an estimate nor a free reading changes
+  eligibility.
+
+## Selection, pins and binding
+
+`internal/fleet` defines `Parser`, `Resolver` and `Binder`. An `Inspection` of untrusted draft bytes is separate from
+trusted resolution. Read the regular declaration blob at the requesting project's pinned commit or at the explicitly
+installed local `refs/orrery/fleet/warden-fleet` commit in **that repository's** controller-side common Git directory.
+Linked worktrees share the common directory. The installed commit supplies only fleet data, never code, a lock,
+release instructions or a runner. The code base can predate the declaration. Do not follow replacement objects,
+redirects or lookalike refs, fetch missing objects or run project code. Ambiguity, a moved required ref, missing
+required profile or unavailable pins are errors, not an invitation to try another source.
+
+`Selection` binds the repository, common directory, code commit, edits, installation and required source/profile.
+`Binding` adds trusted occurrence keys, arrival, argv, origin and versioned runner, capability and private policy
+identities. `FleetPins` keeps code commit/tree and input SHA-256, declaration commit/tree/blob and content SHA-256,
+source/ref, format version, profile, lock path/digest, tool entry and each component's version and SHA-256. Compare
+all pins by resolving again, not just comparing ref names. Reject a changed binding. Only truly unconfigured work
+can become `LEGACY_ORIGIN_ONLY`: an explicit request with the actual command, code and component provenance,
+`origin_only` set, no invented declaration and no permission for local fallback. A refusal returns no request.
+
+## Private facts and offline checks
+
+`InventoryReader` combines the existing private hosts, classes and machine pools with injected observations and
+recorded provider facts, not a project-supplied inventory. No new authority follows from discovery. Require a trusted
+host mapping, authenticated machine ID and incarnation, authorized device IDs and fresh matching observations at the
+supplied instant. Bind origin-only data and work to the actual authorized originating PC, not a similarly named host.
+Missing, changed, stale or uncertain facts cannot prove a prerequisite. Preserve configured reach, membership, pool
+caps, outstanding exclusive scopes, launcher restrictions and the existing spot, occupancy and budget guards. Count
+pending and unresolved occupancy. A failed list does not mean zero instances. Show actual USD or billable duration
+when supplied; never derive billing start from listing time. Missing price is unknown, not free or authority to spend.
+
+For each hard dimension use the hardware total subject to enforced limits, not transient free amounts. Count distinct
+eligible devices and check VRAM on each device, not the sum across cards. Identify shared heaps by machine incarnation
+and heap ID. A shared heap draws on the same limited physical memory as RAM: account for it once, never add it as
+extra RAM or require a dedicated heap when shared suffices. Keep raw, effective and advisory quantities distinct.
+
+`Checker` tests one candidate. `Prober` compares a satisfiable synthetic control with a counterexample per restriction
+using that same checker. A denial must identify the intended cause and field, not just an unrelated failure.
+`Validator` separates declaration validity from current prerequisites and feature support. Explanations project safe
+profile details, pins, checks, probe findings and billing uncertainty, never raw errors, addresses, secrets, launcher
+arguments or arbitrary input values. Offline checks must not contact a machine or mutate the store.
+
+## Protocol
+
+The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
+Old readers can ignore it. Its absence means no advertised reader. `reader_versions` and `executor_versions` are
+independent sets of declaration versions, not transport versions. The v1 reader may advertise `[1]` for reading only;
+execution stays empty and inactive even if a peer claims otherwise. `Negotiator` must distinguish old, stale and
+incompatible reports from readable ones. No result enables dispatch or silent downgrade. Legacy work and updates
+keep their existing wire semantics. Preserve reserved fields and numbers, enum vocabularies and raw-payload checks.
+Additive evolution re-pins only the current descriptor fingerprint. No new `Work` variant carries these records.
+
+## Durable identities and recovery
+
+`Journal` uses the generated `FleetRequest` and `FleetRecord` messages directly. Migration `00239_fleet_records`
+adds three tables. The indexed columns project message fields; validate the projection against the decoded message.
+No legacy grant, member, wait or host row is converted.
+
+- `fleet_requests.request_id` identifies the immutable request. `arrived_usec` is Unix microseconds of original arrival;
+  order reclaim by that value then ID. Preserve the original timestamp and pins in `request_pb`.
+- `fleet_work_pins` binds `(repository, work_kind, work_id)` to one request. Use actual occurrence IDs, not a shared
+  gate name or argv hash. A capture and its evidence runs can have distinct keys pointing to one request. A reproduction
+  has its own key and `reproduces` link. Read the original pins by joining to the request; never reconstruct from HEAD.
+- `fleet_records.record_id` globally identifies the typed body in `record_pb`; `body_tag` is the protobuf oneof field
+  number. `(request_id, sequence)` is unique, starting at one. Append against the observed sequence in a transaction.
+  A non-null `supersedes` points to a prior record of that request with only one direct successor. Never replace rows.
+
+A board identifies its generation and participating requests. A ruling links to that snapshot; a hold and next look
+retain their ruling and reason. Wakes can point to a next look or pulse. A lease links ruling, grant, holder, machine
+incarnation and exclusive scopes. An attempt references its lease and grant. Pulses link readings to attempts;
+feedback retains the attempt, readings, result and revised estimate. Actual cores compare CPU microseconds to wall
+microseconds; memory and VRAM are peaks, GPU count is distinct from utilization (fraction). Keep missing samples
+absent. A result identifies attempt, lease and machine, distinguishes success, failure, interruption, cancellation,
+loss and uncertainty, and can flag ambiguous effects independently of exit status. Evidence references identify an
+immutable artifact by ID, SHA-256 and byte length.
+
+Adapters must check ownership, linkage, supersession and pins before accepting writes, including late results. Reopen
+by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
+replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
+The down migration drops only these new tables and their data; do not use it to recover live work.

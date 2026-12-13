@@ -2000,6 +2000,32 @@ SELECT steps.*,
        CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
        CAST(COALESCE(sessions.model, '') AS TEXT) AS model
 FROM steps LEFT JOIN sessions ON sessions.id = steps.id AND sessions.kind = 'step';
+CREATE TABLE fleet_requests (
+    request_id TEXT NOT NULL PRIMARY KEY CHECK (request_id <> ''),
+    arrived_usec INTEGER NOT NULL,
+    request_pb BLOB NOT NULL CHECK (length(request_pb) > 0)
+);
+CREATE INDEX fleet_request_age ON fleet_requests(arrived_usec, request_id);
+CREATE TABLE fleet_work_pins (
+    repository TEXT NOT NULL CHECK (repository <> ''),
+    work_kind INTEGER NOT NULL CHECK (work_kind > 0),
+    work_id TEXT NOT NULL CHECK (work_id <> ''),
+    request_id TEXT NOT NULL REFERENCES fleet_requests(request_id),
+    PRIMARY KEY (repository, work_kind, work_id)
+);
+CREATE INDEX fleet_pins_by_request ON fleet_work_pins(request_id);
+CREATE TABLE fleet_records (
+    record_id TEXT NOT NULL PRIMARY KEY CHECK (record_id <> ''),
+    request_id TEXT NOT NULL REFERENCES fleet_requests(request_id),
+    sequence INTEGER NOT NULL CHECK (sequence > 0),
+    body_tag INTEGER NOT NULL CHECK (body_tag > 0),
+    supersedes TEXT CHECK (supersedes <> record_id),
+    record_pb BLOB NOT NULL CHECK (length(record_pb) > 0),
+    UNIQUE (request_id, sequence),
+    UNIQUE (request_id, record_id),
+    FOREIGN KEY (request_id, supersedes) REFERENCES fleet_records(request_id, record_id)
+);
+CREATE UNIQUE INDEX fleet_successor ON fleet_records(supersedes) WHERE supersedes IS NOT NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2141,6 +2167,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (222,23
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (223,236,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (224,237,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (225,238,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (226,239,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
