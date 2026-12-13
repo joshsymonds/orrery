@@ -35,15 +35,33 @@ func TestFleetRulings_Schema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sources := provider.ListSources()
+	i := slices.IndexFunc(sources, func(src *goose.Source) bool {
+		return filepath.Base(src.Path) == "00241_fleet_rulings.sql"
+	})
+	if i < 1 {
+		t.Fatal("missing 00241_fleet_rulings or its predecessor")
+	}
+	previous, rulings := sources[i-1].Version, sources[i].Version
+	if rulings != 241 {
+		t.Fatalf("ruling version %05d, want 00241", rulings)
+	}
 	fresh := schemaObjects(t, db)
 	q := sqlcgen.New(db)
 	checkEmptyFleetRelief(t, q)
-	if _, err = provider.DownTo(ctx, 239); err != nil {
+	// Exclude only the ruling tables and their indexes, independently of Down.
+	rulingTables := []string{
+		"fleet_ruling_head", "fleet_queue", "fleet_snapshots", "fleet_decisions",
+		"fleet_decision_targets", "fleet_reasons", "fleet_warden_holds", "fleet_attempt_fences",
+	}
+	prior := slices.DeleteFunc(slices.Clone(fresh), func(o schemaObject) bool {
+		return slices.Contains(rulingTables, o.table)
+	})
+	if _, err = provider.DownTo(ctx, previous); err != nil {
 		t.Fatal(err)
 	}
-	prior := schemaObjects(t, db)
-	if len(prior) >= len(fresh) || slices.Contains(freshTableNames(t, db), "fleet_queue") {
-		t.Fatal("00240 Down did not remove the ruling schema")
+	if len(prior) >= len(fresh) || !slices.Equal(prior, schemaObjects(t, db)) {
+		t.Fatalf("%05d Down did not restore exactly the %05d schema", rulings, previous)
 	}
 	history := interruptedJournal()
 	for n, r := range history.Records {
@@ -72,18 +90,18 @@ func TestFleetRulings_Schema(t *testing.T) {
 		}
 	}
 	for pass := range 2 {
-		if _, err = provider.UpTo(ctx, 240); err != nil {
+		if _, err = provider.UpTo(ctx, rulings); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(fresh, schemaObjects(t, db)) {
-			t.Fatal("Up from populated 00239 differs from fresh schema")
+			t.Fatalf("Up from populated %05d to %05d differs from fresh schema", previous, rulings)
 		}
 		retained()
 		if pass == 0 {
 			checkEmptyFleetRelief(t, q)
 			checkRulingRevisions(t, q)
 			checkAttemptClaims(t, q)
-			if _, err = provider.DownTo(ctx, 239); err != nil {
+			if _, err = provider.DownTo(ctx, previous); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(prior, schemaObjects(t, db)) {
@@ -93,8 +111,9 @@ func TestFleetRulings_Schema(t *testing.T) {
 		}
 	}
 	t.Logf(
-		"populated 00239 Up/Down/Up matches fresh; retained R1 request, work pin and %d linked records",
-		len(history.Records),
+		"rulings %05d, populated predecessor %05d: Up/Down/Up matches fresh schema; "+
+			"retained R1 request, work pin and %d linked records",
+		rulings, previous, len(history.Records),
 	)
 }
 
