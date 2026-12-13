@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/engine/codex"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -51,12 +52,18 @@ func runHolder(ctx context.Context, args []string, stderr io.Writer, getenv func
 	if err != nil {
 		return usagef("holder: %v", err)
 	}
+	var metadata holder.CodexMetadata
+	if parsed.gateLimit == 0 && getenv(holder.CodexMetadataEnv) == parsed.session &&
+		len(parsed.child) >= 3 && parsed.child[1] == "app-server" && parsed.child[2] == "--stdio" {
+		metadata = &codex.AccountMetadata{}
+	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return holdSession(ctx, holder.Config{
 		Dir:     dir,
 		Session: parsed.session,
 		Child: holder.ChildConfig{
+			CodexMetadata:   metadata,
 			Path:            parsed.child[0],
 			Args:            parsed.child[1:],
 			GateLimit:       parsed.gateLimit,

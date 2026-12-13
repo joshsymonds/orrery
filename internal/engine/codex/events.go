@@ -3,6 +3,7 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -30,21 +31,25 @@ type notification struct {
 	Error      turnError       `json:"error"`
 	WillRetry  bool            `json:"willRetry"`
 	ToModel    string          `json:"toModel"`
-	TokenUsage struct {
-		Total struct {
-			Input     int64 `json:"inputTokens"`
-			Cached    int64 `json:"cachedInputTokens"`
-			Output    int64 `json:"outputTokens"`
-			Reasoning int64 `json:"reasoningOutputTokens"`
-		} `json:"total"`
-	} `json:"tokenUsage"`
-	RateLimits struct {
-		Primary    *window `json:"primary"`
-		Secondary  *window `json:"secondary"`
-		Reached    string  `json:"rateLimitReachedType"`
-		Spend      *bool   `json:"spendControlReached"`
-		Individual *window `json:"individualLimit"`
-	} `json:"rateLimits"`
+	TokenUsage tokenUsage      `json:"tokenUsage"`
+	RateLimits rateLimits      `json:"rateLimits"`
+}
+
+type tokenUsage struct {
+	Total struct {
+		Input     int64 `json:"inputTokens"`
+		Cached    int64 `json:"cachedInputTokens"`
+		Output    int64 `json:"outputTokens"`
+		Reasoning int64 `json:"reasoningOutputTokens"`
+	} `json:"total"`
+}
+
+type rateLimits struct {
+	Primary    *window `json:"primary"`
+	Secondary  *window `json:"secondary"`
+	Reached    string  `json:"rateLimitReachedType"`
+	Spend      *bool   `json:"spendControlReached"`
+	Individual *window `json:"individualLimit"`
 }
 
 type window struct {
@@ -56,6 +61,9 @@ type window struct {
 func (d *Driver) notification(msg envelope, raw []byte) []session.Event {
 	var note notification
 	if err := json.Unmarshal(msg.Params, &note); err != nil {
+		if msg.isObservation() {
+			return unknown(nil, fmt.Errorf("codex: invalid %s", msg.Method))
+		}
 		return unknown(raw, fmt.Errorf("codex: %s: %w", msg.Method, err))
 	}
 	if d.thread != "" && note.ThreadID != "" && note.ThreadID != d.thread {
@@ -86,16 +94,17 @@ func (d *Driver) notification(msg envelope, raw []byte) []session.Event {
 	case "serverRequest/resolved":
 		return d.resolved(requestID(note.RequestID))
 	default:
-		return d.report(msg.Method, note, raw)
+		return d.report(msg, note, raw)
 	}
 }
 
-func (d *Driver) report(method string, note notification, raw []byte) []session.Event {
-	switch method {
-	case "thread/tokenUsage/updated":
+func (d *Driver) report(msg envelope, note notification, raw []byte) []session.Event {
+	switch msg.Method {
+	case tokenUpdate:
 		total := note.TokenUsage.Total
 		return []session.Event{
 			session.Usage{
+				QuotaKey:        msg.quotaKey(),
 				ThreadID:        note.ThreadID,
 				TurnID:          note.TurnID,
 				Model:           d.model,
@@ -105,8 +114,8 @@ func (d *Driver) report(method string, note notification, raw []byte) []session.
 				ReasoningTokens: total.Reasoning,
 			},
 		}
-	case "account/rateLimits/updated":
-		return note.limits()
+	case limitUpdate:
+		return note.limits(msg.quotaKey())
 	case "model/rerouted":
 		if note.ToModel != "" && note.ToModel != d.model && d.thread != "" {
 			d.model = note.ToModel
@@ -127,15 +136,18 @@ func (d *Driver) report(method string, note notification, raw []byte) []session.
 	return nil
 }
 
-func (quota window) reading(kind string) session.RateLimit {
-	const percent = 100
-	if quota.Minutes > 0 {
-		kind += fmt.Sprintf("-%dm", quota.Minutes)
+func (quota window) reading(slot string) session.RateLimit {
+	const percent, minute = 100, 60
+	limit := session.RateLimit{Kind: "codex-" + slot, Slot: slot}
+	if quota.Minutes > 0 && quota.Minutes <= math.MaxInt64/minute {
+		limit.Kind += fmt.Sprintf("-%dm", quota.Minutes)
+		limit.DurationSeconds = new(quota.Minutes * minute)
 	}
-	limit := session.RateLimit{Kind: "codex-" + kind, Status: "allowed"}
 	if quota.Used != nil && *quota.Used >= 0 && *quota.Used <= percent {
 		limit.Utilization = new(*quota.Used / percent)
-		if *quota.Used == percent {
+		limit.Limited = new(*quota.Used == percent)
+		limit.Status = "allowed"
+		if *limit.Limited {
 			limit.Status = statusRejected
 		}
 	}
@@ -145,18 +157,18 @@ func (quota window) reading(kind string) session.RateLimit {
 	return limit
 }
 
-func (n notification) limits() []session.Event {
+func (n notification) limits(key session.QuotaKey) []session.Event {
 	var events []session.Event
 	rejected := false
 	if reached := n.RateLimits.Spend; reached != nil {
 		// The backend's spend flag is authoritative: rounding can put the
 		// displayed remaining percentage at zero below the actual cap.
-		limit := session.RateLimit{Kind: "spend", Status: "allowed"}
+		limit := session.RateLimit{Kind: "spend", Slot: "spend", QuotaKey: key, Status: "allowed", Limited: reached}
 		if *reached {
 			limit.Status = statusRejected
 			rejected = true
 		}
-		if quota := n.RateLimits.Individual; quota != nil && quota.ResetsAt != 0 {
+		if quota := n.RateLimits.Individual; quota != nil && quota.ResetsAt > 0 {
 			limit.ResetsAt = time.Unix(quota.ResetsAt, 0)
 		}
 		events = append(events, limit)
@@ -170,14 +182,18 @@ func (n notification) limits() []session.Event {
 			kind = "secondary"
 		}
 		limit := quota.reading(kind)
-		if limit.Utilization == nil && limit.ResetsAt.IsZero() {
+		limit.QuotaKey = key
+		if limit.Utilization == nil && limit.DurationSeconds == nil && limit.ResetsAt.IsZero() {
 			continue
 		}
 		rejected = rejected || limit.Status == statusRejected
 		events = append(events, limit)
 	}
 	if !rejected && n.RateLimits.Reached != "" {
-		events = append(events, session.RateLimit{Kind: n.RateLimits.Reached, Status: statusRejected})
+		events = append(events, session.RateLimit{
+			Kind: n.RateLimits.Reached, Slot: n.RateLimits.Reached, QuotaKey: key,
+			Status: statusRejected, Limited: new(true),
+		})
 	}
 	return events
 }

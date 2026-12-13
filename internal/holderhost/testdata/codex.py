@@ -22,6 +22,11 @@ for line in sys.stdin:
         assert not initialized
         initialized = True
         result = {'userAgent': 'test-orrery', 'codexHome': os.environ['CODEX_HOME']}
+    elif method == 'account/read':
+        assert initialized and request['params'] == {'refreshToken': False}
+        result = {'account': {'type': 'chatgpt', 'email': None, 'workspaceName': None, 'planType': 'unknown'},
+                  'userId': 'offline-user', 'workspaceRouting': {'chatgptAccountId': 'offline-workspace'},
+                  'requiresOpenaiAuth': True}
     elif method == 'initialized':
         continue
     elif method in ('thread/start', 'thread/resume'):
@@ -38,3 +43,6 @@ for line in sys.stdin:
     else:
         raise AssertionError(method)
     print(json.dumps({'id': request['id'], 'result': result}), flush=True)
+    if method == 'account/read':
+        print(json.dumps({'method': 'account/rateLimits/updated',
+                          'params': {'rateLimits': {'primary': {'usedPercent': 25}}}}), flush=True)

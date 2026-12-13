@@ -66,9 +66,10 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 	if err != nil {
 		return nil, fmt.Errorf("prepare isolated Codex home: %w", err)
 	}
+	env := append(l.codexEnv(home, spec), holder.CodexMetadataEnv+"="+spec.Session)
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
 		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session,
-		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: l.codexEnv(home, spec)},
+		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: env},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start Codex app-server: %w", err)
