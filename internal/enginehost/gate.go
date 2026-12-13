@@ -692,6 +692,8 @@ func gateStoppedResult(stop gateStop, choice ExceptionalChoice) gateResult {
 // load read just before the launch, and nil when it was not read. report is the test report the gate declares, read
 // before the launch (see prepareGateReport).
 type gatePlan struct {
+	after         func(time.Duration) <-chan time.Time
+	logger        *slog.Logger
 	host          hostexec.Host
 	stateDir      string
 	session       string
@@ -732,6 +734,7 @@ func planGate(run gateRun) (gatePlan, error) {
 	}
 	return gatePlan{
 		host: run.Host, stateDir: stateDir, session: session, dir: dir, program: program, workdir: run.Dir, tail: tail,
+		after: run.After, logger: run.Ledger.log(),
 	}, nil
 }
 
@@ -963,7 +966,7 @@ func gateHeld(
 		}
 		// The gate ended before Launch attached, so the holder ended and Launch failed with it. Its exit record is the
 		// gate's outcome, and the holder directory keeps it for the caller.
-		if endErr := errors.Join(gateKillLeftovers(plan.host, plan.dir), call.release()); endErr != nil {
+		if endErr := finishExitedGate(ctx, plan, call); endErr != nil {
 			return gateResult{}, nil, endErr
 		}
 		return gateExitResult(held, plan, exit), nil, nil
@@ -990,6 +993,12 @@ func gateWaitEnd(
 		waited <- process.Wait()
 	}()
 	outcome, exit, ruling, err := gateWatch(ctx, plan.host, process, plan.dir, waited, call)
+	if outcome == gateExited && exit != nil {
+		if finishErr := finishExitedGate(ctx, plan, call); finishErr != nil {
+			return gateResult{}, nil, finishErr
+		}
+		return gateExitResult(held, plan, *exit), nil, nil
+	}
 	if outcome == gateDetached {
 		return gateResult{}, nil, err
 	}
@@ -1166,9 +1175,6 @@ func readoptEnded(
 		course.req.GrantID = grantID
 		return gateRerun(ctx, pools, course)
 	case ok && gateEndedOnItsOwn(exit):
-		if err := gateKillLeftovers(plan.host, plan.dir); err != nil {
-			return gateResult{}, err
-		}
 		held, err := gateEndKept(ctx, pools, course.req, course.run, plan, grantID)
 		if err != nil {
 			return gateResult{}, err
@@ -1176,6 +1182,42 @@ func readoptEnded(
 		return gateExitResult(held, plan, exit), nil
 	}
 	return gateResult{}, errors.Join(errGateLost, gateEnd(ctx, plan.host, plan.dir))
+}
+
+// finishExitedGate runs only after the holder has persisted the exit.
+// Never clear the evidence or give the members back while the child group
+// can still be live. A restart reads that same exit and resumes cleanup.
+func finishExitedGate(ctx context.Context, plan gatePlan, call *gateCall) error {
+	after := plan.after
+	if after == nil {
+		after = time.After
+	}
+	for failures := 1; ; failures++ {
+		err := hostexec.FinishGroup(ctx, plan.host, plan.dir)
+		if err == nil {
+			break
+		}
+		// Reconcile only this idempotent operation. A lost reply can mean
+		// the node already reaped the group. Never queue the command again.
+		if ctx.Err() == nil {
+			plan.logger.WarnContext(ctx, "gate exit recorded, group cleanup pending", "holder", plan.dir, "err", err)
+			select {
+			case <-after(callRetryWait(failures)):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		return fmt.Errorf(
+			"enginehost: exit recorded, group cleanup pending for %s: %w: %w",
+			plan.dir,
+			err,
+			errGateDetach,
+		)
+	}
+	if call != nil {
+		return call.release()
+	}
+	return nil
 }
 
 // gateEndKept ends grantID, the grant a gate that has ended held, if the pools still keep it: it reclaims the grant for
@@ -1195,11 +1237,11 @@ func gateEndKept(
 	held, err := call.await(ctx)
 	switch {
 	case errors.Is(err, grants.ErrNoGrant):
-		return grants.Grant{}, nil
+		return grants.Grant{}, finishExitedGate(ctx, plan, nil)
 	case err != nil:
 		return grants.Grant{}, err
 	}
-	if releaseErr := call.release(); releaseErr != nil {
+	if releaseErr := finishExitedGate(ctx, plan, call); releaseErr != nil {
 		return grants.Grant{}, releaseErr
 	}
 	return held, nil
@@ -1338,7 +1380,7 @@ func gateWatch(
 		if !ok {
 			return gateExited, nil, nil, errors.Join(errGateNoRecord, waitErr, gateEnd(ctx, host, dir))
 		}
-		return gateExited, &exit, nil, gateKillLeftovers(host, dir)
+		return gateExited, &exit, nil, nil
 	case ruling := <-call.stop:
 		record, err := gateEndRuled(ctx, host, process, dir)
 		return gateStopped, record, ruling, err

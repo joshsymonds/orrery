@@ -279,13 +279,9 @@ func TestSayWhileOldHolderStopsStartsResumedHolder(t *testing.T) {
 		said <- restarted.Say(t.Context(), SayRequest{ID: id, Text: "again"})
 	}()
 	waitUntil(t, engineOf(rig.manager, restarted), "the Say to wait for the old holder to stop", func() bool {
-		// Only a Say that finds no live session takes resumeMu, so holding it means the Say is in resumeSession, and the
+		// Only a Say that finds no live session takes the session lock, so holding it means the Say is in resumeSession, and the
 		// held pump keeps that Say from resuming until the hold opens.
-		if restarted.resumeMu.TryLock() {
-			restarted.resumeMu.Unlock()
-			return false
-		}
-		return true
+		return processLocked(restarted, id)
 	})
 	hold.open()
 	if err := <-said; err != nil {

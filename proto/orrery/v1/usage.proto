@@ -124,6 +124,82 @@ message UsageReading {
 message UsageReadingsResponse {
   // The readings.
   repeated UsageReading readings = 1;
+
+  // Absent on legacy servers. Never add these samples to readings or to request totals.
+  UsageAccountSnapshot account_snapshot = 2;
+}
+
+// UsageAccountSnapshot describes quota, even before traffic. See docs/usage.md section 3.3 for merge and clock rules.
+message UsageAccountSnapshot {
+  // Identity is provider-scoped. The two key spaces are disjoint, even for identical opaque strings.
+  message Identity {
+    string provider = 1;
+    oneof key {
+      // Stable, verified quota account; never a display name, host or credential.
+      string account_key = 2;
+      // Unresolved: only this reporting source is known, not its login or routing target.
+      string source_key = 3;
+    }
+  }
+
+  // Source describes provenance, not identity evidence.
+  message Source {
+    string key = 1;
+    string kind = 2;
+    optional string host = 3;
+    optional string seat = 4;
+  }
+
+  // Window is one observation, not an increment. All timestamps are Unix seconds.
+  message Window {
+    // Stable provider claim or slot, independent of duration and array order.
+    string claim = 1;
+    // Opaque identity of this period within the claim, when known.
+    optional string period_key = 2;
+    // Reported only; neither slot implies a duration.
+    optional int64 duration_seconds = 3;
+    // Fraction used [0,1]. Zero is a reading, absence is not.
+    optional double utilization = 4;
+    // Original observation time, absent for a never-observed window.
+    optional int64 observed_at = 5;
+    // Expired at or after this instant. Absent means reset unknown.
+    optional int64 reset_at = 6;
+    optional string status = 7;
+    // Explicit limit evidence; absent means unknown, not false.
+    optional bool limited = 8;
+    // Stale at or after this instant, if the producer knows a freshness boundary.
+    optional int64 stale_at = 9;
+    // When a later status retains an earlier utilization, its original timestamp.
+    optional int64 utilization_observed_at = 10;
+  }
+
+  // Row groups all known sources of one verified account, or a single unresolved source.
+  message Row {
+    Identity identity = 1;
+    string label = 2;
+    repeated Source sources = 3;
+    // Verified links only. Absence means unknown; none of these fields authorizes an action.
+    optional string stored_account_id = 4;
+    optional bool current = 5;
+    optional bool is_default = 6;
+    repeated Window windows = 7;
+    // This row failed to refresh; retained observations still have their original clocks.
+    bool unavailable = 8;
+  }
+
+  // Removal withdraws a whole row, one claim, or just the named period of that claim.
+  message Removal {
+    Identity identity = 1;
+    optional string claim = 2;
+    optional string period_key = 3;
+  }
+
+  // Positive, increasing across the serving controller's snapshots, including withdrawals.
+  uint64 revision = 1;
+  // Only true authorizes deletion by omission, including an empty inventory.
+  bool complete = 2;
+  repeated Row rows = 3;
+  repeated Removal removals = 4;
 }
 
 // UsageSessionTotalsRequest names the session whose requests are totalled.

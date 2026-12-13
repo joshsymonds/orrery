@@ -399,15 +399,22 @@ func (k *Keeper) cancelCaller(ctx context.Context, host string, id int64, waitin
 	return result
 }
 
-// unavailable returns the *UnavailableError of host, which names when the controller last heard from it, or the error
-// that reading that failed with.
-func (k *Keeper) unavailable(ctx context.Context, host string) error {
+// unanswered distinguishes a caller ending its wait from a stale host report.
+func (k *Keeper) unanswered(ctx context.Context, host string, cause error) error {
 	report, reported, err := k.cfg.Store.HostReport(ctx, host)
 	if err != nil {
 		return fmt.Errorf("read when %s was last heard: %w", host, err)
 	}
 	failure := &UnavailableError{Host: host}
 	if reported {
+		if Online(report.Heard, k.cfg.Now()) {
+			return fmt.Errorf(
+				"host %s reported at %s but the work outcome is unconfirmed: %w",
+				host,
+				report.Heard.Format(time.RFC3339),
+				cause,
+			)
+		}
 		failure.Heard = report.Heard
 	}
 	return failure
