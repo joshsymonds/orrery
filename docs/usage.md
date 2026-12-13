@@ -2,11 +2,11 @@
 
 This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android clients consume the account and directory reads of section 6.
 
-The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql) and [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql) and [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
-- Times are unix seconds: `started_at`, `completed_at`, `observed_at` and `reset_at`.
+- Times are unix seconds: `started_at`, `completed_at`, `observed_at`, `updated_at` and `reset_at`.
 - Costs are integers in nano US dollars, where one nano-USD is 10⁻⁹ USD. No cost is a float.
 - NULL means unknown, never zero. A NULL cost is a cost the ledger does not know.
 
@@ -136,6 +136,8 @@ A limit reading is the latest state of one usage limit claim for one account. `l
 | `Dropped` | `dropped` | The drop mark: 1 when a later answer omitted the claim. |
 
 The row also keeps `request_id`, the request whose answer wrote it, or 0 for a native account update with no associated request. `Readings` does not return that column.
+
+Migration `00006_reading_order.sql` adds `limit_readings.updated_at`, a nullable integer Unix-second watermark for ordering updates from either writer. The effective order is `COALESCE(updated_at, observed_at)`: existing rows and inserts that omit the column start with NULL, so their observation sets the initial order. A later update can advance the watermark without refreshing the observation or changing its request provenance. Migration leaves dropped evidence intact. `Readings` exposes only the observation time, not the watermark.
 
 **Native quota updates.** [`RecordCodexLimit`](../internal/ledger/codex_limits.go) records each `account/rateLimits/updated` window under the native host identity (section 4). Utilization is a fraction, reset is a Unix timestamp, and absent values stay NULL. The primary and secondary slots have separate names, for example `codex-primary-300m` and `codex-secondary-10080m`, with the duration omitted when unknown. The native driver reports a window at 100% as `rejected`. A separate spend limit uses the provider's spend flag. Each update replaces only its own claim when at least as recent as the stored reading. A notification can arrive before any request. It creates no request and no carrying-model entry. A token update does not drop any window. Rejected limits also follow the session's ordinary limit and resume path.
 
