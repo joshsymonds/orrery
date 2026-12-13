@@ -97,6 +97,9 @@ subcommands:
                                                 and each HOST's notices, until SIGINT or SIGTERM
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
+  fleet validate --explain .orrery/fleet.toml   inspect a draft offline (no admission or execution)
+  fleet validate --explain --code COMMIT --common-dir DIR [--installed COMMIT] [--profile NAME]
+      [--origin HOST] [--expect-sha256 HEX] .orrery/fleet.toml   inspect immutable local objects
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
                                                 by model, session kind and step role, with their list cost
   usage --local [--design ID] [--contract ID] [--change ID] [--task T1] [--requirement ID] [--profile NAME]
@@ -420,7 +423,7 @@ func removedFormUsage(name string) error {
 	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
 }
 
-// dispatchLocal runs blueprint, roles and usage without a tmux server or daemon. It refuses removed forms and
+// dispatchLocal runs fleet, blueprint, roles and usage without a tmux server or daemon. It refuses removed forms and
 // passes any other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
@@ -434,6 +437,8 @@ func dispatchLocal(
 	switch name {
 	case "blueprint":
 		return blueprintCommand(args, stderr)
+	case "fleet":
+		return fleetCommand(ctx, args, stdout, getenv)
 	case "roles":
 		return rolesCommand(args, stdout, getenv)
 	case "usage":
@@ -472,7 +477,16 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case changeName, planName, contractName, "session", routesName, runsName, "debug", "blueprint", commandName:
+	case "fleet",
+		changeName,
+		planName,
+		contractName,
+		"session",
+		routesName,
+		runsName,
+		"debug",
+		"blueprint",
+		commandName:
 		return true
 	}
 	return false

@@ -185,6 +185,11 @@ func (TOMLParser) Parse(data []byte) (Declaration, error) {
 	if decodeErr != nil {
 		return Declaration{}, errors.New("invalid fleet TOML or field type")
 	}
+	for _, key := range meta.Undecoded() {
+		if len(key) > 3 && key[2] == "capabilities" {
+			return Declaration{}, errors.New("unknown capability field; project authority is not accepted")
+		}
+	}
 	if len(meta.Undecoded()) != 0 || !exactKeys(meta) {
 		return Declaration{}, errors.New("unknown fleet field; project authority is not accepted")
 	}

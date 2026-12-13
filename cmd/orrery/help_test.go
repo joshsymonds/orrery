@@ -15,6 +15,8 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	cases := [][]string{
 		{"--help"},
 		{"-h"},
+		{"fleet", "--help"},
+		{"fleet", "validate", "--help"},
 		{"gateway", "--help"},
 		{"gateway", "-help"},
 		{"routes", "--help"},
@@ -38,6 +40,9 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 			code := run(append([]string{"--socket", daemon}, args...), nil, &stdout, &stderr, envFrom(nil))
 			if code != exitOK {
 				t.Fatalf("exit = %d, want %d\nstderr:\n%s", code, exitOK, stderr.String())
+			}
+			if !strings.Contains(stdout.String(), "fleet validate --explain .orrery/fleet.toml") {
+				t.Error("missing fleet validation usage")
 			}
 			if stdout.String() != usageText {
 				t.Errorf("stdout = %q, want the usage text", stdout.String())
