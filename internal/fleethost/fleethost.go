@@ -9,6 +9,8 @@ import (
 	"maps"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -181,7 +183,7 @@ func (h *Host) aliveOf(op string, answer *fleetv1.AliveAnswer) (bool, error) {
 func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
 	readings, err := newestReadings(ctx, h)
 	if err != nil {
-		return grants.HostState{}, err
+		return grants.HostState{Sample: readings.GetSample()}, err
 	}
 	return hostStateOf(readings), nil
 }
@@ -190,6 +192,7 @@ func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
 // of the health message.
 func hostStateOf(readings *fleetv1.HostReadings) grants.HostState {
 	return grants.HostState{
+		Sample:            readings.GetSample(),
 		PressureSomeAvg10: readings.GetPressureSomeAvg10(),
 		PressureRead:      readings.GetPressureRead(),
 		MemTotal:          readings.GetMemTotal(),
@@ -217,13 +220,17 @@ func newestReadings(ctx context.Context, host *Host) (*fleetv1.HostReadings, err
 	if received.IsZero() {
 		return nil, fmt.Errorf("fleethost: host %s has sent no health", name)
 	}
+	readings := proto.CloneOf(health.GetReadings())
+	if readings != nil {
+		readings.Sample = grants.HealthSample(health, received)
+	}
 	if unread := health.GetReadingsUnread(); unread != "" {
-		return nil, fmt.Errorf("fleethost: host %s has no readings: %s", name, unread)
+		return readings, fmt.Errorf("fleethost: host %s has no readings: %s", name, unread)
 	}
 	if health.GetReadings() == nil {
 		return nil, fmt.Errorf("fleethost: host %s sent health with no readings", name)
 	}
-	return health.GetReadings(), nil
+	return readings, nil
 }
 
 // Name returns the orrery name of the host, as Config names it.

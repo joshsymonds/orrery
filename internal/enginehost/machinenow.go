@@ -21,7 +21,7 @@ import (
 )
 
 // MachineNow answers how the machine the request names is doing now. A heard host answers its newest readings, the age
-// of them, and its size; a class's instance answers its size and says that no node runs on it. Either answers each
+// of them, and its size; an instance answers its size and any bound SSH observations. Either answers each
 // granted run counted on it, with its whole pulse. A name that is neither a heard host nor a fleet host is refused, and
 // the refusal names every machine there is.
 func (r *MachineReads) MachineNow(ctx context.Context, req *v1.MachineNowRequest) (*v1.MachineNowResponse, error) {
@@ -77,7 +77,11 @@ func (r *MachineReads) nowOn(
 	if view != nil {
 		now = view.page.at
 	}
-	if readErr := r.readCurrent(ctx, view, name, now, res); readErr != nil {
+	var ssh *fleetv1.FleetSample
+	if boardIndex >= 0 && board.Machines[boardIndex].Sample.GetSource() == sshSampleSource {
+		ssh = board.Machines[boardIndex].Sample
+	}
+	if readErr := r.readCurrent(ctx, view, name, now, res, ssh); readErr != nil {
 		return nil, readErr
 	}
 	if view == nil {
@@ -92,13 +96,19 @@ func (r *MachineReads) readCurrent(
 	name string,
 	now time.Time,
 	res *v1.MachineNowResponse,
+	ssh *fleetv1.FleetSample,
 ) error {
-	if res.Instance {
+	if ssh != nil && view == nil && r.Observations == nil {
+		res.Readings = &v1.MachineReadings{Sample: proto.CloneOf(ssh)}
+		ageSample(res, now, ssh.Received.AsTime())
+		return nil
+	}
+	if res.Instance || ssh != nil {
 		res.NoReadings = fmt.Sprintf("no node runs on %s, so it has no readings", name)
 	} else if readErr := r.readHost(ctx, name, now, res); readErr != nil {
 		return readErr
 	}
-	sample, observed, err := r.currentSample(ctx, view, name, res.Instance, now)
+	sample, observed, err := r.currentSample(ctx, view, name, res.Instance || ssh != nil, now)
 	if err != nil {
 		return err
 	}
@@ -108,8 +118,7 @@ func (r *MachineReads) readCurrent(
 		}
 		res.Readings.Sample = sample
 		res.NoReadings = ""
-		res.ReadAtMs = sample.GetReceived().AsTime().UnixMilli()
-		res.AgeSeconds = int64(now.Sub(sample.GetReceived().AsTime()).Seconds())
+		ageSample(res, now, sample.GetReceived().AsTime())
 	}
 	return nil
 }
@@ -136,10 +145,31 @@ func (r *MachineReads) readHost(ctx context.Context, host string, now time.Time,
 		res.NoReadings = fmt.Sprintf("the health of %s carries no readings", host)
 	default:
 		res.Readings = machineReadingsOf(health.GetReadings())
-		res.ReadAtMs = unixMilliOf(row.Received)
-		res.AgeSeconds = int64(now.Sub(row.Received).Seconds())
+	}
+	if res.Readings != nil || health.GetReadings().GetSample() != nil {
+		if res.Readings == nil {
+			res.Readings = &v1.MachineReadings{}
+		}
+		res.Readings.Sample = grants.HealthSample(health, row.Received)
+		ageSample(res, now, row.Received)
 	}
 	return nil
+}
+
+func ageSample(res *v1.MachineNowResponse, now, received time.Time) {
+	sample := res.Readings.Sample
+	if sample.GetReceived().IsValid() {
+		received = sample.Received.AsTime()
+	}
+	res.ReadAtMs = unixMilliOf(received)
+	res.AgeSeconds = int64(now.Sub(received).Seconds())
+	if sample != nil &&
+		(!fleetctl.Online(received, now) || sample.Observed.IsValid() && !fleetctl.Online(sample.Observed.AsTime(), now)) {
+		if sample.Missing == nil {
+			sample.Missing = make(map[string]string)
+		}
+		sample.Missing["freshness"] = "stale"
+	}
 }
 
 // machineReadingsOf returns readings as the Machines answer carries them. The busy CPUs are the share of the host's
@@ -314,7 +344,9 @@ func (r *MachineReads) decorate(ctx context.Context, view *signalView, row *sign
 	if entry.Machine != "" {
 		instance := slices.ContainsFunc(
 			view.cut.Machines,
-			func(m grants.FleetBoardMachine) bool { return m.Name == entry.Machine && m.Class != "" },
+			func(m grants.FleetBoardMachine) bool {
+				return m.Name == entry.Machine && (m.Class != "" || m.Sample.GetSource() == sshSampleSource)
+			},
 		)
 		sample, observed, err := r.currentSample(ctx, view, entry.Machine, instance, view.page.at)
 		if err != nil {

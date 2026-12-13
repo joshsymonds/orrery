@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/hosts"
 )
 
@@ -110,8 +112,10 @@ func (b *Broker) statusLocked() Status {
 	for _, key := range holds {
 		status.Holds = append(status.Holds, HoldStatus{Host: key.host, Member: key.name, Since: b.holds[key]})
 	}
-	for _, host := range slices.Sorted(maps.Keys(b.samples)) {
-		status.Hosts = append(status.Hosts, hostSampleStatus(host, b.samples[host]))
+	latest := maps.Clone(b.samples)
+	maps.Copy(latest, b.telemetry)
+	for _, host := range slices.Sorted(maps.Keys(latest)) {
+		status.Hosts = append(status.Hosts, hostSampleStatus(host, latest[host]))
 	}
 	status.Classes = slices.Clone(b.fleet.classes)
 	status.ClassesErr = b.fleet.classesErr
@@ -121,8 +125,14 @@ func (b *Broker) statusLocked() Status {
 
 // hostSampleStatus returns the last sample of host as Status reports it.
 func hostSampleStatus(host string, sample hostSample) HostSample {
+	sample.state.Sample = proto.CloneOf(sample.state.Sample)
+	sample.state.Scopes = maps.Clone(sample.state.Scopes)
+	at := sample.at
+	if received := sample.state.Sample.GetReceived(); received.IsValid() {
+		at = received.AsTime()
+	}
 	return HostSample{
-		Host: host, At: sample.at, Read: sample.read, Unread: sample.unread, UnreadSince: sample.unreadSince,
+		Host: host, At: at, Read: sample.read, Unread: sample.unread, UnreadSince: sample.unreadSince,
 		State: sample.state, GateSliceCPUPercent: sample.gateSliceCPUPercent,
 	}
 }

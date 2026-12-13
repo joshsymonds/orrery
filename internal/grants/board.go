@@ -22,7 +22,7 @@ func (b *Broker) Board(host string) Board {
 	defer b.mu.Unlock()
 	return Board{
 		Host: host, At: b.now(), Running: b.runningOnLocked(host), Waiting: b.waitingOnLocked(host),
-		Sample: hostSampleStatus(host, b.samples[host]),
+		Sample: hostSampleStatus(host, b.lastSampleLocked(host)),
 	}
 }
 

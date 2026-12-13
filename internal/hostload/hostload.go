@@ -115,7 +115,7 @@ func (s *CPUSampler) Read(fsys fs.FS) (float64, error) {
 		return 0, nil
 	}
 	total := cur.total - prev.total
-	if total == 0 {
+	if cur.total <= prev.total || cur.idle < prev.idle || cur.idle-prev.idle > total {
 		return 0, nil
 	}
 	idle := cur.idle - prev.idle
@@ -137,20 +137,32 @@ func parseCPULine(data []byte) (cpuJiffies, error) {
 			return cpuJiffies{}, fmt.Errorf(
 				"hostload: %s cpu line has %d fields, want at least %d", statFile, len(values), cpuMinFields)
 		}
-		var jiffies cpuJiffies
-		for i, field := range values {
-			value, err := strconv.ParseUint(field, 10, 64)
-			if err != nil {
-				return cpuJiffies{}, fmt.Errorf("hostload: %s cpu field %q is malformed: %w", statFile, field, err)
-			}
-			jiffies.total += value
-			if i == cpuIdleField || i == cpuIowaitField {
-				jiffies.idle += value
-			}
-		}
-		return jiffies, nil
+		return parseJiffies(values)
 	}
 	return cpuJiffies{}, fmt.Errorf("hostload: %s has no cpu line", statFile)
+}
+
+func parseJiffies(values []string) (cpuJiffies, error) {
+	var jiffies cpuJiffies
+	for i, field := range values {
+		value, err := strconv.ParseUint(field, 10, 64)
+		if err != nil {
+			return cpuJiffies{}, fmt.Errorf("hostload: %s cpu field %q is malformed: %w", statFile, field, err)
+		}
+		// guest and guest_nice are already included in user and nice.
+		const distinctFields = 8
+		if i >= distinctFields {
+			continue
+		}
+		if value > math.MaxUint64-jiffies.total {
+			return cpuJiffies{}, errors.New("hostload: proc/stat cpu overflow")
+		}
+		jiffies.total += value
+		if i == cpuIdleField || i == cpuIowaitField {
+			jiffies.idle += value
+		}
+	}
+	return jiffies, nil
 }
 
 // LocalState reads the state of the running host: ReadState over the root of its filesystem, for the gate slice of the

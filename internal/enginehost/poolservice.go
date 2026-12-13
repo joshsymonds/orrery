@@ -311,10 +311,18 @@ func hostSampleOf(sample grants.HostSample) (*v1.HostSample, error) {
 		return nil, err
 	}
 	return &v1.HostSample{
-		Host: sample.Host, SampledAt: unixSeconds(sample.At), Read: sample.Read, Unread: sample.Unread,
-		UnreadSince: unixSeconds(sample.UnreadSince), PressureSomeAvg10: sample.State.PressureSomeAvg10,
-		MemAvailableBytes: memAvailable, MemTotalBytes: memTotal, Cpus: cpus,
-		GateSliceCpuPercent: sample.GateSliceCPUPercent, GateSliceMemoryBytes: gateMemory,
+		Sample:               sample.State.Sample,
+		Host:                 sample.Host,
+		SampledAt:            unixSeconds(sample.At),
+		Read:                 sample.Read,
+		Unread:               sample.Unread,
+		UnreadSince:          unixSeconds(sample.UnreadSince),
+		PressureSomeAvg10:    sample.State.PressureSomeAvg10,
+		MemAvailableBytes:    memAvailable,
+		MemTotalBytes:        memTotal,
+		Cpus:                 cpus,
+		GateSliceCpuPercent:  sample.GateSliceCPUPercent,
+		GateSliceMemoryBytes: gateMemory,
 	}, nil
 }
 

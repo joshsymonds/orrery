@@ -405,6 +405,34 @@ bind machine and incarnation: `signal_samples` references a node's existing `hos
 or stores the independent remote sample protobuf, not both. Stored time columns are Unix microseconds. Down drops
 only those side tables and their indexes; it does not rewrite health, process rows, grants or journal data.
 
+### Reading destination pressure
+
+`orrery pools` keeps the admission and gate-slice totals. Under them it shows origin, observation and receipt
+ages, machine and boot identity, busy cores, available bytes, PSI, OOM kills, devices and network. A negative
+observation age indicates clock skew. An age beyond the existing node offline interval is marked stale, not
+turned into a fresh zero or used as a new admission rule. An old timed health identifies the clocks but supplies
+no presence-aware measurements. Two reports without destination samples still give the gate slice's CPU
+share over the broker poll interval. With destination samples the share uses observation time and requires
+matching machine, boot and source. Switching between the two starts a new baseline.
+A missing boot identity cannot bind a node observation. The controller stamps
+the receipt and indexes the authenticated node's existing health row in the same transaction. Machine history
+keeps per-sample detail in its receipt buckets; a partial report contributes detail, not zero legacy totals.
+
+`hostload.Linux` reads `fleet.RawSample.Files` by root-relative Linux path (`proc/stat`, `proc/meminfo`,
+`proc/pressure/{cpu,memory,io}`, `proc/vmstat`, `proc/net/{dev,snmp}`), plus `cpus` and `nvidia-smi`
+(UUID, utilization percent, total and used MiB). A matching typed sample can carry device and shared-heap
+identity. On receipt the controller binds the machine ID to the authenticated relay name,
+not the node's OS hostname, and retains the node's boot ID as its incarnation. The first interval
+or a missing predecessor has no rate. Reboot or replacement invalidates all baselines; a single counter drop
+invalidates just its rate. TCP retransmits are host-wide, not assigned to each interface. A bound SSH source
+must supply its own verified machine/incarnation and observation time. Without one there is no SSH poll.
+
+For attempt completion use `Store.DestinationMax` with the attempt key and matching `FleetReadings` execution
+endpoints, not the grant or transfer interval. It folds each PSI field independently on the destination clock;
+late receipt does not move a sample into or out of the window. Rates spanning the start are excluded. Available memory is a low-water mark. Missing
+and reset paths record gaps encountered in the window. No matching observation leaves the maximum absent.
+This does not fill in scope or actual costs. `Store.SampleWindow` reads by controller receipt and incarnation.
+
 ## Reading a fleet snapshot
 
 The broker copies the queue in order, counted grants, pool holds, machine readings and settling state together.

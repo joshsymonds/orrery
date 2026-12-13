@@ -19,6 +19,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+const sshSampleSource = "ssh"
+
 // machineHistoryMinutes is the window a request that gives neither minutes nor from and to reads: the last hour.
 const machineHistoryMinutes = 60
 
@@ -30,8 +32,7 @@ const historyDay = 24 * time.Hour
 const machineHistoryBuckets = 60
 
 // MachineHistory answers how a machine has done over a window. A heard host answers its readings folded into buckets of
-// the window, and a class's instance answers no rows, since no node runs on it, with the runs that loaded it in the
-// window.
+// the window. SSH destinations include observations for the bound incarnation alongside run loads.
 func (m *MachineReads) MachineHistory(
 	ctx context.Context,
 	req *v1.MachineHistoryRequest,
@@ -44,7 +45,7 @@ func (m *MachineReads) MachineHistory(
 	if err != nil {
 		return nil, err
 	}
-	if machine.Class != "" {
+	if machine.Class != "" || machine.Sample.GetSource() == sshSampleSource {
 		out, readErr := m.instanceHistory(ctx, machine, from, to)
 		if readErr != nil {
 			return nil, readErr
@@ -57,8 +58,7 @@ func (m *MachineReads) MachineHistory(
 	return m.hostHistory(ctx, machine.Name, from, to)
 }
 
-// instanceHistory answers the history of a class's instance over [from, to]: no rows, and the runs that loaded it, with
-// a note that they are all there is.
+// instanceHistory keeps the run-only fallback for instances with no observation channel.
 func (m *MachineReads) instanceHistory(
 	ctx context.Context, machine grants.FleetBoardMachine, from, to time.Time,
 ) (*v1.MachineHistoryResponse, error) {
@@ -66,12 +66,45 @@ func (m *MachineReads) instanceHistory(
 	if err != nil {
 		return nil, fmt.Errorf("read the runs of instance %s: %w", machine.Name, err)
 	}
-	return &v1.MachineHistoryResponse{
+	res := &v1.MachineHistoryResponse{
 		Machine: machine.Name, FromMs: from.UnixMilli(), ToMs: to.UnixMilli(), BucketSeconds: bucketSeconds(from, to),
 		RunLoads: runLoadsOf(runs),
 		Note: fmt.Sprintf("%s is an instance of class %s, and no node runs on it, so it has no readings: "+
 			"its run loads are all there is", machine.Name, machine.Class),
-	}, nil
+	}
+	if reader, ok := m.Store.(interface {
+		SampleWindow(context.Context, *fleetv1.FleetMachine, time.Time, time.Time) ([]*fleetv1.FleetSample, error)
+	}); ok && m.Observations == nil && machine.Sample.GetSource() == sshSampleSource {
+		samples, readErr := reader.SampleWindow(ctx, machine.Sample.Machine, from, to)
+		if readErr != nil {
+			return nil, fmt.Errorf("read remote machine history: %w", readErr)
+		}
+		res.Note = "remote observations for this incarnation; no node runs on the instance"
+		res.Rows = remoteHistory(samples, from, to.Sub(from))
+	}
+	return res, nil
+}
+
+func remoteHistory(samples []*fleetv1.FleetSample, from time.Time, span time.Duration) []*v1.HistoryRow {
+	buckets := make([]*v1.HistoryRow, machineHistoryBuckets)
+	var rows []*v1.HistoryRow
+	// SampleWindow returns observations sorted by receipt.
+	for _, sample := range samples {
+		if sample.Source != sshSampleSource {
+			continue
+		}
+		i := bucketIndex(sample.Received.AsTime(), from, span)
+		if buckets[i] == nil {
+			buckets[i] = &v1.HistoryRow{
+				FromMs: bucketEdge(from, span, i).UnixMilli(),
+				ToMs:   bucketEdge(from, span, i+1).UnixMilli(),
+			}
+			rows = append(rows, buckets[i])
+		}
+		buckets[i].Samples++
+		buckets[i].SamplesDetail = append(buckets[i].SamplesDetail, sample)
+	}
+	return rows
 }
 
 // hostHistory answers the history of the heard host named machine over [from, to]: its readings folded into buckets.
@@ -189,6 +222,7 @@ func runLoadsOf(runs []store.ProcessRun) []*v1.RunLoad {
 // historyBucket is the readings one bucket of a window holds: how many, and the spread of each value over them. The
 // gate spread holds only the readings that had an earlier reading in the window to measure the gate slice's CPU from.
 type historyBucket struct {
+	details             []*fleetv1.FleetSample
 	samples             int
 	busy, mem, gateSpan spread
 }
@@ -219,6 +253,36 @@ func (s *spread) message() *v1.Spread {
 	return &v1.Spread{Low: s.low, Mean: s.sum / float64(s.n), High: s.high}
 }
 
+// An interval with only baseline or partial samples has no measured spread.
+func (s *spread) measured() *v1.Spread {
+	if s.n == 0 {
+		return nil
+	}
+	return s.message()
+}
+
+func (b *historyBucket) addHealth(health *fleetv1.Health, received time.Time) {
+	if sample := grants.HealthSample(health, received); sample != nil {
+		b.details = append(b.details, sample)
+	}
+	if health.ReadingsUnread != "" {
+		return
+	}
+	b.samples++
+	readings := health.Readings
+	if sample := readings.Sample; sample != nil {
+		if sample.BusyCores != nil {
+			b.busy.add(*sample.BusyCores)
+		}
+		if sample.UsedRamBytes != nil {
+			b.mem.add(float64(*sample.UsedRamBytes))
+		}
+		return
+	}
+	b.busy.add(readings.GetBusyCpus())
+	b.mem.add(float64(readings.GetMemTotal()) - float64(readings.GetMemAvailable()))
+}
+
 // foldHealth folds the health messages of a window, oldest first, into the machineHistoryBuckets equal buckets from to
 // to and returns the buckets that hold a reading, oldest first. A message with no readings is left out, since its
 // readings_unread says why it has none. gateUnknown reports whether a bucket that holds a reading has no gate slice
@@ -239,10 +303,11 @@ func foldHealth(healths []store.HostHealth, from, to time.Time) ([]*v1.HistoryRo
 			continue
 		}
 		bucket := &buckets[bucketIndex(row.Received, from, span)]
-		bucket.samples++
-		bucket.busy.add(readings.GetBusyCpus())
-		bucket.mem.add(float64(readings.GetMemTotal()) - float64(readings.GetMemAvailable()))
-		if prev != nil {
+		bucket.addHealth(health, row.Received)
+		if health.ReadingsUnread != "" {
+			continue
+		}
+		if prev != nil && sameGateBoot(prev.Sample, readings.Sample) {
 			if cores, ok := gateCores(prev, prevAt, readings, row.HostTime); ok {
 				bucket.gateSpan.add(cores)
 			}
@@ -252,7 +317,7 @@ func foldHealth(healths []store.HostHealth, from, to time.Time) ([]*v1.HistoryRo
 	rows := make([]*v1.HistoryRow, 0, machineHistoryBuckets)
 	gateUnknown := false
 	for i, bucket := range buckets {
-		if bucket.samples == 0 {
+		if bucket.samples == 0 && len(bucket.details) == 0 {
 			continue
 		}
 		if bucket.gateSpan.n == 0 {
@@ -260,8 +325,8 @@ func foldHealth(healths []store.HostHealth, from, to time.Time) ([]*v1.HistoryRo
 		}
 		rows = append(rows, &v1.HistoryRow{
 			FromMs: bucketEdge(from, span, i).UnixMilli(), ToMs: bucketEdge(from, span, i+1).UnixMilli(),
-			Samples: int64(bucket.samples), BusyCpus: bucket.busy.message(), MemUsedBytes: bucket.mem.message(),
-			GateCpuCores: bucket.gateSpan.message(),
+			Samples: int64(bucket.samples), BusyCpus: bucket.busy.measured(), MemUsedBytes: bucket.mem.measured(),
+			GateCpuCores: bucket.gateSpan.message(), SamplesDetail: bucket.details,
 		})
 	}
 	return rows, gateUnknown, nil
@@ -278,6 +343,14 @@ func bucketIndex(at, from time.Time, span time.Duration) int {
 // last one when i is machineHistoryBuckets.
 func bucketEdge(from time.Time, span time.Duration, i int) time.Time {
 	return from.Add(time.Duration(float64(span) * float64(i) / machineHistoryBuckets))
+}
+
+func sameGateBoot(prev, cur *fleetv1.FleetSample) bool {
+	if prev == nil && cur == nil {
+		return true
+	}
+	return prev.GetBootId() != "" && prev.BootId == cur.GetBootId() && proto.Equal(prev.Machine, cur.Machine) &&
+		prev.Source == cur.Source
 }
 
 // gateCores returns the gate slice's CPU in cores between two readings: the change in its cumulative CPU time over the
@@ -337,7 +410,8 @@ func (m *MachineReads) signalHistory(
 	if index < 0 {
 		return nil, signalInvalid()
 	}
-	instance := view.cut.Machines[index].Class != ""
+	machine := view.cut.Machines[index]
+	instance := machine.Class != "" || machine.Sample.GetSource() == sshSampleSource
 	out := &v1.MachineHistoryResponse{Machine: name, FromMs: from.UnixMilli(), ToMs: to.UnixMilli()}
 	if !instance && len(query.GetSignals()) == 0 {
 		out, err = m.hostHistory(ctx, name, from, to)
