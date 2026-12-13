@@ -1963,17 +1963,6 @@ export function App({
       onClose={() => setUsageOpen(false)}
     />
   ) : undefined;
-  const usageBand = quota || legacyBand ? (
-    <UsageBand
-      rows={usageRows}
-      quota={quota}
-      now={now}
-      spend={usageSpend}
-      onOpen={() => setUsageOpen(true)}
-      onAccounts={openAccounts}
-      popover={usageDetail}
-    />
-  ) : undefined;
 
   // openProjectItem is the press a project page's conversation or WorkCard makes. It opens what the tree opens for the
   // item key, as openEpic does, and shuts the page. A key the tree draws no entry of opens nothing, as the tree's own press
@@ -3988,6 +3977,18 @@ export function App({
   // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
   // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
   const railed = collapsed || (heldThing !== null && overlay);
+  // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
+  const usageBand = quota || legacyBand ? (
+    <UsageBand
+      rows={usageRows}
+      quota={quota}
+      now={now}
+      spend={usageSpend}
+      onOpen={() => setUsageOpen(true)}
+      onAccounts={openAccounts}
+      popover={railed ? undefined : usageDetail}
+    />
+  ) : undefined;
   const usageRow = collapsed ? defaultRow(usageRows) : null;
   const tile = quota ? { quota } : usageRow ? { row: usageRow } : undefined;
   // The usage popover shuts whenever the inbox collapses or expands, so it never opens beside the rail from the band.
@@ -4102,7 +4103,7 @@ export function App({
             onAccounts={openAccounts}
             moving={markedLines}
             notes={notes}
-            band={railed ? undefined : usageBand}
+            band={usageBand}
             sight={sight}
             now={now}
           />
