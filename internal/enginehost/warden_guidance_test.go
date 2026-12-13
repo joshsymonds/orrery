@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // guidanceFleetBroker is the broker of the fleet warden guidance tests: it holds the fleet board the warden reads,
@@ -62,17 +61,12 @@ func wardenGuidancePrompt(t *testing.T, f *guidanceFixture, w *Warden) string {
 	return f.started(t, id).Prompt
 }
 
-// fleetGuidancePrompt returns the prompt the fleet warden's step starts with, over a fleet whose First waits are first,
-// with home as its home. The fleet warden's start is recorded by fake steps rather than started on f's Steps, since
-// Steps.Start refuses the fleet warden's schema (see fleetWardenSchema). The start's guidance is then added as
-// Steps.Start adds it, by withGuidance on f's Steps, which reads the repositories by git. The test fails if no step
-// starts.
-func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
+// startGuidanceFleet starts a real fleet step with synthetic sessions and the given first waits.
+func startGuidanceFleet(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
 	t.Helper()
-	steps := newWardenFakeSteps()
 	fleet := NewFleetWarden(FleetWardenConfig{
 		Broker:     guidanceFleetBroker{board: grants.FleetBoard{First: first}},
-		Steps:      steps,
+		Steps:      f.steps,
 		Store:      f.store,
 		Owner:      &wardenFakeOwner{at: wardenTestTime()},
 		Home:       func(context.Context) (string, error) { return home, nil },
@@ -84,14 +78,19 @@ func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []
 	wake := grants.FleetWake{
 		Reasons: []grants.FleetWakeReason{grants.FleetWakeNoRoom}, Why: "test wake", At: wardenTestTime(),
 	}
-	if _, err := fleet.start(t.Context(), wake, FleetOutcome{}); err != nil {
+	id, err := fleet.start(t.Context(), wake, FleetOutcome{})
+	if err != nil {
 		t.Fatalf("fleet warden start: %v", err)
 	}
-	starts := steps.stepStarts()
-	if len(starts) != 1 {
-		t.Fatalf("%d fleet warden steps started, want 1", len(starts))
+	if id == "" {
+		t.Fatal("fleet warden started no step, want one")
 	}
-	return f.steps.withGuidance(t.Context(), wardenTestController, hostexec.NewLocal(), starts[0]).Prompt
+	return id
+}
+
+func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
+	t.Helper()
+	return f.started(t, startGuidanceFleet(t, f, home, first)).Prompt
 }
 
 func TestWardenGuidance_WardenPromptEndsWithEachRepositorysGuidance(t *testing.T) {
