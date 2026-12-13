@@ -100,7 +100,25 @@ not its subject: a live policy denial of a synthetic input is a live observation
 After validating receipt integrity and live provenance, obtain `Deployment.Current` independently for the scenario.
 Compare the entire exercised and current tuple, not just a release count. Run common whole-trace checks and then the
 required project checks on the **same** `Trace`. A contribution selector cannot bypass common checks; the full result
-needs both contributions. Missing facts leave the result `Incomplete`. Conflicting facts are `Contradictory` even when
-other facts are missing. Only positive evidence for all applicable checks yields `Proven`. Synthetic checks exercise
-the verifier, never satisfy the live obligation. `Reporter` shows only safe identities, fingerprints, timeline, measured
-results, cost, cleanup and findings, including the receipt ID and exact digest for comparison with authorized reads.
+needs both contributions. `Verifier` reads only the supplied trace. It does not choose a placement, retry, estimate
+or deadline. A reason explains a ruling; it cannot prove that work ran, made progress or left a machine idle.
+
+Read the report from the receipt ID and exact digest. Compare the exercised and deployed fingerprints, then follow
+these joins in the journal and observation timelines:
+
+* Find all four projects on a shared board, including the unrelated command with one declaration. Follow the grant,
+  holder, attempt and machine incarnation to the destination. For CPU packing compare execution intervals, not just
+  leases. For exclusive work follow the hold through its next look and wake to service without overlapping grants.
+* Follow the same advancing process through pressure, handoff and relief. A separate disposable stall needs unchanged
+  progress over time and a permitted dump. Compare each final reading with destination measurements, including failed
+  and interrupted work. Follow feedback from the earlier result and readings to the later estimate. Unknown is not zero.
+* Check both ends of each transfer against journal hashes, then the exit status, accepted effect and cleanup. A late
+  result from the lost attempt must be rejected. A refusal must show no fallback or escape.
+* A launch occupies the spot slot. Neither a stop receipt, link failure nor a failed or uncertain list frees it.
+  Look for confirmed absence before replacement and observed zero after idle retirement. Compare budget authority
+  and billing per instance. Billable time with an unknown rate is evidence of usage, not a zero charge.
+
+Missing facts leave the result `Incomplete`. Conflicting facts are `Contradictory` even when other facts are missing.
+Neither passes. Use each finding's code and identifiers to locate the evidence in an authorized read, not raw journal
+prose or private paths. Only positive evidence for all applicable checks yields `Proven`. A synthetic `Proven` tests
+these comparisons only; it never satisfies the live obligation.
