@@ -599,8 +599,8 @@ func (m *Manager) settleOnReach(
 // reconcileHolder reconciles the session id on held, as reconcileHolders describes. listed reports whether held lists a holder
 // for id. A readoptable row is adopted whether or not a holder is listed, so a remote session whose holder is absent is
 // adopted and its follow settles the answer (see readopt). It reports whether the holder was drained and its row settled,
-// and the error of reading the row, unless the row is absent. Only a listed holder that is not adopted is cleared, since a
-// holder that is not listed has no directory to clear.
+// and the error of reading the row, unless the row is absent. A failed follow can find a holder after the initial listing,
+// or on a host that could not be listed (see clearDetached).
 func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id string, listed bool) (bool, error) {
 	// A re-adoption that waits for its holder's answer holds the session as it is, so neither it nor its holder is adopted
 	// again, settled or cleared (see readoptHolder).
@@ -772,7 +772,7 @@ func newAdoption(parent context.Context, row store.EngineRow) (*adoption, contex
 // returns once it has registered the session live, has settled it, or has been cancelled, and from then on the re-adoption is not held. A
 // re-adoption that was not held settles on parent, as readoptHolder always did, and its caller reads the outcome. A held one has no caller
 // left: it settles with the outcome of readoptOutcome, runs the resumes that outcome queues holding no lock, and clears its holder if the
-// host lists it and it was not re-adopted (see settleHeld). A held re-adoption that Close ends records nothing (see Close).
+// host confirms it is present (see settleHeld). A held re-adoption that Close ends records nothing (see Close).
 func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.EngineRow, listed bool) {
 	err := m.readopt(ctx, row, ado)
 	ado.mu.Lock()
@@ -784,7 +784,13 @@ func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.En
 		// No wait was held, so none records a reason now. A reason an earlier manager stored for a wait it ended is cleared here, so the
 		// session that re-adopts without waiting does not list that wait (see recordWait).
 		m.clearWait(context.WithoutCancel(parent), row.ID)
-		ado.finish(m.readoptOutcome(parent, row, err))
+		readopted, drained := m.readoptOutcome(parent, row, err)
+		// The caller clears listed holders. A follow can also find one before
+		// listing succeeds; Detach leaves its old child running on replay failure.
+		if !listed && !readopted && !drained && ctx.Err() == nil {
+			m.clearDetached(parent, ado)
+		}
+		ado.finish(readopted, drained)
 	case m.checkOpen() != nil:
 		ado.finish(false, false)
 	case !ado.beginSettle():
@@ -800,8 +806,31 @@ func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.En
 	m.leaveAttachWait(ado)
 }
 
+// clearDetached retires an unlisted holder left running by Detach. A follow
+// can be queued while the host is away. Confirm the directory is present
+// before clearing it, and never wait for an absent host to come back.
+func (m *Manager) clearDetached(ctx context.Context, ado *adoption) {
+	if ado.process == nil { // readopt returned before it obtained a follow
+		return
+	}
+	place, err := m.hostOf(ado.row)
+	if err != nil || !hostReachable(place.host) {
+		return
+	}
+	listCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	defer cancel()
+	ids, err := sessionsOf(listCtx, place)
+	if err != nil {
+		m.logger.WarnContext(ctx, "check detached holder", "session", ado.id, "err", err)
+		return
+	}
+	if slices.Contains(ids, ado.id) {
+		m.clearHolder(ctx, place.host, ado.id)
+	}
+}
+
 // settleHeld settles the held re-adoption ado of row, whose readopt returned err once it was no longer held. It runs the outcome
-// readoptOutcome gives err, with the resumes that outcome queues run here, since the caller of readoptHolder has returned. A listed holder
+// readoptOutcome gives err, with the resumes that outcome queues run here, since the caller of readoptHolder has returned. A confirmed holder
 // that is not re-adopted is cleared here, as readoptHolder's caller clears one otherwise. When the re-adoption is neither re-adopted nor
 // drained, its step is told its process ended (see endUnsettledHeld), and its engine session is settled as settleOnReach settles one (see
 // settleHeldRow).
@@ -809,6 +838,9 @@ func (m *Manager) settleHeld(ctx context.Context, ado *adoption, row store.Engin
 	ctx, queue := deferResumes(ctx)
 	readopted, drained := m.readoptOutcome(ctx, row, err)
 	if !readopted && !drained {
+		if !listed {
+			m.clearDetached(ctx, ado)
+		}
 		m.endUnsettledHeld(ctx, row, listed, queue, err)
 	}
 	ado.finish(readopted, drained)

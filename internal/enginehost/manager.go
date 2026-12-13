@@ -2117,6 +2117,17 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
+	// A failed clear still settles the interrupted turn. Do not let a fresh
+	// launch look like a redelivery to the old holder and handshake twice.
+	if row.Tracked && row.State == stateInterrupted {
+		ids, err := place.host.Sessions(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check previous holder of session %s: %w", row.ID, err)
+		}
+		if slices.Contains(ids, row.ID) {
+			return nil, fmt.Errorf("cannot resume session %s until its previous holder is cleared", row.ID)
+		}
+	}
 	owed, err := m.store.OwedPrompts(ctx, row.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
