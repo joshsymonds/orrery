@@ -297,3 +297,78 @@ Adapters must check ownership, linkage, supersession and pins before accepting w
 by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
 replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
 The down migration drops only these new tables and their data; do not use it to recover live work.
+
+## Controller-only spot capacity
+
+These are contracts for cutover, **not an active executor**. Capacity can exist without a request (for example, an idle
+machine or a launch with no reply). `fleet.CapacityJournal` therefore sits beside `Journal`, not inside any request's
+history. Neither changes the fleet transport, protobuf identities, old host rows, settings, access or trust. The store,
+controller and broker entry points currently return `fleet.ErrCapacityUnavailable` without effects. That error is a
+visible stop, not an empty list, permission to spend, or a reason to fall through to another launcher.
+
+### Who decides and who acts
+
+- The controller binds `CapacityAuthority` to existing private inventory. A `CapacitySlot` names **one protected
+  provider limit**, shared across projects, aliases, routes, controller restarts and machine generations. Never derive
+  it from a request, host name, class spelling or machine ID. Resolve all aliases to the same key before competing for
+  it; unresolved bindings block effects. Keep the existing private launcher, spot-only limit of one, budget and reach.
+- Warden judges demand, useful work, cost, priorities and recovery. `View` reconciles facts and exposes the current
+  board ID, generation, slot revision and executable actions. `Apply` accepts a ruling against exactly that board and
+  target. Reject stale decisions. A current refusal still records its explanation and Warden's next look. Wait chooses
+  a look; reconcile investigates an existing effect or returns interrupted work for judgment. Neither issues a command.
+  Launch reserves a new generation; replace does so only after the old one is fenced and vacancy proven. Reuse opens
+  eligibility, not admission. Drain closes placement, not existing work. Retire targets the exact owned idle generation.
+- The broker owns the placement race. Start managed slots closed. `CloseCapacity` excludes new placements and stale
+  assignment publication under the placement lock and samples grants, holds and unresolved use there. An owner that
+  won first remains visible and can finish. A list refresh cannot undo the latch. Release the lock before any store,
+  wake or provider call. Only `OpenCapacity` for a newer verified reuse can reopen. Unknown owners block retirement.
+- The controller serializes transitions per slot. Before effects, resample, close the barrier and compare its slot,
+  target and revision with the head. The store rechecks durable occupancy and all affected request heads in one write.
+  Retire requires no live grants, work, unresolved holders or uncollected results. Pending, ambiguous, external,
+  draining and replacing occupancy all count against the same limit. Keep placement closed across any failed check.
+  Commit the intent, stable holder/session and generation **before** I/O. Only the caller winning insertion can dispatch;
+  never repeat an operation on duplicate delivery, lost reply or restart.
+
+### Observation and recovery
+
+`CapacityObserver` supplies authenticated facts, not Warden or a project. Match the private class, launcher, provider
+ID, owning operation and exact `FleetMachine` incarnation. Apply the freshness interval above. `Provider` retains all
+instances and billing unknowns. Guard permission must explicitly cover the action. Price is not permission. Denial and
+independent safety shutdown stand even against a ruling. `Dispatch` must serialize the existing external occupancy,
+identity and spending checks with the provider effect; a prior observation is insufficient. If unavailable, refuse.
+
+`CapacityAbsent` requires affirmative causal coverage: the trusted source resolves all possible in-flight effects through
+`ThroughRevision`, including `CoveredOperation` for a reservation, for the exact target. For an initial vacancy it must
+cover the whole protected slot, including legacy and external use. A later timestamp alone, missing holder, empty
+names-only list, stale, failed or conflicting report, timeout, link loss or exit 75 leaves occupancy unresolved.
+`Recover` only reattaches. Persist the redacted receipt before `Forget`; keep further corroboration as new observations,
+not edits to the receipt. Never persist commands, credentials or raw launcher output. An owned orphan goes to Warden;
+a stranger is occupancy, not an adoption or retirement candidate.
+
+Confirmed loss fences the old generation even if a name returns. In the same transaction, link each affected outstanding
+attempt to its actual result, evidence, independent effect uncertainty and recovery wake. Preserve prior results and
+surviving leases; collection is separate from result arrival. Reject stale completions, new leases or attempts through
+any fenced path, including ordinary request appends. A replacement inherits neither work nor leases. No automatic replay.
+
+### Storage and injection
+
+Migration `00240_fleet_capacity` adds only `fleet_capacity_entries` and `fleet_capacity_accounts` and their indexes and
+triggers. Down discards only that capacity history. Never downgrade with live capacity. Each `entry_blob` is a private,
+versioned encoding of `CapacityEntry`, including the resulting snapshot. Validate its version, links and projections
+on read. Revision zero denotes no entries, **not** known vacancy. Insert the expected revision plus one; the trigger
+rejects forks and gaps. Project new ruling, intent and receipt IDs only once. One ruling permits at most one intent;
+one intent has at most one receipt, both linked within the slot. Account rows link attempt, result and wake from the
+same request. Validate record kinds and ownership, and append every `fleet.Append` batch and account or roll back all.
+Exact redelivery returns the recorded snapshot with `Inserted=false`; conflicting identities fail. Never replace rows.
+
+Carry the outstanding look's Unix microsecond `due_usec` on every successor until consumed or superseded; NULL means
+none. Only heads can be due. Reclaim in slot order, history in revision order, including unresolved legacy reservations
+without a prior event. `Resume` restores ownership, fences, pending effects, collection and wakes before eligibility.
+Re-arm the latest look, handle missed dues, recheck look identity on notification and resample before judgment. Failed
+wake delivery does not acknowledge a wake. The clock supplies time and notifications, not a retry policy.
+
+Tests can supply a `CapacityControl` double to Warden or build `enginehost.CapacityController` with a fake journal,
+barrier, observer, provider and `CapacitySignals` (explicit time, cancellable due signal and wake sink). Cutover uses the
+same `Resume`, `View` and `Apply` with the real store and broker, existing private adapter and Warden wake path. Route
+transport incidents to `View` as hints only. Do not run a competing legacy effect or loss/requeue path for managed slots.
+Keep unrelated fixed and legacy capacity unchanged. Missing dependencies never create defaults or new authority.
