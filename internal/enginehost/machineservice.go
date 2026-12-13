@@ -52,7 +52,8 @@ type MachineReads struct {
 
 // machineService implements the Machines RPCs over reader. A nil reader answers every RPC as unavailable.
 type machineService struct {
-	reader MachineReader
+	reader  MachineReader
+	signals SignalAccess
 }
 
 // ready returns the refusal every Machines RPC gets when there is no machine reader.
@@ -71,6 +72,9 @@ func (s *machineService) MachineNow(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	if req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" || req.Msg.GetGrant() != "" {
+		return scopedRead(ctx, s, req, "machine_now", s.signals.Now)
+	}
 	res, err := s.reader.MachineNow(ctx, req.Msg)
 	if err != nil {
 		return nil, machineReadError(err)
@@ -87,6 +91,10 @@ func (s *machineService) MachineHistory(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	if req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" || req.Msg.GetGrant() != "" ||
+		len(req.Msg.GetSignals()) != 0 {
+		return scopedRead(ctx, s, req, "machine_history", s.signals.History)
+	}
 	res, err := s.reader.MachineHistory(ctx, req.Msg)
 	if err != nil {
 		return nil, machineReadError(err)
@@ -101,6 +109,9 @@ func (s *machineService) CommandMetrics(
 ) (*connect.Response[v1.CommandMetricsResponse], error) {
 	if err := s.ready(); err != nil {
 		return nil, err
+	}
+	if req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" {
+		return scopedRead(ctx, s, req, "command_metrics", s.signals.Metrics)
 	}
 	res, err := s.reader.CommandMetrics(ctx, req.Msg)
 	if err != nil {

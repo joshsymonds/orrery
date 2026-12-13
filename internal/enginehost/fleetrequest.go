@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -17,6 +19,9 @@ import (
 // to rebuild its Binding for revalidation. Neither a project runner name nor a
 // stored launch wrapper is authority for the fleet runner or its policy.
 type FleetInputs struct {
+	Submitted                    *fleetv1.FleetDimensions
+	Provenance                   *fleetv1.FleetProvenance
+	Prior                        []*fleetv1.FleetFeedback
 	Selection                    fleet.Selection
 	RequestID                    string
 	Origin                       *fleetv1.FleetMachine
@@ -28,7 +33,8 @@ func (in FleetInputs) key(kind fleetv1.FleetWorkKind, id string) *fleetv1.FleetW
 }
 
 func (in FleetInputs) binding(kind fleetv1.FleetWorkKind, id string, arrived time.Time, argv []string) fleet.Binding {
-	return fleet.Binding{Selection: in.Selection, RequestID: in.RequestID, Arrived: arrived,
+	return fleet.Binding{Submitted: in.Submitted, Provenance: in.Provenance, Prior: in.Prior,
+		Selection: in.Selection, RequestID: in.RequestID, Arrived: arrived,
 		Keys: []*fleetv1.FleetWorkKey{in.key(kind, id)}, Argv: argv, Origin: in.Origin,
 		Runner: in.Runner, Capabilities: in.Capabilities, Policy: in.Policy}
 }
@@ -77,6 +83,12 @@ func (in FleetInputs) Capture(row store.Capture, args CaptureArgs) (fleet.Bindin
 	if !sameInput || args.Commit != row.Commit || !slices.Equal(row.Argv, args.Argv) ||
 		!slices.Equal(row.Briefs, args.Briefs) || !slices.Equal(row.Files, args.Files) {
 		return fleet.Binding{}, errors.New("capture occurrence and invocation disagree")
+	}
+	if args.Estimate != nil {
+		if in.Submitted != nil && !proto.Equal(args.Estimate, in.Submitted) {
+			return fleet.Binding{}, errors.New("capture estimates disagree")
+		}
+		in.Submitted = args.Estimate
 	}
 	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, row.ID, row.Created, row.Argv)
 	binding.Files = row.Files

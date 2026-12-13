@@ -563,6 +563,7 @@ func exitOf(exit *fleetv1.Exit) holder.Exit {
 	}
 	if cost := exit.GetCost(); cost != nil {
 		out.Cost = &holder.GateCost{
+			Execution:        cost.GetExecution(),
 			CPUUsec:          cost.GetCpuUsec(),
 			PeakBytes:        cost.GetPeakBytes(),
 			GPU:              gpuUseOf(cost.GetGpu()),

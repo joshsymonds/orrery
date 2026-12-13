@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -149,6 +150,8 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	Submitted  *fleetv1.FleetDimensions `json:"submitted,omitempty"`
+	Provenance *fleetv1.FleetProvenance `json:"provenance,omitempty"`
 	Project    string
 	Pools      []pools.Pool
 	Needs      []Need
@@ -1018,6 +1021,9 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
 // stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
+	if req.Submitted != nil || req.Provenance != nil {
+		return fmt.Errorf("%w: requester estimates unavailable", ErrRefused)
+	}
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
 	// and the broker's own work must not be cut short by the caller leaving.
 	storeCtx := context.WithoutCancel(ctx)

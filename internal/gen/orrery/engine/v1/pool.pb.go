@@ -7,6 +7,7 @@
 package enginev1
 
 import (
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -36,7 +37,8 @@ type AcquireRequest struct {
 	// new request.
 	GrantId string `protobuf:"bytes,5,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
 	// The argv of the command the grant is for, as Status shows it. Empty when the client sends none.
-	Command       []string `protobuf:"bytes,6,rep,name=command,proto3" json:"command,omitempty"`
+	Command       []string            `protobuf:"bytes,6,rep,name=command,proto3" json:"command,omitempty"`
+	Estimate      *v1.FleetDimensions `protobuf:"bytes,7,opt,name=estimate,proto3" json:"estimate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,6 +111,13 @@ func (x *AcquireRequest) GetGrantId() string {
 func (x *AcquireRequest) GetCommand() []string {
 	if x != nil {
 		return x.Command
+	}
+	return nil
+}
+
+func (x *AcquireRequest) GetEstimate() *v1.FleetDimensions {
+	if x != nil {
+		return x.Estimate
 	}
 	return nil
 }
@@ -452,7 +461,9 @@ type AcquireGranted struct {
 	// The grant's id. A client that reconnects after orreryd restarts gives it back in grant_id to reclaim the grant.
 	GrantId string `protobuf:"bytes,1,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
 	// The members granted, for each pool a need named.
-	Pools         []*PoolMembers `protobuf:"bytes,2,rep,name=pools,proto3" json:"pools,omitempty"`
+	Pools         []*PoolMembers      `protobuf:"bytes,2,rep,name=pools,proto3" json:"pools,omitempty"`
+	Prior         []*v1.FleetFeedback `protobuf:"bytes,3,rep,name=prior,proto3" json:"prior,omitempty"`
+	RequestId     string              `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -499,6 +510,20 @@ func (x *AcquireGranted) GetPools() []*PoolMembers {
 		return x.Pools
 	}
 	return nil
+}
+
+func (x *AcquireGranted) GetPrior() []*v1.FleetFeedback {
+	if x != nil {
+		return x.Prior
+	}
+	return nil
+}
+
+func (x *AcquireGranted) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
 }
 
 // PoolMembers names the members granted from one pool.
@@ -884,7 +909,8 @@ type HostSample struct {
 	GateSliceMemoryBytes int64 `protobuf:"varint,10,opt,name=gate_slice_memory_bytes,json=gateSliceMemoryBytes,proto3" json:"gate_slice_memory_bytes,omitempty"`
 	// The unix seconds the first of the failed samples that run up to this one was taken, so the host's state has not
 	// been read since then, when read is false; 0 when read is true.
-	UnreadSince   int64 `protobuf:"varint,11,opt,name=unread_since,json=unreadSince,proto3" json:"unread_since,omitempty"`
+	UnreadSince   int64           `protobuf:"varint,11,opt,name=unread_since,json=unreadSince,proto3" json:"unread_since,omitempty"`
+	Sample        *v1.FleetSample `protobuf:"bytes,12,opt,name=sample,proto3" json:"sample,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -994,6 +1020,13 @@ func (x *HostSample) GetUnreadSince() int64 {
 		return x.UnreadSince
 	}
 	return 0
+}
+
+func (x *HostSample) GetSample() *v1.FleetSample {
+	if x != nil {
+		return x.Sample
+	}
+	return nil
 }
 
 // PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
@@ -1166,7 +1199,10 @@ type PoolHolder struct {
 	// The unix seconds the grant was granted.
 	Since int64 `protobuf:"varint,5,opt,name=since,proto3" json:"since,omitempty"`
 	// Whether the grant is stopping, because one of its members is held.
-	Stopping      bool `protobuf:"varint,6,opt,name=stopping,proto3" json:"stopping,omitempty"`
+	Stopping      bool                `protobuf:"varint,6,opt,name=stopping,proto3" json:"stopping,omitempty"`
+	RequestId     string              `protobuf:"bytes,7,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Submitted     *v1.FleetDimensions `protobuf:"bytes,8,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	Provenance    *v1.FleetProvenance `protobuf:"bytes,9,opt,name=provenance,proto3" json:"provenance,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1243,6 +1279,27 @@ func (x *PoolHolder) GetStopping() bool {
 	return false
 }
 
+func (x *PoolHolder) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *PoolHolder) GetSubmitted() *v1.FleetDimensions {
+	if x != nil {
+		return x.Submitted
+	}
+	return nil
+}
+
+func (x *PoolHolder) GetProvenance() *v1.FleetProvenance {
+	if x != nil {
+		return x.Provenance
+	}
+	return nil
+}
+
 // PoolWaiter is one request waiting for a pool.
 type PoolWaiter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1264,7 +1321,10 @@ type PoolWaiter struct {
 	// The CPU time in microseconds the request's command is expected to use.
 	ExpectedCpuUsec int64 `protobuf:"varint,8,opt,name=expected_cpu_usec,json=expectedCpuUsec,proto3" json:"expected_cpu_usec,omitempty"`
 	// Whether the expectation was measured rather than estimated.
-	ExpectedMeasured bool `protobuf:"varint,9,opt,name=expected_measured,json=expectedMeasured,proto3" json:"expected_measured,omitempty"`
+	ExpectedMeasured bool                `protobuf:"varint,9,opt,name=expected_measured,json=expectedMeasured,proto3" json:"expected_measured,omitempty"`
+	RequestId        string              `protobuf:"bytes,10,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Submitted        *v1.FleetDimensions `protobuf:"bytes,11,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	Provenance       *v1.FleetProvenance `protobuf:"bytes,12,opt,name=provenance,proto3" json:"provenance,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1360,6 +1420,27 @@ func (x *PoolWaiter) GetExpectedMeasured() bool {
 		return x.ExpectedMeasured
 	}
 	return false
+}
+
+func (x *PoolWaiter) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *PoolWaiter) GetSubmitted() *v1.FleetDimensions {
+	if x != nil {
+		return x.Submitted
+	}
+	return nil
+}
+
+func (x *PoolWaiter) GetProvenance() *v1.FleetProvenance {
+	if x != nil {
+		return x.Provenance
+	}
+	return nil
 }
 
 // PoolHold is one owner hold: a member of a host that no grant may take.
@@ -1615,7 +1696,7 @@ var File_orrery_engine_v1_pool_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/pool.proto\x12\x10orrery.engine.v1\"\xe8\x01\n" +
+	"\x1borrery/engine/v1/pool.proto\x12\x10orrery.engine.v1\x1a\x1borrery/fleet/v1/fleet.proto\"\xa6\x02\n" +
 	"\x0eAcquireRequest\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x126\n" +
 	"\x05pools\x18\x02 \x03(\v2 .orrery.engine.v1.PoolDefinitionR\x05pools\x120\n" +
@@ -1623,7 +1704,8 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\n" +
 	"client_pid\x18\x04 \x01(\x05R\tclientPid\x12\x19\n" +
 	"\bgrant_id\x18\x05 \x01(\tR\agrantId\x12\x18\n" +
-	"\acommand\x18\x06 \x03(\tR\acommand\"\xb6\x02\n" +
+	"\acommand\x18\x06 \x03(\tR\acommand\x12<\n" +
+	"\bestimate\x18\a \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\bestimate\"\xb6\x02\n" +
 	"\x0ePoolDefinition\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x10\n" +
@@ -1645,10 +1727,13 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x04stop\x18\x03 \x01(\v2\x1d.orrery.engine.v1.AcquireStopH\x00R\x04stopB\a\n" +
 	"\x05event\"+\n" +
 	"\rAcquireQueued\x12\x1a\n" +
-	"\bposition\x18\x01 \x01(\x05R\bposition\"`\n" +
+	"\bposition\x18\x01 \x01(\x05R\bposition\"\xb5\x01\n" +
 	"\x0eAcquireGranted\x12\x19\n" +
 	"\bgrant_id\x18\x01 \x01(\tR\agrantId\x123\n" +
-	"\x05pools\x18\x02 \x03(\v2\x1d.orrery.engine.v1.PoolMembersR\x05pools\";\n" +
+	"\x05pools\x18\x02 \x03(\v2\x1d.orrery.engine.v1.PoolMembersR\x05pools\x124\n" +
+	"\x05prior\x18\x03 \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\x05prior\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\";\n" +
 	"\vPoolMembers\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x18\n" +
 	"\amembers\x18\x02 \x03(\tR\amembers\"'\n" +
@@ -1674,7 +1759,7 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x04most\x18\n" +
 	" \x01(\x05R\x04most\x12\x1d\n" +
 	"\n" +
-	"list_error\x18\v \x01(\tR\tlistError\"\x96\x03\n" +
+	"list_error\x18\v \x01(\tR\tlistError\"\xcc\x03\n" +
 	"\n" +
 	"HostSample\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1d\n" +
@@ -1689,7 +1774,8 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x16gate_slice_cpu_percent\x18\t \x01(\x01R\x13gateSliceCpuPercent\x125\n" +
 	"\x17gate_slice_memory_bytes\x18\n" +
 	" \x01(\x03R\x14gateSliceMemoryBytes\x12!\n" +
-	"\funread_since\x18\v \x01(\x03R\vunreadSince\"\xbc\x01\n" +
+	"\funread_since\x18\v \x01(\x03R\vunreadSince\x124\n" +
+	"\x06sample\x18\f \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x06sample\"\xbc\x01\n" +
 	"\n" +
 	"PoolStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
@@ -1702,7 +1788,7 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x124\n" +
 	"\x06holder\x18\x03 \x01(\v2\x1c.orrery.engine.v1.PoolHolderR\x06holder\x12\x1d\n" +
 	"\n" +
-	"held_since\x18\x04 \x01(\x03R\theldSince\"\xac\x01\n" +
+	"held_since\x18\x04 \x01(\x03R\theldSince\"\xcd\x02\n" +
 	"\n" +
 	"PoolHolder\x12\x19\n" +
 	"\bgrant_id\x18\x01 \x01(\tR\agrantId\x12\x18\n" +
@@ -1711,7 +1797,13 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"client_pid\x18\x03 \x01(\x05R\tclientPid\x12\x18\n" +
 	"\acommand\x18\x04 \x03(\tR\acommand\x12\x14\n" +
 	"\x05since\x18\x05 \x01(\x03R\x05since\x12\x1a\n" +
-	"\bstopping\x18\x06 \x01(\bR\bstopping\"\xa9\x02\n" +
+	"\bstopping\x18\x06 \x01(\bR\bstopping\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\a \x01(\tR\trequestId\x12>\n" +
+	"\tsubmitted\x18\b \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tsubmitted\x12@\n" +
+	"\n" +
+	"provenance\x18\t \x01(\v2 .orrery.fleet.v1.FleetProvenanceR\n" +
+	"provenance\"\xca\x03\n" +
 	"\n" +
 	"PoolWaiter\x12\x1a\n" +
 	"\bposition\x18\x01 \x01(\x05R\bposition\x12\x18\n" +
@@ -1722,7 +1814,14 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12.\n" +
 	"\x13expected_peak_bytes\x18\a \x01(\x03R\x11expectedPeakBytes\x12*\n" +
 	"\x11expected_cpu_usec\x18\b \x01(\x03R\x0fexpectedCpuUsec\x12+\n" +
-	"\x11expected_measured\x18\t \x01(\bR\x10expectedMeasured\"L\n" +
+	"\x11expected_measured\x18\t \x01(\bR\x10expectedMeasured\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\n" +
+	" \x01(\tR\trequestId\x12>\n" +
+	"\tsubmitted\x18\v \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tsubmitted\x12@\n" +
+	"\n" +
+	"provenance\x18\f \x01(\v2 .orrery.fleet.v1.FleetProvenanceR\n" +
+	"provenance\"L\n" +
 	"\bPoolHold\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12\x14\n" +
 	"\x05since\x18\x02 \x01(\x03R\x05since\x12\x12\n" +
@@ -1777,34 +1876,45 @@ var file_orrery_engine_v1_pool_proto_goTypes = []any{
 	(*PoolsHoldResponse)(nil),   // 18: orrery.engine.v1.PoolsHoldResponse
 	(*PoolsFreeRequest)(nil),    // 19: orrery.engine.v1.PoolsFreeRequest
 	(*PoolsFreeResponse)(nil),   // 20: orrery.engine.v1.PoolsFreeResponse
+	(*v1.FleetDimensions)(nil),  // 21: orrery.fleet.v1.FleetDimensions
+	(*v1.FleetFeedback)(nil),    // 22: orrery.fleet.v1.FleetFeedback
+	(*v1.FleetSample)(nil),      // 23: orrery.fleet.v1.FleetSample
+	(*v1.FleetProvenance)(nil),  // 24: orrery.fleet.v1.FleetProvenance
 }
 var file_orrery_engine_v1_pool_proto_depIdxs = []int32{
 	1,  // 0: orrery.engine.v1.AcquireRequest.pools:type_name -> orrery.engine.v1.PoolDefinition
 	2,  // 1: orrery.engine.v1.AcquireRequest.needs:type_name -> orrery.engine.v1.PoolNeed
-	4,  // 2: orrery.engine.v1.AcquireResponse.queued:type_name -> orrery.engine.v1.AcquireQueued
-	5,  // 3: orrery.engine.v1.AcquireResponse.granted:type_name -> orrery.engine.v1.AcquireGranted
-	7,  // 4: orrery.engine.v1.AcquireResponse.stop:type_name -> orrery.engine.v1.AcquireStop
-	6,  // 5: orrery.engine.v1.AcquireGranted.pools:type_name -> orrery.engine.v1.PoolMembers
-	12, // 6: orrery.engine.v1.PoolsStatusResponse.pools:type_name -> orrery.engine.v1.PoolStatus
-	16, // 7: orrery.engine.v1.PoolsStatusResponse.holds:type_name -> orrery.engine.v1.PoolHold
-	11, // 8: orrery.engine.v1.PoolsStatusResponse.hosts:type_name -> orrery.engine.v1.HostSample
-	10, // 9: orrery.engine.v1.PoolsStatusResponse.classes:type_name -> orrery.engine.v1.PoolClass
-	13, // 10: orrery.engine.v1.PoolStatus.members:type_name -> orrery.engine.v1.PoolMemberStatus
-	15, // 11: orrery.engine.v1.PoolStatus.waiters:type_name -> orrery.engine.v1.PoolWaiter
-	14, // 12: orrery.engine.v1.PoolMemberStatus.holder:type_name -> orrery.engine.v1.PoolHolder
-	0,  // 13: orrery.engine.v1.Pools.Acquire:input_type -> orrery.engine.v1.AcquireRequest
-	8,  // 14: orrery.engine.v1.Pools.Status:input_type -> orrery.engine.v1.PoolsStatusRequest
-	17, // 15: orrery.engine.v1.Pools.Hold:input_type -> orrery.engine.v1.PoolsHoldRequest
-	19, // 16: orrery.engine.v1.Pools.Free:input_type -> orrery.engine.v1.PoolsFreeRequest
-	3,  // 17: orrery.engine.v1.Pools.Acquire:output_type -> orrery.engine.v1.AcquireResponse
-	9,  // 18: orrery.engine.v1.Pools.Status:output_type -> orrery.engine.v1.PoolsStatusResponse
-	18, // 19: orrery.engine.v1.Pools.Hold:output_type -> orrery.engine.v1.PoolsHoldResponse
-	20, // 20: orrery.engine.v1.Pools.Free:output_type -> orrery.engine.v1.PoolsFreeResponse
-	17, // [17:21] is the sub-list for method output_type
-	13, // [13:17] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	21, // 2: orrery.engine.v1.AcquireRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
+	4,  // 3: orrery.engine.v1.AcquireResponse.queued:type_name -> orrery.engine.v1.AcquireQueued
+	5,  // 4: orrery.engine.v1.AcquireResponse.granted:type_name -> orrery.engine.v1.AcquireGranted
+	7,  // 5: orrery.engine.v1.AcquireResponse.stop:type_name -> orrery.engine.v1.AcquireStop
+	6,  // 6: orrery.engine.v1.AcquireGranted.pools:type_name -> orrery.engine.v1.PoolMembers
+	22, // 7: orrery.engine.v1.AcquireGranted.prior:type_name -> orrery.fleet.v1.FleetFeedback
+	12, // 8: orrery.engine.v1.PoolsStatusResponse.pools:type_name -> orrery.engine.v1.PoolStatus
+	16, // 9: orrery.engine.v1.PoolsStatusResponse.holds:type_name -> orrery.engine.v1.PoolHold
+	11, // 10: orrery.engine.v1.PoolsStatusResponse.hosts:type_name -> orrery.engine.v1.HostSample
+	10, // 11: orrery.engine.v1.PoolsStatusResponse.classes:type_name -> orrery.engine.v1.PoolClass
+	23, // 12: orrery.engine.v1.HostSample.sample:type_name -> orrery.fleet.v1.FleetSample
+	13, // 13: orrery.engine.v1.PoolStatus.members:type_name -> orrery.engine.v1.PoolMemberStatus
+	15, // 14: orrery.engine.v1.PoolStatus.waiters:type_name -> orrery.engine.v1.PoolWaiter
+	14, // 15: orrery.engine.v1.PoolMemberStatus.holder:type_name -> orrery.engine.v1.PoolHolder
+	21, // 16: orrery.engine.v1.PoolHolder.submitted:type_name -> orrery.fleet.v1.FleetDimensions
+	24, // 17: orrery.engine.v1.PoolHolder.provenance:type_name -> orrery.fleet.v1.FleetProvenance
+	21, // 18: orrery.engine.v1.PoolWaiter.submitted:type_name -> orrery.fleet.v1.FleetDimensions
+	24, // 19: orrery.engine.v1.PoolWaiter.provenance:type_name -> orrery.fleet.v1.FleetProvenance
+	0,  // 20: orrery.engine.v1.Pools.Acquire:input_type -> orrery.engine.v1.AcquireRequest
+	8,  // 21: orrery.engine.v1.Pools.Status:input_type -> orrery.engine.v1.PoolsStatusRequest
+	17, // 22: orrery.engine.v1.Pools.Hold:input_type -> orrery.engine.v1.PoolsHoldRequest
+	19, // 23: orrery.engine.v1.Pools.Free:input_type -> orrery.engine.v1.PoolsFreeRequest
+	3,  // 24: orrery.engine.v1.Pools.Acquire:output_type -> orrery.engine.v1.AcquireResponse
+	9,  // 25: orrery.engine.v1.Pools.Status:output_type -> orrery.engine.v1.PoolsStatusResponse
+	18, // 26: orrery.engine.v1.Pools.Hold:output_type -> orrery.engine.v1.PoolsHoldResponse
+	20, // 27: orrery.engine.v1.Pools.Free:output_type -> orrery.engine.v1.PoolsFreeResponse
+	24, // [24:28] is the sub-list for method output_type
+	20, // [20:24] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_pool_proto_init() }

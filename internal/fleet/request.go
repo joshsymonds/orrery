@@ -52,6 +52,9 @@ type Resolver interface {
 // Binding carries the real occurrence keys and independent controller pins.
 // A reproduction has its own key and a reference to the original work.
 type Binding struct {
+	Submitted    *fleetv1.FleetDimensions
+	Provenance   *fleetv1.FleetProvenance
+	Prior        []*fleetv1.FleetFeedback
 	Selection    Selection
 	RequestID    string
 	Arrived      time.Time
@@ -97,6 +100,7 @@ func (LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetReq
 		RequestId: binding.RequestID, Arrived: timestamppb.New(binding.Arrived), Keys: binding.Keys,
 		Argv: binding.Argv, Origin: binding.Origin, Pins: pins, Reproduces: binding.Reproduces,
 		Minimum: binding.Minimum.Wire(), OriginOnly: true,
+		Submitted: binding.Submitted, Provenance: binding.Provenance, Prior: binding.Prior,
 	}
 	if name != "" {
 		pins.Source = resolved.Source
@@ -181,6 +185,9 @@ func allowsFiles(profile Profile, files []string) bool {
 }
 
 func (b Binding) validate() error {
+	if !ValidEstimate(b.Submitted) {
+		return errors.New("invalid submitted estimate")
+	}
 	if strings.TrimSpace(b.RequestID) == "" || b.Arrived.IsZero() || !timestamppb.New(b.Arrived).IsValid() ||
 		!literal(b.Argv) ||
 		!b.Minimum.valid() {

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // procRoot is the procfs a holder reads a gate's processes from, unless a test sets another root.
@@ -217,6 +219,7 @@ func readUptimeUsec(procfs string) (int64, error) {
 // hasIO, ioBytes and ioUnreadable, the total and the number of processes whose I/O could not be read. A waiting
 // observation sets waiting, the reason the run's command has not started, and has no processes.
 type pulseObservation struct {
+	signal *fleetv1.FleetPulse
 	at     time.Time
 	procs  []sampledProc
 	output int64
@@ -350,6 +353,7 @@ func (t *pulseTracker) snapshot() Pulse {
 	}
 	newest, minuteBase := t.history[len(t.history)-1], t.history[0]
 	pulse := Pulse{
+		Signal:                  newest.signal,
 		StallUsec:               newest.at.Sub(t.base.at).Microseconds(),
 		LongestEarlierStallUsec: t.longestEarlierUsec,
 		SampledAt:               newest.at,

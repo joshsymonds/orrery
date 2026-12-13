@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // Env is the environment variable that names the file a run writes its machine information to, in the format Parse
@@ -35,6 +39,8 @@ const ReportEnv = "ORRERY_GATE_REPORT"
 // HeldUsec is the time in microseconds the run's scope's cpu.pressure counts as full. It is nil when the run did not
 // report it.
 type Info struct {
+	// Execution is destination scope cost, not wrapper or transfer cost.
+	Execution     *fleetv1.FleetReadings
 	Machine       string
 	Instance      string
 	LoadStart     *float64
@@ -92,6 +98,7 @@ func (info *Info) setNumber(key, value string) error {
 //	vram_used        the part of the machine's video memory in use, in bytes
 //	gpu_usec         the GPU time of the run's scope, in microseconds
 //	peak_vram_bytes  the video memory peak of the run's scope, in bytes
+//	execution        one-line FleetReadings protobuf JSON, independent of the original scalar keys
 //	held_usec        the time the run's scope's cpu.pressure counts as full, in microseconds
 //
 // A load is a number, the same figure hostload.Read computes as LoadPercent, and gpu_busy is a number of GPUs. The other
@@ -128,24 +135,36 @@ func Parse(data []byte) (Info, error) {
 			given[key] = true
 			continue
 		}
-		switch key {
-		case "machine":
-			info.Machine = value
-		case "instance":
-			info.Instance = value
-		case "load_start", "load_end", "gpu_busy":
-			if err := info.setNumber(key, value); err != nil {
-				return Info{}, err
-			}
-		case "held_usec":
-			n, err := strconv.ParseInt(value, 10, 64)
-			if err != nil {
-				return Info{}, fmt.Errorf("runinfo: %s: %w", key, err)
-			}
-			info.HeldUsec = &n
+		if err := info.setField(key, value); err != nil {
+			return Info{}, err
 		}
 	}
 	info.HasCost = given["cpu_usec"] && given["peak_bytes"]
 	info.HasGPU = given["gpu_usec"] && given["peak_vram_bytes"]
 	return info, nil
+}
+
+func (info *Info) setField(key, value string) error {
+	switch key {
+	case "execution":
+		info.Execution = new(fleetv1.FleetReadings)
+		if err := protojson.Unmarshal([]byte(value), info.Execution); err != nil {
+			return fmt.Errorf("runinfo: execution: %w", err)
+		}
+	case "machine":
+		info.Machine = value
+	case "instance":
+		info.Instance = value
+	case "load_start", "load_end", "gpu_busy":
+		if err := info.setNumber(key, value); err != nil {
+			return err
+		}
+	case "held_usec":
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("runinfo: %s: %w", key, err)
+		}
+		info.HeldUsec = &n
+	}
+	return nil
 }

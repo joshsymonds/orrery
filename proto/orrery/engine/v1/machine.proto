@@ -2,9 +2,14 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/fleet/v1/fleet.proto";
+
 // Machines serves the reads a ruling makes of the machines the fleet runs on: how a machine is doing now, how it has
 // done over a window, and how a command has run. orreryd serves it on the same private socket as Failures.
 service Machines {
+  rpc WardenBoard(WardenBoardRequest) returns (WardenBoardResponse);
+  rpc RunEstimates(RunEstimatesRequest) returns (RunEstimatesResponse);
+
   // MachineNow returns how a machine is doing now: its class, its size, its readings when it has any, and the granted
   // runs on it with their pulses.
   rpc MachineNow(MachineNowRequest) returns (MachineNowResponse);
@@ -22,6 +27,10 @@ service Machines {
 message MachineNowRequest {
   // The machine to read: the name of a heard host, or of a class's instance.
   string machine = 1;
+  SignalPage page = 2;
+  string request = 3;
+  string part = 4;
+  string grant = 5;
 }
 
 // MachineNowResponse carries how a machine is doing now.
@@ -52,6 +61,8 @@ message MachineNowResponse {
 
   // The granted runs on the machine, each with its pulse when it has one.
   repeated MachineRun runs = 9;
+  SignalPageResult page = 11;
+  repeated SignalDetail details = 12;
 }
 
 // MachineReadings is the state of a machine as its readings took it.
@@ -85,6 +96,7 @@ message MachineReadings {
 
   // The video memory in use, in bytes.
   int64 vram_used_bytes = 10;
+  orrery.fleet.v1.FleetSample sample = 11;
 }
 
 // MachineSize is the size of a machine: what it has to run work on.
@@ -133,6 +145,8 @@ message MachineRun {
 
   // The run's pulse as its holder published it; absent when the run has none.
   RunPulse pulse = 10;
+  string request = 11;
+  string attempt = 12;
 }
 
 // RunPulse is a running process's pulse as its holder sampled it: how long the run has stalled, what it waits for, and
@@ -170,6 +184,7 @@ message RunPulse {
 
   // The processes of the run's scope, at most a fixed number of them.
   repeated PulseProcess processes = 11;
+  orrery.fleet.v1.FleetPulse signal = 12;
 }
 
 // PulseProcess is one process of a run's scope, as a pulse sample saw it.
@@ -197,6 +212,11 @@ message MachineHistoryRequest {
 
   // The window's end, in unix milliseconds; 0 for now.
   int64 to_ms = 4;
+  SignalPage page = 5;
+  string request = 6;
+  string part = 7;
+  string grant = 8;
+  repeated string signals = 9;
 }
 
 // MachineHistoryResponse carries how a machine has done over a window.
@@ -221,6 +241,8 @@ message MachineHistoryResponse {
 
   // What the history could not show, such as a window with no readings; empty when it shows all it was asked for.
   string note = 7;
+  SignalPageResult page = 11;
+  repeated SignalDetail details = 12;
 }
 
 // HistoryRow is one bucket of a machine's history: the readings taken in it, with the low, mean and high of each value.
@@ -242,6 +264,7 @@ message HistoryRow {
 
   // The CPUs the granted runs are expected to keep busy.
   Spread gate_cpu_cores = 6;
+  repeated orrery.fleet.v1.FleetSample samples_detail = 7;
 }
 
 // Spread is the low, mean and high of a value over the readings of a bucket.
@@ -291,6 +314,9 @@ message CommandMetricsRequest {
 
   // The most runs to list, newest first.
   int64 count = 4;
+  SignalPage page = 5;
+  string request = 6;
+  string part = 7;
 }
 
 // CommandMetricsResponse carries how a command has run in a project.
@@ -306,6 +332,8 @@ message CommandMetricsResponse {
 
   // The rulings made on the grants of those runs, newest first.
   repeated RunRulingRecord rulings = 4;
+  SignalPageResult page = 11;
+  repeated SignalDetail details = 12;
 }
 
 // CommandRun is one run of a command, as its process run recorded it.
@@ -369,6 +397,9 @@ message CommandRun {
 
   // The last ruling made on the run's grant while the run ran; absent when none was made.
   RunRulingRecord last_ruling = 20;
+  orrery.fleet.v1.FleetFeedback feedback = 21;
+  string request = 22;
+  string attempt = 23;
 }
 
 // RunRulingRecord is a ruling made on a grant's run: what was chosen, who chose it, and the line that woke the ruling.
@@ -396,4 +427,82 @@ message RunRulingRecord {
 
   // When the grant's run is next to be looked at, in unix milliseconds; 0 for none.
   int64 next_look_ms = 8;
+}
+
+// Omit for the first page. Continuations bind caller, filters, snapshot and order.
+// A stale binding returns failed_precondition; denial returns permission_denied, with no rows.
+message SignalPage {
+  string snapshot = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+
+message SignalPageResult {
+  string snapshot = 1;
+  string next_cursor = 2;
+  uint64 total = 3;
+  uint64 omitted = 4;
+  int64 as_of_ms = 5;
+}
+
+// Opaque detail key within the snapshot. Text and argv are redacted before paging.
+message SignalDetail {
+  string key = 1;
+  string kind = 2;
+  string source = 3;
+  string text = 4;
+  repeated string argv = 5;
+  orrery.fleet.v1.FleetEvidence dump = 6;
+  RunRulingRecord ruling = 7;
+}
+
+message WardenBoardRequest {
+  SignalPage page = 1;
+  string request = 2;
+  string grant = 3;
+  string part = 4;
+  string key = 5;
+  string machine = 6;
+}
+
+message WardenBoardResponse {
+  SignalPageResult page = 1;
+  repeated WardenEntry entries = 2;
+  repeated SignalDetail details = 3;
+  map<string, uint64> counts = 4;
+}
+
+message WardenEntry {
+  string request = 1;
+  string grant = 2;
+  string attempt = 3;
+  string project = 4;
+  string state = 5;
+  string reason = 6;
+  int64 since_ms = 7;
+  string machine = 8;
+  orrery.fleet.v1.FleetSample sample = 9;
+  orrery.fleet.v1.FleetDimensions available = 10;
+  orrery.fleet.v1.FleetDimensions minimum = 11;
+  orrery.fleet.v1.FleetFeedback feedback = 12;
+  RunPulse pulse = 13;
+  repeated string detail_keys = 14;
+  optional double cost_usd = 15;
+  int64 next_look_ms = 16;
+}
+
+message RunEstimatesRequest {
+  SignalPage page = 1;
+  string request = 2;
+  string grant = 3;
+  string project = 4;
+  string workload = 5;
+  string environment = 6;
+  // Filter only: self or comparable project work. Never grants project access.
+  string scope = 7;
+}
+
+message RunEstimatesResponse {
+  SignalPageResult page = 1;
+  repeated orrery.fleet.v1.FleetFeedback attempts = 2;
 }

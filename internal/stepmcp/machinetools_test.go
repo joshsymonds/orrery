@@ -9,22 +9,28 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // fakeMachines answers the machine calls with the configured replies and records each request. Its err, when set,
 // answers every call.
 type fakeMachines struct {
-	mu           sync.Mutex
-	nows         []*v1.MachineNowRequest
-	histories    []*v1.MachineHistoryRequest
-	metrics      []*v1.CommandMetricsRequest
-	nowReply     *v1.MachineNowResponse
-	historyReply *v1.MachineHistoryResponse
-	metricsReply *v1.CommandMetricsResponse
-	err          error
+	mu             sync.Mutex
+	boards         []*v1.WardenBoardRequest
+	estimates      []*v1.RunEstimatesRequest
+	boardReply     *v1.WardenBoardResponse
+	estimatesReply *v1.RunEstimatesResponse
+	nows           []*v1.MachineNowRequest
+	histories      []*v1.MachineHistoryRequest
+	metrics        []*v1.CommandMetricsRequest
+	nowReply       *v1.MachineNowResponse
+	historyReply   *v1.MachineHistoryResponse
+	metricsReply   *v1.CommandMetricsResponse
+	err            error
 }
 
 func (f *fakeMachines) MachineNow(
@@ -66,6 +72,32 @@ func (f *fakeMachines) CommandMetrics(
 	return connect.NewResponse(f.metricsReply), nil
 }
 
+func (f *fakeMachines) WardenBoard(
+	_ context.Context,
+	req *connect.Request[v1.WardenBoardRequest],
+) (*connect.Response[v1.WardenBoardResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.boards = append(f.boards, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.boardReply), nil
+}
+
+func (f *fakeMachines) RunEstimates(
+	_ context.Context,
+	req *connect.Request[v1.RunEstimatesRequest],
+) (*connect.Response[v1.RunEstimatesResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.estimates = append(f.estimates, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.estimatesReply), nil
+}
+
 // stepPeerWith serves the step server of a table built with opts, and completes the handshake.
 func stepPeerWith(t *testing.T, opts ...Option) *peer {
 	t.Helper()
@@ -93,7 +125,15 @@ func TestRulingToolsStepServerListsTheReadsAndNotFailureSet(t *testing.T) {
 		t.Fatalf("decode tools/list: %v", err)
 	}
 	names := sortedToolNames(listed.Tools)
-	reads := []string{"machine_now", "machine_history", "command_metrics", "failure_list", "failure_get"}
+	reads := []string{
+		"machine_now",
+		"machine_history",
+		"command_metrics",
+		"warden_board",
+		"run_estimates",
+		"failure_list",
+		"failure_get",
+	}
 	for _, want := range reads {
 		if !slices.Contains(names, want) {
 			t.Errorf("step server tools/list lacks %s; it lists %v", want, names)
@@ -265,4 +305,71 @@ func (f *fakeMachines) metricsRequests() []*v1.CommandMetricsRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.metrics)
+}
+
+func TestFleetSignals_StepTools(t *testing.T) {
+	t.Parallel()
+	machines := &fakeMachines{boardReply: &v1.WardenBoardResponse{Page: &v1.SignalPageResult{NextCursor: "next"}},
+		estimatesReply: &v1.RunEstimatesResponse{Page: &v1.SignalPageResult{Snapshot: "snap"}}}
+	p := stepPeerWith(t, WithMachines(machines))
+	for _, name := range []string{"warden_board", "run_estimates"} {
+		if got := p.tool(name, `{"session":"forged"}`); !got.isError {
+			t.Fatalf("%s accepted authority", name)
+		}
+		if got := p.tool(name, `{"page":{"role":"forged"}}`); !got.isError {
+			t.Fatalf("%s accepted nested authority", name)
+		}
+	}
+	board := p.tool("warden_board", `{"part":"dump","key":"d"}`)
+	estimates := p.tool("run_estimates", `{"page":{"snapshot":"snap","cursor":"next"}}`)
+	var b v1.WardenBoardResponse
+	var e v1.RunEstimatesResponse
+	if board.isError || estimates.isError || protojson.Unmarshal([]byte(board.text), &b) != nil ||
+		protojson.Unmarshal([]byte(estimates.text), &e) != nil ||
+		!proto.Equal(&b, machines.boardReply) ||
+		!proto.Equal(&e, machines.estimatesReply) {
+		t.Fatalf("board=%v estimates=%v", board, estimates)
+	}
+	machines.mu.Lock()
+	defer machines.mu.Unlock()
+	if len(machines.boards) != 1 || machines.boards[0].GetKey() != "d" || len(machines.estimates) != 1 ||
+		machines.estimates[0].GetPage().GetCursor() != "next" {
+		t.Fatalf("board calls=%v estimate calls=%v", machines.boards, machines.estimates)
+	}
+}
+
+func TestFleetSignals_CaptureSizing(t *testing.T) {
+	t.Parallel()
+	fake := newCaptureFake()
+	fake.captureReply.RequestId = "request"
+	fake.captureReply.Prior = []*fleetv1.FleetFeedback{{
+		AttemptId: "earlier", SignedError: &fleetv1.FleetDimensions{GpuCount: proto.Int64(-1)},
+	}}
+	p := newPeerWithEvidence(t, nil, nil, fake)
+	const prefix = `{"commit":"rev","argv":["check"],"briefs":["b"],`
+	for _, invalid := range []string{
+		`"gpus":0.5}`, `"memory":-1}`, `"cores":1e999}`, `"role":"warden"}`,
+		`"Cores":2}`, `"cores":2,"cores":null}`, `"argv":["other"]}`,
+	} {
+		if got := p.tool("evidence_capture", prefix+invalid); !got.isError {
+			t.Fatalf("accepted %s", invalid)
+		}
+	}
+	got := p.tool("evidence_capture", prefix+`"cores":0.5,"gpus":0,"vram":12}`)
+	var reply v1.CaptureEvidenceResponse
+	decoder := protojson.UnmarshalOptions{DiscardUnknown: true} // The tool adds its next instruction.
+	err := decoder.Unmarshal([]byte(got.text), &reply)
+	if got.isError || err != nil || !proto.Equal(&reply, fake.captureReply) {
+		t.Fatalf("capture acknowledgement lost prior feedback: %s, %v", got.text, err)
+	}
+	calls, _ := fake.received()
+	if len(calls) != 1 {
+		t.Fatalf("capture calls=%v", calls)
+	}
+	estimate := calls[0].GetEstimate()
+	if estimate.GetCpuCores() != 0.5 || estimate.GpuCount == nil || estimate.GetGpuCount() != 0 ||
+		estimate.RamBytes != nil ||
+		estimate.GetVramBytes() != 12 {
+		t.Fatalf("estimate lost optional dimensions: %v", estimate)
+	}
 }

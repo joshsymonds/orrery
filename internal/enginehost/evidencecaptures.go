@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -58,11 +60,12 @@ const (
 // CaptureArgs is what a capture runs: the argv of its command, at the commit it runs at, under the project runner it
 // names. Briefs are the ids of the evidence runs it answers, and Files are the repository files it keeps.
 type CaptureArgs struct {
-	Commit string
-	Argv   []string
-	Runner string
-	Briefs []string
-	Files  []string
+	Estimate *fleetv1.FleetDimensions
+	Commit   string
+	Argv     []string
+	Runner   string
+	Briefs   []string
+	Files    []string
 }
 
 // CaptureStore is the store a capture records captures in and reads its briefs with. *store.Store satisfies it.
@@ -207,17 +210,27 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 	}
 }
 
+func (c *Captures) checkCapture(ctx context.Context, caller string, args CaptureArgs) error {
+	if args.Estimate != nil {
+		return fleet.ErrSignalsUnavailable
+	}
+	if err := c.requireRunningStep(ctx, caller); err != nil {
+		return err
+	}
+	if len(args.Argv) == 0 {
+		return captureRefused("argv: empty")
+	}
+	if len(args.Briefs) == 0 {
+		return captureRefused("briefs: none named")
+	}
+	return nil
+}
+
 // Capture runs the command in args for the caller session, which names the step asking for it, and records it as a capture. A
 // request that is refused matches ErrCaptureRefused and records nothing. It returns the capture as stored.
 func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs) (store.Capture, error) {
-	if err := c.requireRunningStep(ctx, caller); err != nil {
+	if err := c.checkCapture(ctx, caller, args); err != nil {
 		return store.Capture{}, err
-	}
-	if len(args.Argv) == 0 {
-		return store.Capture{}, captureRefused("argv: empty")
-	}
-	if len(args.Briefs) == 0 {
-		return store.Capture{}, captureRefused("briefs: none named")
 	}
 	epic, limit, afterRelease, err := c.briefsOf(ctx, args.Briefs)
 	if err != nil {

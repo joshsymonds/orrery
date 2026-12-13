@@ -338,6 +338,22 @@
             "type": "string"
           },
           "description": "repository-relative paths of the files to keep"
+        },
+        "cores": {
+          "type": "number",
+          "description": "estimated CPU cores, fractional allowed"
+        },
+        "memory": {
+          "type": "integer",
+          "description": "estimated peak RAM in bytes"
+        },
+        "gpus": {
+          "type": "integer",
+          "description": "estimated whole GPU device count"
+        },
+        "vram": {
+          "type": "integer",
+          "description": "estimated peak VRAM in bytes"
         }
       },
       "required": [
@@ -521,6 +537,36 @@
         "machine": {
           "type": "string",
           "description": "the machine to read: the name of a heard host, or of a class's instance"
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "string",
+              "description": "snapshot returned by the first page"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor for the same snapshot and filters"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "maximum rows"
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "string",
+          "description": "request id"
+        },
+        "grant": {
+          "type": "string",
+          "description": "grant id"
+        },
+        "part": {
+          "type": "string",
+          "description": "detail section to read"
         }
       },
       "required": [
@@ -550,6 +596,43 @@
         "toMs": {
           "type": "integer",
           "description": "the window's end in unix milliseconds; 0 for now"
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "string",
+              "description": "snapshot returned by the first page"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor for the same snapshot and filters"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "maximum rows"
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "string",
+          "description": "request id"
+        },
+        "grant": {
+          "type": "string",
+          "description": "grant id"
+        },
+        "part": {
+          "type": "string",
+          "description": "detail section to read"
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "metric paths to include"
         }
       },
       "required": [
@@ -582,6 +665,134 @@
         "count": {
           "type": "integer",
           "description": "the most runs to list, newest first"
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "string",
+              "description": "snapshot returned by the first page"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor for the same snapshot and filters"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "maximum rows"
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "string",
+          "description": "request id"
+        },
+        "part": {
+          "type": "string",
+          "description": "detail section to read"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "warden_board",
+    "description": "Page the authorized fleet snapshot by request, grant or machine. Use part and key for argv, guidance, ruling or dump detail.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "string",
+              "description": "snapshot returned by the first page"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor for the same snapshot and filters"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "maximum rows"
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "string",
+          "description": "request id"
+        },
+        "grant": {
+          "type": "string",
+          "description": "grant id"
+        },
+        "part": {
+          "type": "string",
+          "description": "detail section to read"
+        },
+        "key": {
+          "type": "string",
+          "description": "detail key from the board"
+        },
+        "machine": {
+          "type": "string",
+          "description": "machine name"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "run_estimates",
+    "description": "Page authorized attempts, submitted estimates, sizing sources, measured costs and signed actual-minus-submitted errors.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "string",
+              "description": "snapshot returned by the first page"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor for the same snapshot and filters"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "maximum rows"
+            }
+          },
+          "additionalProperties": false
+        },
+        "request": {
+          "type": "string",
+          "description": "request id"
+        },
+        "grant": {
+          "type": "string",
+          "description": "grant id"
+        },
+        "project": {
+          "type": "string",
+          "description": "authorized project filter"
+        },
+        "workload": {
+          "type": "string",
+          "description": "workload identity"
+        },
+        "environment": {
+          "type": "string",
+          "description": "environment identity"
+        },
+        "scope": {
+          "type": "string",
+          "description": "self or project; does not confer access"
         }
       },
       "required": [],

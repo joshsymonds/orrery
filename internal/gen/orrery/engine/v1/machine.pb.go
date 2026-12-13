@@ -7,6 +7,7 @@
 package enginev1
 
 import (
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -25,7 +26,11 @@ const (
 type MachineNowRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine to read: the name of a heard host, or of a class's instance.
-	Machine       string `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
+	Machine       string      `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
+	Page          *SignalPage `protobuf:"bytes,2,opt,name=page,proto3" json:"page,omitempty"`
+	Request       string      `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	Part          string      `protobuf:"bytes,4,opt,name=part,proto3" json:"part,omitempty"`
+	Grant         string      `protobuf:"bytes,5,opt,name=grant,proto3" json:"grant,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -67,6 +72,34 @@ func (x *MachineNowRequest) GetMachine() string {
 	return ""
 }
 
+func (x *MachineNowRequest) GetPage() *SignalPage {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *MachineNowRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *MachineNowRequest) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *MachineNowRequest) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
 // MachineNowResponse carries how a machine is doing now.
 type MachineNowResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -87,7 +120,9 @@ type MachineNowResponse struct {
 	// The machine's size: its CPUs, memory, GPUs and video memory.
 	Size *MachineSize `protobuf:"bytes,8,opt,name=size,proto3" json:"size,omitempty"`
 	// The granted runs on the machine, each with its pulse when it has one.
-	Runs          []*MachineRun `protobuf:"bytes,9,rep,name=runs,proto3" json:"runs,omitempty"`
+	Runs          []*MachineRun     `protobuf:"bytes,9,rep,name=runs,proto3" json:"runs,omitempty"`
+	Page          *SignalPageResult `protobuf:"bytes,11,opt,name=page,proto3" json:"page,omitempty"`
+	Details       []*SignalDetail   `protobuf:"bytes,12,rep,name=details,proto3" json:"details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -185,6 +220,20 @@ func (x *MachineNowResponse) GetRuns() []*MachineRun {
 	return nil
 }
 
+func (x *MachineNowResponse) GetPage() *SignalPageResult {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *MachineNowResponse) GetDetails() []*SignalDetail {
+	if x != nil {
+		return x.Details
+	}
+	return nil
+}
+
 // MachineReadings is the state of a machine as its readings took it.
 type MachineReadings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -207,7 +256,8 @@ type MachineReadings struct {
 	// The machine's total video memory, in bytes.
 	VramBytes int64 `protobuf:"varint,9,opt,name=vram_bytes,json=vramBytes,proto3" json:"vram_bytes,omitempty"`
 	// The video memory in use, in bytes.
-	VramUsedBytes int64 `protobuf:"varint,10,opt,name=vram_used_bytes,json=vramUsedBytes,proto3" json:"vram_used_bytes,omitempty"`
+	VramUsedBytes int64           `protobuf:"varint,10,opt,name=vram_used_bytes,json=vramUsedBytes,proto3" json:"vram_used_bytes,omitempty"`
+	Sample        *v1.FleetSample `protobuf:"bytes,11,opt,name=sample,proto3" json:"sample,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -312,6 +362,13 @@ func (x *MachineReadings) GetVramUsedBytes() int64 {
 	return 0
 }
 
+func (x *MachineReadings) GetSample() *v1.FleetSample {
+	if x != nil {
+		return x.Sample
+	}
+	return nil
+}
+
 // MachineSize is the size of a machine: what it has to run work on.
 type MachineSize struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -408,6 +465,8 @@ type MachineRun struct {
 	AgeSeconds int64 `protobuf:"varint,9,opt,name=age_seconds,json=ageSeconds,proto3" json:"age_seconds,omitempty"`
 	// The run's pulse as its holder published it; absent when the run has none.
 	Pulse         *RunPulse `protobuf:"bytes,10,opt,name=pulse,proto3" json:"pulse,omitempty"`
+	Request       string    `protobuf:"bytes,11,opt,name=request,proto3" json:"request,omitempty"`
+	Attempt       string    `protobuf:"bytes,12,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -512,6 +571,20 @@ func (x *MachineRun) GetPulse() *RunPulse {
 	return nil
 }
 
+func (x *MachineRun) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *MachineRun) GetAttempt() string {
+	if x != nil {
+		return x.Attempt
+	}
+	return ""
+}
+
 // RunPulse is a running process's pulse as its holder sampled it: how long the run has stalled, what it waits for, and
 // what its scope has used and printed.
 type RunPulse struct {
@@ -538,6 +611,7 @@ type RunPulse struct {
 	ProcessCount int32 `protobuf:"varint,10,opt,name=process_count,json=processCount,proto3" json:"process_count,omitempty"`
 	// The processes of the run's scope, at most a fixed number of them.
 	Processes     []*PulseProcess `protobuf:"bytes,11,rep,name=processes,proto3" json:"processes,omitempty"`
+	Signal        *v1.FleetPulse  `protobuf:"bytes,12,opt,name=signal,proto3" json:"signal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -649,6 +723,13 @@ func (x *RunPulse) GetProcesses() []*PulseProcess {
 	return nil
 }
 
+func (x *RunPulse) GetSignal() *v1.FleetPulse {
+	if x != nil {
+		return x.Signal
+	}
+	return nil
+}
+
 // PulseProcess is one process of a run's scope, as a pulse sample saw it.
 type PulseProcess struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -723,7 +804,12 @@ type MachineHistoryRequest struct {
 	// The window's start, in unix milliseconds; 0 to count back from to or from now.
 	FromMs int64 `protobuf:"varint,3,opt,name=from_ms,json=fromMs,proto3" json:"from_ms,omitempty"`
 	// The window's end, in unix milliseconds; 0 for now.
-	ToMs          int64 `protobuf:"varint,4,opt,name=to_ms,json=toMs,proto3" json:"to_ms,omitempty"`
+	ToMs          int64       `protobuf:"varint,4,opt,name=to_ms,json=toMs,proto3" json:"to_ms,omitempty"`
+	Page          *SignalPage `protobuf:"bytes,5,opt,name=page,proto3" json:"page,omitempty"`
+	Request       string      `protobuf:"bytes,6,opt,name=request,proto3" json:"request,omitempty"`
+	Part          string      `protobuf:"bytes,7,opt,name=part,proto3" json:"part,omitempty"`
+	Grant         string      `protobuf:"bytes,8,opt,name=grant,proto3" json:"grant,omitempty"`
+	Signals       []string    `protobuf:"bytes,9,rep,name=signals,proto3" json:"signals,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -786,6 +872,41 @@ func (x *MachineHistoryRequest) GetToMs() int64 {
 	return 0
 }
 
+func (x *MachineHistoryRequest) GetPage() *SignalPage {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *MachineHistoryRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *MachineHistoryRequest) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *MachineHistoryRequest) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *MachineHistoryRequest) GetSignals() []string {
+	if x != nil {
+		return x.Signals
+	}
+	return nil
+}
+
 // MachineHistoryResponse carries how a machine has done over a window.
 type MachineHistoryResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -802,7 +923,9 @@ type MachineHistoryResponse struct {
 	// The granted runs that loaded the machine in the window, oldest first.
 	RunLoads []*RunLoad `protobuf:"bytes,6,rep,name=run_loads,json=runLoads,proto3" json:"run_loads,omitempty"`
 	// What the history could not show, such as a window with no readings; empty when it shows all it was asked for.
-	Note          string `protobuf:"bytes,7,opt,name=note,proto3" json:"note,omitempty"`
+	Note          string            `protobuf:"bytes,7,opt,name=note,proto3" json:"note,omitempty"`
+	Page          *SignalPageResult `protobuf:"bytes,11,opt,name=page,proto3" json:"page,omitempty"`
+	Details       []*SignalDetail   `protobuf:"bytes,12,rep,name=details,proto3" json:"details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -886,6 +1009,20 @@ func (x *MachineHistoryResponse) GetNote() string {
 	return ""
 }
 
+func (x *MachineHistoryResponse) GetPage() *SignalPageResult {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *MachineHistoryResponse) GetDetails() []*SignalDetail {
+	if x != nil {
+		return x.Details
+	}
+	return nil
+}
+
 // HistoryRow is one bucket of a machine's history: the readings taken in it, with the low, mean and high of each value.
 type HistoryRow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -900,7 +1037,8 @@ type HistoryRow struct {
 	// The memory in use, in bytes.
 	MemUsedBytes *Spread `protobuf:"bytes,5,opt,name=mem_used_bytes,json=memUsedBytes,proto3" json:"mem_used_bytes,omitempty"`
 	// The CPUs the granted runs are expected to keep busy.
-	GateCpuCores  *Spread `protobuf:"bytes,6,opt,name=gate_cpu_cores,json=gateCpuCores,proto3" json:"gate_cpu_cores,omitempty"`
+	GateCpuCores  *Spread           `protobuf:"bytes,6,opt,name=gate_cpu_cores,json=gateCpuCores,proto3" json:"gate_cpu_cores,omitempty"`
+	SamplesDetail []*v1.FleetSample `protobuf:"bytes,7,rep,name=samples_detail,json=samplesDetail,proto3" json:"samples_detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -973,6 +1111,13 @@ func (x *HistoryRow) GetMemUsedBytes() *Spread {
 func (x *HistoryRow) GetGateCpuCores() *Spread {
 	if x != nil {
 		return x.GateCpuCores
+	}
+	return nil
+}
+
+func (x *HistoryRow) GetSamplesDetail() []*v1.FleetSample {
+	if x != nil {
+		return x.SamplesDetail
 	}
 	return nil
 }
@@ -1143,7 +1288,10 @@ type CommandMetricsRequest struct {
 	// The project the command runs in; used with argv when grant is empty.
 	Project string `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
 	// The most runs to list, newest first.
-	Count         int64 `protobuf:"varint,4,opt,name=count,proto3" json:"count,omitempty"`
+	Count         int64       `protobuf:"varint,4,opt,name=count,proto3" json:"count,omitempty"`
+	Page          *SignalPage `protobuf:"bytes,5,opt,name=page,proto3" json:"page,omitempty"`
+	Request       string      `protobuf:"bytes,6,opt,name=request,proto3" json:"request,omitempty"`
+	Part          string      `protobuf:"bytes,7,opt,name=part,proto3" json:"part,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1206,6 +1354,27 @@ func (x *CommandMetricsRequest) GetCount() int64 {
 	return 0
 }
 
+func (x *CommandMetricsRequest) GetPage() *SignalPage {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *CommandMetricsRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *CommandMetricsRequest) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
 // CommandMetricsResponse carries how a command has run in a project.
 type CommandMetricsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1217,6 +1386,8 @@ type CommandMetricsResponse struct {
 	Runs []*CommandRun `protobuf:"bytes,3,rep,name=runs,proto3" json:"runs,omitempty"`
 	// The rulings made on the grants of those runs, newest first.
 	Rulings       []*RunRulingRecord `protobuf:"bytes,4,rep,name=rulings,proto3" json:"rulings,omitempty"`
+	Page          *SignalPageResult  `protobuf:"bytes,11,opt,name=page,proto3" json:"page,omitempty"`
+	Details       []*SignalDetail    `protobuf:"bytes,12,rep,name=details,proto3" json:"details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1279,6 +1450,20 @@ func (x *CommandMetricsResponse) GetRulings() []*RunRulingRecord {
 	return nil
 }
 
+func (x *CommandMetricsResponse) GetPage() *SignalPageResult {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *CommandMetricsResponse) GetDetails() []*SignalDetail {
+	if x != nil {
+		return x.Details
+	}
+	return nil
+}
+
 // CommandRun is one run of a command, as its process run recorded it.
 type CommandRun struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1321,7 +1506,10 @@ type CommandRun struct {
 	// The machine's one-minute load, as a percent of its CPUs, when the run ended; absent when not reported.
 	MachineLoadEnd *float64 `protobuf:"fixed64,19,opt,name=machine_load_end,json=machineLoadEnd,proto3,oneof" json:"machine_load_end,omitempty"`
 	// The last ruling made on the run's grant while the run ran; absent when none was made.
-	LastRuling    *RunRulingRecord `protobuf:"bytes,20,opt,name=last_ruling,json=lastRuling,proto3" json:"last_ruling,omitempty"`
+	LastRuling    *RunRulingRecord  `protobuf:"bytes,20,opt,name=last_ruling,json=lastRuling,proto3" json:"last_ruling,omitempty"`
+	Feedback      *v1.FleetFeedback `protobuf:"bytes,21,opt,name=feedback,proto3" json:"feedback,omitempty"`
+	Request       string            `protobuf:"bytes,22,opt,name=request,proto3" json:"request,omitempty"`
+	Attempt       string            `protobuf:"bytes,23,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1496,6 +1684,27 @@ func (x *CommandRun) GetLastRuling() *RunRulingRecord {
 	return nil
 }
 
+func (x *CommandRun) GetFeedback() *v1.FleetFeedback {
+	if x != nil {
+		return x.Feedback
+	}
+	return nil
+}
+
+func (x *CommandRun) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *CommandRun) GetAttempt() string {
+	if x != nil {
+		return x.Attempt
+	}
+	return ""
+}
+
 // RunRulingRecord is a ruling made on a grant's run: what was chosen, who chose it, and the line that woke the ruling.
 type RunRulingRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1605,13 +1814,709 @@ func (x *RunRulingRecord) GetNextLookMs() int64 {
 	return 0
 }
 
+// Omit for the first page. Continuations bind caller, filters, snapshot and order.
+// A stale binding returns failed_precondition; denial returns permission_denied, with no rows.
+type SignalPage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Snapshot      string                 `protobuf:"bytes,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Cursor        string                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit         uint32                 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalPage) Reset() {
+	*x = SignalPage{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalPage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalPage) ProtoMessage() {}
+
+func (x *SignalPage) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalPage.ProtoReflect.Descriptor instead.
+func (*SignalPage) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SignalPage) GetSnapshot() string {
+	if x != nil {
+		return x.Snapshot
+	}
+	return ""
+}
+
+func (x *SignalPage) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *SignalPage) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type SignalPageResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Snapshot      string                 `protobuf:"bytes,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	Total         uint64                 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`
+	Omitted       uint64                 `protobuf:"varint,4,opt,name=omitted,proto3" json:"omitted,omitempty"`
+	AsOfMs        int64                  `protobuf:"varint,5,opt,name=as_of_ms,json=asOfMs,proto3" json:"as_of_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalPageResult) Reset() {
+	*x = SignalPageResult{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalPageResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalPageResult) ProtoMessage() {}
+
+func (x *SignalPageResult) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalPageResult.ProtoReflect.Descriptor instead.
+func (*SignalPageResult) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SignalPageResult) GetSnapshot() string {
+	if x != nil {
+		return x.Snapshot
+	}
+	return ""
+}
+
+func (x *SignalPageResult) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+func (x *SignalPageResult) GetTotal() uint64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *SignalPageResult) GetOmitted() uint64 {
+	if x != nil {
+		return x.Omitted
+	}
+	return 0
+}
+
+func (x *SignalPageResult) GetAsOfMs() int64 {
+	if x != nil {
+		return x.AsOfMs
+	}
+	return 0
+}
+
+// Opaque detail key within the snapshot. Text and argv are redacted before paging.
+type SignalDetail struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Source        string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Argv          []string               `protobuf:"bytes,5,rep,name=argv,proto3" json:"argv,omitempty"`
+	Dump          *v1.FleetEvidence      `protobuf:"bytes,6,opt,name=dump,proto3" json:"dump,omitempty"`
+	Ruling        *RunRulingRecord       `protobuf:"bytes,7,opt,name=ruling,proto3" json:"ruling,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalDetail) Reset() {
+	*x = SignalDetail{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalDetail) ProtoMessage() {}
+
+func (x *SignalDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalDetail.ProtoReflect.Descriptor instead.
+func (*SignalDetail) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SignalDetail) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SignalDetail) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SignalDetail) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *SignalDetail) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *SignalDetail) GetArgv() []string {
+	if x != nil {
+		return x.Argv
+	}
+	return nil
+}
+
+func (x *SignalDetail) GetDump() *v1.FleetEvidence {
+	if x != nil {
+		return x.Dump
+	}
+	return nil
+}
+
+func (x *SignalDetail) GetRuling() *RunRulingRecord {
+	if x != nil {
+		return x.Ruling
+	}
+	return nil
+}
+
+type WardenBoardRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Page          *SignalPage            `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
+	Request       string                 `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	Grant         string                 `protobuf:"bytes,3,opt,name=grant,proto3" json:"grant,omitempty"`
+	Part          string                 `protobuf:"bytes,4,opt,name=part,proto3" json:"part,omitempty"`
+	Key           string                 `protobuf:"bytes,5,opt,name=key,proto3" json:"key,omitempty"`
+	Machine       string                 `protobuf:"bytes,6,opt,name=machine,proto3" json:"machine,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WardenBoardRequest) Reset() {
+	*x = WardenBoardRequest{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WardenBoardRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WardenBoardRequest) ProtoMessage() {}
+
+func (x *WardenBoardRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WardenBoardRequest.ProtoReflect.Descriptor instead.
+func (*WardenBoardRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *WardenBoardRequest) GetPage() *SignalPage {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *WardenBoardRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *WardenBoardRequest) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *WardenBoardRequest) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *WardenBoardRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *WardenBoardRequest) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+type WardenBoardResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Page          *SignalPageResult      `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
+	Entries       []*WardenEntry         `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	Details       []*SignalDetail        `protobuf:"bytes,3,rep,name=details,proto3" json:"details,omitempty"`
+	Counts        map[string]uint64      `protobuf:"bytes,4,rep,name=counts,proto3" json:"counts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WardenBoardResponse) Reset() {
+	*x = WardenBoardResponse{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WardenBoardResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WardenBoardResponse) ProtoMessage() {}
+
+func (x *WardenBoardResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WardenBoardResponse.ProtoReflect.Descriptor instead.
+func (*WardenBoardResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *WardenBoardResponse) GetPage() *SignalPageResult {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *WardenBoardResponse) GetEntries() []*WardenEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *WardenBoardResponse) GetDetails() []*SignalDetail {
+	if x != nil {
+		return x.Details
+	}
+	return nil
+}
+
+func (x *WardenBoardResponse) GetCounts() map[string]uint64 {
+	if x != nil {
+		return x.Counts
+	}
+	return nil
+}
+
+type WardenEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Request       string                 `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	Grant         string                 `protobuf:"bytes,2,opt,name=grant,proto3" json:"grant,omitempty"`
+	Attempt       string                 `protobuf:"bytes,3,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Project       string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	SinceMs       int64                  `protobuf:"varint,7,opt,name=since_ms,json=sinceMs,proto3" json:"since_ms,omitempty"`
+	Machine       string                 `protobuf:"bytes,8,opt,name=machine,proto3" json:"machine,omitempty"`
+	Sample        *v1.FleetSample        `protobuf:"bytes,9,opt,name=sample,proto3" json:"sample,omitempty"`
+	Available     *v1.FleetDimensions    `protobuf:"bytes,10,opt,name=available,proto3" json:"available,omitempty"`
+	Minimum       *v1.FleetDimensions    `protobuf:"bytes,11,opt,name=minimum,proto3" json:"minimum,omitempty"`
+	Feedback      *v1.FleetFeedback      `protobuf:"bytes,12,opt,name=feedback,proto3" json:"feedback,omitempty"`
+	Pulse         *RunPulse              `protobuf:"bytes,13,opt,name=pulse,proto3" json:"pulse,omitempty"`
+	DetailKeys    []string               `protobuf:"bytes,14,rep,name=detail_keys,json=detailKeys,proto3" json:"detail_keys,omitempty"`
+	CostUsd       *float64               `protobuf:"fixed64,15,opt,name=cost_usd,json=costUsd,proto3,oneof" json:"cost_usd,omitempty"`
+	NextLookMs    int64                  `protobuf:"varint,16,opt,name=next_look_ms,json=nextLookMs,proto3" json:"next_look_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WardenEntry) Reset() {
+	*x = WardenEntry{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WardenEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WardenEntry) ProtoMessage() {}
+
+func (x *WardenEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WardenEntry.ProtoReflect.Descriptor instead.
+func (*WardenEntry) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *WardenEntry) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetAttempt() string {
+	if x != nil {
+		return x.Attempt
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetSinceMs() int64 {
+	if x != nil {
+		return x.SinceMs
+	}
+	return 0
+}
+
+func (x *WardenEntry) GetMachine() string {
+	if x != nil {
+		return x.Machine
+	}
+	return ""
+}
+
+func (x *WardenEntry) GetSample() *v1.FleetSample {
+	if x != nil {
+		return x.Sample
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetAvailable() *v1.FleetDimensions {
+	if x != nil {
+		return x.Available
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetMinimum() *v1.FleetDimensions {
+	if x != nil {
+		return x.Minimum
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetFeedback() *v1.FleetFeedback {
+	if x != nil {
+		return x.Feedback
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetPulse() *RunPulse {
+	if x != nil {
+		return x.Pulse
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetDetailKeys() []string {
+	if x != nil {
+		return x.DetailKeys
+	}
+	return nil
+}
+
+func (x *WardenEntry) GetCostUsd() float64 {
+	if x != nil && x.CostUsd != nil {
+		return *x.CostUsd
+	}
+	return 0
+}
+
+func (x *WardenEntry) GetNextLookMs() int64 {
+	if x != nil {
+		return x.NextLookMs
+	}
+	return 0
+}
+
+type RunEstimatesRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Page        *SignalPage            `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
+	Request     string                 `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	Grant       string                 `protobuf:"bytes,3,opt,name=grant,proto3" json:"grant,omitempty"`
+	Project     string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	Workload    string                 `protobuf:"bytes,5,opt,name=workload,proto3" json:"workload,omitempty"`
+	Environment string                 `protobuf:"bytes,6,opt,name=environment,proto3" json:"environment,omitempty"`
+	// Filter only: self or comparable project work. Never grants project access.
+	Scope         string `protobuf:"bytes,7,opt,name=scope,proto3" json:"scope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunEstimatesRequest) Reset() {
+	*x = RunEstimatesRequest{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunEstimatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunEstimatesRequest) ProtoMessage() {}
+
+func (x *RunEstimatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunEstimatesRequest.ProtoReflect.Descriptor instead.
+func (*RunEstimatesRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RunEstimatesRequest) GetPage() *SignalPage {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *RunEstimatesRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *RunEstimatesRequest) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *RunEstimatesRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *RunEstimatesRequest) GetWorkload() string {
+	if x != nil {
+		return x.Workload
+	}
+	return ""
+}
+
+func (x *RunEstimatesRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *RunEstimatesRequest) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+type RunEstimatesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Page          *SignalPageResult      `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
+	Attempts      []*v1.FleetFeedback    `protobuf:"bytes,2,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunEstimatesResponse) Reset() {
+	*x = RunEstimatesResponse{}
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunEstimatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunEstimatesResponse) ProtoMessage() {}
+
+func (x *RunEstimatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_machine_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunEstimatesResponse.ProtoReflect.Descriptor instead.
+func (*RunEstimatesResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_machine_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RunEstimatesResponse) GetPage() *SignalPageResult {
+	if x != nil {
+		return x.Page
+	}
+	return nil
+}
+
+func (x *RunEstimatesResponse) GetAttempts() []*v1.FleetFeedback {
+	if x != nil {
+		return x.Attempts
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_machine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\n" +
-	"\x1eorrery/engine/v1/machine.proto\x12\x10orrery.engine.v1\"-\n" +
+	"\x1eorrery/engine/v1/machine.proto\x12\x10orrery.engine.v1\x1a\x1borrery/fleet/v1/fleet.proto\"\xa3\x01\n" +
 	"\x11MachineNowRequest\x12\x18\n" +
-	"\amachine\x18\x01 \x01(\tR\amachine\"\xe4\x02\n" +
+	"\amachine\x18\x01 \x01(\tR\amachine\x120\n" +
+	"\x04page\x18\x02 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
+	"\arequest\x18\x03 \x01(\tR\arequest\x12\x12\n" +
+	"\x04part\x18\x04 \x01(\tR\x04part\x12\x14\n" +
+	"\x05grant\x18\x05 \x01(\tR\x05grant\"\xd6\x03\n" +
 	"\x12MachineNowResponse\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x14\n" +
 	"\x05class\x18\x02 \x01(\tR\x05class\x12\x1a\n" +
@@ -1624,7 +2529,9 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\vno_readings\x18\a \x01(\tR\n" +
 	"noReadings\x121\n" +
 	"\x04size\x18\b \x01(\v2\x1d.orrery.engine.v1.MachineSizeR\x04size\x120\n" +
-	"\x04runs\x18\t \x03(\v2\x1c.orrery.engine.v1.MachineRunR\x04runs\"\xdb\x02\n" +
+	"\x04runs\x18\t \x03(\v2\x1c.orrery.engine.v1.MachineRunR\x04runs\x126\n" +
+	"\x04page\x18\v \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x128\n" +
+	"\adetails\x18\f \x03(\v2\x1e.orrery.engine.v1.SignalDetailR\adetails\"\x91\x03\n" +
 	"\x0fMachineReadings\x12\x12\n" +
 	"\x04cpus\x18\x01 \x01(\x05R\x04cpus\x12\x1b\n" +
 	"\tbusy_cpus\x18\x02 \x01(\x01R\bbusyCpus\x12&\n" +
@@ -1637,13 +2544,14 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\n" +
 	"vram_bytes\x18\t \x01(\x03R\tvramBytes\x12&\n" +
 	"\x0fvram_used_bytes\x18\n" +
-	" \x01(\x03R\rvramUsedBytes\"q\n" +
+	" \x01(\x03R\rvramUsedBytes\x124\n" +
+	"\x06sample\x18\v \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x06sample\"q\n" +
 	"\vMachineSize\x12\x12\n" +
 	"\x04cpus\x18\x01 \x01(\x05R\x04cpus\x12\x1b\n" +
 	"\tmem_bytes\x18\x02 \x01(\x03R\bmemBytes\x12\x12\n" +
 	"\x04gpus\x18\x03 \x01(\x05R\x04gpus\x12\x1d\n" +
 	"\n" +
-	"vram_bytes\x18\x04 \x01(\x03R\tvramBytes\"\x97\x02\n" +
+	"vram_bytes\x18\x04 \x01(\x03R\tvramBytes\"\xcb\x02\n" +
 	"\n" +
 	"MachineRun\x12\x14\n" +
 	"\x05grant\x18\x01 \x01(\tR\x05grant\x12\x12\n" +
@@ -1657,7 +2565,9 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\vage_seconds\x18\t \x01(\x03R\n" +
 	"ageSeconds\x120\n" +
 	"\x05pulse\x18\n" +
-	" \x01(\v2\x1a.orrery.engine.v1.RunPulseR\x05pulse\"\xc8\x03\n" +
+	" \x01(\v2\x1a.orrery.engine.v1.RunPulseR\x05pulse\x12\x18\n" +
+	"\arequest\x18\v \x01(\tR\arequest\x12\x18\n" +
+	"\aattempt\x18\f \x01(\tR\aattempt\"\xfd\x03\n" +
 	"\bRunPulse\x12\x1d\n" +
 	"\n" +
 	"stall_usec\x18\x01 \x01(\x03R\tstallUsec\x12;\n" +
@@ -1673,16 +2583,22 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"outputAtMs\x12#\n" +
 	"\rprocess_count\x18\n" +
 	" \x01(\x05R\fprocessCount\x12<\n" +
-	"\tprocesses\x18\v \x03(\v2\x1e.orrery.engine.v1.PulseProcessR\tprocesses\"X\n" +
+	"\tprocesses\x18\v \x03(\v2\x1e.orrery.engine.v1.PulseProcessR\tprocesses\x123\n" +
+	"\x06signal\x18\f \x01(\v2\x1b.orrery.fleet.v1.FleetPulseR\x06signal\"X\n" +
 	"\fPulseProcess\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\bage_usec\x18\x02 \x01(\x03R\aageUsec\x12\x19\n" +
-	"\bcpu_usec\x18\x03 \x01(\x03R\acpuUsec\"y\n" +
+	"\bcpu_usec\x18\x03 \x01(\x03R\acpuUsec\"\x89\x02\n" +
 	"\x15MachineHistoryRequest\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x18\n" +
 	"\aminutes\x18\x02 \x01(\x03R\aminutes\x12\x17\n" +
 	"\afrom_ms\x18\x03 \x01(\x03R\x06fromMs\x12\x13\n" +
-	"\x05to_ms\x18\x04 \x01(\x03R\x04toMs\"\x85\x02\n" +
+	"\x05to_ms\x18\x04 \x01(\x03R\x04toMs\x120\n" +
+	"\x04page\x18\x05 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
+	"\arequest\x18\x06 \x01(\tR\arequest\x12\x12\n" +
+	"\x04part\x18\a \x01(\tR\x04part\x12\x14\n" +
+	"\x05grant\x18\b \x01(\tR\x05grant\x12\x18\n" +
+	"\asignals\x18\t \x03(\tR\asignals\"\xf7\x02\n" +
 	"\x16MachineHistoryResponse\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x17\n" +
 	"\afrom_ms\x18\x02 \x01(\x03R\x06fromMs\x12\x13\n" +
@@ -1690,7 +2606,9 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\x0ebucket_seconds\x18\x04 \x01(\x03R\rbucketSeconds\x120\n" +
 	"\x04rows\x18\x05 \x03(\v2\x1c.orrery.engine.v1.HistoryRowR\x04rows\x126\n" +
 	"\trun_loads\x18\x06 \x03(\v2\x19.orrery.engine.v1.RunLoadR\brunLoads\x12\x12\n" +
-	"\x04note\x18\a \x01(\tR\x04note\"\x8b\x02\n" +
+	"\x04note\x18\a \x01(\tR\x04note\x126\n" +
+	"\x04page\x18\v \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x128\n" +
+	"\adetails\x18\f \x03(\v2\x1e.orrery.engine.v1.SignalDetailR\adetails\"\xd0\x02\n" +
 	"\n" +
 	"HistoryRow\x12\x17\n" +
 	"\afrom_ms\x18\x01 \x01(\x03R\x06fromMs\x12\x13\n" +
@@ -1698,7 +2616,8 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\asamples\x18\x03 \x01(\x03R\asamples\x125\n" +
 	"\tbusy_cpus\x18\x04 \x01(\v2\x18.orrery.engine.v1.SpreadR\bbusyCpus\x12>\n" +
 	"\x0emem_used_bytes\x18\x05 \x01(\v2\x18.orrery.engine.v1.SpreadR\fmemUsedBytes\x12>\n" +
-	"\x0egate_cpu_cores\x18\x06 \x01(\v2\x18.orrery.engine.v1.SpreadR\fgateCpuCores\"B\n" +
+	"\x0egate_cpu_cores\x18\x06 \x01(\v2\x18.orrery.engine.v1.SpreadR\fgateCpuCores\x12C\n" +
+	"\x0esamples_detail\x18\a \x03(\v2\x1c.orrery.fleet.v1.FleetSampleR\rsamplesDetail\"B\n" +
 	"\x06Spread\x12\x10\n" +
 	"\x03low\x18\x01 \x01(\x01R\x03low\x12\x12\n" +
 	"\x04mean\x18\x02 \x01(\x01R\x04mean\x12\x12\n" +
@@ -1713,17 +2632,22 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"load_start\x18\x05 \x01(\x01H\x00R\tloadStart\x88\x01\x01\x12\x1e\n" +
 	"\bload_end\x18\x06 \x01(\x01H\x01R\aloadEnd\x88\x01\x01B\r\n" +
 	"\v_load_startB\v\n" +
-	"\t_load_end\"q\n" +
+	"\t_load_end\"\xd1\x01\n" +
 	"\x15CommandMetricsRequest\x12\x14\n" +
 	"\x05grant\x18\x01 \x01(\tR\x05grant\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x18\n" +
 	"\aproject\x18\x03 \x01(\tR\aproject\x12\x14\n" +
-	"\x05count\x18\x04 \x01(\x03R\x05count\"\xb5\x01\n" +
+	"\x05count\x18\x04 \x01(\x03R\x05count\x120\n" +
+	"\x04page\x18\x05 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
+	"\arequest\x18\x06 \x01(\tR\arequest\x12\x12\n" +
+	"\x04part\x18\a \x01(\tR\x04part\"\xa7\x02\n" +
 	"\x16CommandMetricsResponse\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x120\n" +
 	"\x04runs\x18\x03 \x03(\v2\x1c.orrery.engine.v1.CommandRunR\x04runs\x12;\n" +
-	"\arulings\x18\x04 \x03(\v2!.orrery.engine.v1.RunRulingRecordR\arulings\"\xe1\x06\n" +
+	"\arulings\x18\x04 \x03(\v2!.orrery.engine.v1.RunRulingRecordR\arulings\x126\n" +
+	"\x04page\x18\v \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x128\n" +
+	"\adetails\x18\f \x03(\v2\x1e.orrery.engine.v1.SignalDetailR\adetails\"\xd1\a\n" +
 	"\n" +
 	"CommandRun\x12\x1d\n" +
 	"\n" +
@@ -1750,7 +2674,10 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\x10machine_load_end\x18\x13 \x01(\x01H\n" +
 	"R\x0emachineLoadEnd\x88\x01\x01\x12B\n" +
 	"\vlast_ruling\x18\x14 \x01(\v2!.orrery.engine.v1.RunRulingRecordR\n" +
-	"lastRulingB\a\n" +
+	"lastRuling\x12:\n" +
+	"\bfeedback\x18\x15 \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\bfeedback\x12\x18\n" +
+	"\arequest\x18\x16 \x01(\tR\arequest\x12\x18\n" +
+	"\aattempt\x18\x17 \x01(\tR\aattemptB\a\n" +
 	"\x05_exitB\t\n" +
 	"\a_killedB\v\n" +
 	"\t_cpu_usecB\b\n" +
@@ -1772,8 +2699,77 @@ const file_orrery_engine_v1_machine_proto_rawDesc = "" +
 	"\x06choice\x18\x06 \x01(\tR\x06choice\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12 \n" +
 	"\fnext_look_ms\x18\b \x01(\x03R\n" +
-	"nextLookMs2\xad\x02\n" +
-	"\bMachines\x12W\n" +
+	"nextLookMs\"V\n" +
+	"\n" +
+	"SignalPage\x12\x1a\n" +
+	"\bsnapshot\x18\x01 \x01(\tR\bsnapshot\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\"\x99\x01\n" +
+	"\x10SignalPageResult\x12\x1a\n" +
+	"\bsnapshot\x18\x01 \x01(\tR\bsnapshot\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\x04R\x05total\x12\x18\n" +
+	"\aomitted\x18\x04 \x01(\x04R\aomitted\x12\x18\n" +
+	"\bas_of_ms\x18\x05 \x01(\x03R\x06asOfMs\"\xe3\x01\n" +
+	"\fSignalDetail\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12\x12\n" +
+	"\x04argv\x18\x05 \x03(\tR\x04argv\x122\n" +
+	"\x04dump\x18\x06 \x01(\v2\x1e.orrery.fleet.v1.FleetEvidenceR\x04dump\x129\n" +
+	"\x06ruling\x18\a \x01(\v2!.orrery.engine.v1.RunRulingRecordR\x06ruling\"\xb6\x01\n" +
+	"\x12WardenBoardRequest\x120\n" +
+	"\x04page\x18\x01 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
+	"\arequest\x18\x02 \x01(\tR\arequest\x12\x14\n" +
+	"\x05grant\x18\x03 \x01(\tR\x05grant\x12\x12\n" +
+	"\x04part\x18\x04 \x01(\tR\x04part\x12\x10\n" +
+	"\x03key\x18\x05 \x01(\tR\x03key\x12\x18\n" +
+	"\amachine\x18\x06 \x01(\tR\amachine\"\xc6\x02\n" +
+	"\x13WardenBoardResponse\x126\n" +
+	"\x04page\x18\x01 \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x127\n" +
+	"\aentries\x18\x02 \x03(\v2\x1d.orrery.engine.v1.WardenEntryR\aentries\x128\n" +
+	"\adetails\x18\x03 \x03(\v2\x1e.orrery.engine.v1.SignalDetailR\adetails\x12I\n" +
+	"\x06counts\x18\x04 \x03(\v21.orrery.engine.v1.WardenBoardResponse.CountsEntryR\x06counts\x1a9\n" +
+	"\vCountsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\xe4\x04\n" +
+	"\vWardenEntry\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\tR\arequest\x12\x14\n" +
+	"\x05grant\x18\x02 \x01(\tR\x05grant\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\tR\aattempt\x12\x18\n" +
+	"\aproject\x18\x04 \x01(\tR\aproject\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x19\n" +
+	"\bsince_ms\x18\a \x01(\x03R\asinceMs\x12\x18\n" +
+	"\amachine\x18\b \x01(\tR\amachine\x124\n" +
+	"\x06sample\x18\t \x01(\v2\x1c.orrery.fleet.v1.FleetSampleR\x06sample\x12>\n" +
+	"\tavailable\x18\n" +
+	" \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\tavailable\x12:\n" +
+	"\aminimum\x18\v \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\aminimum\x12:\n" +
+	"\bfeedback\x18\f \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\bfeedback\x120\n" +
+	"\x05pulse\x18\r \x01(\v2\x1a.orrery.engine.v1.RunPulseR\x05pulse\x12\x1f\n" +
+	"\vdetail_keys\x18\x0e \x03(\tR\n" +
+	"detailKeys\x12\x1e\n" +
+	"\bcost_usd\x18\x0f \x01(\x01H\x00R\acostUsd\x88\x01\x01\x12 \n" +
+	"\fnext_look_ms\x18\x10 \x01(\x03R\n" +
+	"nextLookMsB\v\n" +
+	"\t_cost_usd\"\xe5\x01\n" +
+	"\x13RunEstimatesRequest\x120\n" +
+	"\x04page\x18\x01 \x01(\v2\x1c.orrery.engine.v1.SignalPageR\x04page\x12\x18\n" +
+	"\arequest\x18\x02 \x01(\tR\arequest\x12\x14\n" +
+	"\x05grant\x18\x03 \x01(\tR\x05grant\x12\x18\n" +
+	"\aproject\x18\x04 \x01(\tR\aproject\x12\x1a\n" +
+	"\bworkload\x18\x05 \x01(\tR\bworkload\x12 \n" +
+	"\venvironment\x18\x06 \x01(\tR\venvironment\x12\x14\n" +
+	"\x05scope\x18\a \x01(\tR\x05scope\"\x8a\x01\n" +
+	"\x14RunEstimatesResponse\x126\n" +
+	"\x04page\x18\x01 \x01(\v2\".orrery.engine.v1.SignalPageResultR\x04page\x12:\n" +
+	"\battempts\x18\x02 \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\battempts2\xe8\x03\n" +
+	"\bMachines\x12Z\n" +
+	"\vWardenBoard\x12$.orrery.engine.v1.WardenBoardRequest\x1a%.orrery.engine.v1.WardenBoardResponse\x12]\n" +
+	"\fRunEstimates\x12%.orrery.engine.v1.RunEstimatesRequest\x1a&.orrery.engine.v1.RunEstimatesResponse\x12W\n" +
 	"\n" +
 	"MachineNow\x12#.orrery.engine.v1.MachineNowRequest\x1a$.orrery.engine.v1.MachineNowResponse\x12c\n" +
 	"\x0eMachineHistory\x12'.orrery.engine.v1.MachineHistoryRequest\x1a(.orrery.engine.v1.MachineHistoryResponse\x12c\n" +
@@ -1792,7 +2788,7 @@ func file_orrery_engine_v1_machine_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_machine_proto_rawDescData
 }
 
-var file_orrery_engine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_orrery_engine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_orrery_engine_v1_machine_proto_goTypes = []any{
 	(*MachineNowRequest)(nil),      // 0: orrery.engine.v1.MachineNowRequest
 	(*MachineNowResponse)(nil),     // 1: orrery.engine.v1.MachineNowResponse
@@ -1810,32 +2806,78 @@ var file_orrery_engine_v1_machine_proto_goTypes = []any{
 	(*CommandMetricsResponse)(nil), // 13: orrery.engine.v1.CommandMetricsResponse
 	(*CommandRun)(nil),             // 14: orrery.engine.v1.CommandRun
 	(*RunRulingRecord)(nil),        // 15: orrery.engine.v1.RunRulingRecord
+	(*SignalPage)(nil),             // 16: orrery.engine.v1.SignalPage
+	(*SignalPageResult)(nil),       // 17: orrery.engine.v1.SignalPageResult
+	(*SignalDetail)(nil),           // 18: orrery.engine.v1.SignalDetail
+	(*WardenBoardRequest)(nil),     // 19: orrery.engine.v1.WardenBoardRequest
+	(*WardenBoardResponse)(nil),    // 20: orrery.engine.v1.WardenBoardResponse
+	(*WardenEntry)(nil),            // 21: orrery.engine.v1.WardenEntry
+	(*RunEstimatesRequest)(nil),    // 22: orrery.engine.v1.RunEstimatesRequest
+	(*RunEstimatesResponse)(nil),   // 23: orrery.engine.v1.RunEstimatesResponse
+	nil,                            // 24: orrery.engine.v1.WardenBoardResponse.CountsEntry
+	(*v1.FleetSample)(nil),         // 25: orrery.fleet.v1.FleetSample
+	(*v1.FleetPulse)(nil),          // 26: orrery.fleet.v1.FleetPulse
+	(*v1.FleetFeedback)(nil),       // 27: orrery.fleet.v1.FleetFeedback
+	(*v1.FleetEvidence)(nil),       // 28: orrery.fleet.v1.FleetEvidence
+	(*v1.FleetDimensions)(nil),     // 29: orrery.fleet.v1.FleetDimensions
 }
 var file_orrery_engine_v1_machine_proto_depIdxs = []int32{
-	2,  // 0: orrery.engine.v1.MachineNowResponse.readings:type_name -> orrery.engine.v1.MachineReadings
-	3,  // 1: orrery.engine.v1.MachineNowResponse.size:type_name -> orrery.engine.v1.MachineSize
-	4,  // 2: orrery.engine.v1.MachineNowResponse.runs:type_name -> orrery.engine.v1.MachineRun
-	5,  // 3: orrery.engine.v1.MachineRun.pulse:type_name -> orrery.engine.v1.RunPulse
-	6,  // 4: orrery.engine.v1.RunPulse.processes:type_name -> orrery.engine.v1.PulseProcess
-	9,  // 5: orrery.engine.v1.MachineHistoryResponse.rows:type_name -> orrery.engine.v1.HistoryRow
-	11, // 6: orrery.engine.v1.MachineHistoryResponse.run_loads:type_name -> orrery.engine.v1.RunLoad
-	10, // 7: orrery.engine.v1.HistoryRow.busy_cpus:type_name -> orrery.engine.v1.Spread
-	10, // 8: orrery.engine.v1.HistoryRow.mem_used_bytes:type_name -> orrery.engine.v1.Spread
-	10, // 9: orrery.engine.v1.HistoryRow.gate_cpu_cores:type_name -> orrery.engine.v1.Spread
-	14, // 10: orrery.engine.v1.CommandMetricsResponse.runs:type_name -> orrery.engine.v1.CommandRun
-	15, // 11: orrery.engine.v1.CommandMetricsResponse.rulings:type_name -> orrery.engine.v1.RunRulingRecord
-	15, // 12: orrery.engine.v1.CommandRun.last_ruling:type_name -> orrery.engine.v1.RunRulingRecord
-	0,  // 13: orrery.engine.v1.Machines.MachineNow:input_type -> orrery.engine.v1.MachineNowRequest
-	7,  // 14: orrery.engine.v1.Machines.MachineHistory:input_type -> orrery.engine.v1.MachineHistoryRequest
-	12, // 15: orrery.engine.v1.Machines.CommandMetrics:input_type -> orrery.engine.v1.CommandMetricsRequest
-	1,  // 16: orrery.engine.v1.Machines.MachineNow:output_type -> orrery.engine.v1.MachineNowResponse
-	8,  // 17: orrery.engine.v1.Machines.MachineHistory:output_type -> orrery.engine.v1.MachineHistoryResponse
-	13, // 18: orrery.engine.v1.Machines.CommandMetrics:output_type -> orrery.engine.v1.CommandMetricsResponse
-	16, // [16:19] is the sub-list for method output_type
-	13, // [13:16] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	16, // 0: orrery.engine.v1.MachineNowRequest.page:type_name -> orrery.engine.v1.SignalPage
+	2,  // 1: orrery.engine.v1.MachineNowResponse.readings:type_name -> orrery.engine.v1.MachineReadings
+	3,  // 2: orrery.engine.v1.MachineNowResponse.size:type_name -> orrery.engine.v1.MachineSize
+	4,  // 3: orrery.engine.v1.MachineNowResponse.runs:type_name -> orrery.engine.v1.MachineRun
+	17, // 4: orrery.engine.v1.MachineNowResponse.page:type_name -> orrery.engine.v1.SignalPageResult
+	18, // 5: orrery.engine.v1.MachineNowResponse.details:type_name -> orrery.engine.v1.SignalDetail
+	25, // 6: orrery.engine.v1.MachineReadings.sample:type_name -> orrery.fleet.v1.FleetSample
+	5,  // 7: orrery.engine.v1.MachineRun.pulse:type_name -> orrery.engine.v1.RunPulse
+	6,  // 8: orrery.engine.v1.RunPulse.processes:type_name -> orrery.engine.v1.PulseProcess
+	26, // 9: orrery.engine.v1.RunPulse.signal:type_name -> orrery.fleet.v1.FleetPulse
+	16, // 10: orrery.engine.v1.MachineHistoryRequest.page:type_name -> orrery.engine.v1.SignalPage
+	9,  // 11: orrery.engine.v1.MachineHistoryResponse.rows:type_name -> orrery.engine.v1.HistoryRow
+	11, // 12: orrery.engine.v1.MachineHistoryResponse.run_loads:type_name -> orrery.engine.v1.RunLoad
+	17, // 13: orrery.engine.v1.MachineHistoryResponse.page:type_name -> orrery.engine.v1.SignalPageResult
+	18, // 14: orrery.engine.v1.MachineHistoryResponse.details:type_name -> orrery.engine.v1.SignalDetail
+	10, // 15: orrery.engine.v1.HistoryRow.busy_cpus:type_name -> orrery.engine.v1.Spread
+	10, // 16: orrery.engine.v1.HistoryRow.mem_used_bytes:type_name -> orrery.engine.v1.Spread
+	10, // 17: orrery.engine.v1.HistoryRow.gate_cpu_cores:type_name -> orrery.engine.v1.Spread
+	25, // 18: orrery.engine.v1.HistoryRow.samples_detail:type_name -> orrery.fleet.v1.FleetSample
+	16, // 19: orrery.engine.v1.CommandMetricsRequest.page:type_name -> orrery.engine.v1.SignalPage
+	14, // 20: orrery.engine.v1.CommandMetricsResponse.runs:type_name -> orrery.engine.v1.CommandRun
+	15, // 21: orrery.engine.v1.CommandMetricsResponse.rulings:type_name -> orrery.engine.v1.RunRulingRecord
+	17, // 22: orrery.engine.v1.CommandMetricsResponse.page:type_name -> orrery.engine.v1.SignalPageResult
+	18, // 23: orrery.engine.v1.CommandMetricsResponse.details:type_name -> orrery.engine.v1.SignalDetail
+	15, // 24: orrery.engine.v1.CommandRun.last_ruling:type_name -> orrery.engine.v1.RunRulingRecord
+	27, // 25: orrery.engine.v1.CommandRun.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	28, // 26: orrery.engine.v1.SignalDetail.dump:type_name -> orrery.fleet.v1.FleetEvidence
+	15, // 27: orrery.engine.v1.SignalDetail.ruling:type_name -> orrery.engine.v1.RunRulingRecord
+	16, // 28: orrery.engine.v1.WardenBoardRequest.page:type_name -> orrery.engine.v1.SignalPage
+	17, // 29: orrery.engine.v1.WardenBoardResponse.page:type_name -> orrery.engine.v1.SignalPageResult
+	21, // 30: orrery.engine.v1.WardenBoardResponse.entries:type_name -> orrery.engine.v1.WardenEntry
+	18, // 31: orrery.engine.v1.WardenBoardResponse.details:type_name -> orrery.engine.v1.SignalDetail
+	24, // 32: orrery.engine.v1.WardenBoardResponse.counts:type_name -> orrery.engine.v1.WardenBoardResponse.CountsEntry
+	25, // 33: orrery.engine.v1.WardenEntry.sample:type_name -> orrery.fleet.v1.FleetSample
+	29, // 34: orrery.engine.v1.WardenEntry.available:type_name -> orrery.fleet.v1.FleetDimensions
+	29, // 35: orrery.engine.v1.WardenEntry.minimum:type_name -> orrery.fleet.v1.FleetDimensions
+	27, // 36: orrery.engine.v1.WardenEntry.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	5,  // 37: orrery.engine.v1.WardenEntry.pulse:type_name -> orrery.engine.v1.RunPulse
+	16, // 38: orrery.engine.v1.RunEstimatesRequest.page:type_name -> orrery.engine.v1.SignalPage
+	17, // 39: orrery.engine.v1.RunEstimatesResponse.page:type_name -> orrery.engine.v1.SignalPageResult
+	27, // 40: orrery.engine.v1.RunEstimatesResponse.attempts:type_name -> orrery.fleet.v1.FleetFeedback
+	19, // 41: orrery.engine.v1.Machines.WardenBoard:input_type -> orrery.engine.v1.WardenBoardRequest
+	22, // 42: orrery.engine.v1.Machines.RunEstimates:input_type -> orrery.engine.v1.RunEstimatesRequest
+	0,  // 43: orrery.engine.v1.Machines.MachineNow:input_type -> orrery.engine.v1.MachineNowRequest
+	7,  // 44: orrery.engine.v1.Machines.MachineHistory:input_type -> orrery.engine.v1.MachineHistoryRequest
+	12, // 45: orrery.engine.v1.Machines.CommandMetrics:input_type -> orrery.engine.v1.CommandMetricsRequest
+	20, // 46: orrery.engine.v1.Machines.WardenBoard:output_type -> orrery.engine.v1.WardenBoardResponse
+	23, // 47: orrery.engine.v1.Machines.RunEstimates:output_type -> orrery.engine.v1.RunEstimatesResponse
+	1,  // 48: orrery.engine.v1.Machines.MachineNow:output_type -> orrery.engine.v1.MachineNowResponse
+	8,  // 49: orrery.engine.v1.Machines.MachineHistory:output_type -> orrery.engine.v1.MachineHistoryResponse
+	13, // 50: orrery.engine.v1.Machines.CommandMetrics:output_type -> orrery.engine.v1.CommandMetricsResponse
+	46, // [46:51] is the sub-list for method output_type
+	41, // [41:46] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_machine_proto_init() }
@@ -1845,13 +2887,14 @@ func file_orrery_engine_v1_machine_proto_init() {
 	}
 	file_orrery_engine_v1_machine_proto_msgTypes[11].OneofWrappers = []any{}
 	file_orrery_engine_v1_machine_proto_msgTypes[14].OneofWrappers = []any{}
+	file_orrery_engine_v1_machine_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_machine_proto_rawDesc), len(file_orrery_engine_v1_machine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
