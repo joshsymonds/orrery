@@ -420,5 +420,9 @@ func TestDeliveryPlanBaseUnknownRefusesWholeProposal(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), change.Id) {
 		t.Fatalf("want invalid base naming %s, got %v", change.Id, err)
 	}
+	saved, err := f.store.Delivery(t.Context(), &v1.DeliveryGetRequest{Contract: epicServiceID})
+	if err != nil || saved.GetPlan().GetRevision() != 0 || len(saved.GetDecisions()) != 0 {
+		t.Fatalf("invalid proposal recorded: %v, %v", saved, err)
+	}
 	f.stillProposed(t)
 }
