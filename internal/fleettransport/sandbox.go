@@ -158,7 +158,7 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 	if len(verified.Mounts) > 1 {
 		args = append(args, readOnlyBind, verified.Mounts[1], "/nix/store")
 	}
-	bindings, err := localBindings(installed, lock)
+	bindings, err := sandboxLocalBindings(installed, lock)
 	if err != nil {
 		return sandboxCommand{}, err
 	}
@@ -170,7 +170,7 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 	return sandboxCommand{program: installed.Workspace.Policy.Tool.Provisioner, args: append(args, argv...)}, nil
 }
 
-func localBindings(installed Installed, lock string) ([]string, error) {
+func sandboxLocalBindings(installed Installed, lock string) ([]string, error) {
 	workspace := installed.Workspace
 	manifest := workspace.Plan.Manifest
 	if manifest.OriginOnly && !proto.Equal(manifest.Origin, workspace.Plan.Fence.Machine) {

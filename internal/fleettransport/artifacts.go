@@ -256,13 +256,13 @@ func (r *returnRules) required(seen map[string]bool, returning bool) error {
 
 // Each step opens a single component relative to an already pinned directory.
 // O_NOFOLLOW on just the final pathname would still permit an ancestor redirect.
-const privateDirectory = 0o700
+const artifactDirectoryMode = 0o700
 
 type outputDir struct{ *os.File }
 
 func directoryAt(parent int, part string, create bool) (outputDir, error) {
 	if create {
-		err := unix.Mkdirat(parent, part, privateDirectory)
+		err := unix.Mkdirat(parent, part, artifactDirectoryMode)
 		if err == nil && unix.Fsync(parent) != nil || err != nil && !errors.Is(err, unix.EEXIST) {
 			return outputDir{}, errReturn
 		}

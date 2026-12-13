@@ -154,6 +154,12 @@ func (x *exchange) finishBootstrap(ctx context.Context) error {
 	if x.cfg.Links.Cleanup(ctx, x.Grant, x.Route, x.Plan.Fence) != nil {
 		return x.disconnected()
 	}
+	if store, ok := x.cfg.Returns.(privateResults); ok && x.Report.Collection == nil {
+		// Even an installation failure can leave an empty progress import.
+		if store.reclaimAbsent(ctx, x.Plan.Fence, x.cfg.Journal) != nil {
+			return errUnresolvedEffect
+		}
+	}
 	if x.Report.Collection.GetDiscard() != nil {
 		// Disposition follows permanent journal displacement. The store
 		// additionally excludes committed/in-flight sets under its own lock.
