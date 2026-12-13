@@ -38,7 +38,7 @@ type placement struct {
 	reason    string
 }
 
-// startRecord writes the Start of a request, before the seat serves it. The request's account is the one recordedAccount
+// startRecord writes the Start of a request, before the seat serves it. The request's account is the one recordedSource
 // names, given the subscription account whose token sentAccount says the request is sent with. Its directory, the pin
 // that held it, the account its directory resolved to and the failover reason are recorded as place says, except that a
 // header pin, which is pin when it was honored, leaves the pinned_by column empty. The caller's own account, which
@@ -60,8 +60,11 @@ func (g *Gateway) startRecord(
 	fields, _ := decodeObject(body)
 	callerAccount, session := callerIdentity(fields)
 	model, _ := decodeString(fields[fieldModel])
+	sent := sentAccount(header, res, place, pin, snap)
+	source := recordedSource(res.SeatID, sent, snap.Accounts)
 	start := ledger.Start{
-		Account:         recordedAccount(res.SeatID, sentAccount(header, res, place, pin, snap), snap.Accounts),
+		Source:          source,
+		Account:         source.StoredAccountID,
 		CallerAccount:   callerAccount,
 		Seat:            res.SeatID,
 		Context:         res.Context.ID,
@@ -109,18 +112,23 @@ func sentAccount(header http.Header, res Resolution, place placement, pin string
 	return place.account
 }
 
-// recordedAccount is the account a request is recorded under, as the ledger's Start takes it. It is the billed account
+// recordedSource binds the actual gateway seat to the local account at Start. This is the billed account
 // whose seat served the request, else the subscription account whose token the request was sent with. It is the empty
-// string when neither applies, and the ledger then records the caller's own account. A billed account the directory
+// stored id when neither applies, and the ledger then records the caller's own account. A billed account the directory
 // resolved to is not recorded for a request another seat served, since its spend belongs to the seat that served it.
-func recordedAccount(served, sent string, accounts map[string]store.AccountRouting) string {
+func recordedSource(served, sent string, accounts map[string]store.AccountRouting) ledger.Attribution {
+	source := ledger.Attribution{Kind: ledger.SourceGateway, Seat: served}
 	for _, id := range slices.Sorted(maps.Keys(accounts)) {
 		if acct := accounts[id]; acct.Kind == store.KindBilled && acct.Seat == served {
-			return id
+			source.StoredKind, source.StoredAccountID = ledger.StoredBilled, id
+			return source
 		}
 	}
 
-	return sent
+	if sent != "" {
+		source.StoredKind, source.StoredAccountID = ledger.StoredSubscription, sent
+	}
+	return source
 }
 
 // finishRecord writes the Finish of the request a record was started for, once the seat has served its answer. The
@@ -146,7 +154,7 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 		CacheReadTokens:   summary.CacheReadTokens,
 		CacheWriteTokens:  summary.CacheWriteTokens,
 		BilledCostNanoUSD: BilledCost(rec.res.Seat, rec.res.Seat.AuthMode == llmroutes.AuthForward, summary),
-		Claims:            UnifiedClaims(capture.Header(), capture.receivedAt),
+		Claims:            observedClaims(capture.Header(), capture.receivedAt),
 	}
 	// A successful Codex call can end before the translator delivers its usage. Keep its list cost unknown,
 	// including when even the message_start carrying the resolved model is missing.
