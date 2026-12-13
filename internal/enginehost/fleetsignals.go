@@ -96,21 +96,28 @@ func scopedRead[Q, R any](ctx context.Context, service *machineService, req *con
 	}
 	msg, err := read(ctx, scope, req.Msg)
 	if err != nil {
-		// A source error may include raw command text or a repository path.
-		public := map[connect.Code]func() error{
-			connect.CodePermissionDenied:   signalDenied,
-			connect.CodeFailedPrecondition: signalStale,
-			connect.CodeInvalidArgument:    signalInvalid,
-		}
-		if refusal := public[connect.CodeOf(err)]; refusal != nil {
-			return nil, refusal()
-		}
-		return nil, refuseEpic(connect.CodeUnavailable, tool+" unavailable")
+		return nil, signalReadError(err, tool)
 	}
 	if msg == nil {
 		return nil, refuseEpic(connect.CodeUnavailable, tool+" unavailable")
 	}
 	return connect.NewResponse(msg), nil
+}
+
+// A source error may include raw command text or a repository path. Only
+// disclose the three public refusal categories, never the underlying message.
+func signalReadError(err error, tool string) error {
+	code := connect.CodeOf(err)
+	if code == connect.CodePermissionDenied {
+		return signalDenied()
+	}
+	if code == connect.CodeFailedPrecondition {
+		return signalStale()
+	}
+	if code == connect.CodeInvalidArgument {
+		return signalInvalid()
+	}
+	return refuseEpic(connect.CodeUnavailable, tool+" unavailable")
 }
 
 func (s *machineService) WardenBoard(ctx context.Context, req *connect.Request[v1.WardenBoardRequest]) (

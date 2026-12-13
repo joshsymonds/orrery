@@ -316,7 +316,6 @@ func TestCommandMetricsSevenRulingsAllAnswered(t *testing.T) {
 	if !slices.EqualFunc(paged, want, func(a, b *v1.RunRulingRecord) bool { return proto.Equal(a, b) }) {
 		t.Fatal("ruling continuation lost history")
 	}
-
 }
 
 // TestCommandMetricsCountBoundedAt100 checks that a count above 100 lists 100 runs, newest first, and that a request with no
@@ -367,7 +366,6 @@ func TestCommandMetricsCountBoundedAt100(t *testing.T) {
 	if err != nil || len(last.GetRuns()) != 5 || last.Runs[4].StartedMs != 1700000000000 || last.Page.NextCursor != "" {
 		t.Fatalf("last command page: %v", err)
 	}
-
 }
 
 // TestCommandMetricsUnknownGrantRefused checks that a grant neither the broker nor the store knows is refused as not found,
