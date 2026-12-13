@@ -359,3 +359,29 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
    unique `fleet_attempt_fences` claim before shedding a verified restartable victim. Watchdog, completion, loss and
    cancellation contend on that same R1 attempt. Record dump evidence and one result; at most one safe reoffer can
    follow, requiring a new decision. Reconcile unresolved claims or uncertain effects instead of replaying them.
+
+### Relief and recovery
+
+Pass the queue's validated but **uncommitted** `FleetCommit` to `Broker.CommitFleetRelief` with the live run reader
+and each reservation's `FleetSelection`. This is the commit, not a second transaction after admission. Include new
+holds before the sheds that name them. A scope is either the fleet or the intersection of its named selectors;
+machine includes incarnation. A hold and its absolute next look commit together. An exception accompanies the exact
+request revision's admission in that decision. Check `FleetSelection.CheckHolds` again before launch against restored
+holds and fresh hard facts. Never translate a Warden hold or lift to operator `Hold` or `Free`: lifting writes an
+immediate reason for reconsideration, not a reservation.
+
+Register a dedicated, connected stop peer with each live attempt, its authenticated destination, trusted restart
+authority and its own exit stream. Use `enginehost.FleetShed.Current` and `FleetShed.Stop` for the reader and stop
+port. Pin the peer to that lifetime, not to a PID, directory or grant name. The holder sends QUIT, retains output
+and escalates through TERM and KILL only while necessary. `Keep` saves the exit before cleanup; R1 gets the artifact
+reference, not the dump. Watchdog stop, cancellation, loss and completion use `Broker.ClaimFleetEnd` before acting
+(or the identical claim in their queue transaction). Losing the compare gives no authority to stop or requeue.
+
+On restart compare `FleetRestore.Claims` with `Finishes`. A stop error **can follow a committed decision**. Do not
+resubmit the batch or call Stop for a restored claim. Keep unresolved ownership fenced while checking the exact
+attempt's retained exit and evidence. For a proven exit use `FleetShed.Record` and `Broker.ResolveFleetClaim` to
+finish without signalling; if the exit cannot be established, report the unresolved claim for reconciliation. A
+finish commits result, lease release and queue revision together. Only a confirmed interruption of a restartable
+shed with no effect uncertainty returns to waiting, on the same immutable request and original arrival, linked by
+previous attempt and result. A new Warden decision is required for the next attempt. Completion or uncertain effects
+never authorize that reoffer.
