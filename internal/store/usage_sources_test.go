@@ -30,10 +30,11 @@ func TestUsageSourcesAccountRevision(t *testing.T) {
 	revision = advancedUsageRevision(t, r, revision, "", a)
 	addUsageAccount(t, s, b)
 	revision = advancedUsageRevision(t, r, revision, "", a, b)
-	a.Name = "renamed"
-	if _, err = s.RenameAccount(t.Context(), a.ID, a.Name); err != nil {
+	renamed, err := s.RenameAccount(t.Context(), a.ID, "renamed")
+	if err != nil {
 		t.Fatal(err)
 	}
+	a.Name = renamed.Name
 	revision = advancedUsageRevision(t, r, revision, "", a, b)
 	if got := checkUsageAccounts(t, r, "", a, b); got != revision {
 		t.Fatalf("repeated read changed revision from %d to %d", revision, got)
@@ -114,10 +115,14 @@ func TestUsageSourcesAccountRevision(t *testing.T) {
 
 func addUsageAccount(t *testing.T, s *Store, account UsageAccount) {
 	t.Helper()
-	if _, err := s.AddAccount(t.Context(), NewAccount{
+	added, err := s.AddAccount(t.Context(), NewAccount{
 		ID: account.ID, Name: account.Name, Provider: account.Provider, Created: 123,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if added.Created != 123 {
+		t.Fatalf("account %s created at %d, want same second 123", added.ID, added.Created)
 	}
 }
 
