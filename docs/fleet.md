@@ -308,12 +308,17 @@ visible stop, not an empty list, permission to spend, or a reason to fall throug
 
 ### Daemon boundary and recovery
 
-`orreryd` calls `sessionHost.startFleet` with **empty** `capacityInputs`. No option, environment variable, role,
-project or classes file activates spending. With no binding the daemon retains legacy list observation and holder
-recovery. The startup log and Warden prompt say why effects are closed. Only wait, tell and report are offered;
-even a saved or malformed return cannot reach legacy launch or retire. Fixed hosts keep their ordinary loss path.
+Until R9, `orreryd` explicitly selects the shipped private class adapter in `productionFleetInputs`. After a
+successful restore with no protected slot and no managed inputs, the one fleet Warden can list, launch under a
+holder and retire a named instance through the configured class. A fresh list and outstanding launches count
+against `most`. The private launcher, reach, time limit, spot-only and budget guards are unchanged. Fixed hosts
+keep their ordinary loss path. Startup logs which adapter is in use.
 
-Cutover requires the controller to supply all three private inputs in that same call, not a second launcher:
+A missing controller does **not** select that adapter. Empty `capacityInputs` or partial managed inputs without
+a slot leave Warden in observation only: list and recover holders, but only wait, tell and report are offered.
+Even a forged result cannot launch or retire. No option, environment variable, role or project selects a mode.
+
+Cutover replaces the pre-cutover selection with all three private inputs to `sessionHost.startFleet`, not a second launcher:
 
 - `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
   existing budget and `InventoryReader` with independent worker and incarnation bindings;
@@ -328,13 +333,17 @@ after verification the journal and barrier index the occupant by provider ID and
 No new executor, worker, provider access or credential is installed here.
 
 At startup restore stored hosts and grants, reclaim the capacity journal and close the broker barrier on the saved
-identity and fences before giving out pools. A saved binding without private inputs protects the slot but cannot
-supply authority. A conflicting or unreadable binding closes launched classes and reports the error in broker
-status; control stays available. Before relaying pending wakes, take up legacy holders, recover reserved sessions,
-resample ownership including outstanding attempts, leases and collection holds, and restore Warden's due look.
-An unverified legacy end keeps its placeholder and evidence: reconcile that reservation against private records
-before releasing it. Do not delete a reservation to recover availability. Restore the missing binding or evidence
-and resume; a fresh ruling is required to open eligibility. A failed restore is not a reason to dispatch again.
+identity and fences before giving out pools. A saved binding overrides the pre-cutover selection even if private
+inputs disappear: it protects the slot but cannot supply authority. A conflicting or unreadable binding closes
+launched classes and reports the error in broker status; control stays available. Before relaying pending wakes,
+take up legacy holders and, for a managed slot, recover reserved sessions, resample ownership including outstanding
+attempts, leases and collection holds, and restore Warden's due look. Failed instance or grant restoration disables
+legacy effects; failed pre-cutover holder recovery closes launched classes. Repair the fault and restart.
+
+On a protected class an unverified legacy end keeps its placeholder and evidence: reconcile that reservation
+against private records before releasing it. Do not delete a reservation or slot to recover availability. Restore
+the missing binding or evidence and resume; a fresh ruling is required to open eligibility. Never replay an
+uncertain effect or fall back to the pre-cutover adapter.
 
 A broker list for the managed class resamples the controller, never the legacy host writer. A link failure, exit 75
 or unsolicited loss report sends an incident and wakes Warden. Keep the original placement identity when available;

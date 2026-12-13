@@ -1188,6 +1188,7 @@ type sessionHost struct {
 	fleetWarden *enginehost.FleetWarden
 	fleetWake   fleetWakeRelay
 	capacity    *enginehost.CapacityController
+	legacyFleet bool // enabled only by startFleet after an unbound pre-cutover restore
 	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
 	// nil.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
@@ -1436,7 +1437,7 @@ func startSessions(
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
-		host.startFleet(ctx, hostName, st, stateDir, getenv, capacityInputs{}, logger)
+		host.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
@@ -1853,7 +1854,8 @@ func (h *sessionHost) reconcile(
 // The restore asks no host, and so waits on none: it runs before the session socket and the relay serve (see
 // listenSessions), and a host of h.grantHosts answers only through those. Each stored grant of such a host is kept, and
 // its watch asks the host once it can answer (see grants.Broker.Restore).
-func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
+// The result says whether both stored instances and grants were restored.
+func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) bool {
 	h.broker = grants.NewBroker(grants.Config{
 		Now:       h.fleetNow,
 		Host:      hostName,
@@ -1894,11 +1896,12 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	// The fleet wakes go to h.fleetWake, which holds them until startFleetWarden sets the warden they reach.
 	h.broker.OnFleetWake(func(wake grants.FleetWake) { h.fleetWake.Wake(ctx, wake) })
 	context.AfterFunc(ctx, h.broker.Close)
-	if err := h.broker.Restore(ctx); err != nil {
-		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
-		return
+	if restoreErr := h.broker.Restore(ctx); restoreErr != nil {
+		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", restoreErr)
+		return false
 	}
 	h.pools = h.broker
+	return err == nil
 }
 
 // wireListing sets the broker's OnList to list the launched class it names: the class's machines are listed on its
