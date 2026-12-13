@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 )
 
 // Driver runs one conversation on a held process. The holder, not the provider, owns write
@@ -41,9 +43,23 @@ type Attached struct {
 	Harness string
 }
 
+// QuotaKey is an opaque provider-verified scope at event time. Empty means unknown, including on replay.
+// Never put a raw provider ID, label, credential or credential fingerprint here.
+type QuotaKey string
+
+// CodexQuotaKey binds a verified login AND workspace. Quoting frames each input independently.
+func CodexQuotaKey(login, workspace string) QuotaKey {
+	if login == "" || workspace == "" {
+		return ""
+	}
+	scope := fmt.Sprintf("orrery:quota:codex:v1:%q:%q", login, workspace)
+	return QuotaKey(fmt.Sprintf("quota:%x", sha256.Sum256([]byte(scope))))
+}
+
 // Usage is a cumulative provider reading for a thread. Replayed readings are not new spend.
 // InputTokens includes CachedTokens, and OutputTokens includes ReasoningTokens.
 type Usage struct {
+	QuotaKey        QuotaKey
 	ThreadID        string
 	TurnID          string
 	Model           string

@@ -13,6 +13,12 @@ type Claim struct {
 	Utilization *float64
 	Reset       *int64
 	Status      string
+
+	Source          Attribution // Standalone readings; request claims can use Start.Source.
+	Provider        Provider    // Per claim: one answer can report more than one provider.
+	Slot            string      // Independent of Name, the field-1 key.
+	DurationSeconds *int64
+	Limited         *bool
 }
 
 // Start is a request as it starts, before its tokens and cost are known. Directory is the directory the request was
@@ -22,6 +28,7 @@ type Start struct {
 	Account, CallerAccount, Seat, Context, RequestedModel, ClaudeSession, AgentID, AgentType string
 	Directory, PinnedBy, ResolvedAccount, Reason, ReasoningEffort                            string
 	StartedAt                                                                                int64
+	Source                                                                                   Attribution
 }
 
 // Finish is a request as it completes. A nil BilledCostNanoUSD or ListCostNanoUSD is an unknown cost. The four
@@ -64,7 +71,21 @@ const insertClaimSQL = `INSERT INTO request_claims (request_id, claim, utilizati
 // Start records the start of a request and returns the id the request is known by. The request is stored under
 // Start.Account, or under Start.CallerAccount when Account is empty.
 func (l *Ledger) Start(ctx context.Context, start Start) (int64, error) {
-	return startRequest(ctx, l.db, start)
+	if start.Source == (Attribution{}) {
+		return startRequest(ctx, l.db, start)
+	}
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin attributed request: %w", err)
+	}
+	id, err := startRequest(ctx, tx, start)
+	if err != nil {
+		return 0, errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit attributed request: %w", err)
+	}
+	return id, nil
 }
 
 // startRequest inserts a request on the gateway's connection or inside a native usage transaction.
@@ -85,6 +106,15 @@ func startRequest(ctx context.Context, db interface {
 	id, err := result.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("read inserted request id: %w", err)
+	}
+	if src := start.Source; src != (Attribution{}) {
+		_, err = db.ExecContext(ctx, `INSERT INTO request_sources
+			(request_id, kind, host, seat, provider, quota_key, stored_kind, stored_account_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, src.Kind, src.Host, src.Seat, src.Provider, src.QuotaKey,
+			src.StoredKind, src.StoredAccountID)
+		if err != nil {
+			return 0, fmt.Errorf("insert request source: %w", err)
+		}
 	}
 	return id, nil
 }
