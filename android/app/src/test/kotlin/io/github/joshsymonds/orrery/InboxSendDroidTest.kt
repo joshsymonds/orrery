@@ -613,13 +613,22 @@ class InboxSendDroidTest {
             inbox.answerSends { deliveredReceipt(it) }
             server.respond(CONTRACTS_GET_PATH, contractWithDecision(answer = ""))
             setContract(clientOn(server))
-            composeRule.awaitUntil("the decision's accept") { drawn(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID) }
-            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(hasTestTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID))
-            val before = drawnWords()
-
-            composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID).performClick()
-            awaitAnswered(inbox, 1)
+            val accept = hasTestTag(DECISION_ACCEPT_TAG_PREFIX + DECISION_ID)
+            fun awaitDecisionReload(previousReads: Int) {
+                composeRule.awaitUntilAfterIdle("the contract was read and Accept is enabled") {
+                    requestCount(server, CONTRACTS_GET_PATH) > previousReads && Quiescence.inFlight() == null &&
+                        composeRule.onAllNodes(accept and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            awaitDecisionReload(0)
+            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(accept)
             composeRule.waitForIdle()
+            val before = drawnWords()
+            val reads = requestCount(server, CONTRACTS_GET_PATH)
+
+            composeRule.onNode(accept).performClick()
+            awaitAnswered(inbox, 1)
+            awaitDecisionReload(reads)
 
             val sent = inbox.sent.single()
             assertEquals(ClientMessage.BodyCase.CONTRACT_ANSWER, sent.bodyCase)
