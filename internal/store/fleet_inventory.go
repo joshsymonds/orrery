@@ -16,10 +16,20 @@ type FleetInventory struct {
 }
 
 // FleetInventory reads all three inventories in one read-only transaction.
-// Missing or busy stores return ErrUnavailable, not an empty fleet.
+// Missing, busy or pre-fleet stores return ErrUnavailable, not an empty fleet.
 func (r *Reader) FleetInventory(ctx context.Context) (FleetInventory, error) {
 	var snapshot FleetInventory
-	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+	var preFleet bool
+	err := r.readEngineDB(ctx, func(tx sqlcgen.DBTX) error {
+		ready, err := fleetSchemaReady(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			preFleet = true
+			return nil
+		}
+		queries := sqlcgen.New(tx)
 		hosts, err := queries.ListFleetHosts(ctx)
 		if err != nil {
 			return fmt.Errorf("list fleet hosts: %w", err)
@@ -47,5 +57,35 @@ func (r *Reader) FleetInventory(ctx context.Context) (FleetInventory, error) {
 		}
 		return nil
 	})
+	// Don't let ErrUnavailable mask an error ending the read or closing the database.
+	if err == nil && preFleet {
+		return FleetInventory{}, ErrUnavailable
+	}
 	return snapshot, err
+}
+
+// Only an applied Goose version with the corresponding inventory tables can
+// establish that the snapshot predates the fleet. A missing table alone could
+// equally mean a damaged controller. Never run the migration provider here.
+func fleetSchemaReady(ctx context.Context, tx sqlcgen.DBTX) (bool, error) {
+	const (
+		reportsVersion = 173
+		healthVersion  = 187
+		fleetVersion   = 221
+	)
+	var version int64
+	var reports, health, hosts bool
+	err := tx.QueryRowContext(ctx, `SELECT max(version_id),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='host_reports'),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='host_health'),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='fleet_hosts')
+		FROM goose_db_version WHERE is_applied=1`).Scan(&version, &reports, &health, &hosts)
+	if err != nil {
+		return false, fmt.Errorf("read fleet schema: %w", err)
+	}
+	if version <= 0 || reports != (version >= reportsVersion) || health != (version >= healthVersion) ||
+		hosts != (version >= fleetVersion) {
+		return false, fmt.Errorf("inconsistent fleet schema at migration %d", version)
+	}
+	return hosts, nil
 }
