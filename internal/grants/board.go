@@ -58,12 +58,31 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
 		watch := run.watch
 		runs = append(runs, BoardRun{
-			Grant: id, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
-			Repository: run.req.Repository, RepositoryHost: b.hostOr(run.req.Host), Workspace: run.req.Workspace,
-			Kind: run.req.Kind, Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen,
-			Since: run.grantedAt, Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal,
-			NormalRuns: watch.runs, Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark,
-			Stalled: watch.stalled, Stall: watch.stall, Admit: run.admit,
+			Comparison:     run.req.comparisonText(),
+			Grant:          id,
+			Epic:           run.req.Epic,
+			Ref:            run.req.Ref,
+			Project:        run.req.Project,
+			Task:           run.req.Task,
+			Repository:     run.req.Repository,
+			RepositoryHost: b.hostOr(run.req.Host),
+			Workspace:      run.req.Workspace,
+			Kind:           run.req.Kind,
+			Command:        run.req.Command,
+			Expected:       run.expected,
+			Current:        current,
+			CurrentSeen:    seen,
+			Since:          run.grantedAt,
+			Limit:          run.req.Limit,
+			Machine:        watch.machine,
+			Normal:         watch.normal,
+			NormalRuns:     watch.runs,
+			Point:          watch.failure,
+			Disaster:       watch.disaster,
+			Mark:           watch.mark,
+			Stalled:        watch.stalled,
+			Stall:          watch.stall,
+			Admit:          run.admit,
 		})
 	}
 	return runs
@@ -77,10 +96,20 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 			continue
 		}
 		waits = append(waits, BoardWait{
-			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
-			Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
-			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-			Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,
+			Comparison:     entry.req.comparisonText(),
+			Request:        entry.id,
+			Epic:           entry.req.Epic,
+			Ref:            entry.req.Ref,
+			Project:        entry.req.Project,
+			Repository:     entry.req.Repository,
+			RepositoryHost: b.hostOr(entry.req.Host),
+			Kind:           entry.req.Kind,
+			Command:        entry.req.Command,
+			Expected:       entry.expected,
+			Since:          entry.queuedAt,
+			Reason:         entry.reason,
+			ReasonOn:       entry.reasonOn,
+			Admit:          entry.admit,
 		})
 	}
 	return waits

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -104,7 +106,16 @@ func (c *CommandRuns) watch(
 			return fmt.Errorf("watch %s: %w", commandRunID(row), readErr)
 		}
 		if stored.State == store.CommandEnded {
-			return sendEnd(watcher, stored, &sent, send)
+			_, pair, feedbackErr := c.cfg.Store.LastAttempt(ctx, commandRunID(row))
+			if feedbackErr != nil {
+				return fmt.Errorf("watch feedback: %w", feedbackErr)
+			}
+			return sendEnd(watcher, stored, &sent, func(ev CommandEvent) error {
+				if ev.Ended != nil {
+					ev.Ended.Feedback = fleet.PublicPair(pair, true)
+				}
+				return send(ev)
+			})
 		}
 		if ticks == nil && stored.State == store.CommandRunning && stored.Holder != "" {
 			ticker = time.NewTicker(commandWatchEvery)

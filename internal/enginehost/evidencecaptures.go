@@ -211,7 +211,10 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 }
 
 func (c *Captures) checkCapture(ctx context.Context, caller string, args CaptureArgs) error {
-	if args.Estimate != nil {
+	if !fleet.ValidSubmission(args.Estimate) {
+		return captureRefused("invalid estimate")
+	}
+	if args.Estimate != nil && c.store == nil {
 		return fleet.ErrSignalsUnavailable
 	}
 	if err := c.requireRunningStep(ctx, caller); err != nil {
@@ -265,10 +268,17 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	if err != nil {
 		return store.Capture{}, err
 	}
-	if err = c.store.AddCapture(ctx, store.Capture{
+	capture := store.Capture{
 		ID: id, Epic: epic, Repository: row.Repository, Step: caller, Role: role, Runner: runner, Host: field,
 		Commit: commit, Argv: args.Argv, Files: args.Files, Briefs: args.Briefs, Limit: limit, Created: c.now(),
-	}); err != nil {
+	}
+	if _, ok := c.store.(estimateLedger); ok || args.Estimate != nil {
+		capture.Signal, err = c.captureSignal(ctx, capture, args.Estimate)
+		if err != nil {
+			return store.Capture{}, err
+		}
+	}
+	if err = c.store.AddCapture(ctx, capture); err != nil {
 		return store.Capture{}, fmt.Errorf("add capture %s: %w", id, err)
 	}
 	stored, err := c.store.Capture(ctx, id)
@@ -281,6 +291,7 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	}); err != nil {
 		return store.Capture{}, fmt.Errorf("capture %s: %w", id, err)
 	}
+	stored.Signal = capture.Signal
 	return stored, nil
 }
 

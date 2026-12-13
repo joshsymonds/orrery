@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
+
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -35,6 +37,24 @@ func CaptureWorkKind(captures CaptureEndStore, stateDir string) WorkKind {
 			capture, err := captures.Capture(ctx, work.Work)
 			if err != nil {
 				return "", fmt.Errorf("read capture %s: %w", work.Work, err)
+			}
+			if signals, ok := captures.(estimateLedger); ok {
+				_, pair, readErr := signals.LastAttempt(ctx, captureEventPrefix+capture.ID)
+				if readErr != nil {
+					return "", fmt.Errorf("capture feedback: %w", readErr)
+				}
+				if pair != nil && pair.GetProvenance().GetSession() == capture.Step {
+					text, textErr := captureEndText(blobs, capture)
+					if textErr != nil {
+						return "", textErr
+					}
+					return store.CallerEventBlock(
+						captureEndKind,
+						captureEventPrefix+capture.ID,
+						nil,
+						fleet.PairText(pair)+"\n"+text,
+					), nil
+				}
 			}
 			return captureEndBlock(blobs, capture)
 		},

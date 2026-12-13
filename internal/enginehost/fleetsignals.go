@@ -21,12 +21,6 @@ type EstimatedStarter interface {
 		estimate *fleetv1.FleetDimensions) (*v1.RunCommandResponse, error)
 }
 
-// StartEstimated refuses before writing or queueing until the attempt sink is connected.
-func (*CommandRuns) StartEstimated(context.Context, string, []string, time.Duration, string,
-	*fleetv1.FleetDimensions) (*v1.RunCommandResponse, error) {
-	return nil, fleet.ErrSignalsUnavailable
-}
-
 // SignalScope is verified server state, never decoded from selectors or a cursor.
 type SignalScope struct {
 	Session, Role, Project string

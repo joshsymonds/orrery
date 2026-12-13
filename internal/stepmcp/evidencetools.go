@@ -274,7 +274,7 @@ func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcre
 				GPUCount:  args.Gpus,
 				VRAMBytes: args.Vram,
 			}.Wire()
-			if !fleet.ValidEstimate(req.Estimate) {
+			if !fleet.ValidSubmission(req.Estimate) {
 				return ToolResult{}, errors.New("estimates must be finite and nonnegative")
 			}
 		}

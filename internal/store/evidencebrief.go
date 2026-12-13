@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -51,6 +53,7 @@ type GathererLeft struct {
 // capture runs on, and "" for the host of its epic.
 // Times are stored at whole seconds, and Ended is zero while the capture runs.
 type Capture struct {
+	Signal      *fleetv1.FleetRequest // submission, inserted atomically with pending work
 	ID          string
 	Epic        string
 	Repository  string
@@ -132,6 +135,11 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 				Capture: capture.ID, Run: run,
 			}); err != nil {
 				return fmt.Errorf("brief %s of capture %s: %w", run, capture.ID, err)
+			}
+		}
+		if capture.Signal != nil {
+			if err := submitSignal(ctx, queries, capture.Signal); err != nil {
+				return err
 			}
 		}
 		if err = BeginWork(ctx, queries, PendingWork{
