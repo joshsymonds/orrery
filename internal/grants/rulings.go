@@ -21,6 +21,7 @@ type RulingConfig struct {
 	Inventory fleet.FreshInventory
 	Notify    func(context.Context, fleet.Lane)
 	Stop      fleet.StopAttempt
+	Current   FleetRunReader
 	PreStart  func(context.Context, fleet.Use) error
 }
 
@@ -154,18 +155,29 @@ func (b *Broker) CurrentAttempt(ctx context.Context, grant string) (fleet.Attemp
 // Handoff records both immediate demand and a separate future recheck. The
 // immutable reason keys deduplicate the ruling, even after acknowledgment.
 func (b *Broker) Handoff(ctx context.Context, handoff fleet.Handoff) error {
+	b.looks.mu.Lock()
+	lanes, err := b.handoffLocked(ctx, handoff)
+	b.looks.mu.Unlock()
+	b.notifyLooks(ctx, lanes)
+	return err
+}
+
+func (b *Broker) handoffLocked(ctx context.Context, handoff fleet.Handoff) ([]fleet.Lane, error) {
 	if err := b.ready(); err != nil {
-		return err
+		return nil, err
 	}
-	state, err := b.readFleet(ctx)
+	state, err := b.readLooks(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	attempt := handoff.Process.Attempt
 	now := b.now()
 	if handoff.RulingID == "" || !handoff.NextLook.After(now) ||
 		!store.SameAttempt(ownerOf(state, attempt.GrantID), attempt) {
-		return fleet.ErrStaleRuling
+		return nil, fleet.ErrStaleRuling
+	}
+	if recordedReason(state, "handoff:"+handoff.RulingID) {
+		return nil, nil
 	}
 	reason := eventAt(now, fleet.Distress, "handoff", handoff.Reason)
 	reason.ID = "handoff:" + handoff.RulingID
@@ -176,10 +188,9 @@ func (b *Broker) Handoff(ctx context.Context, handoff fleet.Handoff) error {
 	look.Due = handoff.NextLook
 	change := store.FleetCommit{ExpectedGeneration: &state.Generation, Reasons: []fleet.Reason{reason, look}}
 	if writeErr := b.commit(ctx, change); writeErr != nil {
-		return writeErr
+		return nil, writeErr
 	}
-	b.notify(ctx, change.Reasons)
-	return nil
+	return b.scheduleLooks(ctx, append(state.Pending, change.Reasons...), false), nil
 }
 
 const changedCode = "changed"
@@ -193,12 +204,19 @@ func changed(findings []fleet.Diagnostic) (fleet.Effects, error) {
 	return fleet.Effects{Changed: findings}, err
 }
 
-func (b *Broker) rejectStart(ctx context.Context, err error) error {
-	return errors.Join(
-		err,
-		b.Raise(
-			context.WithoutCancel(ctx),
-			eventAt(b.now(), fleet.Arrival, "changed", "start refused; check current eligibility and ownership"),
-		),
-	)
+// Report public eligibility findings against the exact request. Never put
+// a private inventory, transport or pre-start error on the shared board.
+func (b *Broker) rejectStart(
+	ctx context.Context,
+	version fleet.RequestVersion,
+	finding fleet.Diagnostic,
+	err error,
+) error {
+	detail := "start refused; check current eligibility and ownership"
+	if finding.Field != "" {
+		detail = finding.Field + ": " + finding.Summary
+	}
+	reason := eventAt(b.now(), fleet.Arrival, "changed", detail)
+	reason.Request = &version
+	return errors.Join(err, b.Raise(context.WithoutCancel(ctx), reason))
 }

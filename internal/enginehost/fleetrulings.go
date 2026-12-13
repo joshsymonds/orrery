@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
@@ -210,6 +212,11 @@ func (f *FleetWarden) rule(ctx context.Context, work fleetWork) error {
 		}
 		return f.wakeDue(ctx)
 	}
+	// Drain the nudge, not the reasons. An arrival during model work
+	// must get a new wake even if this snapshot goes stale or times out.
+	if _, err := cfg.Incidents.Pending(ctx); err != nil {
+		return fmt.Errorf("drain fleet incidents: %w", err)
+	}
 	first, err := cfg.Queue.Snapshot(ctx, fleetPageSize)
 	if err != nil {
 		return fmt.Errorf("fleet snapshot unavailable: %w", err)
@@ -302,4 +309,185 @@ func (f *FleetWarden) recoverRuling(ctx context.Context, cause error) {
 	}
 	f.cfg.Logger.ErrorContext(ctx, "cannot persist fleet recovery look", "err", err)
 	f.lookAfter(ctx, int(evidenceSubscribeRetry/time.Second))
+}
+
+// RuledControllerConfig is an explicit construction path, not a deployment
+// switch. Broker.Store is both the grant store and ruling journal. Resolve,
+// Reoffer and shell lookup are trusted controller ports, not RPC parameters.
+type RuledControllerConfig struct {
+	Broker    grants.Config
+	Inventory fleet.FreshInventory
+	Ingress   FleetIngress
+	Shell     ShellPools
+	Shed      FleetShed
+	PreStart  func(context.Context, fleet.Use) error
+	Driver    FleetWardenConfig
+	Watchdog  WardenConfig
+	Steps     StepsConfig
+	Checks    NodeChecksConfig
+	Commands  CommandRunsConfig
+}
+
+// RuledController exposes the shared ports to the listener, build runner,
+// capture and evidence services. The caller owns the store and sessions.
+type RuledController struct {
+	Broker   *grants.Broker
+	Managed  *FleetIngress
+	Shell    *ShellPools
+	Fleet    *FleetWarden
+	Watchdog *Warden
+	Steps    *Steps
+	Checks   *NodeChecks
+	Commands *CommandRuns
+	Live     *LiveRuns
+}
+
+// The broker can report process and launcher events before the step drivers
+// have resumed. These wakes, unlike journal notifications, have no durable
+// inbox to drain. Publish the receiver and forward the backlog in order.
+type controllerRelay[T any] struct {
+	mu      sync.Mutex
+	send    func(T)
+	pending []T
+}
+
+func (r *controllerRelay[T]) wake(event T) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.send == nil {
+		r.pending = append(r.pending, event)
+		return
+	}
+	r.send(event)
+}
+
+func (r *controllerRelay[T]) connect(send func(T)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.send = send
+	for _, event := range r.pending {
+		send(event)
+	}
+	r.pending = nil
+}
+
+// OpenRuledController publishes no ingress until restoration and timer
+// recovery succeed. Neither restoration nor the caller waits for the judge.
+func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*RuledController, error) {
+	st, clk := cfg.Broker.Store, cfg.Broker.Clock
+	if st == nil || clk == nil || cfg.Ingress.Binder == nil {
+		return nil, fleet.ErrRulingsUnavailable
+	}
+	controller := &RuledController{Managed: &cfg.Ingress, Shell: &cfg.Shell}
+	var processes controllerRelay[grants.WardenWake]
+	var launches controllerRelay[grants.FleetWake]
+	var driver atomic.Pointer[FleetWarden]
+	canShed := cfg.Shed.Lookup != nil && cfg.Shed.Keep != nil
+	rc := &grants.RulingConfig{
+		Journal:   st,
+		Binder:    cfg.Ingress.Binder,
+		Inventory: cfg.Inventory,
+		PreStart:  cfg.PreStart,
+		Notify: func(ctx context.Context, lane fleet.Lane) {
+			// Earlier reasons are already committed; Resume drains them once.
+			if f := driver.Load(); f != nil {
+				f.Notify(ctx, lane)
+			}
+		},
+	}
+	if canShed {
+		rc.Stop, rc.Current = cfg.Shed.Stop, cfg.Shed.Current
+	}
+	cfg.Broker.Rulings = rc
+	cfg.Broker.Now, cfg.Broker.AfterFunc = clk.Now, clk.AfterFunc
+	cfg.Broker.Wake = processes.wake
+	broker := grants.NewBroker(cfg.Broker)
+	controller.Broker = broker
+	broker.OnFleetWake(launches.wake)
+	if err := broker.Restore(ctx); err != nil {
+		broker.Close()
+		return nil, fmt.Errorf("restore ruled broker: %w", err)
+	}
+	controller.Managed.PoolCommands, controller.Shell.PoolCommands, controller.Shell.Now = broker, broker, clk.Now
+	controller.Live = NewLiveRuns(broker.ReportMachine)
+	controller.Live.ReportStalls(broker.ReportStall)
+	cfg.Commands.Store, cfg.Commands.Pools, cfg.Commands.Live, cfg.Commands.Now = st, controller.Managed, controller.Live, clk.Now
+	controller.Commands = NewCommandRuns(cfg.Commands)
+	cfg.Checks.Store, cfg.Checks.Pools, cfg.Checks.Live = st, controller.Managed, controller.Live
+	cfg.Checks.Now, cfg.Checks.After = clk.Now, clk.After
+	controller.Checks = NewNodeChecks(cfg.Checks)
+	controller.wireSteps(cfg)
+	if err := controller.Watchdog.Resume(ctx); err != nil {
+		controller.Close()
+		return nil, fmt.Errorf("resume process watchdog: %w", err)
+	}
+	driver.Store(controller.Fleet)
+	if err := controller.Fleet.Resume(ctx); err != nil {
+		controller.Close()
+		return nil, fmt.Errorf("resume ruled fleet: %w", err)
+	}
+	processes.connect(func(w grants.WardenWake) { controller.Watchdog.Wake(ctx, w) })
+	launches.connect(func(w grants.FleetWake) { controller.Fleet.Wake(ctx, w) })
+	return controller, nil
+}
+
+func (c *RuledController) wireSteps(cfg RuledControllerConfig) {
+	st, clk := cfg.Broker.Store, cfg.Broker.Clock
+	steps := cfg.Steps
+	steps.Store, steps.Pools, steps.Checks, steps.Live, steps.Now = st, c.Managed, c.Checks, c.Live, clk.Now
+	steps.NewTimer = func(d time.Duration) (<-chan time.Time, func() bool) {
+		ch := make(chan time.Time, 1)
+		return ch, clk.AfterFunc(d, func() { ch <- clk.Now() })
+	}
+	steps.ReadoptCheck = func(ctx context.Context, row store.StepRow) (check func(context.Context, json.RawMessage) []string, err error) {
+		if isFleetDecision(row) {
+			return c.Fleet.ReadoptCheck(ctx, row)
+		}
+		if cfg.Steps.ReadoptCheck != nil {
+			return cfg.Steps.ReadoptCheck(ctx, row)
+		}
+		return check, nil // No return check for other steps unless supplied.
+	}
+	c.Steps = NewSteps(steps)
+	driver, watch := cfg.Driver, cfg.Watchdog
+	rules := FleetRulingConfig{}
+	if driver.Rulings != nil {
+		rules = *driver.Rulings
+	}
+	rules.Queue, rules.Incidents, rules.CanShed = c.Broker, controllerIncidents{
+		c.Broker,
+	}, cfg.Broker.Rulings.Stop != nil
+	driver.Rulings, driver.Broker, driver.Store = &rules, c.Broker, st
+	driver.Now, driver.After = clk.Now, clk.After
+	if driver.Steps == nil && steps.Sessions != nil {
+		driver.Steps = c.Steps
+	}
+	c.Fleet = NewFleetWarden(driver)
+	watch.Broker, watch.Fleet, watch.Live, watch.Commands, watch.Store = c.Broker, c.Broker, c.Live, c.Commands, st
+	watch.Now, watch.After = clk.Now, clk.After
+	if watch.Steps == nil {
+		watch.Steps = c.Steps
+	}
+	c.Watchdog = NewWarden(watch)
+}
+
+// A driver already reading the journal doesn't need a second notification
+// from its own drain (in particular on startup with several ready lanes).
+type controllerIncidents struct{ *grants.Broker }
+
+func (i controllerIncidents) Pending(ctx context.Context) ([]fleet.Reason, error) {
+	pending, err := i.DrainFleet(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("drain pending fleet reasons: %w", err)
+	}
+	return pending, nil
+}
+
+// Close quiesces both judges before releasing their shared ports.
+func (c *RuledController) Close() {
+	c.Watchdog.Close()
+	c.Fleet.Close()
+	c.Broker.Close()
+	c.Steps.Close()
+	c.Checks.Close()
 }

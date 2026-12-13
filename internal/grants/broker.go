@@ -373,7 +373,8 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
-	withdrawn <-chan struct{} // ruled stream cancellation, including during probes
+	stopClaim *fleet.AttemptClaim // this stream won the durable process-stop fence
+	withdrawn <-chan struct{}     // ruled stream cancellation, including during probes
 	id        string
 	seq       uint64
 	req       Request
@@ -940,7 +941,7 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 	if !b.Ruled() {
 		b.watchLocked(ctx, restored)
 	}
-	if len(b.heldLocked(kept.Members)) > 0 {
+	if !b.Ruled() && len(b.heldLocked(kept.Members)) > 0 {
 		b.stopLocked(restored)
 	}
 	return nil
@@ -1217,8 +1218,7 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 	}
 	b.holds[key] = since
 	changed = "operator hold"
-	b.stopHolderLocked(key)
-	return nil
+	return b.stopHolderLocked(storeCtx, key)
 }
 
 // hostOr returns host, or this broker's own host when host is empty.
@@ -1241,7 +1241,7 @@ func (b *Broker) grantHosts() []string {
 
 // stopHolderLocked stops the grant that holds the member key names, if one does. Only the pools of the member's host
 // hold it.
-func (b *Broker) stopHolderLocked(key memberKey) {
+func (b *Broker) stopHolderLocked(ctx context.Context, key memberKey) error {
 	for pool, use := range b.pools {
 		if pool.host != key.host {
 			continue
@@ -1252,11 +1252,15 @@ func (b *Broker) stopHolderLocked(key memberKey) {
 		}
 		if mr.grant != "" {
 			if w := b.holderLocked(mr.grant); w != nil {
+				if err := b.claimStopLocked(ctx, w); err != nil {
+					return err
+				}
 				b.stopLocked(w)
 			}
 		}
-		return
+		return nil
 	}
+	return nil
 }
 
 // holderLocked returns the grant with id, whether a call holds it or Restore kept it, or nil.
@@ -1342,6 +1346,11 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 // members are freed when the call ends. A grant that is stopping already is left as it is. It returns ErrNotRunning,
 // wrapped with the grant id, when no granted run has the grant id, and ErrClosed after Close.
 func (b *Broker) StopRun(ruling RunStop) error {
+	return b.StopRunContext(context.Background(), ruling)
+}
+
+// StopRunContext lets a competing controller cancel before it owns the stop.
+func (b *Broker) StopRunContext(ctx context.Context, ruling RunStop) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -1353,6 +1362,9 @@ func (b *Broker) StopRun(ruling RunStop) error {
 	}
 	if granted.stopping {
 		return nil
+	}
+	if err := b.claimStopLocked(ctx, granted); err != nil {
+		return err
 	}
 	granted.ruling = &ruling
 	b.stopLocked(granted)

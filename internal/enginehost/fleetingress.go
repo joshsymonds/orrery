@@ -60,6 +60,7 @@ type FleetInvocation struct {
 // restored work use the original arrival and selection, never today's HEAD.
 type FleetProvenance struct {
 	Inputs                  FleetInputs
+	Routes                  []grants.Route // trusted execution adapters, never the project routes
 	Arrived                 time.Time
 	Restartable, Privileged bool
 }
@@ -206,6 +207,9 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 		err = course.validateBinding(ctx, binding)
 	}
 	if err == nil {
+		// Bind project work, not the release/sandbox launch envelope retained in run.
+		course.req.Command = binding.Argv
+		course.req.Routes = source.Routes
 		course.req.Fleet = &grants.Occurrence{Binding: &binding, Restartable: source.Restartable}
 	} else {
 		course.req.Fleet = course.diagnosticOccurrence(source.Inputs.RequestID, inv, err)

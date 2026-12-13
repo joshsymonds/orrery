@@ -131,6 +131,11 @@ func checkSelection(
 }
 
 func executable(req Request, route fleet.Route, local bool) (Route, bool) {
+	// A kindless shell client executes its exact argv on the origin.
+	if local && req.Kind == "" && len(req.Routes) == 1 && req.Routes[0].Runner == "" &&
+		slices.Equal(req.Routes[0].Argv, req.Command) {
+		return req.Routes[0], true
+	}
 	var selected Route
 	for _, item := range req.Routes {
 		if item.Runner == route.Name && slices.Contains(item.Classes, route.Class) {
@@ -285,6 +290,9 @@ func (b *Broker) Apply(ctx context.Context, batch fleet.Batch) (fleet.Effects, e
 	if err = plan.targets(); err != nil {
 		return stale(err.Error())
 	}
+	if stopErr := b.stageStops(ctx, &plan); stopErr != nil {
+		return fleet.Effects{}, stopErr
+	}
 	if err = b.publish(ctx, &plan); err != nil {
 		if errors.Is(err, fleet.ErrStaleRuling) || errors.Is(err, store.ErrMemberGranted) {
 			return stale("stale, cancelled or conflicting reservation")
@@ -292,7 +300,38 @@ func (b *Broker) Apply(ctx context.Context, batch fleet.Batch) (fleet.Effects, e
 		return fleet.Effects{}, err
 	}
 	b.notify(ctx, plan.change.Reasons)
-	return fleet.Effects{DecisionID: plan.decision.ID, Uses: plan.uses}, nil
+	var stops []error
+	for _, claim := range plan.change.Claims {
+		stops = append(stops, b.dispatchShed(ctx, claim, b.rulings.Current))
+	}
+	return fleet.Effects{DecisionID: plan.decision.ID, Uses: plan.uses}, errors.Join(stops...)
+}
+
+func (b *Broker) stageStops(ctx context.Context, plan *proposal) error {
+	// Stage ownership alongside holds and reservations, never as a
+	// second transaction against an already acknowledged decision.
+	for i, action := range plan.decision.Batch.Actions {
+		if action.Kind != fleet.Shed {
+			continue
+		}
+		at := slices.IndexFunc(plan.view.state.Holds, func(h fleet.WardenHold) bool { return h.ID == action.HoldID })
+		if at < 0 {
+			return fmt.Errorf("shed needs an active hold: %w", fleet.ErrStaleRuling)
+		}
+		id := fmt.Sprintf("relief/%s/%d", plan.decision.ID, i)
+		if err := b.stageShed(
+			ctx,
+			plan.view.state,
+			&plan.change,
+			plan.view.state.Holds[at],
+			action,
+			id,
+			b.rulings.Current,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type proposal struct {
@@ -356,7 +395,7 @@ func (plan *proposal) control(action fleet.Action, now time.Time) error {
 			}) {
 			return errors.New("exception needs a named hold and admission")
 		}
-	case fleet.Decline, fleet.Admit:
+	case fleet.Decline, fleet.Admit, fleet.Shed:
 		// Validated above; targets are fenced together after probing.
 	case fleet.Reconcile:
 		plan.change.Reasons = append(plan.change.Reasons, eventAt(now, fleet.Distress, "reconcile", action.Reason))
@@ -381,7 +420,7 @@ func (plan *proposal) follow(action fleet.Action, now time.Time) error {
 	if action.Kind != fleet.Hold {
 		return nil
 	}
-	if action.Scope == nil || *action.Scope == (fleet.HoldScope{}) || action.HoldID == "" ||
+	if !validReliefScope(action.Scope) || action.HoldID == "" ||
 		plan.hasHold(action.HoldID) {
 		return errors.New("invalid hold identity or scope")
 	}
@@ -596,6 +635,11 @@ func (b *Broker) publish(ctx context.Context, plan *proposal) error {
 			return fleet.ErrStaleRuling
 		}
 	}
+	for _, claim := range plan.change.Claims {
+		if live := b.attached[claim.Attempt.GrantID]; live == nil || live.stopping || withdrawn(live) {
+			return fleet.ErrStaleRuling
+		}
+	}
 	if err := b.commit(ctx, plan.change); err != nil {
 		return err
 	}
@@ -675,14 +719,14 @@ func (b *Broker) BeforeStart(ctx context.Context, use fleet.Use) error {
 	checked := b.recheck(ctx, view, use, decision.Batch)
 	if len(checked.findings) > 0 {
 		_, err = changed(checked.findings)
-		return b.rejectStart(ctx, err)
+		return b.rejectStart(ctx, use.Version, checked.findings[0], err)
 	}
 	if !sameCharge(checked.charge, decision.Allocations[owner.LeaseID]) {
-		return b.rejectStart(ctx, fleet.ErrStaleRuling)
+		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fleet.ErrStaleRuling)
 	}
 	if b.rulings.PreStart != nil {
 		if err = b.rulings.PreStart(ctx, use); err != nil {
-			return b.rejectStart(ctx, fmt.Errorf("pre-start: %w", err))
+			return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, fmt.Errorf("pre-start: %w", err))
 		}
 	}
 	return b.consume(ctx, view, owner, entry)

@@ -307,6 +307,23 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
 
 ### Construction and ownership
 
+Use `enginehost.OpenRuledController` once for the daemon, **not once per project**. This is an assembly point for R9,
+not a second scheduler or a change to the running daemon. Before cutover supply the migrated SQLite store, clock,
+trusted binding and shell lookup, fresh inventory and authorized route adapters, retry reconciliation, and the
+independent read-only step sessions, home and owner services. For relief supply both the exact live-holder lookup
+and a dump evidence sink. Do not advertise shedding without both. No runner, project hook or model return can
+supply those authorities. Use the returned `Shell` for the pool service, `Managed` for build and capture callers,
+and the returned steps, checks, commands and live registry together. Leave interactive and privileged activity on
+its existing hosts. Stop intake before `Close`; close the caller-owned store only after callers have drained.
+
+The constructor restores first, relays early watchdog and launcher events, and resumes the drivers. The durable
+inbox covers earlier journal notifications. On a control outage inspect `RestoreFleet` for pending causes, due
+times, queue revisions, operator and Warden holds, and outstanding claims. Follow the decision's pinned snapshot,
+request latency, allocation, attempt, finish and reoffer rather than treating an absent connection as a failure.
+Repair missing probes, bindings or judge access, then let the next look take a new board. An unresolved stop
+needs positive holder and exit evidence before settlement. Never resend it from the claim, delete the lease,
+force a grant or retry an ambiguous side effect. Owner stop and free do not wait on a judge; free is not admission.
+
 - Construct one `grants.NewBroker` for all projects. Nil `Config.Rulings` keeps the existing behavior. A non-nil
   `grants.RulingConfig` selects ruled admission even with missing dependencies. Restore must succeed before admission.
   Missing private facts or bindings cannot grant work; neither Plan nor legacy Admit can override a ruling. The
