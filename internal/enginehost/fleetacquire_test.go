@@ -221,11 +221,12 @@ func TestFleetR2_LegacyAcquire(t *testing.T) {
 			t.Fatal(mode, checks.Load())
 		}
 		id := req.Fleet.Diagnostic
-		if mode == "decline" {
+		switch {
+		case mode == "decline":
 			t.Logf("kindless declined client=studio/%d request=%s attempt=none starts=0", req.ClientPID, b.RequestID)
-		} else if id != nil {
+		case id != nil:
 			t.Logf("%s diagnostic=%s starts=0", mode, id.RequestID)
-		} else {
+		default:
 			t.Logf(
 				"kindless unmeasured %s client=studio/%d request=%s attempt=%s starts=%d total=%d",
 				mode,
