@@ -308,8 +308,8 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
 ### Construction and ownership
 
 - Construct one `grants.NewBroker` for all projects. Nil `Config.Rulings` keeps the existing behavior. A non-nil
-  `grants.RulingConfig` selects ruled admission even with missing dependencies. The current transaction and queue
-  stubs return `fleet.ErrRulingsUnavailable`, never a grant, successful empty restore or fallback to Plan. The
+  `grants.RulingConfig` selects ruled admission even with missing dependencies. Restore must succeed before admission.
+  Missing private facts or bindings cannot grant work; neither Plan nor legacy Admit can override a ruling. The
   unselected broker also refuses a ruled occurrence. Do not infer mode from judge health or the presence of work.
 - Inject the controller's `store.RulingJournal`, `fleet.Binder`, fresh inventory callback, stop and pre-start hooks.
   Use `Config.Clock` and its `Now` and `AfterFunc` for broker time; pass the same clock's `Now` and `After` to the
@@ -359,3 +359,18 @@ pieces separately, add a bypass for repairs, or downgrade a live queue. Down rem
    unique `fleet_attempt_fences` claim before shedding a verified restartable victim. Watchdog, completion, loss and
    cancellation contend on that same R1 attempt. Record dump evidence and one result; at most one safe reoffer can
    follow, requiring a new decision. Reconcile unresolved claims or uncertain effects instead of replaying them.
+
+
+### Ruled restart and contention
+
+`RestoreFleet` reads one local SQLite snapshot. The broker reserves even legacy grants before it accepts work;
+no remote process check delays startup. A pending occurrence without a live stream remains visible but cannot run.
+Resubmit the same bound occurrence to reconnect it, preserving arrival and advancing its revision. Reclaiming an
+existing grant instead requires matching identity and a live holder or original process. A reattached reservation
+is not a start token. Reconcile disconnected grants and unfinished stop claims; do not infer death or replay a start.
+
+Operator hold writes, releases and cancellations advance the same generation as a ruling. A probe in flight can
+finish, but cannot commit against the old generation. Reading the operator holds again inside the reservation write
+also excludes already-held members. Freeing a member grants nothing. A successful admission records hard charges
+by lease (including each distinct shared heap once per allocation); the next selection counts those charges even
+before a holder starts. The final start compare consumes only that reserved revision, never a replacement route.

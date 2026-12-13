@@ -19,6 +19,12 @@ var _ fleet.Journal = (*Store)(nil)
 // SaveFleetRequest binds every occurrence to the same immutable request. A
 // duplicate anywhere in the set rolls back the request and all earlier keys.
 func (s *Store) SaveFleetRequest(ctx context.Context, request *fleetv1.FleetRequest) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return saveFleetRequestTx(ctx, queries, request)
+	})
+}
+
+func saveFleetRequestTx(ctx context.Context, queries *sqlcgen.Queries, request *fleetv1.FleetRequest) error {
 	if err := checkFleetRequest(request); err != nil {
 		return err
 	}
@@ -26,21 +32,19 @@ func (s *Store) SaveFleetRequest(ctx context.Context, request *fleetv1.FleetRequ
 	if encodeErr != nil {
 		return fmt.Errorf("encode fleet request: %w", encodeErr)
 	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.InsertFleetRequest(ctx, sqlcgen.InsertFleetRequestParams{
-			RequestID: request.RequestId, ArrivedUsec: request.Arrived.AsTime().UnixMicro(), RequestPb: data,
+	if err := queries.InsertFleetRequest(ctx, sqlcgen.InsertFleetRequestParams{
+		RequestID: request.RequestId, ArrivedUsec: request.Arrived.AsTime().UnixMicro(), RequestPb: data,
+	}); err != nil {
+		return fmt.Errorf("insert fleet request %q: %w", request.RequestId, err)
+	}
+	for _, key := range request.Keys {
+		if err := queries.InsertFleetWorkPin(ctx, sqlcgen.InsertFleetWorkPinParams{
+			Repository: key.Repository, WorkKind: int64(key.Kind), WorkID: key.WorkId, RequestID: request.RequestId,
 		}); err != nil {
-			return fmt.Errorf("insert fleet request %q: %w", request.RequestId, err)
+			return fmt.Errorf("bind fleet work %s: %w", key, err)
 		}
-		for _, key := range request.Keys {
-			if err := queries.InsertFleetWorkPin(ctx, sqlcgen.InsertFleetWorkPinParams{
-				Repository: key.Repository, WorkKind: int64(key.Kind), WorkID: key.WorkId, RequestID: request.RequestId,
-			}); err != nil {
-				return fmt.Errorf("bind fleet work %s: %w", key, err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // Resolution and digest verification belong to the binder. The journal needs
@@ -127,45 +131,61 @@ func (s *Store) ReadFleetPins(ctx context.Context, key *fleetv1.FleetWorkKey) (*
 // AppendFleetRecords compares the head and checks the whole proposed chain
 // under the store's write lock. No partial batch or second owner can commit.
 func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		row, err := queries.GetFleetRequest(ctx, batch.RequestID)
-		if err != nil {
-			return fmt.Errorf("append to fleet request %q: %w", batch.RequestID, err)
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		// The independent R1 journal also runs on migration 239 during upgrade.
+		var ruled bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='fleet_ruling_head')`).
+			Scan(&ruled); err != nil {
+			return fmt.Errorf("check ruling schema: %w", err)
 		}
-		history, err := loadFleetHistory(ctx, queries, row)
-		if err != nil {
-			return err
-		}
-		seq := int64(len(history.Records))
-		if batch.ExpectedSequence != seq {
-			return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
-		}
-		history.Records = append(history.Records, batch.Records...)
-		if err = history.ValidateLinks(); err != nil {
-			return fmt.Errorf("append fleet records: %w", err)
-		}
-		for _, record := range batch.Records {
-			data, encodeErr := proto.Marshal(record)
-			if encodeErr != nil {
-				return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
-			}
-			seq++
-			if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
-				RecordID:  record.RecordId,
-				RequestID: batch.RequestID,
-				Sequence:  seq,
-				BodyTag:   fleet.BodyTag(record),
-				Supersedes: sql.NullString{
-					String: record.SupersedesRecordId,
-					Valid:  record.SupersedesRecordId != "",
-				},
-				RecordPb: data,
-			}); err != nil {
-				return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		queries := sqlcgen.New(db)
+		if ruled {
+			if err := bumpFleet(ctx, queries); err != nil {
+				return err
 			}
 		}
-		return nil
+		return appendFleetRecordsTx(ctx, queries, batch)
 	})
+}
+
+func appendFleetRecordsTx(ctx context.Context, queries *sqlcgen.Queries, batch fleet.Append) error {
+	row, err := queries.GetFleetRequest(ctx, batch.RequestID)
+	if err != nil {
+		return fmt.Errorf("append to fleet request %q: %w", batch.RequestID, err)
+	}
+	history, err := loadFleetHistory(ctx, queries, row)
+	if err != nil {
+		return err
+	}
+	seq := int64(len(history.Records))
+	if batch.ExpectedSequence != seq {
+		return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
+	}
+	history.Records = append(history.Records, batch.Records...)
+	if err = history.ValidateLinks(); err != nil {
+		return fmt.Errorf("append fleet records: %w", err)
+	}
+	for _, record := range batch.Records {
+		data, encodeErr := proto.Marshal(record)
+		if encodeErr != nil {
+			return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
+		}
+		seq++
+		if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
+			RecordID:  record.RecordId,
+			RequestID: batch.RequestID,
+			Sequence:  seq,
+			BodyTag:   fleet.BodyTag(record),
+			Supersedes: sql.NullString{
+				String: record.SupersedesRecordId,
+				Valid:  record.SupersedesRecordId != "",
+			},
+			RecordPb: data,
+		}); err != nil {
+			return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		}
+	}
+	return nil
 }
 
 func loadFleetHistory(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.FleetRequest) (fleet.History, error) {
