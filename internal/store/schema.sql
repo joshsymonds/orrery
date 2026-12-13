@@ -2026,6 +2026,39 @@ CREATE TABLE fleet_records (
     FOREIGN KEY (request_id, supersedes) REFERENCES fleet_records(request_id, record_id)
 );
 CREATE UNIQUE INDEX fleet_successor ON fleet_records(supersedes) WHERE supersedes IS NOT NULL;
+CREATE TABLE usage_account_revision (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL
+);
+CREATE TRIGGER usage_llm_accounts_insert AFTER INSERT ON llm_accounts
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_llm_accounts_update AFTER UPDATE ON llm_accounts
+WHEN OLD.id IS NOT NEW.id OR OLD.name IS NOT NEW.name OR OLD.provider IS NOT NEW.provider
+    OR OLD.kind IS NOT NEW.kind OR OLD.seat IS NOT NEW.seat
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_llm_accounts_delete AFTER DELETE ON llm_accounts
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_insert AFTER INSERT ON account_default
+WHEN NEW.account != ''
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_update AFTER UPDATE ON account_default
+WHEN OLD.account != NEW.account
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
+CREATE TRIGGER usage_account_default_delete AFTER DELETE ON account_default
+WHEN OLD.account != ''
+BEGIN
+    UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
+END;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2168,6 +2201,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (223,23
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (224,237,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (225,238,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (226,239,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (227,240,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
@@ -2253,3 +2287,4 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (97,96,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (98,97,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (99,98,1);
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
+INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);

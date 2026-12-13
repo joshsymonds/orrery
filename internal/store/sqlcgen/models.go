@@ -2324,6 +2324,11 @@ type StepSessionListing struct {
 	Model           string
 }
 
+type UsageAccountRevision struct {
+	ID       int64
+	Revision int64
+}
+
 type User struct {
 	Login   string
 	Created int64
