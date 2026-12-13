@@ -19,6 +19,7 @@ type Claim struct {
 	Slot            string      // Independent of Name, the field-1 key.
 	DurationSeconds *int64
 	Limited         *bool
+	StaleAt         *int64 // Explicit freshness boundary, never a read-time estimate.
 }
 
 // Start is a request as it starts, before its tokens and cost are known. Directory is the directory the request was
@@ -128,6 +129,9 @@ func (l *Ledger) Finish(ctx context.Context, id int64, finish Finish) error {
 		return fmt.Errorf("begin finish: %w", err)
 	}
 	if err = finishIn(ctx, tx, id, finish); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	if err = requestUsageIn(ctx, tx, id, finish); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	if err = writeReadingsIn(ctx, tx, id, finish); err != nil {

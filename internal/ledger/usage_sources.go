@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 )
@@ -246,27 +247,7 @@ func usageInventoryIn(ctx context.Context, tx *sql.Tx) (UsageInventory, error) {
 	if err != nil {
 		return UsageInventory{}, fmt.Errorf("read usage sources: %w", err)
 	}
-	err = usageRows(ctx, tx, `SELECT provider, scope_key, claim, source_key, request_id, period_key, duration_seconds,
-		updated_at, observed_at, utilization, utilization_observed_at, reset_at, stale_at, status, limited
-		FROM usage_windows ORDER BY provider, scope_key, claim`, &inventory.Windows, func(window *UsageWindow) []any {
-		return []any{
-			&window.Provider,
-			&window.Key,
-			&window.Claim,
-			&window.SourceKey,
-			&window.RequestID,
-			&window.PeriodKey,
-			&window.DurationSeconds,
-			&window.UpdatedAt,
-			&window.ObservedAt,
-			&window.Utilization,
-			&window.UtilizationObservedAt,
-			&window.ResetAt,
-			&window.StaleAt,
-			&window.Status,
-			&window.Limited,
-		}
-	})
+	err = usageRows(ctx, tx, usageWindowsSQL+` ORDER BY provider, scope_key, claim`, &inventory.Windows, windowFields)
 	if err != nil {
 		return UsageInventory{}, fmt.Errorf("read usage windows: %w", err)
 	}
@@ -280,14 +261,38 @@ func usageInventoryIn(ctx context.Context, tx *sql.Tx) (UsageInventory, error) {
 	return inventory, nil
 }
 
+const usageWindowsSQL = `SELECT provider, scope_key, claim, source_key, request_id, period_key, duration_seconds,
+ updated_at, observed_at, utilization, utilization_observed_at, reset_at, stale_at, status, limited FROM usage_windows`
+
+func windowFields(window *UsageWindow) []any {
+	return []any{
+		&window.Provider,
+		&window.Key,
+		&window.Claim,
+		&window.SourceKey,
+		&window.RequestID,
+		&window.PeriodKey,
+		&window.DurationSeconds,
+		&window.UpdatedAt,
+		&window.ObservedAt,
+		&window.Utilization,
+		&window.UtilizationObservedAt,
+		&window.ResetAt,
+		&window.StaleAt,
+		&window.Status,
+		&window.Limited,
+	}
+}
+
 func usageRows[Row any](
 	ctx context.Context,
 	tx *sql.Tx,
 	query string,
 	dest *[]Row,
 	fields func(*Row) []any,
+	args ...any,
 ) (err error) {
-	rows, err := tx.QueryContext(ctx, query)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("query inventory: %w", err)
 	}
@@ -303,4 +308,209 @@ func usageRows[Row any](
 		return fmt.Errorf("iterate inventory: %w", err)
 	}
 	return nil
+}
+
+// requestUsageIn runs after the request has been finalized but before any legacy rows
+// change. The immutable Start, not a claim header, owns the request's attribution.
+func requestUsageIn(ctx context.Context, tx *sql.Tx, id int64, finish Finish) error {
+	src, sourceErr := requestSourceIn(ctx, tx, id)
+	if sourceErr != nil {
+		return sourceErr
+	}
+	if len(finish.Claims) == 0 && src.Provider == "" {
+		return nil
+	}
+	if err := beginUsageIn(ctx, tx); err != nil {
+		return err
+	}
+	if len(finish.Claims) == 0 {
+		member, readErr := observationSource(ctx, tx, src, src.Provider, finish.CompletedAt, id)
+		if readErr != nil {
+			return readErr
+		}
+		return writeUsageIn(ctx, tx, UsageChanges{Sources: []UsageSource{member}})
+	}
+	for _, c := range finish.Claims {
+		if err := observeIn(ctx, tx, src, finish.CompletedAt, id, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func observationSource(
+	ctx context.Context,
+	tx *sql.Tx,
+	pathInfo Attribution,
+	provider Provider,
+	at, id int64,
+) (UsageSource, error) {
+	if pathInfo.Kind == "" {
+		var account, seat string
+		if err := tx.QueryRowContext(ctx, `SELECT account,seat FROM requests WHERE id=?`, id).
+			Scan(&account, &seat); err != nil {
+			return UsageSource{}, fmt.Errorf("read legacy path: %w", err)
+		}
+		return legacyGateway(account, seat, provider, at), nil
+	}
+	src := pathInfo.Membership(provider, at)
+	// The subscription actually forwarded by the gateway is local account evidence for
+	// Claude. It says nothing about a translator's upstream login. A billed seat alone
+	// is only a reporting path, even when its owner is known.
+	if src.Key == src.SourceKey && pathInfo.Kind == SourceGateway && pathInfo.StoredKind == StoredSubscription &&
+		provider == ProviderClaude && (pathInfo.Provider == "" || pathInfo.Provider == provider) {
+		path := fmt.Sprintf("orrery:stored:v1:%q:%q", provider, pathInfo.StoredAccountID)
+		src.Key = fmt.Sprintf("stored:%x", sha256.Sum256([]byte(path)))
+	}
+	return src, nil
+}
+
+func sampleWindow(src UsageSource, id int64, claim Claim) UsageWindow {
+	window := UsageWindow{UsageScope: src.UsageScope, Claim: claim.Slot, SourceKey: src.SourceKey, RequestID: id,
+		UpdatedAt: src.UpdatedAt, ObservedAt: new(src.UpdatedAt), DurationSeconds: claim.DurationSeconds,
+		Utilization: claim.Utilization, ResetAt: claim.Reset, StaleAt: claim.StaleAt, Limited: claim.Limited}
+	if claim.Status != "" {
+		window.Status = new(claim.Status)
+	}
+	if claim.Utilization != nil {
+		window.UtilizationObservedAt = new(src.UpdatedAt)
+	}
+	if claim.Reset != nil {
+		window.PeriodKey = strconv.FormatInt(*claim.Reset, 10)
+	}
+	return window
+}
+
+func observeIn(ctx context.Context, tx *sql.Tx, pathInfo Attribution, at, id int64, raw Claim) error {
+	claim := usageClaim(raw)
+	if claim.Slot == "" ||
+		(claim.Utilization == nil && claim.Reset == nil && claim.Status == "" && claim.Limited == nil) {
+		return nil
+	}
+	src, err := observationSource(ctx, tx, pathInfo, claim.Provider, at, id)
+	if err != nil {
+		return err
+	}
+	window := sampleWindow(src, id, claim)
+	prior, err := priorUsageIn(ctx, tx, window)
+	if err != nil {
+		return err
+	}
+	changes := UsageChanges{Sources: []UsageSource{src}}
+	if claim.Status == withdrawn {
+		// Leave the last state behind the fence for ordering. A withdrawal naming
+		// another period never erases the current one.
+		changes.Withdrawals = []UsageWithdrawal{
+			{UsageScope: src.UsageScope, Claim: claim.Slot, PeriodKey: window.PeriodKey, UpdatedAt: at},
+		}
+		return writeUsageIn(ctx, tx, changes)
+	}
+	fences := prior.fences()
+	if fences.hidden(window) {
+		return nil
+	}
+	if len(prior.Windows) > 0 {
+		old := prior.Windows[0]
+		// A partial replay without a reset cannot evade its period's fence.
+		if window.PeriodKey == "" && fences.blocks(old.UsageScope, old.Claim, old.PeriodKey, at) {
+			return nil
+		}
+		var accepted bool
+		window, accepted = old.mergeSample(claim, window, fences.hidden(old))
+		if !accepted || fences.hidden(window) {
+			return writeUsageIn(ctx, tx, changes)
+		}
+	}
+	changes.Windows = []UsageWindow{window}
+	return writeUsageIn(ctx, tx, changes)
+}
+
+func priorUsageIn(ctx context.Context, tx *sql.Tx, window UsageWindow) (UsageInventory, error) {
+	var prior UsageInventory
+	err := usageRows(
+		ctx,
+		tx,
+		usageWindowsSQL+` WHERE provider=? AND scope_key=? AND claim=?`,
+		&prior.Windows,
+		windowFields,
+		window.Provider,
+		window.Key,
+		window.Claim,
+	)
+	if err != nil {
+		return prior, fmt.Errorf("prior usage slot: %w", err)
+	}
+	err = usageRows(ctx, tx, `SELECT provider,scope_key,claim,period_key,updated_at FROM usage_withdrawals
+ WHERE provider=? AND scope_key=? AND (claim='' OR claim=?)`, &prior.Withdrawals, func(f *UsageWithdrawal) []any {
+		return []any{&f.Provider, &f.Key, &f.Claim, &f.PeriodKey, &f.UpdatedAt}
+	}, window.Provider, window.Key, window.Claim)
+	if err != nil {
+		return prior, fmt.Errorf("prior withdrawals: %w", err)
+	}
+	return prior, nil
+}
+
+func (w UsageWindow) state() readingState {
+	state := readingState{Claim: Claim{Name: w.Claim, Utilization: w.Utilization, Reset: w.ResetAt},
+		updated: w.UpdatedAt, observed: w.UpdatedAt, requestID: w.RequestID}
+	if w.Status != nil {
+		state.Status = *w.Status
+	}
+	if w.ObservedAt != nil {
+		state.observed = *w.ObservedAt
+	}
+	if w.UtilizationObservedAt != nil {
+		state.observed = *w.UtilizationObservedAt
+	}
+	return state
+}
+
+// Use the same boundary, tie and retention decisions as routing. Duration is an
+// additional provider boundary, not part of the claim key. A shorter replacement
+// can reset sooner. In either direction start completely empty.
+func (w UsageWindow) mergeSample(claim Claim, sample UsageWindow, invalidated bool) (UsageWindow, bool) {
+	at := sample.UpdatedAt
+	changed := w.DurationSeconds != nil && claim.DurationSeconds != nil && *w.DurationSeconds != *claim.DurationSeconds
+	if changed {
+		return sample, at > w.UpdatedAt && (claim.Reset == nil || *claim.Reset > at)
+	}
+	old := w.state()
+	old.dropped = invalidated
+	next, ok := old.merge(claim, at, sample.RequestID)
+	if !ok {
+		return w, false
+	}
+	if invalidated || old.Status == withdrawn || old.Reset != nil && at >= *old.Reset ||
+		(claim.Reset != nil && (old.Reset == nil || *old.Reset != *claim.Reset)) {
+		return sample, true
+	}
+	return w.retainFields(sample, old, next), true
+}
+
+func (w UsageWindow) retainFields(sample UsageWindow, old, next readingState) UsageWindow {
+	at := sample.UpdatedAt
+	if sample.DurationSeconds == nil && sample.Utilization == nil {
+		sample.DurationSeconds = w.DurationSeconds
+	}
+	if sample.ResetAt == nil {
+		sample.ResetAt, sample.PeriodKey = w.ResetAt, w.PeriodKey
+	}
+	if next.Status != "" {
+		sample.Status = new(next.Status)
+	}
+	if sample.Limited == nil {
+		sample.Limited = w.Limited
+	}
+	if next.Utilization != nil {
+		sample.Utilization = next.Utilization
+		sample.UtilizationObservedAt = new(next.observed)
+	}
+	if next.observed < at ||
+		(at == old.updated && old.Utilization != nil && old.observed == at && next.Utilization != nil) {
+		sample.SourceKey, sample.RequestID, sample.StaleAt = w.SourceKey, w.RequestID, w.StaleAt
+		if next.Utilization == nil {
+			sample.ObservedAt = w.ObservedAt
+		}
+	}
+	return sample
 }

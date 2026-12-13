@@ -37,7 +37,10 @@ func (r *Reader) Readings(ctx context.Context) ([]Reading, error) {
 }
 
 // queryReadings runs ReadingsQuery on db and scans each reading it returns.
-func queryReadings(ctx context.Context, db *sql.DB) (readings []Reading, err error) {
+func queryReadings(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (readings []Reading, err error) {
 	rows, err := db.QueryContext(ctx, ReadingsQuery)
 	if err != nil {
 		return nil, fmt.Errorf("query readings: %w", err)
