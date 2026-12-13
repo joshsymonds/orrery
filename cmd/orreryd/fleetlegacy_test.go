@@ -137,8 +137,11 @@ func TestFleetR8_LegacyCoexistence(t *testing.T) {
 		s.wake()
 		s.step()
 		legacyRule(s, legacyLaunch)
-		want := []string{"inventory kilns", "held launch: fire --spot-only (limit 7m3s)", "inventory kilns"}
-		if !slices.Equal(s.calls, want) {
+		want := []string{
+			"inventory kilns", "held launch: fire --spot-only (limit 7m3s)", "inventory kilns",
+			"inventory kilns", "cool --idle ember",
+		}
+		if !slices.Equal(s.calls, want[:3]) {
 			t.Fatalf("at maximum: %v", s.calls)
 		}
 		finish()
@@ -151,7 +154,6 @@ func TestFleetR8_LegacyCoexistence(t *testing.T) {
 			t.Fatalf("expected idle instance: %+v", board)
 		}
 		legacyRule(s, `{"status":"done","choice":"retire","instance":"ember","reason":"idle","nextLook":17}`)
-		want = append(want, "inventory kilns", "cool --idle ember")
 		if !slices.Equal(s.calls, want) || launcher.live != "" || s.h.broker.FleetBoard().Classes[0].Live != 0 {
 			t.Fatalf("legacy calls or retirement: %v %+v", s.calls, s.h.broker.FleetBoard())
 		}

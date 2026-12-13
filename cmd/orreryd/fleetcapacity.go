@@ -32,7 +32,7 @@ func productionFleetInputs() capacityInputs {
 
 // Even a partial managed input (including any class or inventory field
 // without a slot) rules out the pre-cutover adapter.
-func (inputs capacityInputs) legacyOnly() bool {
+func (inputs *capacityInputs) legacyOnly() bool {
 	return inputs.legacyClasses && reflect.ValueOf(inputs.authority).IsZero() &&
 		inputs.facts == nil && inputs.guard == nil
 }
