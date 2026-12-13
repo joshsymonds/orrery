@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	deliveryPropose = "plan"
-	deliveryBegin   = "begin"
-	deliveryRevise  = "revise"
-	deliveryAsk     = "ask"
-	deliveryAccept  = "accept"
-	deliveryReject  = "reject"
-	deliveryJudge   = "judge"
+	deliveryPropose    = "plan"
+	deliveryRetryStart = "retry_start"
+	deliveryBegin      = "begin"
+	deliveryRevise     = "revise"
+	deliveryAsk        = "ask"
+	deliveryAccept     = "accept"
+	deliveryReject     = "reject"
+	deliveryJudge      = "judge"
 )
 
 // DecideDelivery compares the reviewed versions under the write lock. Agreement,
@@ -54,6 +55,11 @@ func (s *Store) DecideDelivery(
 		if authErr := checkDeliveryAuthority(ctx, db, current, actor, session, rows); authErr != nil {
 			return authErr
 		}
+		if actor == StageMakerOwnerConversation {
+			if err := checkBeginMessage(ctx, db, current, decision, session); err != nil {
+				return err
+			}
+		}
 		if applyErr := applyDeliveryAgreement(
 			ctx,
 			db,
@@ -82,6 +88,12 @@ func (s *Store) DecideDelivery(
 	if err != nil {
 		return nil, err
 	}
+	if result.State == DeliveryPreparing {
+		select {
+		case s.deliveryWake <- struct{}{}:
+		default:
+		}
+	}
 	return result, nil
 }
 
@@ -94,6 +106,9 @@ func validateDeliveryActor(req *v1.DeliveryDecideRequest, actor, session string)
 	}
 	if actor != MakerOwner && strings.TrimSpace(session) == "" {
 		return errors.New("identify the session responsible for this decision")
+	}
+	if actor == StageMakerOwnerConversation && req.GetAction() == deliveryBegin {
+		return nil
 	}
 	if req.GetQuote() != "" && actor != MakerOwner {
 		return errors.New("record an owner quote only with an owner decision")
@@ -114,6 +129,10 @@ func requireDeliveryRole(action, actor string, pending bool) error {
 		}
 		if !pending && !delegated {
 			return errors.New("no pending owner question; a delegated decision requires the Director or Orchestrator")
+		}
+	case deliveryRetryStart:
+		if actor != "director" {
+			return ErrDeliveryAuthority
 		}
 	case deliveryPropose, deliveryRevise, deliveryAsk:
 		if actor != MakerOwner && !delegated {
@@ -143,6 +162,15 @@ func checkDeliveryDecision(req *v1.DeliveryDecideRequest, current *v1.DeliveryRe
 	}
 	if req.GetAction() != deliveryJudge && (req.GetSnapshot() != "" || len(req.GetVerdicts()) != 0) {
 		return errors.New("provide proof verdicts only when judging delivery")
+	}
+	if req.GetAction() == deliveryRetryStart &&
+		(current.State != DeliveryPreparationFailed || req.GetProposed() != nil || req.GetBody() != "") {
+		return errors.New("retry_start requires a failed preparation and no edits")
+	}
+	if (current.State == DeliveryPreparing || current.State == DeliveryPreparationFailed) &&
+		req.GetAction() != deliveryPropose &&
+		req.GetAction() != deliveryRetryStart {
+		return errors.New("preparation outstanding: retry a failed start or replace the plan")
 	}
 	if current.GetPendingSeq() != 0 {
 		return settleDeliveryQuestion(req, current)
@@ -222,7 +250,12 @@ func applyDeliveryPlan(
 	switch req.GetAction() {
 	case deliveryJudge:
 		return plan, judgeDelivery(ctx, db, req, current, at)
+	case deliveryRetryStart:
+		return plan, queueDeliveryStart(ctx, db, current.Contract, at)
 	case deliveryBegin:
+		if rows == nil {
+			return plan, queueDeliveryStart(ctx, db, current.Contract, at)
+		}
 		return plan, startDeliveryChanges(ctx, db, current, plan, rows, at)
 	case deliveryReject:
 		return plan, nil
@@ -243,7 +276,11 @@ func applyDeliveryPlan(
 	if current.GetPendingSeq() != 0 && !proto.Equal(plan, current.GetPendingPlan()) {
 		return nil, errors.New("pending plan identity changed; reject it and request a fresh proposal")
 	}
-	if current.GetAcceptedPlan() != 0 {
+	if current.State == DeliveryPreparing || current.State == DeliveryPreparationFailed {
+		if err := queueDeliveryStart(ctx, db, current.Contract, at); err != nil {
+			return nil, err
+		}
+	} else if current.GetAcceptedPlan() != 0 {
 		if err := startDeliveryChanges(ctx, db, current, plan, rows, at); err != nil {
 			return nil, err
 		}

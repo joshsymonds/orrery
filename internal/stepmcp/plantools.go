@@ -36,6 +36,7 @@ type planGetArgs struct {
 
 // The service, not tool input, determines the actor. Keep caller out of both schema and decoder.
 type planDecideArgs struct {
+	OwnerWords string                `json:"ownerWords,omitempty" jsonschema:"Only for begin. Exact entire delivered owner message explicitly approving this agreement version and Plan. Never infer consent."`
 	Contract   string                `json:"contract"`
 	Version    int64                 `json:"version"`
 	Plan       *int64                `json:"plan"`
@@ -81,7 +82,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: decide,
 			Handler:     planDecideHandler(client),
-			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Only the owner can begin or answer a pending proposal. On conflict reread before deciding.",
+			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
 		},
 	}, nil
 }
@@ -266,7 +267,11 @@ func (args planDecideArgs) validate() error {
 	if strings.TrimSpace(args.Contract) == "" || strings.TrimSpace(args.Reason) == "" || args.Action == "" {
 		return errors.New("contract, action and reason are required")
 	}
-	if args.Action == "begin" || (args.PendingSeq != 0 && (args.Action == "accept" || args.Action == "reject")) {
+	if args.OwnerWords != "" && args.Action != "begin" {
+		return errors.New("ownerWords is only for begin")
+	}
+	if (args.Action == "begin" && strings.TrimSpace(args.OwnerWords) == "") ||
+		(args.PendingSeq != 0 && (args.Action == "accept" || args.Action == "reject")) {
 		return errors.New("only the owner can begin or answer a pending proposal; show them the exact decision")
 	}
 	return nil
@@ -288,6 +293,7 @@ func planDecideHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 			PendingSeq: args.PendingSeq,
 			Action:     args.Action,
 			Reason:     args.Reason,
+			Quote:      args.OwnerWords,
 			Body:       args.Body,
 			Snapshot:   args.Snapshot,
 			Verdicts:   args.Verdicts,

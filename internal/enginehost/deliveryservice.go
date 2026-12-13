@@ -27,7 +27,7 @@ const (
 )
 
 // deliveryService answers the same public protocol on the session socket. Only the daemon resolves the caller and
-// prepares execution; the store commits a decision together with every execution it authorizes.
+// prepares executions after initial acceptance has been committed.
 type deliveryService struct {
 	store     *store.Store
 	contracts *contractService
@@ -140,8 +140,8 @@ func (s *deliveryService) validateAgreement(ctx context.Context, msg *v1.Deliver
 	return nil
 }
 
-// An owner action requires the public guard's authenticated identity on a verified serve connection. Neither a
-// missing session nor a model quoting the owner grants that authority.
+// Public owner actions require a verified serve connection. For conversational Begin,
+// the store verifies the message under the writer lock before recording acceptance.
 func (s *deliveryService) authority(
 	ctx context.Context, header http.Header, msg *v1.DeliveryDecideRequest, director string, current *v1.DeliveryRecord,
 ) (string, string, error) {
@@ -159,7 +159,9 @@ func (s *deliveryService) authority(
 		}
 		return store.MakerOwner, "", nil
 	}
-	if ownerDecision(msg) || msg.GetQuote() != "" || header.Get(protocol.HeaderOwnerLogin) != "" {
+	conversationBegin := msg.GetAction() == deliveryBegin && msg.GetQuote() != "" && len(msg.GetAccepting()) == 0
+	if (!conversationBegin && (ownerDecision(msg) || msg.GetQuote() != "")) ||
+		header.Get(protocol.HeaderOwnerLogin) != "" {
 		return "", "", refuseEpic(
 			connect.CodePermissionDenied,
 			"the owner must decide through the authenticated public API",
@@ -172,8 +174,14 @@ func (s *deliveryService) authority(
 	if !found {
 		return "", "", denied
 	}
+	if conversationBegin && session != director {
+		return "", "", denied
+	}
 	if session == director {
 		actor, directorErr := s.directorAuthority(ctx, session, msg, current)
+		if conversationBegin && directorErr == nil {
+			actor = store.StageMakerOwnerConversation
+		}
 		return actor, session, directorErr
 	}
 	if msg.GetAction() == deliveryJudge {
@@ -240,15 +248,12 @@ func (s *deliveryService) prepare(
 	ctx context.Context, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord, director string, at time.Time,
 ) ([]store.ChangeRow, error) {
 	var plan *v1.DeliveryPlan
+	if current.State == store.DeliveryPreparing || current.State == store.DeliveryPreparationFailed {
+		return nil, nil
+	}
 	switch msg.GetAction() {
 	case deliveryBegin:
-		if current.GetAcceptedPlan() != 0 || current.GetPlan() == nil {
-			return nil, refuseEpic(
-				connect.CodeFailedPrecondition,
-				"begin requires a proposed plan that has not started",
-			)
-		}
-		plan = current.GetPlan()
+		return nil, nil
 	case deliveryAccept:
 		plan = current.GetPendingPlan()
 		if current.GetPendingSeq() == 0 {

@@ -343,7 +343,15 @@ func TestDeliveryAgreementBeginRecordsAcceptedOpenAtomically(t *testing.T) {
 	open := func(context.Context, string, []string) (AcceptedOpen, error) {
 		return AcceptedOpen{Design: graphDesignID, Questions: []int64{question.Seq}, Discovery: true}, nil
 	}
-	if _, err = s.DecideDelivery(ctx, begin, "owner", "", time.Unix(103, 0), nil, open); err == nil {
+	if _, err = s.DecideDelivery(
+		ctx,
+		begin,
+		"owner",
+		"",
+		time.Unix(103, 0),
+		executionRows(t, plan.Changes[0]),
+		open,
+	); err == nil {
 		t.Fatal("began with missing executions")
 	}
 	if got, readErr := s.DesignQuestions(ctx, graphDesignID); readErr != nil || len(got) != 1 || got[0].ClosedBy != "" {

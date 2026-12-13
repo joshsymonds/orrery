@@ -419,17 +419,19 @@ For example, `{"change":"web-7654321/resume","part":"requirement","key":"R2"}` r
 
 `plan_decide` takes `contract`, expected `version` and `plan`, `action`, `reason` and the outstanding `pendingSeq` (zero for none). Identity comes from the session. Use the [wire messages](../proto/orrery/v1/delivery.proto): `proposed` is a Plan object, while `body` and each Change's `specification` are JSON strings. The tool returns a compact acknowledgement. Read again after a conflict or an uncertain response.
 
-The Director and an active Orchestrator of a current Change can make reasoned decisions within their authority. Only the current Design Director can submit `judge`. A Change steerer has no independent authority to judge delivery. The model-facing tool takes neither `quote` nor `accepting`. Initial acceptance and answers to escalated questions belong to the owner through the authenticated public API. The owner can call that API outside a session with `orrery plan decide --url URL --device ID FILE|-`, naming an already registered web or Android device for that login. Neither MCP nor the private session CLI can act as the owner. A model cannot assert owner authority by quoting text.
+The Director and an active Orchestrator of a current Change can make reasoned decisions within their authority. Only the current Design Director can submit `judge`. A Change steerer has no independent authority to judge delivery. The model-facing tool takes neither `quote` nor `accepting`. Only the owner can authorize initial acceptance. Answers to escalated questions require the authenticated public API. The owner can call that API outside a session with `orrery plan decide --url URL --device ID FILE|-`, naming an already registered web or Android device for that login. Neither MCP nor the private session CLI can act as the owner. A model cannot assert owner authority by quoting text.
 
 | Action | Decision |
 |---|---|
+| `begin` | Working Director only with verified `ownerWords` or direct public owner action. |
+| `retry_start` | Director retries a failed preparation without repeating acceptance. |
 | `plan` | Save `proposed` for the current agreement; use expected Plan zero for the first graph. For active work, replan without revising the agreement. Retain an unchanged member by id alone, for example `{"id":"repo/ui"}`. |
 | `revise` | Record the reasoned effective `body` and `proposed` Plan under delegated authority. |
 | `accept`, `reject` with `pendingSeq: 0` | After begin, endorse the effective agreement, accept proposed work within delegated authority, or decline it with a reason. Acceptance of a revised body alone can reuse the current graph if its assignments still match. Rejection leaves the effective agreement and Plan in force. |
 | `ask` | Provide the proposed Plan and, when changing the agreement, the proposed body. Keep the proposal pending without activating it. |
 | `judge` | Supply the delivered `snapshot` and `verdicts`: each names `requirement`, `verdict` (`holds`, `fails`, `undetermined`), `reason` and supporting `runs`. |
 
-**Owner decisions.** `begin` accepts and starts the reviewed agreement and Plan atomically. To accept named stage items open, the owner supplies exact keys as strings in `accepting` on the authenticated public `Delivery.Decide` request, for example `["2", "Q1"]`. With an outstanding question, only the owner can `accept` or `reject` the exact nonzero `pendingSeq`. The answer cannot substitute a new body or Plan.
+**Owner decisions.** `begin` accepts the reviewed agreement and Plan and queues background preparation atomically. The working Director can record explicit conversational approval with `ownerWords` containing the full delivered owner message for this pair, checked against the device inbox. The owner can also begin directly. To accept named stage items open, the owner supplies exact keys as strings in `accepting` on the authenticated public `Delivery.Decide` request, for example `["2", "Q1"]`. With an outstanding question, only the owner can `accept` or `reject` the exact nonzero `pendingSeq`. The answer cannot substitute a new body or Plan.
 
 A Design event tells the current Director about a dependency stop or the need for combined verification. Fresh applicable proof wakes verification on a new snapshot. Event marks follow the recipient and generation, so a continued Design receives outstanding work even after the old conversation read it. Read `plan_get` again before deciding.
 
@@ -437,7 +439,7 @@ See [authority and progress](designs.md#5-authority-and-progress) for the owner'
 
 #### Change writes
 
-The write tools acknowledge the Change id, phase and action in compact text. Use `change_get` for the stored execution. Beginning a Plan creates its Changes together.
+The write tools acknowledge the Change id, phase and action in compact text. Use `change_get` for the stored execution. After acceptance, preparation creates the Changes together.
 
 `change_create` is the old standalone tool for `CreateEpic`. A delivery-enabled controller refuses that call with `failed_precondition`. Use `plan_decide` to submit and begin a Plan, including for a single Change. There is no `orrery change create` command.
 

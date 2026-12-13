@@ -126,13 +126,16 @@ func beginAgreement(
 	return acceptContract(ctx, queries, listing, change)
 }
 
-// agreementChange records the authenticated owner or the model's own decision. A model cannot confer owner
-// authority by quoting a conversation. The delivery decision retains the model role the stage maker does not encode.
+// agreementChange records the authenticated owner or the model's own decision. Conversational approval
+// requires an exact match against the delivered message. The delivery decision retains the model role the stage maker does not encode.
 func agreementChange(req *v1.DeliveryDecideRequest, actor, session string, at time.Time) ContractChange {
 	change := ContractChange{Session: session, Words: req.GetReason(), At: at.Unix()}
-	if actor == MakerOwner {
+	switch actor {
+	case StageMakerOwnerConversation:
+		change.Maker = StageMaker{Kind: actor, Quote: req.GetQuote()}
+	case MakerOwner:
 		change.Maker = StageMaker{Kind: StageMakerOwnerServe, Quote: req.GetQuote()}
-	} else {
+	default:
 		change.Maker = StageMaker{Kind: StageMakerConversation, Reason: req.GetReason()}
 	}
 	return change

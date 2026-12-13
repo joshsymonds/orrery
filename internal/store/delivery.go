@@ -70,6 +70,9 @@ func readDelivery(ctx context.Context, db sqlcgen.DBTX, req *v1.DeliveryGetReque
 	if decisionsErr := readDeliveryDecisions(ctx, db, record); decisionsErr != nil {
 		return nil, decisionsErr
 	}
+	if startErr := readDeliveryStart(ctx, db, record); startErr != nil {
+		return nil, startErr
+	}
 	if proofErr := loadDeliveryEvidence(ctx, db, record); proofErr != nil {
 		return nil, proofErr
 	}
@@ -334,7 +337,7 @@ func readDeliveryDecisions(ctx context.Context, db sqlcgen.DBTX, record *v1.Deli
 // edits. An accepted replacement agreement, unlike a Plan change, has a new
 // version relative to the pending question immediately before it.
 func applyDeliveryAttribution(record *v1.DeliveryRecord, prior, decision *v1.DeliveryDecision) {
-	if decision.Actor != MakerOwner {
+	if decision.Actor != MakerOwner && decision.Actor != StageMakerOwnerConversation {
 		return
 	}
 	switch decision.Action {

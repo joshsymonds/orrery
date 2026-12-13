@@ -257,7 +257,7 @@ func TestDeliveryInvalidPlanLeavesNoGraphOrDecision(t *testing.T) {
 	}
 }
 
-func TestDeliveryBeginRequiresReviewedPlanAndAllRows(t *testing.T) {
+func TestDeliveryBeginRequiresReviewedPlanAndRejectsPartialRows(t *testing.T) {
 	t.Parallel()
 	store := graphStore(t)
 	request := &v1.DeliveryDecideRequest{
@@ -286,7 +286,7 @@ func TestDeliveryBeginRequiresReviewedPlanAndAllRows(t *testing.T) {
 			actor,
 			"",
 			time.Unix(104, 0),
-			nil,
+			executionRows(t, first.Plan.Changes[0]),
 			emptyDeliveryStage,
 		); err == nil {
 			t.Errorf("%s began without both executions", actor)

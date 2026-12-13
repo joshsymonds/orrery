@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -64,20 +65,21 @@ func Listen(socketPath string) (net.Listener, error) {
 // Machines is one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet,
 // Failures, Runs, Machines and ClientInbox are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
-	Commands  Commands
-	Steps     StepCommands
-	Epics     EpicCommands
-	Steering  SteeringSessions
-	Pools     PoolCommands
-	Evidence  EvidenceCommands
-	Captures  CaptureCommands
-	Attacher  AttachCommands
-	Lister    CaptureListCommands
-	Leaver    LeaveCommands
-	Crons     CronCommands
-	Changes   *ChangeFeed
-	Contracts *Contracts
-	Designs   *Designs
+	DeliveryLogger *slog.Logger
+	Commands       Commands
+	Steps          StepCommands
+	Epics          EpicCommands
+	Steering       SteeringSessions
+	Pools          PoolCommands
+	Evidence       EvidenceCommands
+	Captures       CaptureCommands
+	Attacher       AttachCommands
+	Lister         CaptureListCommands
+	Leaver         LeaveCommands
+	Crons          CronCommands
+	Changes        *ChangeFeed
+	Contracts      *Contracts
+	Designs        *Designs
 	// Delivery holds agreements, their plans and the executions they authorize. Nil refuses both calls.
 	Delivery  *store.Store
 	Stage     enginev1connect.StageHandler
@@ -238,14 +240,19 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	return mux
 }
 
-// mountDelivery shares the controller's stage checks and execution preparation between their RPCs and plan activation.
-func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {
+// newDeliveryService shares the controller's stage checks and execution preparation between their RPCs and plan activation.
+func newDeliveryService(cfg ServeConfig) *deliveryService {
 	epics := &epicService{
 		epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
 		placement: cfg.Placement, roots: cfg.Roots, delivery: cfg.Delivery,
 	}
 	contracts := &contractService{contracts: cfg.Contracts, delivery: cfg.Delivery != nil}
-	delivery := &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics}
+	return &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics}
+}
+
+func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {
+	delivery := newDeliveryService(cfg)
+	epics, contracts := delivery.epics, delivery.contracts
 	mux.Handle(enginev1connect.NewEpicsHandler(epics, cfg.Options...))
 	mux.Handle(enginev1connect.NewContractsHandler(contracts, cfg.Options...))
 	mux.Handle(orreryv1connect.NewDeliveryHandler(delivery, cfg.Options...))
@@ -265,6 +272,12 @@ func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {
 // other fields keep Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
 // cfg.CallerHost sets it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
+	if cfg.Delivery != nil && cfg.Contracts != nil && cfg.Epics != nil {
+		worker, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		go func() { defer close(stopped); newDeliveryService(cfg).runStarts(worker, cfg.DeliveryLogger) }()
+		defer func() { cancel(); <-stopped }()
+	}
 	srv := &http.Server{
 		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),
 		ConnContext:       publicPeerContext,

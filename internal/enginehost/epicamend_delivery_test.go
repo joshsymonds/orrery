@@ -17,6 +17,7 @@ func TestDeliveryStepAmendmentPointsToAgreementInsteadOfPlannerAction(t *testing
 	if _, err := fixture.owner.Decide(ctx, connect.NewRequest(fixture.plan(t))); err != nil {
 		t.Fatal(err)
 	}
+	fixture.prepare(t)
 	id := fixture.proposal.Proposed.Changes[0].Id
 	steps := amendSteps{rows: map[string]store.StepRow{"implementation": {ID: "implementation", Epic: id, Task: "T1"}}}
 	service := &epicService{epics: fixture.store, delivery: fixture.store, steps: steps}

@@ -50,7 +50,7 @@ func (f deliveryFixture) begin(t *testing.T) *v1.DeliveryRecord {
 		last.GetQuote() != begin.Msg.GetQuote() {
 		t.Fatalf("public owner attribution: %v", last)
 	}
-	return record
+	return f.prepare(t)
 }
 
 func TestDeliveryAcceptPreparesStoredQuestionOnly(t *testing.T) {

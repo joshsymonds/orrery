@@ -1491,6 +1491,7 @@ func startSessions(
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	cfg.Delivery = st
+	cfg.DeliveryLogger = logger
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 

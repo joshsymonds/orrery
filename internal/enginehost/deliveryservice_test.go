@@ -160,6 +160,20 @@ func (f deliveryFixture) stillProposed(t *testing.T) {
 	}
 }
 
+func (f deliveryFixture) prepare(t *testing.T) *v1.DeliveryRecord {
+	t.Helper()
+	cfg := ServeConfig{Delivery: f.store, Contracts: contractTestContracts(f.store), Epics: f.store, Host: "controller"}
+	// A fresh service must be able to resume the committed start.
+	if err := newDeliveryService(cfg).drainStarts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.store.Delivery(t.Context(), &v1.DeliveryGetRequest{Contract: epicServiceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func TestDeliveryBeginPreparesAllRepositoriesThroughExecutionPath(t *testing.T) {
 	f := newDeliveryFixture(t, false)
 	begin := f.plan(t)
@@ -168,7 +182,13 @@ func TestDeliveryBeginPreparesAllRepositoriesThroughExecutionPath(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	active := response.Msg.GetRecord()
+	if got := response.Msg.GetRecord(); got.State != store.DeliveryPreparing || got.AcceptedPlan != 1 {
+		t.Fatal(got)
+	}
+	if rows, err := f.store.Epics(t.Context()); err != nil || len(rows) != 0 {
+		t.Fatal("begin prepared work inline", err)
+	}
+	active := f.prepare(t)
 	if active.GetAcceptedPlan() != 1 || active.GetState() != "active" || active.GetOwnerVersion() != 1 ||
 		len(active.GetDecisions()) != 2 ||
 		active.Decisions[1].GetActor() != "owner" {
@@ -203,14 +223,25 @@ func TestDeliveryBeginCannotBypassStageOrStartOnlyFirstChange(t *testing.T) {
 		}
 		begin := f.plan(t)
 		_, err := f.owner.Decide(t.Context(), connect.NewRequest(begin))
-		want := "host unknown"
 		if blocked {
-			want = "discovery is open"
+			if err == nil || !strings.Contains(err.Error(), "discovery is open") {
+				t.Fatal(err)
+			}
+			f.stillProposed(t)
+			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("begin = %v, want %q", err, want)
+		if err != nil {
+			t.Fatal(err)
 		}
-		f.stillProposed(t)
+		if got := f.prepare(
+			t,
+		); got.State != store.DeliveryPreparationFailed || got.AcceptedPlan != 1 ||
+			!strings.Contains(got.Judgment, "host unknown") {
+			t.Fatal(got)
+		}
+		if rows, err := f.store.Epics(t.Context()); err != nil || len(rows) != 0 {
+			t.Fatal("partial start", err)
+		}
 	}
 }
 
@@ -286,4 +317,65 @@ func TestDeliveryIdentityComesOnlyFromResolvedCaller(t *testing.T) {
 		t.Fatalf("forwarded login mismatched device: %v", err)
 	}
 	f.stillProposed(t)
+}
+
+func TestDeliveryDirectorRecordsOwnerBeginFromInbox(t *testing.T) {
+	f := newDeliveryFixture(t, false)
+	ctx := t.Context()
+	begin := f.plan(t)
+	begin.Quote = "Agreed. Start this work."
+	req := connect.NewRequest(begin)
+	headlessCaller(req.Header())
+	body, err := proto.Marshal(
+		&v1.ClientMessage{
+			Id: "approval",
+			Body: &v1.ClientMessage_Say{
+				Say: &v1.SayRequest{Id: contractTestHeadless, About: deliveryDesign, Text: begin.Quote},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := contractTestAt().Unix() + 1
+	if _, _, err = f.store.StoreClientMessage(
+		ctx,
+		store.ClientMessage{
+			ID:        "approval",
+			Device:    "desk",
+			DeviceSeq: 1,
+			Kind:      "say",
+			Target:    "session:" + contractTestHeadless,
+			Body:      body,
+			Received:  at,
+			State:     "delivered",
+			StateAt:   at,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	begin.Accepting = []string{"discovery"}
+	if _, err = f.client.Decide(ctx, req); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatal("waiver accepted", err)
+	}
+	begin.Accepting = nil
+	begin.Plan++
+	if _, err = f.client.Decide(ctx, req); connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatal("wrong plan", err)
+	}
+	begin.Plan--
+	res, err := f.client.Decide(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res.Msg.Record
+	if r.State != store.DeliveryPreparing || r.AcceptedPlan != 1 ||
+		r.Decisions[1].Actor != store.StageMakerOwnerConversation ||
+		r.Decisions[1].Session != contractTestHeadless ||
+		!strings.Contains(r.Decisions[1].Reason, "approval") {
+		t.Fatal(r)
+	}
+	if got := f.prepare(t); got.State != "active" {
+		t.Fatal(got)
+	}
 }

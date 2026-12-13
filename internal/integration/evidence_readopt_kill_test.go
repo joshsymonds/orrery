@@ -260,6 +260,16 @@ func (r *evidenceKillRig) beginDelivery(t *testing.T, private orreryv1connect.De
 		decisions[1].GetSession() != "" {
 		t.Fatalf("decision attribution: %v", decisions)
 	}
+	waitUntil(t, func() bool {
+		read, err := public.Get(ctx, guardedRequest(&publicv1.DeliveryGetRequest{Contract: evidenceKillAgreement}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if read.Msg.Record.State == "preparation_failed" {
+			t.Fatal(read.Msg.Record.Judgment)
+		}
+		return read.Msg.Record.State != "preparing"
+	})
 	wantExit(t, serve.stop(t), 0)
 }
 

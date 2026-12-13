@@ -227,9 +227,11 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_answer answers it",
 		}},
 		{name: "accepting past what is open", phrases: []string{
-			"Only the authenticated owner can Begin the exact agreement version and Plan revision",
+			"Only the owner can authorize the exact agreement version and Plan revision",
 			"The owner accepts past what is open by naming the ids in accepting",
-			"Never supply accepting or an owner quote through plan_decide",
+			"Never supply accepting through plan_decide",
+			"ownerWords set to the full delivered owner message",
+			"Never repeat an accepted Begin",
 			"Only the owner names them",
 			"Each named item is recorded accepted_as_risk",
 			"A refused accept, for any reason, records nothing",

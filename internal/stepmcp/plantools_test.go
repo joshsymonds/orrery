@@ -362,3 +362,17 @@ func TestPlanToolRefusals(t *testing.T) {
 		t.Error("plan_decide must finish its write on cancellation; plan_get must cancel")
 	}
 }
+
+func TestPlanBeginOwnerMessage(t *testing.T) {
+	table, service := planFixture(t)
+	callPlan(
+		t,
+		table,
+		"plan_decide",
+		`{"contract":"agreement","version":3,"plan":5,"action":"begin","reason":"Explicit approval of the pair","ownerWords":"Start both."}`,
+		false,
+	)
+	if len(service.decisions) != 1 || service.decisions[0].GetQuote() != "Start both." {
+		t.Fatal(service.decisions)
+	}
+}
