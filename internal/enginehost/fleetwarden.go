@@ -41,6 +41,7 @@ const (
 // again. Cleared says that what the warden's standing notice told the owner no longer holds, with any choice but
 // FleetTell, which replaces or changes that notice itself.
 type FleetWardenReturn struct {
+	Status   string      `json:"status"`
 	Choice   FleetChoice `json:"choice"`
 	Class    string      `json:"class"`
 	Instance string      `json:"instance"`
