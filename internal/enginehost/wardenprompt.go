@@ -134,6 +134,9 @@ func WardenPrompt(in WardenPromptInput) string {
 	fmt.Fprintf(&out, wardenRole, in.Board.Host)
 	out.WriteString(wardenOwnerRole)
 	out.WriteString(wardenBoardText(in))
+	if len(in.Exceptional) != 0 {
+		out.WriteString(WatchdogPriorities)
+	}
 	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
 	out.WriteString(wardenWakeText(in.Wake))
 	if in.Last != "" {
@@ -248,7 +251,7 @@ func RulingLines(ex ExceptionalRun) []string {
 // let_run, and its reason, quoted.
 func rulingLine(ruling store.RunRuling) string {
 	choice := ruling.Choice
-	if ruling.Choice == string(ExceptionalLetRun) && !ruling.NextLook.IsZero() {
+	if !ruling.NextLook.IsZero() {
 		choice = fmt.Sprintf("%s for %ds", choice, int64(ruling.NextLook.Sub(ruling.At)/time.Second))
 	}
 	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, ruling.Reason)
@@ -367,6 +370,7 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		for _, line := range PulseLines(ex.Pulse, at) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
+		out.WriteString(ex.FleetContext())
 		out.WriteString(wardenHistoryText(ex))
 		out.WriteString(wardenMemorySection("Earlier rulings on this run", RulingLines(ex)))
 		out.WriteString(wardenMemorySection("Known hangs", HangLines(ex)))

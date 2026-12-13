@@ -544,13 +544,14 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 // first run, with no ruling's end, no failure and no entry. Each other stop a ruling made is entered in the ledger first, as
 // the attempt that ended on its own is, with the ruling's choice and reason (see enterStopped). A ruling that ends the gate
 // makes the gate's result, and ended is true. A ruling that names a host moves the gate there, and a gate that cannot move
-// ends as not run. Any other stop reruns the gate on the grant the stop reclaims, so ended is false. An owner hold's stop is
+// ends as not run. A fleet ruling requests fresh admission; other reruns reclaim the grant. An owner hold's stop is
 // not a ruling, so it is not entered, and it reruns the gate.
 func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
 	if c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID) {
 		c.req.GrantID = ""
 		return gateResult{}, false, nil
 	}
+	previous := c.req.Fleet
 	ruling := stop.ruling
 	switch {
 	case ruling != nil && ruling.End:
@@ -562,11 +563,23 @@ func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool,
 		if err := c.move(ctx, ruling.Host); err != nil {
 			return gateResult{}, true, err
 		}
-		return gateResult{}, false, nil
 	case ruling != nil:
 		c.enterStopped(ctx, stop, ExceptionalRerun)
 	}
-	c.req.GrantID = stop.grant.ID
+	// A stopped fleet attempt is not a live holder to reattach. Both rerun
+	// and move go back through Acquire as new offers, linked to the exact
+	// stopped attempt even when move rebuilt the host-dependent request.
+	if ruling != nil && stop.grant.Fleet != nil {
+		var next grants.Occurrence
+		if previous != nil {
+			next = *previous
+		}
+		next.Previous = &stop.grant.Fleet.Use.Attempt
+		c.req.Fleet = &next
+		c.req.GrantID = ""
+	} else if ruling == nil || ruling.Host == "" {
+		c.req.GrantID = stop.grant.ID
+	}
 	return gateResult{}, false, nil
 }
 
