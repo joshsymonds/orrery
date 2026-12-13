@@ -740,6 +740,26 @@ The five machine tools call the `orrery.engine.v1.Machines` service on `sessions
 
 Both reads and the three existing reads take optional `page` with `snapshot`, `cursor` and `limit` (maximum rows; omitted or zero asks for the server default). Existing reads also take `request`, `grant` and `part`; `machine_history.signals` selects metric paths. Old unpaged calls keep their meanings. For scoped detail start with e.g. `warden_board {"page":{"limit":5}}`. The response page has `snapshot`, `asOfMs` (Unix milliseconds), authorized `total`, `omitted` and `nextCursor`. Continue with that snapshot and cursor and the same filters, in stable order; empty next cursor ends the list. A new detail lookup may use the snapshot without a cursor. A cursor is bound to the authenticated caller, read, filters, snapshot and order. Never splice live data into an expired snapshot: `failed_precondition` means restart at page one. Denial is `permission_denied` with no partial data. Resolve the session or pane on every call, not from arguments or a page token. Without a machine reader these RPCs return `unavailable`; without an installed scoped reader the new paths return `unimplemented`, never a broader legacy result.
 
+For example, after `warden_board {"page":{"limit":5}}`, send
+`warden_board {"page":{"snapshot":"S","cursor":"C","limit":5}}` with the returned `snapshot` and
+`nextCursor` in place of S and C. To inspect a returned request Q, send
+`warden_board {"request":"Q","page":{"snapshot":"S"}}` instead. In the focused reply each `details` item of
+kind `call` gives a tool in `source` and its JSON arguments in `text`. Parse the JSON and call that tool. These
+links are metadata, not extra rows in the page total. Use the returned guidance key unchanged; it binds the
+repository source and revision. Never supply a file path. `failure_get` checks the current caller and item repository
+independently. A missing, ended or unrelated caller receives no detail.
+
+The default page size is 20 (for `command_metrics`, `count` changes it); `page.limit` overrides it up to 100.
+`warden_board` pages queue, granted and held entries, or one section of details (`argv`, `guidance`, `ruling`,
+`wake`, `settling`, `handoff`, `outcome`, `dump`). Completed work is available by request or grant. `machine_now`
+returns readings and pages runs; `part:"sample"` omits runs. `machine_history` pages samples then run loads, or
+just `part:"samples"`, `"runs"` or `"peaks"`. For example, `signals:["memory.full_avg60","io.some_avg10"]`
+selects those pressure fields; peak details cover the whole window, not just the current page. `command_metrics`
+pages runs then rulings, or selects `runs`, `ruling`, `dump` or `outcome`. Continue while `nextCursor` is nonempty,
+even when a particular collection is empty. A changed part, selection, caller, generation or continuation result
+invalidates the cursor. Restart rather than treating a refusal as an empty final page.
+
+
 ### The planner's return
 
 A planner turn's step returns through a forced return, as [section 13](#13-forced-returns) describes. Its schema is `Schema` in `internal/planner/plan.go`, and the step starts with it (`planner.Runner.startStep`; `planner.Schema`). The schema requires `status`, `decisions`, `tasks`, `outline`, `questions` and `outcome`, and refuses any other key at the top level. `status` must be `done`, and `outcome` must be `work`, `wait` or `complete`. Each task requires `title`, `deliverable`, `files`, `requirements`, `contributes`, `test_changes`, `gate` and `evidence`, and refuses any other key. The `evidence` object requires `capture`, `limit`, `artifacts`, `supplied`, `conclusion`, `judge`, `kind` and `tests`, and refuses any other key, so a task that still names `check` fails the schema (`planner.Schema`). Each question requires `label`, `text`, `choices`, `recommended`, `why`, `confidence` and `replaces`, and refuses any other key. Each choice requires `id` and `does`, and refuses any other key. `confidence` must be `low`, `medium` or `high` (`planner.Schema`). A return that passes the schema is then checked by the plan check, and a refusal is sent back to the session (see [Planner turns](contract.md#planner-turns)). The plan check refuses a `test_changes` path that is not one of the task's `files` (`planner.testChangeRefusals`).

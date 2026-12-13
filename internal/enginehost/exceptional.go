@@ -251,7 +251,7 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 			continue
 		}
 		ex := w.exceptionalRun(ctx, host, in, run, wake)
-		if err := w.cfg.Tasks.Exceptional(ctx, ex); err != nil {
+		if err := w.taskRuling(ctx, ex); err != nil {
 			w.logFailure(ctx, err, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
 		}
@@ -268,4 +268,14 @@ func (w *Warden) ruledExceptional(
 		runs = append(runs, w.exceptionalRun(ctx, host, in, run, wake))
 	}
 	return runs
+}
+
+func (w *Warden) taskRuling(ctx context.Context, run ExceptionalRun) error {
+	if live, ok := w.cfg.Live.(*LiveRuns); ok && live != nil {
+		defer live.handoff(run.Run.Grant)()
+	}
+	if err := w.cfg.Tasks.Exceptional(ctx, run); err != nil {
+		return fmt.Errorf("task ruling: %w", err)
+	}
+	return nil
 }

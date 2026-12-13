@@ -43,6 +43,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -1168,7 +1169,8 @@ type sessionHost struct {
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
 	runs       enginehost.RunStore
-	machines   enginehost.MachineReader
+	machines   *enginehost.MachineReads
+	signals    enginehost.SignalAccess
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1707,7 +1709,7 @@ func (h *sessionHost) serveConfig(
 		Accounts:    h.accounts,
 		Failures:    h.failures,
 		Runs:        h.runs,
-		Machines:    h.machines,
+		Signals:     h.signals,
 		PaneSends:   h.paneSends,
 		ClientInbox: h.clientHandlers,
 		Host:        hostName,
@@ -1715,6 +1717,9 @@ func (h *sessionHost) serveConfig(
 		Hosts:       hosts,
 		Placement:   placement,
 		Options:     handlerOpts,
+	}
+	if h.machines != nil {
+		cfg.Machines = h.machines
 	}
 	// A nil *Captures in the interface would not refuse CaptureEvidence as unavailable, so it stays unset without a store.
 	if h.captures != nil {
@@ -1884,7 +1889,16 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	h.live.ReportStalls(h.broker.ReportStall)
-	h.machines = &enginehost.MachineReads{Broker: h.broker, Store: st, Live: h.live, Now: time.Now}
+	h.machines = &enginehost.MachineReads{
+		Broker: h.broker,
+		Store:  st,
+		Live:   h.live,
+		Now:    time.Now,
+		Guidance: func(ctx context.Context, src enginehost.GuidanceSource) (*enginev1.SignalDetail, error) {
+			return h.steps.SignalGuidance(ctx, src)
+		},
+	}
+	h.signals = h.machines.SignalAccess(st)
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{
 		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,

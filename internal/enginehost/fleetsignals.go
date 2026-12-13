@@ -2,10 +2,12 @@ package enginehost
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
+	"fmt"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -94,9 +96,14 @@ func scopedRead[Q, R any](ctx context.Context, service *machineService, req *con
 	}
 	msg, err := read(ctx, scope, req.Msg)
 	if err != nil {
-		var refusal *connect.Error
-		if errors.As(err, &refusal) {
-			return nil, err
+		// A source error may include raw command text or a repository path.
+		switch connect.CodeOf(err) {
+		case connect.CodePermissionDenied:
+			return nil, signalDenied()
+		case connect.CodeFailedPrecondition:
+			return nil, signalStale()
+		case connect.CodeInvalidArgument:
+			return nil, signalInvalid()
 		}
 		return nil, refuseEpic(connect.CodeUnavailable, tool+" unavailable")
 	}
@@ -114,4 +121,101 @@ func (s *machineService) WardenBoard(ctx context.Context, req *connect.Request[v
 func (s *machineService) RunEstimates(ctx context.Context, req *connect.Request[v1.RunEstimatesRequest]) (
 	*connect.Response[v1.RunEstimatesResponse], error) {
 	return scopedRead(ctx, s, req, "run_estimates", s.signals.Estimates)
+}
+
+// SignalAccess connects every machine tool (including the original unpaged forms)
+// to the same read model. Caller headers are lookup keys, not role or project assertions.
+func (r *MachineReads) SignalAccess(st *store.Store) SignalAccess {
+	reader := *r
+	reader.signer = signalSigner(rand.Text())
+	return SignalAccess{Resolve: func(ctx context.Context, caller store.EpicCaller) (SignalScope, error) {
+		return resolveSignal(ctx, st, caller)
+	}, Board: reader.wardenBoard, Now: reader.signalNow, History: reader.signalHistory, Metrics: reader.signalMetrics, Estimates: reader.signalEstimates}
+}
+
+func resolveSignal(ctx context.Context, st *store.Store, caller store.EpicCaller) (SignalScope, error) {
+	id, ok, err := st.CallerSession(ctx, caller)
+	if err != nil || !ok {
+		return SignalScope{}, signalDenied()
+	}
+	session, err := st.SignalSession(ctx, id)
+	if err != nil || !turnRunning(session) || session.Held {
+		return SignalScope{}, signalDenied()
+	}
+	scope := SignalScope{Session: id, Project: session.Dir}
+	if session.Kind != store.KindStep {
+		return scope, nil
+	}
+	step, err := st.Step(ctx, id)
+	if err != nil || !step.Ended.IsZero() || step.End != "" {
+		return SignalScope{}, signalDenied()
+	}
+	scope.Role = step.Role
+	scope.Fleet = step.Role == fleetWardenStepRole || step.Role == wardenStepRole
+	scope.Project = step.Workspace
+	if step.Epic != "" {
+		scope.Project, err = st.LedgerRepository(ctx, step.Epic)
+		if err != nil {
+			return SignalScope{}, signalDenied()
+		}
+	}
+	return scope, nil
+}
+
+func (s SignalScope) allows(project string) bool {
+	return s.Fleet || project != "" && project == s.Project
+}
+
+type signalView struct {
+	scope   SignalScope
+	page    signalPage
+	cut     grants.SignalSnapshot
+	rows    []*signalRow
+	byGrant map[string]*signalRow
+}
+
+type signalRow struct {
+	entry                       *v1.WardenEntry
+	request                     *fleetv1.FleetRequest
+	destination                 *fleetv1.FleetMachine
+	source                      GuidanceSource
+	argv                        []string
+	workspace, epic, task, kind string
+	details                     []*v1.SignalDetail
+}
+
+func (r *MachineReads) view(ctx context.Context, scope SignalScope, query proto.Message) (*signalView, error) {
+	broker, ok := r.Broker.(grants.SnapshotSource)
+	if !ok {
+		return nil, fleet.ErrSignalsUnavailable
+	}
+	cut, err := broker.SignalSnapshot(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read broker: %w", err)
+	}
+	var work []store.SignalWork
+	if source, found := r.Store.(interface {
+		SignalWorkload(context.Context) ([]store.SignalWork, error)
+	}); found {
+		work, err = source.SignalWorkload(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read workload: %w", err)
+		}
+	}
+	at := cut.At
+	cut.At = time.Time{}
+	gen, err := r.signer.seal(cut, work)
+	cut.At = at
+	if err != nil {
+		return nil, err
+	}
+	page, err := r.signer.beginPage(scope, cut.At, gen, query)
+	if err != nil {
+		return nil, err
+	}
+	view := &signalView{scope: scope, page: page, cut: cut, byGrant: map[string]*signalRow{}}
+	if joinErr := view.join(work); joinErr != nil {
+		return nil, joinErr
+	}
+	return view, nil
 }

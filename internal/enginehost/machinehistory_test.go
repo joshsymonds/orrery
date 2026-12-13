@@ -1,10 +1,13 @@
 package enginehost
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -193,6 +196,23 @@ func TestMachineHistoryInstanceAnswersItsRuns(t *testing.T) {
 			res.GetNote(),
 		)
 	}
+	reads := historyReads(st)
+	obs, sample := sshObservation(historyInstance, historyNow())
+	reads.Observations = func(context.Context, string) (fleet.Observation, *fleetv1.FleetSample, error) {
+		return obs, sample, nil
+	}
+	res, err = reads.MachineHistory(
+		t.Context(),
+		&v1.MachineHistoryRequest{Machine: historyInstance, Signals: []string{"io.full_avg10"}},
+	)
+	if err != nil || len(res.GetRows()) != 1 || len(res.RunLoads) != 1 || res.Note != "" {
+		t.Fatalf("authenticated history: %v", err)
+	}
+	selected := res.Rows[0].SamplesDetail[0]
+	if selected.GetIo().GetFullAvg10() != 13 || selected.BusyCores != nil || sample.BusyCores == nil {
+		t.Fatal("wrong history projection or changed sample")
+	}
+
 }
 
 // TestMachineHistoryRefusesKeptDays checks that a window that starts before the days the store keeps is refused, and

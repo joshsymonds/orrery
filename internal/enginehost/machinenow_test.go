@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -8,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -288,6 +293,23 @@ func TestMachineNowInstanceAnswersSizeRunsAndNoReadings(t *testing.T) {
 	if !proto.Equal(got, want) {
 		t.Fatalf("MachineNow(gate-1) = %v, want %v", got, want)
 	}
+	obs, sample := sshObservation("gate-1", machineNowAt())
+	reads.Observations = func(context.Context, string) (fleet.Observation, *fleetv1.FleetSample, error) {
+		return obs, sample, nil
+	}
+	got, err = reads.MachineNow(t.Context(), &v1.MachineNowRequest{Machine: "gate-1"})
+	if err != nil || !proto.Equal(got.GetReadings().GetSample(), sample) || got.NoReadings != "" ||
+		got.AgeSeconds != 1 {
+		t.Fatalf("missing fresh authenticated instance observation: %v", err)
+	}
+	for _, other := range []fleet.Observation{{Host: "alias", Machine: obs.Machine, Freshness: obs.Freshness}, {Host: obs.Host, Machine: obs.Machine}, {Host: obs.Host, Machine: &fleetv1.FleetMachine{MachineId: "id", Incarnation: "wrong"}, Freshness: obs.Freshness}, {Host: obs.Host, Machine: obs.Machine, Freshness: fleet.Freshness{Authenticated: true, ValidUntil: machineNowAt()}}} {
+		obs = other
+		got, err = reads.MachineNow(t.Context(), &v1.MachineNowRequest{Machine: "gate-1"})
+		if err != nil || !proto.Equal(got, want) {
+			t.Fatal("aliased, unauthenticated or stale reading used")
+		}
+	}
+
 }
 
 // TestMachineNowRefusesUnknownMachineNamingEveryMachine checks that a name neither the board nor the fleet hosts store
@@ -316,5 +338,22 @@ func TestMachineNowRefusesUnknownMachineNamingEveryMachine(t *testing.T) {
 	want := `the machines are gate-1, gate-2, host-a`
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("MachineNow(gate-9) refusal %q does not name every machine as %q", err, want)
+	}
+}
+
+func sshObservation(name string, at time.Time) (fleet.Observation, *fleetv1.FleetSample) {
+	machine := &fleetv1.FleetMachine{MachineId: "id", Incarnation: "trusted"}
+	received := at.Add(-time.Second)
+	return fleet.Observation{
+		Machine:   machine,
+		Host:      name,
+		Freshness: fleet.Freshness{Authenticated: true, ObservedAt: received, ValidUntil: at.Add(time.Second)},
+	}, &fleetv1.FleetSample{
+		Machine:   machine,
+		SampleId:  "ssh-1",
+		Source:    "ssh",
+		Received:  timestamppb.New(received),
+		BusyCores: proto.Float64(0),
+		Io:        &fleetv1.FleetPressure{FullAvg10: proto.Float64(13)},
 	}
 }

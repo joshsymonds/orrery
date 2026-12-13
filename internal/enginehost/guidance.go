@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -446,4 +447,25 @@ func withoutGuidance(prompt string) string {
 		return prompt
 	}
 	return prompt[:i]
+}
+
+// SignalGuidance uses the same fixed file and tracking ref as the prompt but
+// retains the entire text. The only input is a source from the broker cut.
+func (s *Steps) SignalGuidance(ctx context.Context, source GuidanceSource) (*v1.SignalDetail, error) {
+	host, err := s.hostNamed(source.Host)
+	if err != nil {
+		return nil, err
+	}
+	read, err := readGuidance(ctx, host, source.Repository, orClearTimeout(s.readBound))
+	if err != nil {
+		return nil, err
+	}
+	if read.Blob == "" || !guidanceIsText(read.Text) {
+		return &v1.SignalDetail{}, nil
+	}
+	return &v1.SignalDetail{
+		Kind:   "guidance",
+		Source: source.Host + ":" + source.Repository + "/" + guidancePath + "@" + read.Commit + ":" + read.Blob,
+		Text:   read.Text,
+	}, nil
 }

@@ -1,8 +1,15 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
 	"connectrpc.com/connect"
 
@@ -42,7 +49,7 @@ func (m *MachineReads) CommandMetrics(
 	if err != nil {
 		return nil, fmt.Errorf("runs of %s in %s: %w", command.key, command.project, err)
 	}
-	out := &v1.CommandMetricsResponse{Project: command.project, Argv: command.argv}
+	out := &v1.CommandMetricsResponse{Project: command.project, Argv: safeArgv(command.argv)}
 	for _, run := range runs {
 		message, messageErr := commandRunMessage(run)
 		if messageErr != nil {
@@ -180,3 +187,258 @@ func copyInt64(v *int64) *int64 {
 	out := *v
 	return &out
 }
+
+func (m *MachineReads) signalMetrics(
+	ctx context.Context,
+	scope SignalScope,
+	query *v1.CommandMetricsRequest,
+) (*v1.CommandMetricsResponse, error) {
+	view, err := m.view(ctx, scope, query)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := view.metricCommand(ctx, m, query)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.CommandMetricsResponse{Project: cmd.project, Argv: cmd.argv}
+	if query.GetPart() == dumpPart || query.GetPart() == outcomePart {
+		row := view.byGrant[cmd.grant]
+		if row == nil {
+			return nil, signalInvalid()
+		}
+		if row.entry.State == runningState {
+			m.livePulse(ctx, row.entry)
+		}
+		if dumpErr := m.retained(ctx, row); dumpErr != nil {
+			return nil, dumpErr
+		}
+		for _, d := range row.details {
+			if d.GetKind() == query.GetPart() {
+				out.Details = append(out.Details, d)
+			}
+		}
+	} else if metricsErr := m.fillMetrics(ctx, view, query, cmd, out); metricsErr != nil {
+		return nil, metricsErr
+	}
+	return view.metricsPage(query, out)
+}
+
+func (view *signalView) metricCommand(
+	ctx context.Context,
+	reader *MachineReads,
+	query *v1.CommandMetricsRequest,
+) (commandRef, error) {
+	if query.GetProject() != "" && !view.scope.allows(query.GetProject()) {
+		return commandRef{}, signalDenied()
+	}
+	if query.GetGrant() == "" && query.GetRequest() == "" {
+		return reader.commandOf(ctx, query)
+	}
+	if err := view.legacy(ctx, reader.Store, query.GetGrant()); err != nil {
+		return commandRef{}, err
+	}
+	rows, err := view.selectRows(query.GetRequest(), query.GetGrant(), "")
+	if err != nil {
+		return commandRef{}, err
+	}
+	row := rows[len(rows)-1]
+	entry := row.entry
+	if query.GetProject() != "" && query.GetProject() != entry.Project ||
+		len(query.GetArgv()) > 0 && !slices.Equal(query.GetArgv(), row.argv) {
+		return commandRef{}, signalDenied()
+	}
+	cmd := commandRef{
+		project: entry.Project,
+		argv:    row.argv,
+		grant:   entry.Grant,
+		key:     store.CommandKey(row.argv, row.workspace),
+	}
+	return reader.recordedCommand(ctx, cmd)
+}
+
+func (m *MachineReads) recordedCommand(ctx context.Context, cmd commandRef) (commandRef, error) {
+	if cmd.grant == "" {
+		return cmd, nil
+	}
+	run, ok, err := m.Store.GrantRun(ctx, cmd.grant)
+	if err != nil {
+		return commandRef{}, fmt.Errorf("lookup grant: %w", err)
+	}
+	if !ok {
+		return cmd, nil
+	}
+	if run.Repository != cmd.project || run.Grant != cmd.grant {
+		return commandRef{}, signalDenied()
+	}
+	cmd.key = run.CommandKey
+	cmd.argv = run.Argv
+	if len(cmd.argv) == 0 {
+		cmd.argv = []string{run.Command}
+	}
+	return cmd, nil
+}
+
+func (m *MachineReads) fillMetrics(
+	ctx context.Context,
+	view *signalView,
+	query *v1.CommandMetricsRequest,
+	cmd commandRef,
+	out *v1.CommandMetricsResponse,
+) error {
+	if query.GetPart() != "" && query.GetPart() != runsPart && query.GetPart() != rulingPart {
+		return signalInvalid()
+	}
+	if cmd.grant != "" && query.GetPart() != runsPart {
+		row := view.byGrant[cmd.grant]
+		if err := m.rulings(ctx, row); err != nil {
+			return err
+		}
+		for _, d := range row.details {
+			if d.GetRuling() != nil {
+				out.Rulings = append(out.Rulings, d.GetRuling())
+			} else if d.GetKind() == rulingPart {
+				out.Details = append(out.Details, d)
+			}
+		}
+	}
+	if query.GetPart() == rulingPart {
+		return nil
+	}
+	return m.metricRuns(ctx, view, cmd, out)
+}
+
+func (m *MachineReads) metricRuns(
+	ctx context.Context,
+	view *signalView,
+	cmd commandRef,
+	out *v1.CommandMetricsResponse,
+) error {
+	runs, err := m.Store.CommandRuns(ctx, cmd.project, cmd.key, math.MaxInt)
+	if err != nil {
+		return fmt.Errorf("read command runs: %w", err)
+	}
+	for _, run := range runs {
+		if run.Repository != cmd.project || run.CommandKey != cmd.key {
+			return signalDenied()
+		}
+		msg, readErr := commandRunMessage(run)
+		if readErr != nil {
+			return readErr
+		}
+		if row := view.byGrant[run.Grant]; row != nil && row.entry.Project == run.Repository {
+			msg.Request = row.entry.Request
+			msg.Attempt = row.entry.Attempt
+			msg.Feedback = row.entry.Feedback
+		}
+		out.Runs = append(out.Runs, msg)
+	}
+	if row := view.byGrant[cmd.grant]; row != nil && row.entry.Attempt != "" &&
+		!slices.ContainsFunc(out.Runs, func(run *v1.CommandRun) bool { return run.GetGrant() == cmd.grant }) {
+		// Journal-only work has no process row. Keep absent measurements absent.
+		e := row.entry
+		msg := &v1.CommandRun{
+			StartedMs: e.SinceMs,
+			Machine:   e.Machine,
+			Grant:     e.Grant,
+			Request:   e.Request,
+			Attempt:   e.Attempt,
+			Feedback:  e.Feedback,
+		}
+		if e.Feedback.GetOutcome() != fleetv1.FleetOutcome_FLEET_OUTCOME_UNSPECIFIED {
+			msg.HowEnded = e.Feedback.GetOutcome().String()
+		}
+		out.Runs = append(out.Runs, msg)
+		slices.SortStableFunc(
+			out.Runs,
+			func(a, b *v1.CommandRun) int { return cmp.Compare(b.GetStartedMs(), a.GetStartedMs()) },
+		)
+	}
+	return nil
+}
+
+func (view *signalView) metricsPage(
+	query *v1.CommandMetricsRequest,
+	response *v1.CommandMetricsResponse,
+) (*v1.CommandMetricsResponse, error) {
+	out := proto.CloneOf(response)
+	runs, rulings := len(out.Runs), len(out.Rulings)
+	bounds, err := view.page.bounds(runs+rulings+len(out.Details), commandCountOf(query.GetCount()), out)
+	if err != nil {
+		return nil, err
+	}
+	out.Page = bounds.result
+	out.Runs = pageRows(out.Runs, bounds, 0)
+	out.Rulings = pageRows(out.Rulings, bounds, runs)
+	out.Details = pageRows(out.Details, bounds, runs+rulings)
+	return out, nil
+}
+
+func (m *MachineReads) signalEstimates(
+	ctx context.Context,
+	scope SignalScope,
+	query *v1.RunEstimatesRequest,
+) (*v1.RunEstimatesResponse, error) {
+	if query.GetScope() != "" && query.GetScope() != "project" && query.GetScope() != "self" {
+		return nil, signalInvalid()
+	}
+	if query.GetProject() != "" && !scope.allows(query.GetProject()) {
+		return nil, signalDenied()
+	}
+	view, err := m.view(ctx, scope, query)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.RunEstimatesResponse{}
+	slices.SortStableFunc(view.rows, func(a, b *signalRow) int {
+		return cmp.Or(
+			b.request.GetArrived().AsTime().Compare(a.request.GetArrived().AsTime()),
+			cmp.Compare(b.entry.Request, a.entry.Request),
+			cmp.Compare(b.entry.Attempt, a.entry.Attempt),
+		)
+	})
+	for _, row := range view.rows {
+		if !row.estimateSelected(scope, query) {
+			continue
+		}
+		feedback := row.entry.Feedback
+		if feedback == nil {
+			feedback = &fleetv1.FleetFeedback{
+				GrantId:    row.entry.Grant,
+				RequestId:  row.entry.Request,
+				AttemptId:  row.entry.Attempt,
+				Provenance: row.request.GetProvenance(),
+			}
+		}
+		out.Attempts = append(out.Attempts, proto.CloneOf(feedback))
+	}
+	if len(out.Attempts) == 0 && (query.GetGrant() != "" || query.GetRequest() != "") {
+		return nil, signalDenied()
+	}
+	bounds, err := view.page.bounds(len(out.Attempts), commandMetricsCount, out)
+	if err != nil {
+		return nil, err
+	}
+	out.Page = bounds.result
+	out.Attempts = pageRows(out.Attempts, bounds, 0)
+	return out, nil
+}
+
+func (row *signalRow) estimateSelected(scope SignalScope, query *v1.RunEstimatesRequest) bool {
+	entry, prov := row.entry, row.request.GetProvenance()
+	if !scope.allows(entry.Project) || entry.Attempt == "" || row.request == nil {
+		return false
+	}
+	if query.GetScope() == "self" ||
+		query.GetScope() == "" && !scope.Fleet && query.GetGrant() == "" && query.GetRequest() == "" {
+		if prov.GetSession() != scope.Session {
+			return false
+		}
+	}
+	return matches(query.GetProject(), entry.Project) && matches(query.GetRequest(), entry.Request) &&
+		matches(query.GetGrant(), entry.Grant) &&
+		matches(query.GetWorkload(), prov.GetWorkload()) &&
+		matches(query.GetEnvironment(), prov.GetEnvironment())
+}
+
+func matches(filter, value string) bool { return filter == "" || filter == value }

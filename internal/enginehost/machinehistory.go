@@ -3,9 +3,13 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -42,7 +46,14 @@ func (m *MachineReads) MachineHistory(
 		return nil, err
 	}
 	if machine.Class != "" {
-		return m.instanceHistory(ctx, machine, from, to)
+		out, readErr := m.instanceHistory(ctx, machine, from, to)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if sampleErr := m.addSamples(ctx, nil, req, out, true); sampleErr != nil {
+			return nil, sampleErr
+		}
+		return out, nil
 	}
 	return m.hostHistory(ctx, machine.Name, from, to)
 }
@@ -165,7 +176,7 @@ func runLoadsOf(runs []store.ProcessRun) []*v1.RunLoad {
 	loads := make([]*v1.RunLoad, 0, len(runs))
 	for _, run := range runs {
 		load := &v1.RunLoad{
-			Grant: run.Grant, Argv: run.Argv, StartedMs: run.Started.UnixMilli(),
+			Grant: run.Grant, Argv: safeArgv(run.Argv), StartedMs: run.Started.UnixMilli(),
 			LoadStart: run.MachineLoadStart, LoadEnd: run.MachineLoadEnd,
 		}
 		if !run.Ended.IsZero() {
@@ -295,4 +306,237 @@ func historyNote(host string, rows []*v1.HistoryRow, gateUnknown bool) string {
 			"to measure it from")
 	}
 	return strings.Join(notes, "; ")
+}
+
+func (m *MachineReads) signalHistory(
+	ctx context.Context,
+	scope SignalScope,
+	query *v1.MachineHistoryRequest,
+) (*v1.MachineHistoryResponse, error) {
+	view, err := m.view(ctx, scope, query)
+	if err != nil {
+		return nil, err
+	}
+	if lookupErr := view.legacy(ctx, m.Store, query.GetGrant()); lookupErr != nil {
+		return nil, lookupErr
+	}
+	rows, err := view.selectRows(query.GetRequest(), query.GetGrant(), query.GetMachine())
+	if err != nil {
+		return nil, err
+	}
+	if !scope.Fleet && len(rows) == 0 {
+		return nil, signalDenied()
+	}
+	frozen := *m
+	frozen.Now = func() time.Time { return view.page.at }
+	from, to, err := frozen.historyWindow(query)
+	if err != nil {
+		return nil, err
+	}
+	name := query.GetMachine()
+	index := slices.IndexFunc(view.cut.Machines, func(msg grants.FleetBoardMachine) bool { return msg.Name == name })
+	if index < 0 {
+		return nil, signalInvalid()
+	}
+	instance := view.cut.Machines[index].Class != ""
+	out := &v1.MachineHistoryResponse{Machine: name, FromMs: from.UnixMilli(), ToMs: to.UnixMilli()}
+	if !instance && len(query.GetSignals()) == 0 {
+		out, err = m.hostHistory(ctx, name, from, to)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if instance {
+		if loadsErr := m.historyLoads(ctx, scope, query, rows, out, from, to); loadsErr != nil {
+			return nil, loadsErr
+		}
+	}
+	if samplesErr := m.addSamples(ctx, view, query, out, instance); samplesErr != nil {
+		return nil, samplesErr
+	}
+	return view.historyPage(query.GetPart(), out)
+}
+
+func (view *signalView) historyPage(part string, out *v1.MachineHistoryResponse) (*v1.MachineHistoryResponse, error) {
+	switch part {
+	case "":
+	case "samples":
+		out.RunLoads = nil
+	case runsPart:
+		out.Rows = nil
+		out.Details = nil
+	case peaksPart:
+		out.Rows = nil
+		out.RunLoads = nil
+	default:
+		return nil, signalInvalid()
+	}
+	n := len(out.Rows)
+	total := n + len(out.RunLoads)
+	if part == peaksPart {
+		total = len(out.Details)
+	}
+	bounds, err := view.page.bounds(total, commandMetricsCount, out)
+	if err != nil {
+		return nil, err
+	}
+	out.Page = bounds.result
+	out.Rows = pageRows(out.Rows, bounds, 0)
+	out.RunLoads = pageRows(out.RunLoads, bounds, n)
+	if part == peaksPart {
+		out.Details = pageRows(out.Details, bounds, 0)
+	}
+	return out, nil
+}
+
+func (m *MachineReads) addSamples(
+	ctx context.Context,
+	view *signalView,
+	query *v1.MachineHistoryRequest,
+	out *v1.MachineHistoryResponse,
+	instance bool,
+) error {
+	paths, err := samplePaths(query.GetSignals())
+	if err != nil {
+		return err
+	}
+	obs, last, err := m.observation(ctx, view, out.GetMachine())
+	if err != nil {
+		return fmt.Errorf("read history observation: %w", err)
+	}
+	if !trustedSample(obs, out.GetMachine(), last, instance) {
+		return nil
+	}
+	from, to := time.UnixMilli(out.GetFromMs()), time.UnixMilli(out.GetToMs()+1).Add(-time.Nanosecond)
+	var samples []*fleetv1.FleetSample
+	if st, ok := m.Store.(interface {
+		SignalWindow(context.Context, *fleetv1.FleetMachine, time.Time, time.Time) ([]*fleetv1.FleetSample, error)
+	}); ok {
+		samples, err = st.SignalWindow(ctx, obs.Machine, from, to)
+		if err != nil {
+			return fmt.Errorf("sample history: %w", err)
+		}
+	}
+	if !slices.ContainsFunc(
+		samples,
+		func(s *fleetv1.FleetSample) bool { return s.GetSampleId() == last.GetSampleId() },
+	) {
+		samples = append(samples, last)
+	}
+	peaks := map[string]float64{}
+	var rows []*v1.HistoryRow
+	for _, s := range samples {
+		at := s.GetReceived().AsTime()
+		if !trustedSample(obs, out.GetMachine(), s, instance) || at.Before(from) || at.After(to) {
+			continue
+		}
+		sample := proto.CloneOf(s)
+		if len(paths) != 0 {
+			projectSample(sample, paths)
+		}
+		pressurePeaks(peaks, sample)
+		rows = append(
+			rows,
+			&v1.HistoryRow{
+				FromMs:        at.UnixMilli(),
+				ToMs:          at.UnixMilli(),
+				Samples:       1,
+				SamplesDetail: []*fleetv1.FleetSample{sample},
+			},
+		)
+	}
+	if len(rows) != 0 {
+		out.Rows = rows
+		out.Note = ""
+		out.BucketSeconds = 0
+	}
+	for _, key := range slices.Sorted(maps.Keys(peaks)) {
+		out.Details = append(out.Details, &v1.SignalDetail{Kind: "peak", Key: key, Text: fmt.Sprint(peaks[key])})
+	}
+	return nil
+}
+
+func samplePaths(paths []string) (map[string][]string, error) {
+	fields := (&fleetv1.FleetSample{}).ProtoReflect().Descriptor().Fields()
+	selected := map[string][]string{}
+	for _, path := range paths {
+		name, sub, nested := strings.Cut(path, ".")
+		field := fields.ByName(protoreflect.Name(name))
+		if field == nil {
+			return nil, signalInvalid()
+		}
+		if nested &&
+			(field.Message() == nil || field.IsMap() || field.Message().Fields().ByName(protoreflect.Name(sub)) == nil) {
+			return nil, signalInvalid()
+		}
+		selected[name] = append(selected[name], sub)
+	}
+	return selected, nil
+}
+
+func projectSample(s *fleetv1.FleetSample, paths map[string][]string) {
+	msg := s.ProtoReflect()
+	msg.Range(func(field protoreflect.FieldDescriptor, val protoreflect.Value) bool {
+		name := string(field.Name())
+		switch name {
+		case "sample_id", "machine", "source", "boot_id", "observed", "received", "reset", "missing":
+			return true
+		}
+		sub, ok := paths[name]
+		switch {
+		case !ok:
+			msg.Clear(field)
+		case slices.Contains(sub, ""):
+		case field.IsList():
+			for i := range val.List().Len() {
+				selectMetric(val.List().Get(i).Message(), sub)
+			}
+		default:
+			selectMetric(val.Message(), sub)
+		}
+		return true
+	})
+}
+
+func selectMetric(msg protoreflect.Message, paths []string) {
+	msg.Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if !slices.Contains(paths, string(field.Name())) && !strings.HasSuffix(string(field.Name()), "_id") {
+			msg.Clear(field)
+		}
+		return true
+	})
+}
+
+func pressurePeaks(peaks map[string]float64, s *fleetv1.FleetSample) {
+	for name, p := range map[string]*fleetv1.FleetPressure{"cpu": s.GetCpu(), "memory": s.GetMemory(), "io": s.GetIo()} {
+		p.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+			key := name + "." + string(field.Name())
+			peaks[key] = max(peaks[key], value.Float())
+			return true
+		})
+	}
+}
+
+func (m *MachineReads) historyLoads(
+	ctx context.Context,
+	scope SignalScope,
+	query *v1.MachineHistoryRequest,
+	rows []*signalRow,
+	out *v1.MachineHistoryResponse,
+	from, to time.Time,
+) error {
+	name := query.GetMachine()
+
+	runs, readErr := m.Store.InstanceRuns(ctx, name, from, to)
+	if readErr != nil {
+		return fmt.Errorf("history loads: %w", readErr)
+	}
+	runs = slices.DeleteFunc(runs, func(run store.ProcessRun) bool {
+		return !scope.allows(run.Repository) ||
+			(query.GetRequest() != "" || query.GetGrant() != "") &&
+				!slices.ContainsFunc(rows, func(row *signalRow) bool { return row.entry.Grant == run.Grant })
+	})
+	out.RunLoads = runLoadsOf(runs)
+	out.Note = "no authenticated instance readings in this window"
+	return nil
 }

@@ -114,9 +114,31 @@ func (b *Broker) signalCutLocked() SignalSnapshot {
 func (w *waiter) signalRequest() *fleetv1.FleetRequest {
 	return &fleetv1.FleetRequest{
 		RequestId:  w.id,
+		Minimum:    signalMinimum(w.req.Starting),
 		Arrived:    timestamppb.New(w.queuedAt),
 		Argv:       slices.Clone(w.req.Command),
 		Submitted:  proto.CloneOf(w.req.Submitted),
 		Provenance: proto.CloneOf(w.req.Provenance),
 	}
+}
+
+// The legacy request has no presence bit for an unspecified floor.
+func signalMinimum(start Requirement) *fleetv1.FleetDimensions {
+	if start.IsZero() {
+		return nil
+	}
+	minimum := &fleetv1.FleetDimensions{}
+	if start.Cores > 0 {
+		minimum.CpuCores = proto.Float64(start.Cores)
+	}
+	if start.MemBytes > 0 {
+		minimum.RamBytes = proto.Int64(start.MemBytes)
+	}
+	if start.VRAMBytes > 0 {
+		minimum.VramBytes = proto.Int64(start.VRAMBytes)
+	}
+	if count := int64(start.GPU); count > 0 && float64(count) == start.GPU {
+		minimum.GpuCount = proto.Int64(count)
+	}
+	return minimum
 }

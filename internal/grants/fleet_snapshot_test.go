@@ -37,6 +37,7 @@ func TestFleetR5_CompleteSnapshot(t *testing.T) {
 				Kind:      KindCapture,
 				Host:      "node",
 				Command:   []string{"sh", "-c", strings.Repeat("line;", 500)},
+				Starting:  Requirement{Cores: 2},
 				Submitted: &fleetv1.FleetDimensions{CpuCores: proto.Float64(3)},
 			}
 			b.waiting = append(b.waiting, &waiter{req: req, id: fmt.Sprintf("req-%03d", i), queuedAt: at})
@@ -79,7 +80,7 @@ func TestFleetR5_CompleteSnapshot(t *testing.T) {
 			again.Running[0].Command[0] != "test" ||
 			again.Status.Hosts[0].State.Scopes["scope"] != 37 ||
 			again.Samples["node"].SampleId != "sample1" ||
-			again.Requests[last].Submitted.GetCpuCores() != 3 {
+			again.Requests[last].Submitted.GetCpuCores() != 3 || again.Requests[last].Minimum.GetCpuCores() != 2 || again.Requests[last].Minimum.RamBytes != nil {
 			t.Fatal("mutation reached broker")
 		}
 		t.Logf("total=%d last=%s legacy=5 held=1 running=1 settling=1 immutable scope=37", n, last)

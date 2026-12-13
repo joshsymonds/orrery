@@ -348,3 +348,22 @@ project/workload/environment pages use descending (arrival, request ID) with an 
 bind machine and incarnation: `signal_samples` references a node's existing `host_health` row (same retention),
 or stores the independent remote sample protobuf, not both. Stored time columns are Unix microseconds. Down drops
 only those side tables and their indexes; it does not rewrite health, process rows, grants or journal data.
+
+## Reading a fleet snapshot
+
+The broker copies the queue in order, counted grants, pool holds, machine readings and settling state together.
+`FleetBoard.First` remains a five-wait preview. The daemon joins the private cut to the checked journal and
+legacy request/attempt rows outside the broker lock. It verifies the session or pane and active step on every
+read. Host and fleet Wardens can inspect the fleet; other callers see their own project. Without an explicit
+request or grant, `run_estimates` defaults to the requesting session for project callers. Project comparison is a
+filter, not a way to acquire access. The client never supplies a role, caller or authority.
+
+Use the [machine tools](engine-protocol.md) to page the authorized projection. Snapshot and continuation tokens
+expire on daemon restart. A changed generation or selection returns `failed_precondition`; missing authority or a
+foreign identity returns `permission_denied`. Neither returns partial data. For current readings the authenticated
+source must match the destination and incarnation and still be fresh. Instances can have SSH samples without a
+node. An absent observation is not zero. History selects the same incarnation, and each peak uses only present
+values. Execution argv is not rewritten: the response copy masks credentials before paging, including scripts
+and separate flag values. Guidance is read from the board repository's fixed tracking-ref file. Retained process
+output is returned as redacted text chunks with a digest of that text. A dump reference alone is not a path or a
+grant to read a file.
