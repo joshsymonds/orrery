@@ -30,6 +30,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 type rulingClock struct {
@@ -237,6 +238,7 @@ func newControllerLab(t *testing.T) *controllerLab {
 	t.Helper()
 	clk := &rulingClock{now: commandTestTime(), timers: make(map[*time.Time]func())}
 	l := &controllerLab{t: t, clk: clk, path: filepath.Join(t.TempDir(), "controller.db"), turns: make(chan labTurn)}
+	storetest.Seed(t, l.path)
 	l.cfg = RuledControllerConfig{
 		Broker:  grants.Config{Host: "origin", Clock: clk, HolderAlive: func(string) bool { return true }},
 		Ingress: FleetIngress{Binder: labBinder{}},
@@ -289,7 +291,7 @@ func (l *controllerLab) judge(ctx context.Context, page fleet.BoardPage, reader 
 func (l *controllerLab) open() {
 	l.t.Helper()
 	ctx := l.t.Context()
-	st, err := store.Open(ctx, l.path)
+	st, err := store.Open(ctx, l.path, storetest.NoSync())
 	if err != nil {
 		l.t.Fatal(err)
 	}
