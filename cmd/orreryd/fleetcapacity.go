@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 
@@ -15,11 +16,25 @@ import (
 )
 
 // capacityInputs is the private cutover boundary, not configuration a project,
-// route, command line or model can supply. Production has no such binding yet.
+// route, command line or model can supply. Its zero value grants no effects.
 type capacityInputs struct {
-	authority enginehost.CapacityAuthority
-	facts     enginehost.CapacityObserver
-	guard     enginehost.CapacityGuard
+	legacyClasses bool
+	authority     enginehost.CapacityAuthority
+	facts         enginehost.CapacityObserver
+	guard         enginehost.CapacityGuard
+}
+
+// Until R9, retain the shipped private class adapter. Cutover replaces this
+// selection with the managed inputs; it never infers it from missing authority.
+func productionFleetInputs() capacityInputs {
+	return capacityInputs{legacyClasses: true}
+}
+
+// Even a partial managed input (including any class or inventory field
+// without a slot) rules out the pre-cutover adapter.
+func (inputs *capacityInputs) legacyOnly() bool {
+	return inputs.legacyClasses && reflect.ValueOf(inputs.authority).IsZero() &&
+		inputs.facts == nil && inputs.guard == nil
 }
 
 func (h *sessionHost) fleetNow() time.Time {
@@ -36,9 +51,11 @@ func (h *sessionHost) fleetNow() time.Time {
 func (h *sessionHost) startFleet(ctx context.Context, controller string, st *store.Store, stateDir string,
 	getenv func(string) string, inputs capacityInputs, logger *slog.Logger,
 ) {
-	h.startBroker(ctx, controller, st, logger)
+	h.legacyFleet = false
+	restored := h.startBroker(ctx, controller, st, logger)
 	h.setClasses(getenv)
-	classes := h.broker.Status().Classes
+	status := h.broker.Status()
+	classes := status.Classes
 	histories, err := st.ReclaimCapacity(ctx)
 	head, ok := inputs.restoreBinding(histories, classes)
 	if err != nil || !ok {
@@ -46,13 +63,20 @@ func (h *sessionHost) startFleet(ctx context.Context, controller string, st *sto
 		// names-only reconciler one of those classes while serving control.
 		const reason = "capacity restoration unavailable; launched classes closed"
 		logger.ErrorContext(ctx, reason)
-		h.broker.SetClasses(slices.DeleteFunc(slices.Clone(classes), hosts.Class.Launched), reason)
+		h.closeLaunchedClasses(reason)
 		return
 	}
 	pin := inputs.authority
 	if pin.Slot == "" {
-		logger.InfoContext(ctx, "fleet observation only: private capacity authority not confirmed")
+		h.legacyFleet = restored && inputs.legacyOnly() && status.ClassesErr == "" &&
+			slices.ContainsFunc(classes, hosts.Class.Launched)
+		if !h.legacyFleet {
+			logger.InfoContext(ctx, "fleet observation only: no authorized adapter after restore")
+		}
 		return
+	}
+	if pin.Inventory == nil || inputs.facts == nil || inputs.guard == nil {
+		logger.WarnContext(ctx, "fleet slot protected without full private binding; restore binding before dispatch")
 	}
 	class, _ := classNamed(classes, pin.Class.Name)
 	launcher := &enginehost.CapacityLauncher{Authority: pin, Class: class, Hosts: h.controllerHosts,
@@ -71,6 +95,11 @@ func (h *sessionHost) startFleet(ctx context.Context, controller string, st *sto
 		h.pools = nil
 		logger.ErrorContext(ctx, "capacity fence unavailable; serving without pools")
 	}
+}
+
+func (h *sessionHost) closeLaunchedClasses(reason string) {
+	classes := h.broker.Status().Classes
+	h.broker.SetClasses(slices.DeleteFunc(slices.Clone(classes), hosts.Class.Launched), reason)
 }
 
 // A persisted binding can require protection even when private inputs have
