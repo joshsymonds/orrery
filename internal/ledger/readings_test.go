@@ -95,7 +95,7 @@ func TestLedgerReadings(t *testing.T) {
 		}
 	})
 
-	t.Run("a claim its model carried is marked dropped when a later answer omits it, and clears when carried again",
+	t.Run("a claim its model carried survives omission unchanged and is replaced when carried again",
 		func(t *testing.T) {
 			l, db := openWriteLedger(t)
 			first := finishAt(t, l, carrierModel, readingsFirst,
@@ -105,10 +105,10 @@ func TestLedgerReadings(t *testing.T) {
 			second := finishAt(t, l, carrierModel, readingsSecond,
 				claimOf("seven_day", 0.3, sevenDayReset, "allowed"))
 
-			wantFiveDropped := storedReading{Utilization: nullFloat(0.1), ResetAt: nullInt(fiveHourReset),
-				Status: "allowed", ObservedAt: readingsFirst, RequestID: first, Dropped: 1}
-			if got := readReading(t, db, "five_hour"); got != wantFiveDropped {
-				t.Fatalf("five_hour after an answer omitting it = %+v, want %+v", got, wantFiveDropped)
+			wantFiveFirst := storedReading{Utilization: nullFloat(0.1), ResetAt: nullInt(fiveHourReset),
+				Status: "allowed", ObservedAt: readingsFirst, RequestID: first, Dropped: 0}
+			if got := readReading(t, db, "five_hour"); got != wantFiveFirst {
+				t.Fatalf("five_hour after an answer omitting it = %+v, want %+v", got, wantFiveFirst)
 			}
 			wantWeekSecond := storedReading{Utilization: nullFloat(0.3), ResetAt: nullInt(sevenDayReset),
 				Status: "allowed", ObservedAt: readingsSecond, RequestID: second}
@@ -145,10 +145,8 @@ func TestLedgerReadings(t *testing.T) {
 		finishAt(t, l, fableModel, readingsThird,
 			claimOf("five_hour", 0.4, fiveHourReset, "allowed"))
 
-		wantOiDropped := wantOi
-		wantOiDropped.Dropped = 1
-		if got := readReading(t, db, "7d_oi"); got != wantOiDropped {
-			t.Fatalf("7d_oi after the Fable model omits it = %+v, want %+v", got, wantOiDropped)
+		if got := readReading(t, db, "7d_oi"); got != wantOi {
+			t.Fatalf("7d_oi after the Fable model omits it = %+v, want %+v", got, wantOi)
 		}
 	})
 
