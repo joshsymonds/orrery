@@ -3,6 +3,7 @@ package fleethost_test
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -56,14 +57,18 @@ type attachHolder struct {
 	// lock is the open file that holds the directory's lock. releaseOnce guards its close.
 	lock        *os.File
 	releaseOnce sync.Once
-	// answering closes once the test answers the holder's hellos, and answerOnce guards its close.
-	answering  chan struct{}
-	answerOnce sync.Once
+	// serving counts the accept loop and its connection handlers.
+	serving sync.WaitGroup
 	// mu guards the fields below.
 	mu       sync.Mutex
 	listener *net.UnixListener
-	attaches int
-	// changed closes, and is replaced, on each attach the holder answers.
+	// answering applies only to new hellos. Each withheld hello must end in EOF on its own connection.
+	answering bool
+	withheld  int
+	abandoned int
+	attaches  int
+	attached  net.Conn
+	// changed closes, and is replaced, on each handshake event or failure.
 	changed chan struct{}
 	// errs holds what the holder's goroutines met, which the test reports when it stops the holder.
 	errs []error
@@ -92,9 +97,9 @@ func newAttachHolder(t *testing.T, fleet *fleettest.Fleet, name string) *attachH
 	if err = os.WriteFile(filepath.Join(dir, holder.WireName), wire, 0o600); err != nil {
 		t.Fatalf("write the wire file of %s: %v", dir, err)
 	}
-	h := &attachHolder{dir: dir, sock: sock, lock: lock, answering: make(chan struct{}), changed: make(chan struct{})}
+	h := &attachHolder{dir: dir, sock: sock, lock: lock, changed: make(chan struct{})}
 	h.listen(t)
-	t.Cleanup(func() { h.stop(t) })
+	t.Cleanup(func() { h.stop(t, fleet) })
 	return h
 }
 
@@ -108,7 +113,7 @@ func (h *attachHolder) listen(t *testing.T) {
 	h.mu.Lock()
 	h.listener = listener
 	h.mu.Unlock()
-	go h.accept(listener)
+	h.serving.Go(func() { h.accept(listener) })
 }
 
 // accept handles each connection that listener takes, until listener closes.
@@ -121,38 +126,43 @@ func (h *attachHolder) accept(listener *net.UnixListener) {
 			}
 			return
 		}
-		go h.handle(conn)
+		h.serving.Go(func() { h.handle(conn) })
 	}
 }
 
-// handle answers one connection as a holder does. Its hello is answered once the test answers the holder, and then its attach is
-// answered with the attached frame. A connection that ends before its hello is answered is dropped unanswered, as an attempt the
-// agent gave up on is.
+// handle decides once per hello. A withheld connection only reads until the agent gives up; enabling replies for a retry
+// can never wake an earlier handler to write to a closed socket.
 func (h *attachHolder) handle(conn net.Conn) {
-	done := make(chan struct{})
 	defer func() {
-		close(done)
 		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			h.fail(err)
 		}
 	}()
-	frames := attachFrames(conn, done)
-	hello, ok := <-frames
-	if !ok || hello.Type != holder.TypeHello {
+	frames := holder.NewFrameReader(conn)
+	hello, err := frames.Read()
+	if err != nil {
+		h.fail(fmt.Errorf("read hello: %w", err))
 		return
 	}
-	select {
-	case <-h.answering:
-	case <-frames:
+	if hello.Type != holder.TypeHello {
+		h.fail(fmt.Errorf("controller sent %q first, want %q", hello.Type, holder.TypeHello))
+		return
+	}
+	h.mu.Lock()
+	answer := h.answering
+	h.mu.Unlock()
+	if !answer {
+		h.withhold(frames)
 		return
 	}
 	reply := holder.Frame{Type: holder.TypeHello, Version: holder.WireVersion, Session: filepath.Base(h.dir)}
-	if err := holder.WriteFrame(conn, reply); err != nil {
-		h.fail(err)
+	if err = holder.WriteFrame(conn, reply); err != nil {
+		h.fail(fmt.Errorf("answer hello: %w", err))
 		return
 	}
-	attach, ok := <-frames
-	if !ok {
+	attach, err := frames.Read()
+	if err != nil {
+		h.fail(fmt.Errorf("read attach: %w", err))
 		return
 	}
 	if attach.Type != holder.TypeAttach {
@@ -165,41 +175,63 @@ func (h *attachHolder) handle(conn net.Conn) {
 		ReplayFrom: attach.ReplayFrom,
 		End:        attach.ReplayFrom,
 	}
-	if err := holder.WriteFrame(conn, attached); err != nil {
-		h.fail(err)
+	if err = holder.WriteFrame(conn, attached); err != nil {
+		h.fail(fmt.Errorf("answer attach: %w", err))
 		return
 	}
-	h.change(func() { h.attaches++ })
-	// The frames the controller sends after its attach, such as its acks, are read and not answered, until it goes.
-	for range frames {
+	h.change(func() {
+		h.attaches++
+		h.attached = conn
+	})
+	// Drain the controller's acks until it goes.
+	for {
+		if _, err = frames.Read(); err != nil {
+			if !errors.Is(err, io.EOF) {
+				h.fail(fmt.Errorf("read attached stream: %w", err))
+			}
+			return
+		}
 	}
 }
 
-// attachFrames reads the frames that conn sends in a goroutine, and passes each one on the returned channel, which closes when the
-// connection ends. The reader stops once done closes, so a holder that stops reading leaves no goroutine behind.
-func attachFrames(conn net.Conn, done <-chan struct{}) <-chan holder.Frame {
-	frames := make(chan holder.Frame)
-	go func() {
-		defer close(frames)
-		reader := holder.NewFrameReader(conn)
-		for {
-			frame, err := reader.Read()
-			if err != nil {
-				return
-			}
-			select {
-			case frames <- frame:
-			case <-done:
-				return
-			}
-		}
-	}()
-	return frames
+// withhold signals that the attempt reached hello, then checks that the agent closes it without sending an attach.
+func (h *attachHolder) withhold(frames *holder.FrameReader) {
+	h.change(func() { h.withheld++ })
+	frame, err := frames.Read()
+	switch {
+	case errors.Is(err, io.EOF):
+		h.change(func() { h.abandoned++ })
+	case err != nil:
+		h.fail(fmt.Errorf("read after withheld hello: %w", err))
+	default:
+		h.fail(fmt.Errorf("controller sent %q after withheld hello, want EOF", frame.Type))
+	}
 }
 
 // answer lets the holder answer the hellos it reads, from now on.
 func (h *attachHolder) answer() {
-	h.answerOnce.Do(func() { close(h.answering) })
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answering = true
+}
+
+// finishAttached proves the node consumed the attach reply before cleanup cancels its stream. A prompt attach sends
+// no report, so the holder's successful write alone does not tell us the node read it.
+func (h *attachHolder) finishAttached(t *testing.T, follow attachWaitFollow) {
+	t.Helper()
+	h.mu.Lock()
+	conn := h.attached
+	h.mu.Unlock()
+	exit := holder.Frame{Type: holder.TypeExit, Exit: &holder.Exit{Reason: holder.ReasonExited}}
+	if err := holder.WriteFrame(conn, exit); err != nil {
+		t.Fatalf("send exit to attached follow: %v", err)
+	}
+	if err := follow.Wait(); err != nil {
+		t.Fatalf("attached follow ended with %v, want exit status 0", err)
+	}
+	if n := h.attachCount(); n != 1 {
+		t.Fatalf("holder answered %d attaches, want exactly one", n)
+	}
 }
 
 // end ends the holder as a holder does once its child has ended: its spool holds the child's stdout, its exit record is written, its
@@ -256,7 +288,7 @@ func (h *attachHolder) releaseLock() error {
 }
 
 // stop ends the holder when the test ends, and reports what its goroutines met.
-func (h *attachHolder) stop(t *testing.T) {
+func (h *attachHolder) stop(t *testing.T, fleet *fleettest.Fleet) {
 	t.Helper()
 	if err := h.closeListener(); err != nil {
 		t.Errorf("stop the holder of %s: %v", h.dir, err)
@@ -264,6 +296,9 @@ func (h *attachHolder) stop(t *testing.T) {
 	if err := h.releaseLock(); err != nil {
 		t.Errorf("release the lock of %s: %v", h.dir, err)
 	}
+	// Detach leaves the node following. Stop it so all stream readers finish before we collect their errors.
+	fleet.StopAgent(t, attachWaitHost)
+	h.serving.Wait()
 	h.mu.Lock()
 	errs := h.errs
 	h.mu.Unlock()
@@ -283,9 +318,7 @@ func (h *attachHolder) change(fn func()) {
 
 // fail records err, which one of the holder's goroutines met.
 func (h *attachHolder) fail(err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.errs = append(h.errs, err)
+	h.change(func() { h.errs = append(h.errs, err) })
 }
 
 // attachCount returns how many attaches the holder has answered.
@@ -295,11 +328,17 @@ func (h *attachHolder) attachCount() int {
 	return h.attaches
 }
 
-// awaitAttaches blocks until the holder has answered n attaches.
-func (h *attachHolder) awaitAttaches(n int) {
+// await checks ready under mu after each change. A failed handshake wakes the test too.
+func (h *attachHolder) await(t *testing.T, ready func() bool) {
+	t.Helper()
 	for {
 		h.mu.Lock()
-		if h.attaches >= n {
+		if len(h.errs) != 0 {
+			err := h.errs[0]
+			h.mu.Unlock()
+			t.Fatalf("holder handshake failed: %v", err)
+		}
+		if ready() {
 			h.mu.Unlock()
 			return
 		}
@@ -357,13 +396,18 @@ func awaitAttachWait(follow attachWaitFollow, want func(hostexec.AttachWait) boo
 	}
 }
 
-// giveUpFirstAttempt moves the attach clock past the bound of the follow's first attempt, so the attempt gives up, and returns the
-// follow's attach wait then. The follow reports its wait before it arms the wait that comes before its next attempt, so the wait
-// the report makes is stored once that timer is armed: the test does not wait for a report that never comes.
-func giveUpFirstAttempt(t *testing.T, fleet *fleettest.Fleet, follow attachWaitFollow) hostexec.AttachWait {
+// giveUpFirstAttempt expires the first attempt at hello, not during dial: the agent arms its timer before it connects.
+// Wait for the holder to see EOF as well as the retry timer, which the node arms after reporting its wait.
+func (h *attachHolder) giveUpFirstAttempt(
+	t *testing.T,
+	fleet *fleettest.Fleet,
+	follow attachWaitFollow,
+) hostexec.AttachWait {
 	t.Helper()
 	fleet.AwaitAttachTimer(t, attachWaitHost)
+	h.await(t, func() bool { return h.withheld > 0 })
 	fleet.AdvanceAttachClock(t, attachWaitHost, holder.AttachTimeout)
+	h.await(t, func() bool { return h.abandoned > 0 })
 	fleet.AwaitAttachTimer(t, attachWaitHost)
 	wait, _ := follow.AttachWait()
 	return wait
@@ -404,7 +448,7 @@ func checkWaitThenAttached(t *testing.T, kind attachWaitKind) {
 	follow := startAttachWait(t, fleet, kind, name)
 
 	// The first attempt gives up once its bound passes on the agent's clock, and the follow then reports its wait.
-	wait := giveUpFirstAttempt(t, fleet, follow)
+	wait := h.giveUpFirstAttempt(t, fleet, follow)
 	if !wait.Waiting {
 		t.Fatal("the follow does not report that it waits once its first attempt gave up")
 	}
@@ -419,8 +463,9 @@ func checkWaitThenAttached(t *testing.T, kind attachWaitKind) {
 	h.answer()
 	fleet.AwaitAttachTimer(t, attachWaitHost)
 	fleet.AdvanceAttachClock(t, attachWaitHost, holder.AttachTimeout)
-	h.awaitAttaches(1)
+	h.await(t, func() bool { return h.attaches > 0 })
 	awaitAttachWait(follow, func(wait hostexec.AttachWait) bool { return !wait.Waiting })
+	h.finishAttached(t, follow)
 }
 
 // checkLockFreesWhileWaiting fails the test unless the follow of kind, whose holder's lock frees while it waits, settles as an ended
@@ -431,7 +476,7 @@ func checkLockFreesWhileWaiting(t *testing.T, kind attachWaitKind) {
 	name := "ended-" + kind.name
 	h := newAttachHolder(t, fleet, name)
 	follow := startAttachWait(t, fleet, kind, name)
-	if wait := giveUpFirstAttempt(t, fleet, follow); !wait.Waiting {
+	if wait := h.giveUpFirstAttempt(t, fleet, follow); !wait.Waiting {
 		t.Fatal("the follow does not report that it waits once its first attempt gave up")
 	}
 
@@ -456,9 +501,10 @@ func checkAnsweredAtOnce(t *testing.T, kind attachWaitKind) {
 	h := newAttachHolder(t, fleet, name)
 	h.answer()
 	follow := startAttachWait(t, fleet, kind, name)
-	h.awaitAttaches(1)
+	h.await(t, func() bool { return h.attaches > 0 })
 	if wait, _ := follow.AttachWait(); wait.Waiting {
 		t.Fatalf("the follow reads waiting since %v, though its first attempt attached: a follow with no report "+
 			"reads as attached", wait.Since)
 	}
+	h.finishAttached(t, follow)
 }
