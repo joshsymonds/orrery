@@ -297,3 +297,65 @@ Adapters must check ownership, linkage, supersession and pins before accepting w
 by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
 replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
 The down migration drops only these new tables and their data; do not use it to recover live work.
+
+## Controller rulings (dormant until R9)
+
+Migration 00240 adds controller state, not transport messages or authority. Applying it does **not** switch admission.
+R9 owns production activation of the assembled controller and its authorized manual recovery procedure. Do not enable
+pieces separately, add a bypass for repairs, or downgrade a live queue. Down removes the controller state but leaves the
+00239 journal and pre-existing grants intact. No peer, launcher, trust, spend or settings change follows from this schema.
+
+### Construction and ownership
+
+- Construct one `grants.NewBroker` for all projects. Nil `Config.Rulings` keeps the existing behavior. A non-nil
+  `grants.RulingConfig` selects ruled admission even with missing dependencies. The current transaction and queue
+  stubs return `fleet.ErrRulingsUnavailable`, never a grant, successful empty restore or fallback to Plan. The
+  unselected broker also refuses a ruled occurrence. Do not infer mode from judge health or the presence of work.
+- Inject the controller's `store.RulingJournal`, `fleet.Binder`, fresh inventory callback, stop and pre-start hooks.
+  Use `Config.Clock` and its `Now` and `AfterFunc` for broker time; pass the same clock's `Now` and `After` to the
+  Wardens. These are construction-time dependencies, not mutable globals. A recording implementation can withhold an
+  answer, change facts between calls, reject a write or count stops without replacing the execution path.
+- Pass that broker as `Queue` and `Incidents` in `enginehost.FleetWardenConfig.Rulings`. The driver owns invocation
+  of `Judge` (step adapter or recorder) and submission of its proposal to `Apply`. Give the judge the pinned first
+  page and read-only `PageReader`, never a grant. `Notify` is a post-commit nudge to the driver; install a relay
+  before constructing the broker and drain `Pending` on startup even if no nudge arrived. The controller owns both
+  lifetimes and closes the driver before the broker. No model, remote read, notification, stop or pre-start hook
+  runs inside a writer transaction or under the broker lock. Control-plane steps and reads do not acquire work.
+- `enginehost.FleetRuled` follows the optional `Ruled` capability through `commandQueue`. Continue to use the wrapper's
+  `Acquire` so its queue and placement observers see every event. `Request.Fleet` and `Grant.Fleet` carry private
+  occurrence and reservation data in process only. Keep `PoolCommands` and `RunControl` unchanged. Supply the optional
+  `fleet.Watchdog` separately to the task judge and as `WardenConfig.Fleet` to the taskless judge. Do not offer
+  handoff without a working port. The taskless judge raises fleet incidents directly, not through a task or Acquire.
+
+### Durable order
+
+1. Build `fleet.Binding` from trusted occurrence metadata (including associated keys), not argv matching. Bind with
+   real pins or submit redacted `DiagnosticIntake` with no executable request. Never mint dummy pins. `fleet_queue`
+   holds one revision per request across projects, linked to R1 **or** diagnostic-only. Preserve original arrival
+   and previous attempt through reoffers. Reattachment to a verified surviving grant does not start another attempt.
+2. Persist the complete redacted snapshot before judgment. All pages and the ordered batch use its ID, generation
+   and facts version, including across resume. Page counts are presentation, not scheduling limits. Keep identities,
+   queue age, latency, advisory estimates and free amounts distinct from minima, totals, exclusions and missing probes.
+   `fleet_snapshots`, `fleet_decisions` and `fleet_decision_targets` are insert-only. Store safe projections and IDs,
+   not copies of the R1 journal. Never serialize a binding, private inventory, execution route, environment, credential,
+   raw error or process dump there. Display-safe findings and immutable evidence references cross this boundary.
+3. The broker revalidates pins, authenticated route and incarnation, devices, members, holder, hard totals and holds
+   against fresh facts and the entire proposed packing. Compare `fleet_ruling_head`, each affected queue revision and
+   R1 sequence under one writer lock. Commit the immutable decision, affected versions and latency, linked R1 appends,
+   exact reservations, reason acknowledgements and follow-ups together via `FleetCommit`. A zero-row compare, stale
+   cancellation, conflict or write error aborts the transaction. Never merge, rerank, or grant omitted requests.
+   Defer with reason and look; decline with remedy. A diagnostic can be judged but cannot own a lease.
+4. Notify only after commit. Immediately before holder start call `Reservation.BeforeStart` with the live context;
+   its `Check` belongs to the broker, which checks current ownership, cancellation and fresh facts again and invokes
+   the injected pre-start hook. Use only the committed selection. Return changed facts to Warden, not a substitute.
+   Restore the queue, histories, outstanding reservations, holds, pending looks and attempt fences before any grant.
+5. `fleet_reasons` stores individual event IDs, independent arrival and distress lanes, incident grouping and absolute
+   due times in Unix microseconds. Ack only the IDs actually covered; a later event or follow-up is a new row. A
+   failed or unavailable judge leaves durable demand and needs a recovery look. Distinguish missing readings, counter
+   resets and boot changes from measured zero. Successful windows inform judgment, not automatic eviction. A watchdog
+   handoff deduplicates by ruling ID, retains process evidence and a recheck, and leaves the process running.
+6. A fleet-wide reason, look or Warden hold needs no request. A hold stops nothing. Lift only the named Warden hold;
+   exceptions name both hold and request and never waive hard or operator exclusions. Commit the hold and win the
+   unique `fleet_attempt_fences` claim before shedding a verified restartable victim. Watchdog, completion, loss and
+   cancellation contend on that same R1 attempt. Record dump evidence and one result; at most one safe reoffer can
+   follow, requiring a new decision. Reconcile unresolved claims or uncertain effects instead of replaying them.
