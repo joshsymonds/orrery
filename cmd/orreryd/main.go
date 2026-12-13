@@ -1475,10 +1475,7 @@ func startSessions(
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, host.steps, logger)
-		host.startSummaries(ctx, st, haiku, logger)
-		host.startTitles(ctx, st, haiku, logger)
-		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
-		host.startReports(ctx, st, haiku, logger)
+		host.startSessionObservers(ctx, st, haiku, opts, logger)
 		host.startDue(ctx, st, opts.dueNow, getenv, logger)
 		host.startIdle(ctx)
 		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
@@ -3718,4 +3715,17 @@ func (r *relay) wakeCallerOnDone() {
 // wait returns once every closure check has finished, so each verdict is stored before serve closes the store.
 func (r *relay) wait() {
 	r.closing.Wait()
+}
+
+func (h *sessionHost) startSessionObservers(
+	ctx context.Context,
+	st *store.Store,
+	haiku *enginehost.Haiku,
+	opts options,
+	logger *slog.Logger,
+) {
+	h.startSummaries(ctx, st, haiku, logger)
+	h.startTitles(ctx, st, haiku, logger)
+	h.startTurnEnded(ctx, st, haiku, opts.models, logger)
+	h.startReports(ctx, st, haiku, logger)
 }

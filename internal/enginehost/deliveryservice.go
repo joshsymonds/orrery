@@ -151,15 +151,9 @@ func (s *deliveryService) authority(
 		"use the design's working conversation or an authorized change step",
 	)
 	if !named {
-		if msg.GetAction() == deliveryJudge {
-			return "", "", denied
-		}
-		if err := s.verifyOwner(ctx, header); err != nil {
-			return "", "", err
-		}
-		return store.MakerOwner, "", nil
+		return s.publicAuthority(ctx, header, msg)
 	}
-	conversationBegin := msg.GetAction() == deliveryBegin && msg.GetQuote() != "" && len(msg.GetAccepting()) == 0
+	conversationBegin := conversationApproval(msg)
 	if (!conversationBegin && (ownerDecision(msg) || msg.GetQuote() != "")) ||
 		header.Get(protocol.HeaderOwnerLogin) != "" {
 		return "", "", refuseEpic(
@@ -191,6 +185,24 @@ func (s *deliveryService) authority(
 		return "", "", deliveryError(roleErr)
 	}
 	return deliveryOrchestrator, session, nil
+}
+
+func (s *deliveryService) publicAuthority(
+	ctx context.Context,
+	header http.Header,
+	msg *v1.DeliveryDecideRequest,
+) (string, string, error) {
+	if msg.GetAction() == deliveryJudge {
+		return "", "", refuseEpic(connect.CodePermissionDenied, "only the Design's working Director can judge delivery")
+	}
+	if err := s.verifyOwner(ctx, header); err != nil {
+		return "", "", err
+	}
+	return store.MakerOwner, "", nil
+}
+
+func conversationApproval(msg *v1.DeliveryDecideRequest) bool {
+	return msg.GetAction() == deliveryBegin && msg.GetQuote() != "" && len(msg.GetAccepting()) == 0
 }
 
 func (s *deliveryService) verifyOwner(ctx context.Context, header http.Header) error {

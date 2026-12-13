@@ -49,16 +49,8 @@ func (s *Store) DecideDelivery(
 		if readErr != nil {
 			return readErr
 		}
-		if checkErr := checkDeliveryDecision(decision, current); checkErr != nil {
-			return checkErr
-		}
-		if authErr := checkDeliveryAuthority(ctx, db, current, actor, session, rows); authErr != nil {
-			return authErr
-		}
-		if actor == StageMakerOwnerConversation {
-			if err := checkBeginMessage(ctx, db, current, decision, session); err != nil {
-				return err
-			}
+		if err := authorizeDeliveryDecision(ctx, db, decision, current, actor, session, rows); err != nil {
+			return err
 		}
 		if applyErr := applyDeliveryAgreement(
 			ctx,
@@ -97,6 +89,28 @@ func (s *Store) DecideDelivery(
 	return result, nil
 }
 
+func authorizeDeliveryDecision(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	decision *v1.DeliveryDecideRequest,
+	current *v1.DeliveryRecord,
+	actor, session string,
+	rows []ChangeRow,
+) error {
+	if checkErr := checkDeliveryDecision(decision, current); checkErr != nil {
+		return checkErr
+	}
+	if authErr := checkDeliveryAuthority(ctx, db, current, actor, session, rows); authErr != nil {
+		return authErr
+	}
+	if actor == StageMakerOwnerConversation {
+		if err := checkBeginMessage(ctx, db, current, decision, session); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func validateDeliveryActor(req *v1.DeliveryDecideRequest, actor, session string) error {
 	if strings.TrimSpace(req.GetContract()) == "" || strings.TrimSpace(req.GetReason()) == "" {
 		return errors.New("name a contract and explain the decision")
@@ -124,12 +138,7 @@ func requireDeliveryRole(action, actor string, pending bool) error {
 			return errors.New("the owner must accept the initial agreement and plan")
 		}
 	case deliveryAccept, deliveryReject:
-		if pending && actor != MakerOwner {
-			return errors.New("only the owner may answer a pending question")
-		}
-		if !pending && !delegated {
-			return errors.New("no pending owner question; a delegated decision requires the Director or Orchestrator")
-		}
+		return requireAnswerRole(actor, pending, delegated)
 	case deliveryRetryStart:
 		if actor != "director" {
 			return ErrDeliveryAuthority
@@ -144,6 +153,16 @@ func requireDeliveryRole(action, actor string, pending bool) error {
 		}
 	default:
 		return fmt.Errorf("unknown delivery decision %q", action)
+	}
+	return nil
+}
+
+func requireAnswerRole(actor string, pending, delegated bool) error {
+	if pending && actor != MakerOwner {
+		return errors.New("only the owner may answer a pending question")
+	}
+	if !pending && !delegated {
+		return errors.New("no pending owner question; a delegated decision requires the Director or Orchestrator")
 	}
 	return nil
 }
@@ -163,6 +182,16 @@ func checkDeliveryDecision(req *v1.DeliveryDecideRequest, current *v1.DeliveryRe
 	if req.GetAction() != deliveryJudge && (req.GetSnapshot() != "" || len(req.GetVerdicts()) != 0) {
 		return errors.New("provide proof verdicts only when judging delivery")
 	}
+	if err := checkPreparationAction(req, current); err != nil {
+		return err
+	}
+	if current.GetPendingSeq() != 0 {
+		return settleDeliveryQuestion(req, current)
+	}
+	return checkDeliveryAction(req, current)
+}
+
+func checkPreparationAction(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) error {
 	if req.GetAction() == deliveryRetryStart &&
 		(current.State != DeliveryPreparationFailed || req.GetProposed() != nil || req.GetBody() != "") {
 		return errors.New("retry_start requires a failed preparation and no edits")
@@ -172,10 +201,7 @@ func checkDeliveryDecision(req *v1.DeliveryDecideRequest, current *v1.DeliveryRe
 		req.GetAction() != deliveryRetryStart {
 		return errors.New("preparation outstanding: retry a failed start or replace the plan")
 	}
-	if current.GetPendingSeq() != 0 {
-		return settleDeliveryQuestion(req, current)
-	}
-	return checkDeliveryAction(req, current)
+	return nil
 }
 
 func settleDeliveryQuestion(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) error {
@@ -264,15 +290,26 @@ func applyDeliveryPlan(
 			return plan, nil // Record the question or endorsement without creating a revision.
 		}
 	}
+	return applyProposedPlan(ctx, db, req, current, at, rows)
+}
+
+func applyProposedPlan(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	req *v1.DeliveryDecideRequest,
+	current *v1.DeliveryRecord,
+	at time.Time,
+	rows []ChangeRow,
+) (*v1.DeliveryPlan, error) {
 	// A pending proposal has not reserved new ids. Check that no other
 	// agreement has claimed one in the meantime before starting any work.
 	if err := prepareDeliveryPlan(ctx, db, req, current); err != nil {
 		return nil, err
 	}
 	if req.GetAction() == deliveryAsk {
-		return plan, nil
+		return current.GetPlan(), nil
 	}
-	plan = req.GetProposed()
+	plan := req.GetProposed()
 	if current.GetPendingSeq() != 0 && !proto.Equal(plan, current.GetPendingPlan()) {
 		return nil, errors.New("pending plan identity changed; reject it and request a fresh proposal")
 	}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,7 +38,8 @@ func TestDirectorBeginNeedsDeliveredOwnerWords(t *testing.T) {
 	if _, err := begin(); err == nil {
 		t.Fatal("invented approval")
 	}
-	if _, err := s.RegisterDevice(ctx, "phone", "reader", "android", "phone", time.Unix(100, 0)); err != nil {
+	device, err := s.RegisterDevice(ctx, "phone", "reader", "android", "phone", time.Unix(100, 0))
+	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := proto.Marshal(
@@ -46,11 +48,11 @@ func TestDirectorBeginNeedsDeliveredOwnerWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.StoreClientMessage(
+	approval, duplicate, err := s.StoreClientMessage(
 		ctx,
 		ClientMessage{
 			ID:        "consent",
-			Device:    "phone",
+			Device:    device.ID,
 			DeviceSeq: 1,
 			Kind:      "say",
 			Target:    "session:writer",
@@ -59,8 +61,12 @@ func TestDirectorBeginNeedsDeliveredOwnerWords(t *testing.T) {
 			State:     "delivered",
 			StateAt:   112,
 		},
-	); err != nil {
+	)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if duplicate {
+		t.Fatal("approval was already recorded")
 	}
 	// A follow-up question is not itself an authorization and does not erase the approval.
 	question, err := proto.Marshal(
@@ -76,7 +82,7 @@ func TestDirectorBeginNeedsDeliveredOwnerWords(t *testing.T) {
 		ctx,
 		ClientMessage{
 			ID:        "question",
-			Device:    "phone",
+			Device:    device.ID,
 			DeviceSeq: 2,
 			Kind:      "say",
 			Target:    "session:writer",
@@ -93,7 +99,7 @@ func TestDirectorBeginNeedsDeliveredOwnerWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.State != "preparing" || r.AcceptedPlan != 1 || r.OwnerVersion != 1 || r.Decisions[1].Session != "writer" ||
-		r.Decisions[1].Quote != req.Quote {
+		r.Decisions[1].Quote != req.Quote || !strings.Contains(r.Decisions[1].Reason, approval.ID) {
 		t.Fatalf("missing approval: %v", r)
 	}
 	if _, err = begin(); err == nil {
