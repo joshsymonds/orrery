@@ -252,55 +252,9 @@ the member. Unreleased lease scopes stay occupied until resolved, not merely unt
 checks intersect private and declared paths, byte ceilings and delivery restrictions. A local artifact stays on its
 producer; a dump must satisfy both delivery rules. These are offline checks of typed facts, not filesystem inspection.
 
-## Protocol
-
-The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
-Old readers can ignore it. Its absence means no advertised reader. `reader_versions` and `executor_versions` are
-independent sets of declaration versions, not transport versions. The v1 reader may advertise `[1]` for reading only;
-execution stays empty and inactive even if a peer claims otherwise. `Negotiator` must distinguish old, stale and
-incompatible reports from readable ones. No result enables dispatch or silent downgrade. Legacy work and updates
-keep their existing wire semantics. Preserve reserved fields and numbers, enum vocabularies and raw-payload checks.
-Additive evolution re-pins only the current descriptor fingerprint. No new `Work` variant carries these records.
-
-A new agent talking to an old controller still reports transport 6; the old controller can skip field 8. In the other
-direction a matching transport without field 8 is not a reader. `Keeper.FleetPeer` pairs the stored report with the
-controller's full heartbeat receipt time. Pane and health updates cannot extend a claim; it expires at `OfflineAfter`
-and must be refreshed after controller restart. `ReadOnly.Negotiate` requires an authenticated, current report,
-matching transport and the exact requested version on both reader lists. Even a compatible read reports `inactive`:
-there is no execution or fallback to legacy work.
-
-## Durable identities and recovery
-
-`Journal` uses the generated `FleetRequest` and `FleetRecord` messages directly. Migration `00239_fleet_records`
-adds three tables. The indexed columns project message fields; validate the projection against the decoded message.
-No legacy grant, member, wait or host row is converted.
-
-- `fleet_requests.request_id` identifies the immutable request. `arrived_usec` is Unix microseconds of original arrival;
-  order reclaim by that value then ID. Preserve the original timestamp and pins in `request_pb`.
-- `fleet_work_pins` binds `(repository, work_kind, work_id)` to one request. Use actual occurrence IDs, not a shared
-  gate name or argv hash. A capture and its evidence runs can have distinct keys pointing to one request. A reproduction
-  has its own key and `reproduces` link. Read the original pins by joining to the request; never reconstruct from HEAD.
-- `fleet_records.record_id` globally identifies the typed body in `record_pb`; `body_tag` is the protobuf oneof field
-  number. `(request_id, sequence)` is unique, starting at one. Append against the observed sequence in a transaction.
-  A non-null `supersedes` points to a prior record of that request with only one direct successor. Never replace rows.
-
-A board identifies its generation and participating requests. A ruling links to that snapshot; a hold and next look
-retain their ruling and reason. Wakes can point to a next look or pulse. A lease links ruling, grant, holder, machine
-incarnation and exclusive scopes. An attempt references its lease and grant. Pulses link readings to attempts;
-feedback retains the attempt, readings, result and revised estimate. Actual cores compare CPU microseconds to wall
-microseconds; memory and VRAM are peaks, GPU count is distinct from utilization (fraction). Keep missing samples
-absent. A result identifies attempt, lease and machine, distinguishes success, failure, interruption, cancellation,
-loss and uncertainty, and can flag ambiguous effects independently of exit status. Evidence references identify an
-immutable artifact by ID, SHA-256 and byte length.
-
-Adapters must check ownership, linkage, supersession and pins before accepting writes, including late results. Reopen
-by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
-replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
-The down migration drops only these new tables and their data; do not use it to recover live work.
-
 ## Controller rulings (dormant until R9)
 
-Migration 00240 adds controller state, not transport messages or authority. Applying it does **not** switch admission.
+Migration `00241_fleet_rulings` adds controller state, not transport messages or authority. Applying it does **not** switch admission.
 R9 owns production activation of the assembled controller and its authorized manual recovery procedure. Do not enable
 pieces separately, add a bypass for repairs, or downgrade a live queue. Down removes the controller state but leaves the
 00239 journal and pre-existing grants intact. No peer, launcher, trust, spend or settings change follows from this schema.
@@ -517,3 +471,49 @@ finish, but cannot commit against the old generation. Reading the operator holds
 also excludes already-held members. Freeing a member grants nothing. A successful admission records hard charges
 by lease (including each distinct shared heap once per allocation); the next selection counts those charges even
 before a holder starts. The final start compare consumes only that reserved revision, never a replacement route.
+
+## Protocol
+
+The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
+Old readers can ignore it. Its absence means no advertised reader. `reader_versions` and `executor_versions` are
+independent sets of declaration versions, not transport versions. The v1 reader may advertise `[1]` for reading only;
+execution stays empty and inactive even if a peer claims otherwise. `Negotiator` must distinguish old, stale and
+incompatible reports from readable ones. No result enables dispatch or silent downgrade. Legacy work and updates
+keep their existing wire semantics. Preserve reserved fields and numbers, enum vocabularies and raw-payload checks.
+Additive evolution re-pins only the current descriptor fingerprint. No new `Work` variant carries these records.
+
+A new agent talking to an old controller still reports transport 6; the old controller can skip field 8. In the other
+direction a matching transport without field 8 is not a reader. `Keeper.FleetPeer` pairs the stored report with the
+controller's full heartbeat receipt time. Pane and health updates cannot extend a claim; it expires at `OfflineAfter`
+and must be refreshed after controller restart. `ReadOnly.Negotiate` requires an authenticated, current report,
+matching transport and the exact requested version on both reader lists. Even a compatible read reports `inactive`:
+there is no execution or fallback to legacy work.
+
+## Durable identities and recovery
+
+`Journal` uses the generated `FleetRequest` and `FleetRecord` messages directly. Migration `00239_fleet_records`
+adds three tables. The indexed columns project message fields; validate the projection against the decoded message.
+No legacy grant, member, wait or host row is converted.
+
+- `fleet_requests.request_id` identifies the immutable request. `arrived_usec` is Unix microseconds of original arrival;
+  order reclaim by that value then ID. Preserve the original timestamp and pins in `request_pb`.
+- `fleet_work_pins` binds `(repository, work_kind, work_id)` to one request. Use actual occurrence IDs, not a shared
+  gate name or argv hash. A capture and its evidence runs can have distinct keys pointing to one request. A reproduction
+  has its own key and `reproduces` link. Read the original pins by joining to the request; never reconstruct from HEAD.
+- `fleet_records.record_id` globally identifies the typed body in `record_pb`; `body_tag` is the protobuf oneof field
+  number. `(request_id, sequence)` is unique, starting at one. Append against the observed sequence in a transaction.
+  A non-null `supersedes` points to a prior record of that request with only one direct successor. Never replace rows.
+
+A board identifies its generation and participating requests. A ruling links to that snapshot; a hold and next look
+retain their ruling and reason. Wakes can point to a next look or pulse. A lease links ruling, grant, holder, machine
+incarnation and exclusive scopes. An attempt references its lease and grant. Pulses link readings to attempts;
+feedback retains the attempt, readings, result and revised estimate. Actual cores compare CPU microseconds to wall
+microseconds; memory and VRAM are peaks, GPU count is distinct from utilization (fraction). Keep missing samples
+absent. A result identifies attempt, lease and machine, distinguishes success, failure, interruption, cancellation,
+loss and uncertainty, and can flag ambiguous effects independently of exit status. Evidence references identify an
+immutable artifact by ID, SHA-256 and byte length.
+
+Adapters must check ownership, linkage, supersession and pins before accepting writes, including late results. Reopen
+by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
+replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
+The down migration drops only these new tables and their data; do not use it to recover live work.
