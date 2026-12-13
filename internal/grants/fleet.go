@@ -7,6 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -93,6 +97,7 @@ const fleetFirstWaits = 5
 // memory. GPUs, GPUBusy, VRAMBytes and VRAMUsed are its GPUs, the GPUs in use, its video memory and the video memory in
 // use, in bytes. Runs is the number of granted runs on it, each counted on the machine it is judged on.
 type FleetBoardMachine struct {
+	Sample    *fleetv1.FleetSample `json:"sample,omitempty"`
 	Name      string
 	Class     string
 	CPUs      int
@@ -238,6 +243,9 @@ func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
 	for host := range b.samples {
 		names[host] = true
 	}
+	for name := range b.telemetry {
+		names[name] = true
+	}
 	for name := range listed {
 		names[name] = true
 	}
@@ -252,7 +260,9 @@ func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
 			machine.CPUs, machine.MemBytes = size.CPUs, size.MemBytes
 			machine.GPUs, machine.VRAMBytes = size.GPUs, size.VRAMBytes
 		}
-		if sample, ok := b.samples[name]; ok && sample.read {
+		sample := b.lastSampleLocked(name)
+		machine.Sample = proto.CloneOf(sample.state.Sample)
+		if sample.read && !b.remote.enabled(name) {
 			state := sample.state
 			machine.BusyRead = true
 			machine.CPUs, machine.BusyCPUs = state.CPUs, state.BusyCPUs
@@ -609,6 +619,10 @@ func (b *Broker) MachineGone(machine string) []string {
 		b.fleet.instances[class] = list
 	}
 	delete(b.samples, machine)
+	delete(b.telemetry, machine)
+	if cancel := b.cancelSample[machine]; cancel != nil {
+		cancel()
+	}
 	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
 	b.settleLocked(context.Background())
 	return runs

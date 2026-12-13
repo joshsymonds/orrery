@@ -168,9 +168,11 @@ func TestBrokerAdmitWhenItFitsRampsA28RequestAFewAtATime(t *testing.T) {
 		members = append(members, fmt.Sprintf("m%02d", i))
 	}
 	def := awakePool(t, "fleet", requests, members...)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	calls := make([]*call, 0, requests)
 	for i := range requests {
-		calls = append(calls, start(t.Context(), b, admitRequest(def, fmt.Sprintf("r%02d", i))))
+		calls = append(calls, start(ctx, b, admitRequest(def, fmt.Sprintf("r%02d", i))))
 	}
 	for _, c := range calls {
 		if e := c.next(t); e.Grant != nil {
@@ -204,8 +206,28 @@ func TestBrokerAdmitWhenItFitsRampsA28RequestAFewAtATime(t *testing.T) {
 			t.Fatalf("after %d runs showed their peak, %d runs granted, want %d", k, got, want)
 		}
 	}
+	if n := timers.pendingSamples(); n != 1 {
+		t.Fatalf("%d samples armed with 28 settled grants, want one", n)
+	}
+	before := hosts.ownReads()
+	timers.fireAfter(t, sampleInterval)
+	awaitQuiet(b, ends)
+	if hosts.ownReads() != before+1 {
+		t.Fatal("settled grants no longer sampled")
+	}
+	for _, c := range calls {
+		if c.next(t).Grant == nil {
+			t.Fatal("missing granted event")
+		}
+	}
+	cancel()
+	for _, c := range calls {
+		if err := c.finish(t); !errors.Is(err, context.Canceled) {
+			t.Fatalf("ending grant: %v", err)
+		}
+	}
 	if n := timers.pendingSamples(); n != 0 {
-		t.Fatalf("%d samples armed once every granted run settled and nothing waits, want none", n)
+		t.Fatalf("%d samples armed once every grant ended and nothing waits, want none", n)
 	}
 }
 

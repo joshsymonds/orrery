@@ -23,14 +23,27 @@ type HostHealth struct {
 
 // SaveHostHealth stores health as a new health message of host, sent at hostTime by the host's clock and received at
 // received by the controller's. In the same write it prunes every host's rows received before received minus
-// EventRetention. The marshaled health is stored as given.
+// EventRetention. Only the sample receipt is set by the controller.
 func (s *Store) SaveHostHealth(ctx context.Context, host string, hostTime, received time.Time, health []byte) error {
+	stamped, sample, stampErr := nodeSample(host, received, health)
+	if stampErr != nil {
+		return stampErr
+	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		err := queries.InsertHostHealth(ctx, sqlcgen.InsertHostHealthParams{
-			Host: host, HostTime: hostTime.Unix(), Received: received.Unix(), Health: health,
+			Host: host, HostTime: hostTime.Unix(), Received: received.Unix(), Health: stamped,
 		})
 		if err != nil {
 			return fmt.Errorf("save host health: %w", err)
+		}
+		if sample != nil {
+			row, readErr := queries.GetNewestHostHealth(ctx, host)
+			if readErr != nil {
+				return fmt.Errorf("find inserted node health: %w", readErr)
+			}
+			if sampleErr := insertSample(ctx, queries, sample, &row.ID); sampleErr != nil {
+				return sampleErr
+			}
 		}
 		if err = queries.PruneHostHealth(ctx, received.Add(-EventRetention).Unix()); err != nil {
 			return fmt.Errorf("prune host health: %w", err)

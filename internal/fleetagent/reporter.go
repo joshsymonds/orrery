@@ -225,10 +225,14 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 		return nil, "no readings are configured"
 	}
 	readings, err := r.cfg.Readings(ctx)
+	if err != nil && readings.State.Sample != nil {
+		return &fleetv1.HostReadings{Sample: readings.State.Sample}, err.Error()
+	}
 	if err != nil {
 		return nil, err.Error()
 	}
 	return &fleetv1.HostReadings{
+		Sample:            readings.State.Sample,
 		LoadPercent:       readings.Load.LoadPercent,
 		MemoryPercent:     readings.Load.MemoryPercent,
 		PressureSomeAvg10: readings.State.PressureSomeAvg10,
