@@ -23,7 +23,7 @@ type HostHealth struct {
 
 // SaveHostHealth stores health as a new health message of host, sent at hostTime by the host's clock and received at
 // received by the controller's. In the same write it prunes every host's rows received before received minus
-// EventRetention. Only the sample receipt is set by the controller.
+// EventRetention. The controller binds the sample to the authenticated host and stamps its receipt.
 func (s *Store) SaveHostHealth(ctx context.Context, host string, hostTime, received time.Time, health []byte) error {
 	stamped, sample, stampErr := nodeSample(host, received, health)
 	if stampErr != nil {

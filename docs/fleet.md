@@ -362,7 +362,8 @@ keeps per-sample detail in its receipt buckets; a partial report contributes det
 `hostload.Linux` reads `fleet.RawSample.Files` by root-relative Linux path (`proc/stat`, `proc/meminfo`,
 `proc/pressure/{cpu,memory,io}`, `proc/vmstat`, `proc/net/{dev,snmp}`), plus `cpus` and `nvidia-smi`
 (UUID, utilization percent, total and used MiB). A matching typed sample can carry device and shared-heap
-identity. Node reports use the node name and boot ID as the local machine/incarnation pair. The first interval
+identity. On receipt the controller binds the machine ID to the authenticated relay name,
+not the node's OS hostname, and retains the node's boot ID as its incarnation. The first interval
 or a missing predecessor has no rate. Reboot or replacement invalidates all baselines; a single counter drop
 invalidates just its rate. TCP retransmits are host-wide, not assigned to each interface. A bound SSH source
 must supply its own verified machine/incarnation and observation time. Without one there is no SSH poll.

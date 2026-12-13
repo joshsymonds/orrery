@@ -29,9 +29,12 @@ func nodeSample(host string, received time.Time, data []byte) ([]byte, *fleetv1.
 		return data, nil, nil
 	}
 	sample := msg.Readings.Sample
-	if sample.Machine.GetMachineId() != host || sample.Source != "node" {
-		return nil, nil, errors.New("node sample does not match reporting host")
+	if sample.Machine.GetMachineId() == "" || sample.Source != "node" {
+		return nil, nil, errors.New("health requires a named node observation")
 	}
+	// A remote node knows its OS hostname, not the controller's hosts.toml
+	// alias. Only the authenticated relay peer can select the ledger machine.
+	sample.Machine.MachineId = host
 	sample.Received = timestamppb.New(received)
 	stamped, err := proto.Marshal(msg)
 	if err != nil {

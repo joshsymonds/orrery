@@ -56,7 +56,7 @@ func TestFleetR3_ReadingsLedger(t *testing.T) {
 	m := &fleetv1.FleetMachine{MachineId: "box", Incarnation: "node-1"}
 	node := &fleetv1.FleetSample{
 		SampleId:          "sample-1",
-		Machine:           m,
+		Machine:           &fleetv1.FleetMachine{MachineId: "local-name", Incarnation: m.Incarnation},
 		Source:            "node",
 		BootId:            "b",
 		Observed:          timestamppb.New(at.Add(2 * time.Second)),
@@ -75,6 +75,11 @@ func TestFleetR3_ReadingsLedger(t *testing.T) {
 		*state.Sample.AvailableRamBytes != 0 {
 		t.Fatal(state.Sample)
 	}
+	if !proto.Equal(state.Sample.Machine, m) {
+		t.Fatalf("local hostname selected the ledger identity: %v", state.Sample.Machine)
+	}
+	t.Logf("node hostname=%s authenticated ledger machine=%s/%s", node.Machine.MachineId,
+		state.Sample.Machine.MachineId, state.Sample.Machine.Incarnation)
 	received = at.Add(10 * time.Second)
 	again, err := host.HostState(ctx)
 	if err != nil || !proto.Equal(state.Sample, again.Sample) {
