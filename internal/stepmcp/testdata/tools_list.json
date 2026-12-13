@@ -22,10 +22,11 @@
   },
   {
     "name": "plan_decide",
-    "description": "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Only the owner can begin or answer a pending proposal. On conflict reread before deciding.",
+    "description": "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "ownerWords": {"type": "string", "description": "Only for begin. Exact entire delivered owner message explicitly approving this agreement version and Plan. Never infer consent."},
         "contract": {"type": "string"},
         "version": {"type": "integer"},
         "plan": {"type": "integer"},
