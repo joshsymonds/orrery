@@ -100,6 +100,9 @@ func (r *sampleReader) line(number int, text string) error {
 		if err := protojson.Unmarshal([]byte(value), r.sample.Signal); err != nil {
 			return sampleLineError(number, text, fmt.Errorf("signal: %w", err))
 		}
+		if !validScope(r.sample.Signal.Scope) || !validProgress(r.sample.Signal.Progress) {
+			return sampleLineError(number, text, errors.New("invalid pulse measurement"))
+		}
 	case "n":
 		return r.count(number, text, value)
 	case "waiting":

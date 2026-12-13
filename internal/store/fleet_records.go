@@ -136,16 +136,26 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		if err != nil {
 			return err
 		}
-		seq := int64(len(history.Records))
-		if batch.ExpectedSequence != seq {
-			return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
-		}
-		history.Records = append(history.Records, batch.Records...)
-		if err = history.ValidateLinks(); err != nil {
-			return fmt.Errorf("append fleet records: %w", err)
-		}
-		return appendValidatedRecords(ctx, queries, history, batch, seq)
+		return appendFleetHistory(ctx, queries, history, batch)
 	})
+}
+
+func appendFleetHistory(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+) error {
+	var err error
+	seq := int64(len(history.Records))
+	if batch.ExpectedSequence != seq {
+		return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
+	}
+	history.Records = append(history.Records, batch.Records...)
+	if err = history.ValidateLinks(); err != nil {
+		return fmt.Errorf("append fleet records: %w", err)
+	}
+	return appendValidatedRecords(ctx, queries, history, batch, seq)
 }
 
 // appendValidatedRecords keeps the feedback index and its journal records in the same head-fenced transaction.

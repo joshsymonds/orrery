@@ -13,9 +13,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // procRoot is the procfs a holder reads a gate's processes from, unless a test sets another root.
@@ -65,12 +70,17 @@ type pulseSampler struct {
 	// child is the gate child's pid.
 	child int
 	// io is the running byte total of the processes, which keeps what each sample saw.
-	io ioTally
+	io      ioTally
+	tree    bool
+	root    *int64
+	devices deviceCounters
 }
 
 // pulseReading is one sample of a gate's scope: the processes it kept, the scope's memory in bytes, and the running
 // byte total of those processes with the number of them whose io file could not be read.
 type pulseReading struct {
+	memoryKnown bool
+
 	procs        []sampledProc
 	memory       int64
 	ioBytes      int64
@@ -79,6 +89,7 @@ type pulseReading struct {
 
 // sampledProc is one process a sample kept: its pid and name, its age and its CPU time, in microseconds.
 type sampledProc struct {
+	start   int64
 	pid     int
 	name    string
 	ageUsec int64
@@ -86,15 +97,19 @@ type sampledProc struct {
 }
 
 // sample takes one sample of the scope and observes it in the child's pulse tracker, at at.
-func (s *pulseSampler) sample(c *Child, at time.Time) error {
+func (s *pulseSampler) sample(child *Child, at time.Time) error {
 	reading, err := s.read()
 	if err != nil {
 		return err
 	}
-	c.observePulse(at, pulseObservation{
+	obs := pulseObservation{
 		procs: reading.procs, memory: reading.memory,
 		hasIO: true, ioBytes: reading.ioBytes, ioUnreadable: int64(reading.ioUnreadable),
-	})
+	}
+	if s.tree {
+		obs.signal = s.treeSignal(at, reading)
+	}
+	child.observePulse(at, obs)
 	return nil
 }
 
@@ -102,6 +117,9 @@ func (s *pulseSampler) sample(c *Child, at time.Time) error {
 // memory. A process whose stat file is gone has ended since the pids were read, so it is left out. The running byte
 // total is taken only once every file has been read, so a sample that fails leaves it as it was.
 func (s *pulseSampler) read() (pulseReading, error) {
+	if s.tree {
+		return s.readTree()
+	}
 	pids, err := scopePids(s.scope)
 	if err != nil {
 		return pulseReading{}, err
@@ -111,6 +129,7 @@ func (s *pulseSampler) read() (pulseReading, error) {
 		return pulseReading{}, err
 	}
 	memory, ok := readCount(filepath.Join(s.scope, "memory.current"))
+
 	if !ok {
 		return pulseReading{}, fmt.Errorf("holder: memory.current missing or malformed in %s", s.scope)
 	}
@@ -219,12 +238,13 @@ func readUptimeUsec(procfs string) (int64, error) {
 // hasIO, ioBytes and ioUnreadable, the total and the number of processes whose I/O could not be read. A waiting
 // observation sets waiting, the reason the run's command has not started, and has no processes.
 type pulseObservation struct {
-	signal *fleetv1.FleetPulse
-	at     time.Time
-	procs  []sampledProc
-	output int64
-	memory int64
-	hasIO  bool
+	reported bool
+	signal   *fleetv1.FleetPulse
+	at       time.Time
+	procs    []sampledProc
+	output   int64
+	memory   int64
+	hasIO    bool
 	// ioBytes is the running byte total of the processes, when hasIO is set.
 	ioBytes int64
 	// ioUnreadable is the number of processes whose I/O could not be read, when hasIO is set.
@@ -237,7 +257,7 @@ type pulseObservation struct {
 // byte total then.
 type pulseBase struct {
 	at     time.Time
-	pids   map[int]bool
+	pids   map[int]int64
 	cpu    int64
 	output int64
 	io     int64
@@ -247,7 +267,10 @@ type pulseBase struct {
 // longest stall that ended before it, and what its processes used over the last minute. Its zero value is ready for
 // the first observation. It is safe for concurrent use.
 type pulseTracker struct {
-	mu sync.Mutex
+	mu     sync.Mutex
+	window executionWindow
+	// NVIDIA reports arrive asynchronously; consume each only once.
+	nvidia []*fleetv1.FleetDeviceUsage
 	// history holds the observations of the last minute, oldest first. Its first is the newest observation at or before
 	// the minute's start, or the first observation when none is that old, so the minute's CPU and bytes are read from
 	// its first and its last.
@@ -277,8 +300,17 @@ func (t *pulseTracker) observe(obs pulseObservation) {
 		t.base = baseOf(obs)
 	} else {
 		t.observeProgress(obs)
+		if t.waitingFor != "" && obs.waiting == "" {
+			t.history = nil
+		}
 	}
 	t.observeWaiting(obs)
+	if obs.signal != nil && obs.signal.Scope != nil && len(t.nvidia) > 0 {
+		scope := obs.signal.Scope
+		scope.Devices = mergeDeviceSources(scope.Devices, t.nvidia)
+		t.nvidia = nil
+	}
+	t.recordSignal(obs)
 	t.history = append(t.history, obs)
 	cutoff := obs.at.Add(-pulseWindow)
 	for len(t.history) > 1 && !t.history[1].at.After(cutoff) {
@@ -293,11 +325,11 @@ func (t *pulseTracker) observeProgress(obs pulseObservation) {
 	if obs.output > newest.output {
 		t.outputAt = obs.at
 	}
-	if obs.waiting == "" && !t.progressed(obs) {
+	if obs.waiting == "" && newest.waiting == "" && !t.progressed(obs) {
 		return
 	}
 	// A stall that ends in a waiting observation, or in the first observation after one, is not recorded.
-	if newest.waiting == "" {
+	if newest.waiting == "" && obs.waiting == "" {
 		t.longestEarlierUsec = max(t.longestEarlierUsec, obs.at.Sub(t.base.at).Microseconds())
 	}
 	t.base = baseOf(obs)
@@ -367,7 +399,7 @@ func (t *pulseTracker) snapshot() Pulse {
 		ProcessCount:            len(newest.procs),
 		Processes:               topProcesses(newest.procs),
 	}
-	if newest.hasIO && minuteBase.hasIO {
+	if newest.hasIO && minuteBase.hasIO && newest.ioBytes >= minuteBase.ioBytes {
 		pulse.IOMinuteBytes = newest.ioBytes - minuteBase.ioBytes
 	}
 	return pulse
@@ -381,25 +413,38 @@ func (c *Child) observePulse(at time.Time, obs pulseObservation) {
 	_, stderrBytes := c.proc.StderrCounted()
 	obs.at = at
 	obs.output = stdoutBytes + stderrBytes
+	if obs.signal != nil {
+		if obs.reported {
+			obs.output = 0
+		}
+		if obs.signal.Progress == nil {
+			obs.signal.Progress = new(fleetv1.FleetProgress)
+		}
+		if n := obs.signal.Progress.OutputBytes; n != nil {
+			obs.output = *n
+		} else if !obs.reported {
+			obs.signal.Progress.OutputBytes = &obs.output
+		}
+	}
 	c.pulse.observe(obs)
 }
 
 // baseOf returns the base an observation makes.
 func baseOf(obs pulseObservation) pulseBase {
-	pids := make(map[int]bool, len(obs.procs))
+	pids := make(map[int]int64, len(obs.procs))
 	for _, p := range obs.procs {
-		pids[p.pid] = true
+		pids[p.pid] = p.start
 	}
 	return pulseBase{at: obs.at, pids: pids, cpu: sumCPU(obs.procs), output: obs.output, io: obs.ioBytes}
 }
 
 // samePids reports whether procs are exactly the processes pids holds.
-func samePids(procs []sampledProc, pids map[int]bool) bool {
+func samePids(procs []sampledProc, pids map[int]int64) bool {
 	if len(procs) != len(pids) {
 		return false
 	}
 	for _, p := range procs {
-		if !pids[p.pid] {
+		if start, found := pids[p.pid]; !found || start != p.start {
 			return false
 		}
 	}
@@ -418,17 +463,18 @@ func sumCPU(procs []sampledProc) int64 {
 // cpuSince returns the CPU time, in microseconds, that the processes of now used since the observation base was taken:
 // each process's CPU time less its time in base, or all of it for a process base does not hold.
 func cpuSince(base, now []sampledProc) int64 {
-	before := make(map[int]int64, len(base))
-	for _, p := range base {
-		before[p.pid] = p.cpuUsec
+	before := make(map[int]sampledProc, len(base))
+	for _, process := range base {
+		before[process.pid] = process
 	}
 	var used int64
-	for _, p := range now {
-		prev, ok := before[p.pid]
-		if !ok || p.cpuUsec < prev {
+	for _, process := range now {
+		prior, ok := before[process.pid]
+		prev := prior.cpuUsec
+		if !ok || process.start != prior.start || process.cpuUsec < prev {
 			prev = 0
 		}
-		used += p.cpuUsec - prev
+		used += process.cpuUsec - prev
 	}
 	return used
 }
@@ -443,4 +489,337 @@ func topProcesses(procs []sampledProc) []PulseProcess {
 		out = append(out, PulseProcess{Name: p.name, AgeUsec: p.ageUsec, CPUUsec: p.cpuUsec})
 	}
 	return out
+}
+
+// Walk children of every thread (including nested cgroups), never the host's PID list.
+// Parent and birth checks keep replacements out even if a task exits between file reads.
+func (s *pulseSampler) readTree() (pulseReading, error) {
+	uptime, err := readUptimeUsec(s.procfs)
+	if err != nil {
+		return pulseReading{}, err
+	}
+	reading := pulseReading{memoryKnown: true}
+	var ios []ioProc
+	seen := map[int]bool{}
+	var visit func(int, int)
+	visit = func(pid, parent int) {
+		if seen[pid] || pid == s.self {
+			return
+		}
+		stat, e := readPidStat(s.procfs, pid)
+		if e != nil || parent != 0 && stat.ppid != parent {
+			return
+		}
+		if pid == s.child && !s.matchesRoot(stat) {
+			return
+		}
+		seen[pid] = true
+		dir := filepath.Join(s.procfs, strconv.Itoa(pid))
+		io := readIOProc(s.procfs, pid, stat.ppid)
+		io.start = stat.startTicks
+		rss, known := residentBytes(dir)
+		children := childPids(dir)
+		if !sameBirth(s.procfs, pid, stat.startTicks) {
+			return
+		}
+		reading.memoryKnown = reading.memoryKnown && known
+		reading.memory += rss
+		ios = append(ios, io)
+		reading.procs = append(
+			reading.procs,
+			sampledProc{
+				pid:     pid,
+				start:   stat.startTicks,
+				name:    stat.name,
+				ageUsec: max(0, uptime-stat.startTicks*usecPerTick),
+				cpuUsec: stat.cpuTicks * usecPerTick,
+			},
+		)
+		for _, child := range children {
+			visit(child, pid)
+		}
+	}
+	visit(s.child, 0)
+	if len(reading.procs) == 0 {
+		return pulseReading{}, errors.New("holder: execution root unavailable")
+	}
+	reading.ioBytes, reading.ioUnreadable = s.io.observe(ios)
+	return reading, nil
+}
+
+func sameBirth(root string, pid int, birth int64) bool {
+	st, err := readPidStat(root, pid)
+	return err == nil && st.startTicks == birth
+}
+
+func childPids(dir string) []int {
+	tasks, listErr := os.ReadDir(filepath.Join(dir, "task"))
+	if listErr != nil {
+		return nil
+	}
+	var children []int
+	for _, task := range tasks {
+		b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "task", task.Name(), "children")))
+		if err != nil {
+			continue
+		}
+		for _, id := range strings.Fields(string(b)) {
+			if pid, e := strconv.Atoi(id); e == nil && pid > 0 {
+				children = append(children, pid)
+			}
+		}
+	}
+	return children
+}
+
+// PSS apportions shared pages, rather than charging each process the entire mapping.
+func residentBytes(dir string) (int64, bool) {
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "smaps_rollup")))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "Pss:") {
+			return memoryBytes(strings.TrimPrefix(line, "Pss:"))
+		}
+	}
+	return 0, false
+}
+
+func (s *pulseSampler) treeSignal(at time.Time, reading pulseReading) *fleetv1.FleetPulse {
+	scope := &fleetv1.FleetSample{Source: runinfo.Direct, Observed: timestamppb.New(at)}
+	progress := &fleetv1.FleetProgress{
+		CpuUsec:      proto.Int64(sumCPU(reading.procs)),
+		IoUnreadable: proto.Int64(int64(reading.ioUnreadable)),
+	}
+	if reading.memoryKnown {
+		progress.MemoryBytes = &reading.memory
+	} else {
+		scope.Missing = map[string]string{"memory_bytes": "process PSS unavailable"}
+	}
+	if reading.ioUnreadable == 0 {
+		progress.IoBytes = &reading.ioBytes
+	}
+	if s.scope != "" {
+		scope.Cpu = scopePressure(s.scope, "cpu")
+		scope.Memory = scopePressure(s.scope, "memory")
+		scope.Io = scopePressure(s.scope, "io")
+		if held, ok := readHeldUsec(filepath.Join(s.scope, "cpu.pressure")); ok {
+			progress.HeldUsec = &held
+		}
+	}
+	s.devices.observe(scope, s.procfs, reading.procs, at)
+	return &fleetv1.FleetPulse{Scope: scope, Progress: progress}
+}
+
+func scopePressure(dir, resource string) *fleetv1.FleetPressure {
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, resource+".pressure")))
+	if err != nil {
+		return nil
+	}
+	var pressure *fleetv1.FleetPressure
+	for _, line := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(line, "full ") {
+			continue
+		}
+		for _, field := range strings.Fields(line) {
+			if v, ok := strings.CutPrefix(field, "avg60="); ok {
+				n, e := strconv.ParseFloat(v, 64)
+				if e == nil && n >= 0 && n <= 100 {
+					pressure = &fleetv1.FleetPressure{FullAvg60: &n}
+				}
+			}
+		}
+	}
+	return pressure
+}
+
+// executionWindow is the retained reduction of observations, independent of minute history eviction.
+type executionWindow struct {
+	readings *fleetv1.FleetReadings
+	devices  map[string]*fleetv1.FleetDeviceUsage
+}
+
+func peak[T int64 | float64](dst **T, value *T) {
+	if value != nil && (*dst == nil || **dst < *value) {
+		v := *value
+		*dst = &v
+	}
+}
+
+func pressureMax(dst **fleetv1.FleetPressure, progress *fleetv1.FleetPressure) {
+	if progress == nil {
+		return
+	}
+	if *dst == nil {
+		*dst = new(fleetv1.FleetPressure)
+	}
+	peak(&(*dst).FullAvg60, progress.FullAvg60)
+	peak(&(*dst).SomeAvg60, progress.SomeAvg60)
+	peak(&(*dst).FullAvg10, progress.FullAvg10)
+	peak(&(*dst).SomeAvg10, progress.SomeAvg10)
+}
+
+func (t *pulseTracker) recordSignal(obs pulseObservation) {
+	if obs.signal == nil || obs.waiting != "" {
+		return
+	}
+	progress := obs.signal.Progress
+	if progress == nil {
+		progress = new(fleetv1.FleetProgress)
+		obs.signal.Progress = progress
+	}
+	stall := obs.at.Sub(t.base.at).Microseconds()
+	if progress.StallUsec == nil {
+		progress.StallUsec = &stall
+	}
+	if progress.LongestStallUsec == nil {
+		progress.LongestStallUsec = proto.Int64(max(stall, t.longestEarlierUsec))
+	}
+	if progress.LastProgress == nil {
+		progress.LastProgress = timestamppb.New(t.base.at)
+	}
+	t.window.add(obs.signal)
+}
+
+func (w *executionWindow) add(signal *fleetv1.FleetPulse) {
+	if w.readings == nil {
+		w.readings = &fleetv1.FleetReadings{
+			Actual:   new(fleetv1.FleetDimensions),
+			Scope:    new(fleetv1.FleetSample),
+			Progress: new(fleetv1.FleetProgress),
+		}
+		w.devices = make(map[string]*fleetv1.FleetDeviceUsage)
+	}
+	readings := w.readings
+	if p := signal.Progress; p != nil {
+		peak(&readings.Actual.RamBytes, p.MemoryBytes)
+		peak(&readings.CpuUsec, p.CpuUsec)
+		peak(&readings.WallUsec, p.WallUsec)
+		longest := readings.Progress.LongestStallUsec
+		proto.Merge(readings.Progress, p)
+		peak(&readings.Progress.LongestStallUsec, longest)
+	}
+	for _, dump := range signal.Dumps {
+		if !slices.ContainsFunc(
+			readings.Dumps,
+			func(prior *fleetv1.FleetEvidence) bool { return proto.Equal(prior, dump) },
+		) {
+			readings.Dumps = append(readings.Dumps, proto.CloneOf(dump))
+		}
+	}
+	scope := signal.Scope
+	if scope == nil {
+		return
+	}
+	readings.Scope.Source = scope.Source
+	readings.Scope.Observed, readings.Scope.Received = scope.Observed, scope.Received
+	readings.Scope.BootId, readings.Scope.Machine = scope.BootId, scope.Machine
+	readings.Scope.Missing = maps.Clone(scope.Missing)
+	for _, metric := range scope.Reset_ {
+		if !slices.Contains(readings.Scope.Reset_, metric) {
+			readings.Scope.Reset_ = append(readings.Scope.Reset_, metric)
+		}
+	}
+	pressureMax(&readings.Scope.Cpu, scope.Cpu)
+	pressureMax(&readings.Scope.Memory, scope.Memory)
+	pressureMax(&readings.Scope.Io, scope.Io)
+	w.addDevices(scope.Devices)
+}
+
+func (w *executionWindow) addDevices(devices []*fleetv1.FleetDeviceUsage) {
+	readings := w.readings
+	var total *int64
+	heaps := map[string]bool{}
+	for _, device := range devices {
+		key := device.DeviceId + "\x00" + device.HeapId
+		if heaps[key] {
+			continue
+		}
+		heaps[key] = true
+		prior := w.devices[key]
+		if prior == nil {
+			prior = &fleetv1.FleetDeviceUsage{
+				DeviceId:  device.DeviceId,
+				HeapId:    device.HeapId,
+				SharedRam: device.SharedRam,
+			}
+			w.devices[key] = prior
+			readings.Devices = append(readings.Devices, prior)
+		}
+		peak(&prior.VramBytes, device.VramBytes)
+		peak(&prior.Utilization, device.Utilization)
+		if device.GpuUsec != nil {
+			prior.GpuUsec = proto.Int64(prior.GetGpuUsec() + *device.GpuUsec)
+		}
+		if device.VramBytes != nil && !device.GetSharedRam() {
+			if total == nil {
+				total = new(int64)
+			}
+			*total += *device.VramBytes
+		}
+	}
+	peak(&readings.Actual.VramBytes, total)
+}
+
+// finish includes short-lived waited descendants, even between ticks. A sampled
+// tree peak or CPU lower bound can exceed wait4's largest individual RSS or CPU
+// when the root was stopped before it could reap its descendants.
+func (w *executionWindow) finish(start, end time.Time, state *os.ProcessState) *fleetv1.FleetReadings {
+	if w.readings == nil {
+		w.add(&fleetv1.FleetPulse{})
+	}
+	readings := w.readings
+	if !start.IsZero() && !end.Before(start) {
+		readings.ExecutionStart = timestamppb.New(start)
+		readings.ExecutionEnd = timestamppb.New(end)
+		readings.WallUsec = proto.Int64(end.Sub(start).Microseconds())
+	}
+	if state != nil {
+		peak(&readings.CpuUsec, proto.Int64((state.UserTime() + state.SystemTime()).Microseconds()))
+		if usage, ok := state.SysUsage().(*syscall.Rusage); ok && usage.Maxrss > 0 {
+			peak(&readings.Actual.RamBytes, proto.Int64(usage.Maxrss*bytesPerKiB))
+		}
+	}
+	readings.Progress.CpuUsec, readings.Progress.WallUsec = readings.CpuUsec, readings.WallUsec
+	for _, device := range readings.Devices {
+		if device.GpuUsec != nil && readings.GetWallUsec() > 0 {
+			device.Utilization = proto.Float64(min(1, float64(*device.GpuUsec)/float64(*readings.WallUsec)))
+		}
+	}
+	runinfo.Derive(readings)
+	return readings
+}
+
+// complete merges the destination's final counters, not a further interval.
+func (w *executionWindow) complete(final *fleetv1.FleetReadings) {
+	w.add(&fleetv1.FleetPulse{Progress: final.Progress, Dumps: final.Dumps})
+	readings := w.readings
+	if final.Scope != nil {
+		pressureMax(&final.Scope.Cpu, readings.Scope.Cpu)
+		pressureMax(&final.Scope.Memory, readings.Scope.Memory)
+		pressureMax(&final.Scope.Io, readings.Scope.Io)
+		readings.Scope = final.Scope
+	}
+	if a := final.Actual; a != nil {
+		peak(&readings.Actual.RamBytes, a.RamBytes)
+		peak(&readings.Actual.VramBytes, a.VramBytes)
+		readings.Actual.GpuCount = a.GpuCount
+		readings.Actual.CpuCores = a.CpuCores
+	}
+	peak(&readings.CpuUsec, final.CpuUsec)
+	peak(&readings.WallUsec, final.WallUsec)
+	readings.Machine, readings.DestinationMax = final.Machine, final.DestinationMax
+	readings.ExecutionStart, readings.ExecutionEnd = final.ExecutionStart, final.ExecutionEnd
+	readings.DeviceIds, readings.GpuUtilization = final.DeviceIds, final.GpuUtilization
+	if len(final.Devices) > 0 {
+		readings.Devices = final.Devices
+	}
+}
+
+func (s *pulseSampler) matchesRoot(stat pidStat) bool {
+	if s.root == nil {
+		s.root = &stat.startTicks
+	}
+	return *s.root == stat.startTicks && (s.self == 0 || stat.ppid == s.self)
 }

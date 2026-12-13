@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before
@@ -100,6 +102,14 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	}
 	gate := cfg.GateLimit > 0
 	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
+	if _, set := os.LookupEnv(runinfo.SourceEnv); set {
+		// Only the holder consumes the source. Keep the runner's report paths
+		// and exec's normal PWD adjustment without changing our own environment.
+		env := (&exec.Cmd{Dir: cfg.Dir}).Environ()
+		procCfg.Env = slices.DeleteFunc(env, func(entry string) bool {
+			return strings.HasPrefix(entry, runinfo.SourceEnv+"=")
+		})
+	}
 	if gate {
 		tail := gateTailBytes
 		if cfg.GateTail > 0 {

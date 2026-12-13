@@ -349,6 +349,39 @@ A missing execution measurement is unknown, never queue or transfer time. A lega
 lease or result. Journal-backed feedback is indexed only after the actual attempt, readings and result links pass
 the journal's head and ownership checks. Replaying identical completion is harmless; conflicting data is refused.
 
+### Execution evidence
+
+The gate selects the measurement source before launching its holder. A locally placed command uses
+`process-tree`. A placed runner uses `reported` from the start, including waits, missing or malformed reports,
+stops and failed attempts. Its forwarding process, file copies and local sampler never supply execution counters.
+
+A scoped command without placement (`unplaced`) may invoke its own runner. Its local tree is provisional:
+once the holder sees either the pulse or run-info file, even at exit or mid-write, it discards that tree and
+uses only reports. A complete legacy cost pair still replaces the tree; a partial report cannot inherit its
+missing counters from the wrapper. With neither file, the unplaced command is measured as local.
+Unplaced, unscoped legacy launches retain their no-scope behavior. The old run duration still measures the entire
+attempt. `work_usec` and execution core ratios use only the command window, never elapsed transfer time.
+
+On Linux, one-second observations follow the child's descendants across threads, checking PID and start ticks.
+The exit combines sampled tree CPU and proportional resident bytes (PSS, so shared mappings are apportioned)
+with kernel wait accounting, including reaped descendants and peak RSS. This is an observed peak, not a claim
+that every transient allocation was sampled. The monotonic interval ends at wait, before pipe drainage. Scope
+CPU, memory and I/O full avg60 maxima are percentages; CPU full total is microseconds. Neither is a stall.
+
+DRM fdinfo engine deltas use nanoseconds for the measured interval. Duplicate descriptors of a device/client
+count once. A changed owner generation, missing predecessor, reset or nonpositive interval supplies no delta.
+NVIDIA process reports are joined to live tree PIDs and PCI devices, not whole-card utilization. Per-device
+utilization is fractional and capped at one; simultaneous dedicated allocations contribute to the byte peak,
+not the sum of historical peaks. System/shared heaps are not extra VRAM. Unknown counters remain absent.
+
+`process_execution` is optional per process run, not per command spelling or grant. Old rows have no extension.
+New `signal=` samples and `execution=` reports preserve explicit zero separately from omission. A partial result
+never borrows a legacy wrapper counter. Legacy scalar cost still needs its original pair. The longest stall from
+legacy runner pulses is kept in microseconds even if that pair is absent; it is not a resource charge. The exit
+carries final progress and dump references even if a stop clears the directory. A controller-bound journal
+attempt links the readings and pulse in the process insert's transaction; a report cannot choose its own journal identity.
+Destination maxima use the authenticated sample ledger over destination start/end, not forwarding host load.
+
 `fleetinventory.Observer` is bound to an already authenticated node or existing SSH connection, never an address
 or program from a project. `fleet.Sampling` takes a clock, source, normalizer, sink and complete lifecycle demand.
 Missing adapters must refuse: `ClosedObserver` and `ClosedSignals` do not confer eligibility, synthesize samples
