@@ -104,10 +104,8 @@ func (s *deliveryService) Decide(
 	if validationErr := s.validateAgreement(ctx, msg); validationErr != nil {
 		return nil, validationErr
 	}
-	if !ownerDecision(msg) && msg.GetProposed() != nil {
-		if err := s.pinPlanBases(ctx, msg.GetProposed()); err != nil {
-			return nil, err
-		}
+	if pinErr := s.pinPlanBases(ctx, msg); pinErr != nil {
+		return nil, pinErr
 	}
 	at := s.contracts.contracts.Now()
 	rows, err := s.prepare(ctx, msg, current, director, at)
@@ -123,10 +121,14 @@ func (s *deliveryService) Decide(
 
 // pinPlanBases resolves each repository/ref pair once, before the Plan is stored for review.
 // ID-only references inherit their saved pins. Check both supplied bases agree before rewriting either.
-func (s *deliveryService) pinPlanBases(ctx context.Context, plan *v1.DeliveryPlan) error {
-	host, _, err := s.epics.createEnv()
-	if err != nil {
-		return err
+func (s *deliveryService) pinPlanBases(ctx context.Context, msg *v1.DeliveryDecideRequest) error {
+	plan := msg.GetProposed()
+	if plan == nil || ownerDecision(msg) {
+		return nil
+	}
+	host, _, hostErr := s.epics.createEnv()
+	if hostErr != nil {
+		return hostErr
 	}
 	type revision struct{ repository, ref string }
 	pins := make(map[revision]string)
@@ -141,7 +143,7 @@ func (s *deliveryService) pinPlanBases(ctx context.Context, plan *v1.DeliveryPla
 		key := revision{change.GetRepository(), change.GetBase()}
 		commit, ok := pins[key]
 		if !ok {
-			if err := checkEpicRepository(ctx, host, key.repository); err != nil {
+			if err = checkEpicRepository(ctx, host, key.repository); err != nil {
 				return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("change %s: %v", change.GetId(), err))
 			}
 			commit, err = resolveEpicBase(ctx, host, spec)
