@@ -77,14 +77,30 @@ func (r *MachineReads) nowOn(
 	if view != nil {
 		now = view.page.at
 	}
+	if readErr := r.readCurrent(ctx, view, name, now, res); readErr != nil {
+		return nil, readErr
+	}
+	if view == nil {
+		res.Runs = r.machineRuns(ctx, name, now)
+	}
+	return res, nil
+}
+
+func (r *MachineReads) readCurrent(
+	ctx context.Context,
+	view *signalView,
+	name string,
+	now time.Time,
+	res *v1.MachineNowResponse,
+) error {
 	if res.Instance {
 		res.NoReadings = fmt.Sprintf("no node runs on %s, so it has no readings", name)
 	} else if readErr := r.readHost(ctx, name, now, res); readErr != nil {
-		return nil, readErr
+		return readErr
 	}
 	sample, observed, err := r.currentSample(ctx, view, name, res.Instance, now)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if observed {
 		if res.Readings == nil {
@@ -95,10 +111,7 @@ func (r *MachineReads) nowOn(
 		res.ReadAtMs = sample.GetReceived().AsTime().UnixMilli()
 		res.AgeSeconds = int64(now.Sub(sample.GetReceived().AsTime()).Seconds())
 	}
-	if view == nil {
-		res.Runs = r.machineRuns(ctx, name, now)
-	}
-	return res, nil
+	return nil
 }
 
 // readHost sets res to the newest readings of host, taken as of now, and says why there are none when there are none:

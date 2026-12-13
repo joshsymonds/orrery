@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"

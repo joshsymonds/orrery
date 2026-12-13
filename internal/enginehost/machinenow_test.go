@@ -10,13 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
-
-	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
-
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -302,14 +300,18 @@ func TestMachineNowInstanceAnswersSizeRunsAndNoReadings(t *testing.T) {
 		got.AgeSeconds != 1 {
 		t.Fatalf("missing fresh authenticated instance observation: %v", err)
 	}
-	for _, other := range []fleet.Observation{{Host: "alias", Machine: obs.Machine, Freshness: obs.Freshness}, {Host: obs.Host, Machine: obs.Machine}, {Host: obs.Host, Machine: &fleetv1.FleetMachine{MachineId: "id", Incarnation: "wrong"}, Freshness: obs.Freshness}, {Host: obs.Host, Machine: obs.Machine, Freshness: fleet.Freshness{Authenticated: true, ValidUntil: machineNowAt()}}} {
+	for _, other := range []fleet.Observation{
+		{Host: "alias", Machine: obs.Machine, Freshness: obs.Freshness},
+		{Host: obs.Host, Machine: obs.Machine},
+		{Host: obs.Host, Machine: &fleetv1.FleetMachine{MachineId: "id", Incarnation: "wrong"}, Freshness: obs.Freshness},
+		{Host: obs.Host, Machine: obs.Machine, Freshness: fleet.Freshness{Authenticated: true, ValidUntil: machineNowAt()}},
+	} {
 		obs = other
 		got, err = reads.MachineNow(t.Context(), &v1.MachineNowRequest{Machine: "gate-1"})
 		if err != nil || !proto.Equal(got, want) {
 			t.Fatal("aliased, unauthenticated or stale reading used")
 		}
 	}
-
 }
 
 // TestMachineNowRefusesUnknownMachineNamingEveryMachine checks that a name neither the board nor the fleet hosts store

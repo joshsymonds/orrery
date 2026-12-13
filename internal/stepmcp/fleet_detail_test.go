@@ -130,6 +130,7 @@ func newDetailRig(t *testing.T, n int) *detailRig {
 		signalSecret,
 		"tail with spaces",
 		"--access-token", "=", signalSecret, "curl -u user:" + signalSecret + "; echo done",
+		"curl -H 'Authorization: Bearer " + signalSecret + "'; echo next",
 	}
 	cut.Running = []grants.BoardRun{
 		{
@@ -546,6 +547,7 @@ func followDetail(t *testing.T, p *peer, board *v1.WardenBoardResponse) {
 			"[redacted]",
 			"tail with spaces",
 			"--access-token", "=", "[redacted]", "curl -u [redacted]; echo done",
+			"curl -H 'Authorization: [redacted]'; echo next",
 		},
 	) {
 		t.Fatal("argv boundaries/redaction")

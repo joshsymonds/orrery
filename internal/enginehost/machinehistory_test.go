@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/fleet"
-
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -212,7 +211,6 @@ func TestMachineHistoryInstanceAnswersItsRuns(t *testing.T) {
 	if selected.GetIo().GetFullAvg10() != 13 || selected.BusyCores != nil || sample.BusyCores == nil {
 		t.Fatal("wrong history projection or changed sample")
 	}
-
 }
 
 // TestMachineHistoryRefusesKeptDays checks that a window that starts before the days the store keeps is refused, and

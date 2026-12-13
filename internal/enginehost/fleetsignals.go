@@ -97,13 +97,13 @@ func scopedRead[Q, R any](ctx context.Context, service *machineService, req *con
 	msg, err := read(ctx, scope, req.Msg)
 	if err != nil {
 		// A source error may include raw command text or a repository path.
-		switch connect.CodeOf(err) {
-		case connect.CodePermissionDenied:
-			return nil, signalDenied()
-		case connect.CodeFailedPrecondition:
-			return nil, signalStale()
-		case connect.CodeInvalidArgument:
-			return nil, signalInvalid()
+		public := map[connect.Code]func() error{
+			connect.CodePermissionDenied:   signalDenied,
+			connect.CodeFailedPrecondition: signalStale,
+			connect.CodeInvalidArgument:    signalInvalid,
+		}
+		if refusal := public[connect.CodeOf(err)]; refusal != nil {
+			return nil, refusal()
 		}
 		return nil, refuseEpic(connect.CodeUnavailable, tool+" unavailable")
 	}

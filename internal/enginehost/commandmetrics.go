@@ -7,13 +7,11 @@ import (
 	"math"
 	"slices"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-
-	"connectrpc.com/connect"
-
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -203,25 +201,36 @@ func (m *MachineReads) signalMetrics(
 	}
 	out := &v1.CommandMetricsResponse{Project: cmd.project, Argv: cmd.argv}
 	if query.GetPart() == dumpPart || query.GetPart() == outcomePart {
-		row := view.byGrant[cmd.grant]
-		if row == nil {
-			return nil, signalInvalid()
-		}
-		if row.entry.State == runningState {
-			m.livePulse(ctx, row.entry)
-		}
-		if dumpErr := m.retained(ctx, row); dumpErr != nil {
-			return nil, dumpErr
-		}
-		for _, d := range row.details {
-			if d.GetKind() == query.GetPart() {
-				out.Details = append(out.Details, d)
-			}
+		if detailErr := m.metricDetails(ctx, view.byGrant[cmd.grant], query.GetPart(), out); detailErr != nil {
+			return nil, detailErr
 		}
 	} else if metricsErr := m.fillMetrics(ctx, view, query, cmd, out); metricsErr != nil {
 		return nil, metricsErr
 	}
 	return view.metricsPage(query, out)
+}
+
+func (m *MachineReads) metricDetails(
+	ctx context.Context,
+	row *signalRow,
+	part string,
+	out *v1.CommandMetricsResponse,
+) error {
+	if row == nil {
+		return signalInvalid()
+	}
+	if row.entry.State == runningState {
+		m.livePulse(ctx, row.entry)
+	}
+	if dumpErr := m.retained(ctx, row); dumpErr != nil {
+		return dumpErr
+	}
+	for _, d := range row.details {
+		if d.GetKind() == part {
+			out.Details = append(out.Details, d)
+		}
+	}
+	return nil
 }
 
 func (view *signalView) metricCommand(
@@ -336,17 +345,17 @@ func (m *MachineReads) metricRuns(
 	if row := view.byGrant[cmd.grant]; row != nil && row.entry.Attempt != "" &&
 		!slices.ContainsFunc(out.Runs, func(run *v1.CommandRun) bool { return run.GetGrant() == cmd.grant }) {
 		// Journal-only work has no process row. Keep absent measurements absent.
-		e := row.entry
+		entry := row.entry
 		msg := &v1.CommandRun{
-			StartedMs: e.SinceMs,
-			Machine:   e.Machine,
-			Grant:     e.Grant,
-			Request:   e.Request,
-			Attempt:   e.Attempt,
-			Feedback:  e.Feedback,
+			StartedMs: entry.SinceMs,
+			Machine:   entry.Machine,
+			Grant:     entry.Grant,
+			Request:   entry.Request,
+			Attempt:   entry.Attempt,
+			Feedback:  entry.Feedback,
 		}
-		if e.Feedback.GetOutcome() != fleetv1.FleetOutcome_FLEET_OUTCOME_UNSPECIFIED {
-			msg.HowEnded = e.Feedback.GetOutcome().String()
+		if entry.Feedback.GetOutcome() != fleetv1.FleetOutcome_FLEET_OUTCOME_UNSPECIFIED {
+			msg.HowEnded = entry.Feedback.GetOutcome().String()
 		}
 		out.Runs = append(out.Runs, msg)
 		slices.SortStableFunc(

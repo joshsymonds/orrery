@@ -97,6 +97,10 @@ func (view *signalView) join(work []store.SignalWork) error {
 			return err
 		}
 	}
+	return view.bindRequests()
+}
+
+func (view *signalView) bindRequests() error {
 	for _, record := range view.cut.Pending {
 		for _, row := range view.rows {
 			if row.entry.Request == record.GetRequestId() && row.entry.Request != "" {
@@ -273,7 +277,13 @@ func (view *signalView) validateFeedback(row *signalRow) error {
 		(p.GetProject() != entry.Project || p.GetSession() != row.request.GetProvenance().GetSession()) {
 		return signalDenied()
 	}
-	readings := feedback.GetReadings()
+	if err := row.bindReadings(feedback.GetReadings()); err != nil {
+		return err
+	}
+	return view.locate(row)
+}
+
+func (row *signalRow) bindReadings(readings *fleetv1.FleetReadings) error {
 	machine := readings.GetMachine()
 	for _, sample := range []*fleetv1.FleetSample{readings.GetScope(), readings.GetDestinationMax()} {
 		if sample.GetMachine() != nil && !proto.Equal(sample.GetMachine(), machine) {
@@ -286,7 +296,7 @@ func (view *signalView) validateFeedback(row *signalRow) error {
 		}
 		row.destination = machine
 	}
-	return view.locate(row)
+	return nil
 }
 
 // Resolve a journal destination only through the exact authenticated incarnation.
@@ -344,24 +354,29 @@ func (row *signalRow) journal(records []*fleetv1.FleetRecord) {
 			)
 		}
 		if feedback := rec.GetFeedback(); feedback != nil && feedback.GetAttemptId() == entry.Attempt {
-			fb := proto.CloneOf(feedback)
-			if fb.GetRequestId() == "" {
-				fb.RequestId = entry.Request
-			}
-			if fb.GetGrantId() == "" {
-				fb.GrantId = entry.Grant
-			}
-			fb.Readings = index[fb.GetReadingsId()].GetReadings()
-			fb.Outcome = index[fb.GetResultId()].GetResult().GetOutcome()
-			if fb.GetActual() == nil {
-				fb.Actual = fb.GetReadings().GetActual()
-			}
-			if fb.GetProvenance() == nil {
-				fb.Provenance = row.request.GetProvenance()
-			}
-			entry.Feedback = fb
+			row.linkFeedback(feedback, index)
 		}
 	}
+}
+
+func (row *signalRow) linkFeedback(feedback *fleetv1.FleetFeedback, index map[string]*fleetv1.FleetRecord) {
+	entry := row.entry
+	fb := proto.CloneOf(feedback)
+	if fb.GetRequestId() == "" {
+		fb.RequestId = entry.Request
+	}
+	if fb.GetGrantId() == "" {
+		fb.GrantId = entry.Grant
+	}
+	fb.Readings = index[fb.GetReadingsId()].GetReadings()
+	fb.Outcome = index[fb.GetResultId()].GetResult().GetOutcome()
+	if fb.GetActual() == nil {
+		fb.Actual = fb.GetReadings().GetActual()
+	}
+	if fb.GetProvenance() == nil {
+		fb.Provenance = row.request.GetProvenance()
+	}
+	entry.Feedback = fb
 }
 
 func (row *signalRow) applyRecord(rec *fleetv1.FleetRecord) {
