@@ -84,9 +84,10 @@ internal fun UsageSheet(
     onOpenAccounts: () -> Unit,
     onUse: (UsageRow) -> Unit,
     modifier: Modifier = Modifier,
+    unavailable: Boolean = false,
 ) {
     UsageAccountsFrame("Claude accounts", onClose, onOpenAccounts, modifier) {
-        rows.forEach { row -> AccountCard(row, now, onUse) }
+        rows.forEach { row -> AccountCard(row, now, onUse, unavailable) }
     }
 }
 
@@ -175,7 +176,7 @@ private fun cardLineOf(row: UsageRow, now: Long): String {
 
 /** One account's card: its name and line, its Use or "in use" at the end of its header, and its three window columns. */
 @Composable
-private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit) {
+private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit, unavailable: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,7 +218,11 @@ private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit) {
             }
         }
         Text(
-            cardLineOf(row, now),
+            when {
+                !unavailable -> cardLineOf(row, now)
+                row.none -> "Unavailable"
+                else -> "${cardLineOf(row, now)} · Unavailable"
+            },
             style = OrreryTokens.Type.small,
             color = if (row.stale) OrreryTokens.Ink.two else OrreryTokens.Ink.three,
         )
