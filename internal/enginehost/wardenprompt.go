@@ -55,7 +55,7 @@ from earlier steps.
 
 The owner's words (2026-12-11): "give it some sensible default data, but give it a way to query for both the box
 performance currently, historically, and performance metrics for that command." So this prompt carries a small default
-slice of the board and the runs, enough to judge it, and five query tools read the rest. Each is reached as the MCP tool
+slice of the board and the runs, enough to judge it, and seven query tools read the rest. Each is reached as the MCP tool
 of its name, or as orrery tool NAME with its JSON arguments on stdin. None of them changes anything.
 - machine_now {"machine":...}: the newest readings of a machine and every run counted on it, each with its whole pulse.
   It reads the rest of a run's processes beyond the five the prompt shows.
@@ -66,8 +66,8 @@ of its name, or as orrery tool NAME with its JSON arguments on stdin. None of th
 - failure_list with {"kind":"hang","open":true}, and failure_get with {"item":<n>}: the known hangs beyond those the
   prompt lists. failure_get reads one item whole, with its occurrences.
 
-A class's instance, a box such as the gate box, has no readings because no node runs there. For it, machine_now gives
-its size and its runs, and machine_history gives only its runs' loads at start and end.
+Prefer authenticated destination readings, even without a node. Without observations, machine_now gives an
+instance's size and runs, and machine_history gives only its runs' loads at start and end.
 
 The slice is meant to be enough to judge the board. Query only for what it does not show, since requests wait on the
 machine while you read.
@@ -132,18 +132,21 @@ alerts the owner once that it cleared, with your reason and this board.
 // alone.
 func WardenPrompt(in WardenPromptInput) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, wardenRole, in.Board.Host)
+	fmt.Fprintf(&out, wardenRole, JudgeText(in.Board.Host, judgeLabelBytes))
 	out.WriteString(wardenOwnerRole)
+	out.WriteString(judgeDirection)
+	out.WriteString(JudgeView(in.Preview))
 	out.WriteString(wardenBoardText(in))
-	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
-	out.WriteString(wardenWakeText(in.Wake))
+	out.WriteString(JudgeText(wardenExceptionalText(in.Board.At, in.Exceptional), judgeExceptionalBytes))
+	out.WriteString(JudgeText(wardenWakeText(in.Wake), judgeWakeBytes))
 	if in.Last != "" {
-		fmt.Fprintf(&out, "\nYour last step decided: %s\n", in.Last)
+		fmt.Fprintf(&out, "\nYour last step decided: %s\n", JudgeText(in.Last, judgeNoteBytes))
 	}
-	out.WriteString(wardenToldText(in.Told, in.Standing, wardenBoardHead))
-	out.WriteString(wardenReportsText(in.Home, QueueWardenName(in.Board.Host), in.Reports))
-	out.WriteString(wardenChoices)
-	return out.String()
+	out.WriteString(JudgeText(wardenToldText(in.Told, in.Standing, wardenBoardHead), judgeStandingBytes))
+	out.WriteString(
+		JudgeText(wardenReportsText(in.Home, QueueWardenName(in.Board.Host), in.Reports), judgeStandingBytes),
+	)
+	return JudgeText(out.String(), judgeBodyBytes-len(wardenChoices)) + wardenChoices
 }
 
 // wardenBoardText returns the board of the host of in: its running and waiting requests, then the host's state and
@@ -156,25 +159,31 @@ func wardenBoardText(in WardenPromptInput) string {
 	if len(board.Running) == 0 {
 		out.WriteString("- none\n")
 	}
-	for _, run := range board.Running {
+	for _, run := range firstRows(board.Running) {
 		memory := "memory now unread"
 		if run.CurrentSeen {
 			memory = "memory now " + wardenBytesText(float64(run.Current))
 		}
 		expected := wardenExpectedText(board.Host, run.Expected)
 		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s%s.\n",
-			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), expected,
+			run.Ref, run.Grant, run.Epic, run.Kind, JudgeCommand(run.Command, true), expected,
 			memory, wardenAgeText(board.At, run.Since), wardenAdmitText(run.Admit))
+	}
+	if n := len(board.Running) - judgeRows; n > 0 {
+		fmt.Fprintf(&out, "- %d more running; %s\n", n, boardCall("", board.Running[judgeRows].Grant, ""))
 	}
 	fmt.Fprintf(&out, "Waiting (%d), in queue order:\n", len(board.Waiting))
 	if len(board.Waiting) == 0 {
 		out.WriteString("- none\n")
 	}
-	for _, wait := range board.Waiting {
+	for _, wait := range firstRows(board.Waiting) {
 		expected := wardenExpectedText(board.Host, wait.Expected)
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s%s.\n",
-			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), expected,
+			wait.Request, wait.Ref, wait.Epic, wait.Kind, JudgeCommand(wait.Command, true), expected,
 			wardenAgeText(board.At, wait.Since), wardenReasonText(board.Host, wait), wardenAdmitText(wait.Admit))
+	}
+	if n := len(board.Waiting) - judgeRows; n > 0 {
+		fmt.Fprintf(&out, "- %d more waiting; %s\n", n, boardCall(board.Waiting[judgeRows].Request, "", ""))
 	}
 	sample := board.Sample
 	switch {
@@ -203,7 +212,7 @@ func wardenBoardText(in WardenPromptInput) string {
 		fmt.Fprintf(&out, "Load: %.0f%% of CPUs over one minute; memory %.0f%% in use.\n",
 			in.Load.LoadPercent, in.Load.MemoryPercent)
 	}
-	return out.String()
+	return JudgeText(out.String(), judgeBoardBytes)
 }
 
 // wardenAdmitText returns what a board line says of the ruling admit, which admitted its request whatever room the
@@ -212,7 +221,11 @@ func wardenAdmitText(admit grants.AdmitRuling) string {
 	if admit.Request == "" {
 		return ""
 	}
-	return fmt.Sprintf("; admitted whatever room the engine counts by %s: %s", admit.Maker, admit.Reason)
+	return fmt.Sprintf(
+		"; admitted whatever room the engine counts by %s: %s",
+		admit.Maker,
+		JudgeText(admit.Reason, 100),
+	)
 }
 
 // hangDescriptionRunes is how many characters of a hang item's description the ruling's text shows.
@@ -253,7 +266,7 @@ func rulingLine(ruling store.RunRuling) string {
 	if ruling.Choice == string(ExceptionalLetRun) && !ruling.NextLook.IsZero() {
 		choice = fmt.Sprintf("%s for %ds", choice, int64(ruling.NextLook.Sub(ruling.At)/time.Second))
 	}
-	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, ruling.Reason)
+	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, JudgeText(ruling.Reason, judgeFieldBytes))
 }
 
 // HangLines returns the lines of the Known hangs section of a ruling on ex's run: a head that says how many of the open
@@ -282,7 +295,7 @@ func hangLine(item store.FailureItem) string {
 	if id.Test != "" {
 		fields = append(fields, id.Test)
 	}
-	description := strings.Join(strings.Fields(id.Description), " ")
+	description := strings.Join(strings.Fields(judgeSafe(id.Description)), " ")
 	return strings.Join(append(fields,
 		fmt.Sprintf("%d occurrences", item.Occurrences),
 		"last "+hangTimeText(item.Newest.Created),
@@ -355,7 +368,10 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	fmt.Fprintf(&out,
 		"\nExceptional runs you rule on (%d): each was woken by a stall, a point or a due look, and has no task.\n",
 		len(runs))
-	for _, ex := range runs {
+	if n := len(runs) - judgeRows; n > 0 {
+		fmt.Fprintf(&out, "%d more exceptional; %s\n", n, boardCall("", runs[judgeRows].Run.Grant, ""))
+	}
+	for _, ex := range firstRows(runs) {
 		run := ex.Run
 		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, wardenMarkText(run.Mark), ex.Purpose)
 		fmt.Fprintf(&out, "  Woken by: %s.\n", wardenWokenText(run, ex.Woken))
@@ -372,8 +388,8 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		out.WriteString(wardenHistoryText(ex))
 		out.WriteString(wardenMemorySection("Earlier rulings on this run", RulingLines(ex)))
 		out.WriteString(wardenMemorySection("Known hangs", HangLines(ex)))
-		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
-		out.WriteString(wardenKeyLinesText(ex.KeyLines))
+		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(JudgeText(ex.Newest, judgeLineBytes)))
+		out.WriteString(JudgeText(wardenKeyLinesText(ex.KeyLines), judgeNoteBytes))
 		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceNames(ex.Choices))
 	}
 	return out.String()

@@ -6,7 +6,7 @@ import (
 )
 
 // TestRulingToolsWardenPromptNamesTheQueryTools checks that the prompt WardenPrompt builds gives the owner's words, says
-// the five query tools read the rest of the prompt's slice, names each tool with the list it reads the rest of, and
+// the seven query tools read the rest of the prompt's slice, names each tool with the list it reads the rest of, and
 // says that a class's instance has no readings. The prompt's lines are joined before the check, so a phrase the role
 // text wraps across lines is matched whole.
 func TestRulingToolsWardenPromptNamesTheQueryTools(t *testing.T) {
@@ -15,7 +15,7 @@ func TestRulingToolsWardenPromptNamesTheQueryTools(t *testing.T) {
 	parts := []string{
 		"give it some sensible default data, but give it a way to query for both the box performance currently, " +
 			"historically, and performance metrics for that command.",
-		"So this prompt carries a small default slice of the board and the runs, enough to judge it, and five query " +
+		"So this prompt carries a small default slice of the board and the runs, enough to judge it, and seven query " +
 			"tools read the rest.",
 		"as the MCP tool of its name, or as orrery tool NAME with its JSON arguments on stdin.",
 		"machine_now {\"machine\":...}",
@@ -27,8 +27,9 @@ func TestRulingToolsWardenPromptNamesTheQueryTools(t *testing.T) {
 		"failure_list with {\"kind\":\"hang\",\"open\":true}",
 		"failure_get with {\"item\":<n>}",
 		"the known hangs beyond those the prompt lists.",
-		"A class's instance, a box such as the gate box, has no readings because no node runs there.",
-		"machine_now gives its size and its runs, and machine_history gives only its runs' loads at start and end.",
+		"warden_board {}", "run_estimates", "signals", "fromMs/toMs", "authenticated destination readings",
+		"machine_history gives only its runs' loads at start and end.",
+		"2026-12-12", "The work should always go to warden", "Keeping prompts and context sizes small",
 		"The slice is meant to be enough to judge the board.",
 	}
 	for _, part := range parts {

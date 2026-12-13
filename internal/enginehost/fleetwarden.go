@@ -281,6 +281,12 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 		return "", fmt.Errorf("role of the fleet warden: %w", err)
 	}
 	in := FleetWardenPromptInput{Board: board, Wake: wake, Last: last, Home: home, Name: f.name()}
+	sources := fleetGuidance(board)
+	if cut := snapshotOf(ctx, f.cfg.Broker); cut != nil {
+		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store)
+		sources = boardGuidance(grants.Board{Waiting: cut.Waiting, Running: cut.Running})
+	}
+	sources.Wake = wake.Why
 	in.Told, in.Standing = f.cfg.Owner.Told(ctx, in.Name)
 	in.Reports = wardenReports(ctx, f.cfg.Store, home, in.Name)
 	step, err := f.cfg.Steps.Start(ctx, StepStart{
@@ -294,7 +300,7 @@ func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last Fle
 		ReturnCheck: fleetReturnCheck(board),
 		Unjudged:    true,
 		Role:        fleetWardenStepRole,
-		Guidance:    fleetGuidance(board),
+		Guidance:    sources,
 	})
 	if err != nil {
 		if step == "" {
@@ -447,7 +453,7 @@ func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret Fleet
 		return "", ""
 	case FleetTell:
 		text := wardenNoticeText(ret.Tell, fleetBoardText(f.cfg.Broker.FleetBoard()))
-		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), ret.Cause, text), ret.Cause), ""
+		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), noticeCause(ret.Cause), text), ret.Cause), ""
 	case FleetReport:
 		return wardenReportOutcome(ret.Cause, f.record(ctx, row, ret.Cause, ret.Tell)), ""
 	}

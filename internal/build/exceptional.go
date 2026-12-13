@@ -225,6 +225,11 @@ func (r *Runner) startRuling(
 		Task:        run.Run.Task,
 		Purpose:     fmt.Sprintf("Rule on the exceptional run %s.", run.Run.Grant),
 		Role:        "exceptional-ruling",
+		Guidance: &enginehost.GuidanceSources{
+			Repositories: []enginehost.GuidanceSource{
+				{Host: epic.Host, Repository: epic.Repository, Grant: run.Run.Grant},
+			},
+		},
 	})
 	if err != nil {
 		return "", fmt.Errorf("start the ruling on run %s: %w", run.Run.Grant, err)
@@ -611,15 +616,40 @@ func exceptionalPrompt(
 	if err != nil {
 		return "", err
 	}
-	planner.WriteSection(&out, "Task", taskLines)
-	planner.WriteSection(&out, "Run", runLines(epic, run, now))
-	planner.WriteSection(&out, "Pulse", enginehost.PulseLines(run.Pulse, now))
-	planner.WriteSection(&out, "History", historyLines(run.History))
-	planner.WriteSection(&out, "Earlier rulings on this run", enginehost.RulingLines(run))
-	planner.WriteSection(&out, "Known hangs", enginehost.HangLines(run))
-	planner.WriteSection(&out, "Newest output", newestLines(run.Newest))
-	planner.WriteSection(&out, "Key lines", run.KeyLines)
-	planner.WriteSection(&out, "Host load", loadLines(run))
+	out.WriteString(enginehost.JudgeView(run.Preview))
+	const (
+		grantBytes   = 128
+		taskBytes    = 2200
+		runBytes     = 1700
+		pulseBytes   = 1200
+		historyBytes = 1500
+		rulingBytes  = 1800
+		hangBytes    = 3500
+		outputBytes  = 220
+		loadBytes    = 512
+	)
+	grant := enginehost.JudgeText(run.Run.Grant, grantBytes)
+	fmt.Fprintf(
+		&out,
+		"\nFor this grant: warden_board {\"grant\":%q}; command_metrics {\"grant\":%q}; run_estimates {\"grant\":%q}\n",
+		grant,
+		grant,
+		grant,
+	)
+	section := func(title string, lines []string, limit int) {
+		var part strings.Builder
+		planner.WriteSection(&part, title, lines)
+		out.WriteString(enginehost.JudgeText(part.String(), limit))
+	}
+	section("Task", taskLines, taskBytes)
+	section("Run", runLines(epic, run, now), runBytes)
+	section("Pulse", enginehost.PulseLines(run.Pulse, now), pulseBytes)
+	section("History", historyLines(run.History), historyBytes)
+	section("Earlier rulings on this run", enginehost.RulingLines(run), rulingBytes)
+	section("Known hangs", enginehost.HangLines(run), hangBytes)
+	section("Newest output", newestLines(run.Newest), outputBytes)
+	section("Key lines", run.KeyLines, outputBytes)
+	section("Host load", loadLines(run), loadBytes)
 	planner.WriteSection(&out, "Choices", []string{"Offered: " + choiceList(offered)})
 	return out.String(), nil
 }
@@ -661,7 +691,7 @@ func runLines(epic store.ChangeRow, run enginehost.ExceptionalRun, now time.Time
 		"Machine: " + valueOrNone(run.Run.Machine),
 		"Repository: " + valueOrNone(run.Run.Repository),
 		"Workspace: " + valueOrNone(run.Run.Workspace),
-		"Command: " + valueOrNone(commandText(run)),
+		"Command: " + valueOrNone(enginehost.JudgeCommand(run.Run.Command, false)),
 		"Mark: " + markText(run.Run.Mark),
 		"Woken by: " + wokenText(run.Run, run.Woken),
 		"Purpose: " + valueOrNone(run.Purpose),

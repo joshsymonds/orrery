@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +19,15 @@ import (
 
 // GuidanceSource names a repository on a host by its path there. Host is resolved as Steps' Hosts resolve host names.
 type GuidanceSource struct {
-	Host       string
-	Repository string
+	Request, Grant string
+	Host           string
+	Repository     string
 }
 
 // GuidanceSources lists the repositories whose guidance a step reads, in the order they are listed (see StepStart.Guidance).
 type GuidanceSources struct {
 	Repositories []GuidanceSource
+	Wake         string
 }
 
 // guidancePath is the file of the owner's guidance: prose beside project.toml, read at origin's default branch.
@@ -172,8 +175,8 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	}
 	var body string
 	if start.Guidance != nil {
-		// Each repository's body is already bounded by sourcesGuidance, so the joined result is not cut again.
-		body = s.sourcesGuidance(ctx, start.ID, start.Guidance.Repositories)
+		// Read all sources for changes, even those outside the presentation budget.
+		body = s.sourcesGuidance(ctx, start.ID, hostName, start.Guidance)
 	} else {
 		read, err := readGuidance(ctx, host, start.Workspace, orClearTimeout(s.readBound))
 		if err != nil {
@@ -182,6 +185,9 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 		}
 		s.noteGuidance(ctx, hostName, read)
 		s.recordLongGuidance(ctx, read)
+		if start.Role == "exceptional-ruling" {
+			read.Text = judgeSafe(read.Text)
+		}
 		shown, ok := guidanceBody(read)
 		if !ok {
 			return start
@@ -195,6 +201,11 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	return start
 }
 
+type sourceRead struct {
+	read guidanceRead
+	err  error
+}
+
 // sourcesGuidance returns the guidance text of the repositories the start id lists in StepStart.Guidance. Each
 // source's host is resolved as hostNamed resolves it, and its repository is read (see readGuidance). The reads run at
 // once, each under its own bound, so a start waits for guidance at most about one bound however many hosts are silent.
@@ -203,12 +214,18 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 // sources, and one entry is kept per common git directory on a host, the first source naming it, so the worktrees of
 // one repository give their guidance once. An entry with a body is a line naming the repository and its host, then the
 // body, which is cut to its own bound (see guidanceBody). It returns "" when no source has a body.
-func (s *Steps) sourcesGuidance(ctx context.Context, id string, sources []GuidanceSource) string {
-	type sourceRead struct {
-		read guidanceRead
-		err  error
+func (s *Steps) sourcesGuidance(ctx context.Context, id, hostName string, guidance *GuidanceSources) string {
+	sources := slices.Clone(guidance.Repositories)
+	for i := range sources {
+		if sources[i].Host == "" {
+			sources[i].Host = hostName
+		}
 	}
 	reads := make([]sourceRead, len(sources))
+	reader := s.readSources
+	if reader == nil {
+		reader = readGuidance
+	}
 	var wg sync.WaitGroup
 	for i, source := range sources {
 		host, err := s.hostNamed(source.Host)
@@ -219,14 +236,37 @@ func (s *Steps) sourcesGuidance(ctx context.Context, id string, sources []Guidan
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			reads[i].read, reads[i].err = readGuidance(ctx, host, source.Repository, orClearTimeout(s.readBound))
+			reads[i].read, reads[i].err = reader(ctx, host, source.Repository, orClearTimeout(s.readBound))
 		}()
 	}
 	wg.Wait()
+	// Show the source that triggered this look even when its normal queue position is outside the preview.
+	if strings.Contains(guidance.Wake, "owner guidance changed in ") {
+		sources = prioritizeGuidance(guidance.Wake, sources, reads)
+	}
+	return s.guidanceEntries(ctx, id, sources, reads)
+}
 
+func prioritizeGuidance(wake string, sources []GuidanceSource, reads []sourceRead) []GuidanceSource {
+	ordered := sources
+	next := 0
+	for i, item := range reads {
+		if item.read.GitDir != "" && strings.Contains(wake, "owner guidance changed in "+item.read.GitDir) {
+			ordered[next], ordered[i] = ordered[i], ordered[next]
+			reads[next], reads[i] = reads[i], reads[next]
+			next++
+		}
+	}
+	return ordered
+}
+
+func (s *Steps) guidanceEntries(ctx context.Context, id string, sources []GuidanceSource, reads []sourceRead) string {
 	type repositoryOn struct{ host, gitDir string }
 	seen := make(map[repositoryOn]bool, len(sources))
 	var entries []string
+	var omitted, used int
+	var next string
+	const reserve = 768
 	for i, source := range sources {
 		read, err := reads[i].read, reads[i].err
 		if err != nil {
@@ -241,15 +281,34 @@ func (s *Steps) sourcesGuidance(ctx context.Context, id string, sources []Guidan
 			continue
 		}
 		seen[key] = true
+		read.Text = judgeSafe(read.Text)
 		body, ok := guidanceBody(read)
 		if !ok {
 			continue
 		}
-		entry := fmt.Sprintf("From %s on %s:\n%s", source.Repository, source.Host, body)
+		entry := fmt.Sprintf("From %s on %s:\n%s", judgeSafe(source.Repository), judgeSafe(source.Host), body)
 		if !strings.HasSuffix(body, "\n") {
 			entry += "\n"
 		}
+		call := boardCall(source.Request, source.Grant, "guidance")
+		if len(read.Text) > guidanceBound {
+			entry += fmt.Sprintf("Detail at blob %s: %s\n", read.Blob, call)
+		}
+		if used+len(entry)+1 > judgeGuidanceBytes-reserve || len(entries) >= judgeRows {
+			if omitted == 0 {
+				next = fmt.Sprintf("%s (blob %s)", call, read.Blob)
+			}
+			omitted++
+			continue
+		}
+		used += len(entry) + 1
 		entries = append(entries, entry)
+	}
+	if omitted > 0 {
+		entries = append(
+			entries,
+			fmt.Sprintf("Guidance: %d sources, %d omitted; next %s\n", len(entries)+omitted, omitted, next),
+		)
 	}
 	return strings.Join(entries, "\n")
 }
@@ -260,10 +319,10 @@ func (s *Steps) sourcesGuidance(ctx context.Context, id string, sources []Guidan
 func boardGuidance(board grants.Board) *GuidanceSources {
 	sources := &GuidanceSources{Repositories: []GuidanceSource{}}
 	for _, run := range board.Running {
-		sources.add(run.RepositoryHost, run.Repository)
+		sources.add(run.RepositoryHost, run.Repository, "", run.Grant)
 	}
 	for _, wait := range board.Waiting {
-		sources.add(wait.RepositoryHost, wait.Repository)
+		sources.add(wait.RepositoryHost, wait.Repository, wait.Request, "")
 	}
 	return sources
 }
@@ -273,17 +332,20 @@ func boardGuidance(board grants.Board) *GuidanceSources {
 func fleetGuidance(board grants.FleetBoard) *GuidanceSources {
 	sources := &GuidanceSources{Repositories: []GuidanceSource{}}
 	for _, wait := range board.First {
-		sources.add(wait.RepositoryHost, wait.Repository)
+		sources.add(wait.RepositoryHost, wait.Repository, wait.Request, "")
 	}
 	return sources
 }
 
 // add appends the source of repository on host, and does nothing for a request that names no repository.
-func (g *GuidanceSources) add(host, repository string) {
+func (g *GuidanceSources) add(host, repository, request, grant string) {
 	if repository == "" {
 		return
 	}
-	g.Repositories = append(g.Repositories, GuidanceSource{Host: host, Repository: repository})
+	g.Repositories = append(
+		g.Repositories,
+		GuidanceSource{Host: host, Repository: repository, Request: request, Grant: grant},
+	)
 }
 
 // guidanceKey names the owner guidance a host remembers: the repository whose common git directory is gitDir on host.

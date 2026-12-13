@@ -6,14 +6,14 @@ import (
 )
 
 // TestRulingToolsExceptionalRoleNamesTheQueryTools checks that the embedded exceptional role text gives the owner's
-// words, says the five query tools read the rest of the prompt's slice, names each tool with the list it reads the rest
+// words, says the seven query tools read the rest of the prompt's slice, names each tool with the list it reads the rest
 // of, and says that a class's instance has no readings.
 func TestRulingToolsExceptionalRoleNamesTheQueryTools(t *testing.T) {
 	t.Parallel()
 	parts := []string{
 		"give it some sensible default data, but give it a way to query for both the box performance currently, " +
 			"historically, and performance metrics for that command.",
-		"So the prompt carries a small default slice, enough to rule on, and five query tools read the rest.",
+		"So the prompt carries a small default slice, enough to rule on, and seven query tools read the rest.",
 		"as the MCP tool of its name, or as `orrery tool NAME` with its JSON arguments on stdin.",
 		"machine_now {\"machine\":...}",
 		"It reads the rest of a run's processes beyond the five the prompt shows.",
@@ -24,8 +24,9 @@ func TestRulingToolsExceptionalRoleNamesTheQueryTools(t *testing.T) {
 		"failure_list with {\"kind\":\"hang\",\"open\":true}",
 		"failure_get with {\"item\":<n>}",
 		"the known hangs beyond those the prompt lists.",
-		"A class's instance, a box such as the gate box, has no readings because no node runs there.",
-		"machine_now gives its size and its runs, and machine_history gives only its runs' loads at start and end.",
+		"warden_board {}", "run_estimates", "signals", "fromMs/toMs", "authenticated destination readings",
+		"machine_history gives only its runs' loads at start and end.",
+		"2026-12-12", "The work should always go to warden", "Keeping prompts and context sizes small",
 		"Query only for what it does not show",
 	}
 	for _, part := range parts {

@@ -420,11 +420,11 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 // which match(RepositoryHost, Repository) holds. match is called outside the broker's lock, once for each distinct pair
 // of a waiting request, and the wake does not join the fired facts, so every call that matches wakes again. A host with
 // only granted runs of the repository, or nothing of it, is not woken. Nothing happens once the broker is closed, or
-// when Config.Wake is nil.
+// when neither a host nor a fleet wake is registered. The fleet receives one wake across all matching hosts.
 func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why string) {
 	type repositoryOf struct{ host, repository string }
 	b.mu.Lock()
-	if b.closed || b.wake == nil {
+	if b.closed || (b.wake == nil && b.fleetWake.wake == nil) {
 		b.mu.Unlock()
 		return
 	}
@@ -454,6 +454,14 @@ func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
+		return
+	}
+	if len(matched) > 0 && b.fleetWake.wake != nil {
+		var facts fleetFacts
+		facts.add(FleetWakeReason(WakeGuidance), why)
+		b.wakeFleetLocked(facts)
+	}
+	if b.wake == nil {
 		return
 	}
 	for _, host := range hosts {
