@@ -429,4 +429,4 @@ func finishAbandoned(ctx context.Context, source any, id string, at time.Time, c
 	return signals.finish(ctx, nil, outcome, at)
 }
 
-const estimateAdvice = "\nWeigh comparable measured history against the submitted estimate, current contention and uncertainty. Missing readings are unknown, not free capacity; an estimate cannot waive a hard requirement.\n"
+const estimateAdvice = "\nWeigh measured costs of comparable prior runs against the submitted estimate, current contention and uncertainty. Missing readings are unknown, not free capacity; an estimate cannot waive a hard requirement.\n"

@@ -38,25 +38,19 @@ func CaptureWorkKind(captures CaptureEndStore, stateDir string) WorkKind {
 			if err != nil {
 				return "", fmt.Errorf("read capture %s: %w", work.Work, err)
 			}
-			if signals, ok := captures.(estimateLedger); ok {
+			var feedback string
+			if signals, ok := captures.(estimateLedger); ok && work.Session == capture.Step {
 				_, pair, readErr := signals.LastAttempt(ctx, captureEventPrefix+capture.ID)
 				if readErr != nil {
 					return "", fmt.Errorf("capture feedback: %w", readErr)
 				}
-				if pair != nil && work.Session == capture.Step && pair.GetProvenance().GetSession() == capture.Step {
-					text, textErr := captureEndText(blobs, capture)
-					if textErr != nil {
-						return "", textErr
-					}
-					return store.CallerEventBlock(
-						captureEndKind,
-						captureEventPrefix+capture.ID,
-						nil,
-						fleet.PairText(pair)+"\n"+text,
-					), nil
+				// An unestimated capture with no readings has nothing to compare.
+				if pair.GetProvenance().GetSession() == capture.Step &&
+					(pair.GetSubmitted() != nil || pair.GetActual() != nil) {
+					feedback = fleet.PairText(pair) + "\n"
 				}
 			}
-			return captureEndBlock(blobs, capture)
+			return captureEndBlock(blobs, capture, feedback)
 		},
 	}
 }
@@ -68,12 +62,12 @@ func captureBlobsDir(stateDir string) string {
 
 // captureEndBlock returns the block that tells the step of capture its capture ended: the text of the end (see captureEndText)
 // as the body of a capture_end event whose id is the capture's event.
-func captureEndBlock(blobs evidenceBlobs, capture store.Capture) (string, error) {
+func captureEndBlock(blobs evidenceBlobs, capture store.Capture, feedback string) (string, error) {
 	text, err := captureEndText(blobs, capture)
 	if err != nil {
 		return "", err
 	}
-	return store.CallerEventBlock(captureEndKind, captureEventPrefix+capture.ID, nil, text), nil
+	return store.CallerEventBlock(captureEndKind, captureEventPrefix+capture.ID, nil, feedback+text), nil
 }
 
 // captureEndText returns the text that tells the step of capture its capture ended: the capture's id, its exit, whether it
