@@ -513,6 +513,34 @@
     }
   },
   {
+    "name": "fleet_receipt_get",
+    "description": "Read one authorized redacted fleet receipt by ID. Decode each base64 page separately and concatenate in offset order. Continue at nextOffsetBytes until absent. Compare receipt.sha256 with the capture and the SHA-256 of the joined bytes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "receiptId": {
+          "type": "string",
+          "description": "immutable receipt ID, not a path"
+        },
+        "offsetBytes": {
+          "type": "integer",
+          "description": "start at zero or use nextOffsetBytes",
+          "minimum": 0
+        },
+        "limitBytes": {
+          "type": "integer",
+          "description": "bytes per page, default and maximum 4096",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "receiptId"
+      ]
+    }
+  },
+  {
     "name": "machine_now",
     "description": "How a machine is doing now, by its name: a heard host's, or a class's instance's. It returns the machine's class and size, its readings with their age when it has any, and the granted runs on it, each with its pulse when it has one; the pulse holds the run's processes. A class's instance has no readings yet, so no_readings says why.",
     "inputSchema": {
