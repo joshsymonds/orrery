@@ -27,10 +27,15 @@ failed countercheck exits nonzero without trying another source or executing loc
 
 `--origin HOST` optionally checks configured reach in either mode. This is a topology question, **not** proof of
 identity. With classes available each route must name a class; origin-only routes need a reachable fixed member.
-The CLI reads existing private files and a read-only store snapshot where available. No class inventory, authenticated
-observations, capability catalog, private output policy or price data is invented from the declaration. Missing facts
-remain unavailable. Unknown capability fields are errors; symbolic matches require an independent catalog before
-use. The offline controls use only synthetic facts and are checked by the same constraints as real candidates.
+The CLI reads existing private files and a read-only store snapshot where available. If the store is missing, busy
+or predates the complete fleet snapshot, the explanation says **recorded observations unavailable**. That does not
+mean the fleet is empty. Private configuration, declaration pins and synthetic checks still apply. A damaged current
+snapshot stops validation with a redacted error, not a local fallback.
+
+No class inventory, authenticated observations, capability catalog, private output policy or price data is invented
+from the declaration. Missing facts remain unavailable. Unknown capability fields are errors; symbolic matches
+require an independent catalog before use. The offline controls use only synthetic facts and are checked by the
+same constraints as real candidates.
 Each negative must match its own cause and field. Device checks enumerate identities; the offline simulator refuses
 more than 1024 synthetic devices rather than allocating an untrusted integer count or silently weakening a minimum.
 
@@ -227,8 +232,12 @@ and match a live spot instance from that class's configured launcher. The contro
 newly listed name nor a second spelling for an ID creates a binding. With no bindings the files still describe the
 private topology, but no candidate is authorized.
 
-Pass `store.NewReader` for the controller database. Its `FleetInventory` transaction reads recorded instance states,
-heartbeats and latest health together. `StoreUnavailable` distinguishes missing or busy storage from an empty read.
+Pass `store.NewReader` for the controller database. `FleetInventory` checks the applied Goose version and SQLite
+schema in the same read-only transaction that reads instance states, heartbeats and latest health. It never creates,
+migrates or repairs the database. `host_reports` arrived in migration 173, `host_health` in 187 and `fleet_hosts`
+in 221. A matching earlier schema lacks a complete snapshot: `StoreUnavailable` is true as for a missing or busy
+store, and no partial readings are used. A successful current read with zero rows leaves it false. Inconsistent
+schemas, invalid records and other read errors remain failures.
 Historical host readings and protocol advertisements lack incarnation pins and stay separate from authenticated
 observations. Aggregate video memory is not a per-device measurement. Non-gone names not accounted for by the
 trusted adapter remain unresolved occupancy, including launches in progress. A matching name contributes listing
