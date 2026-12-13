@@ -313,7 +313,7 @@ func TestStepSessionOnHostHeader(t *testing.T) {
 }
 
 // TestStepSessionOnHostReconcileWaitsForStartStep covers a reconcile pass of a step's host that runs while the step's
-// launch is held open. The holder is listed by the host, but its process is not registered yet. The host's lock is held
+// launch is held open. The holder is listed by the host, but its process is not registered yet. The step's lock is held
 // through that window, so the pass waits for StartStep to register the process. The pass then neither re-adopts, stops
 // nor clears the holder, and the step runs as started.
 func TestStepSessionOnHostReconcileWaitsForStartStep(t *testing.T) {
@@ -336,9 +336,8 @@ func TestStepSessionOnHostReconcileWaitsForStartStep(t *testing.T) {
 		started <- f.m.StartStep(t.Context(), step)
 	}()
 	<-launched
-	if lock := f.m.hostLock("b"); lock.TryLock() {
-		lock.Unlock()
-		t.Fatalf("host b's lock is free while step %s launches, "+
+	if !processLocked(f.m, stepA) {
+		t.Fatalf("session lock is free while step %s launches, "+
 			"so a reconcile pass could read its holder early", stepA)
 	}
 	pass := make(chan struct{})
@@ -365,4 +364,41 @@ func TestStepSessionOnHostReconcileWaitsForStartStep(t *testing.T) {
 	if row.State != string(protocol.StateWorking) {
 		t.Errorf("state of step %s = %q, want %q", stepA, row.State, protocol.StateWorking)
 	}
+}
+
+func TestRemoteLaunchLeavesOtherSessionFree(t *testing.T) {
+	t.Parallel()
+	f := newStepHostRig(t)
+	other := testStep(stepB, t.TempDir())
+	other.Host, other.Prompt = "b", "STALL"
+	if err := f.m.StartStep(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	f.b.hold = func(string) {
+		if processLocked(f.m, stepB) {
+			t.Fatal("launch blocks unrelated step on same host")
+		}
+		if err := f.m.Stop(t.Context(), stepB); err != nil {
+			t.Errorf("stop unrelated step during launch: %v", err)
+		}
+	}
+	step := testStep(stepA, t.TempDir())
+	step.Host, step.Prompt = "b", "STALL"
+	if err := f.m.StartStep(t.Context(), step); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func processLocked(m *Manager, id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lock := m.processLocks[id]
+	if lock == nil {
+		return false
+	}
+	if !lock.TryLock() {
+		return true
+	}
+	lock.Unlock()
+	return false
 }

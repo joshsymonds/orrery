@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -15,10 +16,15 @@ func CodexAccount(host string) string { return codexAccountPrefix + host }
 // before any turn, with no associated request (request_id 0). Updating a slot says nothing about
 // other slots, and a usage sample carries no claims, so neither drops the others' readings.
 func (l *Ledger) RecordCodexLimit(ctx context.Context, account string, observed int64, claim Claim) error {
-	_, err := l.db.ExecContext(ctx, upsertReadingSQL, account, claim.Name, claim.Utilization,
-		claim.Reset, claim.Status, observed, 0)
+	tx, err := l.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("record Codex limit %q: %w", claim.Name, err)
+		return fmt.Errorf("begin Codex limit: %w", err)
+	}
+	if err = mergeReadingIn(ctx, tx, account, observed, 0, claim); err != nil {
+		return fmt.Errorf("record Codex limit %q: %w", claim.Name, errors.Join(err, tx.Rollback()))
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit Codex limit: %w", err)
 	}
 	return nil
 }

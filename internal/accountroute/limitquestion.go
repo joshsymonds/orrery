@@ -168,7 +168,8 @@ func choicesOf(state LimitState, account string, limit Limit) []Choice {
 			if source.Group != "" && member.Group == source.Group {
 				continue
 			}
-			if !hasHeadroom(state.Readings, id, limit.Claim, state.Now) {
+			reading, ok := readingOf(state.Readings, id, limit.Claim)
+			if !ok || !hasHeadroom(reading, state.Now) {
 				continue
 			}
 		}
@@ -202,17 +203,6 @@ func failoverRouting(members map[string]Member) map[string]Account {
 	}
 
 	return accounts
-}
-
-// hasHeadroom reports whether account has headroom on claim at now: its current reading of the claim exists and is not
-// rejected. A reading is current when it is not dropped and its reset, if it names one, is ahead of now.
-func hasHeadroom(readings []ledger.Reading, account, claim string, now int64) bool {
-	reading, ok := readingOf(readings, account, claim)
-	if !ok || reading.Dropped || reading.Status == statusRejected {
-		return false
-	}
-
-	return reading.Reset == nil || *reading.Reset > now
 }
 
 // answerOf returns the standing answer to account's limit at reset, and whether one is stored.

@@ -49,7 +49,7 @@ func statusClaim(name, status string) ledger.Claim {
 
 // readingsRequests returns the invented requests in completion order. Account A's first request reports three claims,
 // including seven_day_sonnet; its second reports five_hour, seven_day and a status-only overage claim, and omits
-// seven_day_sonnet, which its model has carried, so that reading is dropped. Account B's one request reports five_hour.
+// seven_day_sonnet, which its model has carried. Account B's one request reports five_hour.
 func readingsRequests() []readingRequest {
 	return []readingRequest{
 		{account: readingsAccountA, completed: readingsFirst, claims: []ledger.Claim{
@@ -68,9 +68,8 @@ func readingsRequests() []readingRequest {
 	}
 }
 
-// wantReadings returns the readings TestUsageReadings expects, in account then claim order. Each account's five_hour,
-// seven_day and overage readings are from its second request; seven_day_sonnet is from account A's first request and
-// is dropped.
+// wantReadings returns the readings TestUsageReadings expects, in account then claim order. Account A's second
+// request replaces five_hour and seven_day and adds overage, retaining seven_day_sonnet at its original time.
 func wantReadings() []*orreryv1.UsageReading {
 	return []*orreryv1.UsageReading{
 		{Account: readingsAccountA, Claim: readingsClaimFive, Utilization: new(0.5),
@@ -79,7 +78,7 @@ func wantReadings() []*orreryv1.UsageReading {
 		{Account: readingsAccountA, Claim: readingsClaimWeek, Utilization: new(0.6),
 			Reset_: new(readingsWeekReset), Status: "allowed", Observed: readingsSecond},
 		{Account: readingsAccountA, Claim: readingsClaimSonnet, Utilization: new(0.3),
-			Reset_: new(readingsWeekReset), Status: "allowed", Observed: readingsFirst, Dropped: true},
+			Reset_: new(readingsWeekReset), Status: "allowed", Observed: readingsFirst, Dropped: false},
 		{Account: readingsAccountB, Claim: readingsClaimFive, Utilization: new(0.4),
 			Reset_: new(readingsFiveReset), Status: "allowed", Observed: readingsFirst},
 	}

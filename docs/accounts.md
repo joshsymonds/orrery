@@ -13,8 +13,9 @@ It does not define how the screens look, how the limits probe samples a limit, o
 - **Default account**: the account every directory with no pin uses. Unset, it is the caller's own login.
 - **Pin**: a directory and the account it sends to. A pin holds its directory and every directory under it.
 - **Directory**: the directory a request resolves to, as section "The directory a request resolves to" defines it.
-- **Limited**: a subscription account is limited on a claim when its current reading of that claim has status `rejected`. Current means section 3.2 of usage.md.
-- **Headroom**: an account has headroom on a claim when its current reading of that claim exists and its status is not `rejected`.
+- **Retained reading**: the last observation for one account and claim. Keeping its value and observation time does not make it usable for routing.
+- **Limited**: a subscription account has a `rejected` reading on `5h`, `7d` or `7d_oi` in a valid window.
+- **Headroom**: usable capacity on the specified claim. A reading needs a valid window and a measurement or allowance, not just a reset.
 - **Failover**: a limited account's requests going on another subscription account of its group, until the limit lifts.
 - **Limit question**: the owner's question about a limited account that has no failover target, because its group, if it has one, has no account with headroom on the limited claim.
 - **Seat**, **context**, **binding** and **route registry**: as the sections on routes below define them.
@@ -169,37 +170,36 @@ The request row records the account it runs on as `account`, and the directory, 
 
 ## Failover and headroom
 
-**Headroom.** An account has headroom on a claim when its current reading of that claim exists and its status is not `rejected`. The reading is current under usage.md section 3.2, judged from the readings the ledger holds when the request starts. An account with no current reading of the claim has no judged headroom, and is not a failover target.
+**Valid window.** The reset must be strictly ahead of now. At or after reset, or if dropped or withdrawn, a reading can neither limit nor supply capacity. With **Reset unknown**, the value and its age are last observed only. Status-only `overage` is not a routing claim.
 
-**Limited claim.** A limited subscription account is limited on each of its claims whose current reading is `rejected`. When it is limited on more than one, the limited claim is the one with the latest reset, and a reading with no reset counts as the latest. The request's reason names that claim, and the question names it.
+**Limited claim.** Rejection applies even without utilization. Among simultaneous limits the latest reset wins, with ties in order `5h`, `7d`, `7d_oi`. The reason and question name that claim.
 
-**Failover target.** The target of a limited account is the subscription account of the same group, other than the limited account, that has headroom on the limited claim and has the most of it. Most headroom is the lowest utilization. An account whose reading gives no utilization ranks after every account that gives one. Ties go to the earlier-created account, and then to the lower id. When no account qualifies, there is no target.
+**Headroom.** A rejection never supplies capacity. Measured headroom is one minus utilization; zero utilization is a real measurement. A valid `allowed` or `allowed_warning` reading without utilization ranks as full. A reset alone gives no headroom. Only automatic failover ranks a genuinely absent row for that account and claim as full; a present unusable row never gets this fallback.
 
-**Until the limit lifts.** A failover holds while the limited claim's reading is current. When the limit lifts, the requests return to the resolved account by the rules above.
+**Failover target.** Choose another subscription account in the same group, not limited on any routing claim, with the most headroom on the selected claim. Equal headroom goes to the lower account id. With no eligible target, keep the resolved account.
+
+**Until the limit lifts.** Hold the choice for the same claim and reset while the target remains eligible, even if rankings change. Choose again if the target loses eligibility or the limit changes. On lift, return to the resolved account. Pins.Resolve shows the newest unexpired failover only if it matches the live claim and reset and its target is eligible; otherwise it shows the live choice, if any.
 
 **Never on its own.** A limited account's requests go to a failover target only from its own group. They never go on their own to a billed account or to an account of another group. An ungrouped account never fails over. A header pin and the caller's own login never fail over.
 
-The reason of a failover request is `failover <claim> until <reset>`, where `<reset>` is the limited reading's reset in unix seconds, or `none` when the reading names no reset.
+The reason of a failover request is `failover <claim> until <reset>`, where `<reset>` is the limited reading's reset in unix seconds.
 
 ## The owner's question
 
-**When it is raised.** The question is raised for a subscription account that is limited on a claim, when there is no failover target for it, and when no standing answer exists for its account, claim and reset. An ungrouped account has no group with headroom, so it is raised for too: the owner decides whether it waits or moves to another account. The check that raises the question is orreryd's, through the resolver, from the readings.
+**When it is raised.** Orreryd asks once per limited subscription account a conversation on the serving host resolves to, when no standing answer covers its reset and no failover target exists. This includes ungrouped accounts.
 
-**What it says.** It is a notice keyed by `NoticeKey.account`. That key is the account's id and its reset, joined by `@`, as `<account id>@<reset>`. The reset is in unix seconds, and it is `0` when the limited claim names no reset. The notice names the account, the limited claim and its reset, and its choices.
+**What it says.** The notice key `NoticeKey.account` is `<account id>@<claim>@<reset>` with the reset in unix seconds. The notice names the account, the limited claim and its reset, and its choices.
 
-**Its choices.** Each choice is one of these, and `Accounts.LimitQuestions` lists the same choices:
+**Its choices.** `Accounts.LimitQuestions` offers other accounts in id order, then waiting until reset. Billed accounts are marked and need no reading. A subscription account must be outside the limited account's group or ungrouped and have a usable reading on the limited claim. Neither an absent row nor a reset-unknown reading qualifies.
 
-- each other account with headroom on the limited claim that failover may not take: an account of another group, an ungrouped account, and a billed account. Billed accounts are marked. A billed account carries no limit claims, so it always has headroom;
-- waiting until the reset.
-
-**Answering it.** `Accounts.AnswerLimit` takes the question's key and an account id, or `''` to wait. The account must be one of the choices the question offers at the time of the answer. Otherwise the answer is refused and names the question's state. The answer is stored in `account_limit_answers` for the limit it was given for: the account, the claim and the reset.
+**Answering it.** `Accounts.AnswerLimit` takes the account, reset and a choice id, or `''` to wait. The resolver checks again at answer time and refuses a withdrawn question or a choice no longer offered. The standing answer records the account, claim, reset and choice in `account_limit_answers`.
 
 **Each choice is carried out.**
 
 - **An account.** While the limit holds, the requests that resolve to the limited account and are not header pinned run on the chosen account, with the reason `answer <claim> until <reset>`.
 - **Waiting.** While the limit holds, the requests stay on the limited account, and failover does not move them, even when the group gains headroom. Their reason stays `''`.
 
-**Withdrawn.** The question is withdrawn once the limit lifts or the group has headroom, and it is withdrawn when it is answered. Group headroom ends it because failover then takes the requests. A withdrawn question ends its notice and leaves `Accounts.LimitQuestions`. An answer stops applying when its limit lifts, because it is for that limit alone, and a later limit on the same account is a new question.
+**Withdrawn.** An answer, a lifted or superseded limit, or restored group headroom ends the open question and its notice. A corrected reading can restore a failover target before the original reset. A standing answer still takes precedence over failover while the account is limited at that reset.
 
 ## When a change applies
 
