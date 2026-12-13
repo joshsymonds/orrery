@@ -178,6 +178,11 @@ type RateLimit struct {
 	Status      string
 	Kind        string
 	ResetsAt    time.Time
+
+	QuotaKey        QuotaKey
+	Slot            string // Stable provider slot, independent of the legacy Kind spelling.
+	DurationSeconds *int64
+	Limited         *bool // Explicit evidence only; nil means unknown.
 }
 
 func (RateLimit) isEvent() {}
