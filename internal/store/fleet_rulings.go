@@ -141,7 +141,7 @@ func bumpFleet(ctx context.Context, queries *sqlcgen.Queries) error {
 // CommitFleet compares and applies the whole transition under BEGIN IMMEDIATE.
 // Only independent inbox appends and snapshot publication leave the head alone.
 func (s *Store) CommitFleet(ctx context.Context, change FleetCommit) error {
-	if s == nil || s.db == nil {
+	if s == nil || s.read == nil {
 		return fleet.ErrRulingsUnavailable
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
