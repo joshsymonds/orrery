@@ -149,10 +149,8 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		t.Parallel()
 		rig := newPaneRig(t)
 		update := queueUpdate(t, rig.keeper, paneHost, "1111")
-		// The old Take opens while the host is still ready, and its first send is the update. The works channel is unbuffered,
-		// so that send waits until the test receives the update. The Take's pass for the rest of the inbox runs only after the send
-		// returns, so it sees the behind heartbeat, which the test reports while the send waits. A follow is stored before the
-		// heartbeat, through the store, so it is held back by the behind host's Take as the held send is.
+		// Ready signals that the Take opened, not that it read the inbox. The follow may be claimed with the update, but
+		// the unbuffered works channel keeps the Take from sending past the update until after the behind heartbeat.
 		_, changed := rig.keeper.Ready(paneHost)
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
@@ -224,4 +222,80 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		}
 		endTake(t, updatedCancel, updatedDone)
 	})
+}
+
+// TestFleetR1_ClaimedBatchDowngrade changes protocol during the first send of a batch, then restores compatibility on
+// the same Take. The update fences make any out-of-turn send visible without waiting on time.
+func TestFleetR1_ClaimedBatchDowngrade(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	update := queueUpdate(t, rig.keeper, paneHost, "1111")
+	follow := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_FOLLOW, followWork("synthetic-session"))
+	send := queueHeldSend(t, rig.store, "held")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	works := make(chan *fleetv1.Work)
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- rig.keeper.Take(ctx, paneHost, func(resp *fleetv1.TakeResponse) error {
+			select {
+			case works <- resp.GetWork():
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+
+	first := nextWork(t, works, done)
+	if first.GetId() != update || first.GetUpdateOrrery() == nil {
+		t.Fatalf("first Work = %v, want update %s", first, update)
+	}
+	items, err := rig.store.UnsettledWork(t.Context(), paneHost)
+	if err != nil || !slices.Equal(idsOf(items), []string{update, follow, send}) {
+		t.Fatalf("first batch = %v, %v, want %s %s %s", idsOf(items), err, update, follow, send)
+	}
+	for _, item := range items {
+		if item.Taken.IsZero() {
+			t.Fatalf("item %d not claimed before the first send", item.ID)
+		}
+	}
+	reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
+	t.Logf("forced downgrade during blocked first send %s; claimed IDs %v", first.GetId(), idsOf(items))
+	fence := queueUpdate(t, rig.keeper, paneHost, "2222")
+	close(release)
+	second := nextWork(t, works, done)
+	if second.GetId() != fence || second.GetUpdateOrrery() == nil {
+		t.Fatalf("Work while behind = %v, want only update fence %s", second, fence)
+	}
+	reportFrom(t, rig.keeper, resultReport(update))
+	reportFrom(t, rig.keeper, resultReport(fence))
+	held := unsettledIDs(t, rig.store)
+	if !slices.Equal(held, []string{follow, send}) {
+		t.Fatalf("held IDs = %v, want follow %s and send %s", held, follow, send)
+	}
+	t.Logf("update-only order through fence [%s %s]; held unsettled IDs %v", first.GetId(), second.GetId(), held)
+
+	reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+	resumed := make([]string, len(held))
+	for i := range resumed {
+		resumed[i] = nextWork(t, works, done).GetId()
+	}
+	if !slices.Equal(resumed, held) {
+		t.Fatalf("resumed IDs = %v, want %v in order", resumed, held)
+	}
+	// Leave the resumed items unsettled and force another pass: neither may be sent twice.
+	last := queueUpdate(t, rig.keeper, paneHost, "3333")
+	if got := nextWork(t, works, done); got.GetId() != last {
+		t.Fatalf("Work after resumption = %v, want fence %s without repeats", got, last)
+	}
+	t.Logf("compatible on same Take: resumed IDs %v once in order before fence %s", resumed, last)
+	endTake(t, cancel, done)
 }
