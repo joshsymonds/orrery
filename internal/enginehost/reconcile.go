@@ -286,7 +286,7 @@ func (m *Manager) leftAlone(row store.EngineRow, unlisted map[string]bool) bool 
 	return err != nil || unlisted[place.name]
 }
 
-// resumeQueue holds the rows a pass settles while it holds a host's lock, and the losses it records of rows whose turn was
+// resumeQueue holds the rows a pass settles while it holds a session lock, and the losses it records of rows whose turn was
 // running (see tellLost). Each row's resume or notice takes that lock itself (see resumeSession), so the pass runs them once
 // it has released the lock (see run).
 type resumeQueue struct {
@@ -295,13 +295,13 @@ type resumeQueue struct {
 }
 
 // lostResume is a loss a pass recorded of row, whose turn was running, as class says, and whose recovery waits for the pass to
-// release its host's lock (see tellLost).
+// release its session lock (see tellLost).
 type lostResume struct {
 	row   store.EngineRow
 	class lossClass
 }
 
-// run carries out what queue holds, once the pass that filled it has released its host's lock: each settled row is resumed or
+// run carries out what queue holds, once the pass that filled it has released its session lock: each settled row is resumed or
 // noticed (see resumeOrNotify), and each recorded loss is recovered (see resumeLost).
 func (queue *resumeQueue) run(ctx context.Context, m *Manager) {
 	for _, row := range queue.rows {
@@ -343,7 +343,7 @@ func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, change
 
 // adoptRows adopts, by their follows, the sessions whose rows run on held and are readoptable, as readopt adopts a remote
 // session whether or not its host is reachable or ready: the follow is queued, and the adoption waits for no more of the
-// host than its replay of the stdout already consumed (see readopt). Each row is adopted under held's host lock, and its
+// host than its replay of the stdout already consumed (see readopt). Each row is adopted under its session lock, and its
 // resumes are queued until the lock is released (see reconcileSessionOnReach). A row whose session has a pump is left to it.
 // A failed read of the rows is logged.
 func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
@@ -360,10 +360,9 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 			return
 		}
 		passCtx, queue := deferResumes(ctx)
-		lock := m.hostLock(held.name)
-		lock.Lock()
+		lock := m.lockSession(row.ID)
 		_, rowErr := m.reconcileHolder(passCtx, held, row.ID, false)
-		lock.Unlock()
+		m.unlockSession(row.ID, lock)
 		queue.run(ctx, m)
 		if rowErr != nil {
 			m.logger.WarnContext(ctx, "adopt session", "session", row.ID, "err", rowErr)
@@ -464,7 +463,7 @@ func (m *Manager) reconcileReachable(ctx context.Context, held placedHost) {
 	}
 }
 
-// reconcileSessionOnReach settles session id on held, as Reconcile does, under the lock of held's host (see hostLock).
+// reconcileSessionOnReach settles session id on held, as Reconcile does, under the session lock (see lockSession).
 // That is the lock a resume of the session takes, so the pass and a resume never start the session's process together.
 // holder reports whether held lists a holder for id, and text holds the sessions with unfinished text. The rows the
 // pass settles are resumed or noticed once the lock is released, since a resume takes the lock. A step that Reconcile
@@ -473,11 +472,10 @@ func (m *Manager) reconcileSessionOnReach(
 	ctx context.Context, held placedHost, id string, holder bool, text map[string]bool,
 ) {
 	passCtx, queue := deferResumes(ctx)
-	lock := m.hostLock(held.name)
-	lock.Lock()
+	lock := m.lockSession(id)
 	m.settleOnReach(passCtx, queue, held, id, holder, text)
 	lost := m.releaseUnlisted(ctx, id)
-	lock.Unlock()
+	m.unlockSession(id, lock)
 	queue.run(ctx, m)
 	if lost {
 		m.exitLost(id)
@@ -541,13 +539,13 @@ type restartedObserver interface {
 }
 
 // exitLost tells the observer of the step id that its process ended on its own, with stepHolderLost, so the step's loop ends it
-// failed. It is called off the host's lock, since the loop may take that lock to act. A step with no observer is left as it is.
+// failed. It is called off the session lock, since the loop may take that lock to act. A step with no observer is left as it is.
 func (m *Manager) exitLost(id string) {
 	m.exitObserver(id, stepHolderLost, false)
 }
 
 // exitObserver tells the observer of the step id that its process ended on its own with reason. When restarted is set, an observer that
-// is a restartedObserver ends its step engine_restarted with reason; any other is told reason as Exited. It is called off the host's lock,
+// is a restartedObserver ends its step engine_restarted with reason; any other is told reason as Exited. It is called off the session lock,
 // since the loop may take that lock to act. A step with no observer is left as it is.
 func (m *Manager) exitObserver(id, reason string, restarted bool) {
 	m.mu.Lock()
@@ -841,13 +839,12 @@ func (m *Manager) endUnsettledHeld(
 }
 
 // settleHeldRow settles the engine session id, whose held re-adoption neither re-adopted it nor drained it, as settleOnReach settles a
-// session under its host's lock: the session is read again from the store, and a session with a pump is left to it. One whose turn is
+// session under its session lock: the session is read again from the store, and a session with a pump is left to it. One whose turn is
 // running or whose text is unfinished is committed with settleOps, and queued in queue for its resume or notice. The lock is released before
 // the caller runs those, since a resume takes it.
 func (m *Manager) settleHeldRow(ctx context.Context, id string, queue *resumeQueue) {
-	lock := m.lockOf(ctx, id)
-	lock.Lock()
-	defer lock.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	if m.pumping(id) {
 		return
 	}
@@ -1178,7 +1175,7 @@ func (m *Manager) leaveAttachWait(ado *adoption) {
 // and any other is recorded stopped, with its text and unsent prompts discarded, and its holder directory cleared (see recordStoppedWait).
 // A failed kill of the holder is returned with the wait unchanged, so the session still waits.
 //
-// lock is the host lock Stop holds for id. The re-adoption may need that lock to settle its session, so stopWaiting releases it while it
+// lock is the session lock Stop holds for id. The re-adoption may need that lock to settle its session, so stopWaiting releases it while it
 // waits for the re-adoption to end, and takes it again before it records the session, so the caller's unlock still holds.
 func (m *Manager) stopWaiting(ctx context.Context, id string, ado *adoption, lock *sync.Mutex) error {
 	row, err := m.engineRow(ctx, id)

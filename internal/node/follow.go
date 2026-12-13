@@ -534,6 +534,12 @@ func (t *tender) stream(ctx context.Context, conn *holder.Conn) (streamEnd, erro
 // gate's follow pushes no output, and returns the record alone.
 func (t *tender) spooled(ctx context.Context, from int64) (streamEnd, error) {
 	gone, err := holder.OpenGone(t.dir, from)
+	// A completed spool cannot recover missing bytes. Use the same refusal
+	// protocol as a live holder so the controller can correct a stale cursor.
+	if errors.Is(err, holder.ErrTrimmed) || errors.Is(err, holder.ErrPastEnd) {
+		return streamEnd{}, codedError{code: fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE,
+			err: fmt.Errorf("node: follow %s at %d: %w", t.id, from, err)}
+	}
 	if err != nil {
 		return streamEnd{}, fmt.Errorf("node: open the spool of follow %s: %w", t.id, err)
 	}
