@@ -236,7 +236,9 @@ func RulingLines(ex ExceptionalRun) []string {
 		}
 		args, err := json.Marshal(map[string]string{"grant": ex.Run.Grant})
 		if err != nil {
-			return append(lines, fmt.Sprintf("%s not listed here; cannot encode command_metrics arguments: %v", count, err))
+			return append(lines, fmt.Sprintf(
+				"%s not listed here; cannot encode command_metrics arguments: %v", count, err,
+			))
 		}
 		lines = append(lines, fmt.Sprintf("%s not listed here; command_metrics with %s reads them.", count, args))
 	}
