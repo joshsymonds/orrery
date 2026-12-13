@@ -63,6 +63,7 @@ func reportedObservation(sample runinfo.Sample) pulseObservation {
 		})
 	}
 	return pulseObservation{
+		signal:       sample.Signal,
 		procs:        procs,
 		memory:       sample.MemoryBytes,
 		hasIO:        sample.HasIO,

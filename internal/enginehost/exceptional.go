@@ -44,6 +44,7 @@ const (
 // as the prompt shows, RulingsMore how many more rulings the grant has, and RulingsErr says why they were not read. Hangs
 // are the open hang items of the run's repository, and HangsErr says why they were not read.
 type ExceptionalRun struct {
+	Preview     *JudgePreview `json:"preview,omitempty"`
 	Host        string
 	Run         grants.BoardRun
 	Purpose     string

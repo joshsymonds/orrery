@@ -9,7 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
-// TestRulingToolsRunAsOrreryTool runs each of the five ruling reads as `orrery tool NAME` with its arguments as JSON on
+// TestRulingToolsRunAsOrreryTool runs each of the seven ruling reads as `orrery tool NAME` with its arguments as JSON on
 // stdin, against a fake daemon that serves Machines and Failures. Each exits 0 with no stderr, and makes the one RPC
 // that the read is, with the request its arguments give.
 func TestRulingToolsRunAsOrreryTool(t *testing.T) {
@@ -20,6 +20,23 @@ func TestRulingToolsRunAsOrreryTool(t *testing.T) {
 		path  string
 		want  proto.Message
 	}{
+		{
+			name:  "warden_board",
+			stdin: `{"grant":"g","part":"guidance","key":"entry","page":{"snapshot":"s","cursor":"next","limit":2}}`,
+			path:  enginev1connect.MachinesWardenBoardProcedure,
+			want: &v1.WardenBoardRequest{
+				Grant: "g",
+				Part:  "guidance",
+				Key:   "entry",
+				Page:  &v1.SignalPage{Snapshot: "s", Cursor: "next", Limit: 2},
+			},
+		},
+		{
+			name:  "run_estimates",
+			stdin: `{"request":"q","project":"paper","scope":"self"}`,
+			path:  enginev1connect.MachinesRunEstimatesProcedure,
+			want:  &v1.RunEstimatesRequest{Request: "q", Project: "paper", Scope: "self"},
+		},
 		{
 			name:  "machine_now",
 			stdin: `{"machine":"vermissian"}`,

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/fleet/v1/fleet.proto";
+
 // Pools grants pool members to a client. orreryd serves it on the same private socket as Engine and Steps, mode 0600,
 // and never on the public orrery serve API.
 service Pools {
@@ -49,6 +51,7 @@ message AcquireRequest {
 
   // The argv of the command the grant is for, as Status shows it. Empty when the client sends none.
   repeated string command = 6;
+  orrery.fleet.v1.FleetDimensions estimate = 7;
 }
 
 // PoolDefinition is one pool as a project's or the machine's files define it.
@@ -123,6 +126,8 @@ message AcquireGranted {
 
   // The members granted, for each pool a need named.
   repeated PoolMembers pools = 2;
+  repeated orrery.fleet.v1.FleetFeedback prior = 3;
+  string request_id = 4;
 }
 
 // PoolMembers names the members granted from one pool.
@@ -234,6 +239,7 @@ message HostSample {
   // The unix seconds the first of the failed samples that run up to this one was taken, so the host's state has not
   // been read since then, when read is false; 0 when read is true.
   int64 unread_since = 11;
+  orrery.fleet.v1.FleetSample sample = 12;
 }
 
 // PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
@@ -289,6 +295,9 @@ message PoolHolder {
 
   // Whether the grant is stopping, because one of its members is held.
   bool stopping = 6;
+  string request_id = 7;
+  orrery.fleet.v1.FleetDimensions submitted = 8;
+  orrery.fleet.v1.FleetProvenance provenance = 9;
 }
 
 // PoolWaiter is one request waiting for a pool.
@@ -320,6 +329,9 @@ message PoolWaiter {
 
   // Whether the expectation was measured rather than estimated.
   bool expected_measured = 9;
+  string request_id = 10;
+  orrery.fleet.v1.FleetDimensions submitted = 11;
+  orrery.fleet.v1.FleetProvenance provenance = 12;
 }
 
 // PoolHold is one owner hold: a member of a host that no grant may take.

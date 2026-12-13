@@ -96,6 +96,7 @@ type ServeConfig struct {
 	// Machines is the machine reads the Machines service answers with. A nil Machines refuses every Machines RPC as
 	// unavailable.
 	Machines MachineReader
+	Signals  SignalAccess
 	// CommandRuns is the command runs the Commands service answers with. A nil CommandRuns refuses every Commands RPC as
 	// unavailable, and any other answers each RPC as unimplemented until its behavior lands.
 	CommandRuns CommandRunner
@@ -213,7 +214,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
 	machinesPath, machinesHandler := enginev1connect.NewMachinesHandler(
-		&machineService{reader: cfg.Machines}, opts...)
+		&machineService{reader: cfg.Machines, signals: cfg.Signals}, opts...)
 	commandsPath, commandsHandler := enginev1connect.NewCommandsHandler(
 		&commandService{runs: cfg.CommandRuns}, opts...)
 	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)

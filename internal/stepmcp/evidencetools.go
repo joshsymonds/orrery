@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
@@ -38,14 +39,17 @@ type evidenceGetArgs struct {
 	Match  string `json:"match,omitempty"  jsonschema:"return only lines that contain this text"`
 }
 
-// evidenceCaptureArgs is the arguments of evidence_capture, described for its input schema. The handler decodes the
-// arguments with protojson, which refuses an unknown key, so the struct is never decoded into.
+// evidenceCaptureArgs preserves zero separately from omission for each sizing hint.
 type evidenceCaptureArgs struct {
 	Commit string   `json:"commit"           jsonschema:"the commit the command runs at"`
 	Argv   []string `json:"argv"             jsonschema:"the command to run, as its argv; at least one element"`
 	Runner string   `json:"runner,omitempty" jsonschema:"the project runner the command runs under, or local"`
 	Briefs []string `json:"briefs"           jsonschema:"the ids of the evidence runs the capture is for; at least one"`
 	Files  []string `json:"files,omitempty"  jsonschema:"repository-relative paths of the files to keep"`
+	Cores  *float64 `json:"cores,omitempty"  jsonschema:"estimated CPU cores, fractional allowed"`
+	Memory *int64   `json:"memory,omitempty" jsonschema:"estimated peak RAM in bytes"`
+	Gpus   *int64   `json:"gpus,omitempty"   jsonschema:"estimated whole GPU device count"`
+	Vram   *int64   `json:"vram,omitempty"   jsonschema:"estimated peak VRAM in bytes"`
 }
 
 // evidenceAttachArgs is the arguments of evidence_attach, described for its input schema as evidenceCaptureArgs is.
@@ -246,9 +250,27 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.
 // asked for, and answers with the capture id and CaptureNext.
 func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
-		var req v1.CaptureEvidenceRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
+		var args evidenceCaptureArgs
+		if err := decodeArguments(call.Arguments, &args); err != nil {
 			return ToolResult{}, err
+		}
+		req := v1.CaptureEvidenceRequest{
+			Commit: args.Commit,
+			Argv:   args.Argv,
+			Runner: args.Runner,
+			Briefs: args.Briefs,
+			Files:  args.Files,
+		}
+		if args.Cores != nil || args.Memory != nil || args.Gpus != nil || args.Vram != nil {
+			req.Estimate = fleet.Dimensions{
+				CPUCores:  args.Cores,
+				RAMBytes:  args.Memory,
+				GPUCount:  args.Gpus,
+				VRAMBytes: args.Vram,
+			}.Wire()
+			if !fleet.ValidEstimate(req.Estimate) {
+				return ToolResult{}, errors.New("estimates must be finite and nonnegative")
+			}
 		}
 		if err := requireString("commit", req.GetCommit()); err != nil {
 			return ToolResult{}, err

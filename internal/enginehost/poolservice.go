@@ -155,6 +155,7 @@ func grantRequest(msg *v1.AcquireRequest, host string) (grants.Request, error) {
 		needs = append(needs, grants.Need{Pool: need.GetPool(), Count: int(need.GetCount())})
 	}
 	return grants.Request{
+		Submitted:  msg.GetEstimate(),
 		Project:    msg.GetProject(),
 		Pools:      defs,
 		Needs:      needs,

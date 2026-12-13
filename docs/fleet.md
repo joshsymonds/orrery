@@ -297,3 +297,54 @@ Adapters must check ownership, linkage, supersession and pins before accepting w
 by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
 replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
 The down migration drops only these new tables and their data; do not use it to recover live work.
+
+## Destination signals and feedback contract
+
+These are additive data and adapter contracts, not execution negotiation. No new observation, dispatch, lease,
+placement or retry follows from their presence. An old host or holder can omit the entire extension. In particular,
+legacy zeros and read flags retain their meanings: never backfill a presence-aware sample from them. An absent
+optional quantity is unknown; a present zero was measured or supplied. Use field presence, not the getter's default.
+
+- `HostReadings.sample`, pool `HostSample.sample` and `MachineReadings.sample` carry `FleetSample`. `source` records
+  origin (node, SSH or scope); `observed` is the source clock and `received` the controller clock (protobuf timestamps).
+  Show both for age and skew. `sample_id` identifies a reading, not a machine. Match `machine_id`, `incarnation`,
+  `boot_id`, source and counter identity before differencing. In `missing`, each metric path maps to its own reason;
+  `reset` lists independent counter discontinuities, e.g. `network.eth0.rx_bytes`. Do not bridge resets, unknown
+  boots or nonpositive intervals. `interval_usec` is the observation interval, not queue time.
+- CPU is busy cores. RAM and VRAM are bytes. `devices` identifies physical device and heap; utilization is a
+  fraction per device. Count a device once, not once per heap. Shared RAM is not extra VRAM capacity; do not sum
+  the same heap twice. CPU, memory and IO PSI `some_avg10`, `some_avg60`, `full_avg10`, `full_avg60` are kernel
+  percentages. OOM kills count since boot. Network RX/TX count bytes; retransmits count events. Rates are per
+  second. A host-wide counter need not have an interface ID. No per-device measurement follows from a host total.
+- `GateCost.execution` on both wires and `execution=` in runinfo carry `FleetReadings`. `wall_usec` measures just
+  execution, `cpu_usec` accumulated process-tree CPU, never transfer or wrapper cost. In `actual`, cores are CPU
+  divided by positive wall time, RAM and VRAM are peaks, GPU count is distinct attributable devices, **not**
+  utilization. `destination_max` contains independent destination maxima during the execution window only;
+  `scope` and `devices` report attributed observations. `FleetPulse` travels in runinfo `signal=` and live pulse
+  `signal`. Both new runinfo keys use one line of compact protobuf JSON. Scope PSI full avg60 gives held shares;
+  `progress.held_usec` is accumulated held time, not current or longest stall. IO and output are cumulative bytes;
+  dumps are evidence references, not inline contents, executable paths or permission to read.
+- The same `FleetInputs` and `Binding` carry `submitted` for gates, captures, direct evidence, reproductions and
+  commands. `minimum` remains a floor; `FleetRequest.estimate` remains the pinned profile default. `provenance`
+  identifies the verified session or role, project, workload and environment; `sizing` and `sizing_sources` record
+  what sizing used per dimension, even when history displaced the submission. `prior` is a small authorized set of
+  earlier pairs. Completion `FleetFeedback` links request, grant, attempt, readings and result; `signed_error` is
+  actual minus submitted in the same units, only for known pairs. Positive means underestimated. The original
+  feedback `estimate` remains a revision, not the submission. Keep outcomes distinct, including stopped work.
+
+`fleetinventory.Observer` is bound to an already authenticated node or existing SSH connection, never an address
+or program from a project. `fleet.Sampling` takes a clock, source, normalizer, sink and complete lifecycle demand.
+Missing adapters must refuse: `ClosedObserver` and `ClosedSignals` do not confer eligibility, synthesize samples
+or acknowledge writes. `grants.SignalSnapshot` is a private consistent cut including **all** waits, runs, holds,
+settling and pending outcomes; `FleetBoard.First` cannot stand in for it. `JudgeEvidence` and `JudgePreview` are
+the shared projection boundary. Raw snapshots are not tool responses.
+
+Migration `00240_fleet_signals` adds side tables only. Use the R1 journal and its ownership checks for real
+journal work. For legacy occurrences `signal_requests.request_pb` retains the request projection, keyed by
+request and `signal_work_keys` (repository, kind, occurrence). `signal_attempts` fences attempt ID and ordinal
+within request; grant is a lookup, not the idempotency key. Complete only once, checking the affected row count
+and comparing retained data on replay. Never mint an R1 lease to record legacy feedback. Project/requester and
+project/workload/environment pages use descending (arrival, request ID) with an exclusive cursor. Sample indexes
+bind machine and incarnation: `signal_samples` references a node's existing `host_health` row (same retention),
+or stores the independent remote sample protobuf, not both. Stored time columns are Unix microseconds. Down drops
+only those side tables and their indexes; it does not rewrite health, process rows, grants or journal data.

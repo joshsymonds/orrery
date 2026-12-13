@@ -7,6 +7,7 @@
 package enginev1
 
 import (
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -147,7 +148,8 @@ type RunCommandRequest struct {
 	// The number of seconds the command may run before it is limited. Required; 0 means the limit is missing.
 	Limit int64 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The absolute directory on the caller's host the command runs from.
-	Dir           string `protobuf:"bytes,3,opt,name=dir,proto3" json:"dir,omitempty"`
+	Dir           string              `protobuf:"bytes,3,opt,name=dir,proto3" json:"dir,omitempty"`
+	Estimate      *v1.FleetDimensions `protobuf:"bytes,4,opt,name=estimate,proto3" json:"estimate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,11 +205,20 @@ func (x *RunCommandRequest) GetDir() string {
 	return ""
 }
 
+func (x *RunCommandRequest) GetEstimate() *v1.FleetDimensions {
+	if x != nil {
+		return x.Estimate
+	}
+	return nil
+}
+
 // RunCommandResponse carries the id of the queued command run.
 type RunCommandResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The command run's id, "c" followed by its row id in the store.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            string              `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Prior         []*v1.FleetFeedback `protobuf:"bytes,2,rep,name=prior,proto3" json:"prior,omitempty"`
+	RequestId     string              `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -245,6 +256,20 @@ func (*RunCommandResponse) Descriptor() ([]byte, []int) {
 func (x *RunCommandResponse) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *RunCommandResponse) GetPrior() []*v1.FleetFeedback {
+	if x != nil {
+		return x.Prior
+	}
+	return nil
+}
+
+func (x *RunCommandResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
 	}
 	return ""
 }
@@ -735,7 +760,8 @@ type CommandEnded struct {
 	// The command's exit code; set only when the run exited.
 	Exit int32 `protobuf:"varint,2,opt,name=exit,proto3" json:"exit,omitempty"`
 	// Why the run ended, as the run recorded it; empty when none is recorded.
-	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason        string            `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Feedback      *v1.FleetFeedback `protobuf:"bytes,4,opt,name=feedback,proto3" json:"feedback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -791,17 +817,28 @@ func (x *CommandEnded) GetReason() string {
 	return ""
 }
 
+func (x *CommandEnded) GetFeedback() *v1.FleetFeedback {
+	if x != nil {
+		return x.Feedback
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_command_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"\n" +
-	"\x1eorrery/engine/v1/command.proto\x12\x10orrery.engine.v1\"O\n" +
+	"\x1eorrery/engine/v1/command.proto\x12\x10orrery.engine.v1\x1a\x1borrery/fleet/v1/fleet.proto\"\x8d\x01\n" +
 	"\x11RunCommandRequest\x12\x12\n" +
 	"\x04argv\x18\x01 \x03(\tR\x04argv\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12\x10\n" +
-	"\x03dir\x18\x03 \x01(\tR\x03dir\"$\n" +
+	"\x03dir\x18\x03 \x01(\tR\x03dir\x12<\n" +
+	"\bestimate\x18\x04 \x01(\v2 .orrery.fleet.v1.FleetDimensionsR\bestimate\"y\n" +
 	"\x12RunCommandResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"<\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
+	"\x05prior\x18\x02 \x03(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\x05prior\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\"<\n" +
 	"\x12StopCommandRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x15\n" +
@@ -828,11 +865,12 @@ const file_orrery_engine_v1_command_proto_rawDesc = "" +
 	"\rCommandOutput\x127\n" +
 	"\x06stream\x18\x01 \x01(\x0e2\x1f.orrery.engine.v1.CommandStreamR\x06stream\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"s\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\xaf\x01\n" +
 	"\fCommandEnded\x127\n" +
 	"\x05state\x18\x01 \x01(\x0e2!.orrery.engine.v1.CommandEndStateR\x05state\x12\x12\n" +
 	"\x04exit\x18\x02 \x01(\x05R\x04exit\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason*e\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12:\n" +
+	"\bfeedback\x18\x04 \x01(\v2\x1e.orrery.fleet.v1.FleetFeedbackR\bfeedback*e\n" +
 	"\rCommandStream\x12\x1e\n" +
 	"\x1aCOMMAND_STREAM_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15COMMAND_STREAM_STDOUT\x10\x01\x12\x19\n" +
@@ -878,25 +916,30 @@ var file_orrery_engine_v1_command_proto_goTypes = []any{
 	(*CommandRunning)(nil),       // 9: orrery.engine.v1.CommandRunning
 	(*CommandOutput)(nil),        // 10: orrery.engine.v1.CommandOutput
 	(*CommandEnded)(nil),         // 11: orrery.engine.v1.CommandEnded
+	(*v1.FleetDimensions)(nil),   // 12: orrery.fleet.v1.FleetDimensions
+	(*v1.FleetFeedback)(nil),     // 13: orrery.fleet.v1.FleetFeedback
 }
 var file_orrery_engine_v1_command_proto_depIdxs = []int32{
-	8,  // 0: orrery.engine.v1.WatchCommandResponse.queued:type_name -> orrery.engine.v1.CommandQueued
-	9,  // 1: orrery.engine.v1.WatchCommandResponse.running:type_name -> orrery.engine.v1.CommandRunning
-	10, // 2: orrery.engine.v1.WatchCommandResponse.output:type_name -> orrery.engine.v1.CommandOutput
-	11, // 3: orrery.engine.v1.WatchCommandResponse.ended:type_name -> orrery.engine.v1.CommandEnded
-	0,  // 4: orrery.engine.v1.CommandOutput.stream:type_name -> orrery.engine.v1.CommandStream
-	1,  // 5: orrery.engine.v1.CommandEnded.state:type_name -> orrery.engine.v1.CommandEndState
-	2,  // 6: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
-	4,  // 7: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
-	6,  // 8: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
-	3,  // 9: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
-	5,  // 10: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
-	7,  // 11: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
-	9,  // [9:12] is the sub-list for method output_type
-	6,  // [6:9] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	12, // 0: orrery.engine.v1.RunCommandRequest.estimate:type_name -> orrery.fleet.v1.FleetDimensions
+	13, // 1: orrery.engine.v1.RunCommandResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
+	8,  // 2: orrery.engine.v1.WatchCommandResponse.queued:type_name -> orrery.engine.v1.CommandQueued
+	9,  // 3: orrery.engine.v1.WatchCommandResponse.running:type_name -> orrery.engine.v1.CommandRunning
+	10, // 4: orrery.engine.v1.WatchCommandResponse.output:type_name -> orrery.engine.v1.CommandOutput
+	11, // 5: orrery.engine.v1.WatchCommandResponse.ended:type_name -> orrery.engine.v1.CommandEnded
+	0,  // 6: orrery.engine.v1.CommandOutput.stream:type_name -> orrery.engine.v1.CommandStream
+	1,  // 7: orrery.engine.v1.CommandEnded.state:type_name -> orrery.engine.v1.CommandEndState
+	13, // 8: orrery.engine.v1.CommandEnded.feedback:type_name -> orrery.fleet.v1.FleetFeedback
+	2,  // 9: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
+	4,  // 10: orrery.engine.v1.Commands.StopCommand:input_type -> orrery.engine.v1.StopCommandRequest
+	6,  // 11: orrery.engine.v1.Commands.WatchCommand:input_type -> orrery.engine.v1.WatchCommandRequest
+	3,  // 12: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
+	5,  // 13: orrery.engine.v1.Commands.StopCommand:output_type -> orrery.engine.v1.StopCommandResponse
+	7,  // 14: orrery.engine.v1.Commands.WatchCommand:output_type -> orrery.engine.v1.WatchCommandResponse
+	12, // [12:15] is the sub-list for method output_type
+	9,  // [9:12] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_command_proto_init() }

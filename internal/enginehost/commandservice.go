@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -54,8 +55,21 @@ func (s *commandService) RunCommand(
 	if seconds > 0 {
 		limit = time.Duration(seconds) * time.Second
 	}
-	id, err := s.runs.Start(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetArgv(), limit, req.Msg.GetDir())
+	caller := req.Header().Get(protocol.HeaderSession)
+	var err error
+	result := new(v1.RunCommandResponse)
+	if estimate := req.Msg.GetEstimate(); estimate != nil {
+		runner, ok := s.runs.(EstimatedStarter)
+		if !ok {
+			return nil, commandRPCError(connect.CodeUnavailable, fleet.ErrSignalsUnavailable)
+		}
+		result, err = runner.StartEstimated(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir(), estimate)
+	} else {
+		result.Id, err = s.runs.Start(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir())
+	}
 	switch {
+	case errors.Is(err, fleet.ErrSignalsUnavailable):
+		return nil, commandRPCError(connect.CodeUnavailable, err)
 	case errors.Is(err, errCommandHostSide):
 		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, ErrCommandRefused):
@@ -63,7 +77,7 @@ func (s *commandService) RunCommand(
 	case err != nil:
 		return nil, commandRPCError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&v1.RunCommandResponse{Id: id}), nil
+	return connect.NewResponse(result), nil
 }
 
 // StopCommand stops the command run the request names, recording its reason. A run that is not found is NotFound, and

@@ -4,6 +4,8 @@ syntax = "proto3";
 // socket is its length followed by the marshaled Frame.
 package orrery.holder.v1;
 
+import "orrery/fleet/v1/fleet.proto";
+
 // Frame is one message on a holder's socket. Exactly one of its messages is set.
 message Frame {
   oneof frame {
@@ -195,6 +197,7 @@ message GateCost {
 
   // The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
   optional int64 held_usec = 5;
+  orrery.fleet.v1.FleetReadings execution = 6;
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.

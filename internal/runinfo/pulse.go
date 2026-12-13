@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // PulseEnv is the environment variable that names the file a run's one pulse sample is written to, in the format
@@ -26,6 +30,7 @@ type SampleProcess struct {
 // io line has HasIO, IOBytes, the bytes the scope's processes have moved since the command started, and IOUnreadable,
 // the number of its processes whose I/O could not be read; a sample with no io line has HasIO false.
 type Sample struct {
+	Signal       *fleetv1.FleetPulse
 	N            int64
 	Waiting      string
 	MemoryBytes  int64
@@ -90,6 +95,11 @@ func (r *sampleReader) line(number int, text string) error {
 	key = strings.TrimSpace(key)
 	value = strings.TrimSpace(value)
 	switch key {
+	case "signal":
+		r.sample.Signal = new(fleetv1.FleetPulse)
+		if err := protojson.Unmarshal([]byte(value), r.sample.Signal); err != nil {
+			return sampleLineError(number, text, fmt.Errorf("signal: %w", err))
+		}
 	case "n":
 		return r.count(number, text, value)
 	case "waiting":

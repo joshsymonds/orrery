@@ -23,6 +23,7 @@ const (
 // does. Reports is the faults the warden reported that the failure ledger still holds, under Home, the repository the
 // warden's steps run in.
 type WardenPromptInput struct {
+	Preview     *JudgePreview `json:"preview,omitempty"`
 	Board       grants.Board
 	Load        node.Load
 	LoadErr     string

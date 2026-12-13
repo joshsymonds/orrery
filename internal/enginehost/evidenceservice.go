@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -165,13 +166,16 @@ func (s *evidenceService) CaptureEvidence(
 		return nil, evidenceServiceRefuse(connect.CodeUnavailable, evidenceServiceUnavailableMessage)
 	}
 	capture, err := s.captures.Capture(ctx, req.Header().Get(protocol.HeaderSession), CaptureArgs{
-		Commit: req.Msg.GetCommit(),
-		Argv:   req.Msg.GetArgv(),
-		Runner: req.Msg.GetRunner(),
-		Briefs: req.Msg.GetBriefs(),
-		Files:  req.Msg.GetFiles(),
+		Estimate: req.Msg.GetEstimate(),
+		Commit:   req.Msg.GetCommit(),
+		Argv:     req.Msg.GetArgv(),
+		Runner:   req.Msg.GetRunner(),
+		Briefs:   req.Msg.GetBriefs(),
+		Files:    req.Msg.GetFiles(),
 	})
 	switch {
+	case errors.Is(err, fleet.ErrSignalsUnavailable):
+		return nil, evidenceServiceRefuse(connect.CodeUnavailable, "capture estimates unavailable")
 	case errors.Is(err, ErrCaptureNotStep):
 		return nil, evidenceServiceRefuse(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, ErrCaptureRefused):
