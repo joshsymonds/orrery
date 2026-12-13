@@ -21,8 +21,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
-func TestFleetR12_JoinedReceipt(t *testing.T) {
-	rig := joinedtest.New(t)
+func joinedReceipt(t *testing.T, rig *joinedtest.Rig) fleetproof.Trace {
+	t.Helper()
 	cfg := enginehost.ServeConfig{CommandRuns: rig.Commands()}
 	enginehost.InstallFleetProof(&cfg, rig.Dir)
 	rig.Serve(t, cfg)
@@ -73,16 +73,68 @@ func TestFleetR12_JoinedReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trace := fleetproof.Trace{Ref: local.Ref, Exercise: exercise, Current: current}
+	return fleetproof.Trace{Ref: local.Ref, Exercise: exercise, Current: current}
+}
+
+func TestFleetR12_JoinedReceipt(t *testing.T) {
+	rig := joinedtest.New(t)
+	trace := joinedReceipt(t, rig)
+	if rig.Lookups.Load() != 0 {
+		t.Fatal("direct interrupt reply required reconciliation")
+	}
 	for _, requirement := range []string{"R12", "R10", "R11"} {
 		verdict := (fleetproof.Contributions{Checks: fleetproof.Verifier{}}).Contribution(trace, requirement)
 		if verdict.Outcome != fleetproof.Proven {
-			t.Fatalf("%s %v gaps=%v", requirement, verdict, exercise.GapCodes)
+			t.Fatalf("%s %v gaps=%v", requirement, verdict, trace.Exercise.GapCodes)
 		}
 	}
 	t.Logf(
 		"step tool and local CLI reader: same sealed digest %s for three views of %d histories",
-		local.Ref.Sha256,
-		len(exercise.Histories),
+		trace.Ref.Sha256,
+		len(trace.Exercise.Histories),
 	)
+}
+
+func TestFleetR12_ReconciledInterruption(t *testing.T) {
+	for name, reads := range map[string]int32{"immediate": 1, "delayed": 2} {
+		t.Run(name, func(t *testing.T) {
+			rig := joinedtest.New(t)
+			rig.LoseReply, rig.DelayLookup = true, name == "delayed"
+			trace := joinedReceipt(t, rig)
+			effects, lookups, submissions := rig.Losses.Load(), rig.Lookups.Load(), rig.Submitted.Load()
+			if effects != 1 || lookups != reads || int(submissions) != len(rig.Requests) {
+				t.Fatalf("effects=%d lookups=%d submissions=%d", effects, lookups, submissions)
+			}
+			checkInterruptionOrder(t, trace.Exercise.Observations)
+			verdict := (fleetproof.Contributions{Checks: fleetproof.Verifier{}}).Contribution(trace, "R12")
+			if len(trace.Exercise.GapCodes) != 0 || verdict.Outcome != fleetproof.Proven {
+				t.Fatalf("R12 %v gaps=%v", verdict, trace.Exercise.GapCodes)
+			}
+			t.Logf("one effect, lookups=%d; fence -> operator -> provider interrupt; sealed R12 Proven", lookups)
+		})
+	}
+}
+
+func checkInterruptionOrder(t *testing.T, facts []*v1.ProofObservation) {
+	t.Helper()
+	fence, intervention, effect := -1, -1, -1
+	for i, fact := range facts {
+		if op := fact.GetIntervention(); op != nil {
+			if intervention != -1 {
+				t.Fatal("duplicate intervention")
+			}
+			intervention = i
+			for j, prior := range facts[:i] {
+				if prior.ObservationId == op.FenceId && prior.GetProvider().GetAction() == "list" {
+					fence = j
+				}
+			}
+		}
+		if fact.GetProvider().GetAction() == "interrupt" {
+			effect = i
+		}
+	}
+	if fence < 0 || intervention >= effect || facts[intervention].InstanceId != facts[effect].InstanceId {
+		t.Fatalf("fence=%d intervention=%d interrupt=%d", fence, intervention, effect)
+	}
 }

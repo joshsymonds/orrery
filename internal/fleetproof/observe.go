@@ -3,6 +3,7 @@ package fleetproof
 import (
 	"context"
 	"slices"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -19,8 +20,20 @@ func (run *exerciseRun) gap(code string) {
 }
 
 func (run *exerciseRun) collect(ctx context.Context) error {
+	var reconciled *v1.ProofObservation
+	more := true
 	for {
 		fresh := run.snapshot(ctx)
+		if run.target != nil && !run.interventionSettled {
+			fact, err := run.Disposable.LookupIntervention(ctx, *run.target)
+			run.recordInterruption(fact, err)
+			if run.interventionSettled {
+				reconciled = run.seen[fact.ObservationId]
+			}
+		}
+		if !more { // The final snapshot is read-only.
+			break
+		}
 		if fresh && !run.recovery {
 			if err := run.measured(ctx); err != nil {
 				return err
@@ -29,20 +42,16 @@ func (run *exerciseRun) collect(ctx context.Context) error {
 				return err
 			}
 		}
-		more := run.next(ctx)
+		more = run.next(ctx)
 		if ctx.Err() != nil {
 			return ErrUnpublished
 		}
-		if !more {
-			break
-		}
 	}
-	run.snapshot(ctx)
-	run.finish(ctx)
+	run.finish(ctx, reconciled)
 	return nil
 }
 
-func (run *exerciseRun) finish(ctx context.Context) {
+func (run *exerciseRun) finish(ctx context.Context, reconciled *v1.ProofObservation) {
 	for _, work := range run.order {
 		if work.uncertain {
 			run.gap("submission-uncertain")
@@ -56,7 +65,7 @@ func (run *exerciseRun) finish(ctx context.Context) {
 	if run.feedback == "" {
 		run.gap("feedback-missing")
 	}
-	if !run.interventionSettled {
+	if !run.interventionSettled || (reconciled != nil && !run.orderInterruption(reconciled)) {
 		run.gap("loss-unconfirmed")
 	}
 	if !run.current(ctx) {
@@ -82,10 +91,6 @@ func (run *exerciseRun) snapshot(ctx context.Context) bool {
 		if !run.readHistory(ctx, work) {
 			fresh = false
 		}
-	}
-	if run.target != nil && !run.interventionSettled {
-		fact, lookupErr := run.Disposable.LookupIntervention(ctx, *run.target)
-		run.recordInterruption(fact, lookupErr)
 	}
 	return fresh
 }
@@ -238,10 +243,10 @@ func (run *exerciseRun) candidate(work *job) *Intervention {
 	}
 	owner := attempt.GetAttempt()
 	for _, fact := range slices.Backward(run.evidence.Observations) {
-		if fact.Source != v1.ProofSource_PROOF_SOURCE_PROVIDER || fact.GetProvider().GetAction() != "list" {
+		if !providerList(fact) {
 			continue
 		}
-		if !run.singleSpot(fact, owner.Machine) {
+		if !singleSpot(fact, owner.Machine, run.Now()) {
 			return nil
 		}
 		return &Intervention{
@@ -259,9 +264,12 @@ func (run *exerciseRun) candidate(work *job) *Intervention {
 	return nil
 }
 
-func (run *exerciseRun) singleSpot(fact *v1.ProofObservation, machine *fv.FleetMachine) bool {
+func providerList(fact *v1.ProofObservation) bool {
+	return fact.GetSource() == provider && fact.GetProvider().GetAction() == "list"
+}
+
+func singleSpot(fact *v1.ProofObservation, machine *fv.FleetMachine, now time.Time) bool {
 	list := fact.GetProvider()
-	now := run.Now()
 	if !list.GetListSucceeded() || list.Uncertain == nil || *list.Uncertain || len(list.Instances) != 1 ||
 		!fact.ValidUntil.IsValid() || now.Before(fact.Observed.AsTime()) || !now.Before(fact.ValidUntil.AsTime()) {
 		return false
@@ -288,6 +296,23 @@ func (run *exerciseRun) recordInterruption(fact *v1.ProofObservation, err error)
 		return
 	}
 	run.interventionSettled = confirmedLoss(operation)
+}
+
+// Lookup time is not effect time. Wait for the final snapshot so recovery can
+// supply the original list even after the operator has confirmed the loss.
+func (run *exerciseRun) orderInterruption(report *v1.ProofObservation) bool {
+	fence := run.seen[run.target.FenceID]
+	if !providerList(fence) || !singleSpot(fence, run.target.Machine, report.Observed.AsTime()) ||
+		fence.GetProvider().Instances[0].InstanceId != run.target.InstanceID {
+		return false
+	}
+	// Both pointers are the owned, deduplicated observations from observe.
+	// Move only the report; even conflicting provider facts retain their order.
+	facts := run.evidence.Observations
+	from := slices.Index(facts, report)
+	facts = slices.Delete(facts, from, from+1)
+	run.evidence.Observations = slices.Insert(facts, slices.Index(facts, fence)+1, report)
+	return true
 }
 
 func confirmedLoss(op *v1.ProofIntervention) bool {
