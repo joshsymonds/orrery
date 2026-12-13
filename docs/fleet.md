@@ -402,6 +402,11 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
   unknown by actual scope and durable records. Reattach or collect without replay. `Cancel` persists a request, fences
   pending launch, stops and drains only matching descendants and reconciles an exit race. Context cancellation or
   session loss alone proves neither cancellation nor completion.
+- Contact can succeed before `Prepare` reaches the worker. With no ownership, `Inspect` reports `NOT_STARTED`
+  without reserving the attempt. An authorized `Cancel` or `Cleanup` must win the same fenced ownership creation
+  as `Prepare` before replying. It records a terminal tombstone with no manifest, workspace, scope, busy marker or
+  collection. This bars delayed work and preserves the same `Cleaned` receipt across lost replies and restart.
+  The controller still requests and verifies that receipt and disposes of bootstrap before clearing residue.
 - Recheck ownership and pins before publication. Append result, readings and immutable evidence references in one
   expected-sequence journal batch. A lost append reply requires reading that exact commit before acknowledgment,
   reclamation or `ReadResult`/`OpenResult`. `ReadReceipt` exposes safe status separately. Supersession fences late

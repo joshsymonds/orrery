@@ -188,6 +188,9 @@ func (a *ownedAttempt) apply(ctx context.Context, request *wire.Frame) error {
 		if request.GetInspect() != nil {
 			return nil
 		}
+		if request.GetCancel() != nil || request.GetCleanup() != nil {
+			return a.closeUnprepared(context.WithoutCancel(ctx), request)
+		}
 		if request.GetPrepare() == nil {
 			return ErrFrame
 		}
@@ -269,6 +272,25 @@ func (a *ownedAttempt) phase(ctx context.Context, phase wire.Phase) error {
 }
 
 func (a *ownedAttempt) dir() string { return filepath.Join(a.PrivateRoot, "attempt-"+a.owner.Owner) }
+
+// Absence on Inspect is only a snapshot. Win the same revision-zero CAS as
+// Prepare before attesting that no work exists or can start for this fence.
+func (a *ownedAttempt) closeUnprepared(ctx context.Context, request *wire.Frame) error {
+	if err := a.barrier(ctx, BeforeCleanup); err != nil {
+		return err
+	}
+	recorded := Ownership{
+		Plan:   Plan{Fence: request.Fence},
+		Status: &wire.Status{Phase: wire.Phase_PHASE_CLEANED, CancelRequested: request.GetCancel() != nil},
+	}
+	recorded.Cleanup = a.cleanupReceipt(recorded)
+	id, err := noWorkID(recorded)
+	if err != nil {
+		return err
+	}
+	recorded.Owner, recorded.Cleanup.CleanupId = id, id
+	return a.save(ctx, recorded)
+}
 
 func (a *ownedAttempt) create(ctx context.Context, request *wire.Frame) error {
 	var nonce [32]byte
@@ -371,9 +393,15 @@ func (a *ownedAttempt) reopen(ctx context.Context) error {
 	if errors.Is(err, os.ErrNotExist) || err == nil && revision == 0 {
 		return nil
 	}
-	if err != nil || !validSHA256(recorded.Owner) || recorded.Status == nil || recorded.Plan.Manifest == nil ||
-		ownerKey(recorded.Plan.Fence) != a.key {
+	if err != nil || !validSHA256(recorded.Owner) || recorded.Status == nil || ownerKey(recorded.Plan.Fence) != a.key {
 		return errResidue
+	}
+	if recorded.Plan.Manifest == nil {
+		if !validCheckpoint(recorded) {
+			return errResidue
+		}
+		a.owner, a.revision = recorded, revision
+		return nil
 	}
 	a.owner = recorded
 	return a.restore(ctx, revision)
@@ -822,7 +850,12 @@ func (a *ownedAttempt) release(ctx context.Context) error {
 	if recorded.BusyID != "" && a.Busy.Release(ctx, recorded.Plan.Fence, recorded.BusyID) != nil {
 		return errResidue
 	}
-	recorded.Cleanup = &wire.CleanupReceipt{
+	recorded.Cleanup = a.cleanupReceipt(recorded)
+	return a.save(ctx, recorded)
+}
+
+func (a *ownedAttempt) cleanupReceipt(recorded Ownership) *wire.CleanupReceipt {
+	return &wire.CleanupReceipt{
 		CleanupId:        recorded.Owner,
 		Collection:       recorded.Collection,
 		ScopeEmpty:       true,
@@ -831,7 +864,6 @@ func (a *ownedAttempt) release(ctx context.Context) error {
 		BusyReleased:     true,
 		Completed:        timestamppb.New(a.Clock.Now()),
 	}
-	return a.save(ctx, recorded)
 }
 
 func (a *ownedAttempt) drained(ctx context.Context) bool {
