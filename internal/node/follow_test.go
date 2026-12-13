@@ -268,6 +268,44 @@ func TestSessionOutputPushedTenderGap(t *testing.T) {
 	wantStream(t, outs[1:], need, want[need:])
 }
 
+// A restarted node can push the whole tail to the old feed before its first
+// cursor arrives. The replacement reader needs that tail even if the child
+// never writes again. A flush or a reader already at the frontier needs none.
+func TestFirstCursorAfterNodeRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		consumed   int64
+		replayFrom int64
+		restart    bool
+	}{
+		{name: "replacement", consumed: 4, replayFrom: 4, restart: true},
+		{name: "replacement at zero", restart: true},
+		{name: "caught up", consumed: 12, replayFrom: 12},
+		{name: "partial flush", consumed: 8, replayFrom: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := tender{changed: make(chan struct{})}
+			stream.advance(12)
+			if err := stream.cursor(tc.consumed, tc.replayFrom); err != nil {
+				t.Fatal(err)
+			}
+			from, restart := stream.takeRestart()
+			if restart != tc.restart || (restart && from != tc.replayFrom) {
+				t.Fatalf(
+					"first cursor: restart %v at %d, want %v (replay from %d)",
+					restart,
+					from,
+					tc.restart,
+					tc.replayFrom,
+				)
+			}
+			if _, again := stream.takeRestart(); again {
+				t.Fatal("a single registration requested replay twice")
+			}
+		})
+	}
+}
+
 // TestSessionOutputPushedTenderHold answers the first push with hold. The follow pushes nothing more until a cursor arrives, and
 // then pushes from the cursor's replay_from, which here is the offset of the held push, so the same bytes come again.
 func TestSessionOutputPushedTenderHold(t *testing.T) {

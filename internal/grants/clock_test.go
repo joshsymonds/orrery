@@ -3,8 +3,11 @@ package grants
 import (
 	"log/slog"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // TestClockBrokerRemoteWatchWaitsOnItsClock checks that the watch of a grant on another host arms its wait on the
@@ -35,6 +38,7 @@ func TestClockBrokerRemoteWatchWaitsOnItsClock(t *testing.T) {
 
 	entry := &waiter{req: Request{Host: other, ClientHost: other, ClientPID: 1}}
 	_, stop := b.clientWatchOf(t.Context(), entry)
+	t.Cleanup(stop)
 	if err = drv.AwaitWaitOf(t.Context(), remotePoll); err != nil {
 		t.Fatalf("AwaitWaitOf: %v", err)
 	}
@@ -46,10 +50,61 @@ func TestClockBrokerRemoteWatchWaitsOnItsClock(t *testing.T) {
 	if err = drv.Advance(remotePoll); err != nil {
 		t.Fatalf("Advance: %v", err)
 	}
-	<-host.asks
+	guard, stopGuard := waittest.Guard(t)
+	defer stopGuard()
+	select {
+	case <-host.asks:
+	case <-guard:
+		t.Fatal("no host ask after advancing the driven clock by remotePoll")
+	}
 	stop()
-	<-host.withdrawn
+	select {
+	case <-host.withdrawn:
+	case <-guard:
+		t.Fatal("stopping the watch did not withdraw the host ask")
+	}
 	if n := host.outstanding.Load(); n != 0 {
 		t.Fatalf("%d asks outstanding after stop, want none", n)
 	}
+}
+
+// TestRemoteWatchArmsBeforeReturning holds AfterFunc between announcing the wait and setting its deadline. A caller
+// that can advance the clock in that gap moves the first poll a whole interval past the intended deadline.
+func TestRemoteWatchArmsBeforeReturning(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		clk := newWatchClock()
+		host := newQuietHost()
+		announced := make(chan struct{})
+		release := make(chan struct{})
+		arm := func(d time.Duration, f func()) func() bool {
+			close(announced)
+			<-release
+			return clk.AfterFunc(d, f)
+		}
+		started := make(chan func(), 1)
+		go func() {
+			_, stop, _ := remoteClientWatch(t.Context(), slog.New(slog.DiscardHandler), arm, host, controllerPID, 777)
+			started <- stop
+		}()
+		<-announced
+		synctest.Wait()
+		if len(started) != 0 {
+			t.Error("watch returned before its first poll had a deadline")
+		}
+		close(release)
+		stop := <-started
+		defer stop()
+
+		clk.advance(remotePoll - time.Nanosecond)
+		synctest.Wait()
+		if n := host.outstanding.Load(); n != 0 {
+			t.Fatalf("%d asks before remotePoll, want none", n)
+		}
+		clk.advance(time.Nanosecond)
+		synctest.Wait()
+		if n := host.outstanding.Load(); n != 1 {
+			t.Fatalf("%d asks at remotePoll, want one", n)
+		}
+	})
 }

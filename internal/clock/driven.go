@@ -159,14 +159,16 @@ func (d *Driven) arm(delay time.Duration, fire func(time.Time)) *wait {
 	if d.closed {
 		return &wait{done: true}
 	}
+	// The driver may advance as soon as it sees the wait file, even from
+	// another process. Fix the deadline before publishing that signal.
+	now := d.clockLocked()
+	armed := &wait{deadline: now + int64(delay), fire: fire}
+	d.waits = append(d.waits, armed)
 	if err := d.record(delay); err != nil {
 		d.errs = errors.Join(d.errs, fmt.Errorf("record wait: %w", err))
 	}
-	now := d.clockLocked()
-	w := &wait{deadline: now + int64(delay), fire: fire}
-	d.waits = append(d.waits, w)
 	d.fireLocked(now)
-	return w
+	return armed
 }
 
 // record writes the file that tells a Driver of a wait of length delay.

@@ -18,13 +18,13 @@ import (
 )
 
 const (
-	// childTestCap is small enough that one FLOOD run overruns it several times.
+	// childTestCap is one block of the flood. One pending block fits even a one-page pipe.
 	childTestCap = 4096
 	// childTestRead is the buffer the spool is read back through.
 	childTestRead = 1024
 	// childTestGrace is the grace a test gives the child on the fake clock.
 	childTestGrace = 3 * time.Second
-	// childSettle bounds how long a capped spool is watched for growth that must not come.
+	// childSettle is the accept deadline in TestProcessStopAfterTheExitFrameStopsNothing.
 	childSettle = 200 * time.Millisecond
 	// childDrainCap is far below the output of one DIE turn.
 	childDrainCap = 1024
@@ -260,18 +260,40 @@ func awaitPidGone(t *testing.T, pid int, _ string) {
 	}
 }
 
-// floodToCap sends FLOOD and waits until the spool holds exactly its cap. Then it watches the spool for a settle
-// window, so the child has time to fill its pipe, and fails if the spool grows or the child finishes meanwhile.
-func floodToCap(t *testing.T, spool *Spool, child *Child) {
+// floodToCap fills the spool one cap per ack, leaving a final block in the pipe. The shell opens the FIFO only after
+// the entire write has finished: it can run its QUIT trap without a blocked writer keeping it from exiting.
+func floodToCap(t *testing.T, spool *Spool, caps int64) (*Child, []byte) {
 	t.Helper()
-	childPrompt(t, child, "FLOOD")
-	awaitChildSpool(t, spool, "its cap", func() bool { return spool.End() == childTestCap })
-	select {
-	case <-spool.Changed():
-		t.Fatalf("spool grew past its cap of %d bytes", childTestCap)
-	case <-time.After(childSettle):
+	cappedEnd := caps * childTestCap
+	data := spoolBytes(0, cappedEnd+childTestCap)
+	// spoolBytes repeats every 256 bytes. Distinguish the pending block from a replay of the previous one.
+	copy(data[cappedEnd:], "pending block")
+	dir := t.TempDir()
+	written := mkFifo(t, filepath.Join(dir, "written"))
+	script := `trap 'exit 0' QUIT; cat "$1" || exit 1; : >"$2"; read -r line; exit 1`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path:  shPath(t),
+		Args:  []string{"-c", script, "sh", newStdoutFile(t, data), written},
+		Dir:   dir,
+		Clock: newFakeClock(),
+	})
+	for end := int64(childTestCap); end <= cappedEnd; end += childTestCap {
+		awaitChildSpool(t, spool, "its cap", func() bool { return spool.End() >= end })
+		if got := spool.End(); got != end {
+			t.Fatalf("spool grew to %d bytes, want it capped at %d", got, end)
+		}
+		if end < cappedEnd {
+			mustAck(t, spool, end, 0)
+		}
 	}
+	changed := spool.Changed()
+	awaitFifo(t, written)
+	assertOpen(t, changed, "spool while capped with a pending block")
 	assertOpen(t, child.Done(), "child that is capped")
+	if got := childSpooled(t, spool); !bytes.Equal(got, data[:cappedEnd]) {
+		t.Fatalf("capped spool holds %d bytes, want the first %d bytes of the flood", len(got), cappedEnd)
+	}
+	return child, data
 }
 
 func TestChildPromptReplyLandsInSpool(t *testing.T) {
@@ -491,12 +513,17 @@ func TestChildFloodStopsAtCapUntilAck(t *testing.T) {
 	t.Parallel()
 
 	spool, _ := newTestSpool(t, SpoolConfig{CapBytes: childTestCap})
-	child := startFakeChild(t, spool, ChildConfig{})
-	floodToCap(t, spool, child)
-	mustAck(t, spool, childTestCap, 0)
-	awaitChildSpool(t, spool, "more output after the ack", func() bool {
-		return spool.End() > childTestCap
+	// Run through more than a typical pipeful, then release the pending block with one last ack.
+	const caps = 32
+	child, data := floodToCap(t, spool, caps)
+	mustAck(t, spool, caps*childTestCap, 0)
+	awaitChildSpool(t, spool, "the final block after the ack", func() bool {
+		return spool.End() >= int64(len(data))
 	})
+	if got := childSpooled(t, spool); !bytes.Equal(got, data) {
+		t.Fatalf("spool after ack holds %d bytes, want all %d bytes of the flood", len(got), len(data))
+	}
+	assertOpen(t, child.Done(), "child after the ack")
 	child.Stop()
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
@@ -563,20 +590,16 @@ func TestChildStopWhileCappedClosesDoneWithRestSpooled(t *testing.T) {
 	t.Parallel()
 
 	spool, _ := newTestSpool(t, SpoolConfig{CapBytes: childTestCap})
-	clock := newFakeClock()
-	child := startFakeChild(t, spool, ChildConfig{Clock: clock})
-	floodToCap(t, spool, child)
+	child, data := floodToCap(t, spool, 1)
+	// No ack and no grace: QUIT alone must end the child and release the pending block.
 	child.Stop()
-	// The fake claude ends on QUIT with status 0 at once: the flood fits the pipe, so it is not blocked writing, and no
-	// grace passes on the clock.
 	awaitChildDone(t, child)
-	if end := spool.End(); end <= childTestCap {
-		t.Errorf("spool holds %d bytes after Stop, want more than the cap %d: the pipe's rest was not spooled",
-			end, childTestCap)
+	if got := childSpooled(t, spool); !bytes.Equal(got, data) {
+		t.Errorf("spool after Stop holds %d bytes, want all %d bytes including the pending block", len(got), len(data))
 	}
 	exit := child.Exit(ReasonStopped)
-	if exit.Code != 0 || exit.Signal != "" {
-		t.Errorf("Code, Signal = %d, %q; want 0 and no signal, as the fake ends on QUIT", exit.Code, exit.Signal)
+	if exit.Code != 0 || exit.Signal != "" || exit.Stderr != "" {
+		t.Errorf("Code, Signal, Stderr = %d, %q, %q; want a clean QUIT trap exit", exit.Code, exit.Signal, exit.Stderr)
 	}
 	if exit.StdoutEnd != spool.End() {
 		t.Errorf("StdoutEnd = %d, want the spool's End %d", exit.StdoutEnd, spool.End())

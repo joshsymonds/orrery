@@ -5,8 +5,9 @@
 # FLOOD streams 50 finished text blocks, TRICKLE streams 60 finished text blocks one line each, as fakeclaude.pace
 # releases them when it exists (see pace), TRICKLEHELD streams them as TRICKLE does but waits until fakeclaude.release
 # exists in its directory before the last one, STALL streams the start of a text block and never finishes it, TERMPROOF
-# ignores SIGQUIT and SIGTERM and then stalls as STALL does, DIE streams the same start, writes fake died to stderr and exits with
-# status 3, BACKGROUND starts a background shell task and ends
+# ignores SIGQUIT and SIGTERM and then stalls as STALL does, HOLDQUIT ends its turn on the fakeclaude.turn FIFO and
+# holds the stop's SIGQUIT until released through fakeclaude.quit, DIE streams the same start, writes fake died to stderr
+# and exits with status 3, BACKGROUND starts a background shell task and ends
 # its turn while the task runs, BGAGENT plays BACKGROUND with a background agent in place of the shell task, BGEND ends
 # that task and then answers as any other prompt does, BGDONE answers with a
 # success result whose structured output is done with no commit, and leaves any task listed, BGSELF starts two background
@@ -691,6 +692,22 @@ readdone() {
 	turn_close
 }
 
+# holdquit installs its trap before the result that starts the stop. The trap opens the release FIFO for both reading
+# and writing so it need not wait for the test's writer to open it. The status line wakes the stopped session's reader,
+# so the pump can end while the fake is still in the trap.
+holdquit() {
+	turn_open
+	IFS= read -r _ < fakeclaude.turn
+	trap 'wait_for_quit_release 3<>fakeclaude.quit' QUIT
+	turn_close
+}
+
+wait_for_quit_release() {
+	printf '%s\n' '{"type":"system","subtype":"status","status":null,"session_id":"session_1"}'
+	IFS= read -r _ <&3
+	exit 0
+}
+
 # judgeholds waits until fakeclaude.release exists in its directory, then ends the turn with a success result whose
 # structured output holds the one assertion JUDGEHOLDS, as a judge's return does.
 judgeholds() {
@@ -927,6 +944,7 @@ while next; do
 				*TRICKLE*) mode=trickle ;;
 				*STALL*) mode=stall ;;
 				*TERMPROOF*) mode=termproof ;;
+				*HOLDQUIT*) mode=holdquit ;;
 				*DIEQUEUED*) mode=diequeued ;;
 				*DISCARDQUEUED*) mode=discardqueued ;;
 				*DIE*) mode=die ;;
@@ -980,6 +998,7 @@ while next; do
 				trickle) trickle ;;
 				stall) stall ;;
 				termproof) termproof ;;
+				holdquit) holdquit ;;
 				diequeued) diequeued ;;
 				discardqueued) discardqueued ;;
 				die) die ;;

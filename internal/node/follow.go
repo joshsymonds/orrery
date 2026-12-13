@@ -27,7 +27,7 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 // the tender is the holder's only attacher.
 // Each out frame of the holder's stdout is pushed with the follow's id, its offset and its bytes. A push answered with need
 // re-attaches at that offset, and a push answered with hold pushes nothing more until a cursor for the follow arrives, and
-// then pushes from that cursor's replay_from. A later cursor whose consumed and replay_from are equal, below what the follow has
+// then pushes from that cursor's replay_from. A cursor whose consumed and replay_from are equal, below what the follow has
 // pushed, restarts the pushes at that replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
 // with the exit record. A follow of a holder that has already ended pushes its spool from replay_from and settles the same
 // way. A gate's follow pushes no output and settles with the gate's exit record. A holder the host does not have settles
@@ -638,10 +638,9 @@ func (t *tender) detach(conn *holder.Conn) {
 
 // cursor takes a cursor for the follow. It acks the holder with the cursor's consumed and replay_from when the tender is
 // attached, and otherwise keeps the ack for the next attach. A cursor that comes while the tender holds resumes it at
-// replay_from. A cursor after the first, whose consumed and replay_from are equal and below the offset the tender has
-// pushed, restarts the stream at replay_from: the controller has taken nothing past that offset, so a feed registered there
-// lacks the bytes pushed beyond it, and they are pushed again. The first cursor is the register of the feed that started the
-// tender, whose stream already starts there. The attached connection is detached, and the stream restarts (see takeRestart).
+// replay_from. Even the first cursor can register a replacement reader: a restarted node may already have pushed output
+// to the old feed. Replay from the new reader's offset when it is behind; the feed drops any overlap it already has.
+// The attached connection is detached, and the stream restarts (see takeRestart).
 func (t *tender) cursor(consumed, replayFrom int64) error {
 	t.mu.Lock()
 	t.cursors++
@@ -670,10 +669,9 @@ func (t *tender) cursor(consumed, replayFrom int64) error {
 	return nil
 }
 
-// restartsLocked reports whether the cursor just taken, of consumed and replayFrom, restarts the stream: it is not the tender's
-// first cursor, and consumed and replayFrom are equal and below the pushed frontier. The caller holds mu.
+// restartsLocked reports whether a reader requests replay behind the pushed frontier. The caller holds mu.
 func (t *tender) restartsLocked(consumed, replayFrom int64) bool {
-	return t.cursors > 1 && consumed == replayFrom && replayFrom < t.frontier
+	return consumed == replayFrom && replayFrom < t.frontier
 }
 
 // takeRestart reports whether a cursor asked the stream to restart, and the offset the stream restarts at, which is the latest

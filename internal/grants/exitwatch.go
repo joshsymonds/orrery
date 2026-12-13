@@ -69,12 +69,12 @@ func remoteHolderWatch(
 		})
 }
 
-// pollWatch starts a watch that asks gone each time a remotePoll wait on afterFunc's clock ends. gone reports whether
-// the watched thing is gone, or an error when the host did not answer. exited closes once gone reports it gone. stop
-// ends the watch without closing exited, and cancels the ask that runs, so the ask is withdrawn; done closes once the
-// watch's goroutine has ended. An ask is not bounded by a clock: a host that never answers leaves its one ask
-// outstanding until stop withdraws it. A failed ask is logged, and the watch waits and asks again, so a host that does
-// not answer never closes exited.
+// pollWatch arms the first remotePoll wait before returning, so its caller can advance the clock immediately. Only the
+// watch goroutine waits for the timer and asks gone. gone reports whether the watched thing is gone, or an error when
+// the host did not answer. exited closes once gone reports it gone. stop ends the watch without closing exited and
+// withdraws any outstanding ask. done closes once the watch's goroutine has ended. An ask is not bounded by a clock:
+// a host that never answers leaves its one ask outstanding until stop withdraws it. A failed ask is logged, and the
+// watch waits and asks again, so a host that does not answer never closes exited.
 func pollWatch(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -87,11 +87,14 @@ func pollWatch(
 	done := make(chan struct{})
 	askCtx, cancelAsk := context.WithCancel(ctx)
 	var stopOnce sync.Once
+	arm := func() (<-chan struct{}, func() bool) {
+		fired := make(chan struct{})
+		return fired, afterFunc(remotePoll, func() { close(fired) })
+	}
+	fired, cancelWait := arm()
 	go func() {
 		defer close(done)
 		for {
-			fired := make(chan struct{})
-			cancelWait := afterFunc(remotePoll, func() { close(fired) })
 			select {
 			case <-stopped:
 				cancelWait()
@@ -107,17 +110,15 @@ func pollWatch(
 			}
 			if err != nil {
 				logger.WarnContext(ctx, "remote exit watch failed; trying again", "watch", what, "err", err)
-				continue
+			} else if isGone {
+				select {
+				case <-stopped:
+				default:
+					close(exited)
+				}
+				return
 			}
-			if !isGone {
-				continue
-			}
-			select {
-			case <-stopped:
-			default:
-				close(exited)
-			}
-			return
+			fired, cancelWait = arm()
 		}
 	}()
 	return exited, func() { stopOnce.Do(func() { close(stopped); cancelAsk() }) }, done
