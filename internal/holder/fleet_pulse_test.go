@@ -222,6 +222,7 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 }
 
 func TestFleetR3_PulseReplay(t *testing.T) {
+	t.Run("holder source isolation", checkHolderSourceIsolation)
 	t.Run("forwarded holder", checkForwardedHolder)
 	t.Run("legacy forwarded stall", checkLegacyForwardedStall)
 	t.Run("overlapping device reports", checkDeviceOverlap)
@@ -410,12 +411,35 @@ func checkLegacyForwardedStall(t *testing.T) {
 	t.Logf("forwarded stall %d us retained with legacy and partial reports", *cost.LongestStallUsec)
 }
 
+func checkHolderSourceIsolation(t *testing.T) {
+	const script = `test "${ORRERY_RUN_SOURCE+set}" != set &&
+		test "$ORRERY_RUN_INFO" = "$1" && test "$ORRERY_RUN_PULSE" = "$2"`
+	for _, source := range []string{runinfo.Direct, runinfo.Forwarded} {
+		mem, _ := fakeCostScope(t)
+		cfg := costHolderConfig(t, mem, gateTestLimit, "-c", script, "sh")
+		info, pulse := filepath.Join(cfg.Dir, runinfo.FileName), filepath.Join(cfg.Dir, PulseFileName)
+		cfg.Child.Args = append(cfg.Child.Args, info, pulse)
+		t.Setenv(runinfo.SourceEnv, source)
+		t.Setenv(runinfo.Env, info)
+		t.Setenv(runinfo.PulseEnv, pulse)
+		nested := costHolderConfig(t, mem, gateTestLimit, "-c", "exit 0")
+		if cfg.withDefaults().source != source || nested.withDefaults().source != "" {
+			t.Fatalf("%s selection did not stay with the controller's holder", source)
+		}
+		run := startHolder(t.Context(), t, cfg)
+		if err := run.wait(t); err != nil || run.exit.Code != 0 || os.Getenv(runinfo.SourceEnv) != source {
+			t.Fatalf("%s: holder and child environment isolation: %+v, %v", source, run.exit, err)
+		}
+	}
+}
+
 func checkForwardedHolder(t *testing.T) {
 	t.Setenv(runinfo.SourceEnv, runinfo.Forwarded)
 	mem, scope := fakeCostScope(t)
 	writeScopeFile(t, scope, "cpu.stat", "usage_usec 99000000\n")
 	writeScopeFile(t, scope, "memory.peak", "99000000\n")
 	cfg := costHolderConfig(t, mem, gateTestLimit, "-c", "exit 0")
+	t.Setenv(runinfo.Env, filepath.Join(cfg.Dir, runinfo.FileName))
 	h := holder{cfg: cfg.withDefaults(), child: &Child{gate: true}}
 	sampling := h.startPulse()
 	if sampling.scope != nil || h.child.pulse != nil || h.startGPU(t.Context()) != nil {
@@ -436,6 +460,7 @@ func checkForwardedHolder(t *testing.T) {
 		`printf '%s\n' 'n=1' 'memory=24' 'signal={"progress":{"memoryBytes":24,"heldUsec":50},"dumps":[{"artifactId":"last"}]}' > "$1"; printf '%s\n' 'execution={"wallUsec":98,"cpuUsec":49,"actual":{"ramBytes":20}}' > "$2"`,
 		"sh",
 	)
+	t.Setenv(runinfo.Env, filepath.Join(cfg.Dir, runinfo.FileName))
 	cfg.Child.Args = append(
 		cfg.Child.Args,
 		filepath.Join(cfg.Dir, PulseFileName),

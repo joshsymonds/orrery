@@ -65,7 +65,11 @@ type Config struct {
 
 // withDefaults returns cfg with each zero field set to its default.
 func (cfg Config) withDefaults() Config {
-	cfg.source = os.Getenv(runinfo.SourceEnv)
+	// The selection belongs only to the gate whose report path the controller
+	// supplied. A nested holder may inherit an outer gate's environment.
+	if cfg.Child.GateLimit > 0 && os.Getenv(runinfo.Env) == filepath.Join(cfg.Dir, runinfo.FileName) {
+		cfg.source = os.Getenv(runinfo.SourceEnv)
+	}
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
