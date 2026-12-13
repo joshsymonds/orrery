@@ -3289,7 +3289,7 @@ Framing:
 
 Frozen in every version. Their field numbers in `Frame` and in their messages never change:
 
-- `hello`, field 1 of `Frame`. A controller sends `hello { version: N }` first. The holder answers with its own version and session, `hello { version: N session: "NAME" }`. The holder does not compare versions, so the controller decides what it attaches (`holder.holder.greet`, `holder.Conn.greet`).
+- `hello`, field 1 of `Frame`. A controller sends `hello { version: N }` first. The holder answers with its own version and session, `hello { version: N session: "NAME" }`. `NAME` is the launch session except for a newly admitted managed gate, where it is the full holder ID of the validated attempt, including on retry. The original `--session` still names the directory and scope. The holder consumes `ORRERY_GATE_HOLDER_ID` before starting the child; [fleet stops](fleet.md) require a pinned peer with the matching hello. The holder does not compare versions, so the controller decides what it attaches (`holder.holder.greet`, `holder.Conn.greet`).
 - `stop`, field 2. After `hello`, any connection may send `stop {}`. The holder stops the child as [Child](#child) says. It sends `stopped {}` to each connection that sent stop once `exit.json` is written. A stop that arrives after that is answered at once (`holder.holder.stop`, `holder.holder.requestStop`, `holder.holder.answerStops`, `holder.holder.answerStopped`, `holder.holder.run`).
 - `stopped`, field 3. `stopped {}` carries no fields.
 

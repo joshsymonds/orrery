@@ -21,6 +21,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/testreport"
 )
 
+// GateHolderIDEnv carries the validated attempt identity to orrery holder for its hello only.
+// The launch session still owns the directory and scope, even across a rerun.
+const GateHolderIDEnv = "ORRERY_GATE_HOLDER_ID"
+
 // gateHoldersName is the subdirectory of a gate's state directory that holds the holder directories, as the gate's Host
 // lays them out.
 const gateHoldersName = "holders"
@@ -990,6 +994,7 @@ func gateHeld(
 		if err := gateGrantGone(ctx, call); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
+		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
 	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
@@ -1617,7 +1622,8 @@ func gateGrantGone(ctx context.Context, call *gateCall) error {
 	return nil
 }
 
-// gateEnviron returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE, ORRERY_RUN_INFO and ORRERY_RUN_PULSE
+// gateEnviron strips GateHolderIDEnv from both inherited and route input before gateHeld supplies a reservation.
+// It returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE, ORRERY_RUN_INFO and ORRERY_RUN_PULSE
 // entries, then with ORRERY_GATE_BASE=base when base is not empty, with ORRERY_RUN_INFO=runInfo, the file the gate's
 // run writes its machine information to, and with ORRERY_RUN_PULSE=pulse, the file the gate's run writes its pulse
 // samples to. Those variables come only from base, runInfo and pulse, so a gate never runs with a value orreryd's own
@@ -1627,7 +1633,7 @@ func gateEnviron(environ []string, base, runInfo, pulse string) []string {
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
 		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" || name == runinfo.Env ||
-			name == runinfo.PulseEnv {
+			name == runinfo.PulseEnv || name == GateHolderIDEnv {
 			continue
 		}
 		kept = append(kept, entry)
