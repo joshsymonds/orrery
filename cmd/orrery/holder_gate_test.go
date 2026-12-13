@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -119,6 +120,31 @@ func TestHolderGateExitedChildRecordsExit(t *testing.T) {
 	if exit.Reason != holder.ReasonExited || exit.Code != want {
 		t.Errorf("exit record reason %q code %d, want reason %q code %d", exit.Reason, exit.Code, holder.ReasonExited,
 			want)
+	}
+}
+
+func TestHolderGateRefusesMalformedIdentity(t *testing.T) {
+	work, root := chdirTemp(t), shortStateDir(t)
+	args := append([]string{
+		"holder", "--state-dir", root, "--session", "gate", "--gate-limit", "30", "--",
+	}, shellChild(t, "touch started")...)
+	for _, id := range []string{"", strings.Repeat("a", 62), strings.Repeat("g", 64), strings.Repeat("A", 64)} {
+		t.Setenv(enginehost.GateHolderIDEnv, id)
+		res := awaitHolderRefusal(t, work, root, args)
+		if !strings.Contains(res.stderr, enginehost.GateHolderIDEnv) {
+			t.Fatalf("unexpected refusal for %q: %s", id, res.stderr)
+		}
+	}
+}
+
+func TestHolderIgnoresGateIdentityOutsideGate(t *testing.T) {
+	t.Setenv(enginehost.GateHolderIDEnv, strings.Repeat("a", 64))
+	hello, err := holderHello(holderArgs{session: "ordinary"})
+	if err != nil || hello != "ordinary" {
+		t.Fatalf("non-gate hello = %q, %v", hello, err)
+	}
+	if _, present := os.LookupEnv(enginehost.GateHolderIDEnv); present {
+		t.Fatal("reserved marker left in the child environment")
 	}
 }
 

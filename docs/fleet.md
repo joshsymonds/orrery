@@ -450,6 +450,13 @@ request revision's admission in that decision. Check `FleetSelection.CheckHolds`
 holds and fresh hard facts. Never translate a Warden hold or lift to operator `Hold` or `Free`: lifting writes an
 immediate reason for reconsideration, not a reservation.
 
+A managed gate has two names. The original launch session owns the scope and the directory recorded on the grant,
+used for the socket, pulse, exit record, cleanup and readoption. The live holder's `hello.session` is the full
+`Reservation.Use.Attempt.HolderID`, fresh on each admission even if a retry reuses the directory. Gate launch strips
+inherited and route values of `ORRERY_GATE_HOLDER_ID` and sets it only after `BeforeStart` succeeds. The holder
+consumes it before starting the child. A missing peer or a different hello (including an older holder serving only
+the directory name) gives no fleet stop authority. Never redial a directory to replace that peer on stop.
+
 Register a dedicated, connected stop peer with each live attempt, its authenticated destination, trusted restart
 authority and its own exit stream. Use `enginehost.FleetShed.Current` and `FleetShed.Stop` for the reader and stop
 port. Pin the peer to that lifetime, not to a PID, directory or grant name. The holder sends QUIT, retains output
