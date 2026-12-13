@@ -1187,6 +1187,7 @@ type sessionHost struct {
 	// (see startFleetWarden). fleetWake hands the broker's fleet wakes to it.
 	fleetWarden *enginehost.FleetWarden
 	fleetWake   fleetWakeRelay
+	capacity    *enginehost.CapacityController
 	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
 	// nil.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
@@ -1435,8 +1436,7 @@ func startSessions(
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
-		host.startBroker(ctx, hostName, st, logger)
-		host.setClasses(getenv)
+		host.startFleet(ctx, hostName, st, stateDir, getenv, capacityInputs{}, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
@@ -1855,6 +1855,7 @@ func (h *sessionHost) reconcile(
 // its watch asks the host once it can answer (see grants.Broker.Restore).
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
+		Now:       h.fleetNow,
 		Host:      hostName,
 		AfterFunc: h.grantAfter,
 		Hosts:     h.grantHosts,
@@ -1910,6 +1911,10 @@ func (h *sessionHost) wireListing(ctx context.Context, routing hostexec.Hosts, s
 		Lister: enginehost.LauncherLister{Hosts: routing}, Store: st, Broker: h.broker, Now: time.Now,
 	}
 	h.broker.OnList(func(name string) {
+		if h.capacity != nil && name == h.capacity.Authority.Class.Name {
+			h.listCapacity(ctx, logger)
+			return
+		}
 		class, ok := classNamed(h.broker.Status().Classes, name)
 		if !ok {
 			h.broker.SetInstances(name, nil, fmt.Sprintf("no launched class %s in the classes file", name))
@@ -2263,7 +2268,11 @@ func (h *sessionHost) startWarden(
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
-	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, time.After, logger)
+	after := time.After
+	if h.intervals != nil {
+		after = h.intervals.After
+	}
+	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, after, logger)
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and

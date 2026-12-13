@@ -60,11 +60,17 @@ func (h *sessionHost) startFleetWarden(
 	after func(time.Duration) <-chan time.Time,
 	logger *slog.Logger,
 ) {
-	h.fleetWarden = enginehost.NewFleetWarden(enginehost.FleetWardenConfig{
+	cfg := enginehost.FleetWardenConfig{
+		ObserveOnly: h.capacity == nil, Now: h.fleetNow,
 		Broker: h.broker, Steps: steps, Store: st, Hosts: h.controllerHosts, Loss: h.lost,
 		Owner: owner, Home: home, Controller: controller,
 		LaunchDir: filepath.Join(stateDir, "fleet-launches"), Getenv: getenv, After: after, Logger: logger,
-	})
+	}
+	if h.capacity != nil {
+		cfg.Capacity, cfg.CapacitySlot = h.capacity, h.capacity.Authority.Slot
+		cfg.ManagedClass = h.capacity.Authority.Class.Name
+	}
+	h.fleetWarden = enginehost.NewFleetWarden(cfg)
 	if err := h.fleetWarden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume fleet launches, serving anyway", "error", err)
 	}

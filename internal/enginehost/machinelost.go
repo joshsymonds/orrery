@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -40,16 +41,48 @@ var _ MachineBroker = (*grants.Broker)(nil)
 // holds the fleet hosts, Broker is the grants broker, and Logger receives the warnings of a list that cannot run, and nil
 // discards them.
 type MachineLoss struct {
-	Lister MachineLister
-	Heard  func(host string) bool
-	Store  *store.Store
-	Broker MachineBroker
-	Logger *slog.Logger
+	// Managed takes precedence over names-only loss, including a late
+	// incident from an incarnation whose route has since been reused.
+	Managed *CapacityIncidents
+	Lister  MachineLister
+	Heard   func(host string) bool
+	Store   *store.Store
+	Broker  MachineBroker
+	Logger  *slog.Logger
 
 	mu sync.Mutex
 	// queued holds, by grant id, the runs a lost machine stopped. Each is queued again as a first run when its gate's stop
 	// reaches it (see takeQueued).
 	queued map[string]bool
+}
+
+// CapacityIncidents routes hints through the same controller as Warden.
+// Wake also runs on a failed read; a hint never authorizes a retry.
+type CapacityIncidents struct {
+	Class   string
+	Slot    fleet.CapacitySlot
+	Manages func(string) bool
+	Control CapacityControl
+	Wake    func(context.Context, grants.FleetWake)
+}
+
+func (m *MachineLoss) incident(ctx context.Context, placed grants.Candidate, grant, reason string) bool {
+	if m == nil || m.Managed == nil {
+		return false
+	}
+	binding := m.Managed
+	if placed.Class != binding.Class && !binding.Manages(placed.Machine) {
+		return false
+	}
+	use := fleet.CapacityUse{Target: placed.CapacityTarget(), GrantID: grant, EffectUncertain: true}
+	if _, err := binding.Control.View(
+		ctx,
+		CapacityCheck{Slot: binding.Slot, Incident: &use, Reason: reason},
+	); err != nil {
+		m.log().WarnContext(ctx, "capacity incident pending reconciliation")
+	}
+	binding.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeReason(reason)}})
+	return true
 }
 
 // endedGone reports whether a run that ended with store.EnvironmentExit, on placed, the place its grant held, is on a gone
@@ -102,6 +135,9 @@ func (m *MachineLoss) judge(ctx context.Context, placed grants.Candidate) (strin
 // on it (see grants.Broker.MachineLost), and each of those runs is stopped through its holder, to be queued again as a first
 // run (see gateCourse.rule). It returns the errors the store and the broker gave, and stops every run regardless.
 func (m *MachineLoss) MachineGone(ctx context.Context, machine, why string) error {
+	if m.incident(ctx, grants.Candidate{Machine: machine}, "", "capacity disappearance reported") {
+		return nil
+	}
 	errs := []error{m.markGone(ctx, machine)}
 	runs := m.Broker.MachineGone(machine)
 	m.Broker.MachineLost(machine, runs)

@@ -644,10 +644,22 @@ func checkIdentity(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error
 	}
 	confirmed := prev.Target.Generation > 0 && !fenced(prev, prev.Target) && covered(prev, entry) &&
 		next.Observation.Presence == fleet.CapacityAbsent
+	if confirmed && added == 0 && resolvedEmptyLaunch(prev, next) {
+		return checkOpening(prev, entry)
+	}
 	if confirmed != (added == 1) || (confirmed && !fenced(next, prev.Target)) {
 		return errors.New("loss and exact covered absence must commit together")
 	}
 	return checkPlacement(prev, entry)
+}
+
+// An affirmatively empty launch has no incarnation to fence. The operation
+// and its resolution remain in history. A reservation that obtained any
+// provider identity still needs the normal fence.
+func resolvedEmptyLaunch(prev, next fleet.CapacitySnapshot) bool {
+	return prev.Target.Machine == nil && prev.Target.ProviderID == "" && prev.Pending != nil &&
+		prev.Pending.Action != fleet.CapacityRetire && next.Pending == nil && !next.EffectUncertain &&
+		sameTarget(next.Target, fleet.CapacityIdentity{}) && len(next.Observation.Provider.Instances) == 0
 }
 
 func checkPlacement(prev fleet.CapacitySnapshot, entry fleet.CapacityEntry) error {

@@ -104,6 +104,10 @@ type FleetWardenConfig struct {
 	// Only an entirely unconfigured Warden uses the legacy launcher path.
 	Capacity     CapacityControl
 	CapacitySlot fleet.CapacitySlot
+	// ObserveOnly keeps the legacy holder and list readers without enabling
+	// the legacy effect path when private authority is unavailable.
+	ObserveOnly  bool
+	ManagedClass string
 	Broker       FleetBroker
 	Steps        EvidenceSteps
 	Store        *store.Store
@@ -328,6 +332,10 @@ func (f *FleetWarden) startStep(
 		Agent: role.Name, Workspace: home, ReadOnly: true, Task: fleetWardenTask, Host: f.cfg.Controller,
 		Unjudged: true, Role: fleetWardenStepRole, Guidance: fleetGuidance(in.Board),
 	}
+	if decision == nil && f.cfg.ObserveOnly {
+		decision = &capacityStep{choices: []FleetChoice{FleetWait, FleetTell, FleetReport},
+			facts: "Observation only: private capacity authority and serialized provider guard not confirmed.\n"}
+	}
 	if decision != nil {
 		start.Prompt = decision.prompt(in)
 		start.Schema, start.ReturnCheck = decision.schema(), decision.check
@@ -456,7 +464,7 @@ func (f *FleetWarden) finish(ctx context.Context, row store.StepRow, decision *c
 
 func (f *FleetWarden) noticeBoard() string {
 	board := f.cfg.Broker.FleetBoard()
-	if f.controlsCapacity() {
+	if f.controlsCapacity() || f.cfg.ObserveOnly {
 		return capacityDemand(board)
 	}
 	return fleetBoardText(board)
@@ -506,6 +514,10 @@ func (f *FleetWarden) keep(outcome FleetOutcome) {
 // a choice it carried out, which says whether a tell alerted the owner and whether a report was recorded, and why the
 // engine refused the choice, or "" when it carried it out.
 func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret FleetWardenReturn) (note, refused string) {
+	// Check even a returned row that bypassed the step schema.
+	if (f.cfg.ObserveOnly || f.controlsCapacity()) && (ret.Choice == FleetLaunch || ret.Choice == FleetRetire) {
+		return "", "legacy fleet effects disabled; private capacity ruling required"
+	}
 	switch ret.Choice {
 	case FleetLaunch:
 		return "", f.launch(ctx, ret.Class)
@@ -652,6 +664,12 @@ func (f *FleetWarden) watch(ctx context.Context, launch fleetLaunch, held hostex
 // names, so that machine is recorded live. The Warden is woken with the launch's end and its last lines, after the fleet
 // is recorded.
 func (f *FleetWarden) launchEnded(ctx context.Context, launch fleetLaunch) {
+	if launch.class.Name == f.cfg.ManagedClass {
+		// An old name or exit record cannot establish causal coverage. Keep
+		// both the reservation and its evidence for private reconciliation.
+		f.cfg.Broker.LaunchEnded(launch.class.Name, false, "legacy launch requires provider confirmation")
+		return
+	}
 	exit, recorded := launch.host.ExitRecord(launch.dir)
 	if err := launch.host.Clear(ctx, launch.dir); err != nil {
 		f.cfg.Logger.ErrorContext(ctx, "clear launch holder", "session", launch.session, "err", err)
@@ -705,8 +723,16 @@ func (f *FleetWarden) markGone(ctx context.Context, launch fleetLaunch) {
 // record its holder left, if any. Each launch that cannot be attached is reported, and the rest are taken up.
 func (f *FleetWarden) Resume(ctx context.Context) error {
 	if f.controlsCapacity() {
-		return f.resumeCapacity(ctx)
+		var legacyErr error
+		if f.cfg.ManagedClass != "" {
+			legacyErr = f.resumeLaunches(ctx)
+		}
+		return errors.Join(legacyErr, f.resumeCapacity(ctx))
 	}
+	return f.resumeLaunches(ctx)
+}
+
+func (f *FleetWarden) resumeLaunches(ctx context.Context) error {
 	rows, readErr := f.cfg.Store.FleetHosts(ctx)
 	if readErr != nil {
 		return fmt.Errorf("resume fleet launches: %w", readErr)

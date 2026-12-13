@@ -49,6 +49,22 @@ type capacityPermit struct {
 	until  time.Time
 }
 
+// CapacityTarget returns the identity carried by the assignment, never the
+// current machine behind the same name. A legacy placement is only a hint.
+func (c Candidate) CapacityTarget() fleet.CapacityIdentity {
+	if c.permit == nil {
+		return fleet.CapacityIdentity{Name: c.Machine}
+	}
+	return copyTarget(c.permit.target)
+}
+
+// ManagesMachine includes old route names even after replacement or loss.
+func (b *Broker) ManagesMachine(name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.managedNameLocked(name)
+}
+
 func copyTarget(id fleet.CapacityIdentity) fleet.CapacityIdentity {
 	id.Machine = proto.CloneOf(id.Machine)
 	return id
