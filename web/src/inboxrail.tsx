@@ -14,7 +14,7 @@ import { Mark } from "./mark";
 import type { FlyoutModel, FlyoutRow, LineageConvo, LineageMark, LineageRun, RailTileModel } from "./railtiles";
 import { ReplyText } from "./text";
 import { UsageRailTile } from "./usagerail";
-import type { BandRow } from "./usagemodel";
+import type { UsageRailInput } from "./usagequotaview";
 
 // noticesTip is the tip of the Notices control: its unread count when there is one, else the name alone.
 export function noticesTip(unread: number): string {
@@ -335,7 +335,7 @@ export function InboxRail({
   onFlyoutRow: (row: FlyoutRow) => void;
   onFlyoutPage: (key: string) => void;
   onLineage?: (key: string) => void;
-  usage?: { row: BandRow; onOpen: () => void; popover?: JSX.Element };
+  usage?: UsageRailInput & { popover?: JSX.Element };
   onNew: () => void;
   onSearch: () => void;
   unread: number;
@@ -418,7 +418,7 @@ export function InboxRail({
       )}
       {usage?.popover !== undefined && <div class="upop-slot" ref={usageSlotRef}>{usage.popover}</div>}
       <span class="spring" />
-      {usage !== undefined && <UsageRailTile row={usage.row} onOpen={usage.onOpen} />}
+      {usage !== undefined && <UsageRailTile {...usage} />}
       <RailTile icon="plus" tone="primary" label="New session" onClick={onNew} />
       <RailTile icon="search" bare label="Search" onClick={onSearch} />
       <RailTile icon="bell" bare label="Notices" tip={noticesTip(unread)} n={unread} newCount onClick={onNotices} />

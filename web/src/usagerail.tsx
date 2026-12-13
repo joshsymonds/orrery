@@ -5,6 +5,7 @@ import { Fragment, type JSX } from "preact";
 
 import { windowClaims } from "./usagedata";
 import type { BandRow, WindowDraw } from "./usagemodel";
+import type { UsageRailInput } from "./usagequotaview";
 
 // ringCentre is the centre of the tile's ring drawing, in its 28-unit viewBox.
 const ringCentre = 14;
@@ -32,7 +33,8 @@ function usageTip(row: BandRow): string {
 
 // UsageRailTile draws the usage tile of the account in use: its two rings, and its tip, which is also its accessible name.
 // A ring with no current reading for its window is drawn as its track alone.
-export function UsageRailTile({ row, onOpen }: { row: BandRow; onOpen: () => void }): JSX.Element {
+export function UsageRailTile({ row, onOpen }: UsageRailInput): JSX.Element {
+  if (!row) return <></>;
   const tip = usageTip(row);
   return (
     <button type="button" class="utile" title={tip} aria-label={tip} data-account={row.account.id} onClick={onOpen}>
