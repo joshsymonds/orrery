@@ -5,6 +5,42 @@ machine or change how a release runs. Warden decides admission. Even a fully sat
 The contracts below specify what readers and adapters must preserve. They add no dispatcher, executor, RPC, service,
 settings file or project configuration.
 
+## Offline validation
+
+Run from the requesting worktree. The first form always inspects a regular file **as a draft**, even inside Git.
+It needs neither installation nor a daemon. The pinned forms use full immutable commit IDs and the controller's
+absolute common Git directory, not HEAD. Their final path identifies the repository; the file need not exist in
+that checkout. For example, with shell variables holding independently recorded pins:
+
+```sh
+orrery fleet validate --explain .orrery/fleet.toml
+orrery fleet validate --explain --code "$code" --common-dir "$common" .orrery/fleet.toml
+orrery fleet validate --explain --code "$old_code" --common-dir "$common" \
+  --installed "$installation" --profile weave --expect-sha256 "$manifest_digest" .orrery/fleet.toml
+```
+
+`--installed` requires the exact direct local ref described below. `--profile` requires a named profile in a pinned
+source; all profiles are checked. `--expect-sha256` compares the raw declaration digest in either mode. Compare the
+printed code, declaration and lock pins as well: even a change with identical commands can change the inputs. No
+checkout edits are inferred. A missing required source, changed pin, ambiguous selection, unsupported field or
+failed countercheck exits nonzero without trying another source or executing locally.
+
+`--origin HOST` optionally checks configured reach in either mode. This is a topology question, **not** proof of
+identity. With classes available each route must name a class; origin-only routes need a reachable fixed member.
+The CLI reads existing private files and a read-only store snapshot where available. No class inventory, authenticated
+observations, capability catalog, private output policy or price data is invented from the declaration. Missing facts
+remain unavailable. Unknown capability fields are errors; symbolic matches require an independent catalog before
+use. The offline controls use only synthetic facts and are checked by the same constraints as real candidates.
+Each negative must match its own cause and field. Device checks enumerate identities; the offline simulator refuses
+more than 1024 synthetic devices rather than allocating an untrusted integer count or silently weakening a minimum.
+
+The explanation preserves argv order and boundaries (for example `make test` versus `make check --strict`). Only
+public syntax and a small vocabulary print literally. Other tokens, including paths and symbolic names, appear as
+short SHA-256 fingerprints to compare against the source, not as executable commands. Never put secrets in the
+file. No private endpoints or provider commands are printed. A zero exit means valid **before activation**, not an
+admission, reservation, live eligibility, permission to spend or support for execution. An old reader without the
+required feature cannot carry out this work. Only a later cutover can change active routing or execution.
+
 ## Declaration grammar
 
 The only document is `.orrery/fleet.toml`. This invented project has a single profile:

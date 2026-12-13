@@ -2484,6 +2484,13 @@ A choice that names a request, a capture or a change names one on the host the w
 
 #### Fleet
 
+**Before activation.** `orrery fleet validate --explain .orrery/fleet.toml` reads a draft locally. For immutable
+inspection add `--code COMMIT --common-dir DIR` and, only for a selected installation, `--installed COMMIT` before
+the file. See [offline validation](fleet.md#offline-validation) for examples and redaction. A pass checks the
+versioned declaration and synthetic denials, not availability or authorization. Old readers cannot satisfy a required
+fleet profile. Neither validation nor installing a data ref cuts over placement, commands, grants or release steps.
+The existing active fleet still works as follows.
+
 A capture, a node check or a step gate carries the routes its project's runners give it (`enginehost.baseRoutes`), and `orreryd` places each such request on one machine of its candidates: the one with the most free cores where it fits (see **Placement.** below). The candidates are the requesting host and the machines of the classes its routes name. A launched class's machines are launched and retired by the fleet warden, on the class's launcher, and a machine that is lost or retired has its runs queued again (see **Lost machines.** below).
 
 **Classes file.** `classes.toml` is read from the directory of the hosts file: `$XDG_CONFIG_HOME/orrery/classes.toml`, or `~/.config/orrery/classes.toml` when `XDG_CONFIG_HOME` is not set (`hosts.ClassesPath`). `orreryd` reads it when it starts its broker, and checks each class against the hosts file (`cmd/orreryd.sessionHost.setClasses`, `cmd/orreryd.loadClassesOf`, `hosts.LoadClasses`). It holds an array of `[[classes]]` tables. Each table has these keys:
