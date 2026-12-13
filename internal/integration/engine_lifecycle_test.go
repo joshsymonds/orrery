@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -102,6 +103,7 @@ func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	f := newEngineFixture(t)
 
 	daemon := f.startOrreryd(t, true)
+	f.waitHostReport(t, time.Time{})
 	dir := f.sessionDir(t, "sigterm")
 	id := f.start(t, dir, stallPrompt)
 	f.waitForUnfinishedText(t, id)
@@ -109,11 +111,14 @@ func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 
 	wantExit(t, daemon.stop(t), 0)
 	requireProcessRunning(t, pid)
+	prior := f.priorHostReport(t)
 
 	// The restarted orreryd re-adopts the stalled turn, which takes say's prompt behind the stall, so the say is accepted.
 	restarted := f.startOrreryd(t, true)
+	f.waitHostReport(t, prior)
 	wantExit(t, f.untilHeld(t, "session", "say", id, "again"), 0)
 
+	f.waitHostReport(t, prior)
 	f.stopSession(t, id, dir)
 	wantExit(t, restarted.stop(t), 0)
 }
