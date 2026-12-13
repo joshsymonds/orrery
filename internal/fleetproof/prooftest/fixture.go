@@ -15,9 +15,10 @@ import (
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
+// Shared invented identities and exercise clock offsets.
 const (
-	synthetic = v1.ProofProvenance_PROOF_PROVENANCE_SYNTHETIC
-	deviceID  = "device-a"
+	Synthetic = v1.ProofProvenance_PROOF_PROVENANCE_SYNTHETIC
+	DeviceID  = "device-a"
 	leaseID   = "lease"
 	attemptID = "attempt"
 	resultID  = "result"
@@ -27,7 +28,7 @@ const (
 	grantAt         = 5
 	leaseAt         = 6
 	startAt         = 7
-	deviceAt        = 8
+	DeviceAt        = 8
 	endAt           = 9
 	resultAt        = 10
 	returnAt        = 11
@@ -57,12 +58,12 @@ const (
 func FourSlots(tb testing.TB) *v1.FleetExercise {
 	tb.Helper()
 	exercise := &v1.FleetExercise{
-		Version: 1, ExerciseId: "exercise-amber", ReceiptId: "receipt-amber", Provenance: synthetic,
-		Scenario: &v1.FleetScenarioRef{Version: 1, ScenarioId: "quartet"}, Started: at(0), Ended: at(sealedAt),
+		Version: 1, ExerciseId: "exercise-amber", ReceiptId: "receipt-amber", Provenance: Synthetic,
+		Scenario: &v1.FleetScenarioRef{Version: 1, ScenarioId: "quartet"}, Started: At(0), Ended: At(sealedAt),
 		Exercised: &v1.ProofTuple{
 			Installation:   component("installation"),
 			Deployment:     component("deployment"),
-			ScenarioSha256: digest("quartet"),
+			ScenarioSha256: Digest("quartet"),
 			Releases: []*v1.ProofRelease{{ChangeId: "release-a", Release: component("release"),
 				DeliveredCommit: object("release"), DeployedCommit: object("release")}},
 		},
@@ -73,7 +74,7 @@ func FourSlots(tb testing.TB) *v1.FleetExercise {
 		requests[index] = "request-" + slot
 	}
 	for index, workload := range []string{"oracle", "strict", "check", "command"} {
-		profile := declaration(slots[index], workload)
+		profile := Declaration(slots[index], workload)
 		history := occurrence(profile, requests[index], requests)
 		exercise.Exercised.Profiles = append(exercise.Exercised.Profiles, profile)
 		exercise.Histories = append(exercise.Histories, history)
@@ -82,31 +83,34 @@ func FourSlots(tb testing.TB) *v1.FleetExercise {
 	return exercise
 }
 
-func at(second int64) *timestamppb.Timestamp {
+// At returns an instant on the invented exercise clock.
+func At(second int64) *timestamppb.Timestamp {
 	return &timestamppb.Timestamp{Seconds: second}
 }
 
-func digest(label string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(label))) }
+// Digest hashes an invented fixture label.
+func Digest(label string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(label))) }
 
-func object(label string) string { return digest(label)[:40] }
+func object(label string) string { return Digest(label)[:40] }
 
 func component(label string) *fv.FleetComponent {
-	return &fv.FleetComponent{Version: "v1", Sha256: digest(label)}
+	return &fv.FleetComponent{Version: "v1", Sha256: Digest(label)}
 }
 
 func revision(label string) *fv.FleetRevision {
 	return &fv.FleetRevision{Commit: object(label), Tree: object(label + "-tree"),
-		Blob: object(label + "-blob"), Sha256: digest(label)}
+		Blob: object(label + "-blob"), Sha256: Digest(label)}
 }
 
-func declaration(slot, workload string) *v1.ProofProfile {
+// Declaration builds an invented workload profile.
+func Declaration(slot, workload string) *v1.ProofProfile {
 	profile := &v1.ProofProfile{
 		Slot:             slot,
 		ProjectId:        "project-" + slot,
 		WorkloadId:       workload,
-		InvocationSha256: digest(workload),
-		WorktreeSha256:   digest(slot + "-tree"),
-		InputSha256:      digest(slot + "-inputs"),
+		InvocationSha256: Digest(workload),
+		WorktreeSha256:   Digest(slot + "-tree"),
+		InputSha256:      Digest(slot + "-inputs"),
 		Platform:         "linux",
 		Tools:            []string{"tool-a"},
 		CacheScope:       "attempt",
@@ -117,16 +121,16 @@ func declaration(slot, workload string) *v1.ProofProfile {
 		Pins: &fv.FleetPins{
 			CodeRevision: revision(slot), Source: fv.FleetSource_FLEET_SOURCE_PROJECT,
 			Declaration: revision(slot + "-manifest"), DeclarationVersion: 1, Profile: workload,
-			LockPath: "lock-key", LockSha256: digest(slot + "-lock"), ToolEntry: "tool-a",
+			LockPath: "lock-key", LockSha256: Digest(slot + "-lock"), ToolEntry: "tool-a",
 			Runner: component("runner"), Capabilities: component("capabilities"), Policy: component("policy"),
 		},
 	}
 	profile.Pins.Declaration.Commit = profile.Pins.CodeRevision.Commit
 	profile.Pins.Declaration.Tree = profile.Pins.CodeRevision.Tree
 	if workload == "oracle" {
-		profile.DeviceFamily, profile.Icd, profile.ForkSha256 = "amd", "vulkan", digest("fork")
+		profile.DeviceFamily, profile.Icd, profile.ForkSha256 = "amd", "vulkan", Digest("fork")
 		profile.RequiredHeapBytes = proto.Int64(heapNeed)
-		profile.ExclusiveResources = []string{deviceID}
+		profile.ExclusiveResources = []string{DeviceID}
 	}
 	return profile
 }
@@ -137,7 +141,7 @@ func occurrence(profile *v1.ProofProfile, requestID string, requests []string) *
 		kind = fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND
 	}
 	history := &v1.ProofHistory{
-		Source: v1.ProofSource_PROOF_SOURCE_JOURNAL, Observed: at(snapshotAt), QueueId: "board-room", Arrived: at(1),
+		Source: v1.ProofSource_PROOF_SOURCE_JOURNAL, Observed: At(snapshotAt), QueueId: "board-room", Arrived: At(1),
 		WorkloadId: profile.WorkloadId, RequestId: requestID, Pins: proto.CloneOf(profile.Pins),
 		Keys:   []*fv.FleetWorkKey{{Repository: profile.ProjectId, Kind: kind, WorkId: "work-" + profile.Slot}},
 		Origin: &fv.FleetMachine{MachineId: "origin", Incarnation: "origin-one"}, OriginOnly: proto.Bool(false),
@@ -151,7 +155,7 @@ func occurrence(profile *v1.ProofProfile, requestID string, requests []string) *
 		HolderId:  "holder-" + profile.Slot,
 		Machine:   machine,
 		DeviceIds: slices.Clone(profile.ExclusiveResources),
-		Expires:   at(expiryAt),
+		Expires:   At(expiryAt),
 	}
 	attempt := &fv.FleetAttempt{
 		LeaseId:  leaseID,
@@ -178,27 +182,27 @@ func occurrence(profile *v1.ProofProfile, requestID string, requests []string) *
 	release.RulingId, release.Released = "release-ruling", true
 	report := &fv.FleetEvidence{
 		ArtifactId: "report-" + profile.Slot,
-		Sha256:     digest(profile.Slot + "-report"),
+		Sha256:     Digest(profile.Slot + "-report"),
 		SizeBytes:  reportBytes,
 	}
 	history.Records = []*fv.FleetRecord{
-		{RecordId: "board", Recorded: at(boardAt), Body: &fv.FleetRecord_Board{Board: &fv.FleetBoard{
+		{RecordId: "board", Recorded: At(boardAt), Body: &fv.FleetRecord_Board{Board: &fv.FleetBoard{
 			Generation: 1, RequestIds: slices.Clone(requests),
 		}}},
 		ruling("grant-ruling", grantAt, fv.FleetDecision_FLEET_DECISION_GRANT),
-		{RecordId: leaseID, Recorded: at(leaseAt), Body: &fv.FleetRecord_Lease{Lease: lease}},
-		{RecordId: attemptID, Recorded: at(startAt), Body: &fv.FleetRecord_Attempt{Attempt: attempt}},
-		{RecordId: "sample", Recorded: at(endAt), Body: &fv.FleetRecord_Readings{Readings: readings}},
+		{RecordId: leaseID, Recorded: At(leaseAt), Body: &fv.FleetRecord_Lease{Lease: lease}},
+		{RecordId: attemptID, Recorded: At(startAt), Body: &fv.FleetRecord_Attempt{Attempt: attempt}},
+		{RecordId: "sample", Recorded: At(endAt), Body: &fv.FleetRecord_Readings{Readings: readings}},
 		{
 			RecordId: resultID,
-			Recorded: at(resultAt),
+			Recorded: At(resultAt),
 			Body:     &fv.FleetRecord_Result{Result: result},
 			Evidence: []*fv.FleetEvidence{report},
 		},
 		ruling("release-ruling", releaseRulingAt, fv.FleetDecision_FLEET_DECISION_RELEASE),
 		{
 			RecordId:           "release",
-			Recorded:           at(releaseAt),
+			Recorded:           At(releaseAt),
 			SupersedesRecordId: leaseID,
 			Body:               &fv.FleetRecord_Lease{Lease: release},
 		},
@@ -210,7 +214,7 @@ func occurrence(profile *v1.ProofProfile, requestID string, requests []string) *
 }
 
 func ruling(id string, second int64, decision fv.FleetDecision) *fv.FleetRecord {
-	return &fv.FleetRecord{RecordId: id, Recorded: at(second), Body: &fv.FleetRecord_Ruling{Ruling: &fv.FleetRuling{
+	return &fv.FleetRecord{RecordId: id, Recorded: At(second), Body: &fv.FleetRecord_Ruling{Ruling: &fv.FleetRuling{
 		BoardId: "board", BoardGeneration: 1, Decision: decision, Explanation: "reason-" + id,
 	}}}
 }
@@ -221,8 +225,8 @@ func observations(profile *v1.ProofProfile, history *v1.ProofHistory) []*v1.Proo
 		return &v1.ProofObservation{
 			ObservationId: id + "-" + profile.Slot,
 			Source:        source,
-			Provenance:    synthetic,
-			Observed:      at(second),
+			Provenance:    Synthetic,
+			Observed:      At(second),
 			RequestId:     history.RequestId,
 			RecordId:      resultID,
 			LeaseId:       attempt.LeaseId,
@@ -239,8 +243,8 @@ func observations(profile *v1.ProofProfile, history *v1.ProofHistory) []*v1.Proo
 		BaseCommit:       profile.Pins.CodeRevision.Commit,
 		InvocationSha256: profile.InvocationSha256,
 		InputSha256:      profile.InputSha256,
-		Started:          at(startAt),
-		Ended:            at(endAt),
+		Started:          At(startAt),
+		Ended:            At(endAt),
 		Measured:         proto.CloneOf(history.Records[4].GetReadings()),
 		Outcome:          fv.FleetOutcome_FLEET_OUTCOME_SUCCEEDED,
 		ExitStatus:       proto.Int32(0),
@@ -276,12 +280,12 @@ func observations(profile *v1.ProofProfile, history *v1.ProofHistory) []*v1.Proo
 	}}
 	facts := []*v1.ProofObservation{destination, workload, artifact, accepted, cleanup}
 	if profile.DeviceFamily != "" {
-		device := fact("device", v1.ProofSource_PROOF_SOURCE_DESTINATION, deviceAt)
+		device := fact("device", v1.ProofSource_PROOF_SOURCE_DESTINATION, DeviceAt)
 		device.RecordId = attemptID
-		workload.GetWorkload().DeviceId = deviceID
+		workload.GetWorkload().DeviceId = DeviceID
 		device.Fact = &v1.ProofObservation_Device{
 			Device: &v1.ProofDevice{
-				DeviceId:     deviceID,
+				DeviceId:     DeviceID,
 				Family:       profile.DeviceFamily,
 				Icd:          profile.Icd,
 				ForkSha256:   profile.ForkSha256,
