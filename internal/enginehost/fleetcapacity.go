@@ -46,6 +46,9 @@ type CapacitySignals struct {
 	Now  func() time.Time
 	At   func(context.Context, time.Time) <-chan time.Time
 	Wake func(context.Context, fleet.CapacitySlot, fleet.CapacityWake) error
+	// Publish answers broker listings in journal order after a successful
+	// commit. Unlike Wake it runs under serialization and must not reenter.
+	Publish func(CapacityView)
 }
 
 // CapacityCheck can request a resample after a missed look or a transport
@@ -118,6 +121,9 @@ func (control *CapacityController) run(
 ) (CapacityView, error) {
 	control.mu.Lock()
 	view, err := control.transition(ctx, check, ruling, restore)
+	if control.Signals.Publish != nil && err == nil {
+		control.Signals.Publish(view)
+	}
 	control.mu.Unlock()
 	if err != nil {
 		if view.Fault == "" {
@@ -234,7 +240,8 @@ func (turn *capacityTurn) accountLoss(ctx context.Context) error {
 		}
 		id := turn.entry.EntryID + "-" + use.AttemptID
 		use.ResultID, use.WakeID = "loss-"+id, "recover-"+id
-		use.Collection = fleet.CollectionPending
+		// A missing result does not establish that the attempt had no effects.
+		use.Collection, use.EffectUncertain = fleet.CollectionPending, true
 		turn.next.Uses[index] = use
 		turn.entry.Accounts = append(turn.entry.Accounts, use)
 		turn.requests = append(turn.requests, lossRecords(use, history, turn.entry.Recorded))
@@ -313,7 +320,10 @@ func capacityBoard(snapshot fleet.CapacitySnapshot) fleet.CapacityBoard {
 
 func (turn *capacityTurn) current(check CapacityCheck, ruling *fleet.CapacityRuling) bool {
 	look := turn.head.NextLook
-	if check.LookID != "" && (look == nil || look.LookID != check.LookID || turn.entry.Recorded.Before(look.Due)) {
+	// An incident or a listing may have promoted the due look to a wake
+	// before its timer reached the serial drive.
+	if check.LookID != "" && (!capacityLookCurrent(turn.head, check.LookID) ||
+		(look != nil && turn.entry.Recorded.Before(look.Due))) {
 		return false
 	}
 	if ruling == nil {
@@ -398,6 +408,14 @@ func (control *CapacityController) transition(
 	if sampleErr := turn.sample(ctx, restore, ruling); sampleErr != nil {
 		return CapacityView{}, sampleErr
 	}
+	if incident := check.Incident; incident != nil {
+		// Do not attribute an old or name-only hint to a replacement. Keep
+		// the originating launch on the durable wake, never a raw error.
+		turn.next.Wakes = append(turn.next.Wakes, fleet.CapacityWake{
+			WakeID: "incident-" + turn.entry.EntryID, At: turn.entry.Recorded,
+			OperationID: incident.Target.LaunchID, Reason: "capacity incident; review provider evidence",
+		})
+	}
 	if ruling != nil {
 		turn.decide(ruling)
 	}
@@ -458,6 +476,9 @@ func (turn *capacityTurn) openOwners(owners fleet.CapacityBarrierState) bool {
 func (turn *capacityTurn) sample(ctx context.Context, restore bool, ruling *fleet.CapacityRuling) error {
 	control := turn.control
 	obs, fault := control.Authority.observe(ctx, control.Observer, turn.head, control.Signals.Now)
+	// A provider sample can be newer than the start of this turn. The store
+	// verifies freshness at recording, not at the start of an RPC.
+	turn.entry.Recorded = control.Signals.Now()
 	if turn.fault != "" {
 		fault = turn.fault
 	} else if turn.head.Pending != nil && ruling != nil {
@@ -467,7 +488,13 @@ func (turn *capacityTurn) sample(ctx context.Context, restore bool, ruling *flee
 	}
 	turn.verified = fault == ""
 	if !turn.verified {
-		obs.Presence = fleet.CapacityUnknown
+		obs.Slot, obs.Presence = turn.head.Slot, fleet.CapacityUnknown
+	} else if obs.Presence == fleet.CapacityPresent {
+		// The adapter checks the private route name against the list. The
+		// journal and placement barrier index an authenticated occupant by
+		// provider ID instead. Keep the route separately on Target.
+		obs.Provider.Instances = slices.Clone(obs.Provider.Instances)
+		obs.Provider.Instances[0].ID = obs.Target.ProviderID
 	}
 	turn.next.Observation, turn.fault = &obs, fault
 	if err := turn.barrier(restore || turn.mustClose(ruling)); err != nil {
@@ -563,7 +590,11 @@ func (turn *capacityTurn) idle(occupancy fleet.CapacityOccupancy) bool {
 
 func (turn *capacityTurn) verifiedSlot() bool {
 	return turn.control.Provider != nil && turn.verified &&
-		len(turn.history.Occupancy.Unresolved) == 0 && len(turn.owners.Occupancy.Unresolved) == 0
+		len(turn.history.Occupancy.Unresolved) == 0 && len(turn.owners.Occupancy.Unresolved) == 0 &&
+		!slices.ContainsFunc(
+			turn.owners.Occupancy.Uses,
+			func(use fleet.CapacityUse) bool { return use.EffectUncertain },
+		)
 }
 
 func (turn *capacityTurn) actions() []fleet.CapacityAction {
@@ -619,6 +650,8 @@ func (turn *capacityTurn) offered(action fleet.CapacityAction) bool {
 func (turn *capacityTurn) decide(ruling *fleet.CapacityRuling) {
 	turn.entry.Ruling = ruling
 	next := &turn.next
+	// A ruling advances the revision but records the board actually shown.
+	next.BoardID, next.BoardGeneration = ruling.Board.BoardID, ruling.Board.Generation
 	next.Action, next.RulingID, next.Reason = ruling.Action, ruling.RulingID, ruling.Reason
 	next.NextLook = ruling.NextLook
 	next.Wakes = slices.DeleteFunc(next.Wakes, func(wake fleet.CapacityWake) bool {

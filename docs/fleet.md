@@ -306,6 +306,42 @@ history. Neither changes the fleet transport, protobuf identities, old host rows
 controller requires explicit journal, broker and private adapter dependencies. `fleet.ErrCapacityUnavailable` is a
 visible stop, not an empty list, permission to spend, or a reason to fall through to another launcher.
 
+### Daemon boundary and recovery
+
+`orreryd` calls `sessionHost.startFleet` with **empty** `capacityInputs`. No option, environment variable, role,
+project or classes file activates spending. With no binding the daemon retains legacy list observation and holder
+recovery. The startup log and Warden prompt say why effects are closed. Only wait, tell and report are offered;
+even a saved or malformed return cannot reach legacy launch or retire. Fixed hosts keep their ordinary loss path.
+
+Cutover requires the controller to supply all three private inputs in that same call, not a second launcher:
+
+- `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
+  existing budget and `InventoryReader` with independent worker and incarnation bindings;
+- `facts`: the authorized `CapacityObserver` with the coverage, identity, freshness, occupants, billing, permission
+  and shutdown evidence below;
+- `guard`: the existing serialized provider `CapacityGuard` covering the actual effect, not just a preflight.
+
+The daemon supplies its store, grants broker, time and wake relay. It takes list, held launch, limit and retire only
+from the private class loaded against the hosts file. The resolver is the existing one on vermissian; holder state
+is under the daemon state directory's `fleet-launches/holders`. The adapter matches the list against route names;
+after verification the journal and barrier index the occupant by provider ID and keep the route in `Target.Name`.
+No new executor, worker, provider access or credential is installed here.
+
+At startup restore stored hosts and grants, reclaim the capacity journal and close the broker barrier on the saved
+identity and fences before giving out pools. A saved binding without private inputs protects the slot but cannot
+supply authority. A conflicting or unreadable binding closes launched classes and reports the error in broker
+status; control stays available. Before relaying pending wakes, take up legacy holders, recover reserved sessions,
+resample ownership including outstanding attempts, leases and collection holds, and restore Warden's due look.
+An unverified legacy end keeps its placeholder and evidence: reconcile that reservation against private records
+before releasing it. Do not delete a reservation to recover availability. Restore the missing binding or evidence
+and resume; a fresh ruling is required to open eligibility. A failed restore is not a reason to dispatch again.
+
+A broker list for the managed class resamples the controller, never the legacy host writer. A link failure, exit 75
+or unsolicited loss report sends an incident and wakes Warden. Keep the original placement identity when available;
+a bare name is only a hint. Provider disappearance can also be found at a due look without a local incident. Do not
+stop another run or retry by name. Inspect the capacity head's pending operation, receipts, wakes and next look and
+the request's result and lease separately; only a fresh work ruling may authorize another attempt.
+
 ### Who decides and who acts
 
 - The controller binds `CapacityAuthority` to existing private inventory. A `CapacitySlot` names **one protected
