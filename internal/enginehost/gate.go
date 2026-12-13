@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -53,6 +54,7 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
+	signals  *gateSignals
 	Argv     []string
 	Dir      string
 	Limit    time.Duration
@@ -107,6 +109,7 @@ type gateRun struct {
 // stopped it, the reason the ruling gave, and whether its holder left an exit record, so its output was kept. outputKept
 // is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult).
 type gateResult struct {
+	execution        *fleetv1.FleetReadings
 	Exit             int
 	TimedOut         bool
 	MemoryKills      int
@@ -236,14 +239,7 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
-	entry.Machine = req.Host
-	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry)
-	if result.placed.Machine != "" {
-		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
-		entry.Runner = result.placed.Runner
-		entry.Machine = result.placed.Machine
-		entry.MachineInstance = result.placed.Instance
-	}
+	l.recordExecution(ctx, run, result, &entry)
 	if result.stopChoice != "" {
 		entry.StopChoice = result.stopChoice
 		entry.StopReason = result.stopReason
@@ -258,6 +254,26 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 		return 0
 	}
 	return id
+}
+
+// recordExecution reconciles the holder, destination and granted placement before storing the attempt's feedback.
+func (l gateLedger) recordExecution(ctx context.Context, run gateRun, result gateResult, entry *store.ProcessRun) {
+	entry.Machine = entry.Host
+	execution := result.execution
+	if result.placed.Runner != "" {
+		// A remote runner's local holder accounts for the wrapper, not the work.
+		execution = nil
+	}
+	execution = l.reportedMachine(ctx, run.Host, result.Holder, entry.Host, entry, execution)
+	if err := run.signals.finish(ctx, execution, attemptOutcome(result), entry.Ended); err != nil {
+		l.log().ErrorContext(ctx, "record execution feedback", "err", err)
+	}
+	if result.placed.Machine != "" {
+		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
+		entry.Runner = result.placed.Runner
+		entry.Machine = result.placed.Machine
+		entry.MachineInstance = result.placed.Instance
+	}
 }
 
 // reportedMachine sets entry's machine from the run-info file the gate's run wrote in its holder directory dir on host.
@@ -279,10 +295,10 @@ func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
 	dir, engineHost string,
-	entry *store.ProcessRun,
-) {
+	entry *store.ProcessRun, execution *fleetv1.FleetReadings,
+) *fleetv1.FleetReadings {
 	if dir == "" {
-		return
+		return execution
 	}
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
@@ -291,12 +307,15 @@ func (l gateLedger) reportedMachine(
 		if !errors.Is(err, fs.ErrNotExist) {
 			l.log().WarnContext(ctx, "gate run info not read", "dir", dir, "err", err)
 		}
-		return
+		return execution
 	}
 	info, err := runinfo.Parse(data)
 	if err != nil {
 		l.log().WarnContext(ctx, "gate run info not parsed", "dir", dir, "err", err)
-		return
+		return execution
+	}
+	if info.Execution != nil || info.HasCost || (info.Machine != "" && machineHost(info.Machine) != engineHost) {
+		execution = info.Execution
 	}
 	if info.Machine != "" {
 		entry.Machine = info.Machine
@@ -318,6 +337,18 @@ func (l gateLedger) reportedMachine(
 		entry.Cost = nil
 		entry.HeldUsec = nil
 		entry.GPU, entry.PeakVRAMBytes = nil, nil
+	}
+	return execution
+}
+
+func attemptOutcome(result gateResult) fleetv1.FleetOutcome {
+	switch {
+	case result.stopChoice != "":
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
+	case result.TimedOut || result.MemoryKills > 0 || result.Exit != 0:
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_FAILED
+	default:
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED
 	}
 }
 
@@ -444,6 +475,9 @@ const (
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
 	course := &gateCourse{req: req, run: run}
+	if err := course.prepareSignals(ctx, ""); err != nil {
+		return gateResult{}, err
+	}
 	result, err := runGrantedGateAttempts(ctx, pools, course)
 	return course.end(ctx, result, err)
 }
@@ -506,6 +540,13 @@ func (c *gateCourse) end(ctx context.Context, result gateResult, err error) (gat
 		recordGateReport(ctx, c.run, result)
 	}
 	if !errors.Is(err, errGateDetach) {
+		if err != nil && c.run.signals != nil {
+			outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
+			if ctx.Err() != nil {
+				outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_CANCELLED
+			}
+			err = errors.Join(err, c.run.signals.finish(ctx, result.execution, outcome, c.run.Ledger.clock()))
+		}
 		c.removeMoved(ctx)
 	}
 	return result, err
@@ -533,6 +574,14 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 	if !c.run.Lost.endedGone(ctx, result.placed) {
 		return false, nil
 	}
+	if err := c.run.signals.finish(
+		ctx,
+		result.execution,
+		fleetv1.FleetOutcome_FLEET_OUTCOME_LOST,
+		c.run.Ledger.clock(),
+	); err != nil {
+		return true, err
+	}
 	if err := gateClear(ctx, c.run.Host, result.Holder); err != nil {
 		return true, err
 	}
@@ -547,7 +596,21 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 // ends as not run. Any other stop reruns the gate on the grant the stop reclaims, so ended is false. An owner hold's stop is
 // not a ruling, so it is not entered, and it reruns the gate.
 func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
-	if c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID) {
+	lost := c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID)
+	if lost || stop.ruling == nil {
+		outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
+		if lost {
+			outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
+		}
+		var result gateResult
+		if stop.record != nil {
+			result = withRecordCost(result, *stop.record)
+		}
+		if err := c.run.signals.finish(ctx, result.execution, outcome, c.run.Ledger.clock()); err != nil {
+			return gateResult{}, true, err
+		}
+	}
+	if lost {
 		c.req.GrantID = ""
 		return gateResult{}, false, nil
 	}
@@ -609,6 +672,7 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 	req.Epic, req.Ref = c.req.Epic, c.req.Ref
 	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
 	req.Starting = c.req.Starting
+	req.Submitted, req.Provenance, req.Prior = c.req.Submitted, c.req.Provenance, c.req.Prior
 	req.Workspace = moved.Dir
 	c.req = req
 	c.run.Host = moved.Host
@@ -851,6 +915,11 @@ func gateAttempt(
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
 		}
 	}
+	if run.signals != nil {
+		if err = run.signals.begin(ctx, held, run.Ledger.clock()); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
+	}
 	defer run.watchLive(ctx, held.ID, req.Host, plan.host, plan.dir)()
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
@@ -1029,6 +1098,9 @@ func readoptGrantedGate(
 	grantID string,
 ) (gateResult, error) {
 	course := &gateCourse{req: req, run: run}
+	if err := course.prepareSignals(ctx, grantID); err != nil {
+		return gateResult{}, err
+	}
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
 	if err == nil {
 		requeued, requeueErr := course.requeueLost(ctx, result)
@@ -1098,6 +1170,14 @@ func readoptOlderWire(
 	if err := gateClear(ctx, plan.host, plan.dir); err != nil {
 		return gateResult{}, errors.Join(errGateLost, err)
 	}
+	if err := course.run.signals.finish(
+		ctx,
+		nil,
+		fleetv1.FleetOutcome_FLEET_OUTCOME_LOST,
+		course.run.Ledger.clock(),
+	); err != nil {
+		return gateResult{}, err
+	}
 	course.req.GrantID = grantID
 	return gateRerun(ctx, pools, course)
 }
@@ -1158,6 +1238,14 @@ func readoptEnded(
 	exit, ok := gateExitRecord(plan.host, plan.dir)
 	switch {
 	case ok && exit.Reason == hostexec.ReasonStopped:
+		if err := course.run.signals.finish(
+			ctx,
+			withRecordCost(gateResult{}, exit).execution,
+			fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED,
+			course.run.Ledger.clock(),
+		); err != nil {
+			return gateResult{}, err
+		}
 		// The stop left the holder's directory and its record for clearing. Clear them here, as a live stop does: the
 		// rerun then launches a new holder, and no later call reads this record and reruns the gate again.
 		if err := gateEnd(ctx, plan.host, plan.dir); err != nil {
@@ -1282,6 +1370,7 @@ func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 	if exit.Cost == nil {
 		return result
 	}
+	result.execution = exit.Cost.Execution
 	result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
 	result.longestStallUsec = exit.Cost.LongestStallUsec
 	result.heldUsec = exit.Cost.HeldUsec

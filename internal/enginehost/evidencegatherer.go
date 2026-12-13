@@ -1069,7 +1069,9 @@ func gathererPrompt(
 		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: writes an evidence run's kept file NAME, or its log, to stdout.",
 		"",
 		"Rules:",
-		"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package "+
+		"  Estimate unfamiliar work in evidence_capture: cores (fractional), memory and vram (peak bytes), gpus (whole devices). "+
+			"Omit unknowns. Revise from prior pairs, the capture_end actual minus submitted error and run_estimates.\n"+
+			"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package "+
 			"its pattern names. Prefer a command scoped to the packages that hold the tests a conclusion names.",
 		"  Briefs at one commit whose tests can run in one command may share one capture, such as `-run 'A|B'` over "+
 			"their packages, since each brief is judged on its own tests. Such a capture must keep every brief's "+

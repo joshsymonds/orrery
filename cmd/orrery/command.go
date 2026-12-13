@@ -8,8 +8,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
 	"connectrpc.com/connect"
 
@@ -28,7 +32,7 @@ const (
 )
 
 // commandForm is the form `orrery command` takes, as its usage errors name it.
-const commandForm = "run --limit S [--] COMMAND ARGS..."
+const commandForm = "run --limit S [--cores N] [--memory BYTES] [--gpus N] [--vram BYTES] [--] COMMAND ARGS..."
 
 // signalExitBase is added to a signal's number to make the status of a process that a signal stopped, as the shell
 // reports it.
@@ -50,8 +54,9 @@ var errWatchClosed = errors.New("the watch closed before the run ended")
 
 // commandRun is a parsed `orrery command run` command line: the seconds the command may run and its argv.
 type commandRun struct {
-	limit int64
-	argv  []string
+	estimate *fleetv1.FleetDimensions
+	limit    int64
+	argv     []string
 }
 
 // commandOffsets are the bytes of each output stream a watcher has received, which a watch taken up again starts from.
@@ -137,6 +142,26 @@ func parseCommandRun(args []string) (commandRun, error) {
 	flags := flag.NewFlagSet("orrery command run", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	limit := flags.Int64("limit", 0, "the seconds the command may run")
+	var estimate fleet.Dimensions
+	flags.Func("cores", "estimated CPU cores", func(text string) error {
+		value, err := strconv.ParseFloat(text, 64)
+		if err != nil || estimate.CPUCores != nil ||
+			!fleet.ValidSubmission(&fleetv1.FleetDimensions{CpuCores: &value}) {
+			return errors.New("want one finite nonnegative core estimate")
+		}
+		estimate.CPUCores = &value
+		return nil
+	})
+	for name, dest := range map[string]**int64{"memory": &estimate.RAMBytes, "gpus": &estimate.GPUCount, "vram": &estimate.VRAMBytes} {
+		flags.Func(name, "estimated bytes or whole devices", func(text string) error {
+			value, err := strconv.ParseInt(text, 10, 64)
+			if err != nil || value < 0 || *dest != nil {
+				return errors.New("want one nonnegative integer")
+			}
+			*dest = &value
+			return nil
+		})
+	}
 	if err := flags.Parse(args); err != nil {
 		return commandRun{}, usagef("command run: %w", err)
 	}
@@ -146,7 +171,11 @@ func parseCommandRun(args []string) (commandRun, error) {
 	if flags.NArg() == 0 {
 		return commandRun{}, usagef("command run: want --limit S [--] COMMAND ARGS...")
 	}
-	return commandRun{limit: *limit, argv: flags.Args()}, nil
+	run := commandRun{limit: *limit, argv: flags.Args()}
+	if estimate != (fleet.Dimensions{}) {
+		run.estimate = estimate.Wire()
+	}
+	return run, nil
 }
 
 // queueAndFollow queues run to run from dir and follows it to its end, and returns the status the verb exits with.
@@ -167,7 +196,7 @@ func queueAndFollow(
 	err := rpcretry.Do(ctx, clock, rpcretry.NeverConnected, func(callCtx context.Context) error {
 		var callErr error
 		queued, callErr = commands.RunCommand(callCtx, connect.NewRequest(&v1.RunCommandRequest{
-			Argv: run.argv, Limit: run.limit, Dir: dir,
+			Argv: run.argv, Limit: run.limit, Dir: dir, Estimate: run.estimate,
 		}))
 		return errors.Join(callErr)
 	})
@@ -176,6 +205,11 @@ func queueAndFollow(
 	}
 	verb := &commandVerb{
 		commands: commands, clock: clock, runID: queued.Msg.GetId(), stdout: stdout, stderr: stderr,
+	}
+	for _, pair := range queued.Msg.GetPrior() {
+		if printErr := verb.printf("orrery: prior %s\n", fleet.PairText(pair)); printErr != nil {
+			return 0, printErr
+		}
 	}
 	return verb.follow(ctx, signals)
 }
@@ -262,6 +296,11 @@ func (v *commandVerb) output(piece *v1.CommandOutput) error {
 // end writes why a run that did not exit ended, and returns the status the verb exits with. A run that exited writes
 // nothing and exits with the command's status.
 func (v *commandVerb) end(ended *v1.CommandEnded) (int, error) {
+	if pair := ended.GetFeedback(); pair != nil {
+		if err := v.printf("orrery: command %s %s\n", v.runID, fleet.PairText(pair)); err != nil {
+			return 0, err
+		}
+	}
 	state := ended.GetState()
 	if state == v1.CommandEndState_COMMAND_END_STATE_EXITED {
 		return int(ended.GetExit()), nil

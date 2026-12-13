@@ -19,7 +19,10 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/startctx"
@@ -150,6 +153,7 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	Prior      []*fleetv1.FleetFeedback `json:"prior,omitempty"`
 	Submitted  *fleetv1.FleetDimensions `json:"submitted,omitempty"`
 	Provenance *fleetv1.FleetProvenance `json:"provenance,omitempty"`
 	Project    string
@@ -177,12 +181,13 @@ type Request struct {
 // in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited. Placed is the
 // candidate the grant runs on, zero when the request has no routes.
 type Grant struct {
-	ID        string
-	Members   []Member
-	Expected  Expectation
-	QueuedAt  time.Time
-	GrantedAt time.Time
-	Placed    Candidate
+	Provenance *fleetv1.FleetProvenance
+	ID         string
+	Members    []Member
+	Expected   Expectation
+	QueuedAt   time.Time
+	GrantedAt  time.Time
+	Placed     Candidate
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
@@ -1021,9 +1026,11 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
 // stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
-	if req.Submitted != nil || req.Provenance != nil {
-		return fmt.Errorf("%w: requester estimates unavailable", ErrRefused)
+	if !fleet.ValidSubmission(req.Submitted) || !fleet.ValidSubmission(req.Provenance.GetSizing()) {
+		return fmt.Errorf("%w: invalid requester estimate", ErrRefused)
 	}
+	req.Provenance = proto.CloneOf(req.Provenance)
+	req.Submitted = proto.CloneOf(req.Submitted)
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
 	// and the broker's own work must not be cut short by the caller leaving.
 	storeCtx := context.WithoutCancel(ctx)
@@ -1088,6 +1095,10 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 // machine it is judged on, at its size, as a grant granted with a Kind does. Either way it reads its normal run time
 // too (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
 func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
+	if held.req.Provenance == nil {
+		held.req.Submitted, held.req.Provenance, held.req.Prior = req.Submitted, req.Provenance, req.Prior
+		held.req.Starting = req.Starting
+	}
 	held.req.Epic = req.Epic
 	held.req.Ref = req.Ref
 	held.req.Task = req.Task
@@ -1482,7 +1493,7 @@ func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
 			"kind", req.Kind, "err", err)
 		expected = Expectation{}
 	}
-	return startingOf(req.Starting, expected)
+	return requestSize(req, expected)
 }
 
 // startingWorkUsec is the work, in microseconds, a starting requirement's cores are read over: one second of work, so the
@@ -1568,7 +1579,7 @@ func (b *Broker) CommandRecorded(project string, argv []string) {
 				"kind", entry.req.Kind, "err", err)
 			continue
 		}
-		entry.expected = startingOf(entry.req.Starting, expected)
+		entry.expected = requestSize(entry.req, expected)
 	}
 	machines, err := b.readMachines(ctx)
 	if err != nil {
@@ -2242,8 +2253,13 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		member.project = queued.req.Project
 	}
 	queued.grant = &Grant{
-		ID: id, Members: assignment.Members, Expected: queued.expected, QueuedAt: queued.queuedAt, GrantedAt: granted,
-		Placed: assignment.Placed,
+		Provenance: proto.CloneOf(queued.req.Provenance),
+		ID:         id,
+		Members:    assignment.Members,
+		Expected:   queued.expected,
+		QueuedAt:   queued.queuedAt,
+		GrantedAt:  granted,
+		Placed:     assignment.Placed,
 	}
 	queued.placed = assignment.Placed
 	queued.grantedAt = granted
@@ -2489,4 +2505,85 @@ func settledState(op operation, prior MemberState, outcome Outcome) MemberState 
 	default:
 		return Unavailable
 	}
+}
+
+// requestSize keeps measured costs and machine placement, and fills only missing dimensions.
+// A utilization measurement is not a count of physical devices.
+func requestSize(req Request, expected Expectation) Expectation {
+	provenance := req.Provenance
+	if provenance == nil && req.Submitted == nil {
+		return startingOf(req.Starting, expected)
+	}
+	if provenance == nil {
+		provenance = new(fleetv1.FleetProvenance)
+	}
+	if provenance.Sizing == nil {
+		fleet.Size(&fleetv1.FleetRequest{Provenance: provenance, Submitted: req.Submitted, Prior: req.Prior})
+	}
+	dimensions := provenance.Sizing
+	applyHistoryAndFloors(provenance, expected, req.Starting)
+	expected.PeakBytes = dimensions.GetRamBytes()
+	expected.VRAMBytes = dimensions.GetVramBytes()
+	expected.GPU = max(expected.GPU, req.Starting.GPU, float64(dimensions.GetGpuCount()))
+	if dimensions.CpuCores != nil && (!expected.Measured || expected.Cores() != dimensions.GetCpuCores()) {
+		expected.CPUUsec = int64(math.Round(dimensions.GetCpuCores() * startingWorkUsec))
+		expected.WorkUsec = startingWorkUsec
+	}
+	expected.Measured = expected.Measured || !req.Starting.IsZero() || proto.Size(dimensions) > 0
+	return expected
+}
+
+func applyHistoryAndFloors(provenance *fleetv1.FleetProvenance, expected Expectation, floor Requirement) {
+	const cpuKey, ramKey, vramKey = "cpu_cores", "ram_bytes", "vram_bytes"
+	const history, minimum, processHistory = "history", "minimum", "process_history"
+	dimensions := provenance.Sizing
+	if provenance.SizingSources == nil {
+		provenance.SizingSources = map[string]string{}
+	}
+	if expected.Measured {
+		// The older process ledger is not an execution sample from the same
+		// environment. Keep its admission sizing where no comparable figure
+		// or pinned floor is available; never present it as a prior pair.
+		canFill := func(name string) bool {
+			source := provenance.SizingSources[name]
+			return source != history && source != minimum
+		}
+		if canFill(cpuKey) {
+			dimensions.CpuCores = proto.Float64(expected.Cores())
+			provenance.SizingSources[cpuKey] = processHistory
+		}
+		if canFill(ramKey) {
+			dimensions.RamBytes = proto.Int64(expected.PeakBytes)
+			provenance.SizingSources[ramKey] = processHistory
+		}
+		if expected.VRAMBytes > 0 && canFill(vramKey) {
+			dimensions.VramBytes = proto.Int64(expected.VRAMBytes)
+			provenance.SizingSources[vramKey] = processHistory
+		}
+	}
+
+	if floor.Cores > dimensions.GetCpuCores() {
+		dimensions.CpuCores = &floor.Cores
+		provenance.SizingSources[cpuKey] = minimum
+	}
+	if floor.MemBytes > dimensions.GetRamBytes() {
+		dimensions.RamBytes = &floor.MemBytes
+		provenance.SizingSources[ramKey] = minimum
+	}
+	if floor.VRAMBytes > dimensions.GetVramBytes() {
+		dimensions.VramBytes = &floor.VRAMBytes
+		provenance.SizingSources[vramKey] = minimum
+	}
+}
+
+// comparisonText is a bounded projection for the host and fleet judges, with no raw telemetry.
+func (req Request) comparisonText() string {
+	if req.Provenance == nil {
+		return ""
+	}
+	text := fmt.Sprintf("Submitted %s; sizing sources %v.", req.Submitted, req.Provenance.SizingSources)
+	if len(req.Prior) > 0 {
+		text += " Prior " + fleet.PairText(req.Prior[0])
+	}
+	return text + "\n"
 }

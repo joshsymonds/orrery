@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -104,7 +106,7 @@ func (c *CommandRuns) watch(
 			return fmt.Errorf("watch %s: %w", commandRunID(row), readErr)
 		}
 		if stored.State == store.CommandEnded {
-			return sendEnd(watcher, stored, &sent, send)
+			return c.sendEnd(ctx, watcher, stored, &sent, send)
 		}
 		if ticks == nil && stored.State == store.CommandRunning && stored.Holder != "" {
 			ticker = time.NewTicker(commandWatchEvery)
@@ -228,12 +230,17 @@ func (c *CommandRuns) sendRunning(
 
 // sendEnd sends the events queued for watcher, then the tails stored with the end of stored from the offsets sent, and
 // then the run's end.
-func sendEnd(
+func (c *CommandRuns) sendEnd(
+	ctx context.Context,
 	watcher *commandWatcher,
 	stored store.CommandRun,
 	sent *CommandOffsets,
 	send func(CommandEvent) error,
 ) error {
+	_, pair, feedbackErr := c.cfg.Store.LastAttempt(ctx, commandRunID(stored.ID))
+	if feedbackErr != nil {
+		return fmt.Errorf("watch feedback: %w", feedbackErr)
+	}
 	if err := sendQueued(watcher, send); err != nil {
 		return err
 	}
@@ -245,6 +252,7 @@ func sendEnd(
 	}
 	return send(CommandEvent{Ended: &CommandEnded{
 		State: stored.End.State, Exit: stored.End.Exit, Reason: stored.End.Reason,
+		Feedback: fleet.PublicPair(pair, true),
 	}})
 }
 

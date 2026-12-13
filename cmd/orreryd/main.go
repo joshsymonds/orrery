@@ -1169,6 +1169,7 @@ type sessionHost struct {
 	failures   enginehost.FailureStore
 	runs       enginehost.RunStore
 	machines   enginehost.MachineReader
+	signals    enginehost.SignalAccess
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1708,6 +1709,7 @@ func (h *sessionHost) serveConfig(
 		Failures:    h.failures,
 		Runs:        h.runs,
 		Machines:    h.machines,
+		Signals:     h.signals,
 		PaneSends:   h.paneSends,
 		ClientInbox: h.clientHandlers,
 		Host:        hostName,
@@ -1884,6 +1886,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	h.live.ReportStalls(h.broker.ReportStall)
+	h.signals = enginehost.EstimateAccess(st, time.Now)
 	h.machines = &enginehost.MachineReads{Broker: h.broker, Store: st, Live: h.live, Now: time.Now}
 	h.wireListing(ctx, h.controllerHosts, st, logger)
 	h.lost = &enginehost.MachineLoss{

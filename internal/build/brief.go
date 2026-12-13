@@ -44,7 +44,9 @@ const heavyCommandsRule = "Run a build, a test suite or any other command longer
 	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
 	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +
 	"the command's output and exits with the command's exit status. A pipeline is `bash -c '...'`, since the command " +
-	"runs its arguments without a shell."
+	"runs its arguments without a shell. " +
+	"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
+	"omit unknowns and revise from prior pairs, completion errors (actual minus submitted) and `run_estimates`."
 
 // declaredHeading heads the brief's list of the gate-needed changes a task's earlier tries declared.
 const declaredHeading = "Gate-needed changes declared on this task so far:"

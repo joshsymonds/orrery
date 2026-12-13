@@ -144,28 +144,44 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		if err = history.ValidateLinks(); err != nil {
 			return fmt.Errorf("append fleet records: %w", err)
 		}
-		for _, record := range batch.Records {
-			data, encodeErr := proto.Marshal(record)
-			if encodeErr != nil {
-				return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
-			}
-			seq++
-			if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
-				RecordID:  record.RecordId,
-				RequestID: batch.RequestID,
-				Sequence:  seq,
-				BodyTag:   fleet.BodyTag(record),
-				Supersedes: sql.NullString{
-					String: record.SupersedesRecordId,
-					Valid:  record.SupersedesRecordId != "",
-				},
-				RecordPb: data,
-			}); err != nil {
-				return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		return appendValidatedRecords(ctx, queries, history, batch, seq)
+	})
+}
+
+// appendValidatedRecords keeps the feedback index and its journal records in the same head-fenced transaction.
+func appendValidatedRecords(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+	seq int64,
+) error {
+	for _, record := range batch.Records {
+		if record.GetFeedback() != nil && history.Request.Provenance != nil {
+			if indexErr := indexFleetFeedback(ctx, queries, history, record); indexErr != nil {
+				return indexErr
 			}
 		}
-		return nil
-	})
+		data, encodeErr := proto.Marshal(record)
+		if encodeErr != nil {
+			return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
+		}
+		seq++
+		if err := queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
+			RecordID:  record.RecordId,
+			RequestID: batch.RequestID,
+			Sequence:  seq,
+			BodyTag:   fleet.BodyTag(record),
+			Supersedes: sql.NullString{
+				String: record.SupersedesRecordId,
+				Valid:  record.SupersedesRecordId != "",
+			},
+			RecordPb: data,
+		}); err != nil {
+			return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		}
+	}
+	return nil
 }
 
 func loadFleetHistory(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.FleetRequest) (fleet.History, error) {

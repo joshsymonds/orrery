@@ -183,7 +183,13 @@ func (s *evidenceService) CaptureEvidence(
 	case err != nil:
 		return nil, evidenceServiceStoreError(err)
 	}
-	return connect.NewResponse(&v1.CaptureEvidenceResponse{Capture: capture.ID}), nil
+	return connect.NewResponse(
+		&v1.CaptureEvidenceResponse{
+			Capture:   capture.ID,
+			Prior:     capture.Signal.GetPrior(),
+			RequestId: capture.Signal.GetRequestId(),
+		},
+	), nil
 }
 
 // AttachEvidence refuses as unavailable when there is no attacher. Otherwise it attaches the capture to the briefs for
