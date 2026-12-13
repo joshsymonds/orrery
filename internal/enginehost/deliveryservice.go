@@ -104,6 +104,11 @@ func (s *deliveryService) Decide(
 	if validationErr := s.validateAgreement(ctx, msg); validationErr != nil {
 		return nil, validationErr
 	}
+	if !ownerDecision(msg) && msg.GetProposed() != nil {
+		if err := s.pinPlanBases(ctx, msg.GetProposed()); err != nil {
+			return nil, err
+		}
+	}
 	at := s.contracts.contracts.Now()
 	rows, err := s.prepare(ctx, msg, current, director, at)
 	if err != nil {
@@ -114,6 +119,48 @@ func (s *deliveryService) Decide(
 		return nil, deliveryError(err)
 	}
 	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: result}), nil
+}
+
+// pinPlanBases resolves each repository/ref pair once, before the Plan is stored for review.
+// ID-only references inherit their saved pins. Check both supplied bases agree before rewriting either.
+func (s *deliveryService) pinPlanBases(ctx context.Context, plan *v1.DeliveryPlan) error {
+	host, _, err := s.epics.createEnv()
+	if err != nil {
+		return err
+	}
+	type revision struct{ repository, ref string }
+	pins := make(map[revision]string)
+	for _, change := range plan.GetChanges() {
+		if change.GetSpecification() == "" {
+			continue
+		}
+		spec, err := store.DeliverySpecification(change)
+		if err != nil {
+			return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("change %s: %v", change.GetId(), err))
+		}
+		key := revision{change.GetRepository(), change.GetBase()}
+		commit, ok := pins[key]
+		if !ok {
+			if err := checkEpicRepository(ctx, host, key.repository); err != nil {
+				return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("change %s: %v", change.GetId(), err))
+			}
+			commit, err = resolveEpicBase(ctx, host, spec)
+			if err != nil {
+				return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("change %s: %v", change.GetId(), err))
+			}
+			pins[key] = commit
+		}
+		if commit == key.ref {
+			continue
+		}
+		spec.Base = commit
+		data, err := protojson.Marshal(spec)
+		if err != nil {
+			return epicStoreError(err)
+		}
+		change.Base, change.Specification = commit, string(data)
+	}
+	return nil
 }
 
 // A revised agreement passes the same checks as a proposal. Normalize before showing it to the owner, never
