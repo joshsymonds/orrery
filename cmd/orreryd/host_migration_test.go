@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -62,6 +63,11 @@ func hostMigrationEnv(t *testing.T, hostsFile string) (func(string) string, stri
 	return func(key string) string { return env[key] }, root
 }
 
+// Use a fixed session date ahead of the serving daemon's retention cutoff so a tidy tick cannot age out the fixture.
+func hostMigrationActivity() time.Time {
+	return time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
+}
+
 // seedHostMigrationRows writes the store at path as one from before the host column holds it: a pane row and an engine
 // row in a directory of the test's own, both inserted without a host, so each reads the column's default: the empty
 // host.
@@ -84,13 +90,44 @@ func seedHostMigrationRows(t *testing.T, path string) {
 	}{
 		{`INSERT INTO sessions (id, server, pane) VALUES ('pane-row', '', '%1')`, nil},
 		{`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
-			VALUES ('engine-row', '', '', 'engine', ?, 'waiting', '2026-11-22T09:00:00Z')`, []any{dir}},
+			VALUES ('engine-row', '', '', 'engine', ?, 'waiting', ?)`, []any{dir, hostMigrationActivity().Format(time.RFC3339)}},
+		{`INSERT INTO events (session_id, kind, at, payload)
+			SELECT id, ?, ?, json_object('dir', dir, 'state', state) FROM sessions WHERE id = 'engine-row'`,
+			[]any{store.EventEngineAdded, hostMigrationActivity().Unix()}},
 	}
 	for _, seed := range seeds {
 		if _, err := db.Exec(seed.stmt, seed.args...); err != nil {
 			t.Fatalf("seed row: %v", err)
 		}
 	}
+}
+
+func TestHostMigrationSeedSurvivesPrune(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	seedHostMigrationRows(t, path)
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := hostMigrationActivity()
+	control := store.EngineAdd{ID: "stale-control", Dir: t.TempDir(), State: "waiting"}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{control}, now.Add(-store.EventRetention-time.Second)); err != nil {
+		t.Errorf("add stale control: %v", err)
+	} else if err := st.Prune(t.Context(), now); err != nil {
+		t.Errorf("prune without live sessions: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if t.Failed() {
+		return
+	}
+	want := map[string]string{"engine-row": "", "pane-row": ""}
+	if got := sessionHostsAt(t, path); !reflect.DeepEqual(got, want) {
+		t.Fatalf("hosts after prune = %q, want %q", got, want)
+	}
+	t.Log(`prune removed stale-control and retained engine-row and pane-row with empty hosts`)
 }
 
 // sessionHostsAt returns the host of every sessions row of the store at path, by row id. The store must be closed.
