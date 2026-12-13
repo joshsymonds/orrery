@@ -945,28 +945,12 @@ func (c *conn) close() error {
 // executionExit runs only after the publishers have joined. Never fill a
 // forwarded sample's holes with local time, scope totals or helper output.
 func (h *holder) executionExit(exit Exit) Exit {
-	tracker := h.child.pulse
-	if h.cfg.source == runinfo.Forwarded && h.ownsDir() {
-		// The controller may clear a stopped holder before reading its run-info.
-		if final := h.reportedExecution(); final != nil {
-			if tracker == nil {
-				tracker = &pulseTracker{}
-			}
-			tracker.window.complete(final)
-		}
-	}
-	if tracker == nil || h.cfg.source == runinfo.Forwarded && tracker.window.readings == nil {
-		exit.CostUnread = "no destination execution report"
-		return exit
-	}
-	var start, end time.Time
-	var state *os.ProcessState
-	if h.cfg.source == runinfo.Direct {
-		start, end, state = h.child.proc.Execution()
-	}
-	tracker.flushDevices()
-	readings := tracker.window.finish(start, end, state)
-	if h.cfg.source == runinfo.Direct {
+	if h.cfg.source == runinfo.Forwarded {
+		exit.Cost = h.forwardedCost()
+	} else if tracker := h.child.pulse; tracker != nil {
+		start, end, state := h.child.proc.Execution()
+		tracker.flushDevices()
+		readings := tracker.window.finish(start, end, state)
 		readings.Scope.Source = runinfo.Direct
 		if scope, ok := h.cfg.memory.dir(); ok {
 			if held, known := readHeldUsec(filepath.Join(scope, "cpu.pressure")); known {
@@ -975,19 +959,54 @@ func (h *holder) executionExit(exit Exit) Exit {
 		}
 		output := exit.StdoutBytes + exit.StderrBytes
 		readings.Progress.OutputBytes = &output
-	} else {
-		readings.Scope.Source = runinfo.Forwarded
+		exit.Cost = executionCost(readings)
 	}
-	cost := &GateCost{
+	if exit.Cost == nil {
+		exit.CostUnread = "no destination execution report"
+	}
+	return exit
+}
+
+func (h *holder) forwardedCost() *GateCost {
+	tracker := h.child.pulse
+	if h.ownsDir() {
+		// The controller may clear a stopped holder before reading its run-info.
+		if final := h.reportedExecution(); final != nil {
+			if tracker == nil {
+				tracker = &pulseTracker{}
+			}
+			tracker.window.complete(final)
+		}
+	}
+	if tracker == nil {
+		return nil
+	}
+	// Legacy runner pulses measure stalls without a signal. They do not
+	// create an execution record that would mask the scalar run-info cost.
+	stall, measured := tracker.longestStall()
+	if tracker.window.readings == nil {
+		if !measured {
+			return nil
+		}
+		return &GateCost{LongestStallUsec: &stall}
+	}
+	readings := tracker.window.finish(time.Time{}, time.Time{}, nil)
+	readings.Scope.Source = runinfo.Forwarded
+	if readings.Progress.LongestStallUsec == nil && measured {
+		readings.Progress.LongestStallUsec = &stall
+	}
+	return executionCost(readings)
+}
+
+func executionCost(readings *fleetv1.FleetReadings) *GateCost {
+	return &GateCost{
 		Execution:        readings,
 		CPUUsec:          readings.GetCpuUsec(),
 		PeakBytes:        readings.Actual.GetRamBytes(),
 		HeldUsec:         readings.Progress.HeldUsec,
 		LongestStallUsec: readings.Progress.LongestStallUsec,
+		GPU:              executionGPU(readings),
 	}
-	cost.GPU = executionGPU(readings)
-	exit.Cost = cost
-	return exit
 }
 
 func executionGPU(readings *fleetv1.FleetReadings) *GPUUse {

@@ -1280,6 +1280,11 @@ func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 		return result
 	}
 	result.execution = exit.Cost.Execution
+	if result.execution == nil {
+		// Legacy holders tracked the runner's pulse independently of the
+		// local resource counters, which a forwarded gate must discard.
+		result.longestStallUsec = exit.Cost.LongestStallUsec
+	}
 	if result.placed.Runner != "" && result.execution.GetScope().GetSource() != runinfo.Forwarded {
 		result.execution = nil
 		return result
@@ -1292,7 +1297,6 @@ func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 		return result
 	}
 	result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
-	result.longestStallUsec = exit.Cost.LongestStallUsec
 	result.heldUsec = exit.Cost.HeldUsec
 	if use := exit.Cost.GPU; use != nil {
 		result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
@@ -1620,7 +1624,6 @@ func (l gateLedger) destination(
 	entry.Execution = nil
 	entry.Cost = result.Cost
 	entry.Grant = result.grant
-	entry.LongestStallUsec = result.longestStallUsec
 	entry.HeldUsec = result.heldUsec
 	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
@@ -1634,6 +1637,9 @@ func (l gateLedger) destination(
 		applyExecution(entry, r)
 	}
 	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, entry)
+	if entry.Execution == nil || entry.LongestStallUsec == nil {
+		entry.LongestStallUsec = result.longestStallUsec
+	}
 	l.bindDestination(ctx, entry, binding)
 	if result.placed.Machine != "" {
 		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.

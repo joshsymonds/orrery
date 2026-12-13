@@ -354,9 +354,10 @@ not the sum of historical peaks. System/shared heaps are not extra VRAM. Unknown
 
 `process_execution` is optional per process run, not per command spelling or grant. Old rows have no extension.
 New `signal=` samples and `execution=` reports preserve explicit zero separately from omission. A partial result
-never borrows a legacy wrapper counter. Legacy scalar cost still needs its original pair. The exit carries final
-progress and dump references even if a stop clears the directory. A controller-bound journal attempt links the
-readings and pulse in the process insert's transaction; a report cannot choose its own journal identity.
+never borrows a legacy wrapper counter. Legacy scalar cost still needs its original pair. The longest stall from
+legacy runner pulses is kept in microseconds even if that pair is absent; it is not a resource charge. The exit
+carries final progress and dump references even if a stop clears the directory. A controller-bound journal
+attempt links the readings and pulse in the process insert's transaction; a report cannot choose its own journal identity.
 Destination maxima use the authenticated sample ledger over destination start/end, not forwarding host load.
 
 `fleetinventory.Observer` is bound to an already authenticated node or existing SSH connection, never an address

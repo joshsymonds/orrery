@@ -223,6 +223,7 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 
 func TestFleetR3_PulseReplay(t *testing.T) {
 	t.Run("forwarded holder", checkForwardedHolder)
+	t.Run("legacy forwarded stall", checkLegacyForwardedStall)
 	t.Run("overlapping device reports", checkDeviceOverlap)
 	at := time.Unix(300, 0)
 	dir := t.TempDir()
@@ -368,6 +369,45 @@ func TestFleetR3_PulseReplay(t *testing.T) {
 		r.Progress.GetHeldUsec(),
 		r.Devices,
 	)
+}
+
+func checkLegacyForwardedStall(t *testing.T) {
+	dir := t.TempDir()
+	lock, err := Lock(filepath.Join(dir, LockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	tracker := new(pulseTracker)
+	h := holder{
+		cfg:   Config{Dir: dir, source: runinfo.Forwarded},
+		lock:  lock,
+		child: &Child{gate: true, pulse: tracker},
+	}
+	for i, cpu := range []int{0, 0, 0, 2000000, 2000000} {
+		sample, err := runinfo.ParseSample([]byte(startedSample(i+1, 512, fmt.Sprintf("42 1 %d build", cpu))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		obs := reportedObservation(sample)
+		obs.at = time.Unix(int64(100+i), 0)
+		tracker.observe(obs)
+	}
+	writeScopeFile(t, dir, runinfo.FileName, "cpu_usec=2000000\npeak_bytes=512\n")
+	cost := h.withGateCost(Exit{}, nil).Cost
+	if cost == nil || cost.LongestStallUsec == nil || *cost.LongestStallUsec != 3000000 || cost.Execution != nil {
+		t.Fatalf("legacy reported stall at exit: %+v", cost)
+	}
+	writeScopeFile(t, dir, runinfo.FileName, `execution={"cpuUsec":2000000}`)
+	partial := h.withGateCost(Exit{}, nil).Cost
+	if partial == nil || partial.Execution.GetProgress().GetLongestStallUsec() != 3000000 {
+		t.Fatalf("partial final report lost measured stall: %+v", partial)
+	}
+	t.Logf("forwarded stall %d us retained with legacy and partial reports", *cost.LongestStallUsec)
 }
 
 func checkForwardedHolder(t *testing.T) {

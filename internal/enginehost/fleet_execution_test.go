@@ -125,6 +125,22 @@ execution={"attemptId":"untrusted","wallUsec":2000000,"cpuUsec":3000000,"actual"
 		partial.PeakVRAMBytes != nil {
 		t.Fatalf("partial: %+v", partial)
 	}
+	// Old holder records carry the pulse stall alongside unrelated local
+	// scope counters. Only the runner's scalar pair may supply the cost.
+	noisy.Cost.Execution = nil
+	noisy.Cost.LongestStallUsec = proto.Int64(7000)
+	legacy := save("machine=worker\ncpu_usec=4200\npeak_bytes=8192\n")
+	if legacy.LongestStallUsec == nil || *legacy.LongestStallUsec != 7000 || legacy.Execution != nil ||
+		legacy.Cost == nil || legacy.Cost.CPUUsec != 4200 || legacy.Cost.PeakBytes != 8192 ||
+		legacy.HeldUsec != nil || legacy.GPU != nil {
+		t.Fatalf("legacy forwarded cost and stall: %+v", legacy)
+	}
+	unpriced := save("")
+	if unpriced.LongestStallUsec == nil || *unpriced.LongestStallUsec != 7000 || unpriced.Cost != nil ||
+		unpriced.HeldUsec != nil || unpriced.GPU != nil {
+		t.Fatalf("legacy forwarded stall without cost: %+v", unpriced)
+	}
+	t.Logf("legacy box stall=%d us with and without runner cost, wrapper counters excluded", *legacy.LongestStallUsec)
 	// A stop has already lost its holder directory. The exit wire alone
 	// carries the last reported sample and dump through the ruling path.
 	last := &fleetv1.FleetReadings{
