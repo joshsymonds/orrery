@@ -1,7 +1,7 @@
 # Private fleet proof, version 1
 
 An exercise joins ordinary [fleet work](fleet.md) and independently observed facts. It is not a new kind of grant.
-This interface release installs **no executor, reader or provider adapter**. Both RPCs default to `Unavailable`.
+Both RPCs default to `Unavailable`. The driver does not activate execution, install new authority or start a provider.
 `prooftest.FourSlots` requires a test handle and returns fresh invented data: four projects on one board, not a complete
 scenario or an installation source. Neither a fixture nor absence proves a live run.
 
@@ -36,6 +36,53 @@ able to exercise. Verification has no control client.
 * **Composition:** wire `Driver` to these adapters and `Sealer` behind control; wire only an authorized `Reader` to
   the receipt service. Do not import test builders. Keep raw state, operator credentials and the private launcher
   on the controller. Reads and reports must require no work grant, writes, migrations, remote access or credentials.
+
+## Starting and stopping an exercise
+
+On vermissian, **outside a work grant**, use the existing authenticated operator session to invoke
+`FleetProofControl.ExerciseFleet` with `{scenario: {version: 1, scenarioId: "quartet"}, exerciseId: "run-amber"}`
+(invented IDs). Use a fresh key only for a genuinely new exercise. This is a controller operation, not
+`orrery command run`, an evidence capture, a step tool or an instruction to launch a box. A receipt means
+**published**, not proven. Verify it separately.
+
+Before enabling `enginehost.ProofControl`, supply `ProofController` with the session and current grant lookup,
+private installed references, ordinary nonblocking Warden queue, journal, active negotiation and current guard,
+probe and observation readers. Use `fleet.LocalBinder` and independent `Deployment.Current` with `fleetproof.Runner`.
+Provide its private owner-only state directory outside repositories, injected clock, redaction projector and sealer.
+The dormant reader cannot authorize execution. If any capability is missing or stale, correct the installation;
+there is no command-run fallback. Queue inspection must read the pinned profile and current private policy for each
+occurrence, including hard limits, game-free inputs, output and dump restrictions. Do not substitute predicted
+placement, cached availability or a quote for spending authority. The existing guard must still enforce one spot
+instance, current budget and SSH reach at use. No controller worker, credential transfer, remote game input,
+on-demand capacity, second box or new launcher is permitted.
+
+The installed `Program` names workload IDs, not commands. Map the game-free device oracle and source gate to one
+slot, strict game-free source and full suite plus synthetic site-bound denial probe to another, both Orrery checks
+to a third, and a previously unrelated existing command with one fleet declaration to the fourth. Supply distinct
+occurrences for compatible load, competing exclusivity, progress under handoff, disposable stall with permitted
+dump, separate disposable loss and the measured repeat of the compatible invocation. The controller must resolve
+the same occurrence IDs, keys and original bindings on recovery. `InvocationDigest` hashes deterministic v1
+`FleetRequest` bytes with only argv populated. The probe is a **non-dispatchable** policy request; no input is sent.
+Enqueue all competitors without awaiting decisions. Only after successful measured work and independent acceptance
+is the distinct repeat submitted. Estimate correction belongs to the normal requester. Warden alone decides
+admission, placement, next looks, relief, loss recovery and retirement.
+
+Buffer exercise events before the first enqueue. `Next` waits for journal or independent source changes, not a
+poll timer. Keep collection open through confirmed disappearance, fenced late return, replacement result,
+collection, billing and observed idle retirement to zero. Keep durable source snapshots, including superseded and
+failed observations, available by exercise ID. A failed list or disconnect is not disappearance. End collection
+explicitly to seal the available evidence, including gaps. If an isolated disposable attempt never becomes safe,
+leave interruption unproven. `InterruptIf` must hold the actual operator fence through the final check **and**
+effect; do not implement it as a separate check then a kill.
+
+Cancellation is **not rollback**. Stop the control call to stop driving new actions, not to cancel already queued
+work. Leave ordinary holders, Warden and collection running. Do not delete the synced claim or intent files. A
+duplicate control call refuses the key. After a lost reply check for the immutable publication by ID first. For an
+unpublished claim, use the same authorized controller dependencies and `Runner.Recover` with the original request
+after the first writer exits. Recovery compares the private binding fingerprint, reads all occurrence histories
+and looks up the exact intervention; it can seal but never submit or interrupt. Changed pins, damaged state or
+unresolved effects require operator reconciliation, not a new ID to retry. Never infer that a missing reply means
+nothing happened.
 
 ## What the receipt joins
 
