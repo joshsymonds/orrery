@@ -27,10 +27,15 @@ failed countercheck exits nonzero without trying another source or executing loc
 
 `--origin HOST` optionally checks configured reach in either mode. This is a topology question, **not** proof of
 identity. With classes available each route must name a class; origin-only routes need a reachable fixed member.
-The CLI reads existing private files and a read-only store snapshot where available. No class inventory, authenticated
-observations, capability catalog, private output policy or price data is invented from the declaration. Missing facts
-remain unavailable. Unknown capability fields are errors; symbolic matches require an independent catalog before
-use. The offline controls use only synthetic facts and are checked by the same constraints as real candidates.
+The CLI reads existing private files and a read-only store snapshot where available. If the store is missing, busy
+or predates the complete fleet snapshot, the explanation says **recorded observations unavailable**. That does not
+mean the fleet is empty. Private configuration, declaration pins and synthetic checks still apply. A damaged current
+snapshot stops validation with a redacted error, not a local fallback.
+
+No class inventory, authenticated observations, capability catalog, private output policy or price data is invented
+from the declaration. Missing facts remain unavailable. Unknown capability fields are errors; symbolic matches
+require an independent catalog before use. The offline controls use only synthetic facts and are checked by the
+same constraints as real candidates.
 Each negative must match its own cause and field. Device checks enumerate identities; the offline simulator refuses
 more than 1024 synthetic devices rather than allocating an untrusted integer count or silently weakening a minimum.
 
@@ -227,8 +232,12 @@ and match a live spot instance from that class's configured launcher. The contro
 newly listed name nor a second spelling for an ID creates a binding. With no bindings the files still describe the
 private topology, but no candidate is authorized.
 
-Pass `store.NewReader` for the controller database. Its `FleetInventory` transaction reads recorded instance states,
-heartbeats and latest health together. `StoreUnavailable` distinguishes missing or busy storage from an empty read.
+Pass `store.NewReader` for the controller database. `FleetInventory` checks the applied Goose version and SQLite
+schema in the same read-only transaction that reads instance states, heartbeats and latest health. It never creates,
+migrates or repairs the database. `host_reports` arrived in migration 173, `host_health` in 187 and `fleet_hosts`
+in 221. A matching earlier schema lacks a complete snapshot: `StoreUnavailable` is true as for a missing or busy
+store, and no partial readings are used. A successful current read with zero rows leaves it false. Inconsistent
+schemas, invalid records and other read errors remain failures.
 Historical host readings and protocol advertisements lack incarnation pins and stay separate from authenticated
 observations. Aggregate video memory is not a per-device measurement. Non-gone names not accounted for by the
 trusted adapter remain unresolved occupancy, including launches in progress. A matching name contributes listing
@@ -297,3 +306,123 @@ Adapters must check ownership, linkage, supersession and pins before accepting w
 by reading ordered histories, retaining unresolved effects and live reservations before considering new grants. Never
 replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
 The down migration drops only these new tables and their data; do not use it to recover live work.
+
+## Private granted-attempt transport (dormant)
+
+`internal/fleettransport` executes **one already granted attempt** when called explicitly. Nothing connects it to
+live dispatch. Packaging does not advertise an executor, change the node transport, open a listener, grant reach,
+change fleet settings or authorize a retry. Missing trusted inputs or an unavailable adapter mean refusal, not
+execution on the controller or fallback to another route.
+
+- `NewExecutor(ExecutorConfig)` binds the journal controller to the real binder, checker, source builder, checked
+  routes, private intent store and verified returns. Supply the journal, current private authority, bootstrap busy
+  binding, a private durable directory and pinned executables. Call `Execute` with the original binding, grant,
+  selected route, explicit source inputs and optional observer. Neither the executable location nor authority comes
+  from the project. A disconnect ends the subscription, not destination ownership.
+- The Linux package installs `orrery-fleet-worker` beside the other binaries. Pin the **installed** standalone image's
+  SHA-256 and version independently. The launcher verifies and seals it before execution. The only entry is
+  `fleet-stdio`; a private launcher must supply a connected destination-owner descriptor (4; 3 reserved for the
+  image). No named socket or credentials travel. `LocalSession` supplies that handoff on an existing local route.
+  The existing SSH bootstrap can transfer a verified image but does not confer owner access. Without the handoff the
+  helper exits silently. R9 still has to bind actual callers, private launchers, authority and destination lifetimes
+  on existing reach. This is R7 build proof, not R10–R12 live evidence.
+- The trusted destination constructs one `NewWorker(ctx, WorkerConfig)` per private root and shares it across
+  `Worker.Serve` sessions. Recovery precedes service. Supply independently observed identity, per-frame authority
+  and private policy. Provision the pinned isolation runner and a locked tool export outside the checkout. Verify
+  the staged lock, runner and measured closure against the pins before launch, including on cache reuse. Scope the
+  cache by project, trust domain and closure. Do not expose the export source, authority, local inputs from another
+  machine or controller state to the command.
+- For recovery, restore both private roots and the journal; enumerate `Pending` (includes tombstones), inspect
+  `ReadReceipt` and match history by request, attempt and incarnation. `Reconcile` reconnects and resumes verified
+  custody; `Cancel` explicitly stops pending or running work. Do not resubmit, hand-delete a spool or free a lease
+  because the link died. Keep unreachable residue until cleanup or verified destruction; refer uncertain effects to
+  Warden. Report only redacted progress, typed status, identities, measurements and receipt digests, never raw logs,
+  dumps, paths or private inputs. Use `ReadResult` and `OpenResult` for committed returns only.
+
+### Stdio v1
+
+`proto/orrery/fleettransport/v1/transport.proto` is a separate Go-to-Go protocol, not a service, node `Work` or
+nested opaque payload. Each direction carries a sequence of `Frame`s: four-byte unsigned big-endian payload length
+(1 through 4 MiB inclusive), then exactly that many bytes of deterministic Go protobuf. Version must equal 1. One
+writer per direction. `ReadFrame` bounds the length before allocation; `WriteFrame` validates before writing. A
+partial prefix or body, noncanonical encoding (including merged or competing operations), absent operation, unknown
+field even in a shared nested message, unknown enum number or incompatible version ends the link. Do not scan for
+another frame. EOF between frames ends the session, **not** the command. Never log frames, raw errors or payloads.
+
+The controller opens an existing authenticated worker route. Before any work data, `Hello` carries a fresh challenge;
+`Ready` echoes it with the measured helper, runner and machine incarnation. Neither frame has a fence. Compare to
+independent current observations and private pins; the echo alone does not authenticate a worker. Repeat on every
+connection. All other frames have the identical `Fence`: opaque request, board ID and generation (present even at
+zero), grant ruling, grant, lease record, holder, attempt, machine and incarnation, and manifest SHA-256. No repository
+keys, addresses, credentials, private roots, service configuration or journal travel. The endpoint must check direction,
+phase, required fields, identities, current authority and content even after successful decoding. A `Refusal` carries
+a typed reason only; a malformed or unauthenticated session can just close.
+
+1. `Prepare` binds the manifest. `ManifestSHA256` hashes its deterministic protobuf bytes (no length prefix), not the
+   R1 digest of all repository inputs. Include exact pins, origin restriction, literal argv, tree, regular files with
+   Git modes and OIDs, optional requested base and merge base with approved comparison objects, ordered edits including
+   deletion, portable inputs, opaque origin-local input IDs, installed tree digest, expected tool closure, cache scope,
+   output paths, aggregate limit, delivery and dump rules, selected devices and lease expiry when set. A missing limit
+   is not a zero allowance. Files below the selected tree use literal relative paths; R1 lock paths stay repository
+   relative. Hashes use lowercase hex SHA-256; Git OIDs retain the repository's object format.
+2. Wait for durable staging `Status` before `Upload`. Chunk offsets are byte positions from zero in one declared blob
+   identified by digest. Send contiguous bytes once per digest; empty blobs need no chunk. Reject gaps, excess, bad
+   lengths, hash conflicts and incomplete membership. `Launch` seals the upload and requests a single launch, not a
+   shell. The supervisor reports `Status` through provisioning, running and collection. A repeated command can report
+   the existing state, never create a second scope.
+3. `Inspect` requests current status and any retained terminal receipt. `Resume` subscribes from the next verified
+   byte of each redacted stream. `Progress` offsets count **redacted** bytes per channel; `Pulse` carries scoped R1
+   readings. Missing measurements remain absent, distinct from measured zero. Reopen from durable offsets, not the
+   last send. `Receipt` binds final stream hashes and lengths, actual source, base, closure, status, measurements and
+   permitted artifact evidence to the fence. `ReceiptSHA256` hashes the deterministic **whole receipt Frame** without
+   its prefix. Exit 75, for example, is a process status, not a transport error.
+4. `Collect` names that receipt, a returnable digest and offset. `Download` ends at the independently checked size.
+   Validate both directions including cumulative limits and paths. Never send local-only bytes even via diagnostics.
+   Redact before spooling and check again before presentation; refuse unsafe exact reports rather than rewrite them.
+   `Acknowledge` cites the committed result ID or an explicitly authorized discard of an unpublishable return.
+   `Collected` echoes the durable disposition. `Cleanup` requests disposal; `Cleaned` proves it, not merely receipt
+   of the request. Persist those answers outside transient storage for repeated queries.
+
+### Composition and custody
+
+These are the adapter entry signatures for independent implementations. The interfaces and local inputs live in
+`internal/fleettransport/contract.go`; the constructors below implement the boundaries used by the dormant assembly.
+Both sides take injected `Hooks` for time and signal-driven
+phase barriers. Never treat a barrier, clock reading or timeout as proof of progress, exit, cleanup or loss.
+
+| Adapter boundary | Inputs and responsibility |
+| --- | --- |
+| `NewBuilder(SourceConfig) Builder`, `NewInstaller() Installer` | Controller uses `fleet.LocalBinder.Revalidate` and `fleet.LocalResolver` implementing `fleet.Snapshotter`. Approve each use of every blob, mode and comparison object, including both revisions, metadata and explicit changes. No ambient delta, installed-ref code or history pack. Refuse an inexact Git comparison. Controller closes `Blobs` and readers. Installer verifies the complete set in the fresh owned root; resolve site-bound inputs only at the authenticated origin. |
+| `NewTools(Hooks) Tools`, `NewRuntime(Hooks) Runtime` | Worker `Policy` supplies locked provisioning, independent expected closure, entry, runner, environment, device mapping and trust domain. Verify cold or reused tools before project code. Isolate argv, mounts, network, secrets and devices; own attempt caches or isolate shared caches by project, trust domain and tool pins. Reserve a unique scope before launch, drain guarded pipes, observe descendants and persist exit. |
+| `NewEgress() Egress`, `NewResultStore(privateRoot string) ResultStore` | Worker opens a private `Spool` for redaction, live replay, sealing and collection. Controller `Import` verifies before forwarding observations or sealing immutable `Staged` evidence. Close drops handles, not durable data. Reclaim only uncommitted owned sets under exclusion with publishers; never delete committed or uncertain evidence. |
+| `NewSupervisor(WorkerConfig) Supervisor`, `NewStdio(WorkerAuthority, Supervisor) Stdio` | Session validates identity and operations. Destination supervisor, independent of the session, holds `State[Ownership]`, busy marker, workspace, upload and return spools and process scope. Recover before serving. Local policy and authority never come from a manifest. |
+| `NewLinker(LinkConfig) Linker` | Recheck exact private endpoint, worker role, origin, helper integrity and freshness on local or existing SSH reach. No forwarding or project executable. `Bootstrap` owns any temporary helper by fence until verified cleanup. Controller closes the duplex link; this reaps only session resources. |
+| `NewController(ControllerConfig) Controller` | Compose `fleet.Journal`, binder, `fleet.Checker`, private authority, destruction verifier, intent state, builder, linker and result store. Check the selected `fleet.Candidate` without counting this holder twice or hiding other reservations. Only Warden supplies the grant and later release ruling. |
+
+### Fences, interruption and restart
+
+- `Execute` checks the immutable binding and current board, ruling, lease, holder, grant, attempt and incarnation in
+  journal order. Save `Intent` **before bootstrap or any remote effect**. Each side owns a separate private durable
+  `State` keyed by request and attempt, with revision-checked updates, no replacement of a fence, and terminal
+  tombstones. The worker records exclusive ownership before mutation, acquires persistent busy protection before
+  staging and retains it across disconnects through collection and safe disposal. Persist the scope before `Start`.
+- Losing a reply, even before the first acknowledgment, leaves possible effects. `Reconcile` rereads history and
+  authenticated destination state, never calls `Launch`. Distinguish proven never-started, matching live, exited and
+  unknown by actual scope and durable records. Reattach or collect without replay. `Cancel` persists a request, fences
+  pending launch, stops and drains only matching descendants and reconciles an exit race. Context cancellation or
+  session loss alone proves neither cancellation nor completion.
+- Contact can succeed before `Prepare` reaches the worker. With no ownership, `Inspect` reports `NOT_STARTED`
+  without reserving the attempt. An authorized `Cancel` or `Cleanup` must win the same fenced ownership creation
+  as `Prepare` before replying. It records a terminal tombstone with no manifest, workspace, scope, busy marker or
+  collection. This bars delayed work and preserves the same `Cleaned` receipt across lost replies and restart.
+  The controller still requests and verifies that receipt and disposes of bootstrap before clearing residue.
+- Recheck ownership and pins before publication. Append result, readings and immutable evidence references in one
+  expected-sequence journal batch. A lost append reply requires reading that exact commit before acknowledgment,
+  reclamation or `ReadResult`/`OpenResult`. `ReadReceipt` exposes safe status separately. Supersession fences late
+  publication and release, not responsibility for residue. Never acknowledge success for a discarded result.
+- On success, failure, cancellation or restart, preserve an uncollected return until disposition. Remove only owned
+  transient data after proving the scope empty, then release busy protection and persist cleanup proof. Reconcile lost
+  acknowledgments by identity. Retain inaccessible residue for that incarnation until verified cleanup including
+  bootstrap or independent authenticated destruction evidence. A missing link or stale listing is not evidence.
+  `Settle` requires the matching **current** Warden release ruling and expected head, never a cleanup report alone.
+  Report unresolved effects to Warden; the transport makes no placement, replay or retry decisions.

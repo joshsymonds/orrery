@@ -295,3 +295,21 @@ type localHosts struct {
 func (h localHosts) Host(_ string) (Host, error) {
 	return h.local, nil
 }
+
+// FinishGroup waits for the cleanup of an exited child. A remote host can
+// keep its durable request alive until the owner of the grant detaches.
+// Local process operations are synchronous.
+func FinishGroup(ctx context.Context, host Host, dir string) error {
+	var err error
+	if remote, ok := host.(interface {
+		KillLeftoversContext(context.Context, string) error
+	}); ok {
+		err = remote.KillLeftoversContext(ctx, dir)
+	} else {
+		err = host.KillLeftovers(dir)
+	}
+	if err != nil {
+		return fmt.Errorf("finish process group in %s: %w", dir, err)
+	}
+	return nil
+}

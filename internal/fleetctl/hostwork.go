@@ -44,8 +44,8 @@ func hostKind(kind string) bool {
 //
 // When ctx ends first, the item is cancelled. An item no Take has sent is settled on the controller with a Result of code
 // canceled, and is never sent. An item a Take has sent gets a cancel Work that names it, which the host carries out, and the
-// item is not sent again: the cancel's Result settles the item too. CallHost then fails with an *UnavailableError that names
-// host and when it was last heard.
+// item is not sent again: the cancel's Result settles the item too. CallHost reports the unconfirmed outcome and names
+// the host as unavailable only if its report is stale or missing.
 //
 // A write Work is the exception. It is stored as an item of the follow its Write names, so that the controller knows which
 // session's writes the host has applied, and when ctx ends first it is not cancelled: the item stays unsettled for a Take to send
@@ -263,7 +263,7 @@ func (k *Keeper) queueHost(
 }
 
 // awaitResult waits until the host answers item id, which waiting waits on, and returns its Result. When ctx ends first, the item
-// is cancelled, as cancelHost cancels it, and awaitResult returns an *UnavailableError unless a Result settled the item in the
+// is cancelled, as cancelHost cancels it, and awaitResult reports the missing answer unless a Result settled the item in the
 // meantime, which it then returns.
 func (k *Keeper) awaitResult(ctx context.Context, host string, id int64, waiting *waiter) (*fleetv1.Result, error) {
 	select {
@@ -279,7 +279,7 @@ func (k *Keeper) awaitResult(ctx context.Context, host string, id int64, waiting
 	if result != nil {
 		return result, nil
 	}
-	return nil, k.unavailable(bg, host)
+	return nil, k.unanswered(bg, host, ctx.Err())
 }
 
 // cancelHost ends the wait of waiting on item id, whose caller's ctx has ended. A Result that settled the item first is returned,

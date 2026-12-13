@@ -357,6 +357,12 @@ func (e *Exec) ExitRecord(dir string) (hostexec.Exit, bool) {
 func (e *Exec) KillLeftovers(dir string) error {
 	ctx, cancel := e.host.bound(context.Background())
 	defer cancel()
+	return e.KillLeftoversContext(ctx, dir)
+}
+
+// KillLeftoversContext keeps a single inbox item across disconnects. The
+// holder's durable exit remains available until the controller clears it.
+func (e *Exec) KillLeftoversContext(ctx context.Context, dir string) error {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{HolderDir: dir}}}
 	_, err := e.host.call(ctx, "kill leftovers", work)
 	return err
@@ -365,8 +371,8 @@ func (e *Exec) KillLeftovers(dir string) error {
 // call runs work for op on the host through the Keeper, and returns the Result the host gives it. The Keeper stores the Work
 // whether or not the host holds an open Take and whether or not it is behind, and the call waits for the host's answer however
 // long the host is away, so it ends only when the host answers or ctx ends. A Result that is not ok is returned with the error
-// it names, so a caller may accept a failed Result that carries an answer it adopts. When ctx ends first, the error matches
-// holderhost.ErrUnreachable and names the host.
+// it names, so a caller may accept a failed Result that carries an answer it adopts. A recent report distinguishes a missing answer
+// from a host that has stopped reporting.
 func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	res, err := h.cfg.Keeper.CallHost(ctx, h.cfg.Name, work)
 	if err != nil {

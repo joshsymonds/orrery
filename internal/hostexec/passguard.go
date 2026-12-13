@@ -246,3 +246,9 @@ func (g guardedHost) ExitRecord(dir string) (Exit, bool) {
 func (g guardedHost) KillLeftovers(dir string) error {
 	return g.wrap("KillLeftovers", g.host.KillLeftovers(dir))
 }
+
+// KillLeftoversContext preserves the grant owner's cleanup lifetime.
+func (g guardedHost) KillLeftoversContext(ctx context.Context, dir string) error {
+	g.note(ctx, "KillLeftovers")
+	return g.wrap("KillLeftovers", FinishGroup(ctx, g.host, dir))
+}

@@ -21,6 +21,7 @@ public  final class UsageReadingsResponse extends
   private UsageReadingsResponse() {
     readings_ = emptyProtobufList();
   }
+  private int bitField0_;
   public static final int READINGS_FIELD_NUMBER = 1;
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading> readings_;
   /**
@@ -157,6 +158,73 @@ public  final class UsageReadingsResponse extends
   private void removeReadings(int index) {
     ensureReadingsIsMutable();
     readings_.remove(index);
+  }
+
+  public static final int ACCOUNT_SNAPSHOT_FIELD_NUMBER = 2;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot accountSnapshot_;
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   */
+  @java.lang.Override
+  public boolean hasAccountSnapshot() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot getAccountSnapshot() {
+    return accountSnapshot_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.getDefaultInstance() : accountSnapshot_;
+  }
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   */
+  private void setAccountSnapshot(io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot value) {
+    java.util.Objects.requireNonNull(value);
+    accountSnapshot_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeAccountSnapshot(io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot value) {
+    java.util.Objects.requireNonNull(value);
+    if (accountSnapshot_ != null &&
+        accountSnapshot_ != io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.getDefaultInstance()) {
+      accountSnapshot_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.newBuilder(accountSnapshot_).mergeFrom(value).buildPartial();
+    } else {
+      accountSnapshot_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   */
+  private void clearAccountSnapshot() {
+    accountSnapshot_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsResponse parseFrom(
@@ -410,6 +478,77 @@ public  final class UsageReadingsResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    @java.lang.Override
+    public boolean hasAccountSnapshot() {
+      return instance.hasAccountSnapshot();
+    }
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot getAccountSnapshot() {
+      return instance.getAccountSnapshot();
+    }
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    public Builder setAccountSnapshot(io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot value) {
+      copyOnWrite();
+      instance.setAccountSnapshot(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    public Builder setAccountSnapshot(
+        io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.Builder builderForValue) {
+      copyOnWrite();
+      instance.setAccountSnapshot(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    public Builder mergeAccountSnapshot(io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot value) {
+      copyOnWrite();
+      instance.mergeAccountSnapshot(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Absent on legacy servers. Never add these samples to readings or to request totals.
+     * </pre>
+     *
+     * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+     */
+    public Builder clearAccountSnapshot() {  copyOnWrite();
+      instance.clearAccountSnapshot();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.UsageReadingsResponse)
   }
   @java.lang.Override
@@ -426,11 +565,14 @@ public  final class UsageReadingsResponse extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "readings_",
             io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading.class,
+            "accountSnapshot_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0001\u0000\u0001\u001b";
+              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0001\u0000\u0001\u001b\u0002\u1009" +
+              "\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

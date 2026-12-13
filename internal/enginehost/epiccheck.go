@@ -133,22 +133,24 @@ func epicBaseNotCommit() error {
 // non-zero for a name it cannot resolve, so any failure of the check after the fetch means the base is not a commit
 // there.
 func checkEpicBase(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
+	_, err := resolveEpicBase(ctx, host, contract)
+	return err
+}
+
+// resolveEpicBase gives proposal and execution the same commit resolution and fetch behavior.
+func resolveEpicBase(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) (string, error) {
 	base := contract.GetBase()
 	if isBlank(base) {
-		return &epicFieldError{field: "base", reason: epicReasonEmpty}
+		return "", &epicFieldError{field: "base", reason: epicReasonEmpty}
 	}
-	notCommit := epicBaseNotCommit()
 	if err := fetchMissingRevision(ctx, host, contract.GetRepository(), base); err != nil {
-		return notCommit
+		return "", epicBaseNotCommit()
 	}
-	_, err := stepGit(
-		ctx, host, contract.GetRepository(),
-		"rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}",
-	)
+	commit, err := stepGitResolve(ctx, host, contract.GetRepository(), base)
 	if err != nil {
-		return notCommit
+		return "", epicBaseNotCommit()
 	}
-	return nil
+	return commit, nil
 }
 
 // checkEpicGates returns the gates the contract defines, each one gates.Define builds from its data. A gate Define

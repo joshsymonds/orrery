@@ -90,6 +90,12 @@
             # The default check covers only subPackages, so the webui tests run here against the embedded page.
             postCheck = ''
               go test ./internal/webui
+            '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              go test ./cmd/orrery-fleet-worker
+            '';
+            # The cold Linux bootstrap accepts only standalone, non-PIE ELF images.
+            postBuild = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              CGO_ENABLED=0 go build -buildmode=exe -o "$GOPATH/bin/orrery-fleet-worker" ./cmd/orrery-fleet-worker
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. A release's update step reads it beside a running unit's exe

@@ -22,7 +22,11 @@ func fleetCommand(ctx context.Context, args []string, out io.Writer, getenv func
 	if len(args) == 0 || args[0] != "validate" {
 		return usagef("fleet: expected validate --explain FILE, exercise or verify")
 	}
-	in, err := fleetInspection(args[1:])
+	return validateFleet(ctx, args[1:], out, getenv)
+}
+
+func validateFleet(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
+	in, err := fleetInspection(args)
 	if err != nil {
 		return err
 	}
@@ -59,6 +63,9 @@ func fleetCommand(ctx context.Context, args []string, out io.Writer, getenv func
 		len(in.Inventory.Pools),
 		in.Inventory.StoreUnavailable,
 	)
+	if in.Inventory.StoreUnavailable {
+		fmt.Fprintln(&text, "Controller: recorded observations unavailable; fleet size unknown.")
+	}
 	if in.Inventory.Classes == nil || in.Inventory.Facts.Origin.Host == "" {
 		fmt.Fprintln(
 			&text,
