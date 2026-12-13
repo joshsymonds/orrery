@@ -57,8 +57,11 @@ func (receipt *ownerRecord) decode() (Ownership, error) {
 		Root:      receipt.Root,
 		SpoolRoot: receipt.Spool,
 		BusyID:    receipt.Busy,
-		Plan:      Plan{Fence: new(wire.Fence), Manifest: new(wire.Manifest)},
+		Plan:      Plan{Fence: new(wire.Fence)},
 		Status:    new(wire.Status),
+	}
+	if len(receipt.Manifest) > 0 {
+		recorded.Plan.Manifest = new(wire.Manifest)
 	}
 	if len(receipt.Receipt) > 0 {
 		recorded.Receipt = new(wire.Receipt)
@@ -76,8 +79,11 @@ func (receipt *ownerRecord) decode() (Ownership, error) {
 			}
 		}
 	}
-	if receipt.ScopeID != "" {
+	if receipt.ScopeID != "" || receipt.Incarnation != "" {
 		recorded.Scope = Scope{ID: receipt.ScopeID, Incarnation: receipt.Incarnation, Fence: recorded.Plan.Fence}
+	}
+	if recorded.Plan.Manifest == nil && (receipt.Revision != 1 || !validCheckpoint(recorded)) {
+		return Ownership{}, ErrFrame
 	}
 	return recorded, nil
 }
@@ -93,9 +99,37 @@ func (receipt *ownerRecord) fields(recorded Ownership) map[proto.Message]*[]byte
 	}
 }
 
+// There is no manifest or directory token to cross-check on restart. Bind
+// the no-work receipt identity to the entire fence and its terminal facts.
+func noWorkID(recorded Ownership) (string, error) {
+	fence := recorded.Plan.Fence
+	completed := recorded.Cleanup.GetCompleted()
+	if !completeFence(fence) || !knownMessage(fence.ProtoReflect()) || !completed.IsValid() {
+		return "", ErrFrame
+	}
+	digest, err := messageDigest(fence)
+	if err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("unprepared:%s:%t:%d:%d", digest, recorded.Status.GetCancelRequested(),
+		completed.Seconds, completed.Nanos)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key))), nil
+}
+
+func validNoWork(recorded Ownership) bool {
+	id, err := noWorkID(recorded)
+	return err == nil && recorded.Owner == id && recorded.Root == "" && recorded.SpoolRoot == "" &&
+		recorded.BusyID == "" && recorded.Scope == (Scope{}) && recorded.Receipt == nil && recorded.Collection == nil &&
+		knownMessage(recorded.Status.ProtoReflect()) && recorded.Status.Available == nil &&
+		recorded.Status.ReceiptSha256 == "" && knownMessage(recorded.Cleanup.ProtoReflect()) && validCleanup(recorded)
+}
+
 // Validate the retained return and its disposition before reattaching. A
 // tombstone must prove the entire cleanup for this owner, not just exist.
 func validCheckpoint(recorded Ownership) bool {
+	if recorded.Plan.Manifest == nil {
+		return validNoWork(recorded)
+	}
 	if recorded.Receipt != nil {
 		digest, err := ReceiptSHA256(recorded.Plan.Fence, recorded.Receipt)
 		if err != nil || digest != recorded.Status.ReceiptSha256 || !boundReceipt(recorded.Plan, recorded.Receipt) {
@@ -162,6 +196,14 @@ func (s ownershipFiles) List(context.Context) ([]Key, error) {
 	return keys, nil
 }
 
+func validOwnershipChange(current uint64, prev, next Ownership) bool {
+	if next.Plan.Manifest == nil {
+		return current == 0 && validCheckpoint(next)
+	}
+	return current == 0 ||
+		prev.Owner == next.Owner && proto.Equal(prev.Plan.Fence, next.Plan.Fence) && prev.Cleanup == nil
+}
+
 func (s ownershipFiles) Save(
 	ctx context.Context,
 	key Key,
@@ -180,9 +222,7 @@ func (s ownershipFiles) Save(
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 0, err
 	}
-	if expected != current || ownerKey(next.Plan.Fence) != key ||
-		current != 0 &&
-			(prev.Owner != next.Owner || !proto.Equal(prev.Plan.Fence, next.Plan.Fence) || prev.Cleanup != nil) {
+	if expected != current || ownerKey(next.Plan.Fence) != key || !validOwnershipChange(current, prev, next) {
 		return 0, ErrFrame
 	}
 	record := ownerRecord{
