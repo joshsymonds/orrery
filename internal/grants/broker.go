@@ -2067,9 +2067,11 @@ func gateSliceCPUPercent(prev, cur hostSample) float64 {
 	if !prev.read || !cur.read {
 		return 0
 	}
+	// Only two legacy reports use broker time. Never splice a destination
+	// counter interval onto a legacy baseline, or vice versa.
 	elapsed := cur.at.Sub(prev.at)
-	if cur.state.Sample != nil || prev.state.Sample != nil {
-		current, old := cur.state.Sample, prev.state.Sample
+	current, old := cur.state.Sample, prev.state.Sample
+	if !legacyGateReport(current) || !legacyGateReport(old) {
 		if !sameCounters(current, old) {
 			return 0
 		}

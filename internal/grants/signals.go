@@ -102,6 +102,13 @@ func (b *Broker) lastSampleLocked(host string) hostSample {
 	return b.samples[host]
 }
 
+// legacyGateReport recognizes both an absent sample and the clock-only
+// placeholder HealthSample makes for a timed report without one.
+func legacyGateReport(s *fleetv1.FleetSample) bool {
+	return s == nil || (s.Source == "node" && s.Machine == nil && s.BootId == "" && s.SampleId == "" &&
+		s.Missing["sample"] != "")
+}
+
 // HealthSample detaches a reading from the inbox. For legacy timed reports,
 // expose the two clocks and absence, not presence inferred from scalar defaults.
 func HealthSample(h *fleetv1.Health, received time.Time) *fleetv1.FleetSample {

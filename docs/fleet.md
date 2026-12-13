@@ -355,7 +355,10 @@ only those side tables and their indexes; it does not rewrite health, process ro
 ages, machine and boot identity, busy cores, available bytes, PSI, OOM kills, devices and network. A negative
 observation age indicates clock skew. An age beyond the existing node offline interval is marked stale, not
 turned into a fresh zero or used as a new admission rule. An old timed health identifies the clocks but supplies
-no presence-aware measurements. A missing boot identity cannot bind a node observation. The controller stamps
+no presence-aware measurements. Two reports without destination samples still give the gate slice's CPU
+share over the broker poll interval. With destination samples the share uses observation time and requires
+matching machine, boot and source. Switching between the two starts a new baseline.
+A missing boot identity cannot bind a node observation. The controller stamps
 the receipt and indexes the authenticated node's existing health row in the same transaction. Machine history
 keeps per-sample detail in its receipt buckets; a partial report contributes detail, not zero legacy totals.
 

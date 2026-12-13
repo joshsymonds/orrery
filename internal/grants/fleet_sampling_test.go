@@ -106,6 +106,56 @@ func TestFleetR3_SamplingLifetime(t *testing.T) {
 	t.Logf("restored hold reads=%d free/idle timers=%d", hosts.ownReads(), timers.pendingSamples())
 	testRestoredFlight(t)
 	testRemoteGrant(t)
+	testGateShareFromHealth(t)
+}
+
+func testGateShareFromHealth(t *testing.T) {
+	t.Helper()
+	hosts, clock, timers := newAdmitHosts(), newStepClock(), new(retryTimers)
+	b, ends := queueShownBroker(t, openStore(t), clock, hosts, timers, nil)
+	// Broker polls are 5s apart, receipts 3s apart and observations 2s apart.
+	for i, report := range []struct {
+		phase string
+		boot  string
+		want  float64
+	}{
+		{"legacy baseline", "", 0},
+		{"legacy pair", "", 10},
+		{"legacy to modern", "A", 0},
+		{"same boot A", "A", 25},
+		{"cross-boot A to B", "B", 0},
+	} {
+		observed, received := at(int64(i)*2-10), at(int64(i)*3-5)
+		r := &fleetv1.HostReadings{Cpus: 4, GateSliceCpuUsec: 1_000_000 + uint64(i)*2_000_000}
+		if report.boot != "" {
+			r.Sample = &fleetv1.FleetSample{
+				Machine: &fleetv1.FleetMachine{MachineId: testHost, Incarnation: "i-1"},
+				Source:  "node", BootId: report.boot, Observed: timestamppb.New(observed),
+			}
+		}
+		health := &fleetv1.Health{Time: timestamppb.New(observed), Readings: r}
+		hosts.set(testHost, HostState{
+			CPUs: int(r.Cpus), GateSliceCPUUsec: r.GateSliceCpuUsec, Sample: HealthSample(health, received),
+		})
+		if i == 0 {
+			if err := b.Hold(t.Context(), testHost, "spare"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			clock.advance(5)
+			timers.fireAfter(t, sampleInterval)
+		}
+		awaitQuiet(b, ends)
+		got := b.Board(testHost).Sample
+		if !got.At.Equal(received) || got.GateSliceCPUPercent != report.want ||
+			(report.boot == "" && got.State.Sample.GetMissing()["sample"] == "") {
+			t.Fatalf("%s: got %+v, want share %g%% at %s", report.phase, got, report.want, received)
+		}
+		if i > 0 {
+			t.Logf("%s: gate slice +2,000,000 µs over 5 broker seconds (2 observed) on 4 CPUs: %g%%",
+				report.phase, got.GateSliceCPUPercent)
+		}
+	}
 }
 
 func testRestoredFlight(t *testing.T) {
