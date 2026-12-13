@@ -367,6 +367,29 @@ at Apply. Failed, unavailable, invalid, stale or refused rulings and changed fac
 with a due look, not a default grant or a replay. Omitted demand without a fleet look also gets a recovery look.
 The incident clock owns delivery. Only a failed incident write needs a local fallback wake.
 
+### Managed ingress
+
+For ruled execution, pass `enginehost.FleetIngress` around that same broker to steps, checks, captures and commands.
+Its controller-supplied `Resolve` receives the private invocation (including the actual work argv and the launch
+wrapper separately). It must establish the origin, code and declaration selection, component pins, workspace support
+and available execution routes. Use the original selection and arrival on recovery. Return `ErrFleetRoute` for an
+unsupported invocation or impossible route. Missing inputs and binding failures submit only a diagnostic with opaque
+repository identity, not a command, checkout, route or raw error. The broker must still revalidate at decision and use.
+
+The occurrence is the step round, node check, evidence run, associated capture with all its briefs, or native command
+row. Reproductions link their own check to the original proof. A release command uses the stored release work ID and
+verified parameters; the release wrapper still runs its postcondition. Only a verified release act explicitly identified
+as privileged by the trusted resolver may use `Background`, the existing host lock and load accounting path without
+placement. Session and model processes, arbitrary shell activity and control reads stay where they are; their load is
+part of host observations. Project work launched from those sessions still needs a ruling, even locally or unmeasured.
+
+A live reclaim watches the same grant without launching. A confirmed exit supplies the report without replay. Wire
+`Reoffer` to the shared attempt-fence authority: it must reconcile effects and atomically authorize the predecessor
+before a stopped, lost or failed attempt may re-enter. No callback or uncertain outcome means no replay. A requested
+move is context, not placement. Reoffers carry the same binding and arrival, the previous fence and no reclaimed grant;
+only a new reservation can start a holder. Record its grant and holder, preserve the launch envelope and check the exact
+reservation immediately before launch. This construction does not activate the controller.
+
 ### Durable order
 
 1. Build `fleet.Binding` from trusted occurrence metadata (including associated keys), not argv matching. Bind with

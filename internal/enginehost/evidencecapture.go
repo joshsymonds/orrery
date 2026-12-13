@@ -35,6 +35,9 @@ const evidenceCaptureKilled = "killed at its limit"
 // the state directory the holder directories live under, gateScope the systemd-run scope the holders run in when it is
 // set. blobs keeps the bytes. logger logs a clean-up that failed, and a nil logger discards (see log).
 type evidenceCapture struct {
+	row          *store.Capture
+	invalidRoute bool
+	resumeStart  func(context.Context, string, string) error
 	pools        PoolCommands
 	environ      []string
 	worktrees    string
@@ -221,7 +224,7 @@ func (c evidenceCapture) readoptIn(
 	req, err := c.readoptRequest(ctx, repo, revision, worktree, id, item)
 	var result gateResult
 	if err == nil {
-		gate := c.captureRunGate(repo, revision, worktree, id, item, nil)
+		gate := c.captureRunGate(repo, revision, worktree, id, item, c.resumeStart)
 		result, err = readoptGrantedGate(ctx, c.pools, req, gate, grant)
 	}
 	switch {
@@ -326,6 +329,7 @@ func (c evidenceCapture) captureRunGate(
 ) gateRun {
 	gate := c.captureGate(worktree, id, item, started)
 	gate.Run.Revision = revision
+	gate.work = managedWork{capture: c.row, item: item, invalid: c.invalidRoute}
 	gate.Move = gateMoveOf(c.hosts, c.roots, c.hostOf(), item.Capture, repo, revision, c.gateStateDir)
 	return gate
 }

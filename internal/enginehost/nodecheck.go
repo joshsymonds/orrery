@@ -168,7 +168,7 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	case !errors.Is(err, store.ErrNoNodeCheck):
 		return store.NodeCheck{}, fmt.Errorf("read node check %s: %w", check.ID, err)
 	}
-	if check.Step != "" && check.NotRun == "" && n.sandbox == "" {
+	if check.Step != "" && check.NotRun == "" && n.sandbox == "" && !FleetRuled(n.pools) {
 		check.NotRun = errNoTestRunSandbox.Error()
 	}
 	if check.NotRun != "" {
@@ -379,14 +379,6 @@ func (n *NodeChecks) run(
 	if err := addStartWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
-	runArgv := check.Argv
-	if check.Step != "" {
-		sandbox, err := n.sandboxOf(ctx, host, worktree, check)
-		if err != nil {
-			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
-		}
-		runArgv = testRunSandboxArgv(sandbox)
-	}
 	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, check)
 	if err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
@@ -405,7 +397,9 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
-	gate.Argv = runArgv
+	if err = n.prepareCheck(ctx, &gate, check); err != nil {
+		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+	}
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.
@@ -490,7 +484,7 @@ func (n *NodeChecks) checkRoutes(
 	host hostexec.Host,
 	check store.NodeCheck,
 ) ([]grants.Route, error) {
-	if check.Gate == "" {
+	if FleetRuled(n.pools) || check.Gate == "" {
 		return nil, nil
 	}
 	epic, err := n.store.Epic(ctx, check.Epic)

@@ -215,22 +215,29 @@ func testIdleAndEnded(t *testing.T) {
 
 func testWatchdogReoffer(t *testing.T) {
 	for _, target := range []string{"", "other"} {
-		attempt := fleet.AttemptFence{GrantID: "old", AttemptID: "stopped"}
+		port := &directRecorder{attempt: "stopped"}
+		attempt, err := port.CurrentAttempt(t.Context(), "old")
+		if err != nil {
+			t.Fatal(err)
+		}
 		stop := gateStop{
 			grant:  grants.Grant{ID: attempt.GrantID, Fleet: &grants.Reservation{Use: fleet.Use{Attempt: attempt}}},
 			ruling: &grants.RunStop{Grant: attempt.GrantID, Host: target},
 		}
 		original := &grants.Occurrence{Binding: &fleet.Binding{RequestID: "request"}}
-		dir := t.TempDir()
-		course := gateCourse{req: grants.Request{GrantID: attempt.GrantID, Fleet: original}, run: gateRun{
-			Environ: []string{"XDG_CONFIG_HOME=" + dir},
-			Move: func(_ context.Context, host string) (gateMoved, error) {
-				return gateMoved{Name: host, Host: hostexec.NewLocal(), Dir: dir}, nil
-			},
-		}}
+		var retry FleetRetry
+		course := gateCourse{
+			req:         grants.Request{GrantID: attempt.GrantID, Fleet: original},
+			reservation: stop.grant.Fleet,
+			ingress: &FleetIngress{Reoffer: func(_ context.Context, r FleetRetry) (fleet.AttemptFence, error) {
+				retry = r
+				return attempt, nil
+			}},
+		}
 		_, ended, err := course.rule(t.Context(), stop)
 		next := course.req.Fleet
-		if err != nil || ended || course.req.Host != target || course.req.GrantID != "" || next == nil ||
+		if err != nil || ended || retry.Move != target || retry.Attempt != attempt || course.req.Host != "" ||
+			course.req.GrantID != "" || next == nil ||
 			next.Binding != original.Binding ||
 			next.Previous == nil ||
 			*next.Previous != attempt ||
@@ -238,7 +245,7 @@ func testWatchdogReoffer(t *testing.T) {
 			t.Fatalf("reoffer to %q: %+v ended=%t err=%v", target, course.req, ended, err)
 		}
 		t.Logf(
-			"reoffer host=%q previous=%s reclaim grant=%q: new admission required",
+			"reoffer requested host=%q previous=%s reclaim grant=%q: new admission required",
 			target,
 			next.Previous.AttemptID,
 			course.req.GrantID,
