@@ -4102,7 +4102,7 @@ export function App({
             onAccounts={openAccounts}
             moving={markedLines}
             notes={notes}
-            band={usageBand}
+            band={railed ? undefined : usageBand}
             sight={sight}
             now={now}
           />
