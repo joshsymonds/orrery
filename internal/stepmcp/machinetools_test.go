@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // fakeMachines answers the machine calls with the configured replies and records each request. Its err, when set,
@@ -340,15 +341,26 @@ func TestFleetSignals_StepTools(t *testing.T) {
 func TestFleetSignals_CaptureSizing(t *testing.T) {
 	t.Parallel()
 	fake := newCaptureFake()
+	fake.captureReply.RequestId = "request"
+	fake.captureReply.Prior = []*fleetv1.FleetFeedback{{
+		AttemptId: "earlier", SignedError: &fleetv1.FleetDimensions{GpuCount: proto.Int64(-1)},
+	}}
 	p := newPeerWithEvidence(t, nil, nil, fake)
 	const prefix = `{"commit":"rev","argv":["check"],"briefs":["b"],`
-	for _, invalid := range []string{`"gpus":0.5}`, `"memory":-1}`, `"cores":1e999}`, `"role":"warden"}`} {
+	for _, invalid := range []string{
+		`"gpus":0.5}`, `"memory":-1}`, `"cores":1e999}`, `"role":"warden"}`,
+		`"Cores":2}`, `"cores":2,"cores":null}`, `"argv":["other"]}`,
+	} {
 		if got := p.tool("evidence_capture", prefix+invalid); !got.isError {
 			t.Fatalf("accepted %s", invalid)
 		}
 	}
-	if got := p.tool("evidence_capture", prefix+`"cores":0.5,"gpus":0,"vram":12}`); got.isError {
-		t.Fatal(got.text)
+	got := p.tool("evidence_capture", prefix+`"cores":0.5,"gpus":0,"vram":12}`)
+	var reply v1.CaptureEvidenceResponse
+	decoder := protojson.UnmarshalOptions{DiscardUnknown: true} // The tool adds its next instruction.
+	err := decoder.Unmarshal([]byte(got.text), &reply)
+	if got.isError || err != nil || !proto.Equal(&reply, fake.captureReply) {
+		t.Fatalf("capture acknowledgement lost prior feedback: %s, %v", got.text, err)
 	}
 	calls, _ := fake.received()
 	if len(calls) != 1 {

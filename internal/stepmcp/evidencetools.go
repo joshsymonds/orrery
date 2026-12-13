@@ -2,10 +2,14 @@ package stepmcp
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -250,9 +254,11 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.
 // asked for, and answers with the capture id and CaptureNext.
 func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
+		// Keep the original protojson decoder's exact names and duplicate rejection:
+		// a second key must not replace the command or erase a submitted estimate.
 		var args evidenceCaptureArgs
-		if err := decodeArguments(call.Arguments, &args); err != nil {
-			return ToolResult{}, err
+		if err := json.Unmarshal(call.Arguments, &args, json.RejectUnknownMembers(true)); err != nil {
+			return ToolResult{}, fmt.Errorf("decode arguments: %w", err)
 		}
 		req := v1.CaptureEvidenceRequest{
 			Commit: args.Commit,
@@ -288,8 +294,28 @@ func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcre
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return textResult(map[string]string{"capture": captured.Msg.GetCapture(), "next": CaptureNext})
+		return captureResult(captured.Msg)
 	}
+}
+
+// captureResult preserves the legacy acknowledgement when no feedback was supplied.
+func captureResult(msg *v1.CaptureEvidenceResponse) (ToolResult, error) {
+	result := map[string]any{"capture": msg.GetCapture(), "next": CaptureNext}
+	if id := msg.GetRequestId(); id != "" {
+		result["requestId"] = id
+	}
+	if prior := msg.GetPrior(); len(prior) != 0 {
+		rows := make([]jsontext.Value, len(prior))
+		for i, feedback := range prior {
+			data, err := protojson.Marshal(feedback)
+			if err != nil {
+				return ToolResult{}, fmt.Errorf("encode prior feedback: %w", err)
+			}
+			rows[i] = data
+		}
+		result["prior"] = rows
+	}
+	return textResult(result)
 }
 
 // evidenceAttachHandler answers evidence_attach. It refuses a missing capture or briefs before the attach is asked for,
