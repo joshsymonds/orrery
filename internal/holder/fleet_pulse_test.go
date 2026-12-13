@@ -223,6 +223,7 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 
 func TestFleetR3_PulseReplay(t *testing.T) {
 	t.Run("holder source isolation", checkHolderSourceIsolation)
+	t.Run("self-reported runner", checkSelfReportedRunner)
 	t.Run("forwarded holder", checkForwardedHolder)
 	t.Run("legacy forwarded stall", checkLegacyForwardedStall)
 	t.Run("overlapping device reports", checkDeviceOverlap)
@@ -409,6 +410,64 @@ func checkLegacyForwardedStall(t *testing.T) {
 		t.Fatalf("partial final report lost measured stall: %+v", partial)
 	}
 	t.Logf("forwarded stall %d us retained with legacy and partial reports", *cost.LongestStallUsec)
+}
+
+func checkSelfReportedRunner(t *testing.T) {
+	t.Setenv(runinfo.SourceEnv, runinfo.Unplaced)
+	mem, _ := fakeCostScope(t)
+	end := func(script string) *GateCost {
+		t.Helper()
+		cfg := costHolderConfig(t, mem, gateTestLimit, "-c", script)
+		t.Setenv(runinfo.Env, filepath.Join(cfg.Dir, runinfo.FileName))
+		t.Setenv(runinfo.PulseEnv, filepath.Join(cfg.Dir, PulseFileName))
+		run := startHolder(t.Context(), t, cfg)
+		if err := run.wait(t); err != nil || run.exit.Code != 0 {
+			t.Fatalf("manual runner: %+v %v", run.exit, err)
+		}
+		return run.exit.Cost
+	}
+	if cost := end("exit 0"); cost == nil || cost.Execution.GetScope().GetSource() != runinfo.Direct {
+		t.Fatalf("unplaced local execution: %+v", cost)
+	}
+	if cost := end(`printf 'machine=box\nexecution={bad' > "$ORRERY_RUN_INFO"`); cost != nil {
+		t.Fatalf("interrupted report retained wrapper: %+v", cost)
+	}
+	const pulse = `printf 'n=1\nmemory=25\n' > "$ORRERY_RUN_PULSE"`
+	stall := end(pulse)
+	if stall == nil || stall.Execution == nil || stall.Execution.CpuUsec != nil ||
+		stall.Execution.Actual.RamBytes != nil || stall.LongestStallUsec == nil {
+		t.Fatalf("legacy stall invented a cost: %+v", stall)
+	}
+	legacy := end(
+		pulse + `; printf 'cpu_usec=73\npeak_bytes=25\nheld_usec=5\ngpu_usec=4\npeak_vram_bytes=12\n' > "$ORRERY_RUN_INFO"`,
+	)
+	if legacy == nil || legacy.Execution != nil || legacy.CPUUsec != 73 || legacy.PeakBytes != 25 ||
+		legacy.HeldUsec == nil || *legacy.HeldUsec != 5 || legacy.LongestStallUsec == nil ||
+		legacy.GPU == nil || legacy.GPU.GPUUsec != 4 || legacy.GPU.PeakVRAMBytes != 12 {
+		t.Fatalf("legacy runner exit: %+v", legacy)
+	}
+	// A late report resets even a previously populated local tracker. A
+	// disappearing file cannot re-enable the local tree or its GPU probe.
+	dir := t.TempDir()
+	tree := new(pulseTracker)
+	tree.window.add(&fleetv1.FleetPulse{Progress: &fleetv1.FleetProgress{CpuUsec: proto.Int64(99000)}})
+	h := holder{cfg: Config{Dir: dir, source: runinfo.Unplaced}, child: &Child{pulse: tree}}
+	sampling := &pulseSampling{
+		scope:  &pulseSampler{tree: true},
+		report: pulseReport{path: filepath.Join(dir, PulseFileName)},
+	}
+	writeScopeFile(t, dir, PulseFileName, "n=1\nwaiting=copy\n")
+	if !h.useReports(sampling) || h.child.pulse != nil || sampling.scope != nil {
+		t.Fatal("provisional tree survived runner report")
+	}
+	if err := os.Remove(sampling.report.path); err != nil {
+		t.Fatal(err)
+	}
+	if !h.useReports(sampling) {
+		t.Fatal("lost runner provenance after report disappeared")
+	}
+	t.Logf("manual runner discarded provisional CPU=%d us; legacy exit CPU=%d us RAM=%d, stall-only cost unknown",
+		tree.window.readings.GetCpuUsec(), legacy.CPUUsec, legacy.PeakBytes)
 }
 
 func checkHolderSourceIsolation(t *testing.T) {

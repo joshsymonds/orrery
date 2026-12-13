@@ -334,9 +334,14 @@ optional quantity is unknown; a present zero was measured or supplied. Use field
 
 ### Execution evidence
 
-The gate selects the measurement source before launching its holder. A scoped or locally placed command uses
-`process-tree`. A runner uses `reported` from the start, including waits, missing or malformed reports, stops
-and failed attempts. Its forwarding process, file copies and local sampler never supply execution counters.
+The gate selects the measurement source before launching its holder. A locally placed command uses
+`process-tree`. A placed runner uses `reported` from the start, including waits, missing or malformed reports,
+stops and failed attempts. Its forwarding process, file copies and local sampler never supply execution counters.
+
+A scoped command without placement (`unplaced`) may invoke its own runner. Its local tree is provisional:
+once the holder sees either the pulse or run-info file, even at exit or mid-write, it discards that tree and
+uses only reports. A complete legacy cost pair still replaces the tree; a partial report cannot inherit its
+missing counters from the wrapper. With neither file, the unplaced command is measured as local.
 Unplaced, unscoped legacy launches retain their no-scope behavior. The old run duration still measures the entire
 attempt. `work_usec` and execution core ratios use only the command window, never elapsed transfer time.
 

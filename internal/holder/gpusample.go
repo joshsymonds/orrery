@@ -360,7 +360,7 @@ func (d *deviceCounters) observe(scope *fleetv1.FleetSample, procfs string, proc
 
 // Run the blocking NVIDIA probe off the live publisher. pmon's numeric
 // index is local to this observation: match it to PCI identity each tick.
-func (h *holder) watchDevices(ctx context.Context) {
+func (h *holder) watchDevices(ctx context.Context, tracker *pulseTracker) {
 	sampler := pulseSampler{tree: true, procfs: h.cfg.procfs, self: os.Getpid(), child: h.child.Pid()}
 	for {
 		select {
@@ -381,11 +381,10 @@ func (h *holder) watchDevices(ctx context.Context) {
 			continue
 		}
 		if len(devices) != 0 {
-			t := h.child.pulse
-			t.mu.Lock()
-			t.flushDevices()
-			t.nvidia = devices
-			t.mu.Unlock()
+			tracker.mu.Lock()
+			tracker.flushDevices()
+			tracker.nvidia = devices
+			tracker.mu.Unlock()
 		}
 	}
 }

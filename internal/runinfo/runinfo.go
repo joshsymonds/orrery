@@ -182,9 +182,11 @@ func (info *Info) setField(key, value string) error {
 const SourceEnv = "ORRERY_RUN_SOURCE"
 
 // Direct and Forwarded select mutually exclusive holder measurement sources.
+// Unplaced permits a command to declare its own runner with the report files.
 const (
 	Direct    = "process-tree"
 	Forwarded = "reported"
+	Unplaced  = "unplaced"
 )
 
 // Derive fills only ratios and counts for which the execution provided measurements.

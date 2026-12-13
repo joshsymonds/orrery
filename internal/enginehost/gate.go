@@ -264,12 +264,13 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // goes with the cost: a file that replaces the cost stores its held_usec as the run's held time, and none when it gives
 // none, even where the holder's exit record measured one. A file that names a machine other than engineHost, the host
 // the run was requested on, and gives no cost leaves the run with no held time, as it leaves the holder scope's cost
-// out. The longest stall is not the cost's and is kept whatever the file gives. The machine's name is the part before
-// its first slash, and the file's GPUs and video memory are the machine's.
+// out. A legacy runner stall is independent of that cost; a local tree stall belongs only to that tree.
+// The machine's name is the part before its first slash, and the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
 	dir, engineHost string,
+	unplaced bool,
 	entry *store.ProcessRun,
 ) {
 	if dir == "" {
@@ -278,6 +279,13 @@ func (l gateLedger) reportedMachine(
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	data, err := host.ReadFile(readCtx, filepath.Join(dir, gateRunInfoName))
+	// An unplaced command can forward on its own. Its report supersedes the
+	// provisional local tree as a whole, even if interrupted mid-write. Never
+	// replace the holder's reduction of actual destination pulses this way.
+	if unplaced && entry.Execution.GetScope().GetSource() == runinfo.Direct && !errors.Is(err, fs.ErrNotExist) {
+		entry.Execution = nil
+		clearExecutionCost(entry)
+	}
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			l.log().WarnContext(ctx, "gate run info not read", "dir", dir, "err", err)
@@ -1576,8 +1584,10 @@ func executionEnviron(env []string, scope string, placed grants.Candidate) []str
 	switch {
 	case placed.Runner != "":
 		source = runinfo.Forwarded
-	case scope != "" || placed.Machine != "":
+	case placed.Machine != "":
 		source = runinfo.Direct
+	case scope != "":
+		source = runinfo.Unplaced
 	}
 	return withEnv(env, runinfo.SourceEnv, source)
 }
@@ -1636,8 +1646,9 @@ func (l gateLedger) destination(
 	if r := result.execution; r != nil && (!forwarded || r.GetScope().GetSource() == runinfo.Forwarded) {
 		applyExecution(entry, r)
 	}
-	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, entry)
-	if entry.Execution == nil || entry.LongestStallUsec == nil {
+	unplaced := !forwarded && result.placed.Machine == ""
+	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, unplaced, entry)
+	if result.execution == nil && entry.LongestStallUsec == nil {
 		entry.LongestStallUsec = result.longestStallUsec
 	}
 	l.bindDestination(ctx, entry, binding)

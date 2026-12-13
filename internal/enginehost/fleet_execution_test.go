@@ -23,6 +23,7 @@ import (
 
 func TestFleetR3_ExecutionLedger(t *testing.T) {
 	t.Run("authenticated window", checkExecutionWindow)
+	t.Run("unplaced scoped runner", checkUnplacedRunner)
 	ctx := t.Context()
 	db, _ := openStore(t)
 	end := time.Unix(1800000000, 0)
@@ -206,6 +207,78 @@ execution={"attemptId":"untrusted","wallUsec":2000000,"cpuUsec":3000000,"actual"
 		*got.LongestStallUsec,
 		got.Stdout,
 		got.Execution.Dumps,
+	)
+}
+
+// An unplaced command can run a transport itself. Even an exit carrying a
+// complete local tree must not price the machine named by that transport.
+func checkUnplacedRunner(t *testing.T) {
+	ctx := t.Context()
+	db, _ := openStore(t)
+	end := time.Unix(1800000000, 0)
+	ledger := gateLedger{ledger: db, now: func() time.Time { return end }}
+	run := gateRun{Host: gateTestHost(), Scope: "scope"}
+	env := executionEnviron(nil, run.Scope, grants.Candidate{})
+	if !slices.Equal(env, []string{runinfo.SourceEnv + "=" + runinfo.Unplaced}) {
+		t.Fatalf("unplaced launch source: %v", env)
+	}
+	req := grants.Request{Host: "engine", Kind: grants.KindStepGate, Command: []string{"manual"}}
+	plan := gatePlan{dir: t.TempDir(), started: end.Add(-30 * time.Second)}
+	tree := &fleetv1.FleetReadings{
+		Scope:          &fleetv1.FleetSample{Source: runinfo.Direct},
+		CpuUsec:        proto.Int64(50000),
+		WallUsec:       proto.Int64(30000000),
+		Actual:         &fleetv1.FleetDimensions{RamBytes: proto.Int64(30000000), VramBytes: proto.Int64(512)},
+		GpuUtilization: proto.Float64(0.5),
+		Progress:       &fleetv1.FleetProgress{HeldUsec: proto.Int64(55), LongestStallUsec: proto.Int64(99)},
+	}
+	exit := hostexec.Exit{Reason: hostexec.ReasonExited, Cost: &holder.GateCost{Execution: tree}}
+	save := func(report string) store.ProcessRun {
+		t.Helper()
+		if report != "" {
+			if err := os.WriteFile(filepath.Join(plan.dir, gateRunInfoName), []byte(report), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		id := ledger.record(ctx, run, req, gateExitResult(grants.Grant{ID: "unplaced"}, plan, exit))
+		got, _, err := db.ProcessRun(ctx, id)
+		if err != nil || id == 0 {
+			t.Fatalf("read recorded run %d: %v", id, err)
+		}
+		return got
+	}
+	direct := save("")
+	if direct.Machine != req.Host || direct.Execution.GetCpuUsec() != 50000 || direct.WorkUsec != 30000000 {
+		t.Fatalf("unreported direct tree: %+v", direct)
+	}
+	const machine = "machine=worker/64\ninstance=boot-a\n"
+	legacy := save(machine + "run_usec=22000000\ncpu_usec=900000000\npeak_bytes=4000000000\nheld_usec=87\n")
+	if legacy.Machine != "worker/64" || legacy.MachineInstance != "boot-a" || legacy.Execution != nil ||
+		legacy.Cost == nil || legacy.Cost.CPUUsec != 900000000 || legacy.Cost.PeakBytes != 4000000000 ||
+		legacy.WorkUsec != 22000000 || legacy.HeldUsec == nil || *legacy.HeldUsec != 87 ||
+		legacy.GPU != nil || legacy.PeakVRAMBytes != nil || legacy.LongestStallUsec != nil {
+		t.Fatalf("manual runner legacy report: %+v", legacy)
+	}
+	for _, report := range []string{machine, machine + "peak_bytes=7\n", machine + "execution={bad"} {
+		got := save(report)
+		if got.Execution != nil || got.Cost != nil || got.WorkUsec != 0 || got.HeldUsec != nil ||
+			got.GPU != nil || got.PeakVRAMBytes != nil || got.LongestStallUsec != nil {
+			t.Fatalf("wrapper leaked on incomplete report %q: %+v", report, got)
+		}
+	}
+	partial := save(machine + `execution={"cpuUsec":777}`)
+	if partial.Execution.GetCpuUsec() != 777 || partial.Cost != nil || partial.WorkUsec != 0 ||
+		partial.LongestStallUsec != nil || partial.HeldUsec != nil || partial.GPU != nil || partial.PeakVRAMBytes != nil {
+		t.Fatalf("manual runner partial execution: %+v", partial)
+	}
+	t.Logf(
+		"unplaced %s: excluded wrapper CPU=%d us RAM=%d; recorded CPU=%d us RAM=%d work=%d us; incomplete reports uncharged",
+		legacy.Machine,
+		tree.GetCpuUsec(),
+		tree.Actual.GetRamBytes(),
+		legacy.Cost.CPUUsec,
+		legacy.Cost.PeakBytes,
+		legacy.WorkUsec,
 	)
 }
 
