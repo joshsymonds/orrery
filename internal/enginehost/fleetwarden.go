@@ -97,6 +97,7 @@ type FleetLoss interface {
 // receives the warden's messages. A nil Getenv is os.Getenv, a nil Now is time.Now, a nil After is time.After, and a nil
 // Logger discards.
 type FleetWardenConfig struct {
+	Rulings    *FleetRulingConfig // nil leaves the capacity driver alone
 	Broker     FleetBroker
 	Steps      EvidenceSteps
 	Store      *store.Store

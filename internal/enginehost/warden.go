@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -147,6 +148,7 @@ type WardenCommands interface {
 // step runs in, read-only at its HEAD, made when it is missing (see WardenHome). The warden needs no repository of an
 // epic: its prompt carries all it judges by.
 type WardenConfig struct {
+	Fleet      fleet.Watchdog // optional taskless fleet control, independent of RunControl
 	Broker     WardenBroker
 	Captures   WardenCaptures
 	Gatherers  WardenGatherers

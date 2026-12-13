@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -94,6 +95,7 @@ type HostProcesses interface {
 // each request with a Kind: the largest longest stall among the newest passing runs of its command that recorded one, and
 // how many runs that is (see Expectation.StallPointUsec). A nil StallPoint gives no point.
 type Config struct {
+	Rulings     *RulingConfig // nil preserves the unselected broker
 	Host        string
 	Hosts       map[string]HostProcesses
 	Store       *store.Store
@@ -149,6 +151,7 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	Fleet      *Occurrence `json:"-"`
 	Project    string
 	Pools      []pools.Pool
 	Needs      []Need
@@ -174,6 +177,7 @@ type Request struct {
 // in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited. Placed is the
 // candidate the grant runs on, zero when the request has no routes.
 type Grant struct {
+	Fleet     *Reservation `json:"-"`
 	ID        string
 	Members   []Member
 	Expected  Expectation
@@ -199,6 +203,7 @@ type Event struct {
 // so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
 // share a name and member names.
 type Broker struct {
+	rulings *RulingConfig
 	host    string
 	hosts   map[string]HostProcesses
 	store   *store.Store
@@ -466,6 +471,7 @@ func NewBroker(cfg Config) *Broker {
 	broker := &Broker{
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
+		rulings:    cfg.Rulings,
 		afterFunc:  cfg.AfterFunc,
 		clock:      cfg.Clock,
 		expect:     cfg.Expect,
@@ -792,6 +798,9 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // Restore also reads the machine sizes the store keeps (see readMachines), which Plan judges sized requests by on a
 // machine no node agent reads.
 func (b *Broker) Restore(ctx context.Context) error {
+	if b.Ruled() {
+		return fleet.ErrRulingsUnavailable
+	}
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
 		return fmt.Errorf("read stored holds: %w", err)
@@ -1018,6 +1027,9 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
 // stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
+	if b.Ruled() || req.Fleet != nil {
+		return fleet.ErrRulingsUnavailable
+	}
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
 	// and the broker's own work must not be cut short by the caller leaving.
 	storeCtx := context.WithoutCancel(ctx)
