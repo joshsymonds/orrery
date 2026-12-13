@@ -97,11 +97,14 @@ export function projectQuota(state: QuotaState, now: number, actions: StoredActi
 }
 
 // The same projection feeds all three surfaces, even without a stored account.
-export type UsageTableInput =
-  | { rows: readonly BandRow[]; quota?: QuotaView }
-  | { rows?: undefined; quota: QuotaView };
+type LegacyRefresh = { legacyUnavailable?: boolean };
 
-export type UsageRailInput = { onOpen: () => void } & (
+export type UsageTableInput = LegacyRefresh & (
+  | { rows: readonly BandRow[]; quota?: QuotaView }
+  | { rows?: undefined; quota: QuotaView }
+);
+
+export type UsageRailInput = LegacyRefresh & { onOpen: () => void } & (
   | { row: BandRow; quota?: QuotaView }
   | { row?: undefined; quota: QuotaView }
 );

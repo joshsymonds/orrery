@@ -1790,6 +1790,7 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
 
 /* The collapsed inbox's usage tile: the account in use as two rings, 7d outside and 5h inside, each stroked in its level. */
 .utile { position: relative; display: grid; place-items: center; flex: none; width: calc(var(--o-space-32) + var(--o-space-8)); height: calc(var(--o-space-32) + var(--o-space-8)); padding: 0; border: 0; border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+.utile-alert { position: absolute; color: var(--o-level-warn); font: var(--o-type-label); }
 .utile:hover { background: var(--o-surface-raised); }
 .utile .ring { width: calc(var(--o-space-24) + var(--o-space-4)); height: calc(var(--o-space-24) + var(--o-space-4)); fill: none; stroke-width: 3; }
 .utile .ring .track { stroke: var(--o-line-firm); }
