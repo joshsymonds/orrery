@@ -302,8 +302,8 @@ The down migration drops only these new tables and their data; do not use it to 
 
 These are contracts for cutover, **not an active executor**. Capacity can exist without a request (for example, an idle
 machine or a launch with no reply). `fleet.CapacityJournal` therefore sits beside `Journal`, not inside any request's
-history. Neither changes the fleet transport, protobuf identities, old host rows, settings, access or trust. The store,
-controller and broker entry points currently return `fleet.ErrCapacityUnavailable` without effects. That error is a
+history. Neither changes the fleet transport, protobuf identities, old host rows, settings, access or trust. The
+controller requires explicit journal, broker and private adapter dependencies. `fleet.ErrCapacityUnavailable` is a
 visible stop, not an empty list, permission to spend, or a reason to fall through to another launcher.
 
 ### Who decides and who acts
@@ -349,6 +349,33 @@ Confirmed loss fences the old generation even if a name returns. In the same tra
 attempt to its actual result, evidence, independent effect uncertainty and recovery wake. Preserve prior results and
 surviving leases; collection is separate from result arrival. Reject stale completions, new leases or attempts through
 any fenced path, including ordinary request appends. A replacement inherits neither work nor leases. No automatic replay.
+
+### What the private adapter can establish
+
+Supply `CapacityLauncher` as both observer and provider. Its `Class` is the controller's private `hosts.LoadClasses`
+entry, its `Hosts` the existing launcher resolver on vermissian. Pin the same slot, class, reach, one-spot limit and
+budget in `CapacityAuthority`. Use the private inventory reader with controller records and independent worker boot
+bindings. The route name (`Instance.ID` in inventory) must agree with the existing list. It is **not** the provider ID,
+launch operation or boot. Neither a last stdout line nor a newly discovered name supplies any of those. An unexpected
+occupant, including an unresolved old launch, blocks another purchase. Unknown hourly price remains unknown. A positive
+budget balance is necessary for purchase or reuse but never grants permission. Only independently authorized cleanup
+can proceed on an exhausted balance; a shutdown or denial never authorizes a command.
+
+The existing argv alone **cannot** prove safe dispatch. `Facts` must attest to the queried head (`ThroughRevision`),
+the pending operation or otherwise the owning launch (`CoveredOperation`), all occupants and exact identity. An initial
+covered absence is an affirmative statement about the whole slot. Coverage must exclude a delayed effect even from a
+controller paused between reservation and dispatch. `Guard` must serialize with the provider, including external actors,
+reject obsolete operations and enforce the same spot, budget, shutdown and identity bounds through the effect. Its
+callback rechecks the list and private facts under that protection. A controller lock, a successful command or a recent
+list is no substitute. Leave these dependencies unset where unavailable; do not invent proof from the existing list.
+
+The adapter uses only the class list, held launch with its configured limit, and retire with the verified name appended.
+It detaches rather than waiting under a controller lock. On the next check it can reattach the reserved session; a live
+or unreachable holder stays unresolved. A recorded exit supplies only status, operation, target and receipt time, never
+output, argv or a provider error. Commit before clearing; a restart can finish that cleanup. Retire has no holder exit
+to recover. A lost reply on either side of dispatch calls for corroboration, **not** another command. A retire still
+listing the owned boot stays draining. If facts remain insufficient, consult the pending operation, receipt references,
+fault and Warden's next look. There is no expiry of a reservation based on time, failed probes or retry count.
 
 ### Storage and injection
 
