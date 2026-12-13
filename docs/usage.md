@@ -204,6 +204,14 @@ Use the synthetic [shared replay](../testdata/usage/replay.json) unchanged. Each
 | `refresh` | Omission keeps Fable 21% from 1799999980. Failure, late reply, offline seconds before/at/after reset 1800000100, resume and recovery into another period. A newer status keeps the older 5h fraction's age. |
 | `withdrawal` | Empty incomplete, nonmatching and matching period withdrawals, unresolved row removal, delayed seed, complete empty and another delayed seed. |
 
+#### Web inbox and account detail
+
+When a snapshot is supplied, the inbox band, collapsed desktop rail and open account detail use the same page inventory. Collapsing the inbox does not request another inventory. The rail names the providers and keeps Claude’s rings; open it or the band for each window’s reset, age, freshness and limit evidence. Below 760px the band stacks and detail opens in a sheet. A native source needs no stored account: for example, **Codex · Account unknown · host A** can show **Primary 18% · Reset unknown**. Multiple accounts named Work keep their own keys and reported slot durations. The short **Fable** label expands to **Fable 7d_oi**.
+
+While visible, the page recomputes ages and expiration on Unix second boundaries without polling for labels. Returning to the foreground redraws before requesting a refresh. Failed reads show **Unavailable** alongside surviving values; an expired value stays expired until replaced. The gear and confirmed **Use** still operate on stored accounts, not quota sources. A routing default reread does not verify a provider login. Seven-day spend and conversation totals remain separate reads. Without an accepted snapshot, old-server readings still feed the legacy Claude meters.
+
+[`UsageAccounts`](../web/src/usageaccounts.test.tsx) in `just web-check` drives the shared ProtoJSON through the page reader with a fake clock and in-memory RPCs. It checks the projected rows and the actual band, rail and open detail, including offline reset equality, a held foreground read, recovery and withdrawals. Additional native-only observations exercise both providers with no stored accounts while a read is pending. These are consumer checks, not evidence of producer deployment.
+
 ## 4. The account
 
 `requests.account` is the account the request ran on. The gateway decides that account as accounts.md, "How a request picks its account," does: the subscription account whose token the request sent, or the billed account whose seat it went through, or none. When the request ran on none, `Start.Account` is empty, and the row takes `Start.CallerAccount`, the caller's account uuid. The caller's uuid names no stored account. Readings and `limit_claim_models` key on the same value, so a request that ran on none belongs to its caller's account.

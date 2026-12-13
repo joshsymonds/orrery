@@ -128,12 +128,13 @@ import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
 import { buildTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
-import { UsageBand } from "./usageband";
-import { noUsage, type UsageData } from "./usagedata";
+import { snapshotView, UsageBand } from "./usageband";
+import type { UsageData } from "./usagedata";
 import { useUsage } from "./usageload";
 import { bandRows, defaultRow, spendTotals } from "./usagemodel";
 import { UsagePanel } from "./usagepanel";
 import { defaultWords, UsagePopover } from "./usagepopover";
+import { projectQuota } from "./usagequotaview";
 import { UsageReadout } from "./usagereadout";
 import { activityOf, type WorkConversation, type WorkLinkItem, workLinksOf } from "./work";
 import { WorkerSessionPage } from "./workersession";
@@ -345,7 +346,7 @@ export function App({
   address,
   onAddress,
   headStore,
-  usage = noUsage,
+  usage: pageUsage,
 }: {
   rows: Row[];
   // Whether the rows and the epics have each answered their first load. Until both have, the inbox says loading.
@@ -373,7 +374,7 @@ export function App({
   address?: Address;
   onAddress?: (address: Address, mode: "push" | "replace") => void;
   headStore?: HeadStore;
-  // usage is the usage the page holds: the band under the inbox head draws it once it has answered with an account.
+  // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
   usage?: UsageData;
 }) {
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
@@ -1918,6 +1919,8 @@ export function App({
     setHostsOpen(true);
   });
 
+  const standalone = useUsage(clients, pageUsage === undefined && collapsed);
+  const usage = pageUsage ?? standalone;
   // usageSpend is the seven days' spend the band's line and the usage popover's foot total, or null until a Spend read
   // lands.
   const usageSpend = usage.spend === null ? null : spendTotals(usage.spend, usage.registry);
@@ -1925,8 +1928,6 @@ export function App({
   // The usage the page draws takes that default while it is still that usage, so the rows show the default a Use set, until
   // the next read of the usage lands.
   const [defaultRead, setDefaultRead] = useState<{ base: UsageData; defaultAccount: string } | null>(null);
-  const usageView = (data: UsageData): UsageData =>
-    defaultRead !== null && defaultRead.base === data ? { ...data, defaultAccount: defaultRead.defaultAccount } : data;
   // rereadDefault reads the accounts again once a Use has ended, and holds the default account it answers against the usage
   // data the page shows, data. A read that fails holds nothing new: the page's next read reads the accounts again.
   const rereadDefault = (data: UsageData) => {
@@ -1940,38 +1941,28 @@ export function App({
     setToast({ kind: "usage", text: defaultWords(account, usage.accounts) });
     setUsageOpen(false);
   };
-  // bandUsage is the usage the band and its popover draw, with the default account a Use set.
-  const bandUsage = usageView(usage);
-  // usageBand is the band under the inbox head, drawn once usage has answered and holds an account. Its gear opens the
-  // accounts and routes page, and its press opens the usage popover beside it. The popover offers Use on each account but
-  // the default.
-  const usageBand =
-    usage.answered && usage.accounts.length > 0 ? (
-      <UsageBand
-        rows={bandRows(bandUsage, now)}
-        now={now}
-        spend={usageSpend}
-        onOpen={() => setUsageOpen(true)}
-        onAccounts={openAccounts}
-        popover={
-          usageOpen ? (
-            <UsagePopover
-              rows={bandRows(bandUsage, now)}
-              now={now}
-              spend={usageSpend}
-              use={{
-                accounts: clients.accounts,
-                onDone: usageMade,
-                onRead: () => rereadDefault(usage),
-              }}
-              narrow={!wide}
-              onAccounts={openAccounts}
-              onClose={() => setUsageOpen(false)}
-            />
-          ) : undefined
-        }
-      />
-    ) : undefined;
+  // A routing default changes the stored controls, never the provider's verified markers.
+  const stored = defaultRead?.base === usage ? { ...usage, defaultAccount: defaultRead.defaultAccount } : usage;
+  const usageRows = bandRows(stored, now);
+  const legacyBand = usage.answered && usageRows.length > 0;
+  // A failed refresh of an old server still has field-one meters. Before any
+  // answer, however, an unavailable read needs no accounts to be visible.
+  const quota = usage.quota && !(usage.quota.mode === "Legacy" && legacyBand)
+    ? snapshotView(projectQuota(usage.quota, now, (id) =>
+        usageRows.some((row) => row.account.id === id && !row.isDefault) ? ["Use"] : []))
+    : undefined;
+  const usageDetail = usageOpen ? (
+    <UsagePopover
+      rows={usageRows}
+      quota={quota}
+      now={now}
+      spend={usageSpend}
+      use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => rereadDefault(usage) }}
+      narrow={!wide}
+      onAccounts={openAccounts}
+      onClose={() => setUsageOpen(false)}
+    />
+  ) : undefined;
 
   // openProjectItem is the press a project page's conversation or WorkCard makes. It opens what the tree opens for the
   // item key, as openEpic does, and shuts the page. A key the tree draws no entry of opens nothing, as the tree's own press
@@ -3986,13 +3977,20 @@ export function App({
   // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
   // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
   const railed = collapsed || (heldThing !== null && overlay);
-  // The usage the collapsed rail's tile and popover draw is read while the inbox is collapsed. usageRow is the default account,
-  // which the tile draws, or null when there is none or the inbox is not collapsed. usageRows are every account, which the
-  // popover beside the rail draws.
-  const usageData = useUsage(clients, collapsed);
-  const railUsage = usageView(usageData);
-  const usageRows = bandRows(railUsage, now);
+  // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
+  const usageBand = quota || legacyBand ? (
+    <UsageBand
+      rows={usageRows}
+      quota={quota}
+      now={now}
+      spend={usageSpend}
+      onOpen={() => setUsageOpen(true)}
+      onAccounts={openAccounts}
+      popover={railed ? undefined : usageDetail}
+    />
+  ) : undefined;
   const usageRow = collapsed ? defaultRow(usageRows) : null;
+  const tile = quota ? { quota } : usageRow ? { row: usageRow } : undefined;
   // The usage popover shuts whenever the inbox collapses or expands, so it never opens beside the rail from the band.
   useEffect(() => {
     setUsageOpen(false);
@@ -4021,26 +4019,7 @@ export function App({
             onFlyoutPage={openProject}
             onLineage={openLineage}
             usage={
-              usageRow === null
-                ? undefined
-                : {
-                    row: usageRow,
-                    onOpen: () => setUsageOpen((open) => !open),
-                    popover: usageOpen ? (
-                      <UsagePopover
-                        rows={usageRows}
-                        now={now}
-                        spend={usageSpend}
-                        use={{
-                          accounts: clients.accounts,
-                          onDone: usageMade,
-                          onRead: () => rereadDefault(usageData),
-                        }}
-                        onAccounts={openAccounts}
-                        onClose={() => setUsageOpen(false)}
-                      />
-                    ) : undefined,
-                  }
+              tile && { ...tile, onOpen: () => setUsageOpen((open) => !open), popover: usageDetail }
             }
             onNew={() => openStarter()}
             onSearch={() => {
