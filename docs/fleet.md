@@ -148,6 +148,13 @@ incompatible reports from readable ones. No result enables dispatch or silent do
 keep their existing wire semantics. Preserve reserved fields and numbers, enum vocabularies and raw-payload checks.
 Additive evolution re-pins only the current descriptor fingerprint. No new `Work` variant carries these records.
 
+A new agent talking to an old controller still reports transport 6; the old controller can skip field 8. In the other
+direction a matching transport without field 8 is not a reader. `Keeper.FleetPeer` pairs the stored report with the
+controller's full heartbeat receipt time. Pane and health updates cannot extend a claim; it expires at `OfflineAfter`
+and must be refreshed after controller restart. `ReadOnly.Negotiate` requires an authenticated, current report,
+matching transport and the exact requested version on both reader lists. Even a compatible read reports `inactive`:
+there is no execution or fallback to legacy work.
+
 ## Durable identities and recovery
 
 `Journal` uses the generated `FleetRequest` and `FleetRecord` messages directly. Migration `00239_fleet_records`
