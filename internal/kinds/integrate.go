@@ -57,7 +57,7 @@ const (
 // Integrate is the integrate kind. Its run composes a batch of accepted tasks on the stored base into a candidate, has
 // a verification step choose which of the epic's Done gates run and which Requirements are captured there
 // (batchVerification), runs the gates it chose, captures at the candidate each Requirement a task of the batch claims
-// or contributes to (batchRequirements) and each the choice adds, reproduces selected test items' red at the epic's base
+// or contributes to (batchRequirements) and each the choice adds, reproduces selected tests at the epic's base
 // and has the item's judge rule on each reproduction that passed there (reproJudges), and then ends red or advances the
 // epic to the candidate. A Requirement the batch did not capture keeps the green it had at the base the batch composed
 // on (GreenAt).
