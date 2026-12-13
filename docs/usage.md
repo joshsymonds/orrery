@@ -2,11 +2,11 @@
 
 This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android clients consume the account and directory reads of section 6.
 
-The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql) and [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql) and [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
-- Times are unix seconds: `started_at`, `completed_at`, `observed_at` and `reset_at`.
+- Times are unix seconds: `started_at`, `completed_at`, `observed_at`, `updated_at` and `reset_at`.
 - Costs are integers in nano US dollars, where one nano-USD is 10⁻⁹ USD. No cost is a float.
 - NULL means unknown, never zero. A NULL cost is a cost the ledger does not know.
 
@@ -72,6 +72,8 @@ A card entry gives one price for each token kind, and may give a long-prompt tie
 
 **Limit claims.** `request_claims` holds one row for each claim that the answer reported, keyed by `(request_id, claim)`. Its columns are `claim`, the claim's name; `utilization`, which is NULL when the claim gives none; `reset_at`, which is NULL when the claim names no reset; and `status`. A request whose answer reported no claims has no rows here.
 
+[`finishRecord`](../internal/gateway/record.go) passes the response headers through [`UnifiedClaims`](../internal/gateway/claims.go), even on a failed response. The parser skips repeated or unreadable fields. If no field for a claim survives, that request has no row for it. An empty set, a subset and a failed answer are all possible; none is a withdrawal of the missing claims. A probe pinned to an account on loopback follows the same recording path.
+
 **Codex windows.** `X-Codex-Primary-*` and `X-Codex-Secondary-*` yield separate names, for example `codex-primary-300m` and `codex-secondary-10080m`. The suffix is the reported `Window-Minutes`; either slot can be weekly. Without a valid duration the name is just `codex-primary` or `codex-secondary`. `Used-Percent` from 0 to 100 becomes a fraction from 0 to 1. `Reset-At` is a Unix timestamp; failing that, `Reset-After-Seconds` counts from when the gateway received the headers. A missing or invalid field stays NULL. A window with neither utilization nor reset creates no claim. No status is inferred, even at 100%. Anthropic unified claims keep their own names and statuses. Join by `request_id` for the actual seat and model that carried the reading.
 
 CLIProxyAPI 8.0.36 defaults `requests.passthrough-headers` to false. Its downstream responses need header forwarding enabled for these readings to reach the gateway. Missing readings give no evidence of unused quota. The gateway never derives subscription utilization from token counts or list prices.
@@ -129,40 +131,37 @@ A limit reading is the latest state of one usage limit claim for one account. `l
 |---|---|---|
 | `Account` | `account` | The account the reading belongs to. |
 | `Claim` | `claim` | The claim's name, such as `5h`, `7d_oi` or `overage`. |
-| `Utilization` | `utilization` | The utilization the answer reported. NULL when the claim gives none. |
-| `Reset` | `reset_at` | The reset, in unix seconds. NULL when the claim names none. |
+| `Utilization` | `utilization` | The last reported utilization in this window. NULL if unknown. |
+| `Reset` | `reset_at` | The applicable reset in unix seconds. NULL if unknown. |
 | `Status` | `status` | The gateway claim's status or the native driver's window status. `rejected` is a limited claim. |
 | `Observed` | `observed_at` | The answer's `completed_at` or the observation time of a native update. |
-| `Dropped` | `dropped` | The drop mark: 1 when a later answer omitted the claim. |
+| `Dropped` | `dropped` | An invalidation, excluding recoverable legacy omission marks (section 3.2). |
 
-The row also keeps `request_id`, the request whose answer wrote it, or 0 for a native account update with no associated request. `Readings` does not return that column.
+`observed_at` and `request_id` travel together. They identify the observation that supplied the utilization, or, if none, the status, or, with neither, the reset alone. The id is 0 for a native update with no associated request. `Readings` does not return the id. The original gateway answers remain separate in `request_claims`, not filled in from the merged row.
 
-**Native quota updates.** [`RecordCodexLimit`](../internal/ledger/codex_limits.go) records each `account/rateLimits/updated` window under the native host identity (section 4). Utilization is a fraction, reset is a Unix timestamp, and absent values stay NULL. The primary and secondary slots have separate names, for example `codex-primary-300m` and `codex-secondary-10080m`, with the duration omitted when unknown. The native driver reports a window at 100% as `rejected`. A separate spend limit uses the provider's spend flag. Each update replaces only its own claim when at least as recent as the stored reading. A notification can arrive before any request. It creates no request and no carrying-model entry. A token update does not drop any window. Rejected limits also follow the session's ordinary limit and resume path.
+Migration `00006_reading_order.sql` adds `limit_readings.updated_at`, a nullable integer Unix-second watermark for ordering updates from either writer. The effective order is `COALESCE(updated_at, observed_at)`: existing rows and inserts that omit the column start with NULL, so their observation sets the initial order. A later update can advance the watermark without refreshing the observation or changing its request provenance. Migration leaves dropped evidence intact. `Readings` exposes only the observation time, not the watermark.
+
+**Native quota updates.** [`RecordCodexLimit`](../internal/ledger/codex_limits.go) records each `account/rateLimits/updated` window under the native host identity (section 4). Utilization is a fraction and reset is a Unix timestamp. Missing fields follow the same merge as gateway answers (section 3.1). The primary and secondary slots have separate names, for example `codex-primary-300m` and `codex-secondary-10080m`, with the duration omitted when unknown. The native driver reports a window at 100% as `rejected`. A separate spend limit uses the provider's spend flag. Each push merges only its own claim in one transaction. A status-only push advances ordering independently of any retained utilization. A notification can arrive before any request. It creates no request and no carrying-model entry. A token update does not drop any window. Rejected limits also follow the session's ordinary limit and resume path.
 
 ### 3.1 Writing a reading
 
-For gateway traffic, `Finish` applies these three steps for each answer, in the same transaction as the request row. Let *A* be the answer's account, *M* its resolved model, and *C* each claim it reports.
+[`Finish`](../internal/ledger/write.go) (including probes) and `RecordCodexLimit` use [one merge](../internal/ledger/readings_write.go) per account and claim inside the writer's transaction. `Finish` uses the request's stored account. `limit_claim_models` records every `(account, claim, resolved_model)` that carried a gateway claim, including an empty model name. This is provenance, not a promise to report the claim every time.
 
-1. **Record the carrying model.** For each claim *C* the answer reports, `limit_claim_models` gains the row `(A, C, M)`. A model that has carried a claim stays in its set. The set is what makes a model's later omission count (step 3).
-2. **Replace the reading.** For each claim *C* the answer reports, the row `(A, C)` is replaced with the answer's values, `observed_at` set to its `completed_at`, `request_id` set to this request, and `dropped` set to 0. The replacement happens only when the answer's `completed_at` is at or after the row's `observed_at`. An older answer leaves a newer row alone.
-3. **Drop the readings it omits.** For each row `(A, C)` whose claim *C* the answer does not report, when *M* is in the carrying set for `(A, C)` and the answer's `completed_at` is after the row's `observed_at`, the row's `dropped` is set to 1. An answer from a model outside the carrying set never drops a reading.
+- An omitted claim gets **no write**. Empty or unreadable fields supply no evidence. With nothing usable, neither clock moves. In the same window, keep the fields not supplied, including a still-applicable reset. A real zero replaces a percentage. `rejected` is a status, not deletion.
+- Compare completion or native observation time to the durable update order, not the displayed age. For example, 21% at 10:00 followed by rejection alone at 10:05 still shows 21% observed at 10:00 from the original request. The 10:05 watermark prevents a late 10:03 allowance even after restart. A later allowance can lift the rejection. If only a status is shown, its own observation time and source apply.
+- A known window ends **at** its reset. Never inherit fields across expiry or into a different reset. A later reset alone starts an empty window, not capacity. An already-ended or earlier period cannot displace the stored reading. A bare reset cannot put a period on unknown-reset evidence. A new report with its own value or status and reset can replace it, without borrowing the old fields.
+- On a tie in Unix seconds, accept complementary fields within the same live window. Only an explicit rejection through a later reset can move a live known boundary on a tie. It establishes a distinct limit using only the new report's fields. Keep the first utilization reported that second and its source on conflict. A compatible value can still replace one carried from an earlier second. Keep the first nonempty status except that rejection beats allowance and `withdrawn` beats both. A withdrawal removes the value; neither withdrawal nor a real drop can be undone by a tie or a bare reset. A strictly newer valid replacement starts without the invalidated fields.
 
-The drop mark is cleared only by step 2, when a later answer reports the claim again.
+**Verified reproduction.** [TestUsageRetentionOmissions](../internal/ledger/usage_retention_test.go) replays the old `dropOmittedSQL` on invented requests. Store `7d_oi = 0.21` with a future reset as an account's only reading. Finish another request for the same account without that claim. If the resolved model had carried it, even a blank model, and completion was **equal to or later than** the observation, the old statement set `dropped = 1`. The 21% still existed on disk but the account had no visible current reading. An older reply or a model outside that account's carrying set did not do this. [TestUsageRetentionGateway](../internal/gateway/usage_retention_test.go) exercises malformed headers, failures and pinned probes through the real recorder.
+
+**Not established by this reproduction:** which replies reached a deployed gateway, whether a probe, upstream omission or proxy configuration accounted for missing headers, or which models might carry a claim in future. No rule depends on a model family.
 
 ### 3.2 When a reading is current
 
-A reading is current when both of these hold:
+[`Readings`](../internal/ledger/read_readings.go) and `Usage.Readings` return history without a clock. The old omission statement was the only writer of a set drop bit. On a marked row the reader checks the exact source by key: completed request, account, observation time, carrying model, claim, utilization, reset and status, including NULLs. Both reads and merges discount the mark only for an intact gateway observation. A missing or mismatched source or an order later than the observation leaves the mark in force: the legacy omission writer never advanced ordering. This works on read-only reopen before any traffic, without replaying request history, modifying the file or refreshing the reading. The bit alone cannot encode a separate withdrawal with identical provenance.
 
-- Its `dropped` mark is 0. No later answer from a model that has carried the claim omitted it.
-- Its reset has not passed. A reading whose reset is NULL has no reset to pass, so it has not passed. A reading whose reset is later than the time of the read has not passed either.
-
-[`Readings`](../internal/ledger/read_readings.go) takes no clock and filters nothing. It returns every row, with `Dropped` and `Reset` set as stored. The inbox band evaluates the two conditions at each read, with its own clock. The accounts-pins resolver evaluates them the same way, when it judges an account limited and when it judges headroom (accounts.md, "Failover and headroom").
-
-Three claims show how the rules apply:
-
-- **`7d_oi` rides only Fable answers.** Only Fable models ever carry it, so its carrying set holds Fable models alone. Only a later Fable answer that omits `7d_oi` drops it. An answer from any other model neither carries the claim nor drops it, so its absence there says nothing.
-- **`overage` is status-only.** Its reading has a status and no utilization and no reset. Its reset never passes, so it is current until a later carrying-model answer drops it.
-- **`5h` comes and goes.** An answer from a carrying model can omit `5h`. That omission drops the `5h` reading, which then is not current until a later answer reports `5h` again.
+- A dropped reading is not usable. A known reset ends the window **at equality**: `now >= reset_at` is history, not current evidence, even after recovery. [TestUsageRetentionReadings](../internal/server/usage_retention_test.go) checks the API and the outside-group choice before, at and after reset, and question withdrawal when the source limit lifts.
+- With no reset, show **Reset unknown** and the last observation's age (`now - observed_at`), not fresh headroom. For example, a status-only `overage` remains a last observation, with no percentage. Only a newer same-claim replacement, documented provider withdrawal or authoritative account removal supersedes it, never an omission.
 
 ### 3.3 Account quota snapshot contract
 
@@ -308,9 +307,9 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 |---|---|---|
 | The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
 | `codex_usage` (section 2.4) | `orreryd` through `RecordCodex` | the next native reading for the thread |
-| `request_claims` (section 2) | gateway, in `Finish` | none outside the ledger, which reads it to write readings |
-| `limit_readings` (section 3) | `orreryd` in `RecordCodexLimit`; gateway in `Finish`. The limits probes write their readings through the same path, so section 3 applies to a probe's answer too. | the inbox band, through `Readings`; the accounts-pins resolver, for headroom and limited claims |
-| `limit_claim_models` (section 3) | gateway, in `Finish` | gateway, for the drop in step 3 |
+| `request_claims` (section 2) | gateway, in `Finish`, only what the answer reported | `Readings`, with the source request, to verify a legacy marked observation |
+| `limit_readings` (section 3) | `orreryd` in `RecordCodexLimit`; gateway including pinned probes in `Finish`, never for an omitted claim | `Usage.Readings` for the inbox band; the accounts-pins resolver for limits, headroom and questions, through the same ledger reader |
+| `limit_claim_models` (section 3) | gateway, in `Finish` | `Readings`, to check the carrier of a legacy marked observation |
 | `seat_keys` (section 2.3) | gateway, each time it reads an inject seat's key | serve, through the ledger's reader, for a billed account's fingerprint |
 
 The Usage API is the one the `Reader` comment names for spend. The accounts-pins reads are its account and directory views, and the round 9 web and Android clients consume them.

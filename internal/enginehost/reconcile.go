@@ -625,7 +625,7 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 		}
 	}
 	if listed {
-		m.clearHolder(ctx, held.host, id)
+		m.clearHolder(ctx, held.host, id, clearTimeout)
 	}
 	if rowErr == nil || errors.Is(rowErr, store.ErrNoEngineSession) {
 		return false, nil
@@ -825,7 +825,7 @@ func (m *Manager) clearDetached(ctx context.Context, ado *adoption) {
 		return
 	}
 	if slices.Contains(ids, ado.id) {
-		m.clearHolder(ctx, place.host, ado.id)
+		m.clearHolder(ctx, place.host, ado.id, clearTimeout)
 	}
 }
 
@@ -856,7 +856,7 @@ func (m *Manager) endUnsettledHeld(
 ) {
 	if listed {
 		if place, hostErr := m.hostOf(row); hostErr == nil {
-			m.clearHolder(ctx, place.host, row.ID)
+			m.clearHolder(ctx, place.host, row.ID, clearTimeout)
 		}
 	}
 	if row.Kind == store.KindStep {
@@ -1255,7 +1255,7 @@ func (m *Manager) recordStoppedWait(ctx context.Context, place placedHost, row s
 		m.changed(ctx, row.ID)
 	}
 	if hostReachable(place.host) {
-		m.clearHolder(context.WithoutCancel(ctx), place.host, row.ID)
+		m.clearHolder(context.WithoutCancel(ctx), place.host, row.ID, clearTimeout)
 	}
 	return nil
 }
@@ -1766,10 +1766,10 @@ func (m *Manager) killUnanswered(ctx context.Context, row store.EngineRow) {
 	}
 }
 
-// clearHolder clears the holder directory of session id on host, bounded by clearTimeout. A failed clear is logged with
+// clearHolder clears the holder directory of session id on host within bound. A failed clear is logged with
 // the session's name.
-func (m *Manager) clearHolder(ctx context.Context, host holderhost.Host, id string) {
-	clearCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+func (m *Manager) clearHolder(ctx context.Context, host holderhost.Host, id string, bound time.Duration) {
+	clearCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	if err := host.Clear(clearCtx, id); err != nil {
 		m.logger.WarnContext(ctx, "clear holder", "session", id, "err", err)
@@ -1778,7 +1778,7 @@ func (m *Manager) clearHolder(ctx context.Context, host holderhost.Host, id stri
 
 // clearStopped clears the holder directory of live's session on the host that ran it, once its process has stopped,
 // so the host keeps no directory of a session that has ended. The clear is not cut short by ctx. On a reachable host the
-// stop is only stored, so the clear waits for the stop to run (see Host.Clear), and the two never run together on the host.
+// stop is only stored, so holderStopWait covers both waiting for the stop and removing the directory (see Host.Clear).
 // A host that reads unreachable cannot answer the clear, so the clear is not sent: the stop stays stored and the directory
 // stays until Reconcile lists it when the host reads reachable again, which clears a stopped row's holder (see
 // reconcileHolder). So a stop of a session on an absent host ends its row at once.
@@ -1786,7 +1786,7 @@ func (m *Manager) clearStopped(ctx context.Context, live *liveSession) {
 	if !hostReachable(live.host) {
 		return
 	}
-	m.clearHolder(context.WithoutCancel(ctx), live.host, live.id)
+	m.clearHolder(context.WithoutCancel(ctx), live.host, live.id, holderStopWait)
 }
 
 // pumpingIDs returns the ids of the sessions that a pump in this manager is still running (see pumping).
@@ -1849,7 +1849,7 @@ func (m *Manager) reconcileRow(ctx context.Context, host holderhost.Host, row st
 	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {
 		return fmt.Errorf("reconcile session %s: %w", row.ID, err)
 	}
-	m.clearHolder(ctx, host, row.ID)
+	m.clearHolder(ctx, host, row.ID, clearTimeout)
 	if queue, ok := ctx.Value(resumeQueueKey{}).(*resumeQueue); ok {
 		queue.rows = append(queue.rows, row)
 		return nil

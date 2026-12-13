@@ -1647,6 +1647,27 @@ type FieldReorganizeMove struct {
 	CellRow    int64
 }
 
+type FleetCapacityAccount struct {
+	AttemptID string
+	RequestID string
+	ResultID  string
+	WakeID    string
+	EntryID   string
+}
+
+type FleetCapacityEntry struct {
+	Slot         string
+	Revision     int64
+	EntryID      string
+	RulingID     sql.NullString
+	IntentID     sql.NullString
+	IntentRuling sql.NullString
+	ReceiptID    sql.NullString
+	ReceiptFor   sql.NullString
+	DueUsec      sql.NullInt64
+	EntryBlob    []byte
+}
+
 type FleetHost struct {
 	Name      string
 	Class     string

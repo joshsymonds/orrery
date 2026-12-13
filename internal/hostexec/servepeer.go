@@ -13,12 +13,8 @@ import (
 // executable's file identity, its command and its service or launcher. This controller-only check is deliberately
 // absent from Host: neither a remote machine nor a relay can attest to the controller's own Unix connection.
 func PublicServePeer(conn net.Conn) bool {
-	peer, ok := conn.(*net.UnixConn)
-	if !ok {
-		return false
-	}
-	uid, pid, err := holder.PeerCredentials(peer)
-	if err != nil || uid != os.Geteuid() || pid <= 0 {
+	pid := LocalPeerPID(conn)
+	if pid == 0 {
 		return false
 	}
 	self, err := os.Executable()
@@ -35,4 +31,18 @@ func isPublicCommand(args []string) bool {
 	}
 	cmd, err := protocol.ParseCommand(args[1:])
 	return err == nil && len(cmd.Args) > 0 && cmd.Args[0] == "serve"
+}
+
+// LocalPeerPID returns the controller user's kernel-authenticated Unix peer
+// PID, or zero when unavailable. This alone does not confer operator authority.
+func LocalPeerPID(conn net.Conn) int {
+	peer, ok := conn.(*net.UnixConn)
+	if !ok {
+		return 0
+	}
+	uid, pid, err := holder.PeerCredentials(peer)
+	if err != nil || uid != os.Geteuid() || pid <= 0 {
+		return 0
+	}
+	return pid
 }

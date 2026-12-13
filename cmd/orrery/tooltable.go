@@ -41,9 +41,12 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	machines := enginev1connect.NewMachinesClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
+	receipts := enginev1connect.NewFleetReceiptsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	delivery := orreryv1connect.NewDeliveryClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv), connect.UnaryInterceptorFunc(requirePlanCaller)))
 	table, err := stepmcp.NewTable(steps, epics, contracts, evidence, stepmcp.WithDelivery(delivery),
+		stepmcp.WithFleetReceipts(receipts),
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
 		stepmcp.WithFailures(failures), stepmcp.WithMachines(machines), stepmcp.WithClock(opts.clock))
 	if err != nil {
