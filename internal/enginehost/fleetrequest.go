@@ -411,12 +411,15 @@ func finishAbandoned(ctx context.Context, source any, id string, at time.Time, c
 	}
 	ctx = context.WithoutCancel(ctx)
 	key, pair, err := ledger.LastAttempt(ctx, id)
-	if err != nil || key.AttemptID == "" || pair != nil {
-		return err
+	if err != nil {
+		return fmt.Errorf("find abandoned attempt: %w", err)
+	}
+	if key.AttemptID == "" || pair != nil {
+		return nil
 	}
 	request, err := ledger.SignalRequest(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("load abandoned submission: %w", err)
 	}
 	outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
 	if cancelled {

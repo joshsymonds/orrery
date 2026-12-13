@@ -805,7 +805,7 @@ func (c *Captures) settle(
 		c.logger.InfoContext(ctx, "capture left for a restart", "capture", capture.ID, "err", ctx.Err())
 		return
 	}
-	if !c.recordEnd(ctx, capture.ID, end) {
+	if !c.recordEnd(ctx, capture.ID, end, false) {
 		return
 	}
 	c.settleAndRecord(ctx, endedCapture(capture, end))
@@ -834,7 +834,7 @@ func (c *Captures) settleCancelled(
 	defer stop()
 	end.NotCaptured = warden.Error()
 	end.At = c.now()
-	if !c.recordEnd(endCtx, capture.ID, end) {
+	if !c.recordEnd(endCtx, capture.ID, end, true) {
 		return
 	}
 	c.settleAndRecord(endCtx, endedCapture(capture, end))
@@ -857,16 +857,9 @@ func (c *Captures) endContext(ctx context.Context) (context.Context, context.Can
 
 // recordEnd stores end as the end of the capture with id, retrying a write the store refuses until it lands or ctx ends. It
 // reports whether the end was stored; one that was not is left for a restart to take up.
-func (c *Captures) recordEnd(ctx context.Context, id string, end store.EvidenceCapture) bool {
+func (c *Captures) recordEnd(ctx context.Context, id string, end store.EvidenceCapture, cancelled bool) bool {
 	if end.NotCaptured != "" {
-		var warden wardenCancelError
-		if feedbackErr := finishAbandoned(
-			ctx,
-			c.store,
-			captureEventPrefix+id,
-			end.At,
-			errors.As(context.Cause(ctx), &warden),
-		); feedbackErr != nil {
+		if feedbackErr := finishAbandoned(ctx, c.store, captureEventPrefix+id, end.At, cancelled); feedbackErr != nil {
 			c.logger.ErrorContext(ctx, "close capture attempt", "capture", id, "err", feedbackErr)
 		}
 	}
