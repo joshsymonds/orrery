@@ -161,6 +161,33 @@ func TestUsageSourcesCodexAccount(t *testing.T) {
 			}
 		}
 	})
+	t.Run("RejectedNegotiation", func(t *testing.T) {
+		p, _ := open(t)
+		var filter codex.AccountMetadata
+		filter.Initialize([]byte(p.writes[0]))
+		for _, frame := range []string{`{"id":"codex:initialize","error":{"code":-1}}`, started, changed} {
+			if _, request := filter.Filter([]byte(frame)); request != nil {
+				t.Fatal("issued lookup despite failed initialization")
+			}
+		}
+	})
+	t.Run("MalformedReplay", func(t *testing.T) {
+		p, d := open(t)
+		mixed := `{"method":"warning","params":{},"result":{"account":{"email":"private-marker"}}}`
+		if len(feed(t, p, d, mixed)) != 0 {
+			t.Fatal("mixed reply surfaced as a notice")
+		}
+		for _, frame := range []string{
+			`{"id":"orrery:account:1","result":{"userId":"private-id"`,
+			`{"method":"account/rateLimits/updated","params":{"rateLimits":"private-plan"}}`,
+			`{"method":"thread/tokenUsage/updated","params":{"tokenUsage":"private-data"}}`,
+		} {
+			got := event[session.Unknown](t, feed(t, p, d, frame))
+			if len(got.Line) != 0 || got.Err == nil || strings.Contains(got.Err.Error(), "private-") {
+				t.Fatal("unknown event retained private input from an old spool")
+			}
+		}
+	})
 	t.Run("Status", func(t *testing.T) {
 		s := newAccountStream(t)
 		s.reply(t, s.pending, result)

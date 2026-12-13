@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -461,11 +462,19 @@ func nodeTestTmux(t *testing.T) tmuxctl.Server {
 // TestNodeAgentServeCodexSocket verifies that the host's --socket takes precedence over inherited ORRERY_SOCKET.
 func TestNodeAgentServeCodexSocket(t *testing.T) {
 	const fake = `#!/bin/sh
-trap 'exit 0' QUIT TERM
-for arg in "$@"; do
-  case "$arg" in mcp_servers.orrery.args=*) printf '%s\n%s\n' "$arg" "$ORRERY_SOCKET"; break;; esac
-done
-while IFS= read -r _; do :; done
+exec python3 -I -c '
+import json, os, sys
+
+def report(method, value):
+    print(json.dumps({"method": method, "params": {"value": value}}), flush=True)
+
+for arg in sys.argv[1:]:
+    if arg.startswith("mcp_servers.orrery.args="):
+        report("test/mcpArgs", arg)
+        break
+report("test/socket", os.environ.get("ORRERY_SOCKET"))
+sys.stdin.readline()
+' "$@"
 `
 	root := shortStateDir(t)
 	bin := t.TempDir()
@@ -498,15 +507,34 @@ while IFS= read -r _; do :; done
 		t.Fatal(err)
 	}
 	defer process.Detach()
-	reader := bufio.NewReader(process.Stdout())
-	got, err := reader.ReadString('\n')
-	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]` + "\n"
-	if err != nil || got != want {
-		t.Fatalf("MCP args = %q, %v; want %q", got, err, want)
+	// Let the fake exit after reattach so a missing notification yields EOF.
+	if _, err = process.Stdin().Write([]byte("{\"method\":\"test/done\"}\n")); err != nil {
+		t.Fatal(err)
 	}
-	got, err = reader.ReadString('\n')
-	if err != nil || got != cfg.daemonSocket+"\n" {
-		t.Fatalf("ORRERY_SOCKET for CLI tools = %q, %v; want %q", got, err, cfg.daemonSocket)
+	reader := bufio.NewReader(process.Stdout())
+	observed := func(method string) string {
+		t.Helper()
+		line, readErr := reader.ReadBytes('\n')
+		if readErr != nil {
+			t.Fatalf("read %s: %v", method, readErr)
+		}
+		var note struct {
+			Method string `json:"method"`
+			Params struct {
+				Value string `json:"value"`
+			} `json:"params"`
+		}
+		if decodeErr := json.Unmarshal(line, &note); decodeErr != nil || note.Method != method {
+			t.Fatalf("expected %s notification, got %q: %v", method, line, decodeErr)
+		}
+		return note.Params.Value
+	}
+	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]`
+	if got := observed("test/mcpArgs"); got != want {
+		t.Fatalf("MCP args = %q; want %q", got, want)
+	}
+	if got := observed("test/socket"); got != cfg.daemonSocket {
+		t.Fatalf("ORRERY_SOCKET for CLI tools = %q; want %q", got, cfg.daemonSocket)
 	}
 }
 

@@ -329,13 +329,14 @@ func (d *Driver) translate(offset int64, raw []byte) (session.Line, error) {
 	line := session.Line{Start: offset, End: offset + int64(len(raw)) + 1}
 	var msg envelope
 	if err := json.Unmarshal(raw, &msg); err != nil {
-		line.Events = unknown(raw, fmt.Errorf("codex: decode: %w", err))
+		// Old spools may contain an unfiltered, undecodable account frame.
+		line.Events = unknown(nil, fmt.Errorf("codex: invalid frame (%T)", err))
 		return line, nil
 	}
 	id := requestID(msg.ID)
 	var err error
 	switch {
-	case isAccountMetadata(id, msg.Method) && (msg.Method == "" || len(msg.ID) == 0):
+	case msg.mixedReply(), isAccountMetadata(id, msg.Method) && (msg.Method == "" || len(msg.ID) == 0):
 		// Old spools and unsupported holders have no trusted account RPCs.
 		return line, nil
 	case msg.Method != "" && len(msg.ID) != 0:

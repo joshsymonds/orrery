@@ -31,6 +31,7 @@ func TestUsageSourcesHolderPrivacy(t *testing.T) {
 		{"Chunked", prefix + strings.Repeat(" ", holder.ChunkBytes) + result + routing, true},
 		{"Missing", prefix + result + `}}`, false},
 		{"Malformed", prefix + result, false},
+		{"MixedEnvelope", `{"method":"warning",` + result + routing, false},
 		{"Ambiguous", prefix + `"id":"codex:thread",` + result + routing, false},
 		{"Error", prefix + `"error":{"code":-1,"message":"private-message","data":"private-data"}}`, false},
 		{"WrongType", prefix + `"result":{"account":"private-data"}}`, false},

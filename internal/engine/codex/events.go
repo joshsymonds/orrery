@@ -61,6 +61,9 @@ type window struct {
 func (d *Driver) notification(msg envelope, raw []byte) []session.Event {
 	var note notification
 	if err := json.Unmarshal(msg.Params, &note); err != nil {
+		if msg.isObservation() {
+			return unknown(nil, fmt.Errorf("codex: invalid %s", msg.Method))
+		}
 		return unknown(raw, fmt.Errorf("codex: %s: %w", msg.Method, err))
 	}
 	if d.thread != "" && note.ThreadID != "" && note.ThreadID != d.thread {

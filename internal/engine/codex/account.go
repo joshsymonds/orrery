@@ -36,6 +36,7 @@ func (msg envelope) quotaKey() session.QuotaKey {
 // cannot cause a fresh lookup for old bytes.
 type AccountMetadata struct {
 	offered    atomic.Bool
+	negotiated bool
 	ready      bool
 	generation uint64
 	pending    string
@@ -82,6 +83,15 @@ func isAccountMetadata(id, method string) bool {
 	return strings.HasPrefix(id, accountPrefix) || strings.HasPrefix(method, "account/") && method != limitUpdate
 }
 
+func (msg envelope) isObservation() bool {
+	return msg.Method == limitUpdate || msg.Method == tokenUpdate
+}
+
+// A notification or request must not smuggle a private reply alongside it.
+func (msg envelope) mixedReply() bool {
+	return msg.Method != "" && (msg.Result != nil || msg.Error != nil)
+}
+
 // Filter returns the only bytes allowed to reach the spool, and optionally a
 // best-effort request for the holder to write. Never return decode errors: they
 // can quote private input. A broken frame may itself be an invalidation.
@@ -89,20 +99,23 @@ func (a *AccountMetadata) Filter(frame []byte) (safe, request []byte) {
 	var msg envelope
 	// Strict decoding rejects duplicate fields and invalid Unicode. In particular
 	// two conflicting IDs must not turn a private response into a public one.
-	if jsonwire.Unmarshal(frame, &msg) != nil {
+	if jsonwire.Unmarshal(frame, &msg) != nil || msg.mixedReply() {
 		a.key, a.pending = "", ""
 		return nil, nil
 	}
 	id := requestID(msg.ID)
+	success := msg.Error == nil && len(msg.Result) > 0 && msg.Result[0] == '{'
 	switch {
 	case isAccountMetadata(id, msg.Method):
 		return a.accountFrame(id, msg)
-	case msg.Method == limitUpdate || msg.Method == tokenUpdate:
+	case msg.isObservation():
 		return a.observation(msg), nil
 	case msg.Method != "":
 		return frame, nil
-	case id == threadID && !a.ready && a.offered.Load() && msg.Error == nil && len(msg.Result) != 0:
-		// A thread reply follows a successful initialize and initialized.
+	case id == initializeID:
+		a.negotiated = a.offered.Load() && success
+		return frame, nil
+	case id == threadID && !a.ready && a.negotiated && success:
 		a.ready = true
 		return frame, a.refresh()
 	case controllerReply(id):
@@ -114,7 +127,7 @@ func (a *AccountMetadata) Filter(frame []byte) (safe, request []byte) {
 }
 
 func controllerReply(id string) bool {
-	return id == initializeID || id == threadID || strings.HasPrefix(id, "start:") ||
+	return id == threadID || strings.HasPrefix(id, "start:") ||
 		strings.HasPrefix(id, "steer:") || strings.HasPrefix(id, "interrupt:")
 }
 
