@@ -420,14 +420,11 @@ func (x *exchange) catchUp(ctx context.Context, receipt *wire.Receipt, sink Impo
 		StderrOffset:     receipt.Stderr.GetSizeBytes(),
 		DiagnosticOffset: receipt.Diagnostic.GetSizeBytes(),
 	}
-	cursor := sink.Cursor()
-	if cursor == nil {
-		cursor = &wire.Cursor{}
-	}
+	cursor := receivedCursor(sink)
 	if proto.Equal(cursor, end) {
 		return nil
 	}
-	if opErr := x.resume(ctx, sink); opErr != nil {
+	if opErr := x.send(ctx, &wire.Frame{Operation: &wire.Frame_Resume{Resume: cursor}}); opErr != nil {
 		return opErr
 	}
 	for !proto.Equal(cursor, end) {
@@ -438,12 +435,12 @@ func (x *exchange) catchUp(ctx context.Context, receipt *wire.Receipt, sink Impo
 		if frame.GetProgress() == nil || sink.Progress(ctx, frame.Fence, frame.GetProgress()) != nil {
 			return errReturnIntegrity
 		}
-		cursor = sink.Cursor()
-		if cursor == nil || cursor.StdoutOffset > end.StdoutOffset || cursor.StderrOffset > end.StderrOffset ||
+		cursor = receivedCursor(sink)
+		if cursor.StdoutOffset > end.StdoutOffset || cursor.StderrOffset > end.StderrOffset ||
 			cursor.DiagnosticOffset > end.DiagnosticOffset {
 			return errReturnIntegrity
 		}
-		x.Cursor = cursor
+		x.Cursor = sink.Cursor()
 	}
 	return nil
 }

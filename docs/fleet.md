@@ -300,10 +300,35 @@ The down migration drops only these new tables and their data; do not use it to 
 
 ## Private granted-attempt transport (dormant)
 
-`internal/fleettransport` fixes the interfaces for **one already granted attempt**. Only framing and identity digests
-are executable here. These contracts neither install a worker nor connect dispatch. They do not advertise an executor,
-change the node transport, open a listener, grant reach, change fleet settings or authorize a retry. Missing trusted
-inputs or an unavailable adapter mean refusal, not execution on the controller or fallback to another route.
+`internal/fleettransport` executes **one already granted attempt** when called explicitly. Nothing connects it to
+live dispatch. Packaging does not advertise an executor, change the node transport, open a listener, grant reach,
+change fleet settings or authorize a retry. Missing trusted inputs or an unavailable adapter mean refusal, not
+execution on the controller or fallback to another route.
+
+- `NewExecutor(ExecutorConfig)` binds the journal controller to the real binder, checker, source builder, checked
+  routes, private intent store and verified returns. Supply the journal, current private authority, bootstrap busy
+  binding, a private durable directory and pinned executables. Call `Execute` with the original binding, grant,
+  selected route, explicit source inputs and optional observer. Neither the executable location nor authority comes
+  from the project. A disconnect ends the subscription, not destination ownership.
+- The Linux package installs `orrery-fleet-worker` beside the other binaries. Pin the **installed** standalone image's
+  SHA-256 and version independently. The launcher verifies and seals it before execution. The only entry is
+  `fleet-stdio`; a private launcher must supply a connected destination-owner descriptor (4; 3 reserved for the
+  image). No named socket or credentials travel. `LocalSession` supplies that handoff on an existing local route.
+  The existing SSH bootstrap can transfer a verified image but does not confer owner access. Without the handoff the
+  helper exits silently. R9 still has to bind actual callers, private launchers, authority and destination lifetimes
+  on existing reach. This is R7 build proof, not R10–R12 live evidence.
+- The trusted destination constructs one `NewWorker(ctx, WorkerConfig)` per private root and shares it across
+  `Worker.Serve` sessions. Recovery precedes service. Supply independently observed identity, per-frame authority
+  and private policy. Provision the pinned isolation runner and a locked tool export outside the checkout. Verify
+  the staged lock, runner and measured closure against the pins before launch, including on cache reuse. Scope the
+  cache by project, trust domain and closure. Do not expose the export source, authority, local inputs from another
+  machine or controller state to the command.
+- For recovery, restore both private roots and the journal; enumerate `Pending` (includes tombstones), inspect
+  `ReadReceipt` and match history by request, attempt and incarnation. `Reconcile` reconnects and resumes verified
+  custody; `Cancel` explicitly stops pending or running work. Do not resubmit, hand-delete a spool or free a lease
+  because the link died. Keep unreachable residue until cleanup or verified destruction; refer uncertain effects to
+  Warden. Report only redacted progress, typed status, identities, measurements and receipt digests, never raw logs,
+  dumps, paths or private inputs. Use `ReadResult` and `OpenResult` for committed returns only.
 
 ### Stdio v1
 
@@ -352,8 +377,8 @@ a typed reason only; a malformed or unauthenticated session can just close.
 ### Composition and custody
 
 These are the adapter entry signatures for independent implementations. The interfaces and local inputs live in
-`internal/fleettransport/contract.go`; implementers can substitute each dependency directly. Constructors below
-name the intended assembly points, not enabled factories. Both sides take injected `Hooks` for time and signal-driven
+`internal/fleettransport/contract.go`; the constructors below implement the boundaries used by the dormant assembly.
+Both sides take injected `Hooks` for time and signal-driven
 phase barriers. Never treat a barrier, clock reading or timeout as proof of progress, exit, cleanup or loss.
 
 | Adapter boundary | Inputs and responsibility |
