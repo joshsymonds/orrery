@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
 // ErrNotWaiting reports that the request Reorder was asked to move is not waiting for the host, so it has no place in
@@ -96,6 +98,9 @@ func (w *waiter) needsHost(host string) bool {
 // own. An id named twice moves once, to its first place. It returns ErrNotWaiting, naming each id that is not a request
 // waiting for host, and moves nothing when there is one, and it returns ErrClosed after Close.
 func (b *Broker) Reorder(host string, ids []string) error {
+	if b.Ruled() {
+		return fleet.ErrRulingsUnavailable
+	}
 	host = b.hostOr(host)
 	b.mu.Lock()
 	defer b.mu.Unlock()

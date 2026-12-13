@@ -203,14 +203,15 @@ type Event struct {
 // so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
 // share a name and member names.
 type Broker struct {
-	rulings *RulingConfig
-	host    string
-	hosts   map[string]HostProcesses
-	store   *store.Store
-	environ []string
-	now     func() time.Time
-	logger  *slog.Logger
-	alive   func(pid int, start int64) bool
+	rulings    *RulingConfig
+	ruledReady bool
+	host       string
+	hosts      map[string]HostProcesses
+	store      *store.Store
+	environ    []string
+	now        func() time.Time
+	logger     *slog.Logger
+	alive      func(pid int, start int64) bool
 	// holderAlive reports whether a grant's holder directory lives, and is never nil.
 	holderAlive func(dir string) bool
 	// watchClient and watchHolder start the exit watches of detached grants and requeued requests, and are never nil.
@@ -372,6 +373,7 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
+	withdrawn <-chan struct{} // ruled stream cancellation, including during probes
 	id        string
 	seq       uint64
 	req       Request
@@ -492,6 +494,9 @@ func NewBroker(cfg Config) *Broker {
 		wake:       cfg.Wake,
 		warden:     newWardenState(),
 		fleetWake:  newFleetWakeState(),
+	}
+	if broker.Ruled() && cfg.Clock != nil && cfg.Now == nil {
+		broker.now = cfg.Clock.Now
 	}
 	if broker.now == nil {
 		broker.now = time.Now
@@ -803,7 +808,7 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // machine no node agent reads.
 func (b *Broker) Restore(ctx context.Context) error {
 	if b.Ruled() {
-		return fleet.ErrRulingsUnavailable
+		return b.restoreRuled(ctx)
 	}
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
@@ -932,7 +937,9 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		requeued:     make(chan struct{}),
 	}
 	b.detached[row.ID] = restored
-	b.watchLocked(ctx, restored)
+	if !b.Ruled() {
+		b.watchLocked(ctx, restored)
+	}
 	if len(b.heldLocked(kept.Members)) > 0 {
 		b.stopLocked(restored)
 	}
@@ -1031,7 +1038,10 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
 // stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
-	if b.Ruled() || req.Fleet != nil {
+	if b.Ruled() {
+		return b.acquireRuled(ctx, req, send)
+	}
+	if req.Fleet != nil {
 		return fleet.ErrRulingsUnavailable
 	}
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
@@ -1712,7 +1722,7 @@ func (b *Broker) useLocked(def pools.Pool) {
 // at their exceptional points (see judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does
 // nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
-	if b.closed {
+	if b.closed || b.Ruled() {
 		return
 	}
 	b.endPendingLocked(ctx)
@@ -2330,7 +2340,7 @@ func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
 	queuedNow := slices.Contains(b.waiting, queued)
 	b.waiting = slices.DeleteFunc(b.waiting, func(entry *waiter) bool { return entry == queued })
 	b.unwatchLocked(queued)
-	if !queuedNow || queued.req.Kind == "" {
+	if b.Ruled() || !queuedNow || queued.req.Kind == "" {
 		return
 	}
 	if err := b.store.RemoveFleetWait(ctx, fleetWaitKey(queued.req)); err != nil {
@@ -2345,10 +2355,21 @@ func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
 // is then reconsidered. After Close it changes nothing and returns ErrClosed, so stored grants stay for the next broker.
 func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.closed {
+		b.mu.Unlock()
 		return ErrClosed
 	}
+	// End the stream under the protocol that owns it. A reattached grant
+	// carries its reservation even when its original request predates rulings.
+	if queued.req.Fleet != nil || (queued.grant != nil && queued.grant.Fleet != nil) {
+		reasons, err := b.endStreamLocked(ctx, queued)
+		b.mu.Unlock()
+		if err == nil {
+			b.notify(ctx, reasons)
+		}
+		return errors.Join(cause, err)
+	}
+	defer b.mu.Unlock()
 	var endErr error
 	switch {
 	case queued.grant != nil:
