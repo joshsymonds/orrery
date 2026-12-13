@@ -180,6 +180,42 @@ using that same checker. A denial must identify the intended cause and field, no
 profile details, pins, checks, probe findings and billing uncertainty, never raw errors, addresses, secrets, launcher
 arguments or arbitrary input values. Offline checks must not contact a machine or mutate the store.
 
+### Controller sources and units
+
+`fleetinventory.Reader` reads `hosts.toml`, `classes.toml` and the **machine** `pools.toml` from the controller's
+`$XDG_CONFIG_HOME/orrery` (otherwise `$HOME/.config/orrery`). It uses the existing parsers, never project discovery,
+and discards addresses and command vectors. `Reader.Trust` is an in-memory input from the controller, not TOML.
+Supply independent bindings, exact endpoint routes, a capability catalog, policy, allowed outputs and any private
+budget ceilings there. A fixed binding must name a configured host. A launched binding must name its private class
+and match a live spot instance from that class's configured launcher. The controller is not a worker. Neither a
+newly listed name nor a second spelling for an ID creates a binding. With no bindings the files still describe the
+private topology, but no candidate is authorized.
+
+Pass `store.NewReader` for the controller database. Its `FleetInventory` transaction reads recorded instance states,
+heartbeats and latest health together. `StoreUnavailable` distinguishes missing or busy storage from an empty read.
+Historical host readings and protocol advertisements lack incarnation pins and stay separate from authenticated
+observations. Aggregate video memory is not a per-device measurement. Non-gone names not accounted for by the
+trusted adapter remain unresolved occupancy, including launches in progress. A matching name contributes listing
+time only. `Billable` is a supplied duration, `ActualUSD` is accrued dollars, and `HourlyUSD` is dollars per hour;
+nil means unknown in each case. Even a known price does not supply a remaining budget. The class maximum counts
+machines, not runs; checking reuse of an existing instance does not add a second machine.
+
+`fleet.Constraints` checks one explicit `Candidate`. Supply the PC observation in `Facts.Origin` and the destination
+in `Facts.Machines` (the same identity for local work). Time validity is `ObservedAt <= AsOf < ValidUntil`.
+Device IDs identify **incarnations** within that machine boot, not bus slots, indices or model names. A replacement
+requires a new ID and independent authorization. Each selected ID must match all requested device properties.
+`Usable.GPUCount` bounds the distinct selection by hardware and enforced count; `Usable.VRAMBytes` reports its
+weakest per-device heap, in bytes. CPU units are cores, not percentages. RAM and heap sizes are bytes. For example,
+two devices referencing the same integrated heap with a 400-byte minimum and a 600-byte RAM minimum require 1000
+physical bytes, not 1400. The RAM total never grows. Limits alone cannot establish a missing hardware total.
+
+Named exclusive resources must be observed and privately bound or belong to a machine pool. Selected pool members
+(resource names or device IDs) require the owning host and count toward its per-project cap. Include outstanding,
+pending and unresolved holds in `Facts.PoolHolds`; identify known other-project holds explicitly. They still exclude
+the member. Unreleased lease scopes stay occupied until resolved, not merely until a timestamp passes. Output
+checks intersect private and declared paths, byte ceilings and delivery restrictions. A local artifact stays on its
+producer; a dump must satisfy both delivery rules. These are offline checks of typed facts, not filesystem inspection.
+
 ## Protocol
 
 The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
