@@ -1,0 +1,267 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/runinfo"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestFleetR3_ExecutionLedger(t *testing.T) {
+	t.Run("authenticated window", checkExecutionWindow)
+	ctx := t.Context()
+	db, _ := openStore(t)
+	end := time.Unix(1800000000, 0)
+	l := gateLedger{ledger: db, now: func() time.Time { return end }}
+	run := gateRun{Host: gateTestHost(), Dir: t.TempDir(), Ledger: l}
+	req := costLedgerRequest(grants.KindStepGate, []string{"harmless"})
+	req.Host = "forwarder"
+	held := grants.Grant{ID: "first", Placed: grants.Candidate{Runner: "remote", Machine: "worker", Instance: "boot-a"}}
+	env := executionEnviron([]string{runinfo.SourceEnv + "=" + runinfo.Direct}, "scope", held.Placed)
+	if !slices.Equal(env, []string{runinfo.SourceEnv + "=" + runinfo.Forwarded}) {
+		t.Fatalf("source before launch: %v", env)
+	}
+	plan := gatePlan{dir: t.TempDir(), started: end.Add(-90 * time.Second), tail: 8192}
+	noisy := hostexec.Exit{
+		Reason: hostexec.ReasonExited,
+		Code:   1,
+		Cost: &holder.GateCost{
+			CPUUsec:   90000000,
+			PeakBytes: 80000000,
+			GPU:       &holder.GPUUse{GPUUsec: 40000000, PeakVRAMBytes: 999999},
+			HeldUsec:  proto.Int64(80000000),
+			Execution: &fleetv1.FleetReadings{
+				Scope:   &fleetv1.FleetSample{Source: runinfo.Direct},
+				CpuUsec: proto.Int64(90000000),
+			},
+		},
+	}
+	save := func(report string) store.ProcessRun {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(plan.dir, gateRunInfoName), []byte(report), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := gateExitResult(held, plan, noisy)
+		id := l.record(ctx, run, req, result)
+		got, _, err := db.ProcessRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, bad := range []string{"", "machine=worker\nrun_usec=3000000\npeak_bytes=123\n", "cpu_usec=123\npeak_bytes=45\nexecution={bad"} {
+		got := save(bad)
+		if got.Cost != nil || got.GPU != nil || got.HeldUsec != nil || got.Execution != nil || got.WorkUsec != 0 ||
+			got.PeakVRAMBytes != nil {
+			t.Fatalf("charged transfer on missing/malformed: %+v", got)
+		}
+	}
+	const report = `machine=worker
+instance=boot-a
+run_usec=90000000
+cpu_usec=90000000
+peak_bytes=80000000
+gpu_usec=40000000
+peak_vram_bytes=999999
+execution={"attemptId":"untrusted","wallUsec":2000000,"cpuUsec":3000000,"actual":{"ramBytes":8192,"vramBytes":4096},"devices":[{"deviceId":"A","utilization":0.5},{"deviceId":"B","utilization":0.25}],"progress":{"heldUsec":172,"longestStallUsec":830},"scope":{"cpu":{"fullAvg60":7.2}},"dumps":[{"artifactId":"failed-exit"}]}`
+	failed := save(report)
+	r := failed.Execution
+	if r == nil || r.AttemptId != "" || failed.Cost == nil || failed.Cost.CPUUsec != 3000000 ||
+		failed.Cost.PeakBytes != 8192 ||
+		failed.WorkUsec != 2000000 ||
+		r.Actual.GetCpuCores() != 1.5 ||
+		r.Actual.GetGpuCount() != 2 ||
+		failed.GPU == nil ||
+		*failed.GPU != 0.75 ||
+		failed.PeakVRAMBytes == nil ||
+		*failed.PeakVRAMBytes != 4096 ||
+		failed.HeldUsec == nil ||
+		*failed.HeldUsec != 172 ||
+		r.Scope.Cpu.GetFullAvg60() != 7.2 ||
+		failed.LongestStallUsec == nil ||
+		*failed.LongestStallUsec != 830 ||
+		len(r.Dumps) != 1 ||
+		failed.Exit == nil ||
+		*failed.Exit != 1 {
+		t.Fatalf("failed attempt %+v", failed)
+	}
+	t.Logf(
+		"failed run %d: excluded wrapper/transfer CPU=%d us RAM=%d and 90s elapsed, missing/malformed reports uncharged; recorded destination CPU=%d / wall=%d us = %.2f cores peak RAM=%d VRAM=%d bytes GPUs=%d utilization=%.2f held=%d us vs %.1f%% longest stall=%d dump=%v",
+		failed.ID,
+		noisy.Cost.CPUUsec,
+		noisy.Cost.PeakBytes,
+		failed.Cost.CPUUsec,
+		failed.WorkUsec,
+		r.Actual.GetCpuCores(),
+		failed.Cost.PeakBytes,
+		*failed.PeakVRAMBytes,
+		r.Actual.GetGpuCount(),
+		*failed.GPU,
+		*failed.HeldUsec,
+		r.Scope.Cpu.GetFullAvg60(),
+		*failed.LongestStallUsec,
+		r.Dumps,
+	)
+	partial := save(`execution={"cpuUsec":0,"actual":{"gpuCount":1}}`)
+	if partial.Execution.CpuUsec == nil || *partial.Execution.CpuUsec != 0 || partial.Execution.WallUsec != nil ||
+		partial.Execution.Actual.CpuCores != nil ||
+		partial.Cost != nil ||
+		partial.HeldUsec != nil ||
+		partial.GPU != nil ||
+		partial.PeakVRAMBytes != nil {
+		t.Fatalf("partial: %+v", partial)
+	}
+	// A stop has already lost its holder directory. The exit wire alone
+	// carries the last reported sample and dump through the ruling path.
+	last := &fleetv1.FleetReadings{
+		Scope:    &fleetv1.FleetSample{Source: runinfo.Forwarded},
+		Progress: &fleetv1.FleetProgress{LongestStallUsec: proto.Int64(7100)},
+		Actual:   &fleetv1.FleetDimensions{RamBytes: proto.Int64(93)},
+		Dumps:    []*fleetv1.FleetEvidence{{ArtifactId: "stop-dump"}},
+	}
+	noisy.Cost.Execution = last
+	noisy.Stdout = "dump after quit"
+	noisy.Reason = hostexec.ReasonStopped
+	costLedgerEndedHolder(t, run.Dir, "stopped", noisy)
+	plan.dir = filepath.Join(run.Dir, "holders", "stopped")
+	exit, ok := run.Host.ExitRecord(plan.dir)
+	if !ok {
+		t.Fatal("exit unreadable")
+	}
+	stop := gateStop{plan: plan, grant: held, record: &exit, ruling: &grants.RunStop{Reason: "stop"}}
+	course := gateCourse{run: run, req: req}
+	id := course.enterStopped(ctx, stop, ExceptionalStop)
+	got, ok, err := db.StoppedRun(ctx, held.ID)
+	if err != nil || !ok || got.ID != id || id == failed.ID || !proto.Equal(got.Execution, last) ||
+		got.Stdout != noisy.Stdout ||
+		got.Cost != nil ||
+		got.GPU != nil ||
+		got.HeldUsec != nil ||
+		got.LongestStallUsec == nil ||
+		*got.LongestStallUsec != 7100 {
+		t.Fatalf("stopped attempt %+v %v", got, err)
+	}
+	byGrant, ok, err := db.GrantRun(ctx, held.ID)
+	if err != nil || !ok || byGrant.ID != id || !proto.Equal(byGrant.Execution, last) {
+		t.Fatalf("grant lookup: %+v %v", byGrant, err)
+	}
+	data, err := json.Marshal(
+		holder.LiveOutput{
+			Pulse: &holder.Pulse{Signal: &fleetv1.FleetPulse{Progress: last.Progress, Dumps: last.Dumps}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := NewLiveRuns(func(string, string) {})
+	liveRegister(
+		t,
+		live,
+		liveRunEntry{
+			LiveRun: LiveRun{Grant: held.ID, Dir: plan.dir},
+			exec:    liveFakeHost{files: map[string][]byte{filepath.Join(plan.dir, holder.LiveFileName): data}},
+		},
+	)
+	view, ok := live.Live(ctx, held.ID)
+	if !ok || view.Pulse == nil || !proto.Equal(view.Pulse.Signal.Progress, last.Progress) ||
+		len(view.Pulse.Signal.Dumps) != 1 {
+		t.Fatalf("live evidence: %+v", view)
+	}
+	t.Logf(
+		"partial run %d measured zero CPU, wall/cores unknown. Stopped attempt %d grant=%s recorded independently: peak RAM=%d CPU/GPU/VRAM/held unknown; live and exit longest stall=%d us, preserved %q and %v",
+		partial.ID,
+		got.ID,
+		got.Grant,
+		got.Execution.Actual.GetRamBytes(),
+		*got.LongestStallUsec,
+		got.Stdout,
+		got.Execution.Dumps,
+	)
+}
+
+// executionSamples represents the destination sample ledger, not a second
+// SSH client. It returns only the window selected for the pinned machine.
+type executionSamples struct {
+	costLedgerFake
+	key      fleet.AttemptKey
+	from, to time.Time
+}
+
+func (s *executionSamples) DestinationMax(_ context.Context, key fleet.AttemptKey, r *fleetv1.FleetReadings) error {
+	if key.AttemptID == "offline" {
+		return fleet.ErrSignalsUnavailable
+	}
+	s.key = key
+	s.from = r.ExecutionStart.AsTime()
+	s.to = r.ExecutionEnd.AsTime()
+	r.DestinationMax = &fleetv1.FleetSample{
+		Source:  "ssh",
+		Machine: r.Machine,
+		Cpu:     &fleetv1.FleetPressure{FullAvg60: proto.Float64(17)},
+	}
+	return nil
+}
+func checkExecutionWindow(t *testing.T) {
+	storeSamples := new(executionSamples)
+	end := time.Unix(500, 0)
+	ledger := gateLedger{ledger: storeSamples, now: func() time.Time { return end }}
+	machine := &fleetv1.FleetMachine{MachineId: "worker", Incarnation: "A"}
+	run := gateRun{Run: store.ProcessRun{Execution: &fleetv1.FleetReadings{Machine: machine, AttemptId: "attempt"}}}
+	start := time.Unix(300, 0)
+	stop := start.Add(2 * time.Second)
+	result := gateResult{
+		started: time.Unix(100, 0),
+		grant:   "grant",
+		placed:  grants.Candidate{Runner: "ssh"},
+		execution: &fleetv1.FleetReadings{
+			Machine:        machine,
+			ExecutionStart: timestamppb.New(start),
+			ExecutionEnd:   timestamppb.New(stop),
+			Scope:          &fleetv1.FleetSample{Source: runinfo.Forwarded},
+			Actual:         &fleetv1.FleetDimensions{RamBytes: proto.Int64(200)},
+		},
+	}
+	ledger.record(t.Context(), run, grants.Request{}, result)
+	got := storeSamples.runs[0].Execution
+	if !storeSamples.from.Equal(start) || !storeSamples.to.Equal(stop) || storeSamples.key.AttemptID != "attempt" ||
+		storeSamples.key.GrantID != "grant" ||
+		got.GetDestinationMax().GetCpu().GetFullAvg60() != 17 ||
+		got.GetCpuUsec() != 0 ||
+		got.CpuUsec != nil {
+		t.Fatalf("window: %+v %v", storeSamples, got)
+	}
+	result.execution.Machine = &fleetv1.FleetMachine{MachineId: "worker", Incarnation: "other"}
+	ledger.record(t.Context(), run, grants.Request{}, result)
+	if storeSamples.runs[1].Execution != nil {
+		t.Fatal("attributed replaced destination")
+	}
+	result.execution.Machine = machine
+	run.Run.Execution.AttemptId = "offline"
+	result.execution.DestinationMax = got.DestinationMax
+	ledger.record(t.Context(), run, grants.Request{}, result)
+	if storeSamples.runs[2].Execution.DestinationMax != nil {
+		t.Fatal("borrowed unverified destination peak after unavailable read")
+	}
+	t.Logf(
+		"controlled SSH sample ledger: window %d..%d excludes transfer %d..%d, pressure maximum %.1f%%; mismatched incarnation excluded",
+		start.Unix(),
+		stop.Unix(),
+		result.started.Unix(),
+		end.Unix(),
+		got.DestinationMax.Cpu.GetFullAvg60(),
+	)
+}

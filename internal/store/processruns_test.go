@@ -290,7 +290,12 @@ func TestProcessExecutionLink(t *testing.T) {
 	}
 	run := fullProcessRun(ProcessRunStepGate)
 	run.Repository, run.Grant = "paper", "wrong"
-	run.Execution = &fleetv1.FleetReadings{AttemptId: "running", Machine: h.Request.Origin, CpuUsec: proto.Int64(0), Progress: &fleetv1.FleetProgress{HeldUsec: proto.Int64(23)}}
+	run.Execution = &fleetv1.FleetReadings{
+		AttemptId: "running",
+		Machine:   h.Request.Origin,
+		CpuUsec:   proto.Int64(0),
+		Progress:  &fleetv1.FleetProgress{HeldUsec: proto.Int64(23)},
+	}
 	if _, err := s.RecordProcessRun(ctx, run); err == nil {
 		t.Fatal("cross-grant attempt accepted")
 	}
@@ -303,7 +308,9 @@ func TestProcessExecutionLink(t *testing.T) {
 		t.Fatalf("execution or rollback: %+v %v", rows, err)
 	}
 	got, err := s.ReadFleetHistory(ctx, h.Request.RequestId)
-	if err != nil || len(got.Records) != 6 || !proto.Equal(got.Records[4].GetReadings(), run.Execution) || got.Records[5].GetPulse().GetReadingsId() != got.Records[4].RecordId || !proto.Equal(got.Records[5].GetPulse().GetProgress(), run.Execution.Progress) {
+	if err != nil || len(got.Records) != 6 || !proto.Equal(got.Records[4].GetReadings(), run.Execution) ||
+		got.Records[5].GetPulse().GetReadingsId() != got.Records[4].RecordId ||
+		!proto.Equal(got.Records[5].GetPulse().GetProgress(), run.Execution.Progress) {
 		t.Fatalf("links: %v %v", got, err)
 	}
 }

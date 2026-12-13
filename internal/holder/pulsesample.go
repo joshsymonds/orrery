@@ -19,9 +19,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/joshsymonds/orrery/internal/runinfo"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // procRoot is the procfs a holder reads a gate's processes from, unless a test sets another root.
@@ -98,7 +97,7 @@ type sampledProc struct {
 }
 
 // sample takes one sample of the scope and observes it in the child's pulse tracker, at at.
-func (s *pulseSampler) sample(c *Child, at time.Time) error {
+func (s *pulseSampler) sample(child *Child, at time.Time) error {
 	reading, err := s.read()
 	if err != nil {
 		return err
@@ -110,7 +109,7 @@ func (s *pulseSampler) sample(c *Child, at time.Time) error {
 	if s.tree {
 		obs.signal = s.treeSignal(at, reading)
 	}
-	c.observePulse(at, obs)
+	child.observePulse(at, obs)
 	return nil
 }
 
@@ -408,6 +407,9 @@ func (c *Child) observePulse(at time.Time, obs pulseObservation) {
 	obs.at = at
 	obs.output = stdoutBytes + stderrBytes
 	if obs.signal != nil {
+		if obs.reported {
+			obs.output = 0
+		}
 		if obs.signal.Progress == nil {
 			obs.signal.Progress = new(fleetv1.FleetProgress)
 		}
@@ -455,17 +457,17 @@ func sumCPU(procs []sampledProc) int64 {
 // each process's CPU time less its time in base, or all of it for a process base does not hold.
 func cpuSince(base, now []sampledProc) int64 {
 	before := make(map[int]sampledProc, len(base))
-	for _, p := range base {
-		before[p.pid] = p
+	for _, process := range base {
+		before[process.pid] = process
 	}
 	var used int64
-	for _, p := range now {
-		prior, ok := before[p.pid]
+	for _, process := range now {
+		prior, ok := before[process.pid]
 		prev := prior.cpuUsec
-		if !ok || p.start != prior.start || p.cpuUsec < prev {
+		if !ok || process.start != prior.start || process.cpuUsec < prev {
 			prev = 0
 		}
-		used += p.cpuUsec - prev
+		used += process.cpuUsec - prev
 	}
 	return used
 }
@@ -501,13 +503,8 @@ func (s *pulseSampler) readTree() (pulseReading, error) {
 		if e != nil || parent != 0 && stat.ppid != parent {
 			return
 		}
-		if pid == s.child {
-			if s.root == nil {
-				s.root = &stat.startTicks
-			}
-			if *s.root != stat.startTicks || s.self != 0 && stat.ppid != s.self {
-				return
-			}
+		if pid == s.child && !s.matchesRoot(stat) {
+			return
 		}
 		seen[pid] = true
 		dir := filepath.Join(s.procfs, strconv.Itoa(pid))
@@ -521,7 +518,16 @@ func (s *pulseSampler) readTree() (pulseReading, error) {
 		reading.memoryKnown = reading.memoryKnown && known
 		reading.memory += rss
 		ios = append(ios, io)
-		reading.procs = append(reading.procs, sampledProc{pid: pid, start: stat.startTicks, name: stat.name, ageUsec: max(0, uptime-stat.startTicks*usecPerTick), cpuUsec: stat.cpuTicks * usecPerTick})
+		reading.procs = append(
+			reading.procs,
+			sampledProc{
+				pid:     pid,
+				start:   stat.startTicks,
+				name:    stat.name,
+				ageUsec: max(0, uptime-stat.startTicks*usecPerTick),
+				cpuUsec: stat.cpuTicks * usecPerTick,
+			},
+		)
 		for _, child := range children {
 			visit(child, pid)
 		}
@@ -540,13 +546,13 @@ func sameBirth(root string, pid int, birth int64) bool {
 }
 
 func childPids(dir string) []int {
-	tasks, err := os.ReadDir(filepath.Join(dir, "task"))
-	if err != nil {
+	tasks, listErr := os.ReadDir(filepath.Join(dir, "task"))
+	if listErr != nil {
 		return nil
 	}
 	var children []int
 	for _, task := range tasks {
-		b, err := os.ReadFile(filepath.Join(dir, "task", task.Name(), "children"))
+		b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "task", task.Name(), "children")))
 		if err != nil {
 			continue
 		}
@@ -561,7 +567,7 @@ func childPids(dir string) []int {
 
 // PSS apportions shared pages, rather than charging each process the entire mapping.
 func residentBytes(dir string) (int64, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "smaps_rollup"))
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "smaps_rollup")))
 	if err != nil {
 		return 0, false
 	}
@@ -573,14 +579,19 @@ func residentBytes(dir string) (int64, bool) {
 	return 0, false
 }
 
-func (s *pulseSampler) treeSignal(at time.Time, r pulseReading) *fleetv1.FleetPulse {
+func (s *pulseSampler) treeSignal(at time.Time, reading pulseReading) *fleetv1.FleetPulse {
 	scope := &fleetv1.FleetSample{Source: runinfo.Direct, Observed: timestamppb.New(at)}
-	progress := &fleetv1.FleetProgress{CpuUsec: proto.Int64(sumCPU(r.procs)), IoUnreadable: proto.Int64(int64(r.ioUnreadable))}
-	if r.memoryKnown {
-		progress.MemoryBytes = &r.memory
+	progress := &fleetv1.FleetProgress{
+		CpuUsec:      proto.Int64(sumCPU(reading.procs)),
+		IoUnreadable: proto.Int64(int64(reading.ioUnreadable)),
 	}
-	if r.ioUnreadable == 0 {
-		progress.IoBytes = &r.ioBytes
+	if reading.memoryKnown {
+		progress.MemoryBytes = &reading.memory
+	} else {
+		scope.Missing = map[string]string{"memory_bytes": "process PSS unavailable"}
+	}
+	if reading.ioUnreadable == 0 {
+		progress.IoBytes = &reading.ioBytes
 	}
 	if s.scope != "" {
 		scope.Cpu = scopePressure(s.scope, "cpu")
@@ -590,12 +601,12 @@ func (s *pulseSampler) treeSignal(at time.Time, r pulseReading) *fleetv1.FleetPu
 			progress.HeldUsec = &held
 		}
 	}
-	s.devices.observe(scope, s.procfs, r.procs, at)
+	s.devices.observe(scope, s.procfs, reading.procs, at)
 	return &fleetv1.FleetPulse{Scope: scope, Progress: progress}
 }
 
 func scopePressure(dir, resource string) *fleetv1.FleetPressure {
-	b, err := os.ReadFile(filepath.Join(dir, resource+".pressure"))
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(dir, resource+".pressure")))
 	if err != nil {
 		return nil
 	}
@@ -629,95 +640,119 @@ func peak[T int64 | float64](dst **T, value *T) {
 	}
 }
 
-func pressureMax(dst **fleetv1.FleetPressure, p *fleetv1.FleetPressure) {
-	if p == nil {
+func pressureMax(dst **fleetv1.FleetPressure, progress *fleetv1.FleetPressure) {
+	if progress == nil {
 		return
 	}
 	if *dst == nil {
 		*dst = new(fleetv1.FleetPressure)
 	}
-	peak(&(*dst).FullAvg60, p.FullAvg60)
-	peak(&(*dst).SomeAvg60, p.SomeAvg60)
-	peak(&(*dst).FullAvg10, p.FullAvg10)
-	peak(&(*dst).SomeAvg10, p.SomeAvg10)
+	peak(&(*dst).FullAvg60, progress.FullAvg60)
+	peak(&(*dst).SomeAvg60, progress.SomeAvg60)
+	peak(&(*dst).FullAvg10, progress.FullAvg10)
+	peak(&(*dst).SomeAvg10, progress.SomeAvg10)
 }
 
 func (t *pulseTracker) recordSignal(obs pulseObservation) {
 	if obs.signal == nil || obs.waiting != "" {
 		return
 	}
-	p := obs.signal.Progress
-	if p == nil {
-		p = new(fleetv1.FleetProgress)
-		obs.signal.Progress = p
+	progress := obs.signal.Progress
+	if progress == nil {
+		progress = new(fleetv1.FleetProgress)
+		obs.signal.Progress = progress
 	}
 	stall := obs.at.Sub(t.base.at).Microseconds()
-	if p.StallUsec == nil {
-		p.StallUsec = &stall
+	if progress.StallUsec == nil {
+		progress.StallUsec = &stall
 	}
-	if p.LongestStallUsec == nil {
-		p.LongestStallUsec = proto.Int64(max(stall, t.longestEarlierUsec))
+	if progress.LongestStallUsec == nil {
+		progress.LongestStallUsec = proto.Int64(max(stall, t.longestEarlierUsec))
 	}
-	if p.LastProgress == nil {
-		p.LastProgress = timestamppb.New(t.base.at)
+	if progress.LastProgress == nil {
+		progress.LastProgress = timestamppb.New(t.base.at)
 	}
 	t.window.add(obs.signal)
 }
 
 func (w *executionWindow) add(signal *fleetv1.FleetPulse) {
 	if w.readings == nil {
-		w.readings = &fleetv1.FleetReadings{Actual: new(fleetv1.FleetDimensions), Scope: new(fleetv1.FleetSample), Progress: new(fleetv1.FleetProgress)}
+		w.readings = &fleetv1.FleetReadings{
+			Actual:   new(fleetv1.FleetDimensions),
+			Scope:    new(fleetv1.FleetSample),
+			Progress: new(fleetv1.FleetProgress),
+		}
 		w.devices = make(map[string]*fleetv1.FleetDeviceUsage)
 	}
-	r := w.readings
+	readings := w.readings
 	if p := signal.Progress; p != nil {
-		peak(&r.Actual.RamBytes, p.MemoryBytes)
-		peak(&r.CpuUsec, p.CpuUsec)
-		peak(&r.WallUsec, p.WallUsec)
-		longest := r.Progress.LongestStallUsec
-		proto.Merge(r.Progress, p)
-		peak(&r.Progress.LongestStallUsec, longest)
+		peak(&readings.Actual.RamBytes, p.MemoryBytes)
+		peak(&readings.CpuUsec, p.CpuUsec)
+		peak(&readings.WallUsec, p.WallUsec)
+		longest := readings.Progress.LongestStallUsec
+		proto.Merge(readings.Progress, p)
+		peak(&readings.Progress.LongestStallUsec, longest)
 	}
-	for _, d := range signal.Dumps {
-		if !slices.ContainsFunc(r.Dumps, func(prior *fleetv1.FleetEvidence) bool { return proto.Equal(prior, d) }) {
-			r.Dumps = append(r.Dumps, proto.CloneOf(d))
+	for _, dump := range signal.Dumps {
+		if !slices.ContainsFunc(
+			readings.Dumps,
+			func(prior *fleetv1.FleetEvidence) bool { return proto.Equal(prior, dump) },
+		) {
+			readings.Dumps = append(readings.Dumps, proto.CloneOf(dump))
 		}
 	}
 	scope := signal.Scope
 	if scope == nil {
 		return
 	}
-	r.Scope.Source = scope.Source
-	pressureMax(&r.Scope.Cpu, scope.Cpu)
-	pressureMax(&r.Scope.Memory, scope.Memory)
-	pressureMax(&r.Scope.Io, scope.Io)
+	readings.Scope.Source = scope.Source
+	readings.Scope.Observed, readings.Scope.Received = scope.Observed, scope.Received
+	readings.Scope.BootId, readings.Scope.Machine = scope.BootId, scope.Machine
+	readings.Scope.Missing = maps.Clone(scope.Missing)
+	for _, metric := range scope.Reset_ {
+		if !slices.Contains(readings.Scope.Reset_, metric) {
+			readings.Scope.Reset_ = append(readings.Scope.Reset_, metric)
+		}
+	}
+	pressureMax(&readings.Scope.Cpu, scope.Cpu)
+	pressureMax(&readings.Scope.Memory, scope.Memory)
+	pressureMax(&readings.Scope.Io, scope.Io)
+	w.addDevices(scope.Devices)
+}
+
+func (w *executionWindow) addDevices(devices []*fleetv1.FleetDeviceUsage) {
+	readings := w.readings
 	var total *int64
 	heaps := map[string]bool{}
-	for _, d := range scope.Devices {
-		key := d.DeviceId + "\x00" + d.HeapId
+	for _, device := range devices {
+		key := device.DeviceId + "\x00" + device.HeapId
 		if heaps[key] {
 			continue
 		}
 		heaps[key] = true
 		prior := w.devices[key]
 		if prior == nil {
-			prior = &fleetv1.FleetDeviceUsage{DeviceId: d.DeviceId, HeapId: d.HeapId, SharedRam: d.SharedRam}
+			prior = &fleetv1.FleetDeviceUsage{
+				DeviceId:  device.DeviceId,
+				HeapId:    device.HeapId,
+				SharedRam: device.SharedRam,
+			}
 			w.devices[key] = prior
-			r.Devices = append(r.Devices, prior)
+			readings.Devices = append(readings.Devices, prior)
 		}
-		peak(&prior.VramBytes, d.VramBytes)
-		peak(&prior.Utilization, d.Utilization)
-		if d.GpuUsec != nil {
-			prior.GpuUsec = proto.Int64(prior.GetGpuUsec() + *d.GpuUsec)
+		peak(&prior.VramBytes, device.VramBytes)
+		peak(&prior.Utilization, device.Utilization)
+		if device.GpuUsec != nil {
+			prior.GpuUsec = proto.Int64(prior.GetGpuUsec() + *device.GpuUsec)
 		}
-		if d.VramBytes != nil && !d.GetSharedRam() {
+		if device.VramBytes != nil && !device.GetSharedRam() {
 			if total == nil {
 				total = new(int64)
 			}
-			*total += *d.VramBytes
+			*total += *device.VramBytes
 		}
 	}
-	peak(&r.Actual.VramBytes, total)
+	peak(&readings.Actual.VramBytes, total)
 }
 
 // finish includes short-lived waited descendants, even between ticks. A sampled
@@ -727,24 +762,57 @@ func (w *executionWindow) finish(start, end time.Time, state *os.ProcessState) *
 	if w.readings == nil {
 		w.add(&fleetv1.FleetPulse{})
 	}
-	r := w.readings
+	readings := w.readings
 	if !start.IsZero() && !end.Before(start) {
-		r.ExecutionStart = timestamppb.New(start)
-		r.ExecutionEnd = timestamppb.New(end)
-		r.WallUsec = proto.Int64(end.Sub(start).Microseconds())
+		readings.ExecutionStart = timestamppb.New(start)
+		readings.ExecutionEnd = timestamppb.New(end)
+		readings.WallUsec = proto.Int64(end.Sub(start).Microseconds())
 	}
 	if state != nil {
-		peak(&r.CpuUsec, proto.Int64((state.UserTime() + state.SystemTime()).Microseconds()))
+		peak(&readings.CpuUsec, proto.Int64((state.UserTime() + state.SystemTime()).Microseconds()))
 		if usage, ok := state.SysUsage().(*syscall.Rusage); ok && usage.Maxrss > 0 {
-			peak(&r.Actual.RamBytes, proto.Int64(usage.Maxrss*1024))
+			peak(&readings.Actual.RamBytes, proto.Int64(usage.Maxrss*bytesPerKiB))
 		}
 	}
-	r.Progress.CpuUsec, r.Progress.WallUsec = r.CpuUsec, r.WallUsec
-	for _, d := range r.Devices {
-		if d.GpuUsec != nil && r.GetWallUsec() > 0 {
-			d.Utilization = proto.Float64(min(1, float64(*d.GpuUsec)/float64(*r.WallUsec)))
+	readings.Progress.CpuUsec, readings.Progress.WallUsec = readings.CpuUsec, readings.WallUsec
+	for _, device := range readings.Devices {
+		if device.GpuUsec != nil && readings.GetWallUsec() > 0 {
+			device.Utilization = proto.Float64(min(1, float64(*device.GpuUsec)/float64(*readings.WallUsec)))
 		}
 	}
-	runinfo.Derive(r)
-	return r
+	runinfo.Derive(readings)
+	return readings
+}
+
+// complete merges the destination's final counters, not a further interval.
+func (w *executionWindow) complete(final *fleetv1.FleetReadings) {
+	w.add(&fleetv1.FleetPulse{Progress: final.Progress, Dumps: final.Dumps})
+	readings := w.readings
+	if final.Scope != nil {
+		pressureMax(&final.Scope.Cpu, readings.Scope.Cpu)
+		pressureMax(&final.Scope.Memory, readings.Scope.Memory)
+		pressureMax(&final.Scope.Io, readings.Scope.Io)
+		readings.Scope = final.Scope
+	}
+	if a := final.Actual; a != nil {
+		peak(&readings.Actual.RamBytes, a.RamBytes)
+		peak(&readings.Actual.VramBytes, a.VramBytes)
+		readings.Actual.GpuCount = a.GpuCount
+		readings.Actual.CpuCores = a.CpuCores
+	}
+	peak(&readings.CpuUsec, final.CpuUsec)
+	peak(&readings.WallUsec, final.WallUsec)
+	readings.Machine, readings.DestinationMax = final.Machine, final.DestinationMax
+	readings.ExecutionStart, readings.ExecutionEnd = final.ExecutionStart, final.ExecutionEnd
+	readings.DeviceIds, readings.GpuUtilization = final.DeviceIds, final.GpuUtilization
+	if len(final.Devices) > 0 {
+		readings.Devices = final.Devices
+	}
+}
+
+func (s *pulseSampler) matchesRoot(stat pidStat) bool {
+	if s.root == nil {
+		s.root = &stat.startTicks
+	}
+	return *s.root == stat.startTicks && (s.self == 0 || stat.ppid == s.self)
 }

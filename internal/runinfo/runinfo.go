@@ -20,6 +20,9 @@ import (
 // reads.
 const Env = "ORRERY_RUN_INFO"
 
+// FileName names the gate report within its holder directory.
+const FileName = "run-info"
+
 // ReportEnv is the environment variable that names the file a gate's command writes its test report to, in the format
 // the gate's [reports.<gate>] declaration in the project file gives.
 const ReportEnv = "ORRERY_GATE_REPORT"
@@ -178,40 +181,43 @@ func (info *Info) setField(key, value string) error {
 // SourceEnv is set by the controller, not inferred from whether a runner has reported yet.
 const SourceEnv = "ORRERY_RUN_SOURCE"
 
+// Direct and Forwarded select mutually exclusive holder measurement sources.
 const (
 	Direct    = "process-tree"
 	Forwarded = "reported"
 )
 
 // Derive fills only ratios and counts for which the execution provided measurements.
-func Derive(r *fleetv1.FleetReadings) {
-	if r.Actual == nil {
-		r.Actual = new(fleetv1.FleetDimensions)
+func Derive(readings *fleetv1.FleetReadings) {
+	if readings.Actual == nil {
+		readings.Actual = new(fleetv1.FleetDimensions)
 	}
-	if r.CpuUsec != nil && r.GetWallUsec() > 0 {
-		r.Actual.CpuCores = proto.Float64(float64(*r.CpuUsec) / float64(*r.WallUsec))
+	if readings.CpuUsec != nil && readings.GetWallUsec() > 0 {
+		readings.Actual.CpuCores = proto.Float64(float64(*readings.CpuUsec) / float64(*readings.WallUsec))
 	}
-	var busy float64
-	var measured bool
-	for _, d := range r.Devices {
-		if d.DeviceId == "" {
+	busyByDevice := map[string]float64{}
+	for _, device := range readings.Devices {
+		if device.DeviceId == "" {
 			continue
 		}
-		if !slices.Contains(r.DeviceIds, d.DeviceId) {
-			r.DeviceIds = append(r.DeviceIds, d.DeviceId)
+		if !slices.Contains(readings.DeviceIds, device.DeviceId) {
+			readings.DeviceIds = append(readings.DeviceIds, device.DeviceId)
 		}
-		if d.Utilization != nil {
-			busy += *d.Utilization
-			measured = true
+		if device.Utilization != nil {
+			busyByDevice[device.DeviceId] = max(busyByDevice[device.DeviceId], *device.Utilization)
 		}
 	}
-	slices.Sort(r.DeviceIds)
-	r.DeviceIds = slices.Compact(r.DeviceIds)
-	if len(r.DeviceIds) > 0 {
-		r.Actual.GpuCount = proto.Int64(int64(len(r.DeviceIds)))
+	slices.Sort(readings.DeviceIds)
+	readings.DeviceIds = slices.Compact(readings.DeviceIds)
+	if len(readings.DeviceIds) > 0 {
+		readings.Actual.GpuCount = proto.Int64(int64(len(readings.DeviceIds)))
 	}
-	if measured && r.GpuUtilization == nil {
-		r.GpuUtilization = &busy
+	if len(busyByDevice) > 0 && readings.GpuUtilization == nil {
+		var busy float64
+		for _, id := range readings.DeviceIds {
+			busy += busyByDevice[id]
+		}
+		readings.GpuUtilization = &busy
 	}
 }
 
@@ -236,18 +242,34 @@ func validScope(s *fleetv1.FleetSample) bool {
 
 func validDevices(devices []*fleetv1.FleetDeviceUsage) bool {
 	for _, d := range devices {
-		if d.GetDeviceId() == "" || d.GetVramTotalBytes() < 0 || d.GetVramBytes() < 0 || d.GetGpuUsec() < 0 || !(d.GetUtilization() >= 0 && d.GetUtilization() <= 1) {
+		if d.GetDeviceId() == "" || d.GetVramTotalBytes() < 0 || d.GetVramBytes() < 0 || d.GetGpuUsec() < 0 ||
+			!(d.GetUtilization() >= 0 && d.GetUtilization() <= 1) {
 			return false
 		}
 	}
 	return true
 }
 
-func validProgress(p *fleetv1.FleetProgress) bool {
-	return p.GetWallUsec() >= 0 && p.GetCpuUsec() >= 0 && p.GetHeldUsec() >= 0 && p.GetIoBytes() >= 0 && p.GetIoUnreadable() >= 0 && p.GetOutputBytes() >= 0 && p.GetMemoryBytes() >= 0 && p.GetStallUsec() >= 0 && p.GetLongestStallUsec() >= 0
+func validProgress(progress *fleetv1.FleetProgress) bool {
+	return progress.GetWallUsec() >= 0 && progress.GetCpuUsec() >= 0 && progress.GetHeldUsec() >= 0 &&
+		progress.GetIoBytes() >= 0 &&
+		progress.GetIoUnreadable() >= 0 &&
+		progress.GetOutputBytes() >= 0 &&
+		progress.GetMemoryBytes() >= 0 &&
+		progress.GetStallUsec() >= 0 &&
+		progress.GetLongestStallUsec() >= 0
 }
 
-func validExecution(r *fleetv1.FleetReadings) bool {
-	a := r.GetActual()
-	return r.GetCpuUsec() >= 0 && r.GetWallUsec() >= 0 && a.GetRamBytes() >= 0 && a.GetVramBytes() >= 0 && a.GetGpuCount() >= 0 && a.GetCpuCores() >= 0 && !math.IsInf(a.GetCpuCores(), 0) && r.GetGpuUtilization() >= 0 && !math.IsInf(r.GetGpuUtilization(), 0) && validScope(r.DestinationMax) && validScope(r.Scope) && validProgress(r.Progress) && validDevices(r.Devices)
+func validExecution(readings *fleetv1.FleetReadings) bool {
+	a := readings.GetActual()
+	return readings.GetCpuUsec() >= 0 && readings.GetWallUsec() >= 0 && a.GetRamBytes() >= 0 && a.GetVramBytes() >= 0 &&
+		a.GetGpuCount() >= 0 &&
+		a.GetCpuCores() >= 0 &&
+		!math.IsInf(a.GetCpuCores(), 0) &&
+		readings.GetGpuUtilization() >= 0 &&
+		!math.IsInf(readings.GetGpuUtilization(), 0) &&
+		validScope(readings.DestinationMax) &&
+		validScope(readings.Scope) &&
+		validProgress(readings.Progress) &&
+		validDevices(readings.Devices)
 }

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
@@ -288,6 +289,13 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 	// The last live write ends before the exit record is written, so no live write follows the record.
 	<-publishing
 
+	if pulse != nil && h.cfg.source == runinfo.Forwarded && h.ownsDir() {
+		// Pick up a last or sub-second sample, including stop evidence.
+		_, end, _ := h.child.proc.Execution()
+		if err := pulse.take(h.child, end); err != nil {
+			h.cfg.Logger.DebugContext(ctx, "holder: final pulse", "err", err)
+		}
+	}
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
 	exit = h.withGateCost(exit, gpu)
 	var writeErr error
@@ -433,7 +441,13 @@ func (h *holder) startPulse() *pulseSampling {
 	if h.cfg.source == runinfo.Direct {
 		scope, _ := h.cfg.memory.dir()
 		h.child.pulse = &pulseTracker{}
-		pulse.scope = &pulseSampler{tree: true, procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
+		pulse.scope = &pulseSampler{
+			tree:   true,
+			procfs: h.cfg.procfs,
+			scope:  scope,
+			self:   os.Getpid(),
+			child:  h.child.Pid(),
+		}
 		return pulse
 	}
 	if scope, ok := h.cfg.memory.dir(); ok {
@@ -931,8 +945,17 @@ func (c *conn) close() error {
 // executionExit runs only after the publishers have joined. Never fill a
 // forwarded sample's holes with local time, scope totals or helper output.
 func (h *holder) executionExit(exit Exit) Exit {
-	t := h.child.pulse
-	if t == nil || h.cfg.source == runinfo.Forwarded && t.window.readings == nil {
+	tracker := h.child.pulse
+	if h.cfg.source == runinfo.Forwarded && h.ownsDir() {
+		// The controller may clear a stopped holder before reading its run-info.
+		if final := h.reportedExecution(); final != nil {
+			if tracker == nil {
+				tracker = &pulseTracker{}
+			}
+			tracker.window.complete(final)
+		}
+	}
+	if tracker == nil || h.cfg.source == runinfo.Forwarded && tracker.window.readings == nil {
 		exit.CostUnread = "no destination execution report"
 		return exit
 	}
@@ -941,27 +964,63 @@ func (h *holder) executionExit(exit Exit) Exit {
 	if h.cfg.source == runinfo.Direct {
 		start, end, state = h.child.proc.Execution()
 	}
-	r := t.window.finish(start, end, state)
+	readings := tracker.window.finish(start, end, state)
 	if h.cfg.source == runinfo.Direct {
-		r.Scope.Source = runinfo.Direct
+		readings.Scope.Source = runinfo.Direct
+		if scope, ok := h.cfg.memory.dir(); ok {
+			if held, known := readHeldUsec(filepath.Join(scope, "cpu.pressure")); known {
+				readings.Progress.HeldUsec = &held
+			}
+		}
 		output := exit.StdoutBytes + exit.StderrBytes
-		r.Progress.OutputBytes = &output
+		readings.Progress.OutputBytes = &output
 	} else {
-		r.Scope.Source = runinfo.Forwarded
+		readings.Scope.Source = runinfo.Forwarded
 	}
-	cost := &GateCost{Execution: r, CPUUsec: r.GetCpuUsec(), PeakBytes: r.Actual.GetRamBytes(), HeldUsec: r.Progress.HeldUsec, LongestStallUsec: r.Progress.LongestStallUsec}
+	cost := &GateCost{
+		Execution:        readings,
+		CPUUsec:          readings.GetCpuUsec(),
+		PeakBytes:        readings.Actual.GetRamBytes(),
+		HeldUsec:         readings.Progress.HeldUsec,
+		LongestStallUsec: readings.Progress.LongestStallUsec,
+	}
+	cost.GPU = executionGPU(readings)
+	exit.Cost = cost
+	return exit
+}
+
+func executionGPU(readings *fleetv1.FleetReadings) *GPUUse {
 	var gpuTime *int64
-	for _, d := range r.Devices {
-		if d.GpuUsec != nil {
+	for _, device := range readings.Devices {
+		if device.GpuUsec != nil {
 			if gpuTime == nil {
 				gpuTime = new(int64)
 			}
-			*gpuTime += *d.GpuUsec
+			*gpuTime += *device.GpuUsec
 		}
 	}
-	if gpuTime != nil && r.Actual.VramBytes != nil {
-		cost.GPU = &GPUUse{GPUUsec: *gpuTime, PeakVRAMBytes: *r.Actual.VramBytes}
+	if gpuTime != nil && readings.Actual.VramBytes != nil {
+		return &GPUUse{GPUUsec: *gpuTime, PeakVRAMBytes: *readings.Actual.VramBytes}
 	}
-	exit.Cost = cost
-	return exit
+	return nil
+}
+
+func (h *holder) reportedExecution() *fleetv1.FleetReadings {
+	path := filepath.Join(h.cfg.Dir, runinfo.FileName)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			h.cfg.Logger.Debug("holder: destination report", "err", err)
+		}
+		return nil
+	}
+	info, err := runinfo.Parse(data)
+	if err != nil {
+		h.cfg.Logger.Debug("holder: destination report", "err", err)
+		return nil
+	}
+	return info.Execution
 }

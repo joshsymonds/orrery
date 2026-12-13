@@ -15,31 +15,32 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-func loadExecution(ctx context.Context, q *sqlcgen.Queries, id int64) (*fleetv1.FleetReadings, error) {
-	data, err := q.GetProcessExecution(ctx, id)
+func loadExecution(ctx context.Context, queries *sqlcgen.Queries, id int64, dest **fleetv1.FleetReadings) error {
+	data, err := queries.GetProcessExecution(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil
 	}
-	r := new(fleetv1.FleetReadings)
+	readings := new(fleetv1.FleetReadings)
 	if err == nil {
-		err = proto.Unmarshal(data, r)
+		err = proto.Unmarshal(data, readings)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read execution of run %d: %w", id, err)
+		return fmt.Errorf("read execution of run %d: %w", id, err)
 	}
-	return r, nil
+	*dest = readings
+	return nil
 }
 
-func saveExecution(ctx context.Context, q *sqlcgen.Queries, id int64, run ProcessRun) error {
-	r := run.Execution
-	if r.AttemptId != "" {
-		if err := linkExecution(ctx, q, id, run); err != nil {
+func saveExecution(ctx context.Context, queries *sqlcgen.Queries, id int64, run ProcessRun) error {
+	readings := run.Execution
+	if readings.AttemptId != "" {
+		if err := linkExecution(ctx, queries, id, run); err != nil {
 			return err
 		}
 	}
-	data, err := proto.Marshal(r)
+	data, err := proto.Marshal(readings)
 	if err == nil {
-		err = q.InsertProcessExecution(ctx, sqlcgen.InsertProcessExecutionParams{Run: id, ReadingsPb: data})
+		err = queries.InsertProcessExecution(ctx, sqlcgen.InsertProcessExecutionParams{Run: id, ReadingsPb: data})
 	}
 	if err != nil {
 		return fmt.Errorf("save execution of run %d: %w", id, err)
@@ -48,27 +49,57 @@ func saveExecution(ctx context.Context, q *sqlcgen.Queries, id int64, run Proces
 }
 
 // linkExecution runs under the process insert's writer fence. Only the controller supplies the attempt ID.
-func linkExecution(ctx context.Context, q *sqlcgen.Queries, id int64, run ProcessRun) error {
-	r := run.Execution
-	row, err := q.GetFleetRecord(ctx, r.AttemptId)
+func linkExecution(ctx context.Context, queries *sqlcgen.Queries, id int64, run ProcessRun) error {
+	readings := run.Execution
+	row, err := queries.GetFleetRecord(ctx, readings.AttemptId)
 	if err != nil {
 		return fmt.Errorf("execution attempt: %w", err)
 	}
-	req, err := q.GetFleetRequest(ctx, row.RequestID)
+	req, err := queries.GetFleetRequest(ctx, row.RequestID)
 	if err != nil {
 		return fmt.Errorf("execution request: %w", err)
 	}
-	h, err := loadFleetHistory(ctx, q, req)
+	history, err := loadFleetHistory(ctx, queries, req)
 	if err != nil {
 		return err
 	}
-	a := h.Records[row.Sequence-1].GetAttempt()
-	if a == nil || run.Grant == "" || run.Grant != a.GrantId || !proto.Equal(a.Machine, r.Machine) || !slices.ContainsFunc(h.Request.Keys, func(k *fleetv1.FleetWorkKey) bool { return k.Repository == run.Repository }) {
-		return fmt.Errorf("execution does not own attempt %q", r.AttemptId)
+	a := history.Records[row.Sequence-1].GetAttempt()
+	if a == nil || run.Grant == "" || run.Grant != a.GrantId || !proto.Equal(a.Machine, readings.Machine) ||
+		!slices.ContainsFunc(
+			history.Request.Keys,
+			func(k *fleetv1.FleetWorkKey) bool { return k.Repository == run.Repository },
+		) {
+		return fmt.Errorf("execution does not own attempt %q", readings.AttemptId)
 	}
 	at := timestamppb.New(run.Ended)
-	reading := &fleetv1.FleetRecord{RecordId: fmt.Sprintf("run:%d:readings", id), RequestId: req.RequestID, Recorded: at, Body: &fleetv1.FleetRecord_Readings{Readings: r}}
-	pulse := &fleetv1.FleetPulse{AttemptId: r.AttemptId, ReadingsId: reading.RecordId, Observation: "exit", Scope: r.Scope, Progress: r.Progress, Dumps: r.Dumps}
-	record := &fleetv1.FleetRecord{RecordId: fmt.Sprintf("run:%d:pulse", id), RequestId: req.RequestID, Recorded: at, Body: &fleetv1.FleetRecord_Pulse{Pulse: pulse}}
-	return appendFleetHistory(ctx, q, h, fleet.Append{RequestID: req.RequestID, ExpectedSequence: int64(len(h.Records)), Records: []*fleetv1.FleetRecord{reading, record}})
+	reading := &fleetv1.FleetRecord{
+		RecordId:  fmt.Sprintf("run:%d:readings", id),
+		RequestId: req.RequestID,
+		Recorded:  at,
+		Body:      &fleetv1.FleetRecord_Readings{Readings: readings},
+	}
+	pulse := &fleetv1.FleetPulse{
+		AttemptId:   readings.AttemptId,
+		ReadingsId:  reading.RecordId,
+		Observation: "exit",
+		Scope:       readings.Scope,
+		Progress:    readings.Progress,
+		Dumps:       readings.Dumps,
+	}
+	record := &fleetv1.FleetRecord{
+		RecordId:  fmt.Sprintf("run:%d:pulse", id),
+		RequestId: req.RequestID,
+		Recorded:  at,
+		Body:      &fleetv1.FleetRecord_Pulse{Pulse: pulse},
+	}
+	return appendFleetHistory(
+		ctx,
+		queries,
+		history,
+		fleet.Append{
+			RequestID:        req.RequestID,
+			ExpectedSequence: int64(len(history.Records)),
+			Records:          []*fleetv1.FleetRecord{reading, record},
+		},
+	)
 }

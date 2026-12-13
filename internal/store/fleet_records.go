@@ -140,7 +140,12 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 	})
 }
 
-func appendFleetHistory(ctx context.Context, queries *sqlcgen.Queries, history fleet.History, batch fleet.Append) error {
+func appendFleetHistory(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+) error {
 	var err error
 	seq := int64(len(history.Records))
 	if batch.ExpectedSequence != seq {

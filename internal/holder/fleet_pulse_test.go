@@ -103,7 +103,14 @@ func controlledDRM(t *testing.T, root string, pid int, id string, ns, kib int64,
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf("drm-pdev: %s\ndrm-driver: test\ndrm-client-id: %d\ndrm-engine-render: %d ns\ndrm-memory-%s: %d KiB\n", id, pid, ns, heap, kib)
+	body := fmt.Sprintf(
+		"drm-pdev: %s\ndrm-driver: test\ndrm-client-id: %d\ndrm-engine-render: %d ns\ndrm-memory-%s: %d KiB\n",
+		id,
+		pid,
+		ns,
+		heap,
+		kib,
+	)
 	for _, fd := range []string{"3", "4"} {
 		writeScopeFile(t, dir, fd, body)
 	}
@@ -117,7 +124,12 @@ func independentDRM(t *testing.T, path string) (int64, int64) {
 		t.Fatal(err)
 	}
 	var ns, kib int64
-	if _, err := fmt.Sscanf(strings.Join(strings.Split(string(b), "\n")[3:], "\n"), "drm-engine-render: %d ns\ndrm-memory-vram: %d KiB", &ns, &kib); err != nil {
+	if _, err := fmt.Sscanf(
+		strings.Join(strings.Split(string(b), "\n")[3:], "\n"),
+		"drm-engine-render: %d ns\ndrm-memory-vram: %d KiB",
+		&ns,
+		&kib,
+	); err != nil {
 		t.Fatal(err)
 	}
 	return ns, kib * 1024
@@ -128,7 +140,13 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 	other, busy := readyTree(t)
 	root := t.TempDir()
 	at := time.Unix(200, 0)
-	s := pulseSampler{procfs: "/proc", child: p.Pid(), self: os.Getpid(), tree: true, devices: deviceCounters{root: root}}
+	s := pulseSampler{
+		procfs:  "/proc",
+		child:   p.Pid(),
+		self:    os.Getpid(),
+		tree:    true,
+		devices: deviceCounters{root: root},
+	}
 	c := &Child{proc: p, pulse: &pulseTracker{}}
 	const id = "0000:01:00.0"
 	path := controlledDRM(t, root, child, id, 5000, 400, "vram")
@@ -148,7 +166,13 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 	}
 	pulse := c.pulse.snapshot()
 	d := pulse.Signal.Scope.Devices
-	if cpu <= 0 || foreign <= 0 || pulse.ProcessCount != 2 || pulse.Signal.Progress.GetCpuUsec() != cpu || pss <= 0 || pulse.MemoryBytes <= 0 || len(d) != 1 || d[0].DeviceId != id || d[0].GetGpuUsec() != (after-before)/1000 || d[0].GetVramBytes() != vram || d[0].GetUtilization() != 0.25 {
+	if cpu <= 0 || foreign <= 0 || pulse.ProcessCount != 2 || pulse.Signal.Progress.GetCpuUsec() != cpu || pss <= 0 ||
+		pulse.MemoryBytes <= 0 ||
+		len(d) != 1 ||
+		d[0].DeviceId != id ||
+		d[0].GetGpuUsec() != (after-before)/1000 ||
+		d[0].GetVramBytes() != vram ||
+		d[0].GetUtilization() != 0.25 {
 		t.Fatalf("tree vs kernel %d %d: %+v", cpu, pss, pulse)
 	}
 	finishTree(t, p)
@@ -156,24 +180,60 @@ func TestFleetR3_DestinationTree(t *testing.T) {
 	h := holder{cfg: Config{source: runinfo.Direct}, child: c}
 	r := h.executionExit(Exit{}).Cost.Execution
 	start, end, state := p.Execution()
-	usage := state.SysUsage().(*syscall.Rusage)
+	usage, ok := state.SysUsage().(*syscall.Rusage)
+	if !ok {
+		t.Fatal("wait4 rusage missing")
+	}
 	waitCPU := usage.Utime.Sec*1000000 + usage.Utime.Usec + usage.Stime.Sec*1000000 + usage.Stime.Usec
 	waitPeak := usage.Maxrss * 1024
 	expectedPeak := max(waitPeak, pulse.MemoryBytes, c.pulse.history[0].memory)
-	if r.GetWallUsec() != end.Sub(start).Microseconds() || r.GetCpuUsec() != max(waitCPU, cpu) || r.Actual.GetRamBytes() != expectedPeak || waitPeak <= 0 || r.Actual.GetGpuCount() != 1 || r.Actual.GetVramBytes() != vram {
+	if r.GetWallUsec() != end.Sub(start).Microseconds() || r.GetCpuUsec() != max(waitCPU, cpu) ||
+		r.Actual.GetRamBytes() != expectedPeak ||
+		waitPeak <= 0 ||
+		r.Actual.GetGpuCount() != 1 ||
+		r.Actual.GetVramBytes() != vram {
 		t.Fatalf("wait CPU %d peak %d vs %v", waitCPU, waitPeak, r)
 	}
-	t.Logf("real synchronized PIDs %d/%d kernel CPU=%d recorded=%d us PSS=%d sampled=%d bytes; wait4 CPU=%d recorded=%d peak RSS=%d recorded tree peak=%d bytes, wall=start to wait; excluded unrelated PID %d CPU=%d us", p.Pid(), child, cpu, pulse.Signal.Progress.GetCpuUsec(), pss, pulse.MemoryBytes, waitCPU, r.GetCpuUsec(), waitPeak, r.Actual.GetRamBytes(), busy, foreign)
-	t.Logf("controlled PID-keyed DRM fdinfo, NOT live hardware: independent %s delta=%d us VRAM=%d recorded=%v; duplicate descriptors counted once; excluded busy PID %d counters %d ns/%d bytes", id, (after-before)/1000, vram, d, busy, noiseNS, noiseVRAM)
+	t.Logf(
+		"real synchronized PIDs %d/%d kernel CPU=%d recorded=%d us PSS=%d sampled=%d bytes; wait4 CPU=%d recorded=%d peak RSS=%d recorded tree peak=%d bytes, wall=start to wait; excluded unrelated PID %d CPU=%d us",
+		p.Pid(),
+		child,
+		cpu,
+		pulse.Signal.Progress.GetCpuUsec(),
+		pss,
+		pulse.MemoryBytes,
+		waitCPU,
+		r.GetCpuUsec(),
+		waitPeak,
+		r.Actual.GetRamBytes(),
+		busy,
+		foreign,
+	)
+	t.Logf(
+		"controlled PID-keyed DRM fdinfo, NOT live hardware: independent %s delta=%d us VRAM=%d recorded=%v; duplicate descriptors counted once; excluded busy PID %d counters %d ns/%d bytes",
+		id,
+		(after-before)/1000,
+		vram,
+		d,
+		busy,
+		noiseNS,
+		noiseVRAM,
+	)
 }
 
 func TestFleetR3_PulseReplay(t *testing.T) {
+	t.Run("forwarded holder", checkForwardedHolder)
 	at := time.Unix(300, 0)
 	dir := t.TempDir()
 	root := t.TempDir()
 	writeFakeProc(t, root, fakeProc{pid: 42, startTicks: 7})
 	s := pulseSampler{procfs: root, scope: dir, tree: true}
-	read := pulseReading{procs: []sampledProc{{pid: 42, start: 7, name: "work", cpuUsec: 30000}}, memoryKnown: true, memory: 5192, ioBytes: 23}
+	read := pulseReading{
+		procs:       []sampledProc{{pid: 42, start: 7, name: "work", cpuUsec: 30000}},
+		memoryKnown: true,
+		memory:      5192,
+		ioBytes:     23,
+	}
 	for _, resource := range []string{"cpu", "memory", "io"} {
 		writeScopeFile(t, dir, resource+".pressure", "full avg10=1 avg60=4.25 avg300=0 total=871\n")
 	}
@@ -214,7 +274,13 @@ func TestFleetR3_PulseReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wire := fmt.Sprintf("n=%d\nmemory=5192\nproc=42 0 %d work\nio=%d 0\nsignal=%s\n", i+1, read.procs[0].cpuUsec, read.ioBytes, encoded)
+		wire := fmt.Sprintf(
+			"n=%d\nmemory=5192\nproc=42 0 %d work\nio=%d 0\nsignal=%s\n",
+			i+1,
+			read.procs[0].cpuUsec,
+			read.ioBytes,
+			encoded,
+		)
 		sample, err := runinfo.ParseSample([]byte(wire))
 		if err != nil {
 			t.Fatal(err)
@@ -223,15 +289,39 @@ func TestFleetR3_PulseReplay(t *testing.T) {
 		received.at = tick
 		received.output = 12
 		remote.observe(received)
-		local.observe(pulseObservation{at: tick, signal: signal, procs: []sampledProc{read.procs[0]}, memory: read.memory, hasIO: true, ioBytes: read.ioBytes, output: 12})
+		local.observe(
+			pulseObservation{
+				at:      tick,
+				signal:  signal,
+				procs:   []sampledProc{read.procs[0]},
+				memory:  read.memory,
+				hasIO:   true,
+				ioBytes: read.ioBytes,
+				output:  12,
+			},
+		)
 		a, b := local.snapshot(), remote.snapshot()
-		if !proto.Equal(a.Signal, b.Signal) || a.StallUsec != b.StallUsec || a.IOMinuteBytes != b.IOMinuteBytes || a.CPUMinuteUsec != b.CPUMinuteUsec || a.SampledAt != tick {
+		if !proto.Equal(a.Signal, b.Signal) || a.StallUsec != b.StallUsec || a.IOMinuteBytes != b.IOMinuteBytes ||
+			a.CPUMinuteUsec != b.CPUMinuteUsec ||
+			a.SampledAt != tick {
 			t.Fatalf("tick %d: local %+v remote %+v", i, a, b)
 		}
 	}
 	last := remote.snapshot()
 	r := remote.window.finish(time.Time{}, time.Time{}, nil)
-	if last.StallUsec != 1000000 || last.LongestEarlierStallUsec != 3000000 || last.IOMinuteBytes != 1<<20 || last.CPUMinuteUsec != 1000000 || r.Progress.GetHeldUsec() != 982 || r.Scope.Cpu.GetFullAvg60() != 4.25 || r.Scope.Memory.GetFullAvg60() != 4.25 || r.Scope.Io.GetFullAvg60() != 4.25 || r.Actual.VramBytes != nil || r.Actual.GetGpuCount() != 1 || !r.Devices[0].GetSharedRam() || r.Devices[0].GetGpuUsec() != 300000 || len(r.Dumps) != 1 || r.Dumps[0].ArtifactId != "exit-dump" || r.WallUsec != nil {
+	if last.StallUsec != 1000000 || last.LongestEarlierStallUsec != 3000000 || last.IOMinuteBytes != 1<<20 ||
+		last.CPUMinuteUsec != 1000000 ||
+		r.Progress.GetHeldUsec() != 982 ||
+		r.Scope.Cpu.GetFullAvg60() != 4.25 ||
+		r.Scope.Memory.GetFullAvg60() != 4.25 ||
+		r.Scope.Io.GetFullAvg60() != 4.25 ||
+		r.Actual.VramBytes != nil ||
+		r.Actual.GetGpuCount() != 1 ||
+		!r.Devices[0].GetSharedRam() ||
+		r.Devices[0].GetGpuUsec() != 300000 ||
+		len(r.Dumps) != 1 ||
+		r.Dumps[0].ArtifactId != "exit-dump" ||
+		r.WallUsec != nil {
 		t.Fatalf("pulse %+v exit %v", last, r)
 	}
 	old, err := runinfo.ParseSample([]byte("n=4\nmemory=50\n"))
@@ -250,12 +340,79 @@ func TestFleetR3_PulseReplay(t *testing.T) {
 	if len(s.treeSignal(at.Add(7*time.Second), read).Scope.Devices) != 0 {
 		t.Fatal("invented device on absent counter")
 	}
-	sampling := pulseSampling{report: pulseReport{path: filepath.Join(dir, "pulse")}, logger: slog.New(slog.DiscardHandler)}
+	sampling := pulseSampling{
+		report: pulseReport{path: filepath.Join(dir, "pulse")},
+		logger: slog.New(slog.DiscardHandler),
+	}
 	c := new(Child)
 	writeScopeFile(t, dir, "pulse", "n=1\nmemory=bad\n")
 	if err := sampling.take(c, at); err != nil || c.pulse != nil {
 		t.Fatalf("malformed fallback: %v", err)
 	}
-	t.Logf("local/remote six 1s samples equal; waiting copy excluded; CPU progress=%d us IO progress=%d bytes output=%d RAM=%d; current stall=%d longest=%d us dump=%v", last.CPUMinuteUsec, last.IOMinuteBytes, last.OutputBytes, last.MemoryBytes, last.StallUsec, last.LongestEarlierStallUsec, r.Dumps)
-	t.Logf("scope CPU/memory/IO full avg60 maxima=%.2f/%.2f/%.2f%% vs held=%d us; integrated shared %v, dedicated VRAM unknown; reset, PID reuse, absent, malformed and old samples kept unknown", r.Scope.Cpu.GetFullAvg60(), r.Scope.Memory.GetFullAvg60(), r.Scope.Io.GetFullAvg60(), r.Progress.GetHeldUsec(), r.Devices)
+	t.Logf(
+		"local/remote six 1s samples equal; waiting copy excluded; CPU progress=%d us IO progress=%d bytes output=%d RAM=%d; current stall=%d longest=%d us dump=%v",
+		last.CPUMinuteUsec,
+		last.IOMinuteBytes,
+		last.OutputBytes,
+		last.MemoryBytes,
+		last.StallUsec,
+		last.LongestEarlierStallUsec,
+		r.Dumps,
+	)
+	t.Logf(
+		"scope CPU/memory/IO full avg60 maxima=%.2f/%.2f/%.2f%% vs held=%d us; integrated shared %v, dedicated VRAM unknown; reset, PID reuse, absent, malformed and old samples kept unknown",
+		r.Scope.Cpu.GetFullAvg60(),
+		r.Scope.Memory.GetFullAvg60(),
+		r.Scope.Io.GetFullAvg60(),
+		r.Progress.GetHeldUsec(),
+		r.Devices,
+	)
+}
+
+func checkForwardedHolder(t *testing.T) {
+	t.Setenv(runinfo.SourceEnv, runinfo.Forwarded)
+	mem, scope := fakeCostScope(t)
+	writeScopeFile(t, scope, "cpu.stat", "usage_usec 99000000\n")
+	writeScopeFile(t, scope, "memory.peak", "99000000\n")
+	cfg := costHolderConfig(t, mem, gateTestLimit, "-c", "exit 0")
+	h := holder{cfg: cfg.withDefaults(), child: &Child{gate: true}}
+	sampling := h.startPulse()
+	if sampling.scope != nil || h.child.pulse != nil || h.startGPU(t.Context()) != nil {
+		t.Fatal("wrapper sampler enabled before first destination pulse")
+	}
+	run := startHolder(t.Context(), t, cfg)
+	if err := run.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	if run.exit.Cost != nil || run.exit.CostUnread == "" {
+		t.Fatalf("missing report charged forwarding scope: %+v", run.exit)
+	}
+	cfg = costHolderConfig(
+		t,
+		mem,
+		gateTestLimit,
+		"-c",
+		`printf '%s\n' 'n=1' 'memory=24' 'signal={"progress":{"memoryBytes":24,"heldUsec":50},"dumps":[{"artifactId":"last"}]}' > "$1"; printf '%s\n' 'execution={"wallUsec":98,"cpuUsec":49,"actual":{"ramBytes":20}}' > "$2"`,
+		"sh",
+	)
+	cfg.Child.Args = append(
+		cfg.Child.Args,
+		filepath.Join(cfg.Dir, PulseFileName),
+		filepath.Join(cfg.Dir, runinfo.FileName),
+	)
+	run = startHolder(t.Context(), t, cfg)
+	if err := run.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	cost := run.exit.Cost
+	if cost == nil || cost.CPUUsec != 49 || cost.PeakBytes != 24 || cost.Execution.GetWallUsec() != 98 ||
+		cost.Execution.GetProgress().GetHeldUsec() != 50 ||
+		len(cost.Execution.Dumps) != 1 ||
+		cost.Execution.Progress.OutputBytes != nil {
+		t.Fatalf("last sample: %+v", cost)
+	}
+	t.Logf(
+		"wrapper scope 99000000 excluded before first report and at exit, last pulse and partial report retained: %v",
+		cost.Execution,
+	)
 }

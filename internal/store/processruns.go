@@ -211,8 +211,8 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
 		}
 		if run.Execution != nil {
-			if err := saveExecution(ctx, queries, id, run); err != nil {
-				return err
+			if saveErr := saveExecution(ctx, queries, id, run); saveErr != nil {
+				return saveErr
 			}
 		}
 		if machineErr := recordFleetMachine(ctx, queries, run); machineErr != nil {
@@ -459,7 +459,8 @@ func processRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Pro
 	if err != nil {
 		return ProcessRun{}, fmt.Errorf("key lines of process run %d: %w", row.ID, err)
 	}
-	execution, err := loadExecution(ctx, queries, row.ID)
+	var execution *fleetv1.FleetReadings
+	err = loadExecution(ctx, queries, row.ID, &execution)
 	if err != nil {
 		return ProcessRun{}, err
 	}
