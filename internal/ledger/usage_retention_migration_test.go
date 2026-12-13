@@ -17,7 +17,6 @@ import (
 )
 
 func TestUsageRetentionMigration(t *testing.T) {
-	ctx := t.Context()
 	files, err := fs.Glob(MigrationFS, "migrations/*.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +54,7 @@ DROP TABLE successor;
 
 	open := func(t *testing.T, path string, migrations fs.FS, versions string) *Ledger {
 		t.Helper()
-		l, err := openWithMigrations(ctx, path, migrations)
+		l, err := openWithMigrations(t.Context(), path, migrations)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,8 +75,11 @@ DROP TABLE successor;
 		path := filepath.Join(t.TempDir(), "ledger.db")
 		l := open(t, path, v6, throughSix)
 		// Use the legacy insert shape even once both writers know about updated_at.
-		if _, err := l.db.ExecContext(ctx, `INSERT INTO limit_readings(account, claim, status, observed_at, request_id)
-			VALUES ('legacy', 'window', 'ok', 100, 0)`); err != nil {
+		if _, err := l.db.ExecContext(
+			t.Context(),
+			`INSERT INTO limit_readings(account, claim, status, observed_at, request_id)
+			VALUES ('legacy', 'window', 'ok', 100, 0)`,
+		); err != nil {
 			t.Fatal(err)
 		}
 		retentionRows(t, l.db, clocks, "[100 <nil> 100]")
@@ -89,7 +91,7 @@ DROP TABLE successor;
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := provider.Down(ctx); err != nil {
+		if _, err := provider.Down(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		retentionRows(t, l.db, `SELECT * FROM limit_readings`, "[legacy window <nil> <nil> ok 100 0 0]")
@@ -103,7 +105,7 @@ DROP TABLE successor;
 		t.Run("5 then "+first+" then both", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "ledger.db")
 			l := open(t, path, v5, "0,1,2,3,4,5")
-			if _, err := l.db.ExecContext(ctx, `
+			if _, err := l.db.ExecContext(t.Context(), `
 				INSERT INTO requests(id, started_at, completed_at, account, seat, context, requested_model, claude_session, agent_id, agent_type)
 				VALUES (11, 80, 100, 'gateway', 'seat', 'ctx', 'model', 'session', 'agent', 'type'),
 				       (12, 90, 110, 'codex-native:host', '', '', 'native', '', '', '');
@@ -156,7 +158,7 @@ DROP TABLE successor;
 			checkOriginal(l.db)
 			retentionRows(t, l.db, clocks, "[110 <nil> 110]", "[100 <nil> 100]")
 			if _, err := l.db.ExecContext(
-				ctx,
+				t.Context(),
 				`UPDATE limit_readings SET updated_at = 150 WHERE account = 'gateway'`,
 			); err != nil {
 				t.Fatal(err)
