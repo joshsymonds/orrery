@@ -17,11 +17,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// queryPlanSource is the sqlc output that holds the SQL text of every query the Reader issues.
+// queryPlanSource is the main sqlc output. Fleet queries have a separate generated file.
 const queryPlanSource = "sqlcgen/queries.sql.go"
 
 // TestReaderQueryPlans fails when a Reader query scans the events table without a partial index. It takes each
-// query's text from queryPlanSource, runs EXPLAIN QUERY PLAN on it over a migrated store, and rejects any plan row
+// query's text from sqlc output, runs EXPLAIN QUERY PLAN on it over a migrated store, and rejects any plan row
 // that scans events, under its name or any alias, by a full scan or by an index that is not partial. A search of
 // events is not a scan and passes.
 // An exported *Reader method with no entry in the list below fails too, so a new reader query cannot skip the check.
@@ -87,6 +87,7 @@ func TestReaderQueryPlans(t *testing.T) {
 			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
 			"ListContractRowWrites", "ListContractStates",
 		},
+		"FleetInventory":    {"ListFleetHosts", "ListHostReports", "ListNewestHostHealth"},
 		"HostReports":       {"ListHostReports"},
 		"NewestHostHealths": {"ListNewestHostHealth"},
 		"InboxStats":        {"InboxStats"},
@@ -99,13 +100,14 @@ func TestReaderQueryPlans(t *testing.T) {
 	checkReaderMethodsListed(t, readerQueries)
 
 	texts := sqlcQueryTexts(t)
+	addQueryTexts(t, texts, "sqlcgen/fleet.sql.go")
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for method, names := range readerQueries {
 		for _, name := range names {
 			text, ok := texts[name]
 			if !ok {
-				t.Fatalf("Reader.%s issues query %s, which %s does not define", method, name, queryPlanSource)
+				t.Fatalf("Reader.%s issues query %s, which the sqlc sources do not define", method, name)
 			}
 			for _, detail := range unpartitionedEventsScans(t, s.db.DB, partial, name, text) {
 				t.Errorf("Reader.%s query %s: plan row %q scans events without a partial index",
@@ -390,21 +392,26 @@ func checkReaderMethodsListed(t *testing.T, listed map[string][]string) {
 // header line.
 func sqlcQueryTexts(t *testing.T) map[string]string {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), queryPlanSource, nil, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatalf("parse %s: %v", queryPlanSource, err)
-	}
 	texts := make(map[string]string)
-	for _, text := range stringConsts(t, file) {
+	addQueryTexts(t, texts, queryPlanSource)
+	return texts
+}
+
+func addQueryTexts(t *testing.T, texts map[string]string, source string) {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), source, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parse %s: %v", source, err)
+	}
+	for _, text := range stringConsts(t, file, source) {
 		if name, ok := queryName(text); ok {
 			texts[name] = text
 		}
 	}
-	return texts
 }
 
 // stringConsts returns the value of each single-valued string declaration in file, in source order.
-func stringConsts(t *testing.T, file *ast.File) []string {
+func stringConsts(t *testing.T, file *ast.File, source string) []string {
 	t.Helper()
 	var values []string
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -418,7 +425,7 @@ func stringConsts(t *testing.T, file *ast.File) []string {
 		}
 		value, err := strconv.Unquote(lit.Value)
 		if err != nil {
-			t.Fatalf("unquote %s in %s: %v", spec.Names[0].Name, queryPlanSource, err)
+			t.Fatalf("unquote %s in %s: %v", spec.Names[0].Name, source, err)
 		}
 		values = append(values, value)
 		return true
