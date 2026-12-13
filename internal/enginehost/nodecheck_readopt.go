@@ -141,7 +141,7 @@ func (n *NodeChecks) readoptGranted(
 	// The check has ended, so its module is read even when ctx has ended, as drive reads it: a read cut short would store
 	// no module for a repository that has one.
 	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
-	n.record(ctx, check.ID, end)
+	n.commitResult(ctx, host, check, end)
 }
 
 // readoptEnd readopts the gate of check under its stored grant on host, stored as hostName, and returns how the check
