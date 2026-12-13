@@ -112,7 +112,8 @@ func TestHostMigrationSeedSurvivesPrune(t *testing.T) {
 	}
 	now := hostMigrationActivity()
 	control := store.EngineAdd{ID: "stale-control", Dir: t.TempDir(), State: "waiting"}
-	if err := st.ApplyEngine(t.Context(), []store.EngineOp{control}, now.Add(-store.EventRetention-time.Second)); err != nil {
+	staleAt := now.Add(-store.EventRetention - time.Second)
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{control}, staleAt); err != nil {
 		t.Errorf("add stale control: %v", err)
 	} else if err := st.Prune(t.Context(), now); err != nil {
 		t.Errorf("prune without live sessions: %v", err)
