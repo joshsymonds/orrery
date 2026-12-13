@@ -1,0 +1,1139 @@
+{
+  "scenarios": [
+    {
+      "key": "legacy",
+      "storedActions": {},
+      "steps": [
+        {
+          "name": "old-server",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "readings": [
+              {"account": "old", "claim": "5h", "utilization": 0, "reset": "1800000100", "status": "allowed", "observed": "1799999990", "dropped": true},
+              {"account": "old", "claim": "overage", "status": "rejected", "observed": "1799999995"}
+            ]
+          },
+          "binary": "CikKA29sZBICNWgZAAAAAAAAAAAg5KSn2gYqB2FsbG93ZWQw9qOn2gY4AQoeCgNvbGQSB292ZXJhZ2UqCHJlamVjdGVkMPujp9oG",
+          "expected": {"mode": "Legacy", "rows": {}}
+        }
+      ]
+    },
+    {
+      "key": "native",
+      "storedActions": {},
+      "steps": [
+        {
+          "name": "before-traffic",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n2"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [{"claim": "primary", "utilization": 0.09, "observedAt": "1799999980"}]
+                }
+              ]
+            }
+          },
+          "binary": "EpoBCAEQARpJCgsKBWNvZGV4GgJuMRIPQWNjb3VudCB1bmtub3duGg8KAm4xEgZuYXRpdmUaAUE6GAoHcHJpbWFyeSEK16NwPQrHPyjYo6faBhpJCgsKBWNvZGV4GgJuMhIPQWNjb3VudCB1bmtub3duGg8KAm4yEgZuYXRpdmUaAUI6GAoHcHJpbWFyeSEK16NwPQq3Pyjso6faBg==",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              },
+              "codex/source/n2": {
+                "label": "Account unknown",
+                "sources": ["n2:native:B"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 9, "age": 20, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "mixed",
+      "storedActions": {"s1": ["pin", "details"], "s2": ["details"]},
+      "steps": [
+        {
+          "name": "accounts",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "readings": [
+              {"account": "old", "claim": "5h", "utilization": 0, "reset": "1800000100", "status": "allowed", "observed": "1799999990", "dropped": true},
+              {"account": "old", "claim": "overage", "status": "rejected", "observed": "1799999995"}
+            ],
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "5h",
+                      "limited": false,
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.42,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000090",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "7d",
+                      "periodKey": "w",
+                      "durationSeconds": "604800",
+                      "utilization": 0.3,
+                      "observedAt": "1799999985",
+                      "resetAt": "1800000300",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "7d_oi",
+                      "periodKey": "f",
+                      "durationSeconds": "604800",
+                      "utilization": 0.21,
+                      "observedAt": "1799999980",
+                      "resetAt": "1800000180",
+                      "staleAt": "1800000060"
+                    }
+                  ],
+                  "storedAccountId": "s1",
+                  "current": true,
+                  "isDefault": true
+                },
+                {
+                  "identity": {"provider": "codex", "accountKey": "k1"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}, {"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "p",
+                      "durationSeconds": "604800",
+                      "utilization": 0.36,
+                      "observedAt": "1799999970",
+                      "resetAt": "1800000660",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "q",
+                      "durationSeconds": "18000",
+                      "utilization": 0.12,
+                      "observedAt": "1799999995",
+                      "resetAt": "1800000050",
+                      "staleAt": "1800000040"
+                    }
+                  ],
+                  "current": true,
+                  "isDefault": false,
+                  "storedAccountId": "s2"
+                },
+                {
+                  "identity": {"provider": "codex", "accountKey": "k2"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "r",
+                      "durationSeconds": "18000",
+                      "utilization": 0.04,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000045",
+                      "staleAt": "1800000040"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "s",
+                      "durationSeconds": "604800",
+                      "utilization": 0.07,
+                      "observedAt": "1799999950",
+                      "resetAt": "1800000480",
+                      "staleAt": "1800000060"
+                    }
+                  ],
+                  "current": false,
+                  "isDefault": false
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n3"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n3", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "CikKA29sZBICNWgZAAAAAAAAAAAg5KSn2gYqB2FsbG93ZWQw9qOn2gY4AQoeCgNvbGQSB292ZXJhZ2UqCHJlamVjdGVkMPujp9oGEp8ECAEQARqqAQoMCgZjbGF1ZGUSAmsxEgNNYXgaEAoCZzESB2dhdGV3YXkiAVMiAnMxKAEwATooCgI1aBIBaBjQjAEh4XoUrkfh2j8o9qOn2gYw2qSn2gZAAEi8pKfaBjomCgI3ZBIBdxiA9SQhMzMzMzMz0z8o8aOn2gYwrKan2gZIvKSn2gY6KQoFN2Rfb2kSAWYYgPUkIeF6FK5H4co/KOyjp9oGMLSlp9oGSLykp9oGGpkBCgsKBWNvZGV4EgJrMRIEV29yaxoPCgJuMRIGbmF0aXZlGgFBGg8KAm4yEgZuYXRpdmUaAUIiAnMyKAEwADorCgdwcmltYXJ5EgFwGID1JCEK16NwPQrXPyjio6faBjCUqafaBki8pKfaBjotCglzZWNvbmRhcnkSAXEY0IwBIbgehetRuL4/KPujp9oGMLKkp9oGSKikp9oGGoQBCgsKBWNvZGV4EgJrMhIEV29yaxoPCgJuMRIGbmF0aXZlGgFBKAAwADorCgdwcmltYXJ5EgFyGNCMASF7FK5H4XqkPyj2o6faBjCtpKfaBkiopKfaBjotCglzZWNvbmRhcnkSAXMYgPUkIexRuB6F67E/KM6jp9oGMOCnp9oGSLykp9oGGkkKCwoFY29kZXgaAm4zEg9BY2NvdW50IHVua25vd24aDwoCbjMSBm5hdGl2ZRoBQToYCgdwcmltYXJ5IQrXo3A9Csc/KNijp9oG",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "codex/source/n3": {
+                "label": "Account unknown",
+                "sources": ["n3:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              },
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": ["pin", "details"],
+                "windows": {
+                  "5h": {"label": "5h", "period": "h", "percent": 42, "age": 10, "reset": 90, "freshness": "Fresh", "limited": false},
+                  "7d": {"label": "7d", "period": "w", "percent": 30, "age": 15, "reset": 300, "freshness": "Fresh"},
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 20, "reset": 180, "freshness": "Fresh"}
+                },
+                "current": true,
+                "isDefault": true
+              },
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": ["details"],
+                "windows": {
+                  "primary": {"label": "Primary 7d", "period": "p", "percent": 36, "age": 30, "reset": 660, "freshness": "Fresh"},
+                  "secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 5, "reset": 50, "freshness": "Fresh"}
+                },
+                "current": true,
+                "isDefault": false
+              },
+              "codex/account/k2": {
+                "label": "Work",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {
+                  "primary": {"label": "Primary 5h", "period": "r", "percent": 4, "age": 10, "reset": 45, "freshness": "Fresh"},
+                  "secondary": {"label": "Secondary 7d", "period": "s", "percent": 7, "age": 50, "reset": 480, "freshness": "Fresh"}
+                },
+                "current": false,
+                "isDefault": false
+              }
+            }
+          }
+        },
+        {
+          "name": "default-switch",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "2",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "5h",
+                      "limited": false,
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.42,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000090",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "7d",
+                      "periodKey": "w",
+                      "durationSeconds": "604800",
+                      "utilization": 0.3,
+                      "observedAt": "1799999985",
+                      "resetAt": "1800000300",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "7d_oi",
+                      "periodKey": "f",
+                      "durationSeconds": "604800",
+                      "utilization": 0.21,
+                      "observedAt": "1799999980",
+                      "resetAt": "1800000180",
+                      "staleAt": "1800000060"
+                    }
+                  ],
+                  "storedAccountId": "s1",
+                  "current": true,
+                  "isDefault": false
+                },
+                {
+                  "identity": {"provider": "codex", "accountKey": "k1"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}, {"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "p",
+                      "durationSeconds": "604800",
+                      "utilization": 0.36,
+                      "observedAt": "1799999970",
+                      "resetAt": "1800000660",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "q",
+                      "durationSeconds": "18000",
+                      "utilization": 0.12,
+                      "observedAt": "1799999995",
+                      "resetAt": "1800000050",
+                      "staleAt": "1800000040"
+                    }
+                  ],
+                  "current": true,
+                  "isDefault": true,
+                  "storedAccountId": "s2"
+                },
+                {
+                  "identity": {"provider": "codex", "accountKey": "k2"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "r",
+                      "durationSeconds": "18000",
+                      "utilization": 0.04,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000045",
+                      "staleAt": "1800000040"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "s",
+                      "durationSeconds": "604800",
+                      "utilization": 0.07,
+                      "observedAt": "1799999950",
+                      "resetAt": "1800000480",
+                      "staleAt": "1800000060"
+                    }
+                  ],
+                  "current": false,
+                  "isDefault": false
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n3"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n3", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "Ep8ECAIQARqqAQoMCgZjbGF1ZGUSAmsxEgNNYXgaEAoCZzESB2dhdGV3YXkiAVMiAnMxKAEwADooCgI1aBIBaBjQjAEh4XoUrkfh2j8o9qOn2gYw2qSn2gZAAEi8pKfaBjomCgI3ZBIBdxiA9SQhMzMzMzMz0z8o8aOn2gYwrKan2gZIvKSn2gY6KQoFN2Rfb2kSAWYYgPUkIeF6FK5H4co/KOyjp9oGMLSlp9oGSLykp9oGGpkBCgsKBWNvZGV4EgJrMRIEV29yaxoPCgJuMRIGbmF0aXZlGgFBGg8KAm4yEgZuYXRpdmUaAUIiAnMyKAEwATorCgdwcmltYXJ5EgFwGID1JCEK16NwPQrXPyjio6faBjCUqafaBki8pKfaBjotCglzZWNvbmRhcnkSAXEY0IwBIbgehetRuL4/KPujp9oGMLKkp9oGSKikp9oGGoQBCgsKBWNvZGV4EgJrMhIEV29yaxoPCgJuMRIGbmF0aXZlGgFBKAAwADorCgdwcmltYXJ5EgFyGNCMASF7FK5H4XqkPyj2o6faBjCtpKfaBkiopKfaBjotCglzZWNvbmRhcnkSAXMYgPUkIexRuB6F67E/KM6jp9oGMOCnp9oGSLykp9oGGkkKCwoFY29kZXgaAm4zEg9BY2NvdW50IHVua25vd24aDwoCbjMSBm5hdGl2ZRoBQToYCgdwcmltYXJ5IQrXo3A9Csc/KNijp9oG",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "codex/source/n3": {
+                "label": "Account unknown",
+                "sources": ["n3:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              },
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": ["pin", "details"],
+                "windows": {
+                  "5h": {"label": "5h", "period": "h", "percent": 42, "age": 10, "reset": 90, "freshness": "Fresh", "limited": false},
+                  "7d": {"label": "7d", "period": "w", "percent": 30, "age": 15, "reset": 300, "freshness": "Fresh"},
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 20, "reset": 180, "freshness": "Fresh"}
+                },
+                "current": true,
+                "isDefault": false
+              },
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": ["details"],
+                "windows": {
+                  "primary": {"label": "Primary 7d", "period": "p", "percent": 36, "age": 30, "reset": 660, "freshness": "Fresh"},
+                  "secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 5, "reset": 50, "freshness": "Fresh"}
+                },
+                "current": true,
+                "isDefault": true
+              },
+              "codex/account/k2": {
+                "label": "Work",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {
+                  "primary": {"label": "Primary 5h", "period": "r", "percent": 4, "age": 10, "reset": 45, "freshness": "Fresh"},
+                  "secondary": {"label": "Secondary 7d", "period": "s", "percent": 7, "age": 50, "reset": 480, "freshness": "Fresh"}
+                },
+                "current": false,
+                "isDefault": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "presence",
+      "storedActions": {},
+      "steps": [
+        {"name": "first-failure", "now": 1800000000, "event": "failure", "expected": {"mode": "Unavailable", "rows": {}}},
+        {
+          "name": "limits",
+          "now": 1800000005,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "5h",
+                      "limited": false,
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000050",
+                      "staleAt": "1800000040"
+                    },
+                    {"claim": "overage", "status": "rejected", "limited": true, "observedAt": "1799999990"},
+                    {"claim": "7d"}
+                  ]
+                }
+              ]
+            }
+          },
+          "binary": "EngIARABGnIKDAoGY2xhdWRlEgJrMRIDTWF4GhAKAmcxEgdnYXRld2F5IgFTOigKAjVoEgFoGNCMASEAAAAAAAAAACiApKfaBjCypKfaBkAASKikp9oGOhsKB292ZXJhZ2Uo9qOn2gY6CHJlamVjdGVkQAE6BAoCN2Q=",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "5h": {"label": "5h", "period": "h", "percent": 0, "age": 5, "reset": 45, "freshness": "Fresh", "limited": false},
+                  "overage": {
+                    "label": "overage",
+                    "period": null,
+                    "percent": null,
+                    "age": 15,
+                    "reset": "Reset unknown",
+                    "freshness": "Unknown",
+                    "status": "rejected",
+                    "limited": true
+                  },
+                  "7d": {"label": "7d", "period": null, "percent": null, "age": null, "reset": "Reset unknown", "freshness": "No reading yet"}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh",
+      "storedActions": {},
+      "steps": [
+        {
+          "name": "initial",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "7d_oi",
+                      "periodKey": "f",
+                      "durationSeconds": "604800",
+                      "utilization": 0.21,
+                      "observedAt": "1799999980",
+                      "resetAt": "1800000100",
+                      "staleAt": "1800000040"
+                    },
+                    {
+                      "claim": "5h",
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.42,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000210",
+                      "staleAt": "1800000080"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EskBCAEQARp4CgwKBmNsYXVkZRICazESA01heBoQCgJnMRIHZ2F0ZXdheSIBUzopCgU3ZF9vaRIBZhiA9SQh4XoUrkfhyj8o7KOn2gYw5KSn2gZIqKSn2gY6JgoCNWgSAWgY0IwBIeF6FK5H4do/KPajp9oGMNKlp9oGSNCkp9oGGkkKCwoFY29kZXgaAm4xEg9BY2NvdW50IHVua25vd24aDwoCbjESBm5hdGl2ZRoBQToYCgdwcmltYXJ5IQrXo3A9Csc/KNijp9oG",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 20, "reset": 100, "freshness": "Fresh"},
+                  "5h": {"label": "5h", "period": "h", "percent": 42, "age": 10, "reset": 210, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "omits-fable",
+          "now": 1800000020,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "2",
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "5h",
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.45,
+                      "observedAt": "1800000020",
+                      "resetAt": "1800000210",
+                      "staleAt": "1800000080"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [],
+                  "unavailable": true
+                }
+              ]
+            }
+          },
+          "binary": "EoQBCAIaTQoMCgZjbGF1ZGUSAmsxEgNNYXgaEAoCZzESB2dhdGV3YXkiAVM6JgoCNWgSAWgY0IwBIc3MzMzMzNw/KJSkp9oGMNKlp9oGSNCkp9oGGjEKCwoFY29kZXgaAm4xEg9BY2NvdW50IHVua25vd24aDwoCbjESBm5hdGl2ZRoBQUAB",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 40, "reset": 80, "freshness": "Fresh"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 0, "reset": 190, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 60, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "offline",
+          "now": 1800000040,
+          "event": "failure",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 60, "reset": 60, "freshness": "Stale"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 20, "reset": 170, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 80, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "late",
+          "now": 1800000050,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "7d_oi",
+                      "periodKey": "f",
+                      "durationSeconds": "604800",
+                      "utilization": 0.21,
+                      "observedAt": "1799999980",
+                      "resetAt": "1800000100",
+                      "staleAt": "1800000040"
+                    },
+                    {
+                      "claim": "5h",
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.42,
+                      "observedAt": "1799999990",
+                      "resetAt": "1800000210",
+                      "staleAt": "1800000080"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EskBCAEQARp4CgwKBmNsYXVkZRICazESA01heBoQCgJnMRIHZ2F0ZXdheSIBUzopCgU3ZF9vaRIBZhiA9SQh4XoUrkfhyj8o7KOn2gYw5KSn2gZIqKSn2gY6JgoCNWgSAWgY0IwBIeF6FK5H4do/KPajp9oGMNKlp9oGSNCkp9oGGkkKCwoFY29kZXgaAm4xEg9BY2NvdW50IHVua25vd24aDwoCbjESBm5hdGl2ZRoBQToYCgdwcmltYXJ5IQrXo3A9Csc/KNijp9oG",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 70, "reset": 50, "freshness": "Stale"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 30, "reset": 160, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 90, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "before-reset",
+          "now": 1800000099,
+          "event": "advance",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": 21, "age": 119, "reset": 1, "freshness": "Stale"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 79, "reset": 111, "freshness": "Stale"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 139, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "at-reset",
+          "now": 1800000100,
+          "event": "advance",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": null, "age": 120, "reset": "Expired", "freshness": "Expired"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 80, "reset": 110, "freshness": "Stale"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 140, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "after-reset",
+          "now": 1800000101,
+          "event": "advance",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": null, "age": 121, "reset": "Expired", "freshness": "Expired"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 81, "reset": 109, "freshness": "Stale"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 141, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "foreground",
+          "now": 1800000110,
+          "event": "resume",
+          "expected": {
+            "mode": "Unavailable",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f", "percent": null, "age": 130, "reset": "Expired", "freshness": "Expired"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 90, "reset": 100, "freshness": "Stale"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 150, "reset": "Reset unknown", "freshness": "Unknown"}},
+                "unavailable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "recovery",
+          "now": 1800000120,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "3",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "claude", "accountKey": "k1"},
+                  "label": "Max",
+                  "sources": [{"key": "g1", "kind": "gateway", "seat": "S"}],
+                  "windows": [
+                    {
+                      "claim": "7d_oi",
+                      "periodKey": "f2",
+                      "durationSeconds": "604800",
+                      "utilization": 0.01,
+                      "observedAt": "1800000120",
+                      "resetAt": "1800000700",
+                      "staleAt": "1800000200"
+                    },
+                    {
+                      "claim": "5h",
+                      "status": "allowed",
+                      "limited": false,
+                      "utilizationObservedAt": "1800000020",
+                      "periodKey": "h",
+                      "durationSeconds": "18000",
+                      "utilization": 0.45,
+                      "observedAt": "1800000115",
+                      "resetAt": "1800000210",
+                      "staleAt": "1800000080"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EtwBCAMQARqKAQoMCgZjbGF1ZGUSAmsxEgNNYXgaEAoCZzESB2dhdGV3YXkiAVM6KgoFN2Rfb2kSAmYyGID1JCF7FK5H4XqEPyj4pKfaBjC8qafaBkjIpafaBjo3CgI1aBIBaBjQjAEhzczMzMzM3D8o86Sn2gYw0qWn2gY6B2FsbG93ZWRAAEjQpKfaBlCUpKfaBhpJCgsKBWNvZGV4GgJuMRIPQWNjb3VudCB1bmtub3duGg8KAm4xEgZuYXRpdmUaAUE6GAoHcHJpbWFyeSEK16NwPQrHPyjYo6faBg==",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "claude/account/k1": {
+                "label": "Max",
+                "sources": ["g1:gateway:S"],
+                "actions": [],
+                "windows": {
+                  "7d_oi": {"label": "Fable 7d_oi", "period": "f2", "percent": 1, "age": 0, "reset": 580, "freshness": "Fresh"},
+                  "5h": {"label": "5h", "period": "h", "percent": 45, "age": 100, "reset": 90, "freshness": "Stale", "status": "allowed", "limited": false}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 160, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "withdrawal",
+      "storedActions": {},
+      "steps": [
+        {
+          "name": "seed",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "codex", "accountKey": "k1"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}, {"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "p",
+                      "durationSeconds": "604800",
+                      "utilization": 0.36,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000120",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "q",
+                      "durationSeconds": "18000",
+                      "utilization": 0.12,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000070",
+                      "staleAt": "1800000060"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EuMBCAEQARqRAQoLCgVjb2RleBICazESBFdvcmsaDwoCbjESBm5hdGl2ZRoBQRoPCgJuMhIGbmF0aXZlGgFCOisKB3ByaW1hcnkSAXAYgPUkIQrXo3A9Ctc/KICkp9oGMPikp9oGSLykp9oGOi0KCXNlY29uZGFyeRIBcRjQjAEhuB6F61G4vj8ogKSn2gYwxqSn2gZIvKSn2gYaSQoLCgVjb2RleBoCbjESD0FjY291bnQgdW5rbm93bhoPCgJuMRIGbmF0aXZlGgFBOhgKB3ByaW1hcnkhCtejcD0Kxz8o2KOn2gY=",
+          "expected": {
+            "mode": "Complete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {
+                  "secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"},
+                  "primary": {"label": "Primary 7d", "period": "p", "percent": 36, "age": 0, "reset": 120, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "incomplete-empty",
+          "now": 1800000000,
+          "event": "response",
+          "response": {"accountSnapshot": {"revision": "2"}},
+          "binary": "EgIIAg==",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {
+                  "secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"},
+                  "primary": {"label": "Primary 7d", "period": "p", "percent": 36, "age": 0, "reset": 120, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "other-period",
+          "now": 1800000000,
+          "event": "response",
+          "response": {"accountSnapshot": {"revision": "3", "removals": [{"identity": {"provider": "codex", "accountKey": "k1"}, "claim": "primary", "periodKey": "past"}]}},
+          "binary": "EiAIAyIcCgsKBWNvZGV4EgJrMRIHcHJpbWFyeRoEcGFzdA==",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {
+                  "secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"},
+                  "primary": {"label": "Primary 7d", "period": "p", "percent": 36, "age": 0, "reset": 120, "freshness": "Fresh"}
+                }
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "withdraw-period",
+          "now": 1800000000,
+          "event": "response",
+          "response": {"accountSnapshot": {"revision": "4", "removals": [{"identity": {"provider": "codex", "accountKey": "k1"}, "claim": "primary", "periodKey": "p"}]}},
+          "binary": "Eh0IBCIZCgsKBWNvZGV4EgJrMRIHcHJpbWFyeRoBcA==",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {"secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"}}
+              },
+              "codex/source/n1": {
+                "label": "Account unknown",
+                "sources": ["n1:native:A"],
+                "actions": [],
+                "windows": {"primary": {"label": "Primary", "period": null, "percent": 18, "age": 40, "reset": "Reset unknown", "freshness": "Unknown"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "remove-source",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "5",
+              "removals": [
+                {"identity": {"provider": "codex", "sourceKey": "n1"}},
+                {"identity": {"provider": "codex", "accountKey": "k1"}, "claim": "primary", "periodKey": "p"}
+              ]
+            }
+          },
+          "binary": "EiwIBSINCgsKBWNvZGV4GgJuMSIZCgsKBWNvZGV4EgJrMRIHcHJpbWFyeRoBcA==",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {"secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "late-seed",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "codex", "accountKey": "k1"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}, {"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "p",
+                      "durationSeconds": "604800",
+                      "utilization": 0.36,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000120",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "q",
+                      "durationSeconds": "18000",
+                      "utilization": 0.12,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000070",
+                      "staleAt": "1800000060"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EuMBCAEQARqRAQoLCgVjb2RleBICazESBFdvcmsaDwoCbjESBm5hdGl2ZRoBQRoPCgJuMhIGbmF0aXZlGgFCOisKB3ByaW1hcnkSAXAYgPUkIQrXo3A9Ctc/KICkp9oGMPikp9oGSLykp9oGOi0KCXNlY29uZGFyeRIBcRjQjAEhuB6F61G4vj8ogKSn2gYwxqSn2gZIvKSn2gYaSQoLCgVjb2RleBoCbjESD0FjY291bnQgdW5rbm93bhoPCgJuMRIGbmF0aXZlGgFBOhgKB3ByaW1hcnkhCtejcD0Kxz8o2KOn2gY=",
+          "expected": {
+            "mode": "Incomplete",
+            "rows": {
+              "codex/account/k1": {
+                "label": "Work",
+                "sources": ["n1:native:A", "n2:native:B"],
+                "actions": [],
+                "windows": {"secondary": {"label": "Secondary 5h", "period": "q", "percent": 12, "age": 0, "reset": 70, "freshness": "Fresh"}}
+              }
+            }
+          }
+        },
+        {
+          "name": "complete-empty",
+          "now": 1800000000,
+          "event": "response",
+          "response": {"accountSnapshot": {"revision": "6", "complete": true}},
+          "binary": "EgQIBhAB",
+          "expected": {"mode": "Complete", "rows": {}}
+        },
+        {
+          "name": "late-after-empty",
+          "now": 1800000000,
+          "event": "response",
+          "response": {
+            "accountSnapshot": {
+              "revision": "1",
+              "complete": true,
+              "rows": [
+                {
+                  "identity": {"provider": "codex", "accountKey": "k1"},
+                  "label": "Work",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}, {"key": "n2", "kind": "native", "host": "B"}],
+                  "windows": [
+                    {
+                      "claim": "primary",
+                      "periodKey": "p",
+                      "durationSeconds": "604800",
+                      "utilization": 0.36,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000120",
+                      "staleAt": "1800000060"
+                    },
+                    {
+                      "claim": "secondary",
+                      "periodKey": "q",
+                      "durationSeconds": "18000",
+                      "utilization": 0.12,
+                      "observedAt": "1800000000",
+                      "resetAt": "1800000070",
+                      "staleAt": "1800000060"
+                    }
+                  ]
+                },
+                {
+                  "identity": {"provider": "codex", "sourceKey": "n1"},
+                  "label": "Account unknown",
+                  "sources": [{"key": "n1", "kind": "native", "host": "A"}],
+                  "windows": [{"claim": "primary", "utilization": 0.18, "observedAt": "1799999960"}]
+                }
+              ]
+            }
+          },
+          "binary": "EuMBCAEQARqRAQoLCgVjb2RleBICazESBFdvcmsaDwoCbjESBm5hdGl2ZRoBQRoPCgJuMhIGbmF0aXZlGgFCOisKB3ByaW1hcnkSAXAYgPUkIQrXo3A9Ctc/KICkp9oGMPikp9oGSLykp9oGOi0KCXNlY29uZGFyeRIBcRjQjAEhuB6F61G4vj8ogKSn2gYwxqSn2gZIvKSn2gYaSQoLCgVjb2RleBoCbjESD0FjY291bnQgdW5rbm93bhoPCgJuMRIGbmF0aXZlGgFBOhgKB3ByaW1hcnkhCtejcD0Kxz8o2KOn2gY=",
+          "expected": {"mode": "Complete", "rows": {}}
+        }
+      ]
+    }
+  ]
+}
