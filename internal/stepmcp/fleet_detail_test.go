@@ -26,6 +26,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const signalSecret = "testOnlyCredentialValue"
@@ -69,7 +70,8 @@ func newDetailRig(t *testing.T, n int) *detailRig {
 	ctx := t.Context()
 	at := time.Unix(1800000000, 0)
 	path := filepath.Join(t.TempDir(), "signals.db")
-	st, err := store.Open(ctx, path)
+	storetest.Seed(t, path)
+	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
 		t.Fatal(err)
 	}
