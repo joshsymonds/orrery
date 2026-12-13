@@ -199,13 +199,13 @@ internal fun PaneListScreen(
     onOpenContract: (String) -> Unit = {},
     onOpenSheet: (Pane, SheetSubject) -> Unit = { _, _ -> },
     onOpenDesign: (String) -> Unit = {},
-    now: () -> Long = { System.currentTimeMillis() / 1000 },
+    now: () -> Long = LocalUsageReadEnvironment.current.now,
     state: PaneListState = rememberPaneListState(),
 ) {
-    val usage = rememberUsageReads(client)
-    var usageOpen by remember { mutableStateOf(false) }
-    var useTarget by remember { mutableStateOf<LlmAccount?>(null) }
-    var useRefusal by remember { mutableStateOf<String?>(null) }
+    val usage = rememberUsageReads(client, now)
+    var usageOpen by remember(client) { mutableStateOf(false) }
+    var useTarget by remember(client) { mutableStateOf<LlmAccount?>(null) }
+    var useRefusal by remember(client) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var data by remember(client) { mutableStateOf<TreeData?>(null) }
     var failed by remember(client) { mutableStateOf(false) }
