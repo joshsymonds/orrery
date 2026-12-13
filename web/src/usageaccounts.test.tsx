@@ -37,7 +37,7 @@ interface Step {
   now: number;
   event: "response" | "failure" | "advance" | "resume";
   response?: JsonValue;
-  expected: { mode: string; rows: Record<string, ExpectedRow> };
+  expected: { mode: string; rows: Record<string, ExpectedRow>; legacyPercent?: number };
 }
 interface Scenario {
   key: string;
@@ -348,6 +348,19 @@ async function replay(t: TestContext, scenario: Scenario, layout: Layout) {
         });
       }
       await act(turn);
+      if (step.expected.legacyPercent !== undefined) {
+        const quota = current().usage?.quota;
+        assert.ok(quota);
+        assert.equal(quota.mode, "Legacy");
+        assert.equal(projectQuota(quota, current().now, () => []).mode, step.expected.mode);
+        if (index === 0) {
+          if (layout === "rail") await press(one(root, '.inbox-foot button[aria-label="Collapse the inbox"]'));
+          await press(one(root, layout === "rail" ? ".rail .utile" : ".uband"));
+        }
+        checkLegacyMeters(root, layout, step.expected.legacyPercent, step.event === "failure");
+        assert.deepEqual(writes(fake), []);
+        continue;
+      }
       checkModel(current(), scenario, step);
       if (legacy) {
         assert.match(one(root, ".uband .urow").textContent ?? "", /stored-old.*no reading yet/);
@@ -443,5 +456,57 @@ test("UsageAccounts: wide rail and stacked phone detail", async (t) => {
     for (const scenario of [...scenarios.filter((s) => s.key !== "legacy"), nativePair]) {
       await t.test(`${layout}: ${scenario.key}`, (sub) => replay(sub, scenario, layout));
     }
+  }
+});
+
+function checkLegacyMeters(root: HTMLElement, layout: Layout, percent: number, failed: boolean) {
+  const value = `${percent}%`;
+  if (layout === "rail") {
+    const tile = one(root, ".rail .utile");
+    const summary = `stored-old · 5h ${value} · 7d no reading${failed ? " · Unavailable" : ""}`;
+    assert.equal(tile.title, summary);
+    assert.equal(tile.getAttribute("aria-label"), summary);
+    assert.equal(tile.textContent, failed ? "!" : "");
+    assert.equal(tile.querySelectorAll("circle.track").length, 2);
+    const arc = one(tile, 'circle.arc[data-claim="5h"]');
+    const length = 2 * Math.PI * 7;
+    assert.equal(arc.getAttribute("stroke-dasharray"), `${(length * percent / 100).toFixed(1)} ${length.toFixed(1)}`);
+  } else {
+    const band = one(root, ".uband");
+    assert.equal(one(band, ".urow .uname .t").textContent, "stored-old");
+    assert.equal(one(band, ".urow .v").textContent, value);
+    assert.equal(one(band, ".urow .bar i").style.width, value);
+    assert.equal(band.querySelector(":scope > [role=status]")?.textContent, failed ? "Unavailable" : undefined);
+    assert.match(one(band, ".uspend").textContent ?? "", /\$47\.43/);
+  }
+  const detail = one(root, '[role="dialog"][aria-label="Claude accounts"]');
+  assert.equal(detail.classList.contains("sheet"), layout === "phone");
+  assert.equal(one(detail, ".up-nm").textContent, "stored-old");
+  assert.equal(one(detail, ".up-inuse").textContent, "in use");
+  assert.equal(one(detail, ".up-win.d5 .up-v").textContent, value);
+  assert.equal(one(detail, ".up-bar i").style.width, value);
+  assert.equal(one(detail, ".up-r").textContent, failed ? "in 9m" : "in 10m");
+  assert.equal(detail.textContent?.includes("Unavailable"), failed);
+  assert.match(one(detail, ".up-foot").textContent ?? "", /\$47\.43/);
+}
+
+test("UsageAccounts: legacy meters survive failure and recover", async (t) => {
+  const now = 1800000000;
+  const live = (at: number, utilization: number): JsonValue => ({
+    readings: [{ account: "old", claim: "5h", utilization, reset: String(at + 600), observed: String(at), status: "allowed" }],
+  });
+  const scenario: Scenario = {
+    key: "legacy-refresh", storedActions: { old: [] },
+    steps: [
+      { name: "live", now, event: "response", response: live(now, 0.42),
+        expected: { mode: "Legacy", rows: {}, legacyPercent: 42 } },
+      { name: "offline", now: now + 60, event: "failure",
+        expected: { mode: "Unavailable", rows: {}, legacyPercent: 42 } },
+      { name: "recovered", now: now + 120, event: "response", response: live(now + 120, 0.67),
+        expected: { mode: "Legacy", rows: {}, legacyPercent: 67 } },
+    ],
+  };
+  for (const layout of ["wide", "rail", "phone"] as const) {
+    await t.test(layout, (sub) => replay(sub, scenario, layout));
   }
 });

@@ -186,6 +186,7 @@ export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now:
 export function UsageBand({
   rows = [],
   quota,
+  legacyUnavailable,
   now,
   spend,
   onOpen,
@@ -249,6 +250,7 @@ export function UsageBand({
           </>
         )}
       </div>
+      {legacyUnavailable && <strong role="status">Unavailable</strong>}
       {spend !== null && (
         <div class="uspend">
           <span class="lbl">Billed 7d</span> <span class="amt">{dollarsText(spend.billed)}</span>{" "}

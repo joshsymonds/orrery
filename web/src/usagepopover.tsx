@@ -190,6 +190,7 @@ function AccountRow({ row, now, use, storedOnly }: {
 export function UsagePopover({
   rows = [],
   quota,
+  legacyUnavailable,
   now,
   spend,
   use,
@@ -308,6 +309,7 @@ export function UsagePopover({
           Accounts and routes
         </a>
       </div>
+      {legacyUnavailable && <strong role="status">Unavailable</strong>}
       {view && <QuotaRows view={view} detail now={now} />}
       {view && rows.length > 0 && <strong>Stored accounts</strong>}
       {(!view || rows.length > 0) && (

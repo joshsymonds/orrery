@@ -34,10 +34,10 @@ function usageTip(row: BandRow): string {
 
 // UsageRailTile draws the usage tile of the account in use: its two rings, and its tip, which is also its accessible name.
 // A ring with no current reading for its window is drawn as its track alone.
-export function UsageRailTile({ row, quota, onOpen }: UsageRailInput): JSX.Element {
+export function UsageRailTile({ row, quota, legacyUnavailable, onOpen }: UsageRailInput): JSX.Element {
   const view = snapshotView(quota);
   if (!view && !row) return <></>;
-  const tip = view ? quotaSummary(view) : row ? usageTip(row) : "";
+  const tip = view ? quotaSummary(view) : row ? usageTip(row) + (legacyUnavailable ? " · Unavailable" : "") : "";
   const providers = new Set(view?.rows.map((item) => providerName(item.provider)));
   const claude = view?.rows.filter((item) => item.provider === "claude");
   const rings = claude?.find((item) => item.kind === "account" && item.isDefault) ??
@@ -82,6 +82,7 @@ export function UsageRailTile({ row, quota, onOpen }: UsageRailInput): JSX.Eleme
       )}
       {Array.from(providers, (name) => name !== "Claude" && <span key={name}>{name}</span>)}
       {view && !providers.size && "Usage"}
+      {legacyUnavailable && <strong class="utile-alert" aria-hidden="true">!</strong>}
       {view?.mode === "Unavailable" && <span aria-hidden="true">!</span>}
     </button>
   );

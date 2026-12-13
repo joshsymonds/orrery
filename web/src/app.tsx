@@ -1947,7 +1947,9 @@ export function App({
   const legacyBand = usage.answered && usageRows.length > 0;
   // A failed refresh of an old server still has field-one meters. Before any
   // answer, however, an unavailable read needs no accounts to be visible.
-  const quota = usage.quota && !(usage.quota.mode === "Legacy" && legacyBand)
+  const legacyQuota = legacyBand && usage.quota?.mode === "Legacy" ? usage.quota : undefined;
+  const legacyUnavailable = legacyQuota?.unavailable;
+  const quota = usage.quota && !legacyQuota
     ? snapshotView(projectQuota(usage.quota, now, (id) =>
         usageRows.some((row) => row.account.id === id && !row.isDefault) ? ["Use"] : []))
     : undefined;
@@ -1955,6 +1957,7 @@ export function App({
     <UsagePopover
       rows={usageRows}
       quota={quota}
+      legacyUnavailable={legacyUnavailable}
       now={now}
       spend={usageSpend}
       use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => rereadDefault(usage) }}
@@ -3982,6 +3985,7 @@ export function App({
     <UsageBand
       rows={usageRows}
       quota={quota}
+      legacyUnavailable={legacyUnavailable}
       now={now}
       spend={usageSpend}
       onOpen={() => setUsageOpen(true)}
@@ -3990,7 +3994,7 @@ export function App({
     />
   ) : undefined;
   const usageRow = collapsed ? defaultRow(usageRows) : null;
-  const tile = quota ? { quota } : usageRow ? { row: usageRow } : undefined;
+  const tile = quota ? { quota } : usageRow ? { row: usageRow, legacyUnavailable } : undefined;
   // The usage popover shuts whenever the inbox collapses or expands, so it never opens beside the rail from the band.
   useEffect(() => {
     setUsageOpen(false);
