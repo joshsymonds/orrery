@@ -2794,6 +2794,12 @@ SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM
 -- name: ListLLMAccounts :many
 SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts ORDER BY created, id;
 
+-- name: UsageAccountRevision :one
+SELECT revision FROM usage_account_revision WHERE id = 1;
+
+-- name: ListUsageAccounts :many
+SELECT id, name, provider, kind, seat FROM llm_accounts ORDER BY id;
+
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;
 
