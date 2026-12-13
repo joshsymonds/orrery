@@ -450,7 +450,8 @@ func checkDeviceOverlap(t *testing.T) {
 	late.nvidia = usage
 	late.flushDevices()
 	last := late.window.finish(time.Unix(49, 0), time.Unix(50, 0), nil)
-	if last.Scope.Source != runinfo.Direct || last.Scope.Missing["memory_bytes"] == "" || last.GetGpuUtilization() != .8 {
+	if last.Scope.Source != runinfo.Direct || last.Scope.Missing["memory_bytes"] == "" ||
+		last.GetGpuUtilization() != .8 {
 		t.Fatalf("late device interval replaced the last scope or lost utilization: %v", last)
 	}
 	t.Logf(
