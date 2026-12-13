@@ -1,7 +1,7 @@
 # Private fleet proof, version 1
 
 An exercise joins ordinary [fleet work](fleet.md) and independently observed facts. It is not a new kind of grant.
-This interface release installs **no executor, reader or provider adapter**. Both RPCs default to `Unavailable`.
+The controller must supply each service explicitly. Both RPCs default to `Unavailable`.
 `prooftest.FourSlots` requires a test handle and returns fresh invented data: four projects on one board, not a complete
 scenario or an installation source. Neither a fixture nor absence proves a live run.
 
@@ -94,6 +94,21 @@ not its subject: a live policy denial of a synthetic input is a live observation
    inconsistency is an error. `GetFleetReceipt` authorizes each call by ID and bounds every page server-side. Offsets
    and limits are in bytes. Start at zero; continue at `next_offset_bytes` until absent. Check the same reference and
    total length, contiguous advancing offsets and the digest of the concatenated pages. No caller supplies a path.
+
+Configure `ReceiptWriter` with an existing private controller state directory (absolute, owner-only 0700, outside
+checkouts) and a stable private 32-byte alias key. Keep the key on the writer; use its `RedactTuple` to project
+installation facts for independent comparison. Only the public exercise, scenario and receipt handles (1–96 lowercase
+ASCII letters, digits, hyphens or underscores, starting with a letter or digit) may stand for themselves as IDs.
+Use fresh opaque handles, never names or credentials. Supply safe reason codes such as `pressure`, `denied` or
+`uncertain` rather than prose; unrecognized text becomes an opaque keyed alias.
+
+`ReceiptReader` needs only the state directory. The owner-only `fleet-receipts` directory, its read-only per-ID
+seals and publication sequence are the origin boundary, not a self-asserted field or a signature portable outside
+that store. An interrupted publication needs inspection, not automatic cleanup or a search for an older receipt.
+Configure `ServeConfig.FleetReceipts` with `FleetReceiptService{Reader: reader, Authorize: authorize}` where the
+callback checks trusted session context and the requested ID. No callback means denial. Use
+[`fleet_receipt_get`](engine-protocol.md#fleet_receipt_get) with `{"receiptId":"sample"}` to compare a capture:
+decode each base64 page, append in order and compare the exact byte digest to the reference **and** capture.
 
 ## Verdicts
 
