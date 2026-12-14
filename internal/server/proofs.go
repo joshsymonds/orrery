@@ -61,7 +61,7 @@ func (s proofsServer) Get(
 			return nil, listError(code, "proof read refused")
 		}
 	}
-	if reply == nil || reply.Msg == nil {
+	if reply == nil || reply.Msg == nil || !proof.ContextAnswered(req.Msg, reply.Msg) {
 		return nil, listError(connect.CodeUnavailable, proof.ErrUnavailable.Error())
 	}
 	if err = proof.CheckVersion(reply.Msg.GetVersion()); err != nil {

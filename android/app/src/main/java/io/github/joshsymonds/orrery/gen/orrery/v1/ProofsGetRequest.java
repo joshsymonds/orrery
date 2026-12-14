@@ -19,6 +19,459 @@ public  final class ProofsGetRequest extends
     snapshot_ = "";
     continuation_ = "";
   }
+  public interface ContextSelectorOrBuilder extends
+      // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetRequest.ContextSelector)
+      com.google.protobuf.MessageLiteOrBuilder {
+
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @return The section.
+     */
+    java.lang.String getSection();
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @return The bytes for section.
+     */
+    com.google.protobuf.ByteString
+        getSectionBytes();
+
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @return The focus.
+     */
+    java.lang.String getFocus();
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @return The bytes for focus.
+     */
+    com.google.protobuf.ByteString
+        getFocusBytes();
+  }
+  /**
+   * Protobuf type {@code orrery.v1.ProofsGetRequest.ContextSelector}
+   */
+  public  static final class ContextSelector extends
+      com.google.protobuf.GeneratedMessageLite<
+          ContextSelector, ContextSelector.Builder> implements
+      // @@protoc_insertion_point(message_implements:orrery.v1.ProofsGetRequest.ContextSelector)
+      ContextSelectorOrBuilder {
+    private ContextSelector() {
+      section_ = "";
+      focus_ = "";
+    }
+    public static final int SECTION_FIELD_NUMBER = 1;
+    private java.lang.String section_;
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @return The section.
+     */
+    @java.lang.Override
+    public java.lang.String getSection() {
+      return section_;
+    }
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @return The bytes for section.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSectionBytes() {
+      return com.google.protobuf.ByteString.copyFromUtf8(section_);
+    }
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @param value The section to set.
+     */
+    private void setSection(
+        java.lang.String value) {
+      java.util.Objects.requireNonNull(value);
+
+      section_ = value;
+    }
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     */
+    private void clearSection() {
+
+      section_ = getDefaultInstance().getSection();
+    }
+    /**
+     * <code>string section = 1 [json_name = "section"];</code>
+     * @param value The bytes for section to set.
+     */
+    private void setSectionBytes(
+        com.google.protobuf.ByteString value) {
+      checkByteStringIsUtf8(value);
+      section_ = value.toStringUtf8();
+
+    }
+
+    public static final int FOCUS_FIELD_NUMBER = 2;
+    private java.lang.String focus_;
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @return The focus.
+     */
+    @java.lang.Override
+    public java.lang.String getFocus() {
+      return focus_;
+    }
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @return The bytes for focus.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getFocusBytes() {
+      return com.google.protobuf.ByteString.copyFromUtf8(focus_);
+    }
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @param value The focus to set.
+     */
+    private void setFocus(
+        java.lang.String value) {
+      java.util.Objects.requireNonNull(value);
+
+      focus_ = value;
+    }
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     */
+    private void clearFocus() {
+
+      focus_ = getDefaultInstance().getFocus();
+    }
+    /**
+     * <pre>
+     * Opaque detail key from a context entry.
+     * </pre>
+     *
+     * <code>string focus = 2 [json_name = "focus"];</code>
+     * @param value The bytes for focus to set.
+     */
+    private void setFocusBytes(
+        com.google.protobuf.ByteString value) {
+      checkByteStringIsUtf8(value);
+      focus_ = value.toStringUtf8();
+
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        java.nio.ByteBuffer data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        java.nio.ByteBuffer data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        com.google.protobuf.ByteString data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        com.google.protobuf.ByteString data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(byte[] data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        byte[] data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseDelimitedFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseDelimitedFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        com.google.protobuf.CodedInputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector parseFrom(
+        com.google.protobuf.CodedInputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static Builder newBuilder() {
+      return (Builder) DEFAULT_INSTANCE.createBuilder();
+    }
+    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector prototype) {
+      return DEFAULT_INSTANCE.createBuilder(prototype);
+    }
+
+    /**
+     * Protobuf type {@code orrery.v1.ProofsGetRequest.ContextSelector}
+     */
+    public static final class Builder extends
+        com.google.protobuf.GeneratedMessageLite.Builder<
+          io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector, Builder> implements
+        // @@protoc_insertion_point(builder_implements:orrery.v1.ProofsGetRequest.ContextSelector)
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelectorOrBuilder {
+      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.newBuilder()
+      private Builder() {
+        super(DEFAULT_INSTANCE);
+      }
+
+
+      /**
+       * <code>string section = 1 [json_name = "section"];</code>
+       * @return The section.
+       */
+      @java.lang.Override
+      public java.lang.String getSection() {
+        return instance.getSection();
+      }
+      /**
+       * <code>string section = 1 [json_name = "section"];</code>
+       * @return The bytes for section.
+       */
+      @java.lang.Override
+      public com.google.protobuf.ByteString
+          getSectionBytes() {
+        return instance.getSectionBytes();
+      }
+      /**
+       * <code>string section = 1 [json_name = "section"];</code>
+       * @param value The section to set.
+       * @return This builder for chaining.
+       */
+      public Builder setSection(
+          java.lang.String value) {
+        copyOnWrite();
+        instance.setSection(value);
+        return this;
+      }
+      /**
+       * <code>string section = 1 [json_name = "section"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearSection() {
+        copyOnWrite();
+        instance.clearSection();
+        return this;
+      }
+      /**
+       * <code>string section = 1 [json_name = "section"];</code>
+       * @param value The bytes for section to set.
+       * @return This builder for chaining.
+       */
+      public Builder setSectionBytes(
+          com.google.protobuf.ByteString value) {
+        copyOnWrite();
+        instance.setSectionBytes(value);
+        return this;
+      }
+
+      /**
+       * <pre>
+       * Opaque detail key from a context entry.
+       * </pre>
+       *
+       * <code>string focus = 2 [json_name = "focus"];</code>
+       * @return The focus.
+       */
+      @java.lang.Override
+      public java.lang.String getFocus() {
+        return instance.getFocus();
+      }
+      /**
+       * <pre>
+       * Opaque detail key from a context entry.
+       * </pre>
+       *
+       * <code>string focus = 2 [json_name = "focus"];</code>
+       * @return The bytes for focus.
+       */
+      @java.lang.Override
+      public com.google.protobuf.ByteString
+          getFocusBytes() {
+        return instance.getFocusBytes();
+      }
+      /**
+       * <pre>
+       * Opaque detail key from a context entry.
+       * </pre>
+       *
+       * <code>string focus = 2 [json_name = "focus"];</code>
+       * @param value The focus to set.
+       * @return This builder for chaining.
+       */
+      public Builder setFocus(
+          java.lang.String value) {
+        copyOnWrite();
+        instance.setFocus(value);
+        return this;
+      }
+      /**
+       * <pre>
+       * Opaque detail key from a context entry.
+       * </pre>
+       *
+       * <code>string focus = 2 [json_name = "focus"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearFocus() {
+        copyOnWrite();
+        instance.clearFocus();
+        return this;
+      }
+      /**
+       * <pre>
+       * Opaque detail key from a context entry.
+       * </pre>
+       *
+       * <code>string focus = 2 [json_name = "focus"];</code>
+       * @param value The bytes for focus to set.
+       * @return This builder for chaining.
+       */
+      public Builder setFocusBytes(
+          com.google.protobuf.ByteString value) {
+        copyOnWrite();
+        instance.setFocusBytes(value);
+        return this;
+      }
+
+      // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetRequest.ContextSelector)
+    }
+    @java.lang.Override
+    @java.lang.SuppressWarnings({"ThrowNull"})
+    protected final java.lang.Object dynamicMethod(
+        com.google.protobuf.GeneratedMessageLite.MethodToInvoke method,
+        java.lang.Object arg0, java.lang.Object arg1) {
+      switch (method) {
+        case NEW_MUTABLE_INSTANCE: {
+          return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector();
+        }
+        case NEW_BUILDER: {
+          return new Builder();
+        }
+        case BUILD_MESSAGE_INFO: {
+            java.lang.Object[] objects = new java.lang.Object[] {
+              "section_",
+              "focus_",
+            };
+            java.lang.String info =
+                "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+                "";
+            return newMessageInfo(DEFAULT_INSTANCE, info, objects);
+        }
+        case GET_DEFAULT_INSTANCE: {
+          return DEFAULT_INSTANCE;
+        }
+        case GET_PARSER: {
+          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector> parser = PARSER;
+          if (parser == null) {
+            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.class) {
+              parser = PARSER;
+              if (parser == null) {
+                parser =
+                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector>(
+                        DEFAULT_INSTANCE);
+                PARSER = parser;
+              }
+            }
+          }
+          return parser;
+        }
+        case GET_MEMOIZED_IS_INITIALIZED: {
+          return (byte) 1;
+        }
+        // SET_MEMOIZED_IS_INITIALIZED is never called for this message.
+        // So it can do anything. Combine with default case for smaller codegen.
+        case SET_MEMOIZED_IS_INITIALIZED:
+      }
+      // Should never happen. Generates tight code to throw an exception.
+      throw null;
+    }
+
+
+    // @@protoc_insertion_point(class_scope:orrery.v1.ProofsGetRequest.ContextSelector)
+    private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector DEFAULT_INSTANCE;
+    static {
+      ContextSelector defaultInstance = new ContextSelector();
+      // New instances are implicitly immutable so no need to make
+      // immutable.
+      DEFAULT_INSTANCE = defaultInstance;
+      com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
+        ContextSelector.class, defaultInstance);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector getDefaultInstance() {
+      return DEFAULT_INSTANCE;
+    }
+
+    private static volatile com.google.protobuf.Parser<ContextSelector> PARSER;
+
+    public static com.google.protobuf.Parser<ContextSelector> parser() {
+      return DEFAULT_INSTANCE.getParserForType();
+    }
+  }
+
   public interface NeighborhoodOrBuilder extends
       // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetRequest.Neighborhood)
       com.google.protobuf.MessageLiteOrBuilder {
@@ -832,6 +1285,7 @@ public  final class ProofsGetRequest extends
     LINK_ID(10),
     LINKS(11),
     ARTIFACT(12),
+    CONTEXT(13),
     SELECTOR_NOT_SET(0);
     private final int value;
     private SelectorCase(int value) {
@@ -851,6 +1305,7 @@ public  final class ProofsGetRequest extends
         case 10: return LINK_ID;
         case 11: return LINKS;
         case 12: return ARTIFACT;
+        case 13: return CONTEXT;
         case 0: return SELECTOR_NOT_SET;
         default: return null;
       }
@@ -1466,6 +1921,56 @@ public  final class ProofsGetRequest extends
    */
   private void clearArtifact() {
     if (selectorCase_ == 12) {
+      selectorCase_ = 0;
+      selector_ = null;
+    }
+  }
+
+  public static final int CONTEXT_FIELD_NUMBER = 13;
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   */
+  @java.lang.Override
+  public boolean hasContext() {
+    return selectorCase_ == 13;
+  }
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector getContext() {
+    if (selectorCase_ == 13) {
+       return (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector) selector_;
+    }
+    return io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.getDefaultInstance();
+  }
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   */
+  private void setContext(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector value) {
+    java.util.Objects.requireNonNull(value);
+    selector_ = value;
+    selectorCase_ = 13;
+  }
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   */
+  private void mergeContext(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector value) {
+    java.util.Objects.requireNonNull(value);
+    if (selectorCase_ == 13 &&
+        selector_ != io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.getDefaultInstance()) {
+      selector_ = io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector) selector_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      selector_ = value;
+    }
+    selectorCase_ = 13;
+  }
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   */
+  private void clearContext() {
+    if (selectorCase_ == 13) {
       selectorCase_ = 0;
       selector_ = null;
     }
@@ -2167,6 +2672,54 @@ public  final class ProofsGetRequest extends
       return this;
     }
 
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    @java.lang.Override
+    public boolean hasContext() {
+      return instance.hasContext();
+    }
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector getContext() {
+      return instance.getContext();
+    }
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    public Builder setContext(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector value) {
+      copyOnWrite();
+      instance.setContext(value);
+      return this;
+    }
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    public Builder setContext(
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.Builder builderForValue) {
+      copyOnWrite();
+      instance.setContext(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    public Builder mergeContext(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector value) {
+      copyOnWrite();
+      instance.mergeContext(value);
+      return this;
+    }
+    /**
+     * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+     */
+    public Builder clearContext() {
+      copyOnWrite();
+      instance.clearContext();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetRequest)
   }
   @java.lang.Override
@@ -2195,11 +2748,12 @@ public  final class ProofsGetRequest extends
             "pageSize_",
             io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.class,
             io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.class,
+            io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector.class,
           };
           java.lang.String info =
-              "\u0000\f\u0002\u0000\u0001\f\f\u0000\u0000\u0000\u0001\u000b\u0002\u023b\u0000\u0003" +
+              "\u0000\r\u0002\u0000\u0001\r\r\u0000\u0000\u0000\u0001\u000b\u0002\u023b\u0000\u0003" +
               "<\u0000\u0004\u023b\u0000\u0005\u0208\u0006\u0208\u0007\u0208\b\u000b\t\u023b\u0001" +
-              "\n\u023b\u0001\u000b<\u0001\f<\u0001";
+              "\n\u023b\u0001\u000b<\u0001\f<\u0001\r<\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

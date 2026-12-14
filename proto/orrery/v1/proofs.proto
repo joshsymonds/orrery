@@ -24,6 +24,11 @@ message ProofsGetRequest {
     string link_id = 10;
     Neighborhood links = 11;
     ArtifactSelector artifact = 12;
+    ContextSelector context = 13;
+  }
+  message ContextSelector {
+    string section = 1;
+    string focus = 2; // Opaque detail key from a context entry.
   }
   message Neighborhood {
     string record_id = 1;
@@ -43,6 +48,68 @@ message ProofsGetResponse {
   ProofRecord.Outcome state = 5;
   string reason = 6;
   optional bytes artifact = 7;
+  ContextPage context = 8;
+  // Snapshot and continuation live on the enclosing response.
+  message ContextPage {
+    ProofRecord.Outcome availability = 1;
+    string reason = 2;
+    repeated Entry entries = 3;
+  }
+  message Entry {
+    string key = 1;
+    ProofRecord.Consumer consumer = 2;
+    ProofRecord.Outcome availability = 3;
+    string reason = 4;
+    repeated string related_keys = 5;
+    oneof fact {
+      Claim claim = 6;
+      Comparison original_base = 7;
+      Comparison stored_base = 8;
+      ProofRecord.Input dependency = 9;
+      Gate gate = 10;
+      ProofRecord.Coverage coverage = 11;
+      ProofRecord record = 12; // Including observations and applicability decisions.
+      History history = 13;
+      Invalidation invalidation = 14;
+      Identity identity = 15;
+    }
+  }
+  message Claim {
+    string id = 1;
+    string text = 2;
+    ProofRecord.Agreement agreement = 3;
+    string source = 4;
+  }
+  message Identity {
+    string candidate = 1;
+    string resolution = 2;
+    string tree = 3;
+  }
+  message Comparison {
+    string base = 1;
+    Identity head = 2;
+    repeated string paths = 3;
+    optional string diff = 4;
+  }
+  message Gate {
+    string name = 1;
+    string version = 2;
+    ProofRecord.Declaration declaration = 3;
+    repeated ProofRecord.Obligation obligations = 4;
+  }
+  message History {
+    string observation_id = 1;
+    string manifest_id = 2;
+    ProofRecord.Outcome outcome = 3;
+    string failure = 4;
+    ProofRecord.Cost cost = 5;
+    string gate_version = 6;
+  }
+  message Invalidation {
+    string record_id = 1;
+    repeated ProofRecord.Input differences = 2;
+    string reason = 3;
+  }
 }
 
 // A stable node or edge. All references ending in _id(s) to other records
