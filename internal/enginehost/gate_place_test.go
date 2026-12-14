@@ -567,15 +567,31 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 	ctx := t.Context()
 	at := time.Unix(1700000000, 0)
 	if err := st.CreateEpic(ctx, store.ChangeRow{
-		ID: placeEpic, Repository: repo, Base: base, Title: "Restrict checks", Intent: "Exercise placement",
-		Care: "serious", Phase: "accepted", Checks: "verify usage\nplacement: remote-only\ncheck", Created: at, Changed: at,
+		ID:         placeEpic,
+		Repository: repo,
+		Base:       base,
+		Title:      "Restrict checks",
+		Intent:     "Exercise placement",
+		Care:       "serious",
+		Phase:      "accepted",
+		Checks:     "verify usage\nplacement: remote-only\ncheck",
+		Created:    at,
+		Changed:    at,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyEngine(ctx, []store.EngineOp{
 		store.EngineAdd{ID: nodeCheckStepID, Dir: repo, State: "working", Kind: store.KindStep},
-		store.StepAdd{ID: nodeCheckStepID, Agent: "integrator", Prompt: "merge", Schema: stepLoopSchema, Workspace: repo,
-			Epic: placeEpic, Revision: base, DoneValue: "done"},
+		store.StepAdd{
+			ID:        nodeCheckStepID,
+			Agent:     "integrator",
+			Prompt:    "merge",
+			Schema:    stepLoopSchema,
+			Workspace: repo,
+			Epic:      placeEpic,
+			Revision:  base,
+			DoneValue: "done",
+		},
 	}, at); err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +605,16 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := evidenceCapture{placement: st, epic: placeEpic, host: host}.captureGate(repo, "test", evidence.Item{}, nil)
+	capture := evidenceCapture{
+		placement: st,
+		epic:      placeEpic,
+		host:      host,
+	}.captureGate(
+		repo,
+		"test",
+		evidence.Item{},
+		nil,
+	)
 	step := stepRun{stepRunConfig: stepRunConfig{store: st, host: host}}
 	for _, tc := range []struct {
 		run gateRun
