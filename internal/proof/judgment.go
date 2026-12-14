@@ -62,6 +62,7 @@ type Assertion struct {
 
 // ReviewInput groups the assertions of a pinned review request.
 type ReviewInput struct {
+	Witness    *WitnessContext
 	Context    *RoleContext
 	Request    *Record
 	Assertions []Assertion
@@ -69,6 +70,7 @@ type ReviewInput struct {
 
 // ReviewReturn keeps independent verdict pairs and requests for more evidence.
 type ReviewReturn struct {
+	Finding  *Finding
 	Verdicts []*v1.ProofRecord_Verdicts
 	Recovery []*v1.ProofRecord_Recovery
 }
@@ -100,4 +102,38 @@ func (Unavailable) Review(context.Context, ReviewInput) (*ReviewReturn, error) {
 // ReadProofs reports an unavailable reader even for an index request.
 func (Unavailable) ReadProofs(context.Context, Access, *v1.ProofsGetRequest) (*v1.ProofsGetResponse, error) {
 	return nil, ErrUnavailable
+}
+
+// Basis describes what the authorized claim requires of its baseline.
+type Basis string
+
+// Authorized witness bases.
+const (
+	Defect           Basis = "defect"
+	Preservation     Basis = "preservation"
+	AlreadySatisfied Basis = "already satisfied"
+	Direct           Basis = "direct"
+	Absence          Basis = "explicit absence"
+)
+
+// WitnessContext gives the judge the literal evidence and the prior finding for comparison.
+type WitnessContext struct {
+	Path              string
+	Basis             Basis
+	Expected          string
+	OverlayDiff       string
+	Current, Complete bool
+	Output            *v1.ProofRecord_Output
+	Report            string
+	Baseline          *Record
+	Previous          *Record
+	Instructions      string
+}
+
+// Finding makes semantic checks explicit. A positive judgment must identify
+// the observed named value in the linked report and explain it in the verdict.
+type Finding struct {
+	Observed                       string
+	Relevant, TestOnly, Unweakened bool
+	Resolved                       bool
 }

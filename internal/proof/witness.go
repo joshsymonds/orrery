@@ -1,0 +1,615 @@
+package proof
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/compose"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/testfacts"
+)
+
+const (
+	passed        = v1.ProofRecord_OUTCOME_SUCCEEDED
+	failed        = v1.ProofRecord_OUTCOME_FAILED
+	missing       = v1.ProofRecord_OUTCOME_MISSING
+	contradictory = v1.ProofRecord_OUTCOME_CONTRADICTORY
+	redPhase      = "red"
+	greenPhase    = "green"
+)
+
+// WitnessRun joins a recorded attempt to authenticated output and its current
+// expectation. Complete and Current come from the collector, never the model.
+type WitnessRun struct {
+	RecordedObservation
+	Expectation       *Record
+	Previous          *Record
+	Output            *v1.ProofRecord_Output
+	Report            []byte
+	Complete, Current bool
+}
+
+// WitnessSlot is supplied from the authorized plan, independently of discovery.
+// Expected is the exact named target in the pinned assertion.
+type WitnessSlot struct {
+	Receiver            *v1.ProofRecord_Consumer
+	Basis               Basis
+	Expected            string
+	DeltaExpectationID  string
+	Inventory           compose.OverlayInventory
+	Baseline, Candidate WitnessRun
+}
+
+// WitnessBatch reviews a complete set of authorized slots at one store fence.
+type WitnessBatch struct {
+	Context *RoleContext
+	Write   Append
+	Slots   []WitnessSlot
+	Judge   WitnessReviewer
+	Store   Appender
+}
+
+// Assessment grants credit only after the store accepts the complete batch.
+type Assessment struct {
+	Receipt              Receipt
+	BaselineReady, Green bool
+	Results, Recovery    []*Record
+}
+
+const guidance = `Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided."
+Judge the exact named assertion independently of execution. Inspect the diff for solution code or weakened assertions.
+Check report provenance, relevance, contradictions and whether the same defect is demonstrated then fixed.
+A control requires separate proof of the delta. Absence proves only explicit absence.
+Explain any resolution against prior evidence. Request further observation or authorized repair as needed.
+Planned proof changes go to the Director or Orchestrator. Older work retains its amendment authority.`
+
+// ReviewTask stages task proof judgments at the applied version and try.
+func (b WitnessBatch) ReviewTask(ctx context.Context) (Assessment, error) {
+	return b.review(ctx, "task")
+}
+
+// ReviewAmendment stages judgments without changing amendment authority.
+func (b WitnessBatch) ReviewAmendment(ctx context.Context) (Assessment, error) {
+	return b.review(ctx, "amendment")
+}
+
+// ReviewIntegration stages independent judgments for batch members.
+func (b WitnessBatch) ReviewIntegration(ctx context.Context) (Assessment, error) {
+	return b.review(ctx, "integration")
+}
+
+type reviewSession struct{ WitnessBatch }
+
+func (b WitnessBatch) review(ctx context.Context, path string) (Assessment, error) {
+	session := reviewSession{b}
+	if !b.ready() {
+		return Assessment{}, ErrInvalid
+	}
+	return session.run(ctx, path)
+}
+
+func (b WitnessBatch) ready() bool {
+	if b.Store == nil || b.Judge == nil || len(b.Slots) == 0 || b.Write.Actor == "" || b.Write.WriteID == "" ||
+		len(b.Write.Records) != 0 {
+		return false
+	}
+	return true
+}
+
+func (b *reviewSession) run(ctx context.Context, path string) (Assessment, error) {
+	b.Write.Version = Version
+	var assessment Assessment
+	for i := range b.Slots {
+		slot := &b.Slots[i]
+		if err := slot.validate(b.Write.Scope, path); err != nil {
+			return Assessment{}, err
+		}
+		if err := b.assess(ctx, path, slot, &slot.Baseline, nil, &assessment); err != nil {
+			return Assessment{}, err
+		}
+	}
+	assessment.BaselineReady = allProven(assessment.Results) && b.controlsCovered()
+	if assessment.BaselineReady {
+		for i := range b.Slots {
+			slot := &b.Slots[i]
+			if slot.Candidate.Observation == nil {
+				continue
+			}
+			if err := b.assess(ctx, path, slot, &slot.Candidate, assessment.Results[i], &assessment); err != nil {
+				return Assessment{}, err
+			}
+		}
+		assessment.Green = len(assessment.Results) == 2*len(b.Slots) && allProven(assessment.Results)
+	}
+	receipt, err := b.Store.AppendProofs(ctx, b.Write)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("file witness reviews: %w", err)
+	}
+	assessment.Receipt = receipt
+	return assessment, nil
+}
+
+func allProven(results []*Record) bool {
+	return !slices.ContainsFunc(results, func(run *Record) bool { return run.State != passed })
+}
+
+func (slot *WitnessSlot) validate(scope *v1.ProofRecord_Scope, path string) error {
+	consumer := slot.Receiver
+	if !proto.Equal(consumer.GetScope(), scope) || consumer.GetPhase() != redPhase || consumer.Slot == nil ||
+		consumer.Obligation == "" ||
+		consumer.Expectation == "" ||
+		consumer.Requirement == "" {
+		return ErrInvalid
+	}
+	if (path == "task" || consumer.Task != "") &&
+		(consumer.Task == "" || consumer.TaskVersion <= 0 || consumer.TaskTry <= 0) {
+		return ErrStale
+	}
+	return slot.validateBasis(scope)
+}
+
+func (slot *WitnessSlot) validateBasis(scope *v1.ProofRecord_Scope) error {
+	if !slot.current(scope) {
+		return ErrStale
+	}
+	switch slot.Basis {
+	case Defect, Preservation, AlreadySatisfied, Direct, Absence:
+	default:
+		return ErrInvalid
+	}
+	if !hasValue(slot.Baseline.Expectation.GetExpectation().GetAssertion(), slot.Expected) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (slot *WitnessSlot) current(scope *v1.ProofRecord_Scope) bool {
+	inv := &slot.Inventory
+	if inv.Base == "" || inv.Candidate == "" || inv.Base != scope.GetBase() || inv.Candidate != scope.GetCandidate() ||
+		inv.Tree == "" ||
+		inv.CandidateTree == "" ||
+		inv.BaseTree == "" {
+		return false
+	}
+	return true
+}
+
+func hasValue(text, value string) bool {
+	name, data, ok := strings.Cut(value, "=")
+	return ok && name != "" && data != "" && slices.Contains(strings.Fields(text), value)
+}
+
+// RecordOverlay projects an inspection into the corresponding physical manifest.
+func RecordOverlay(manifest *v1.ProofRecord_Manifest, inv *compose.OverlayInventory) {
+	manifest.Tree = inv.Tree
+	manifest.RequestedOverlays = nil
+	manifest.ActualOverlays = nil
+	sources := make(map[string]compose.TreeEntry, len(inv.Entries))
+	for _, entry := range inv.Entries {
+		sources[entry.Path] = entry.Candidate
+	}
+	for _, path := range inv.Requested {
+		candidate := sources[path]
+		manifest.RequestedOverlays = append(
+			manifest.RequestedOverlays,
+			&v1.ProofRecord_Overlay{Path: path, Sha256: candidate.SHA256, Mode: candidate.Mode},
+		)
+	}
+	for _, entry := range inv.Entries {
+		manifest.ActualOverlays = append(
+			manifest.ActualOverlays,
+			&v1.ProofRecord_Overlay{
+				Path:      entry.Path,
+				Operation: entry.Operation,
+				Mode:      entry.Actual.Mode,
+				Sha256:    entry.Actual.SHA256,
+			},
+		)
+	}
+}
+
+func (slot *WitnessSlot) isolated(manifest *v1.ProofRecord_Manifest) bool {
+	want := proto.CloneOf(manifest)
+	RecordOverlay(want, &slot.Inventory)
+	if !proto.Equal(manifest, want) {
+		return false
+	}
+	if slot.Basis == Direct || slot.Basis == Absence {
+		return manifest.Tree == slot.Inventory.BaseTree
+	}
+	injected := false
+	for _, entry := range slot.Inventory.Entries {
+		switch entry.Operation {
+		case "added", "changed":
+			if entry.Actual != entry.Candidate || entry.Actual.SHA256 == "" || entry.Actual == entry.Base {
+				return false
+			}
+			injected = true
+		case "unchanged":
+		default:
+			return false
+		}
+	}
+	return injected && manifest.Tree != slot.Inventory.BaseTree
+}
+
+func (slot *WitnessSlot) bind(run *WitnessRun, green bool) error {
+	consumer := proto.CloneOf(slot.Receiver)
+	if green {
+		consumer.Phase = greenPhase
+	}
+	for _, record := range []*Record{run.Expectation, run.Manifest, run.Attempt, run.Observation} {
+		if checkRecord(record) != nil || !proto.Equal(record.Scope, consumer.Scope) ||
+			record.State == v1.ProofRecord_OUTCOME_SUPERSEDED {
+			return ErrStale
+		}
+	}
+	exp := run.Expectation.GetExpectation()
+	if !proto.Equal(exp.GetConsumer(), consumer) || exp.Witness != consumer.Expectation || exp.Member == "" {
+		return ErrForbidden
+	}
+	if green {
+		if err := slot.matchCandidate(run, consumer); err != nil {
+			return err
+		}
+	}
+	if run.Previous != nil && !proto.Equal(run.Previous.GetResult().GetReview().GetReceiver(), consumer) {
+		return ErrForbidden
+	}
+	return run.links(consumer)
+}
+
+func (slot *WitnessSlot) matchCandidate(run *WitnessRun, consumer *v1.ProofRecord_Consumer) error {
+	exp := run.Expectation.GetExpectation()
+
+	if run.Attempt.Id == slot.Baseline.Attempt.Id || run.Observation.Id == slot.Baseline.Observation.Id {
+		return ErrConflict
+	}
+	before := proto.CloneOf(slot.Baseline.Expectation.GetExpectation())
+	before.Consumer = consumer
+	if !proto.Equal(before, exp) || run.Manifest.GetManifest().GetTree() != slot.Inventory.CandidateTree {
+		return ErrStale
+	}
+
+	return nil
+}
+
+func (run *WitnessRun) links(consumer *v1.ProofRecord_Consumer) error {
+	attempt, obs := run.Attempt.GetAttempt(), run.Observation.GetObservation()
+	if attempt.GetGeneration() < 1 || obs == nil || attempt.AttemptId != run.Attempt.Id ||
+		obs.AttemptId != attempt.AttemptId ||
+		attempt.ManifestId != run.Manifest.Id ||
+		obs.ManifestId != attempt.ManifestId ||
+		run.Manifest.GetManifest() == nil {
+		return ErrStale
+	}
+	if slices.ContainsFunc(
+		attempt.Consumers,
+		func(other *v1.ProofRecord_Consumer) bool { return proto.Equal(consumer, other) },
+	) {
+		return nil
+	}
+	applied := run.Applicability.GetResult().GetApplicability()
+	if run.Applicability.GetState() != passed || !proto.Equal(applied.GetReceiver(), consumer) ||
+		!slices.Contains(applied.ObservationIds, run.Observation.Id) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (run *WitnessRun) linked(member *v1.ProofRecord_Member) bool {
+	out := run.Output
+	artifact := run.Expectation.GetExpectation().Artifact
+	if out.GetIntegrity() != passed || out.Run == "" || out.Run != run.Attempt.GetAttempt().Run || out.Size == nil ||
+		out.GetSize() != int64(len(run.Report)) ||
+		out.Sha256 != fmt.Sprintf("%x", sha256.Sum256(run.Report)) {
+		return false
+	}
+	if artifact != "" && (out.Kind != "artifact" || out.Name != artifact) {
+		return false
+	}
+	return slices.ContainsFunc(member.Outputs, func(obs *v1.ProofRecord_Output) bool { return proto.Equal(obs, out) })
+}
+
+func (run *WitnessRun) observed(test bool, value string) v1.ProofRecord_Outcome {
+	obs := run.Observation.GetObservation()
+	if !run.Current || !run.Complete || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
+		return missing
+	}
+	exp := run.Expectation.GetExpectation()
+	var found *v1.ProofRecord_Member
+	for _, member := range obs.Members {
+		if member.GetName() != exp.Member {
+			continue
+		}
+		if found != nil {
+			return contradictory
+		}
+		found = member
+	}
+	if found.GetWitness() != exp.Witness || !hasValue(found.GetReason(), value) || !run.linked(found) {
+		return missing
+	}
+	if test && !reported(run.Report, found) {
+		return missing
+	}
+	return found.State
+}
+
+func reported(report []byte, member *v1.ProofRecord_Member) bool {
+	for _, fact := range testfacts.Read(string(report)).Tests {
+		if fact.Name == member.Name {
+			return fact.Result == "passed" && member.State == passed ||
+				fact.Result == "failed" && member.State == failed
+		}
+	}
+	return false
+}
+
+func (b *reviewSession) record(scope *v1.ProofRecord_Scope, reason string, state v1.ProofRecord_Outcome) *Record {
+	id := fmt.Sprintf("%s/%d", b.Write.WriteID, len(b.Write.Records))
+	run := &Record{
+		Version:   Version,
+		Id:        id,
+		Scope:     scope,
+		Actor:     b.Write.Actor,
+		Reason:    reason,
+		State:     state,
+		RequestId: id,
+	}
+	b.Write.Records = append(b.Write.Records, run)
+	return run
+}
+
+func (b *reviewSession) assess(
+	ctx context.Context,
+	path string,
+	slot *WitnessSlot,
+	run *WitnessRun,
+	base *Record,
+	out *Assessment,
+) error {
+	if err := slot.bind(run, base != nil); err != nil {
+		return err
+	}
+	exp := run.Expectation.GetExpectation()
+	review := &v1.ProofRecord_Review{
+		ObservationIds:  []string{run.Observation.Id},
+		ExpectationIds:  []string{run.Expectation.Id},
+		Assertion:       exp.Assertion,
+		ApplicabilityId: run.Applicability.GetId(),
+	}
+	request := b.record(
+		exp.Consumer.Scope,
+		fmt.Sprintf("%s %s expected %s", path, slot.Basis, slot.Expected),
+		v1.ProofRecord_OUTCOME_PENDING,
+	)
+	request.Payload = &v1.ProofRecord_Request_{
+		Request: &v1.ProofRecord_Request{
+			Receiver:  exp.Consumer,
+			Operation: &v1.ProofRecord_Request_Review{Review: review},
+		},
+	}
+	input := ReviewInput{
+		Context: b.Context,
+		Request: proto.CloneOf(request),
+		Witness: &WitnessContext{
+			Path:         path,
+			Basis:        slot.Basis,
+			Expected:     slot.Expected,
+			OverlayDiff:  slot.Inventory.Diff,
+			Current:      run.Current,
+			Complete:     run.Complete,
+			Output:       proto.CloneOf(run.Output),
+			Report:       string(run.Report),
+			Baseline:     proto.CloneOf(base),
+			Previous:     proto.CloneOf(run.Previous),
+			Instructions: guidance,
+		},
+		Assertions: []Assertion{
+			{
+				Receiver:         proto.CloneOf(exp.Consumer),
+				ExpectationID:    run.Expectation.Id,
+				Expectation:      proto.CloneOf(exp),
+				Preservation:     slot.Basis == Preservation,
+				AlreadySatisfied: slot.Basis == AlreadySatisfied,
+				Observations:     []RecordedObservation{run.snapshot()},
+			},
+		},
+	}
+	reply, judgeErr := b.Judge.Review(ctx, input)
+	if judgeErr != nil {
+		return fmt.Errorf("judge witness: %w", judgeErr)
+	}
+	if reply == nil || len(reply.Verdicts) != 1 {
+		return ErrInvalid
+	}
+	pair := proto.CloneOf(reply.Verdicts[0])
+	if err := validatePair(pair, request, exp.Member); err != nil {
+		return err
+	}
+	state := slot.check(pair, run, reply.Finding, base == nil)
+	if len(reply.Recovery) > 0 && state == passed {
+		pair.Assertion.Outcome = missing
+		pair.Assertion.Reason += "; recovery requested"
+		state = missing
+	}
+	b.file(request, pair, state, run, out)
+	for _, rec := range reply.Recovery {
+		if err := b.recover(run, rec, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (run *WitnessRun) snapshot() RecordedObservation {
+	return RecordedObservation{
+		Observation:   proto.CloneOf(run.Observation),
+		Attempt:       proto.CloneOf(run.Attempt),
+		Manifest:      proto.CloneOf(run.Manifest),
+		Applicability: proto.CloneOf(run.Applicability),
+	}
+}
+
+func validatePair(pair *v1.ProofRecord_Verdicts, request *Record, member string) error {
+	req := request.GetRequest()
+	if !proto.Equal(pair.GetReceiver(), req.Receiver) {
+		return ErrForbidden
+	}
+	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
+		if verdict.GetReason() == "" || verdict.Outcome <= 0 || verdict.Outcome > v1.ProofRecord_OUTCOME_SKIPPED {
+			return ErrInvalid
+		}
+		if !slices.Equal(verdict.ExpectationIds, req.GetReview().ExpectationIds) ||
+			!slices.Equal(verdict.ObservationIds, req.GetReview().ObservationIds) ||
+			!slices.Equal(verdict.Members, []string{member}) {
+			return ErrForbidden
+		}
+		verdict.Actor = request.Actor
+	}
+	return nil
+}
+
+func (slot *WitnessSlot) check(
+	pair *v1.ProofRecord_Verdicts,
+	run *WitnessRun,
+	finding *Finding,
+	red bool,
+) v1.ProofRecord_Outcome {
+	execution, assertion := pair.Execution, pair.Assertion
+	if execution.Outcome == contradictory || assertion.Outcome == contradictory {
+		return contradictory
+	}
+	if run.Previous.GetState() == contradictory && (finding == nil || !finding.Resolved) {
+		assertion.Outcome = contradictory
+		assertion.Reason += "; unresolved prior contradiction"
+		return contradictory
+	}
+	if assertion.Outcome != passed {
+		return assertion.Outcome
+	}
+	reason := slot.gap(run, finding, red, execution)
+	if reason != "" {
+		assertion.Reason += "; " + reason
+		assertion.Outcome = missing
+	} else {
+		assertion.Reason += fmt.Sprintf("; expected %s observed %s", slot.Expected, finding.Observed)
+	}
+	return assertion.Outcome
+}
+
+func (slot *WitnessSlot) gap(run *WitnessRun, finding *Finding, red bool, execution *v1.ProofRecord_Verdict) string {
+	if finding == nil || !finding.Relevant {
+		return "missing relevant assertion"
+	}
+	if !finding.Unweakened {
+		return "assertion weakening not ruled out"
+	}
+	test := slot.Basis != Direct && slot.Basis != Absence
+	if red && (!slot.isolated(run.Manifest.GetManifest()) || test && !finding.TestOnly) {
+		return "no isolated test injection or equivalent baseline"
+	}
+	name, _, _ := strings.Cut(slot.Expected, "=")
+	if !strings.HasPrefix(finding.Observed, name+"=") || !hasValue(string(run.Report), finding.Observed) {
+		return "missing named value in linked output"
+	}
+	return slot.compare(run, finding, red, execution, test)
+}
+
+func (slot *WitnessSlot) compare(
+	run *WitnessRun,
+	finding *Finding,
+	red bool,
+	execution *v1.ProofRecord_Verdict,
+	test bool,
+) string {
+	observed := run.observed(test, finding.Observed)
+	exit := run.Observation.GetObservation().GetExitCode()
+	if red && slot.Basis == Defect {
+		if observed != failed || exit == 0 || execution.Outcome != failed || finding.Observed == slot.Expected {
+			return "missing expected failing execution"
+		}
+		return ""
+	}
+	if execution.Outcome != passed || exit != 0 || observed != passed {
+		return "missing current successful observation"
+	}
+	if red && slot.Basis == Direct {
+		if finding.Observed == slot.Expected {
+			return "direct baseline did not demonstrate the defect"
+		}
+	} else if finding.Observed != slot.Expected {
+		return "target value not observed"
+	}
+	return ""
+}
+
+func (b *reviewSession) file(
+	req *Record,
+	pair *v1.ProofRecord_Verdicts,
+	state v1.ProofRecord_Outcome,
+	run *WitnessRun,
+	out *Assessment,
+) {
+	decision := b.record(req.Scope, pair.Assertion.Reason, state)
+	decision.RequestId = req.Id
+	decision.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: req.Id,
+			Operation:       &v1.ProofRecord_Decision_Review{Review: pair},
+		},
+	}
+	result := b.record(req.Scope, decision.Reason, state)
+	result.RequestId = req.Id
+	result.Payload = &v1.ProofRecord_Result_{
+		Result: &v1.ProofRecord_Result{DecisionId: decision.Id, Operation: &v1.ProofRecord_Result_Review{Review: pair}},
+	}
+	if run.Previous != nil {
+		result.SupersedesIds = []string{run.Previous.Id}
+	}
+	out.Results = append(out.Results, result)
+}
+
+func (b *reviewSession) recover(run *WitnessRun, rec *v1.ProofRecord_Recovery, out *Assessment) error {
+	consumer := run.Expectation.GetExpectation().Consumer
+	if rec.GetInterruption() == "" || rec.AttemptId != run.Attempt.Id ||
+		rec.Generation != run.Attempt.GetAttempt().Generation ||
+		!slices.Equal(rec.ObservationIds, []string{run.Observation.Id}) ||
+		len(rec.Consumers) != 1 ||
+		!proto.Equal(rec.Consumers[0], consumer) {
+		return ErrForbidden
+	}
+	request := b.record(consumer.Scope, rec.Interruption, v1.ProofRecord_OUTCOME_PENDING)
+	request.Payload = &v1.ProofRecord_Request_{
+		Request: &v1.ProofRecord_Request{
+			Receiver:  consumer,
+			Operation: &v1.ProofRecord_Request_Recovery{Recovery: rec},
+		},
+	}
+	out.Recovery = append(out.Recovery, request)
+	return nil
+}
+
+// A passing preservation control never substitutes for the requested change.
+func (b WitnessBatch) controlsCovered() bool {
+	for i := range b.Slots {
+		control := &b.Slots[i]
+		if control.Basis != Preservation {
+			continue
+		}
+		if !slices.ContainsFunc(b.Slots, func(delta WitnessSlot) bool {
+			return (delta.Basis == Defect || delta.Basis == Direct) &&
+				delta.Receiver.Requirement == control.Receiver.Requirement &&
+				delta.Baseline.Expectation.Id == control.DeltaExpectationID
+		}) {
+			return false
+		}
+	}
+	return true
+}
