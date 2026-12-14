@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -109,6 +110,8 @@ type ChangeRow struct {
 	ReleaseTag string
 	Report     EpicReport
 	Workflow   EpicWorkflow
+	// ProofPin is nil for work prepared without a proof declaration.
+	ProofPin *proof.Pin
 	// Landing is the time the epic landed: it reached a shipped phase. It is the zero time until the epic has landed.
 	Landing time.Time
 

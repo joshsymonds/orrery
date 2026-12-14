@@ -173,6 +173,25 @@ message EpicContract {
 
   // The reviewers the epic declares. Each merges by name over orrery's defaults and the project file.
   repeated EpicReviewer reviewers = 21;
+
+  // Explicit changes to the reviewed project declaration. Absence inherits it unchanged.
+  ProofOverrides proof_overrides = 22;
+
+  message ProofOverrides {
+    uint32 version = 1;
+    string declaration_sha256 = 2;
+    repeated Override entries = 3;
+
+    message Override {
+      string obligation = 1;
+      string reason = 2;
+      optional string recipe = 3;
+      optional bool required = 4;
+      optional bool always = 5;
+      optional bool fresh = 6;
+      optional bool after_release = 7;
+    }
+  }
 }
 
 // EpicFailure is one failure the epic guards against.

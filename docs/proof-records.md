@@ -1,0 +1,160 @@
+# Proof records v1
+
+A proof answers a claim for a particular consumer. A command produces observations, not credit.
+Two Changes can use the same observation without sharing a verdict. In particular, a failing
+execution can demonstrate the expected red, and a successful batch can omit the only test that
+would have demonstrated green.
+
+This is a staged interface. The schema, messages and internal seams do not switch any workflow,
+run a recipe, alter an active agreement or mount a service. Until implemented, resolution,
+append, inspection and linked artifact authorization return `ErrUnavailable`. Absence of an
+implementation is **not** absence of a declaration, a successful read with no records, or
+permission to serve bytes.
+
+## Project declaration
+
+The opt-in file is `.orrery/proofs.toml` in the reviewed repository. This is a separate file,
+not a new section of `project.toml`. For example:
+
+```toml
+version = 1
+
+[[recipes]]
+id = "archive"
+argv = ["./verify", "archive"]
+directory = "."
+inputs = [{ kind = "config", name = "formats", path = "formats.json", required = true }]
+discovery = [{ kind = "dependencies", argv = ["./dependencies"], format = "json", required = true }]
+members = [
+  { id = "read", selector = "reads_old", artifacts = ["results.json"] },
+  { id = "write", selector = "writes_new", artifacts = ["results.json"] }
+]
+
+[[obligations]]
+id = "compatibility"
+recipe = "archive"
+scope = { required = true, always = true, fresh = false, after_release = false, phases = ["green"] }
+witnesses = [
+  { id = "legacy", member = "read", artifact = "results.json", assertion = "Opens the old fixture" },
+  { id = "current", member = "write", artifact = "results.json", assertion = "Writes the new format" }
+]
+```
+
+Recipe and obligation ids are local to a declaration, member ids to a recipe, witness ids to an
+obligation. Required scope cannot silently disappear. `always` includes the obligation regardless
+of discretionary selection, `fresh` calls for new execution, and `after_release` locates proof
+after release. Discovery describes how to find inputs; only resolved identities and explicit gaps
+belong in a manifest. Discovery commands are not part of reading the declaration.
+
+The reviewed execution contract can specify `proofOverrides`, for example (digest abbreviated):
+
+```json
+{"proofOverrides":{"version":1,"declarationSha256":"…","entries":[
+  {"obligation":"compatibility","fresh":true,"reason":"Exercise the final packaged archive"}
+]}}
+```
+
+Inherit absent fields; an explicit false is not absence. Resolve once against a regular blob at
+the approved full base on the execution host, never from a checkout or the candidate. An absent
+file with no overrides leaves the Change unpinned. Refuse malformed declarations, ambiguous
+references, unsafe paths, unsupported versions and overrides that mismatch the reviewed bytes
+or waive required proof. Authority comes from the approved execution, not from the project file.
+`proof.Pin` stores original bytes, blob id, SHA-256, base, repository, host, explicit overrides,
+authority and effective values. The independent `proof_pins` row holds the JSON encoding of
+that pin and its version, object and digest, keyed by Change. Insert with the prepared Change,
+including a held Change. Never refresh a retained execution's pin during a replan.
+
+## Graph identity and exchange
+
+Use version 1 for the declaration, overrides, records and inspection protocol. These are not
+agreement versions. Additive wire fields keep their numbers; preserve unknown fields. Refuse
+zero and unsupported versions, unknown operations and missing payloads rather than assuming
+success. Use the protobuf binary encoding for persisted records and protobuf JSON for exchange
+with text clients. The same `ProofRecord` types describe internal operations and inspection;
+there is no remote write RPC.
+
+- Every record has an immutable opaque id. `scope` records the Design, original owner agreement,
+  effective agreement and execution authorization, each agreement keyed by contract id, version
+  and Plan revision. Also bind Change id, repository, target, base, candidate and the delivery
+  snapshot. A retained Change may have an earlier authorization than the effective Plan.
+- A consumer adds the canonical Requirement, task id, version and try, slot, phase, obligation,
+  expectation and consumer id. Primary is a **present zero** slot. Additional slots start at one;
+  absence does not identify the primary. `R1` and `T1` alone never identify a proof. The in-memory
+  consumer key is not a persistent id or a permission.
+- File obligations and expectations even when nothing runs. Link their records to attempts,
+  manifests, observations and decisions using independently identified directed edges. For
+  example, two review results can each `cite` one observation and one result can cite several.
+  Use a new id with `supersedesIds` for a replacement. Preserve both versions and their reasons.
+- A manifest captures the recipe, argv, working directory, tree, sources, selection bases,
+  dependencies, environment, toolchain, config, external inputs, coverage and requested versus
+  actual overlays. Record identities, not credentials. A resolved manifest is a new immutable
+  record, not a modification of the requested one. A tree alone is not the manifest.
+- A physical attempt identifies a generation, manifest, Warden request/work/attempt, run,
+  capture, check, host and consumers. Its observation records exit presence, integrity,
+  truncation, member results, coverage, output references and optional measured cost once.
+  Absent cost fields mean unknown; a measured zero is present. Never multiply a shared cost by
+  the number of judgments or infer savings from missing data.
+
+An operation uses three records with one `requestId`, separate record ids, actor, reason,
+uncertainties and state. The decision cites `requestRecordId`; the result cites `decisionId`.
+Use the same operation arm in all three. A new decision does not erase the previous one.
+
+| Operation | Request | Decision | Result |
+| --- | --- | --- | --- |
+| selection | obligations, input manifests, requested coverage, risks | disposition and reason per obligation | batches and dispositions, including non-applicability |
+| applicability | source and receiving consumer, observation, both manifests, required coverage | differences, uncertainty and applicability to this receiver | applied observations, coverage and remaining obligations |
+| execution | generation, inputs, members, consumers | action and physical attempt | attempt and observation references |
+| recovery | interrupted attempt, generation, consumers and partial output | action, expected generation, instructions | previous and current attempts, retained output and detached consumers |
+| review | expectations, assertion, observations and applicability | separate execution and assertion verdicts | the pair filed for this consumer, with cited members and observations |
+
+For example, a shared `archive` attempt exits zero, reports `read` succeeded and has no `write`
+report. File one mixed observation, with `write` missing. One reviewer can record execution and
+assertion succeeded for the primary `legacy` witness. Another can record execution succeeded
+but assertion missing for additional slot 1, `current`. Neither verdict follows mechanically
+from the exit. Unknown, unavailable, skipped, contradictory, superseded and not applicable are
+distinct from a positive verdict. The model judges sufficiency, discretionary scope and recovery.
+
+## Trust, writes and reads
+
+`AppendProofs` takes an internal atomic batch for one Change. Validate scope and actor against
+actual delivery membership, history, execution, task, run and check records. Check the delivery
+snapshot, attempt generation and previous Change sequence in the transaction. A write id is an
+idempotency key independent of the operation request id. Return the same receipt for the same
+write and digest; reject conflicting replay or a stale fence with no partial records. Validate
+both ends of a cross-Change link; authorization to see one end is not permission for the other.
+
+`proof_writes` allocates a global high-water sequence with a per-Change predecessor. Each
+`proof_records` row holds a binary envelope and lookup keys for its effective claim. Links and
+run outputs are secondary indexes of records in that same transaction. Check foreign references
+in the writer, not just through SQLite's connection-dependent FK enforcement. No migration
+assigns new provenance to historical runs. The task's legacy proof position and run list and
+Delivery's existing evidence links remain independent.
+
+`orrery.v1.Proofs.Get` is read-only. Example protobuf JSON requests:
+
+```json
+{"version":1,"contract":{"contract":"archive","version":"3","plan":"4"},"requirement":"R1","pageSize":10}
+```
+
+```json
+{"version":1,"change":"archive/web","snapshot":"s1","links":{"recordId":"obs","reverse":true}}
+```
+
+```json
+{"version":1,"change":"archive/web","snapshot":"s1","artifact":{"observationId":"obs","output":{"run":"run1","kind":"artifact","name":"results.json"}}}
+```
+
+Supply exactly one root: Design, contract or Change. Resolve omitted contract revisions to the
+current authorized pair. No selector means a compact index. Follow `recordId` or `linkId` for
+one exact record or edge, `links` for neighbors. Retain the root, filters, selector and returned
+opaque snapshot when following `continuation`. Bind the cursor to the actual principal, query
+and snapshot; never reinterpret an invalid cursor as a new first page. A historical snapshot
+pins what was recorded, not who can read it today. Reauthorize each page and detail.
+
+Inject the authenticated principal and authorizer separately from the request. Neither record
+ids, output metadata, a snapshot, nor identity headers confer authority. Resolve output kind
+(`log`, `stderr` or `artifact`), run and name against the stored observation, verify integrity,
+and guard alternate run-based reads too. Return bytes only for an authorized explicit byte
+request; absent bytes are distinct from a present empty artifact. Report invalid, unsupported,
+forbidden, not found, stale, conflict, unavailable and integrity failures without disclosing
+protected data. Missing provenance stays unknown, not inferred from the current Plan.
