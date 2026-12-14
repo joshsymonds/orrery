@@ -76,7 +76,13 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	srv := &http.Server{
-		Handler:           fullDuplex(proxy, logger),
+		Handler: fullDuplex(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == fixedPath || req.Method == fixedMethod {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			proxy.ServeHTTP(w, req)
+		}), logger),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: headerTimeout,
 	}
