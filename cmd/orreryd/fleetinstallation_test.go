@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory/inventorytest"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
 // Unimplemented effect methods panic on any accidental dispatch.
@@ -132,4 +133,75 @@ func rejectStatus(t *testing.T, status fleetagent.Executor) {
 		!reflect.ValueOf(owner).IsZero() {
 		t.Fatal("published partial destination status")
 	}
+}
+
+type fixedProbe struct {
+	*inventorytest.Channel
+	fleetinstall.Exports
+	fleettransport.Busy
+	acquired string
+}
+
+func (p *fixedProbe) Acquire(_ context.Context, _ *wire.Fence, id string) error {
+	if id == "" {
+		return fleet.ErrCapacityUnavailable
+	}
+	p.acquired = id
+	return nil
+}
+
+func TestFleetR9_DerivationPorts(t *testing.T) {
+	home := inventorytest.New(t)
+	probe := &fixedProbe{Channel: home.Worker}
+	verify := func(context.Context, string) (fleetinstall.Runtime, error) { panic("verified during construction") }
+	identity := fleetinstall.ServiceIdentity{Principal: "worker", Process: "owner", Revision: "installed"}
+	fixed := workServices{
+		origins: func(context.Context, string, string) (enginehost.FleetOrigin, error) { panic("read origin") },
+		lookup:  home.Lookup,
+		source:  func(context.Context, fleet.Binding) (fleettransport.Builder, error) { panic("built source") },
+		resolve: func(context.Context, *wire.Fence) (fleetinstall.RouteBinding, error) {
+			ep := home.Installed.Endpoints[1]
+			ep.Channel = probe
+			return fleetinstall.RouteBinding{
+				Endpoint: ep, Expected: identity, Pins: home.Installed.Pins,
+				Authenticate: func() (fleetinstall.ServiceIdentity, bool) { return identity, true },
+			}, nil
+		},
+	}
+	work := func(runtime fleetinstall.VerifyRuntime, exports fleetinstall.Exports) (workServices, error) {
+		if runtime == nil || exports != probe {
+			return workServices{}, fleet.ErrCapacityUnavailable
+		}
+		return fixed, nil
+	}
+	t.Run("incomplete", func(t *testing.T) {
+		got, err := deriveInstallation(work, verify, probe, capacityInputs{}, home.Now)
+		if err == nil || got != nil {
+			t.Fatal("silently downgraded incomplete spot installation")
+		}
+	})
+	t.Run("fixed-without-spot", func(t *testing.T) {
+		spot := capacityInputs{
+			unavailable: "provider identity unavailable",
+			authority: enginehost.CapacityAuthority{
+				Slot: "protected", Class: fleet.Class{Name: "spot", Launcher: "private"},
+			},
+			guard: func(context.Context, fleet.CapacityOperation, func() error) error { panic("entered guard") },
+		}
+		got, err := deriveInstallation(work, verify, probe, spot, home.Now)
+		if err != nil || got == nil || got.capacity.unavailable != spot.unavailable ||
+			got.capacity.authority.Slot != "protected" || got.capacity.guard != nil || probe.Owners != 0 {
+			t.Fatalf("closed spot lost protection or fixed services: %v", err)
+		}
+		inst, err := got.lookup(t.Context(), home.Installed.Request.RequestId)
+		busy, ok := got.owner.(fleettransport.Busy)
+		if err != nil || !ok {
+			t.Fatalf("ordinary route unavailable: %v", err)
+		}
+		fence := &wire.Fence{Machine: inst.Endpoints[1].Host.Machine}
+		err = busy.Acquire(t.Context(), fence, "fixed")
+		if err != nil || probe.acquired != "fixed" || probe.Owners != 1 {
+			t.Fatalf("fixed custody unavailable: %v", err)
+		}
+	})
 }
