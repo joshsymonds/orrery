@@ -308,10 +308,25 @@ func (g *proofGraph) link(ctx context.Context, link *v1.ProofRecord_Link) error 
 
 func (g *proofGraph) linkTarget(ctx context.Context, from, to *proof.Record, link *v1.ProofRecord_Link) error {
 	if to.GetObservation() != nil {
+		if g.strictApplication(from.Id) && from.GetResult().GetApplicability() != nil {
+			if !slices.Contains(from.GetResult().GetApplicability().ObservationIds, to.Id) {
+				return proof.ErrForbidden
+			}
+			return g.checkApplied(ctx, from.Id, link.Receiver)
+		}
 		result := from.GetResult().GetReview()
 		if result != nil && !slices.Contains(result.Execution.GetObservationIds(), to.Id) &&
 			!slices.Contains(result.Assertion.GetObservationIds(), to.Id) {
 			return proof.ErrForbidden
+		}
+		if result != nil {
+			appID := g.nodes[g.nodes[from.GetResult().DecisionId].GetDecision().GetRequestRecordId()].GetRequest().
+				GetReview().
+				GetApplicabilityId()
+			if g.strictApplication(appID) &&
+				slices.Contains(g.nodes[appID].GetResult().GetApplicability().ObservationIds, to.Id) {
+				return g.checkApplied(ctx, appID, link.Receiver)
+			}
 		}
 		_, err := g.source(ctx, to.Id)
 		return err
@@ -353,6 +368,9 @@ func (g *proofGraph) operation(ctx context.Context, record *proof.Record, consum
 	if prior.RequestId != record.RequestId || proofArm(prior.GetRequest()) != proofArm(choice) {
 		return proof.ErrConflict
 	}
+	if prior.GetRequest().GetApplicability().GetRequired() != nil {
+		return g.validateApplication(ctx, prior, decision, record.GetResult())
+	}
 	if err := g.request(ctx, prior.GetRequest()); err != nil {
 		return err
 	}
@@ -381,6 +399,10 @@ func (g *proofGraph) request(ctx context.Context, req *v1.ProofRecord_Request) e
 		return g.recovery(op.Recovery, req.Receiver)
 	case *v1.ProofRecord_Request_Applicability:
 		app := op.Applicability
+		if app.Required != nil {
+			_, err := g.applicationEvidence(ctx, req)
+			return err
+		}
 		attempt, err := g.source(ctx, app.ObservationId)
 		if err != nil {
 			return err
@@ -408,7 +430,15 @@ func (g *proofGraph) review(ctx context.Context, consumer *proofConsumer, review
 			return proof.ErrForbidden
 		}
 	}
+	if g.strictApplication(review.ApplicabilityId) {
+		if err := g.checkApplied(ctx, review.ApplicabilityId, consumer); err != nil {
+			return err
+		}
+	}
 	for _, id := range review.ObservationIds {
+		if g.strictApplication(review.ApplicabilityId) && slices.Contains(applied.GetObservationIds(), id) {
+			continue
+		}
 		attempt, err := g.source(ctx, id)
 		if err != nil {
 			return err

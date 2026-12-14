@@ -105,7 +105,11 @@ func (g *proofGraph) authority(ctx context.Context) error {
 	if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
 		return candidateErr
 	}
-	stored, err := g.q.GetProofPin(ctx, scope.Change)
+	return g.loadPolicy(ctx, host)
+}
+
+func (g *proofGraph) loadPolicy(ctx context.Context, host string) error {
+	stored, err := g.q.GetProofPin(ctx, g.in.Scope.Change)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -213,11 +217,19 @@ func (g *proofGraph) consumer(ctx context.Context, consumer *proofConsumer) erro
 	return err
 }
 
-// Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
-func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
+func proofTaskNumber(consumer *proofConsumer) (int64, error) {
 	seq, err := strconv.ParseInt(strings.TrimPrefix(consumer.Task, "T"), 10, 64)
 	if err != nil || seq < 1 || fmt.Sprintf("T%d", seq) != consumer.Task {
-		return 0, nil, proof.ErrInvalid
+		return 0, proof.ErrInvalid
+	}
+	return seq, nil
+}
+
+// Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
+func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
+	seq, err := proofTaskNumber(consumer)
+	if err != nil {
+		return 0, nil, err
 	}
 	var linked bool
 	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND requirement=?3
@@ -278,7 +290,18 @@ func slotRun(seq int64, task ChangeTask, consumer *proofConsumer) (int64, *Evide
 
 func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run EvidenceRun) error {
 	var task int64
-	if consumer.Task != "" {
+	switch {
+	case consumer.Task == "":
+		if run.Item != consumer.Requirement {
+			return proof.ErrForbidden
+		}
+	case g.historicalRun:
+		seq, err := proofTaskNumber(consumer)
+		if err != nil || run.Item != consumer.Task {
+			return proof.ErrForbidden
+		}
+		task = seq
+	default:
 		seq, slot, err := g.taskSlot(ctx, consumer)
 		if err != nil {
 			return err
@@ -287,8 +310,6 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 			return proof.ErrStale
 		}
 		task = seq
-	} else if run.Item != consumer.Requirement {
-		return proof.ErrForbidden
 	}
 	var found bool
 	scope := consumer.Scope

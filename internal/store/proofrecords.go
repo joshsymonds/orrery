@@ -30,6 +30,15 @@ func proofHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data
 
 // AppendProofs checks both the delivery and the proof predecessor under the store's writer lock.
 func (s *Store) AppendProofs(ctx context.Context, in proof.Append) (proof.Receipt, error) {
+	return s.AppendAuthorizedProofs(ctx, proof.Access{}, in)
+}
+
+// AppendAuthorizedProofs checks authenticated access for receiving applications and their reviews.
+func (s *Store) AppendAuthorizedProofs(
+	ctx context.Context,
+	access proof.Access,
+	in proof.Append,
+) (proof.Receipt, error) {
 	digest, err := submissionDigest(&in)
 	if err != nil {
 		return proof.Receipt{}, err
@@ -37,7 +46,7 @@ func (s *Store) AppendProofs(ctx context.Context, in proof.Append) (proof.Receip
 	var receipt proof.Receipt
 	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		graph := proofGraph{
-			tx:      db,
+			access: access, reads: s.proofReads, tx: db,
 			q:       sqlcgen.New(db),
 			in:      in,
 			nodes:   make(map[string]*proof.Record),
@@ -85,13 +94,16 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
-	tx       sqlcgen.DBTX
-	q        *sqlcgen.Queries
-	in       proof.Append
-	delivery *v1.DeliveryRecord
-	pin      proof.Pin
-	nodes    map[string]*proof.Record
-	retired  map[string]bool
+	access        proof.Access
+	reads         proofReadConfig
+	historicalRun bool
+	tx            sqlcgen.DBTX
+	q             *sqlcgen.Queries
+	in            proof.Append
+	delivery      *v1.DeliveryRecord
+	pin           proof.Pin
+	nodes         map[string]*proof.Record
+	retired       map[string]bool
 }
 
 func proofReceipt(seq int64, digest string) proof.Receipt {

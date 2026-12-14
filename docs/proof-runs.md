@@ -80,3 +80,71 @@ individual interfaces with a controlled executor, resolver, ownership store or
 RespondFunc. Use explicit callbacks and generations to order events. Every
 uninstalled service returns ErrUnavailable. store.ProofRunStore is the staged
 transaction adapter. It installs no behavior on the existing Store.
+
+## Receiving an observation
+
+`enginehost.ProofApplicability` can run independently of activation. Install
+a Store, a trusted `proof.InspectInputs` callback and a Responder. Keep the
+authenticated Access, isolation domain and freshness requirement in host
+control. Hold the checkout and discovered inputs stable through the operation.
+The inspector reads the specified candidate, verifies content and discovers
+the transitive closure. Copying a requested digest is insufficient.
+
+1. Resolve and append both inventories in their respective scopes. Include
+   content identities for source and test files, generated sources, selection
+   bases, dependencies, tools, configuration, environment and external data
+   including runtime services. Use measured inventories for empty sets.
+   Report incomplete discovery explicitly in coverage gaps. Each input
+   carries its name, identity, SHA-256, outcome and provenance. The resolver
+   retains both requested and actual overlays, checks the invocation and
+   hashes deterministic protobuf bytes with the digest field cleared.
+2. Supply Apply with a new R1 request and the receiving Change write fence.
+   Name the exact source consumer, observation and manifest, the receiving
+   consumer and manifest, and required coverage for one member with its
+   assertion as basis. Each side needs an unambiguous active obligation,
+   expectation and pinned declaration. The source may be historical within
+   the same repository, Design and Contract. Its original plan, run ownership,
+   physical measurement and authorized output bytes are checked again.
+   Only this lookup can use the original run after its slot has moved.
+3. The model sees both claims, policies, assertions and manifests alongside
+   the attempt, observation and known gaps. A positive answer needs an
+   explanation and demonstrated equivalence in the coverage basis. Differences
+   identify the protobuf field and both immutable records. An uncertain or
+   negative result retains the receiving obligation. A missing or ambiguous
+   witness, unresolved inputs, incomplete coverage or required fresh work
+   precludes positive application. A contradictory positive answer fails
+   closed. The host appends the request, decision and result atomically and
+   links a successful result to the original observation. Cost stays there.
+4. Call Check before consumption, including after restart. It re-resolves
+   live receiving inputs between store checks. Use AppendAuthorizedProofs
+   for a review citing this result. Store checks cover the actor, scope and
+   output permissions, current delivery, candidate, task version, try, slot,
+   phase, active records and their provenance. Changes to any fence require
+   reassessment. Release composition has its own receiver. Execution and
+   assertion review remain separate. Legacy requests without required
+   coverage retain their current-observation citation semantics and cannot
+   supply historical credit through Check.
+
+The host owns the correctness of discovery, the association of reported
+members with captured artifacts and the stability of external inputs.
+SQLite cannot freeze an external service. Mark such inputs unknown when
+they cannot be pinned. A digest verifies the recorded inventory and cannot
+establish that discovery found every dependency. This service installs no
+worker, scheduler, release check or public write route.
+
+## Replay evidence
+
+The proofreplay-only TestProofReuse reads a sanitized Git inventory from
+`internal/integration/testdata/proof-reuse/android.json`. The base and three
+children shared tree `ba039e370428315d61a9940c21c56879b46d0f92` and lacked
+UsageAccountsTest.kt. The later blob and six test names are historical facts.
+Replay needs no historical Git objects.
+
+Measured starts come from a separate temporary Git repository. The reduced
+recipe compiles C, runs compiler lint and executes a smoke test. The later
+fixture adds the named witness and checks the quota result. These counts
+describe the reduced processes only. No Android or Gradle run is inferred.
+The replay uses controlled discovery changes and structured model answers,
+reads persisted protobuf records independently and reopens the store to
+challenge stale and foreign credit. TestProofApplicability covers the
+transaction and artifact checks under the race detector.
