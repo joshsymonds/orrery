@@ -342,6 +342,7 @@ func TestProcStateRead(t *testing.T) {
 		{name: "live_state", raw: "42 (worker thread) S 1 2", want: "S"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			state, err := procStateRead([]byte(tc.raw), tc.readErr)
 			if state != tc.want || (err != nil) != tc.wantErr {
 				t.Fatalf("got state %q, error %v, want state %q, wantErr %t", state, err, tc.want, tc.wantErr)
