@@ -201,7 +201,7 @@ func TestWriterCommandMigrationKeepsUnobservedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = provider.UpTo(ctx, 250); err != nil {
+	if _, err = provider.UpTo(ctx, 249); err != nil {
 		t.Fatal(err)
 	}
 	run.ID = id
