@@ -29,6 +29,8 @@ func TestMachineLostGoneInstanceLeavesCandidates(t *testing.T) {
 	ctx, endFirst := context.WithCancel(t.Context())
 	first := start(ctx, b, placeRun(def, testHost, "a", "run", route))
 	first.next(t)
+	awaitQuiet(b, ends)
+	recordPlacement(t, b, "gate-1")
 	granted := first.next(t)
 	if granted.Grant == nil || granted.Grant.Placed.Instance != "gate-1" {
 		t.Fatalf("first event = %+v, want the grant on gate-1", granted)

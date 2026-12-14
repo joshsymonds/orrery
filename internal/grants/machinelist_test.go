@@ -33,6 +33,8 @@ func TestMachineListAskedBeforeIdleRun(t *testing.T) {
 	ctx, endFirst := context.WithCancel(t.Context())
 	first := start(ctx, b, placeRun(def, testHost, "a", "run", route))
 	first.next(t)
+	awaitQuiet(b, ends)
+	recordPlacement(t, b, "gate-1")
 	if e := first.next(t); e.Grant == nil || e.Grant.Placed.Instance != "gate-1" {
 		t.Fatalf("first event = %+v, want the grant on gate-1 once the list reads it", e)
 	}
@@ -51,6 +53,7 @@ func TestMachineListAskedBeforeIdleRun(t *testing.T) {
 		t.Fatalf("list asked for %q, want %q", class, placeGate)
 	}
 	b.SetInstances(placeGate, []FleetInstance{gate1}, "")
+	recordPlacement(t, b, "gate-1")
 	if e := second.next(t); e.Grant == nil || e.Grant.Placed.Instance != "gate-1" {
 		t.Fatalf("second event = %+v, want the grant on gate-1 once the list reads it", e)
 	}
@@ -58,6 +61,7 @@ func TestMachineListAskedBeforeIdleRun(t *testing.T) {
 	third := start(t.Context(), b, placeRun(def, testHost, "c", "run", route))
 	third.next(t)
 	awaitQuiet(b, ends)
+	recordPlacement(t, b, "gate-1")
 	if waiting := poolNamed(t, b.Status(), "fleet").Waiters; len(waiting) != 0 {
 		t.Fatalf("waiters of fleet = %+v, want the third run granted on busy gate-1 with no list", waiting)
 	}

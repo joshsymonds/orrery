@@ -143,7 +143,7 @@ func admitted(request Waiting) Waiting {
 
 // TestPlanAdmitRulingWaivesEveryAdmissionWait checks that a request a ruling admits is granted whatever its machines
 // hold: the ruling waives a wait for memory, for cores, for a fresh reading, for a reading at all, for a host that is
-// not read and for an instance that is settling. It waives no pool rule, so an admitted request still waits for its
+// not read, but cannot place work on a settling instance. It waives no pool rule, so an admitted request still waits for its
 // pool's cap and for its members.
 func TestPlanAdmitRulingWaivesEveryAdmissionWait(t *testing.T) {
 	pool := []PoolView{hostPool("a", "x", 20, admittedMembers("x", 2)...)}
@@ -199,13 +199,11 @@ func TestPlanAdmitRulingWaivesEveryAdmissionWait(t *testing.T) {
 			want:    granted,
 		},
 		{
-			name:    "a ruling waives the settling of an instance with neither a reading nor a size",
+			name:    "a legacy ruling cannot place a request on a settling instance",
 			pools:   pool,
 			running: []Running{unsizedRun("gnomon", true)},
 			waiting: []Waiting{admitted(onInstance)},
-			want: Decision{Grants: []Assignment{{
-				Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}, Placed: gnomonCandidate(),
-			}}},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling, Machine: "gnomon"}}},
 		},
 		{
 			name: "a ruling waives no cap: an admitted request of a project at its pool's cap waits for the cap",

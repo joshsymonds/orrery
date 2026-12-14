@@ -1,6 +1,11 @@
 package grants
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+)
 
 // requestingCandidate is the requesting host a as a place: it is reached without a runner.
 func requestingCandidate() Candidate {
@@ -48,114 +53,110 @@ func placeRequest(id string, expected Expectation, candidates ...Candidate) Wait
 	return request
 }
 
-// placedGrant grants member x<name> of pool x on host a to request, placed on placed.
-func placedGrant(request, name string, placed Candidate) Assignment {
-	return Assignment{Request: request, Members: []Member{{Host: "a", Pool: "x", Name: name}}, Placed: placed}
+// The old winners and their reversals must both be possible on the same facts.
+func checkPlacementChoices(t *testing.T, hosts []HostView, cores int64, choices ...Candidate) {
+	t.Helper()
+	machines := placeGnomon()
+	expected := gateRun("", gib, cores)
+	request := placeRequest("r1", expected, requestingCandidate(), fixedCandidate(), gnomonCandidate())
+	runAdmitCases(t, []admitCase{{
+		name: "no automatic grant", pools: placePool(), hosts: hosts, machines: machines, waiting: []Waiting{request},
+		want: Decision{Waits: []Wait{{Request: request.ID, Reason: WaitPlacement}}},
+	}})
+	for _, choice := range choices {
+		t.Run("Warden selects "+choice.Machine, func(t *testing.T) {
+			rig := placementRig(t, hosts, machines)
+			c := rig.queue(t, placementRequest(rig, request.ID, expected))
+			grant := selectedGrant(t, rig, c, request.ID, choice.Machine)
+			if choice.Instance != "" && grant.Fleet.Use.Placement.Destination.Incarnation != choice.Instance {
+				t.Fatal(grant.Fleet.Use.Placement)
+			}
+		})
+	}
 }
 
 func TestPlanPlaceMostFreeCoresWins(t *testing.T) {
-	candidates := []Candidate{requestingCandidate(), fixedCandidate(), gnomonCandidate()}
-	runAdmitCases(t, []admitCase{
-		{
-			name:     "the fixed host with the most free cores is placed on, past the requesting host and the instance",
-			pools:    placePool(),
-			hosts:    placeHosts(8, 32, 4),
-			machines: placeGnomon(),
-			waiting:  []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", fixedCandidate())}},
-		},
-		{
-			name:     "the requesting host is placed on when it has the most free cores",
-			pools:    placePool(),
-			hosts:    placeHosts(64, 32, 4),
-			machines: placeGnomon(),
-			waiting:  []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", requestingCandidate())}},
-		},
-		{
-			name:     "the instance is placed on when it has the most free cores",
-			pools:    placePool(),
-			hosts:    placeHosts(8, 32, 30),
-			machines: placeGnomon(),
-			waiting:  []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())}},
-		},
+	t.Run("fixed has 28 free", func(t *testing.T) {
+		checkPlacementChoices(t, placeHosts(8, 32, 4), 4, fixedCandidate(), requestingCandidate())
+	})
+	t.Run("origin has 64 free", func(t *testing.T) {
+		checkPlacementChoices(t, placeHosts(64, 32, 4), 4, requestingCandidate(), gnomonCandidate())
+	})
+	t.Run("instance has 16 free", func(t *testing.T) {
+		checkPlacementChoices(t, placeHosts(8, 32, 30), 4, gnomonCandidate(), fixedCandidate())
 	})
 }
 
 func TestPlanPlaceTiesGoToTheFirstCandidate(t *testing.T) {
-	candidates := []Candidate{requestingCandidate(), fixedCandidate(), gnomonCandidate()}
-	runAdmitCases(t, []admitCase{
-		{
-			name:     "candidates with equal free cores are placed on the first",
-			pools:    placePool(),
-			hosts:    placeHosts(16, 16, 0),
-			machines: placeGnomon(),
-			waiting:  []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", requestingCandidate())}},
-		},
-		{
-			name:     "a tie between candidates that fit goes to the earlier one, past a candidate with too few cores",
-			pools:    placePool(),
-			hosts:    placeHosts(4, 16, 0),
-			machines: placeGnomon(),
-			waiting:  []Waiting{placeRequest("r1", gateRun("", 1*gib, 8), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", fixedCandidate())}},
-		},
+	t.Run("three way tie", func(t *testing.T) {
+		checkPlacementChoices(t, placeHosts(16, 16, 0), 4, requestingCandidate(), fixedCandidate(), gnomonCandidate())
+	})
+	t.Run("tie past undersized origin", func(t *testing.T) {
+		checkPlacementChoices(t, placeHosts(4, 16, 0), 8, fixedCandidate(), gnomonCandidate())
 	})
 }
 
 func TestPlanPlaceUnsizedInstanceTakesOneRun(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name:  "an unsized request takes an instance with neither a reading nor a size, the next one waits",
+			name:  "neither sized nor unsized work takes an unknown instance automatically",
 			pools: placePool(),
-			waiting: []Waiting{
-				placeRequest("r1", Expectation{}, gnomonCandidate()),
-				placeRequest("r2", Expectation{}, gnomonCandidate()),
-			},
+			waiting: []Waiting{placeRequest("r1", Expectation{}, gnomonCandidate()),
+				placeRequest("r2", gateRun("", gib, 4), gnomonCandidate())},
 			want: Decision{
-				Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())},
-				Waits:  []Wait{{Request: "r2", Reason: WaitSettling, Machine: "gnomon"}},
+				Waits: []Wait{{Request: "r1", Reason: WaitPlacement}, {Request: "r2", Reason: WaitPlacement}},
 			},
 		},
 		{
-			name:    "a sized request takes an instance with neither a reading nor a size, so its first run sizes it",
-			pools:   placePool(),
-			waiting: []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), gnomonCandidate())},
-			want:    Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())}},
-		},
-		{
-			name:    "an instance with neither a reading nor a size takes no request while an unsized run is on it",
-			pools:   placePool(),
+			name: "occupancy remains visible without a size", pools: placePool(),
 			running: []Running{{Grant: runGrant, Machine: "gnomon", Expected: Expectation{}}},
-			waiting: []Waiting{placeRequest("r1", gateRun("", 1*gib, 4), gnomonCandidate())},
+			waiting: []Waiting{placeRequest("r1", gateRun("", gib, 4), gnomonCandidate())},
 			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling, Machine: "gnomon"}}},
 		},
 	})
+	checkOccupancyHold(t, placementRig(t, placeHosts(8, 32, 4), []MachineSize{{Machine: "gnomon"}}), "gnomon")
 }
 
 func TestPlanPlaceUnmeasuredCommandsOnePerReading(t *testing.T) {
-	candidates := []Candidate{requestingCandidate(), fixedCandidate()}
-	runAdmitCases(t, []admitCase{
-		{
-			name:  "unmeasured commands go one per reading per machine, each to the roomiest machine without one",
-			pools: placePool(),
-			hosts: placeHosts(8, 32, 4),
-			waiting: []Waiting{
-				placeRequest("r1", Expectation{}, candidates...),
-				placeRequest("r2", Expectation{}, candidates...),
-				placeRequest("r3", Expectation{}, candidates...),
-			},
-			want: Decision{
-				Grants: []Assignment{
-					placedGrant("r1", "x1", fixedCandidate()),
-					placedGrant("r2", "x2", requestingCandidate()),
-				},
-				Waits: []Wait{{Request: "r3", Reason: WaitFreshReading, Machine: "vermissian"}},
-			},
-		},
-	})
+	hosts := placeHosts(8, 32, 4)
+	requests := make([]Waiting, 0, 3)
+	for _, id := range []string{"r1", "r2", "r3"} {
+		requests = append(requests, placeRequest(id, Expectation{}, requestingCandidate(), fixedCandidate()))
+	}
+	runAdmitCases(t, []admitCase{{
+		name: "no automatic slot per reading", pools: placePool(), hosts: hosts, waiting: requests,
+		want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitPlacement}, {Request: "r2", Reason: WaitPlacement},
+			{Request: "r3", Reason: WaitPlacement}}},
+	}})
+	checkOccupancyHold(t, placementRig(t, hosts, nil), placeFixed)
+}
+
+// A second run is held by a decision, not a one-run rule. At the next look
+// Warden can pack it alongside the first even on the same observation.
+func checkOccupancyHold(t *testing.T, rig *rulingRig, machine string) {
+	t.Helper()
+	first := rig.queue(t, placementRequest(rig, "first", Expectation{}))
+	selectedGrant(t, rig, first, "first", machine)
+	second := rig.queue(t, placementRequest(rig, "second", Expectation{}))
+	page := rig.board(t)
+	if len(page.Running) != 1 || page.Running[0].Use.Placement.RouteID != machine {
+		t.Fatalf("missing occupancy on %s: %+v", machine, page.Running)
+	}
+	look := page.AsOf.Add(time.Minute)
+	rig.apply(t, page, fleet.Action{Kind: fleet.Hold, HoldID: "observe", Scope: &fleet.HoldScope{RequestID: "second"},
+		Reason: "check occupancy", NextLook: &look})
+	page = rig.board(t)
+	rig.stale(t, page, choose(t, page, "second", machine))
+	rig.clock.advance(time.Minute)
+	page = rig.board(t)
+	if len(page.Holds) != 1 || len(page.Waiting) != 1 || len(page.Leases) != 1 || len(second.events) != 0 {
+		t.Fatalf("hold lost before Warden recheck: %+v", page)
+	}
+	rig.apply(t, page, fleet.Action{Kind: fleet.Lift, HoldID: "observe", Reason: "room alongside first"})
+	selectedGrant(t, rig, second, "second", machine)
+	if got := rig.board(t).Leases; len(got) != 2 {
+		t.Fatalf("expected both leases, got %+v", got)
+	}
 }
 
 func TestPlanPlaceNoFitWaitsWithItsReason(t *testing.T) {

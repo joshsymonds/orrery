@@ -1,6 +1,10 @@
 package grants
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+)
 
 // gpuReading is the read host a with 64 CPUs and 64 GiB available, and gpus GPUs with gpuBusy of them in use, and vram
 // bytes of video memory with vramUsed bytes of it in use.
@@ -109,12 +113,12 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 	candidates := []Candidate{requestingCandidate(), fixedCandidate(), gnomonCandidate()}
 	runAdmitCases(t, []admitCase{
 		{
-			name:     "a GPU request is placed on the instance with a GPU free, past the requesting host with more cores",
+			name:     "a free GPU is not placement authority",
 			pools:    placePool(),
 			hosts:    hosts,
 			machines: machines,
 			waiting:  []Waiting{placeRequest("r1", gpuExp(1, 0), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())}},
+			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitPlacement}}},
 		},
 		{
 			name:     "a GPU request no machine has the GPUs for is refused, naming what each machine provides",
@@ -128,6 +132,33 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 				"provides cores 16, memory 64 GiB, GPUs 4 and VRAM 0 bytes"}}},
 		},
 	})
+	rig := placementRig(t, hosts, machines)
+	inv := &rig.inventory.Inventory
+	for i := 1; i < len(inv.Hosts); i++ {
+		host := &inv.Hosts[i]
+		sample := &inv.Facts.Machines[i]
+		host.DeviceIDs = []string{"gpu"}
+		sample.Devices = []fleet.Device{{ID: "gpu", Freshness: sample.Freshness}}
+		route := rig.inventory.Routes[host.Name]
+		route.DeviceIDs = host.DeviceIDs
+		rig.inventory.Routes[host.Name] = route
+	}
+	req := placementRequest(rig, "gpu", gpuExp(1, 0))
+	req.Fleet.Binding.Minimum.GPUCount = new(int64(1))
+	c := rig.queue(t, req)
+	page := rig.board(t)
+	item := page.Waiting[0]
+	requireFinding(t, item.Findings, "insufficient", "minimum.gpu_count")
+	if len(item.Eligible) != 2 {
+		t.Fatalf("only fixed (busy) and gnomon (free) have GPUs: %+v", item)
+	}
+	for _, offer := range item.Eligible {
+		free, ok := map[string]int64{placeFixed: 0, "gnomon": 4}[offer.Placement.RouteID]
+		if !ok || offer.Free.GPUCount == nil || *offer.Free.GPUCount != free {
+			t.Fatalf("GPU evidence: %+v", offer)
+		}
+	}
+	selectedGrant(t, rig, c, "gpu", "gnomon")
 }
 
 func TestPlanResourceVRAMRequestRefusedWithoutRoom(t *testing.T) {
