@@ -59,3 +59,15 @@ func pinOverrides(pin *proof.Pin) *proof.Overrides {
 	}
 	return pin.Overrides
 }
+
+// ReadStagePolicy uses the same host and regular-file checks as declaration preparation.
+func ReadStagePolicy(ctx context.Context, hosts hostexec.Hosts, pin *proof.Pin) ([]byte, bool, error) {
+	_, data, found, err := (proofReader{hosts: hosts}).ReadProofBlob(
+		ctx,
+		pin.Repository,
+		pin.Host,
+		pin.Base,
+		proof.StagePolicyPath,
+	)
+	return data, found, err
+}

@@ -1,0 +1,321 @@
+package interpret
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const proofRound = "round"
+
+type compositionTarget struct {
+	stage, commit string
+	task, round   int64
+}
+
+type compositionReport struct {
+	text            string
+	failed, waiting bool
+}
+
+type compositionAuthority interface {
+	Delivery(context.Context, *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
+	DesignConversation(context.Context, string) (string, error)
+}
+
+// Read policy from the declaration's reviewed commit. Older pins without a
+// lifecycle policy continue through their original verification path.
+func (r *Runner) compositionProof(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	target compositionTarget,
+) (compositionReport, error) {
+	var report compositionReport
+	pin := epic.ProofPin
+	if pin == nil {
+		return report, nil
+	}
+	data, found, err := enginehost.ReadStagePolicy(ctx, r.hosts, pin)
+	if err != nil {
+		return report, fmt.Errorf("read composition policy: %w", err)
+	}
+	if !found {
+		return report, nil
+	}
+	policy, err := proof.ParseStagePolicy(data)
+	if err != nil {
+		return report, fmt.Errorf("composition policy: %w", err)
+	}
+	bindings := slices.DeleteFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage != target.stage })
+	if len(bindings) == 0 {
+		return report, nil
+	}
+	spec, err := r.compositionSpec(ctx, epic, act, target)
+	if err != nil {
+		return report, err
+	}
+	spec.PolicyDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	return r.inspectComposition(ctx, spec, bindings, pin.Effective.Obligations)
+}
+
+func (r *Runner) compositionSpec(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	target compositionTarget,
+) (proof.ActivationSpec, error) {
+	pin := epic.ProofPin
+	spec := proof.ActivationSpec{
+		Authority:         pin.Authority,
+		Host:              epic.Host,
+		Repository:        epic.Repository,
+		Change:            epic.ID,
+		AgreementBase:     pin.Base,
+		ExecutionBase:     epic.StoredBase,
+		Candidate:         target.commit,
+		DeclarationDigest: pin.SHA256,
+		Node:              act.Path,
+		Attempt:           act.Run.Attempt,
+		Round:             target.round,
+		Provisional:       true,
+	}
+	reader, ok := r.store.(compositionAuthority)
+	if !ok {
+		return spec, proof.ErrUnavailable
+	}
+	delivery, err := reader.Delivery(ctx, &v1.DeliveryGetRequest{Change: epic.ID})
+	if err != nil {
+		return spec, fmt.Errorf("composition agreement: %w", err)
+	}
+	spec.Design, spec.Snapshot = delivery.Design, delivery.Snapshot
+	spec.Actor, err = reader.DesignConversation(ctx, delivery.Design)
+	if err != nil {
+		return spec, fmt.Errorf("composition actor: %w", err)
+	}
+	revision := func(version, plan int64) proof.AgreementRevision {
+		return proof.AgreementRevision{Contract: delivery.Contract, Version: version, Plan: plan}
+	}
+	spec.Effective = revision(delivery.Version, delivery.Plan.GetRevision())
+	for _, decision := range delivery.Decisions {
+		if decision.Action == "begin" {
+			spec.Original = revision(decision.Version, decision.Plan)
+			break
+		}
+	}
+	for _, member := range delivery.Plan.GetChanges() {
+		if member.Id == epic.ID {
+			spec.Authorized = revision(member.AuthorizedVersion, member.AuthorizedPlan)
+			spec.TargetRef = member.Target
+			break
+		}
+	}
+	if spec.Authorized.Version == 0 || spec.Original.Version == 0 {
+		return spec, proof.ErrStale
+	}
+	flow, err := r.store.EpicFlow(ctx, epic.ID)
+	if err != nil {
+		return spec, fmt.Errorf("composition inputs: %w", err)
+	}
+	if flow.Epic.Revision != epic.Revision {
+		return spec, proof.ErrStale
+	}
+	flow.Steps, err = r.store.LabelledSteps(ctx, epic.ID, act.Path)
+	if err != nil {
+		return spec, fmt.Errorf("composition step returns: %w", err)
+	}
+	return bindComposition(spec, flow, act, target)
+}
+
+// The run result carries the ordered commits, verification choices or sync
+// origin and resolver account. Include the step returns for edits outside conflicts.
+func bindComposition(
+	spec proof.ActivationSpec,
+	flow store.EpicFlow,
+	act Action,
+	target compositionTarget,
+) (proof.ActivationSpec, error) {
+	epic := flow.Epic
+	resolution := []string{act.Run.Result, act.Run.Revision}
+	if target.stage != kindTakeMain {
+		var batch batchResult
+		if err := json.Unmarshal([]byte(act.Run.Result), &batch); err != nil {
+			return spec, fmt.Errorf("composition base: %w", err)
+		}
+		spec.ExecutionBase = batch.Base
+		if target.task != 0 {
+			spec.ExecutionBase = act.Run.Revision
+		}
+	}
+	for _, step := range flow.Steps {
+		resolution = append(resolution, step.ID, step.Revision, step.Result)
+	}
+	data, err := json.Marshal(resolution)
+	if err != nil {
+		return spec, fmt.Errorf("composition resolutions: %w", err)
+	}
+	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	data, err = json.Marshal(
+		[]any{
+			epic.Base,
+			epic.StoredBase,
+			epic.Candidate,
+			epic.ProofPin.Effective,
+			epic.Requirements,
+			epic.Amendments,
+			epic.Tasks,
+			flow.Rounds,
+			epic.Gates,
+			epic.DoneGates,
+			act.Run.ID,
+			act.Run.Refs,
+			target.task,
+			flow.Checks,
+			flow.Evidence,
+			flow.Rulings,
+		},
+	)
+	if err != nil {
+		return spec, fmt.Errorf("composition inputs: %w", err)
+	}
+	spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	spec.Delivery = []proof.DeliveryMember{
+		{
+			Change:     spec.Change,
+			Repository: spec.Repository,
+			TargetRef:  spec.TargetRef,
+			Base:       spec.ExecutionBase,
+			Candidate:  spec.Candidate,
+			Resolution: spec.ResolutionDigest,
+			Inputs:     spec.InputDigest,
+			Authorized: spec.Authorized,
+		},
+	}
+	return spec, nil
+}
+
+func (r *Runner) inspectComposition(
+	ctx context.Context,
+	spec proof.ActivationSpec,
+	bindings []proof.StageBinding,
+	obs []proof.Obligation,
+) (compositionReport, error) {
+	var report compositionReport
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return report, fmt.Errorf("composition identity: %w", err)
+	}
+	auth := proof.RunAuthority{
+		Access:    proof.Access{Principal: proof.Principal{Kind: "session", ID: spec.Actor}},
+		Isolation: spec.Repository,
+	}
+	if st, ok := r.store.(*store.Store); ok {
+		auth.Access = enginehost.ProofRunAccess(st, spec.Actor)
+	}
+	for _, binding := range bindings {
+		key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
+		auth.Fresh, auth.FreshnessID = binding.Scope.Fresh, key.Key()
+		prepared, prepareErr := r.proofStages.PrepareStage(ctx, auth, spec, binding)
+		if prepareErr != nil {
+			return report, fmt.Errorf("prepare %s proof: %w", binding.Stage, prepareErr)
+		}
+		if prepared != key {
+			return report, proof.ErrStale
+		}
+		rows, inspectErr := r.proofStages.InspectDelivery(ctx, auth, activation)
+		if inspectErr != nil {
+			return report, fmt.Errorf("inspect %s proof: %w", binding.Stage, inspectErr)
+		}
+		report.addStage(key, binding, obs, rows)
+	}
+	return report, nil
+}
+
+func (report *compositionReport) addStage(
+	key proof.StageKey,
+	binding proof.StageBinding,
+	obs []proof.Obligation,
+	rows []proof.StageProgress,
+) {
+	latest := make(map[string]proof.StageProgress)
+	for _, progress := range rows {
+		if progress.Key == key && progress.Revision > latest[progress.Obligation].Revision {
+			latest[progress.Obligation] = progress
+		}
+	}
+	report.text += "\nProof " + key.Stage + " " + key.Key()
+	matched := false
+	for _, ob := range obs {
+		if !slices.ContainsFunc(
+			ob.Scope.Phases,
+			func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) },
+		) {
+			continue
+		}
+
+		matched = true
+		progress := latest[ob.ID]
+		delete(latest, ob.ID)
+		if ob.Scope.AfterRelease {
+			report.text += "\n" + ob.ID + " due after release"
+			continue
+		}
+		report.addProgress(ob.ID, progress, binding.Scope, ob.Scope)
+	}
+	if !matched && len(latest) == 0 {
+		report.failed = true
+		report.text += " missing dispositions for " + strings.Join(binding.Scope.Phases, ", ")
+	}
+	// The service can also require agreement and independent controls.
+	for _, progress := range rows {
+		if current, ok := latest[progress.Obligation]; ok && progress.Key == key {
+			report.addProgress(progress.Obligation, current, binding.Scope)
+			delete(latest, progress.Obligation)
+		}
+	}
+}
+
+func (report *compositionReport) addProgress(id string, progress proof.StageProgress, scopes ...proof.Scope) {
+	mandatory, fresh := false, false
+	for _, scope := range scopes {
+		mandatory = mandatory || scope.Required || scope.Always
+		fresh = fresh || scope.Fresh
+	}
+	report.text += "\n" + id + " "
+	if progress.Disposition == proof.Requested || progress.Disposition == proof.Outstanding {
+		report.waiting = true
+		return
+	}
+	valid := progress.Resolved()
+	if progress.Disposition == proof.Inapplicable {
+		valid = valid && !mandatory && !fresh
+	} else {
+		valid = valid && (!fresh || progress.RevalidationID == "") &&
+			progress.Verdicts.GetExecution().GetOutcome() == v1.ProofRecord_OUTCOME_SUCCEEDED &&
+			progress.Verdicts.GetAssertion().GetOutcome() == v1.ProofRecord_OUTCOME_SUCCEEDED
+	}
+	if !valid {
+		report.failed = true
+		report.text += "missing or unsuccessful evidence "
+	}
+	report.text += strings.TrimSpace(
+		fmt.Sprintf(
+			"%s %s request=%s decision=%s application=%s verdict=%s revalidation=%s",
+			progress.Disposition,
+			progress.Explanation,
+			progress.RequestID,
+			progress.DecisionID,
+			progress.ApplicationID,
+			progress.VerdictID,
+			progress.RevalidationID,
+		),
+	)
+}
