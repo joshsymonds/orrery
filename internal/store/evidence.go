@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/failtext"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -278,6 +279,17 @@ func (s *Store) OpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list open evidence runs: %w", err)
 	}
+	legacy := stored[:0]
+	for _, row := range stored {
+		owned, readErr := s.ProofOwnsRun(ctx, row.ID)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if !owned {
+			legacy = append(legacy, row)
+		}
+	}
+	stored = legacy
 	artifacts, err := queries.ListOpenEvidenceArtifacts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list artifacts of open evidence runs: %w", err)
@@ -357,4 +369,18 @@ func boolInt(flag bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+// ProofOwnsRun excludes even retired physical attempts from legacy adoption.
+func (s *Store) ProofOwnsRun(ctx context.Context, id string) (bool, error) {
+	var owned bool
+	err := s.read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_runs WHERE run=?1 OR warden_request=?1
+ UNION ALL SELECT 1 FROM fleet_work_pins p JOIN proof_runs r ON r.warden_request=p.request_id
+ JOIN evidence_runs e ON e.id=p.work_id JOIN epics c ON c.id=e.epic AND c.repository=p.repository
+ WHERE p.work_id=?1 AND p.work_kind=?2)`, id, fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN).
+		Scan(&owned)
+	if err != nil {
+		return false, fmt.Errorf("read proof ownership: %w", err)
+	}
+	return owned, nil
 }

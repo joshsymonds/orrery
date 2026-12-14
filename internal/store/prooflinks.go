@@ -125,6 +125,9 @@ func (g *proofGraph) attempt(ctx context.Context, record *proof.Record) error {
 	generation := int64(1)
 	if len(record.SupersedesIds) > 0 {
 		prior := g.nodes[record.SupersedesIds[0]].GetAttempt()
+		if ownerErr := g.checkManaged(ctx, prior.AttemptId, "start"); ownerErr != nil {
+			return ownerErr
+		}
 		if !sameAttemptLine(prior, attempt) {
 			return proof.ErrForbidden
 		}
@@ -169,11 +172,14 @@ func (g *proofGraph) observation(ctx context.Context, record *proof.Record) erro
 		return proof.ErrStale
 	}
 	attempt := g.nodes[obs.AttemptId].GetAttempt()
+	if ownerErr := g.checkManaged(ctx, obs.AttemptId, "retain"); ownerErr != nil {
+		return ownerErr
+	}
 	if obs.ManifestId != attempt.ManifestId || !validOutcome(obs.Integrity) {
 		return proof.ErrInvalid
 	}
 	for _, other := range g.nodes {
-		if other != record && other.GetObservation().GetAttemptId() == obs.AttemptId {
+		if g.runOp != "retain" && other != record && other.GetObservation().GetAttemptId() == obs.AttemptId {
 			return proof.ErrConflict
 		}
 	}
@@ -313,6 +319,9 @@ func (g *proofGraph) linkTarget(ctx context.Context, from, to *proof.Record, lin
 			!slices.Contains(result.Assertion.GetObservationIds(), to.Id) {
 			return proof.ErrForbidden
 		}
+		if creditErr := g.runCredit(ctx, to.Id, link.Receiver); creditErr != nil {
+			return creditErr
+		}
 		_, err := g.source(ctx, to.Id)
 		return err
 	}
@@ -380,15 +389,7 @@ func (g *proofGraph) request(ctx context.Context, req *v1.ProofRecord_Request) e
 	case *v1.ProofRecord_Request_Recovery:
 		return g.recovery(op.Recovery, req.Receiver)
 	case *v1.ProofRecord_Request_Applicability:
-		app := op.Applicability
-		attempt, err := g.source(ctx, app.ObservationId)
-		if err != nil {
-			return err
-		}
-		if attempt.ManifestId != app.SourceManifestId || !containsConsumer(attempt.Consumers, app.Source) {
-			return proof.ErrForbidden
-		}
-		return g.batch(ctx, app.ReceiverManifestId, []*proofConsumer{req.Receiver})
+		return g.applicationRequest(ctx, req)
 	case *v1.ProofRecord_Request_Review:
 		return g.review(ctx, req.Receiver, op.Review)
 	default:
@@ -412,6 +413,9 @@ func (g *proofGraph) review(ctx context.Context, consumer *proofConsumer, review
 		attempt, err := g.source(ctx, id)
 		if err != nil {
 			return err
+		}
+		if creditErr := g.runCredit(ctx, id, consumer); creditErr != nil {
+			return creditErr
 		}
 		if !containsConsumer(attempt.Consumers, consumer) && !slices.Contains(applied.GetObservationIds(), id) {
 			return proof.ErrForbidden
@@ -475,6 +479,11 @@ func (g *proofGraph) answer(
 		}
 		return g.dispositions(req.GetSelection(), result.GetSelection().GetDispositions())
 	case *v1.ProofRecord_Decision_Execution:
+		if result != nil {
+			if err := g.checkManaged(ctx, op.Execution.Attempt.GetAttemptId(), "complete"); err != nil {
+				return err
+			}
+		}
 		return g.executed(req, op.Execution.Attempt, result, consumer)
 	case *v1.ProofRecord_Decision_Recovery:
 		return g.recovered(req.GetRecovery(), op.Recovery, result.GetRecovery())
@@ -611,4 +620,53 @@ func (g *proofGraph) executed(
 		return proof.ErrConflict
 	}
 	return g.attemptObservations(attempt, executed.GetObservationIds())
+}
+
+// Recheck cancellation even when a decision cites a request filed before detach.
+func (g *proofGraph) runCredit(ctx context.Context, id string, c *proofConsumer) error {
+	key, err := proof.RunConsumerKey(c)
+	if err != nil {
+		return fmt.Errorf("credit consumer: %w", err)
+	}
+	var blocked bool
+	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM proof_run_results r JOIN proof_run_consumers c ON c.work_id=r.work_id
+ WHERE r.observation_id=? AND c.consumer_key=? AND c.detached=1)`, id, []byte(key)).Scan(&blocked)
+	if err != nil {
+		return fmt.Errorf("check cancellation: %w", err)
+	}
+	if blocked {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+func (g *proofGraph) checkManaged(ctx context.Context, id, op string) error {
+	if g.runOp == op {
+		return nil
+	}
+	var owned bool
+	if err := g.tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM proof_runs WHERE attempt_id=?)", id).
+		Scan(&owned); err != nil {
+		return fmt.Errorf("check physical ownership: %w", err)
+	}
+	if owned {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+func (g *proofGraph) applicationRequest(ctx context.Context, req *v1.ProofRecord_Request) error {
+	app := req.GetApplicability()
+	attempt, err := g.source(ctx, app.ObservationId)
+	if err != nil {
+		return err
+	}
+	if creditErr := g.runCredit(ctx, app.ObservationId, req.Receiver); creditErr != nil {
+		return creditErr
+	}
+	if attempt.ManifestId != app.SourceManifestId || !containsConsumer(attempt.Consumers, app.Source) {
+		return proof.ErrForbidden
+	}
+	return g.batch(ctx, app.ReceiverManifestId, []*proofConsumer{req.Receiver})
 }
