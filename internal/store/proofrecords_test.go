@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/compose"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -59,6 +60,11 @@ func traceJSON(t *testing.T, value any) string {
 
 func traceStore(t *testing.T) (traceFixture, traceFixture) {
 	t.Helper()
+	return traceStoreWithDeclaration(t, traceDeclaration)
+}
+
+func traceStoreWithDeclaration(t *testing.T, declaration string) (traceFixture, traceFixture) {
+	t.Helper()
 	s := openEpicStore(t)
 	addPendingEngines(t, s, "writer")
 	if err := s.CreateDesign(
@@ -102,10 +108,10 @@ func traceStore(t *testing.T) (traceFixture, traceFixture) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	return traceChange(t, s, plan.Changes[0], "a"), traceChange(t, s, plan.Changes[1], "b")
+	return traceChange(t, s, plan.Changes[0], "a", declaration), traceChange(t, s, plan.Changes[1], "b", declaration)
 }
 
-func traceChange(t *testing.T, s *Store, change *v1.DeliveryChange, prefix string) traceFixture {
+func traceChange(t *testing.T, s *Store, change *v1.DeliveryChange, prefix, declaration string) traceFixture {
 	t.Helper()
 	pin := proof.Pin{
 		Version:    1,
@@ -113,11 +119,11 @@ func traceChange(t *testing.T, s *Store, change *v1.DeliveryChange, prefix strin
 		Host:       change.Host,
 		Base:       change.Base,
 		GitObject:  strings.Repeat("c", 40),
-		Original:   []byte(traceDeclaration),
+		Original:   []byte(declaration),
 		Authority:  "accepted execution",
 	}
 	pin.SHA256 = proofHash(pin.Original)
-	if _, err := toml.Decode(traceDeclaration, &pin.Effective); err != nil {
+	if _, err := toml.Decode(declaration, &pin.Effective); err != nil {
 		t.Fatal(err)
 	}
 	proofExec(
@@ -243,13 +249,24 @@ func (f traceFixture) definitions(t *testing.T) []*proof.Record {
 
 func (f traceFixture) physical(t *testing.T, suffix string, consumer *proofConsumer) []*proof.Record {
 	t.Helper()
+	return f.captureReport(t, suffix, consumer, []byte("test report"), 0)
+}
+
+func (f traceFixture) captureReport(
+	t *testing.T,
+	suffix string,
+	consumer *proofConsumer,
+	data []byte,
+	exit int32,
+) []*proof.Record {
+	t.Helper()
 	id := f.prefix + "run" + suffix
 	run := newRun(id, runCreatedAt())
-	run.Epic, run.Item, run.Revision, run.Phase = f.scope.Change, "T1", f.scope.Candidate, "green"
+	run.Epic, run.Item, run.Revision, run.Phase = f.scope.Change, "T1", f.scope.Candidate, consumer.Phase
 	if err := f.store.AddEvidenceRun(t.Context(), run); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("test report")
+
 	hash := proofHash(data)
 	name := hash + ".json"
 	size := int64(len(data))
@@ -264,13 +281,16 @@ func (f traceFixture) physical(t *testing.T, suffix string, consumer *proofConsu
 	if err := f.store.RecordEvidenceCapture(
 		t.Context(),
 		id,
-		EvidenceCapture{Artifacts: []EvidenceArtifact{artifact}, At: runCapturedAt()},
+		EvidenceCapture{Exit: int(exit), Artifacts: []EvidenceArtifact{artifact}, At: runCapturedAt()},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if consumer.GetSlot() == 0 {
+	switch {
+	case consumer.Phase == "red":
+		proofExec(t, f.store, `UPDATE epic_tasks SET red_run=? WHERE epic=?`, id, f.scope.Change)
+	case consumer.GetSlot() == 0:
 		proofExec(t, f.store, `UPDATE epic_tasks SET green_run=? WHERE epic=?`, id, f.scope.Change)
-	} else {
+	default:
 		proofExec(t, f.store, `UPDATE epic_tasks SET proof_runs=? WHERE epic=?`, "/"+id, f.scope.Change)
 	}
 	attempt := f.node("try" + suffix)
@@ -292,7 +312,7 @@ func (f traceFixture) physical(t *testing.T, suffix string, consumer *proofConsu
 			AttemptId:  attempt.Id,
 			ManifestId: attempt.GetAttempt().ManifestId,
 			Integrity:  traceOK,
-			ExitCode:   proto.Int32(0),
+			ExitCode:   proto.Int32(exit),
 			Members: []*v1.ProofRecord_Member{
 				{Name: "open", State: traceOK, Outputs: []*proofOutput{out}},
 				{Name: "close", State: traceMissing},
@@ -684,4 +704,163 @@ func traceRetry(t *testing.T, f traceFixture, prior proof.Receipt) {
 	if f.detail(t, "atry3").SupersedesIds[0] != "atry1" || f.detail(t, "atry1").GetAttempt().Generation != 1 {
 		t.Fatal("lost attempt history")
 	}
+}
+
+type traceWitnessJudge struct{}
+
+func (traceWitnessJudge) Review(_ context.Context, in proof.ReviewInput) (*proof.ReviewReturn, error) {
+	a := in.Assertions[0]
+	obs := a.Observations[0].Observation
+	member := obs.GetObservation().Members[0]
+	execution := &v1.ProofRecord_Verdict{
+		Outcome: member.State, Reason: "open report", Members: []string{member.Name},
+		ExpectationIds: []string{a.ExpectationID}, ObservationIds: []string{obs.Id},
+	}
+	assertion := proto.CloneOf(execution)
+	assertion.Outcome = traceOK
+	return &proof.ReviewReturn{
+		Verdicts: []*v1.ProofRecord_Verdicts{{Receiver: a.Receiver, Execution: execution, Assertion: assertion}},
+		Finding:  &proof.Finding{Observed: member.Reason, Relevant: true, TestOnly: true, Unweakened: true},
+	}, nil
+}
+
+func (f traceFixture) witnessPhase(
+	t *testing.T,
+	inv *compose.OverlayInventory,
+	phase string,
+	prev int64,
+) (proof.WitnessRun, int64) {
+	t.Helper()
+	f.prefix += phase
+	f.scope = proto.CloneOf(f.scope)
+	f.scope.Candidate = inv.Candidate
+	f.primary = proto.CloneOf(f.primary)
+	f.primary.Phase, f.primary.Scope = phase, f.scope
+	report, value, exit, state := "--- PASS: open (0s)\ncount=2", "count=2", int32(0), traceOK
+	if phase == "red" {
+		f.scope.Candidate = inv.Base
+		report, value, exit, state = "--- FAIL: open (0s)\ncount=1", "count=1", 1, v1.ProofRecord_OUTCOME_FAILED
+	}
+	defs := f.definitions(t)[:4]
+	manifest := defs[1].GetManifest()
+	manifest.Tree = inv.CandidateTree
+	if phase == "red" {
+		proof.RecordOverlay(manifest, inv)
+	}
+	manifest.Digest = proofHash([]byte(manifest.String()))
+	physical := f.captureReport(t, "", f.primary, []byte(report), exit)
+	member := physical[1].GetObservation().Members[0]
+	member.State, member.Reason, member.Witness = state, value, f.primary.Expectation
+	receipt := f.append(t, f.submission(phase, prev, append(defs, physical...)...))
+	return proof.WitnessRun{
+		RecordedObservation: proof.RecordedObservation{
+			Manifest:    f.detail(t, defs[1].Id),
+			Attempt:     f.detail(t, physical[0].Id),
+			Observation: f.detail(t, physical[1].Id),
+		},
+		Expectation: f.detail(
+			t,
+			defs[2].Id,
+		),
+		Output:   member.Outputs[0],
+		Report:   []byte(report),
+		Current:  true,
+		Complete: true,
+	}, receipt.Sequence
+}
+
+func taskWitnessBatch(t *testing.T) (traceFixture, proof.WitnessBatch) {
+	t.Helper()
+	declaration := strings.Replace(traceDeclaration, `phases=["green"]`, `phases=["red","green"]`, 1)
+	f, _ := traceStoreWithDeclaration(t, strings.Replace(declaration, "Can read", "Can read count=2", 1))
+	entry := compose.TreeEntry{Mode: "100644", Object: "test", SHA256: proofHash([]byte("test"))}
+	inv := compose.OverlayInventory{
+		Base: strings.Repeat("d", 40), Candidate: strings.Repeat("e", 40),
+		BaseTree: "before", Tree: "overlay", CandidateTree: "solution",
+		Requested: []string{"open_test.go"},
+		Entries:   []compose.OverlayEntry{{Path: "open_test.go", Operation: "added", Actual: entry, Candidate: entry}},
+	}
+	proofExec(
+		t,
+		f.store,
+		`UPDATE epic_tasks SET status='open',base=?,revision=? WHERE epic=?`,
+		inv.Base,
+		inv.Candidate,
+		f.scope.Change,
+	)
+	red, prev := f.witnessPhase(t, &inv, "red", 0)
+	green, prev := f.witnessPhase(t, &inv, "green", prev)
+	write := f.submission("judge", prev)
+	write.Scope = green.Expectation.Scope
+	slot := proof.WitnessSlot{
+		Receiver:  red.Expectation.GetExpectation().Consumer,
+		Inventory: inv,
+		Basis:     proof.Defect,
+		Expected:  "count=2",
+		Baseline:  red,
+		Candidate: green,
+	}
+	return f, proof.WitnessBatch{
+		Write: write,
+		Slots: []proof.WitnessSlot{slot},
+		Store: f.store,
+		Judge: traceWitnessJudge{},
+	}
+}
+
+func TestProofTaskWitnessScopes(t *testing.T) {
+	t.Run("distinct_candidates", func(t *testing.T) {
+		f, b := taskWitnessBatch(t)
+		a, err := b.ReviewTask(t.Context())
+		if err != nil || !a.BaselineReady || !a.Green || len(a.Results) != 2 {
+			t.Fatal(a, err)
+		}
+		slot := b.Slots[0]
+		for i, run := range []proof.WitnessRun{slot.Baseline, slot.Candidate} {
+			result := f.detail(t, a.Results[i].Id)
+			decision := f.detail(t, result.GetResult().DecisionId)
+			request := f.detail(t, decision.GetDecision().RequestRecordId)
+			pair := result.GetResult().GetReview()
+			if !proto.Equal(result, a.Results[i]) || !proto.Equal(pair, decision.GetDecision().GetReview()) ||
+				!proto.Equal(pair.Receiver, run.Expectation.GetExpectation().Consumer) ||
+				!proto.Equal(request.GetRequest().Receiver, pair.Receiver) || request.Id != result.RequestId ||
+				request.GetRequest().GetReview().Assertion != "Can read count=2" ||
+				pair.Execution.Outcome != run.Observation.GetObservation().Members[0].State ||
+				pair.Assertion.Outcome != traceOK || pair.Assertion.ObservationIds[0] != run.Observation.Id ||
+				pair.Assertion.ExpectationIds[0] != run.Expectation.Id {
+				t.Fatal(result, decision, request)
+			}
+		}
+		again, err := b.ReviewTask(t.Context())
+		if err != nil || !again.Green || again.Receipt != a.Receipt ||
+			len(rowsOf(t, f.store.db.DB, "proof_writes")) != 4 {
+			t.Fatal(again, err)
+		}
+	})
+	t.Run("wrong_phase_candidate", func(t *testing.T) {
+		f, b := taskWitnessBatch(t)
+		b.Slots[0].Candidate.Manifest.Scope.Candidate = b.Slots[0].Inventory.Base
+		if a, err := b.ReviewTask(
+			t.Context(),
+		); !errors.Is(err, proof.ErrStale) || a.Green ||
+			len(rowsOf(t, f.store.db.DB, "proof_writes")) != 2 {
+			t.Fatal(a, err)
+		}
+	})
+	t.Run("stale_green", func(t *testing.T) {
+		f, b := taskWitnessBatch(t)
+		proofExec(t, f.store, `UPDATE epic_tasks SET revision=? WHERE epic=?`, strings.Repeat("f", 40), f.scope.Change)
+		for range 2 {
+			if a, err := b.ReviewTask(
+				t.Context(),
+			); !errors.Is(err, proof.ErrStale) || a.Green ||
+				len(rowsOf(t, f.store.db.DB, "proof_writes")) != 3 {
+				t.Fatal(a, err)
+			}
+			red := f.detail(t, "judge/2")
+			if red.GetResult().GetReview().Receiver.Phase != "red" || red.State != traceOK {
+				t.Fatal(red)
+			}
+		}
+	})
 }

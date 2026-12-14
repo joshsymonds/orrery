@@ -175,9 +175,11 @@ func (repo witnessRepo) record(
 	c := proto.CloneOf(slot.Receiver)
 	c.Phase = phase
 	inv := slot.Inventory
+	c.Scope.Candidate = inv.Candidate
 	id := inv.Candidate
 	manifest := &v1.ProofRecord_Manifest{Tree: inv.CandidateTree, Argv: argv, Directory: ".", Recipe: "fleet"}
 	if phase == "red" {
+		c.Scope.Candidate = inv.Base
 		id = inv.Commit
 		proof.RecordOverlay(manifest, &inv)
 	}
@@ -286,7 +288,7 @@ func (repo witnessRepo) slot(
 ) proof.WitnessSlot {
 	t.Helper()
 	c := &v1.ProofRecord_Consumer{
-		Scope:       repo.scope,
+		Scope:       proto.CloneOf(repo.scope),
 		Requirement: "R6",
 		Obligation:  "fleet",
 		Expectation: member,
@@ -297,6 +299,7 @@ func (repo witnessRepo) slot(
 		Phase:       "red",
 		ConsumerId:  member,
 	}
+	c.Scope.Candidate = inv.Base
 	slot := proof.WitnessSlot{Receiver: c, Inventory: inv, Expected: expected, Basis: basis}
 	argv := []string{"go", "test", "-count=1", "-v", "-run", selector, "./internal/enginehost"}
 	if basis == proof.Direct {
