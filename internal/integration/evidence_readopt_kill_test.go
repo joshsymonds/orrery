@@ -42,7 +42,7 @@ const evidenceKillEpic = "evidence-0123456/kill-test"
 // evidenceKillAgreement is the agreement the single execution proves.
 const evidenceKillAgreement = "evidence-0123456/judgment"
 
-// evidenceKillAt is the unix time the test proposes and accepts its contract at.
+// evidenceKillAt is the unix time of the legacy contract proposal.
 const evidenceKillAt = 1700000000
 
 // evidenceKillConclusion is the conclusion of the item, which is the one assertion the judge checks. The fake claude's
@@ -237,18 +237,21 @@ func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicC
 		Repository: r.repo, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
 		At: evidenceKillAt, Writer: director,
 	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store: %v", err)
+		}
+	}()
 	if err = st.ProposeContract(t.Context(), evidenceKillAgreement, version); err != nil {
 		t.Fatalf("propose contract %s: %v", evidenceKillAgreement, err)
 	}
-	if err = st.AcceptContract(
-		t.Context(),
-		evidenceKillAgreement,
-		store.ContractChange{At: evidenceKillAt},
-	); err != nil {
-		t.Fatalf("accept contract %s: %v", evidenceKillAgreement, err)
-	}
-	if err = st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
+	// With offline acceptance we saw a second launch and a stopped session while both
+	// original processes were still live. The acceptance leaves a caller event whose
+	// delivery can race host adoption and resume the Director. Leave acceptance to
+	// public Begin so there is no such event until the restarted daemon follows turn one.
+	events, err := st.ContractEvents(t.Context())
+	if err != nil || len(events) != 0 {
+		t.Fatalf("contract events before Director readoption = %v, %v; want none", events, err)
 	}
 	return contract
 }
@@ -263,21 +266,21 @@ func (r *evidenceKillRig) heldDirector(t *testing.T, id, stage string) holder.Pi
 		t.Fatalf("%s Director %s state=%s reason=%q: %v", stage, id, h.State, h.Reason, err)
 	}
 	pid := fakeClaudePID(t, r.repo)
-	t.Logf("%s Director=%s state=%s reason=%q holder=%d@%s child=%d@%s fake=%d", stage, id, h.State, h.Reason,
-		pids.Holder, pids.HolderStart, pids.Child, pids.ChildStart, pid)
-	if h.State != "working" || h.Reason != "" || !hasBlock(h, "fake trickle 1.1") || pid != pids.Child {
+	holderLive, holderErr := holder.Running(pids.Holder, pids.HolderStart)
+	childLive, childErr := holder.Running(pids.Child, pids.ChildStart)
+	t.Logf("%s Director=%s state=%s reason=%q holder=%d@%s live=%t child=%d@%s live=%t fake=%d", stage, id,
+		h.State, h.Reason, pids.Holder, pids.HolderStart, holderLive, pids.Child, pids.ChildStart, childLive, pid)
+	if err := errors.Join(holderErr, childErr); err != nil {
+		t.Fatalf("%s Director %s liveness: %v", stage, id, err)
+	}
+	if !holderLive || !childLive || pid != pids.Child || h.State != "working" || h.Reason != "" ||
+		!hasBlock(h, "fake trickle 1.1") {
 		t.Fatalf("%s Director %s lost held turn", stage, id)
-	}
-	if running, err := holder.Running(pids.Holder, pids.HolderStart); err != nil || !running {
-		t.Fatalf("%s holder running=%t: %v", stage, running, err)
-	}
-	if running, err := holder.Running(pid, pids.ChildStart); err != nil || !running {
-		t.Fatalf("%s child running=%t: %v", stage, running, err)
 	}
 	return pids
 }
 
-// createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
+// createEpic starts a Plan from an agreement proposed without the newer contract fields. The Change projects
 // its one Requirement and pins the repository's workflow; its evidence is the committed README.
 func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	t.Helper()
@@ -289,6 +292,12 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	director := r.f.start(t, r.repo, engineStreamPrompt)
 	r.f.waitForBlock(t, director, "fake trickle 1.1")
 	original := r.heldDirector(t, director, "before stop")
+	first := daemon
+	defer func() {
+		if t.Failed() {
+			t.Logf("Director %s initial daemon: %s\ncurrent daemon: %s", director, first.stderr.String(), daemon.stderr.String())
+		}
+	}()
 	check := func(stage string) {
 		t.Helper()
 		if got := r.heldDirector(t, director, stage); got != original {
@@ -303,9 +312,20 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 
 	// Only the restarted daemon can record this next block from the still-open turn.
 	// No session command can start a replacement while we wait for readoption.
-	paceStreams(t, dirs, 2)
-	r.f.waitForBlock(t, director, "fake trickle 1.2")
-	check("readopted")
+	advance := func(stage string, block int) {
+		t.Helper()
+		paceStreams(t, dirs, block)
+		text := fmt.Sprintf("fake trickle 1.%d", block)
+		r.f.waitForHistory(t, director, func(h store.EngineHistory) bool {
+			if h.State != "working" {
+				check(stage)
+				t.Fatalf("Director %s became %s waiting for %s", director, h.State, text)
+			}
+			return hasBlock(h, text)
+		})
+		check(stage)
+	}
+	advance("readopted", 2)
 	t.Logf("readoption handshake: Director=%s child=%d@%s streamed 1.1 -> 1.2",
 		director, original.Child, original.ChildStart)
 
@@ -343,9 +363,7 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	if prepared != proposed {
 		t.Fatalf("prepared steerer = %q, want proposing Director %q", prepared, proposed)
 	}
-	paceStreams(t, dirs, 3)
-	r.f.waitForBlock(t, director, "fake trickle 1.3")
-	check("prepared")
+	advance("prepared", 3)
 	t.Logf("director held through preparation: proposal=%s prepared=%s", proposed, prepared)
 	r.f.stopScoped(t, director, r.repo)
 	return daemon
