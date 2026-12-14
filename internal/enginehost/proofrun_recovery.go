@@ -271,6 +271,9 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		}
 		return nil
 	}
+	if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+		return checkErr
+	}
 	review := &v1.ProofRecord_Review{
 		ObservationIds:  []string{obs.Id},
 		ExpectationIds:  []string{owner.Expectation.Id},
@@ -325,9 +328,20 @@ func (driver *runDriver) fileReview(
 	if err != nil {
 		return err
 	}
+	if checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); checkErr != nil {
+		return checkErr
+	}
 	_, err = driver.host.Ledger.AppendAuthorizedProofs(ctx, driver.auth.Access, event.Write)
 	if err != nil {
 		return fmt.Errorf("file verdict: %w", err)
+	}
+	return nil
+}
+
+func (driver *runDriver) checkApplication(ctx context.Context, owner proof.Ownership, id string) error {
+	actor := driver.auth.Access.Principal.ID
+	if err := driver.host.Services.Application.Check(ctx, driver.auth, actor, id, owner.Receiver); err != nil {
+		return fmt.Errorf("check application %s: %w", id, err)
 	}
 	return nil
 }

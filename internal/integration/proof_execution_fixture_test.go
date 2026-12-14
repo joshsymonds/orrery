@@ -39,6 +39,7 @@ esac > events.txt
 
 type executionReplay struct {
 	traceReplay
+	inventory    *v1.ProofRecord_Manifest
 	driver       *clock.Driver
 	root, binary string
 	ledger       *sql.DB
@@ -248,6 +249,7 @@ func (r *executionReplay) seed(t *testing.T, s *store.Store, p traceProject, nam
 		digest, err := proof.ManifestDigest(m)
 		traceCheck(t, err)
 		m.Digest = digest
+		r.inventory = proto.CloneOf(m)
 		r.save(t, "inventory", m)
 		seq = r.append(t, s, id, seq, nodes...).Sequence
 		r.release[id] = executionPipe(t, filepath.Join(r.root, id+"-request"))
@@ -512,4 +514,34 @@ func (r *executionReplay) checkRecovery(t *testing.T) {
 		"partial report retained quota and missing other, model selected only other for generation 2, no partial or late credit, distinct accounting",
 		costs,
 	)
+}
+
+func (r *executionReplay) restoreVerdicts(t *testing.T) int {
+	t.Helper()
+	applications, verdicts := 0, 0
+	r.records(t, "proof_records", func(b []byte) {
+		rec, err := proof.Decode(b)
+		traceCheck(t, err)
+		a := rec.GetResult().GetApplicability()
+		if a.GetReceiver().GetConsumerId() == "restore" && rec.State == traceOK {
+			applications++
+		}
+		if rec.GetResult().GetReview().GetReceiver().GetConsumerId() == "restore" {
+			verdicts++
+		}
+	})
+	if applications != 1 {
+		t.Fatalf("restore applications=%d", applications)
+	}
+	return verdicts
+}
+
+func (r *executionReplay) driftRuntime(t *testing.T) {
+	t.Helper()
+	live := proto.CloneOf(r.inventory)
+	live.External[0].Sha256 = traceHash([]byte("changed runtime"))
+	digest, err := proof.ManifestDigest(live)
+	traceCheck(t, err)
+	live.Digest = digest
+	r.save(t, "inventory", live)
 }

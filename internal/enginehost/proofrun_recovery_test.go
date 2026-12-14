@@ -22,7 +22,7 @@ type proofReplay struct {
 	filed          map[string]*proof.Record
 	entered, leave chan struct{}
 	recovered      proof.Append
-	checkErr       error
+	check          func(proof.RunAuthority, string, string, *v1.ProofRecord_Consumer) error
 	calls          int
 }
 
@@ -111,8 +111,16 @@ func (p *proofReplay) AppendAuthorizedProofs(
 	return proof.Receipt{}, nil
 }
 
-func (p *proofReplay) Check(context.Context, proof.RunAuthority, string, string, *v1.ProofRecord_Consumer) error {
-	return p.checkErr
+func (p *proofReplay) Check(
+	_ context.Context,
+	auth proof.RunAuthority,
+	actor, id string,
+	receiver *v1.ProofRecord_Consumer,
+) error {
+	if p.check != nil {
+		return p.check(auth, actor, id, receiver)
+	}
+	return nil
 }
 
 func (p *proofReplay) Apply(
@@ -300,4 +308,95 @@ func TestProofRunRecovery(t *testing.T) {
 			t.Fatal(err, ledger.checked)
 		}
 	})
+}
+
+func TestProofRecoveryApplicability(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after error
+		sibling       bool
+		want          string
+	}{
+		{"stale_before_review", proof.ErrStale, nil, false, "check yes"},
+		{"drift_during_review", nil, proof.ErrStale, false, "check yes,review yes,check yes"},
+		{"check_unavailable", proof.ErrUnavailable, nil, false, "check yes"},
+		{"sibling_independence", proof.ErrStale, nil, true, "check yes,check no,review no,check no"},
+		{"unchanged_once", nil, nil, false, "check yes,review yes,check yes"},
+		{"forbidden", proof.ErrForbidden, nil, false, "check yes"},
+		{"resolver_failure", nil, errors.New("resolver failed"), false, "check yes,review yes,check yes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProofReplay()
+			if !tc.sibling {
+				p.work.Owners = p.work.Owners[:1]
+			}
+			// Interrupt at judgment, leaving only the successful applications.
+			p.host.Services.Model = proof.RespondFunc(func(context.Context, proof.Judgment) (*proof.Record, error) {
+				return nil, context.Canceled
+			})
+			if err := p.host.Resume(t.Context(), p.auth); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			saved := map[string]*proof.Record{}
+			for _, r := range p.filed {
+				saved[r.GetResult().GetApplicability().GetReceiver().GetConsumerId()] = proto.CloneOf(r)
+			}
+			p.auth.Access.Principal.ID = "current"
+			p.auth.Isolation = "current isolation"
+			var events []string
+			failure := tc.before
+			p.check = func(auth proof.RunAuthority, actor, id string, receiver *v1.ProofRecord_Consumer) error {
+				key := receiver.GetConsumerId()
+				events = append(events, "check "+key)
+				r := saved[key]
+				if auth != p.auth || actor != "current" || id != r.GetId() ||
+					!proto.Equal(receiver, r.GetResult().GetApplicability().GetReceiver()) {
+					t.Errorf("unexpected application check %v %q %q %v", auth, actor, id, receiver)
+				}
+				if key == "yes" {
+					return failure
+				}
+				return nil
+			}
+			p.host.Services.Model = proof.RespondFunc(
+				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+					key := j.Request.GetRequest().Receiver.ConsumerId
+					events = append(events, "review "+key)
+					failure = tc.after
+					return p.answer(ctx, j)
+				},
+			)
+			wantErr := tc.before
+			if wantErr == nil {
+				wantErr = tc.after
+			}
+			err := p.host.Resume(t.Context(), p.auth)
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("resume error %v want %v", err, wantErr)
+			}
+			if wantErr == nil {
+				if err := p.host.Resume(t.Context(), p.auth); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var verdicts []string
+			for _, r := range p.filed {
+				if v := r.GetResult().GetReview(); v != nil {
+					verdicts = append(verdicts, v.Receiver.ConsumerId)
+				} else if !proto.Equal(r, saved[r.GetResult().GetApplicability().GetReceiver().GetConsumerId()]) {
+					t.Fatal("application changed", r)
+				}
+			}
+			var wantVerdicts []string
+			if tc.sibling {
+				wantVerdicts = []string{"no"}
+			} else if wantErr == nil {
+				wantVerdicts = []string{"yes"}
+			}
+			if strings.Join(events, ",") != tc.want || !slices.Equal(verdicts, wantVerdicts) ||
+				p.calls != len(p.work.Owners) || len(p.filed) != p.calls+len(verdicts) {
+				t.Fatal(events, verdicts, p.calls, p.filed)
+			}
+		})
+	}
 }

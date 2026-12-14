@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 func TestProofExecution(t *testing.T) {
@@ -58,6 +60,20 @@ func TestProofExecution(t *testing.T) {
 	r.allow(t, "restore")
 	r.expect(t, "review restore")
 	r.kill(t)
+	r.driftRuntime(t)
+	r.startDaemon(t)
+	refusal := <-r.lines
+	if !strings.HasPrefix(refusal, "error resume ") || !strings.Contains(refusal, "receiver restore:") ||
+		!strings.Contains(refusal, proof.ErrStale.Error()) {
+		t.Fatalf("expected stale restore refusal, got %q", refusal)
+	}
+	r.kill(t)
+	during := r.restoreVerdicts(t)
+	r.audit(t, 4, 4)
+	if during != 0 {
+		t.Fatalf("restore verdicts during runtime drift=%d", during)
+	}
+	r.save(t, "inventory", r.inventory)
 	r.startDaemon(t)
 	r.expect(t, "review restore")
 	r.send(t, "file")
@@ -67,6 +83,16 @@ func TestProofExecution(t *testing.T) {
 	r.startDaemon(t)
 	r.expect(t, "done resume")
 	r.audit(t, 4, 5)
+	after := r.restoreVerdicts(t)
+	if after != 1 {
+		t.Fatalf("restore verdicts after restoring inputs=%d", after)
+	}
+	t.Logf(
+		"restart refused runtime drift at identical candidate (%s), restore verdicts during drift=%d after restoring inputs=%d",
+		refusal,
+		during,
+		after,
+	)
 	t.Log("SIGKILL before and after filing, retained report, no duplicate execution or credit")
 	r.launch(t, "offer parallel quota")
 	r.send(t, "loss")
