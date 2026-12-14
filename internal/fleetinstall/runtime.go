@@ -80,7 +80,14 @@ func (r RuntimeRelease) measure(ctx context.Context) (Runtime, error) {
 		return Runtime{}, errRuntime
 	}
 	pins, ok := strings.CutSuffix(string(data[len(prefix):]), "\n")
-	helper, runner, split := strings.Cut(pins, " ")
+	images, tools, extended := strings.Cut(pins, "\n")
+	if extended {
+		bootstrap, disclosure, have := strings.Cut(tools, " ")
+		if !have || !lowerHex(bootstrap, digestLength) || !lowerHex(disclosure, digestLength) {
+			return Runtime{}, errRuntime
+		}
+	}
+	helper, runner, split := strings.Cut(images, " ")
 	if !ok || !split || !lowerHex(helper, digestLength) || !lowerHex(runner, digestLength) {
 		return Runtime{}, errRuntime
 	}

@@ -1517,6 +1517,37 @@ and ordinary forwarding have independent lifetimes.
   for exactly that execution. Close on cancellation, disconnect or completion. Only the
   receiver resolves the verified generation to destination paths.
 
+### Fixed build receipts
+
+The Linux release descriptor's optional second line pins the SHA256 of
+`fleet-bootstrap` and `fleet-disclosure`, in that order. The independently
+accepted descriptor and immutable output must match the deployed release.
+Older descriptors remain valid for existing runtime checks and cannot
+supply a cold build. The bootstrap manifest selects entry files, tool
+roots, registration digest and NAR hashes by system, lock and entry.
+The worker checks each staged entry against both the authenticated job's
+code pins and the released file hash. It copies approved store objects
+into its private store, measures the copies and loads only released
+registrations. The host daemon and the controller's checkout are unused.
+
+The separate disclosure manifest pins each permitted path, mode and
+content. The release, job and destination must each allow the path.
+The worker verifies approved variables and tool directories in the
+offline shell and exports the pinned assignments only. Shell hooks,
+temporary directories and arbitrary evaluation output stay private.
+The controller reconstructs the evidence from its own verified release
+and compares the digest on a second authenticated exchange.
+
+The worker opens the build connection to the existing restricted relay.
+Each operation uses a fresh connection. Before evaluating it exclusively
+creates a private receipt directory and syncs the original request and
+attempt. Only a completed publication gets a separate digest. A restart
+reopens the intent, evidence and digest, rechecks current policy and
+remeasures the published generation. A missing digest, damaged cache or
+partial record stops reuse. Preserve the original fence and reconcile
+with the owner under exclusive custody before removing any interrupted
+staging. Do not replay an interrupted build or delivery.
+
 ### Build and launch order
 
 1. Inventory uses only `ReadTools` and independent receipt reads. Report cold readiness to
