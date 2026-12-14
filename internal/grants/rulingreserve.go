@@ -57,6 +57,13 @@ func (b *Broker) fresh(
 			Summary: "live binding and inventory required",
 		}
 	}
+	if stream.req.Fleet.RelocationProbe {
+		return empty, fleet.Diagnostic{
+			Code:    "locality",
+			Field:   "relocation",
+			Summary: "Synthetic site-bound relocation request; no dispatch or fallback permitted",
+		}
+	}
 	binding := *stream.req.Fleet.Binding
 	request := historyFor(view.state, id).Request
 	if request == nil || !slices.Equal(request.Argv, stream.req.Command) ||

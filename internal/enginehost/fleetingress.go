@@ -29,6 +29,7 @@ type FleetIngress struct {
 	Reoffer    func(context.Context, FleetRetry) (fleet.AttemptFence, error)
 	Background PoolCommands
 	Transport  FleetTransport // only the restored cutover path, never a legacy runner
+	proof      *proofBinding
 }
 
 // Ruled selects admission even if a dependency is missing.
@@ -38,6 +39,11 @@ func (*FleetIngress) Ruled() bool { return true }
 func (f *FleetIngress) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
 	if !FleetRuled(f.PoolCommands) {
 		return fleet.ErrRulingsUnavailable
+	}
+	if f.proof != nil && req.Fleet != nil && req.Fleet.Binding != nil {
+		if offer := f.proof.offers[req.Fleet.Binding.RequestID]; offer != nil {
+			return f.proof.acquire(ctx, offer, req, send)
+		}
 	}
 	if err := f.PoolCommands.Acquire(ctx, req, send); err != nil {
 		return fmt.Errorf("fleet acquire: %w", err)

@@ -506,6 +506,9 @@ func (c *RuledController) Close() {
 }
 
 func (c *RuledController) closeBroker() {
+	if binding := c.Managed.proof; binding != nil {
+		binding.stop()
+	}
 	if c.Managed.Transport != nil {
 		c.Managed.Transport.Close()
 	}

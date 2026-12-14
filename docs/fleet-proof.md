@@ -52,26 +52,52 @@ second names this exercise and its receipt. Neither takes a path. Use a fresh ke
 This is a controller operation, not `orrery command run`, an evidence capture, a step tool or an instruction to launch a box. A receipt means
 **published**, not proven. Verify it separately.
 
-The daemon installs both handlers on `sessions.sock` after constructing the relay. It takes the clock, SQLite
-journal and ordinary pool controller from `CommandRuns`. Before fleet cutover the pool lacks `enginehost.FleetExecution`:
-exercise explicitly refuses without submission. There is no enable flag, command-run fallback or separate proof
-scheduler. At cutover the ordinary pool must supply that interface: active negotiation, normal binder (use
-`fleet.LocalBinder` for local objects), inspection and nonblocking enqueue, plus the following capabilities:
+The daemon installs both handlers on `sessions.sock` after constructing the relay. `InstallSessionProof` checks
+that the listener and `CommandRuns` use the same store and installation root. The clock, SQLite journal, managed
+ingress, binder and negotiator come from ordinary cutover, not the scenario. Before cutover or without the optional
+private factory, exercise refuses without submission. Ordinary commands still use their normal pool.
 
-* `ProofAuthority` must check the same-user Unix peer PID against existing local operator authority, process
-  identity and current grant/holder accounting, including ancestors. Reject unknown, remote, step and held-work
-  callers. The daemon rechecks before each action. Neither UID alone nor a session header authorizes exercise.
-* `OpenProof` resolves the two handles privately. Return the immutable bindings, program, queue ID, independent
-  current installation reader, alias key, guarded loss operator and buffered source readers in `ProofSession`.
-  Bind resources to the call context. Reads must work before the first enqueue, including an empty snapshot, and
-  be non-consuming. Advance the snapshot with `Next`, preserving causal collection order across the sources
-  (in particular budget before launch, absence before billing). Never populate a source from the scenario itself.
+**Private assembly (not activation).** Before `OpenFleetRuntime`, the composition root calls `BindFleetProof`
+with `enginehost.ProofInstallation` to supply `FleetFactories.Proof`. The factory attaches after broker, protected
+slot and attempt restoration. There is no path argument, enable flag, command-run fallback or second scheduler.
+The installation must provide all of the following; this binding does not provision any of them:
+
+* `Access` resolves an existing local operator session for the kernel peer's PID **and start ticks**. Account for
+  steps, holders, children and detached work against the supplied process lineage and live grant rows. Return
+  complete clearance only for a known operator outside work. The adapter independently checks process incarnation,
+  stable ancestry and local grant clients before accepting the result. No header, same UID, or installation record
+  confers permission. Unavailable process accounting prevents exercise.
+* `Plans` contains immutable private `ProofPlan` records keyed by exact versioned scenario and exercise handles.
+  Reserve distinct request IDs across plans. `Deployment.Current` reads raw current pins independently. `Approve`
+  must return fresh authenticated input, policy, loss and price checks on each real request. The adapter also
+  checks the existing guarded launcher's corroborated inventory, occupancy, authorization and budget, and checks
+  protocol support on the eligible routes themselves. Neither a quote nor a manifest grants spending authority.
+* `Open` supplies a fresh, exercise-scoped `ProofCursor` over independent destination, test, provider, billing,
+  collector, origin and policy snapshots. Bind resources to the call context. Reads must work before the first
+  enqueue, including an empty snapshot, and be non-consuming. `Next` advances their shared cut in causal collection
+  order (in particular budget before launch, absence before billing). Never populate a source from the scenario.
+  `Loss` is a separately installed `ProofLossOperator`: it must provide fenced interruption and exact read-only
+  intervention lookup. Neither launcher retirement nor the destruction verifier can replace this authority.
 * Install the owner-only `fleet-proof` directory beside the controller database, outside repositories. At each
   deployment atomically replace `deployed-SCENARIO.pb` there (regular file, mode 0400) with the protobuf `ProofTuple`
   from `ReceiptWriter.RedactTuple` of **current release and installation state** for that scenario. Invalidate the
   old projection before changing deployment. Use the writer's stable private key, never copy pins from a receipt.
   The controller compares this projection before driving and independently rechecks raw pins through
   `Deployment.Current`. The local verifier needs only the projected file and the protected publications.
+
+Prepare the named occurrences through their ordinary services before invoking control. Only the exact registered
+requests rendezvous at managed `Acquire`, before broker intake. Their normal callers retain the launch envelope,
+grant stream, withdrawal, transport and completion. An absent caller fails preflight; a plan cannot start a command.
+Submission releases that caller with the driver's arrival stamp and waits for the committed queue position, **not**
+a grant. Broker binding must still match the preflight request. Readoption takes the stamped arrival and owner from
+the journal. The synthetic relocation probe alone has no executable caller: its policy-only stream goes through the
+same broker with no eligible placement, even locally. Warden still decides the response. Withdraw unsubmitted work
+through the ordinary services before removing its installation. Do not use a proof registration to restrict work
+that would otherwise be unauthorized: ordinary service is independent of proof availability.
+
+`TestFleetR9_CommandProofPort` and `TestFleetR9_InstalledProofQueue` use synthetic private dependencies to test
+this binding. They do not install operator authority, observation feeds, guarded loss or deployment pins, run the
+live scenario, or supply the Director's later live receipt. Those installation prerequisites remain outstanding.
 
 Stop on a missing prerequisite, changed pins, unreachable route, uncertain authority or unresolved occupancy;
 restore the corresponding capability and revalidate before a new exercise. Queue inspection must read the pinned
