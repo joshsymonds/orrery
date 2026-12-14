@@ -128,44 +128,104 @@ func (s *Store) ReadFleetPins(ctx context.Context, key *fleetv1.FleetWorkKey) (*
 // under the store's write lock. No partial batch or second owner can commit.
 func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		row, err := queries.GetFleetRequest(ctx, batch.RequestID)
-		if err != nil {
-			return fmt.Errorf("append to fleet request %q: %w", batch.RequestID, err)
-		}
-		history, err := loadFleetHistory(ctx, queries, row)
+		heads, err := capacityHeads(ctx, queries)
 		if err != nil {
 			return err
 		}
-		seq := int64(len(history.Records))
-		if batch.ExpectedSequence != seq {
-			return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
-		}
-		history.Records = append(history.Records, batch.Records...)
-		if err = history.ValidateLinks(); err != nil {
-			return fmt.Errorf("append fleet records: %w", err)
-		}
-		for _, record := range batch.Records {
-			data, encodeErr := proto.Marshal(record)
-			if encodeErr != nil {
-				return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
-			}
-			seq++
-			if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
-				RecordID:  record.RecordId,
-				RequestID: batch.RequestID,
-				Sequence:  seq,
-				BodyTag:   fleet.BodyTag(record),
-				Supersedes: sql.NullString{
-					String: record.SupersedesRecordId,
-					Valid:  record.SupersedesRecordId != "",
-				},
-				RecordPb: data,
-			}); err != nil {
-				return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
-			}
-		}
-		return nil
+		return appendFleetRecords(ctx, queries, batch, heads)
 	})
+}
+
+func appendFleetRecords(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	batch fleet.Append,
+	heads []fleet.CapacitySnapshot,
+) error {
+	row, err := queries.GetFleetRequest(ctx, batch.RequestID)
+	if err != nil {
+		return fmt.Errorf("append to fleet request %q: %w", batch.RequestID, err)
+	}
+	history, err := loadFleetHistory(ctx, queries, row)
+	if err != nil {
+		return err
+	}
+	seq := int64(len(history.Records))
+	if batch.ExpectedSequence != seq {
+		return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
+	}
+	history.Records = append(history.Records, batch.Records...)
+	if err = history.ValidateLinks(); err != nil {
+		return fmt.Errorf("append fleet records: %w", err)
+	}
+	if fenceErr := checkManagedRecords(heads, history.Records, seq); fenceErr != nil {
+		return fenceErr
+	}
+	for _, record := range batch.Records {
+		data, encodeErr := proto.Marshal(record)
+		if encodeErr != nil {
+			return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
+		}
+		seq++
+		if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
+			RecordID:  record.RecordId,
+			RequestID: batch.RequestID,
+			Sequence:  seq,
+			BodyTag:   fleet.BodyTag(record),
+			Supersedes: sql.NullString{
+				String: record.SupersedesRecordId,
+				Valid:  record.SupersedesRecordId != "",
+			},
+			RecordPb: data,
+		}); err != nil {
+			return fmt.Errorf("insert fleet record %q: %w", record.RecordId, err)
+		}
+	}
+	return nil
+}
+
+// R1 has no slot key. Route hints can close a path, but only an exact machine
+// of an open generation can authorize one. A lease change must not strand an
+// outstanding attempt that a subsequent loss would be unable to close.
+func checkManagedRecords(heads []fleet.CapacitySnapshot, records []*fleetv1.FleetRecord, start int64) error {
+	if len(heads) == 0 {
+		return nil
+	}
+	var running *fleetv1.FleetAttempt
+	for n, record := range records {
+		lease, attempt := record.GetLease(), record.GetAttempt()
+		if int64(n) >= start && (lease != nil || attempt != nil) {
+			if err := checkPlacementRecord(heads, running, record); err != nil {
+				return err
+			}
+		}
+		if attempt != nil || record.GetResult() != nil {
+			running = attempt
+		}
+	}
+	return nil
+}
+
+func checkPlacementRecord(
+	heads []fleet.CapacitySnapshot,
+	running *fleetv1.FleetAttempt,
+	record *fleetv1.FleetRecord,
+) error {
+	lease, attempt := record.GetLease(), record.GetAttempt()
+	for _, head := range heads {
+		if running != nil && managedMachine(head, running.Machine) {
+			return fmt.Errorf("cannot supersede outstanding managed attempt on %q", running.LeaseId)
+		}
+		machine := attempt.GetMachine()
+		if lease != nil && !lease.Released {
+			machine = lease.Machine
+		}
+		if managedMachine(head, machine) &&
+			(!head.PlacementOpen || !proto.Equal(machine, head.Target.Machine)) {
+			return fmt.Errorf("fleet placement closed for %q at revision %d", record.RecordId, head.Revision)
+		}
+	}
+	return nil
 }
 
 func loadFleetHistory(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.FleetRequest) (fleet.History, error) {
@@ -221,21 +281,28 @@ func (s *Store) ReclaimFleet(ctx context.Context) ([]fleet.History, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin fleet reclaim: %w", err)
 	}
-	queries := sqlcgen.New(tx)
+	histories, err := fleetHistories(ctx, sqlcgen.New(tx))
+	if err != nil {
+		return nil, errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("end fleet reclaim: %w", err)
+	}
+	return histories, nil
+}
+
+func fleetHistories(ctx context.Context, queries *sqlcgen.Queries) ([]fleet.History, error) {
 	rows, err := queries.ListFleetRequestsForReclaim(ctx)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("list fleet requests: %w", err), tx.Rollback())
+		return nil, fmt.Errorf("list fleet requests: %w", err)
 	}
 	histories := make([]fleet.History, 0, len(rows))
 	for _, row := range rows {
 		history, readErr := readFleetHistory(ctx, queries, row)
 		if readErr != nil {
-			return nil, errors.Join(readErr, tx.Rollback())
+			return nil, readErr
 		}
 		histories = append(histories, history)
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("end fleet reclaim: %w", err)
 	}
 	// The SQL index has microsecond resolution. Preserve finer arrival times
 	// too, keeping request-id order for exact ties.

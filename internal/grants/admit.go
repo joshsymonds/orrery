@@ -29,6 +29,8 @@ type AdmitRuling struct {
 // for no judgement of a machine, so a ruling changes nothing for it until that wait ends.
 func AdmitWaives(reason WaitReason) bool {
 	switch reason {
+	case WaitCapacity: // Only for a currently eligible incarnation; Admit never opens the barrier.
+		return true
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread, WaitFreshReading, WaitNoReading:
 		return true
 	case WaitCap, WaitMembers, WaitListing, "":
@@ -60,6 +62,18 @@ func (b *Broker) Admit(rulings []AdmitRuling) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("admit: %s not waiting: %w", strings.Join(missing, ", "), ErrNotWaiting)
 	}
+	// Pin only the incarnations open at this ruling. Do the whole batch's
+	// validation first so a closed route cannot leave a partial admission.
+	permits := make(map[*waiter][]*capacityPermit)
+	if len(b.fleet.capacity) != 0 {
+		for entry := range admitted {
+			current, err := b.admissionPermitsLocked(entry)
+			if err != nil {
+				return err
+			}
+			permits[entry] = current
+		}
+	}
 	ctx := context.Background()
 	for _, entry := range b.waiting {
 		ruling, ok := admitted[entry]
@@ -67,6 +81,7 @@ func (b *Broker) Admit(rulings []AdmitRuling) error {
 			continue
 		}
 		entry.admit = ruling
+		entry.permits = permits[entry]
 		b.logger.InfoContext(ctx, "request admitted by a ruling", "request", ruling.Request,
 			"project", entry.req.Project, "kind", entry.req.Kind, "epic", entry.req.Epic, "ref", entry.req.Ref,
 			"waited_for", entry.reason, "maker", ruling.Maker, "reason", ruling.Reason)

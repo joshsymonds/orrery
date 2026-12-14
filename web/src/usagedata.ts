@@ -3,6 +3,7 @@
 
 import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import type { UsageReading, UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
+import { emptyQuota, type QuotaState } from "./usagequota";
 
 // UsageData is the usage a page holds: the accounts and their default, the route registry, the latest limit readings, and the
 // seat spend. defaultAccount is the id of the default account Accounts.List answered, or "" for the session's own login.
@@ -12,6 +13,7 @@ export interface UsageData {
   accounts: readonly Account[];
   defaultAccount: string;
   registry: RouteRegistry | undefined;
+  quota?: QuotaState;
   readings: readonly UsageReading[];
   // spend is null until a Spend read lands.
   spend: readonly UsageSeatSpend[] | null;
@@ -24,6 +26,7 @@ export const noUsage: UsageData = {
   accounts: [],
   defaultAccount: "",
   registry: undefined,
+  quota: emptyQuota,
   readings: [],
   spend: null,
   answered: false,
