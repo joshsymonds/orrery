@@ -9,6 +9,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
+	"google.golang.org/protobuf/proto"
 )
 
 // clearDeadlineLog is the text a clear of a holder carries when it ends on its bound, clearTimeout.
@@ -33,6 +34,7 @@ func TestClockOrrerydRestart(t *testing.T) {
 	waitUntil(t, func() bool { return gateRunCount(t, r.gateRuns) > 0 })
 	stepReadoptTouch(t, r.gateRelease)
 	r.requireDone(t, r.awaitEnd(t, daemon, id))
+	awaitStepRetirement(t, r.f.dbPath, id)
 
 	wantExit(t, daemon.stop(t), 0)
 	for line := range strings.Lines(daemon.stderr.String()) {
@@ -95,6 +97,57 @@ func TestClockOrrerydRestart(t *testing.T) {
 	waitUntil(t, func() bool { return holderAsks(t, st) > 0 })
 	t.Logf("restarted orreryd asked its host once the test advanced its clock to %v", driver.Now())
 	wantExit(t, restarted.stop(t), 0)
+}
+
+// finishEnd publishes the step end before stopping its session. stopLive clears the holder before recording the
+// stopped, untracked session, but a failed clear is only logged. Require the host's successful reply as well.
+func awaitStepRetirement(t *testing.T, path, id string) {
+	t.Helper()
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("open store for retirement: %v", err)
+	}
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			t.Errorf("close retirement store: %v", closeErr)
+		}
+	}()
+	var row store.EngineRow
+	waitUntil(t, func() bool {
+		var readErr error
+		row, readErr = st.EngineSession(t.Context(), id)
+		if readErr != nil {
+			t.Fatalf("read session %s: %v", id, readErr)
+		}
+		return row.State == "stopped" && !row.Tracked
+	})
+	var cleared []int64
+	items, listErr := st.InboxItemsOfKind(t.Context(), testHost, fleetv1.WorkKind_WORK_KIND_CLEAR)
+	if listErr != nil {
+		t.Fatalf("list holder clears: %v", listErr)
+	}
+	for _, item := range items {
+		var work fleetv1.Work
+		if decodeErr := proto.Unmarshal(item.Work, &work); decodeErr != nil {
+			t.Fatalf("decode clear %d: %v", item.ID, decodeErr)
+		}
+		if work.GetClear().GetSession() != id {
+			continue
+		}
+		var result fleetv1.Result
+		if decodeErr := proto.Unmarshal(item.Result, &result); decodeErr != nil {
+			t.Fatalf("decode clear result %d: %v", item.ID, decodeErr)
+		}
+		if item.Settled.IsZero() || !result.GetOk() {
+			t.Fatalf("step %s holder clear %d settled=%v result=%v", id, item.ID, item.Settled, &result)
+		}
+		cleared = append(cleared, item.ID)
+	}
+	if len(cleared) == 0 {
+		t.Fatalf("step %s stopped without a holder clear", id)
+	}
+	t.Logf("retirement confirmed before stop: step %s state=%s tracked=%t holder clears %v settled successfully",
+		id, row.State, row.Tracked, cleared)
 }
 
 // holderAsks returns how many HolderAlive items the controller's host holds in st: the record each ask of a holder that
