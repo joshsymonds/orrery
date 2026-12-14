@@ -345,6 +345,13 @@ func (m modelFlag) Set(value string) error {
 }
 
 func main() {
+	if proofReplayEntry != nil && len(os.Args) == 3 && os.Args[1] == "--proof-replay" {
+		if err := proofReplayEntry(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }
 
@@ -1152,6 +1159,7 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	proofRuns *enginehost.ProofCoordinator
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the

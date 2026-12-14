@@ -2082,6 +2082,13 @@ type ProofPin struct {
 	PinJson   []byte
 }
 
+type ProofPlacement struct {
+	WorkID     string
+	Generation int64
+	Capture    string
+	Checkpoint []byte
+}
+
 type ProofRecord struct {
 	ID              string
 	WriteSeq        int64

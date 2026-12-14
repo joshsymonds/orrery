@@ -2382,6 +2382,14 @@ CREATE TABLE proof_run_results (
     PRIMARY KEY (work_id, generation, member, observation_id),
     FOREIGN KEY (work_id, generation, member) REFERENCES proof_run_members(work_id, generation, member)
 ) WITHOUT ROWID;
+CREATE TABLE proof_placements (
+    work_id TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    capture TEXT NOT NULL UNIQUE REFERENCES evidence_captures(id),
+    checkpoint BLOB NOT NULL,
+    PRIMARY KEY (work_id, generation),
+    FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
+) WITHOUT ROWID;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -2532,6 +2540,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (230,24
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (231,245,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (232,246,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (233,247,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (234,248,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);

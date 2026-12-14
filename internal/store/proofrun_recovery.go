@@ -38,6 +38,11 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if opErr := mutation.restoreSource(ctx, &work, source, key); opErr != nil {
 		return opErr
 	}
+	if fence.Generation > 1 {
+		if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation-1).Scan(&work.PriorAttemptID); err != nil {
+			return fmt.Errorf("prior attempt: %w", err)
+		}
+	}
 	work.Attempt = mutation.nodes[attempt.String].GetAttempt()
 	if attempt.Valid && work.Attempt == nil {
 		return proof.ErrIntegrity
@@ -130,7 +135,20 @@ func (mutation *runMutation) restoreOwners(ctx context.Context, work *proof.RunW
 			}
 			i = len(work.Owners)
 			indices[key] = i
-			work.Owners = append(work.Owners, proof.Ownership{Receiver: consumer})
+			owner := proof.Ownership{Receiver: consumer, Request: mutation.nodes[row.RequestRecord]}
+			for id, node := range mutation.nodes {
+				if !mutation.retired[id] && proto.Equal(node.GetObligation().GetConsumer(), consumer) {
+					if owner.Obligation != nil {
+						return proof.ErrConflict
+					}
+					owner.Obligation = node
+					ids := node.GetObligation().ExpectationIds
+					if len(ids) == 1 && !mutation.retired[ids[0]] {
+						owner.Expectation = mutation.nodes[ids[0]]
+					}
+				}
+			}
+			work.Owners = append(work.Owners, owner)
 		}
 		work.Owners[i].Members = append(work.Owners[i].Members, row.Member)
 	}

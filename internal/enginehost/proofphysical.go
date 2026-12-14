@@ -45,6 +45,7 @@ type ProofCheck struct {
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
 // across broker reoffers and the current fence for grant reclamation.
 type ProofPlacement struct {
+	Row                                                             store.Capture `json:"-"`
 	Initial, Current                                                *v1.ProofRecord_Attempt
 	Fence                                                           fleet.AttemptFence
 	Holder, Directory, Origin, Runner, Adapter, Environment, Launch string
@@ -375,6 +376,7 @@ func (check *physicalCheck) bind(
 		Host:          fence.Machine.MachineId,
 	}
 	next := ProofPlacement{
+		Row:         *row,
 		Initial:     check.saved.Initial,
 		Current:     attempt,
 		Fence:       fence,

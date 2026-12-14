@@ -172,26 +172,30 @@ func (s *Store) SetCaptureGrant(ctx context.Context, id, grant, holder string, a
 // end.At. A capture in any other state is ErrEvidenceState and changes nothing.
 func (s *Store) RecordCaptureEnd(ctx context.Context, id string, end EvidenceCapture) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := requireCaptureState(ctx, queries, id, captureRunning); err != nil {
-			return err
-		}
-		cpuUsec, peakBytes := costColumns(end.Cost)
-		if err := queries.RecordEvidenceCaptureEnd(ctx, sqlcgen.RecordEvidenceCaptureEndParams{
-			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotCaptured: end.NotCaptured, LogHash: end.LogHash,
-			LogBytes: end.LogBytes, StderrHash: end.StderrHash, StderrBytes: end.StderrBytes, CpuUsec: cpuUsec,
-			PeakBytes: peakBytes, Ended: end.At.Unix(), ID: id,
-		}); err != nil {
-			return fmt.Errorf("record end of capture %s: %w", id, err)
-		}
-		if err := insertInOrder(end.Artifacts, func(position int64, a EvidenceArtifact) error {
-			return queries.InsertEvidenceCaptureFile(ctx, sqlcgen.InsertEvidenceCaptureFileParams{
-				Capture: id, Position: position, Path: a.Path, State: a.State, Hash: a.Hash, Blob: a.Blob, Size: a.Size,
-			})
-		}); err != nil {
-			return fmt.Errorf("files of capture %s: %w", id, err)
-		}
-		return nil
+		return recordCaptureEnd(ctx, queries, id, end)
 	})
+}
+
+func recordCaptureEnd(ctx context.Context, queries *sqlcgen.Queries, id string, end EvidenceCapture) error {
+	if err := requireCaptureState(ctx, queries, id, captureRunning); err != nil {
+		return err
+	}
+	cpuUsec, peakBytes := costColumns(end.Cost)
+	if err := queries.RecordEvidenceCaptureEnd(ctx, sqlcgen.RecordEvidenceCaptureEndParams{
+		Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotCaptured: end.NotCaptured, LogHash: end.LogHash,
+		LogBytes: end.LogBytes, StderrHash: end.StderrHash, StderrBytes: end.StderrBytes, CpuUsec: cpuUsec,
+		PeakBytes: peakBytes, Ended: end.At.Unix(), ID: id,
+	}); err != nil {
+		return fmt.Errorf("record end of capture %s: %w", id, err)
+	}
+	if err := insertInOrder(end.Artifacts, func(position int64, a EvidenceArtifact) error {
+		return queries.InsertEvidenceCaptureFile(ctx, sqlcgen.InsertEvidenceCaptureFileParams{
+			Capture: id, Position: position, Path: a.Path, State: a.State, Hash: a.Hash, Blob: a.Blob, Size: a.Size,
+		})
+	}); err != nil {
+		return fmt.Errorf("files of capture %s: %w", id, err)
+	}
+	return nil
 }
 
 // Capture returns the stored capture with id, its files and briefs loaded. It returns an error matching ErrNoCapture

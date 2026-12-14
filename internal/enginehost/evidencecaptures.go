@@ -324,6 +324,18 @@ func (c *Captures) Resume(ctx context.Context) error {
 	slices.SortStableFunc(running, resumeOrder)
 	var errs []error
 	for _, capture := range running {
+		if ledger, ok := c.store.(interface {
+			ProofOwnsCapture(context.Context, string) (bool, error)
+		}); ok {
+			owned, readErr := ledger.ProofOwnsCapture(ctx, capture.ID)
+			if readErr != nil {
+				errs = append(errs, readErr)
+				continue
+			}
+			if owned {
+				continue
+			}
+		}
 		if err = c.resumeRunning(ctx, capture); err != nil {
 			errs = append(errs, fmt.Errorf("resume capture %s: %w", capture.ID, err))
 		}
@@ -336,6 +348,18 @@ func (c *Captures) Resume(ctx context.Context) error {
 	// the start mark (see startctx.Leave).
 	drives := startctx.Leave(ctx)
 	for _, capture := range ended {
+		if ledger, ok := c.store.(interface {
+			ProofOwnsCapture(context.Context, string) (bool, error)
+		}); ok {
+			owned, readErr := ledger.ProofOwnsCapture(ctx, capture.ID)
+			if readErr != nil {
+				errs = append(errs, readErr)
+				continue
+			}
+			if owned {
+				continue
+			}
+		}
 		if _, err = c.begin(
 			drives,
 			capture.ID,
