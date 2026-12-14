@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -17,15 +18,51 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 var sshBinding = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.:-]*$`)
 
-func (r workerRoutes) ssh(ctx context.Context, host string) (*exec.Cmd, error) {
-	if !filepath.IsAbs(r.config.SSHExecutable) {
+// SSHResolver rechecks protected ownership before opening each agentless connection.
+type SSHResolver func(context.Context, string, fleet.Authority) (SSHKey, error)
+
+// SSHKey refers to a single entry under the private installation root.
+type SSHKey struct {
+	File, Key, Session string
+}
+
+func (k SSHKey) options() ([]string, error) {
+	if !filepath.IsAbs(k.File) || strings.ContainsAny(k.File, " %$\\'\"\n\r\t") || len(strings.Fields(k.Key)) != 2 ||
+		strings.ContainsAny(k.Key, "\r\n") {
 		return nil, errRoute
 	}
-	// Retain existing private host aliases, identity and known-hosts files.
+	data, err := os.ReadFile(k.File)
+	if err != nil || string(data) != "orrery-spot "+k.Key+"\n" {
+		return nil, errRoute
+	}
+	return []string{"-F", "none", "-oHostKeyAlias=orrery-spot", "-oUserKnownHostsFile=" + k.File,
+		"-oGlobalKnownHostsFile=none", "-oKnownHostsCommand=none", "-oCheckHostIP=no", "-oProxyCommand=none"}, nil
+}
+
+func (r workerRoutes) ssh(ctx context.Context, host string, worker fleet.Authority) (*exec.Cmd, error) {
+	var options []string
+	if worker.LaunchedClass != "" {
+		if r.config.SpotPin == nil {
+			return nil, errRoute
+		}
+		pin, err := r.config.SpotPin(ctx, host, worker)
+		if err != nil {
+			return nil, fmt.Errorf("spot ownership: %w", err)
+		}
+		options, err = pin.options()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !sshBinding.MatchString(host) || !filepath.IsAbs(r.config.SSHExecutable) {
+		return nil, errRoute
+	}
+	// Only fixed hosts retain private aliases and ambient host-key configuration.
 	// Never join an existing multiplexed connection with different options.
 	client, err := os.Open(filepath.Clean(r.config.SSHExecutable))
 	if err != nil {
@@ -34,6 +71,7 @@ func (r workerRoutes) ssh(ctx context.Context, host string) (*exec.Cmd, error) {
 	cmd := exec.CommandContext(ctx, "/proc/self/fd/3")
 	cmd.Args[0] = "ssh"
 	cmd.ExtraFiles = []*os.File{client}
+	cmd.Args = append(cmd.Args, options...)
 	cmd.Args = append(cmd.Args, "-T", "-a", "-x", "-S", "none",
 		"-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oVerifyHostKeyDNS=no",
 		"-oClearAllForwardings=yes", "-oForwardAgent=no", "-oForwardX11=no", "-oGSSAPIDelegateCredentials=no",
@@ -147,6 +185,7 @@ func (l *sessionLink) provide(ctx context.Context, image *os.File, binding Owner
 // SSHOwner uses the same strict SSH client, alias and protected socket as
 // execution. This control path carries no authority or project commands.
 type SSHOwner struct {
+	SpotPin           SSHResolver
 	Executable, Host  string
 	AuthenticatedPeer func() (fleet.Authority, bool)
 }
@@ -209,6 +248,7 @@ func statusReply(status fleet.OwnerStatus) ownerReply {
 }
 
 type ownerCall struct {
+	Session string      `json:"session,omitempty"`
 	Fence   *wire.Fence `json:"fence"`
 	Acquire string      `json:"acquire"`
 	Release string      `json:"release"`
@@ -220,7 +260,7 @@ func (s *OwnerService) control(ctx context.Context, file *os.File) {
 		return
 	}
 	var call ownerCall
-	if json.NewDecoder(io.LimitReader(file, MaxFrameBytes)).Decode(&call) != nil {
+	if json.NewDecoder(io.LimitReader(file, MaxFrameBytes)).Decode(&call) != nil || call.Session != s.session {
 		return
 	}
 	switch {
@@ -248,8 +288,16 @@ func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, 
 	if !ok || !host.Worker || host.Controller || host.Mapping == "" || host.BootID == "" {
 		return fleet.OwnerStatus{}, errRoute
 	}
-	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable}}
-	cmd, err := routes.ssh(ctx, s.Host)
+	resolve := func(ctx context.Context, host string, worker fleet.Authority) (SSHKey, error) {
+		if s.SpotPin == nil {
+			return SSHKey{}, errRoute
+		}
+		pin, err := s.SpotPin(ctx, host, worker)
+		call.Session = pin.Session
+		return pin, err
+	}
+	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable, SpotPin: resolve}}
+	cmd, err := routes.ssh(ctx, s.Host, host)
 	if err != nil {
 		return fleet.OwnerStatus{}, errRoute
 	}
@@ -308,4 +356,37 @@ func (s SSHOwner) Acquire(ctx context.Context, fence *wire.Fence, id string) err
 func (s SSHOwner) Release(ctx context.Context, fence *wire.Fence, id string) error {
 	_, err := s.call(ctx, ownerCall{Fence: fence, Release: id})
 	return err
+}
+
+// SpotProbe supplies the two protected ServiceReader command ports. Each
+// invocation uses a new SSH process. Preserve the literal probe argv.
+func (s SSHOwner) SpotProbe(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	if s.SpotPin == nil || s.AuthenticatedPeer == nil || call.Dir != "/" || len(call.Argv) == 0 {
+		return nil, errRoute
+	}
+	peer, ok := s.AuthenticatedPeer()
+	if !ok || peer.LaunchedClass == "" {
+		return nil, errRoute
+	}
+	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable, SpotPin: s.SpotPin}}
+	cmd, err := routes.ssh(ctx, s.Host, peer)
+	if err != nil {
+		return nil, err
+	}
+	defer cmd.ExtraFiles[0].Close()
+	var command strings.Builder
+	command.WriteString("cd / && exec")
+	for _, arg := range call.Argv {
+		command.WriteString(" '")
+		command.WriteString(strings.ReplaceAll(arg, "'", "'\\''"))
+		command.WriteString("'")
+	}
+	cmd.Args[len(cmd.Args)-1] = command.String()
+	cmd.Dir = "/"
+	out, err := cmd.Output()
+	current, ok := s.AuthenticatedPeer()
+	if err != nil || !ok || !sameOwner(peer, current) {
+		return nil, errRoute
+	}
+	return out, nil
 }

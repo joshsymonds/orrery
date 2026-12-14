@@ -207,6 +207,7 @@ func sameEndpoint(access, b Endpoint) bool {
 }
 
 type sessionLink struct {
+	current   func(context.Context) bool
 	cmd       *exec.Cmd
 	in        io.WriteCloser
 	out       io.ReadCloser
@@ -278,7 +279,8 @@ func (l *sessionLink) read(ctx context.Context) (*wire.Frame, error) {
 func (l *sessionLink) transfer(ctx context.Context, op func() error) error {
 	stop := context.AfterFunc(ctx, l.interrupt)
 	defer stop()
-	if ctx.Err() != nil || op() != nil || ctx.Err() != nil {
+	valid := func() bool { return ctx.Err() == nil && (l.current == nil || l.current(ctx)) }
+	if !valid() || op() != nil || !valid() {
 		return errors.Join(ErrLinkLost, ctx.Err(), l.Close())
 	}
 	return nil

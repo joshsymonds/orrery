@@ -385,6 +385,7 @@ type Endpoint struct {
 
 // LinkConfig uses pinned private executables, never commands from the tree.
 type LinkConfig struct {
+	SpotPin SSHResolver
 	Hooks
 	Authority                       Authority
 	Bootstrap                       Bootstrap
@@ -420,6 +421,7 @@ type WorkerAuthority interface {
 
 // WorkerConfig belongs to a destination process independent of any stdio client.
 type WorkerConfig struct {
+	Spot *SpotBinding
 	Hooks
 	PrivateRoot string
 	Authority   WorkerAuthority

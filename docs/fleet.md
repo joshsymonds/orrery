@@ -1173,6 +1173,39 @@ the same private destination socket before the sealed helper transfer. The owner
 lock at handoff. A distinct attempt marker remains through collection. Bootstrap release requires the
 matching durable cleanup receipt.
 
+### Spot owner bootstrap and recovery
+
+The private launcher on vermissian makes the **only trust-on-first-use connection**. An attacker
+who intercepts that connection can become the trusted endpoint. Provider ownership checks cannot
+detect a false key accepted then. There is no independent console or guest attestation.
+
+On vermissian, `LauncherPin` reads the protected operation's final launched and ready events and
+the single exact entry in `ec2-fleet/known_hosts`. Keep its persistent binding directory private
+and separate from project files. Bind the operation, region, instance, generation, machine,
+incarnation, name and key there before publishing the scoped response. The vermissian origin
+uses that local service. The gnomon origin receives the same response through authenticated
+service reach. Neither needs the launcher credentials, operation tokens or other host mappings.
+Both origins initiate SSH directly to the authorized destination. Neither forwards credentials,
+enrolls an EC2 node or runs work on the controller.
+
+Supply `SpotAuthority` from the protected capacity snapshot, authorized region and service deployment,
+fresh independent provider observation and launcher service. Use `SpotRoute.Resolve` with the private
+deployment and runtime readers. Keep the returned pin resolver on execution, probe, owner and cleanup
+sessions. Each client ignores ambient SSH configuration and alternate key sources, disables connection
+sharing and forwarding, and accepts only the scoped launcher key. A missing or changed pin, reused
+identity, unverified ownership or stale measurement fences the route. Report the refusal to Warden.
+Never rotate a stored key during reconnect. Reconcile the original operation and its residue first.
+
+The controller creates a fresh `SpotSigner` for the full fence and retains its signing key. Send only
+its public binding on the authenticated origin service. Use `SpotRoute.Bootstrap` over pinned SSH to
+the private `orrery-fleet-owner-bootstrap` handler. The destination service calls `BootstrapSpot`
+with its own live service proof, root, site restrictions, probe and installed measurement. It checks
+the binding, recovers the exclusive owner and acknowledges before work. The service lifetime must
+outlive the SSH subscriber. Restore the same root and durable launcher records on restart, authenticate
+a fresh controller session and reconcile the old scope before retry. Keep bootstrap and attempt busy
+custody through collection and verified cleanup. Inaccessible residue stays outstanding until cleanup
+or independently verified destruction. Fixed owners have separate bindings and lifetimes.
+
 ### Independent controller reads
 
 The private installation must supply a controller-authenticated `ControllerLink` over existing authorized
@@ -1206,7 +1239,13 @@ stdio, owner status and bootstrap markers use their own sessions. Losing a subsc
 cancellation, retry or cleanup authority. On control loss, reauthenticate and serve a fresh session.
 Discard the old challenge and response. Service cancellation interrupts outstanding exchanges.
 
-Production authentication and deployment of that handoff remain prerequisites. Supply independent
+For delegated reads, use `RelaySpotRead` between `SpotRoute.Exchanges` and `SpotSigner.ServeSession` over
+the existing authenticated service connection. The SSH login alone grants no journal authority.
+Each signed reply covers the destination challenge, full bootstrap binding, fence and journal answer.
+The destination uses the verifier installed during bootstrap. It accepts no key from a read. Revoke
+the connection proof on loss of service authority, even if it later returns.
+
+Synthetic handoffs do not establish deployment. The private service installation must supply independent
 proof for the actual connection, controller process, destination service, origin reach and provider
 incarnation at both ends. Signal revocation even on transient changes. An SSH alias, host check or
 journal message alone cannot supply these proofs. External availability is unverified.
