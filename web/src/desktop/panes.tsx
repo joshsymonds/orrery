@@ -1,5 +1,9 @@
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { orreryProject, parseRoute, type MagnumRoute } from "../magnum/route";
 import type { DesktopSession, ViewContext } from "./context";
-import type { Pane } from "./contracts";
+import { appId, validEvent, version, type Pane, type Tab, type Workspace } from "./contracts";
+import { closePane, destination, sidePane } from "./providers";
 
 export function sources(session?: DesktopSession, alpha = false): Pane["source"][] {
   const available: Pane["source"][] = ["solid"];
@@ -8,6 +12,125 @@ export function sources(session?: DesktopSession, alpha = false): Pane["source"]
   return available;
 }
 
-export function renderPaneContent(_props: { view: ViewContext }) {
-  return null;
+export interface PaneProps {
+  session: DesktopSession;
+  alpha: boolean;
+  tab: Tab;
+  pane: Pane;
+  retained: ComponentChildren;
+  change: (edit: (current: Tab) => Tab) => void;
+}
+
+export function renderSurface({ session, alpha, tab, pane, retained, change }: PaneProps) {
+  const providers = session.magnum ?? {};
+  const route = pane.target.kind === "magnum" ? parseRoute(pane.target.route) : null;
+  const fieldRoute: MagnumRoute = { project: route?.project ?? orreryProject, layout: { kind: "field" } };
+  const choices = sources(session, alpha);
+  const source = choices.includes(pane.source) ? pane.source : "solid";
+  const paired = tab.panes.length === 2;
+  const side = tab.panes[0].id === pane.id ? "left" : "right";
+  const exposed = !paired && providers.field && (route?.layout.kind === "conv" ||
+    (route?.layout.kind === "pane" && !route.layout.opened.whole));
+  const provider = route && destination(route, providers);
+  const fieldOnly = route?.layout.kind === "field";
+  function update(patch: Partial<Pick<Pane, "anchor" | "source" | "opacity">>) {
+    change(current => ({ ...current, panes: current.panes.map(p => p.id === pane.id ? { ...p, ...patch } : p) }));
+  }
+  return (
+    <section class="desktop-surface" data-source={source} data-surface={pane.id}
+      data-exposed={exposed ? route?.layout.kind : undefined}
+      style={paired ? { flex: side === "left" ? tab.divider : 1 - tab.divider } : undefined}>
+      {exposed && <div class="desktop-field">{providers.field?.(fieldRoute, pane)}</div>}
+      <div class="desktop-panel">
+        {!fieldOnly && source === "field" &&
+          <div class="desktop-field" inert aria-hidden="true" style={{ pointerEvents: "none" }}>
+            {providers.field?.(fieldRoute, pane)}
+          </div>}
+        <div class="desktop-tint" style={{ opacity: source === "solid" ? 1 : pane.opacity }} />
+        {!fieldOnly && <div class="desktop-options">
+          {choices.length > 1 && <select aria-label="Pane background" value={source}
+            onChange={e => {
+              const selected = choices.find(choice => choice === e.currentTarget.value);
+              if (selected) update({ source: selected });
+            }}>
+            {choices.map(choice => <option key={choice} value={choice}>{choice[0].toUpperCase() + choice.slice(1)}</option>)}
+          </select>}
+          {source !== "solid" && <input type="range" aria-label="Background opacity" min="0" max="100"
+            value={Math.round(pane.opacity * 100)} onInput={e => update({ opacity: Number(e.currentTarget.value) / 100 })} />}
+          {paired && side === "left" && <input type="range" aria-label="Pane divider" min="1" max="99"
+            value={Math.round(tab.divider * 100)} onInput={e => {
+              const divider = Number(e.currentTarget.value) / 100;
+              change(current => ({ ...current, divider }));
+            }} />}
+          {paired && <button type="button" aria-label="Close pane" onClick={() => change(current => closePane(current, pane.id))}>×</button>}
+        </div>}
+        <div class="desktop-content" onScroll={e => {
+          if (route && e.target === e.currentTarget) update({ anchor: { entry: "magnum", offset: e.currentTarget.scrollTop } });
+        }} ref={node => {
+          if (node && route && node.dataset.restored !== pane.id) {
+            node.dataset.restored = pane.id;
+            if (pane.anchor?.entry === "magnum") node.scrollTop = pane.anchor.offset;
+          }
+        }}>
+          {route ? provider?.(route, sidePane(route, pane, side === "left")) ?? <p>View unavailable</p> : retained}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// A workspace may be writing a draft or moving this tab concurrently.
+// Reapply just the gesture to the newest acknowledged snapshot on conflict.
+function ConnectedPane({ view }: { view: ViewContext }) {
+  const { bridge, tab, pane } = view;
+  const [alpha, setAlpha] = useState(false);
+  const [error, report] = useState("");
+  const latest = useRef<Workspace>();
+  const pending = useRef(Promise.resolve());
+  const envelope = () => ({ ...bridge.scope, version, appId, request: crypto.randomUUID() } as const);
+  useLayoutEffect(() => {
+    let mounted = true;
+    const unsubscribe = bridge.subscribe(event => {
+      if (validEvent(event, bridge.scope) && event.kind === "snapshot" &&
+          (!latest.current || event.state.revision >= latest.current.revision)) latest.current = event.state;
+    });
+    pending.current = bridge.invoke({ ...envelope(), kind: "hello", requested: ["alpha", "state"] })
+      .then(reply => {
+        if (!mounted) return;
+        if (!validEvent(reply, bridge.scope) || reply.kind !== "welcome") throw Error("No capabilities");
+        setAlpha(reply.capabilities.includes("alpha"));
+      }).catch(() => { if (mounted) report("Pane settings unavailable"); });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [bridge]);
+
+  const change: PaneProps["change"] = edit => {
+    pending.current = pending.current.then(async () => {
+      for (;;) {
+        const state = latest.current;
+        const own = state?.windows.find(w => w.id === bridge.scope.window);
+        if (!state || !own) throw Error("Missing workspace");
+        const current = own.tabs.find(t => t.id === tab.id);
+        if (!current?.panes.some(p => p.id === pane.id)) return;
+        const next = { ...own, tabs: own.tabs.map(t => t === current ? edit(t) : t) };
+        const reply = await bridge.invoke({ ...envelope(), kind: "update", revision: state.revision, next });
+        if (!validEvent(reply, bridge.scope)) throw Error("Invalid response");
+        if (reply.kind === "ok") {
+          report("");
+          return;
+        }
+        if (reply.kind !== "conflict" || latest.current?.revision === state.revision) throw Error("Update refused");
+      }
+    }).catch(() => report("Could not save pane settings. Try again."));
+  };
+  return <>
+    {error && <div role="alert">{error}</div>}
+    {renderSurface({ session: view, pane, tab, retained: view.retained, alpha, change })}
+  </>;
+}
+
+export function renderPaneContent({ view }: { view: ViewContext }) {
+  return <ConnectedPane view={view} />;
 }
