@@ -340,3 +340,25 @@ func (x *exchange) refresh(ctx context.Context) (journalHead, error) {
 	x.Report.Released = head.release != nil
 	return head, nil
 }
+
+// ActiveGrant verifies the authenticated journal head without requiring a
+// completed tool closure. The caller supplies the durable preparation fence.
+func (read OwnerEvidence) ActiveGrant(fence *wire.Fence, route fleet.Route) (Grant, error) {
+	in := read.Intent
+	if in.CancelRequested || in.Route != route || !proto.Equal(in.Plan.Fence, fence) ||
+		!MatchesGrant(fence, in.Grant) || !linkedSourceGrant(in.Grant) || read.History.ValidateLinks() != nil ||
+		!proto.Equal(in.Grant.Request, read.History.Request) || len(read.Pins) != len(in.Grant.Request.Keys) {
+		return Grant{}, errStaleGrant
+	}
+	for _, pin := range read.Pins {
+		if !proto.Equal(pin, in.Grant.Request.Pins) {
+			return Grant{}, errStaleGrant
+		}
+	}
+	session := exchange{key: ownerKey(fence), Intent: Intent{Grant: in.Grant}}
+	head, err := session.scan(read.History.Records)
+	if err != nil || !head.active(in.Grant) {
+		return Grant{}, errStaleGrant
+	}
+	return in.Grant, nil
+}

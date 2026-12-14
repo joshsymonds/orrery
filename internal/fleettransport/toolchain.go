@@ -245,6 +245,33 @@ func MeasureClosure(ctx context.Context, root string, cfg ToolConfig) (string, e
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// PrivateExportModes makes the staged tree match the modes on the restricted
+// transfer, independently of the service umask or CopyFS write bits.
+func PrivateExportModes(root string) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type() == fs.ModeSymlink {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return fmt.Errorf("read tool mode: %w", err)
+		}
+		mode := fs.FileMode(0600) | info.Mode().Perm()&executeBits
+		if entry.IsDir() {
+			mode = 0700
+		} else if !info.Mode().IsRegular() {
+			return errTool
+		}
+		if err = os.Chmod(path, mode); err != nil {
+			return fmt.Errorf("protect tool mode: %w", err)
+		}
+		return nil
+	})
+}
+
 func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr error) {
 	if !physicalDirectory(cfg.LockedSource) || withinRuntime(cfg.LockedSource, dest) {
 		return errTool
@@ -260,6 +287,9 @@ func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr err
 	}()
 	if err = os.CopyFS(stage, os.DirFS(cfg.LockedSource)); err != nil {
 		return fmt.Errorf("copy locked export: %w", err)
+	}
+	if err = PrivateExportModes(stage); err != nil {
+		return err
 	}
 	digest, err := MeasureClosure(ctx, stage, cfg)
 	if err != nil || digest != cfg.ClosureSHA256 {
