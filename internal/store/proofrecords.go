@@ -37,7 +37,7 @@ func (s *Store) AppendProofs(ctx context.Context, in proof.Append) (proof.Receip
 	var receipt proof.Receipt
 	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		graph := proofGraph{
-			db:      db,
+			tx:      db,
 			q:       sqlcgen.New(db),
 			in:      in,
 			nodes:   make(map[string]*proof.Record),
@@ -85,7 +85,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
-	db       sqlcgen.DBTX
+	tx       sqlcgen.DBTX
 	q        *sqlcgen.Queries
 	in       proof.Append
 	delivery *v1.DeliveryRecord
@@ -100,7 +100,7 @@ func proofReceipt(seq int64, digest string) proof.Receipt {
 
 func (g *proofGraph) append(ctx context.Context, digest string) (proof.Receipt, error) {
 	change := g.in.Scope.Change
-	delivery, err := readDelivery(ctx, g.db, &v1.DeliveryGetRequest{Change: change})
+	delivery, err := readDelivery(ctx, g.tx, &v1.DeliveryGetRequest{Change: change})
 	if err != nil {
 		return proof.Receipt{}, proofLookupError(err)
 	}
@@ -139,7 +139,7 @@ func (g *proofGraph) append(ctx context.Context, digest string) (proof.Receipt, 
 
 func (g *proofGraph) persist(ctx context.Context, digest string) (proof.Receipt, error) {
 	change := g.in.Scope.Change
-	high, err := runHighWater(ctx, g.db)
+	high, err := runHighWater(ctx, g.tx)
 	if err != nil {
 		return proof.Receipt{}, err
 	}
@@ -187,7 +187,7 @@ func runHighWater(ctx context.Context, db sqlcgen.DBTX) (int64, error) {
 
 // Supersession, physical ownership and cross-Change references span the contract, not just the new batch.
 func (g *proofGraph) load(ctx context.Context) (err error) {
-	rows, err := g.db.QueryContext(ctx, `SELECT record_pb FROM proof_records WHERE contract=?`, g.delivery.Contract)
+	rows, err := g.tx.QueryContext(ctx, `SELECT record_pb FROM proof_records WHERE contract=?`, g.delivery.Contract)
 	if err != nil {
 		return fmt.Errorf("load history: %w", err)
 	}

@@ -94,7 +94,7 @@ func (g *proofGraph) authority(ctx context.Context) error {
 		return proof.ErrForbidden
 	}
 	var host string
-	err := g.db.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d
+	err := g.tx.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d
  JOIN delivery_changes a ON a.contract=d.contract AND a.change_id=d.change_id
  AND a.revision=d.authorized_plan AND a.version=d.authorized_version
  JOIN epics e ON e.id=d.change_id WHERE d.change_id=? AND d.contract=? AND d.version=? AND d.revision=?
@@ -117,7 +117,7 @@ func (g *proofGraph) authority(ctx context.Context) error {
 
 func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
 	var current bool
-	err := g.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
  (?2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
  (SELECT 1 FROM epic_tasks t WHERE t.epic=e.id AND t.status='open' AND ?2 IN (t.base,t.revision))))`, scope.Change, scope.Candidate).Scan(&current)
 	if err != nil {
@@ -220,7 +220,7 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 		return 0, nil, proof.ErrInvalid
 	}
 	var linked bool
-	err = g.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND requirement=?3
+	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND requirement=?3
  UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND requirement=?3)`, consumer.Scope.Change, seq, consumer.Requirement).
 		Scan(&linked)
 	if err != nil {
@@ -292,7 +292,7 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 	}
 	var found bool
 	scope := consumer.Scope
-	err := g.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=? AND change_id=? AND task=? AND requirement=? AND contract=? AND version=? AND plan=? AND target=?)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=? AND change_id=? AND task=? AND requirement=? AND contract=? AND version=? AND plan=? AND target=?)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
 		Scan(&found)
 	if err != nil {
 		return fmt.Errorf("check run ownership: %w", err)

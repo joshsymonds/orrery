@@ -32,7 +32,7 @@ func newProofReadConfig(dir string) proofReadConfig {
 
 type proofView struct {
 	proofReadConfig
-	db                 *sql.Tx
+	tx                 *sql.Tx
 	q                  *sqlcgen.Queries
 	access             proof.Access
 	req                *v1.ProofsGetRequest
@@ -67,7 +67,7 @@ func (s *Store) ReadProofs(
 	if err != nil {
 		return nil, fmt.Errorf("begin proof read: %w", err)
 	}
-	view := proofView{proofReadConfig: s.proofReads, db: tx, q: sqlcgen.New(tx), access: access, req: req}
+	view := proofView{proofReadConfig: s.proofReads, tx: tx, q: sqlcgen.New(tx), access: access, req: req}
 	page, err := view.read(ctx)
 	if err != nil {
 		return nil, errors.Join(err, tx.Rollback())
@@ -156,7 +156,7 @@ func (v *proofView) resolve(ctx context.Context) error {
 		}
 		v.root.Repository = epic.Repository
 	}
-	id, err := deliveryRoot(ctx, v.db, root)
+	id, err := deliveryRoot(ctx, v.tx, root)
 	if root.Change != "" && errors.Is(err, ErrNoContract) {
 		return nil
 	}
@@ -171,7 +171,7 @@ func (v *proofView) resolve(ctx context.Context) error {
 	if root.Version != 0 {
 		delivery.Version = root.Version
 	}
-	if err = readDeliveryPlan(ctx, v.db, root, delivery); err != nil {
+	if err = readDeliveryPlan(ctx, v.tx, root, delivery); err != nil {
 		return proofLookupError(err)
 	}
 	if delivery.Plan == nil && root.Version != 0 {
@@ -192,7 +192,7 @@ func (v *proofView) authorizeRoot(ctx context.Context) (err error) {
 		return checkProofAccess(ctx, v.access, v.root, nil)
 	}
 	key := v.root.Effective
-	rows, err := v.db.QueryContext(
+	rows, err := v.tx.QueryContext(
 		ctx,
 		`SELECT d.change_id,e.repository FROM delivery_changes d JOIN epics e ON d.change_id=e.id
  WHERE d.contract=? AND d.version=? AND d.revision=?`,
@@ -265,7 +265,7 @@ func (v *proofView) fence(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("read proof fence: %w", err)
 		}
-		v.runs, err = runHighWater(ctx, v.db)
+		v.runs, err = runHighWater(ctx, v.tx)
 		if err != nil {
 			return err
 		}
@@ -310,7 +310,7 @@ func (v *proofView) receipt(ctx context.Context, snapshot string) error {
 	}
 	var digest, change, contract string
 	var version, plan int64
-	err := v.db.QueryRowContext(ctx, `SELECT w.digest,w.change_id,r.contract,r.contract_version,r.plan FROM proof_writes w
+	err := v.tx.QueryRowContext(ctx, `SELECT w.digest,w.change_id,r.contract,r.contract_version,r.plan FROM proof_writes w
  JOIN proof_records r ON w.seq=r.write_seq WHERE w.seq=? LIMIT 1`, v.high).
 		Scan(&digest, &change, &contract, &version, &plan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -359,7 +359,7 @@ func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEn
 	if links := v.req.GetLinks(); links != nil {
 		id = links.RecordId
 	}
-	rows, err := v.db.QueryContext(
+	rows, err := v.tx.QueryContext(
 		ctx,
 		proofIndexSQL,
 		v.high,
@@ -407,7 +407,7 @@ func (v *proofView) neighbors(
 	if _, err = anchor.entry(ctx, selected[0]); err != nil {
 		return nil, err
 	}
-	rows, err := v.db.QueryContext(ctx, `SELECT l.id FROM proof_links l JOIN proof_records r ON r.id=l.id
+	rows, err := v.tx.QueryContext(ctx, `SELECT l.id FROM proof_links l JOIN proof_records r ON r.id=l.id
  WHERE r.write_seq<=?1 AND ((?2 AND l.to_id=?3) OR (NOT ?2 AND l.from_id=?3)) ORDER BY l.id LIMIT ?4 OFFSET ?5`, v.high, links.Reverse, links.RecordId, limit, v.offset)
 	if err != nil {
 		return nil, fmt.Errorf("proof links: %w", err)
@@ -477,7 +477,7 @@ func (v *proofView) entry(ctx context.Context, entry proofEntry) (*proof.Record,
 func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Record, error) {
 	scope := new(proofScope)
 	var item, phase string
-	err := v.db.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=?`, entry.run).
+	err := v.tx.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=?`, entry.run).
 		Scan(&scope.Change, &scope.Repository, &item, &phase, &scope.Candidate)
 	if err != nil {
 		return nil, proofLookupError(err)
@@ -485,7 +485,7 @@ func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Reco
 	if entry.requirement != "" {
 		scope.Effective = v.root.Effective
 		scope.Design = v.root.Design
-		if err = v.db.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=? AND requirement=?`, entry.run, entry.requirement).
+		if err = v.tx.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=? AND requirement=?`, entry.run, entry.requirement).
 			Scan(&scope.Target); err != nil {
 			return nil, proofLookupError(err)
 		}
@@ -664,7 +664,7 @@ func (s *Store) AuthorizeProofArtifact(ctx context.Context, access proof.Access,
 	if err != nil {
 		return fmt.Errorf("begin output guard: %w", err)
 	}
-	v := proofView{proofReadConfig: s.proofReads, db: tx, q: sqlcgen.New(tx), access: access}
+	v := proofView{proofReadConfig: s.proofReads, tx: tx, q: sqlcgen.New(tx), access: access}
 	if err = v.guard(ctx, key); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
@@ -676,7 +676,7 @@ func (s *Store) AuthorizeProofArtifact(ctx context.Context, access proof.Access,
 
 // An attempt can precede its output index. A gathered run can also alias another brief's capture.
 func (v *proofView) unlinked(ctx context.Context, run sqlcgen.EvidenceRun) (err error) {
-	rows, err := v.db.QueryContext(
+	rows, err := v.tx.QueryContext(
 		ctx,
 		`SELECT r.record_pb FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq
  WHERE w.change_id=? AND r.kind='attempt'`,
