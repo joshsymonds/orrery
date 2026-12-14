@@ -1,7 +1,7 @@
 # Proof runs
 
-This stage defines internal Go contracts only. Nothing calls them from Serve, starts
-a worker, changes a gate or grants credit. The v1 proof ledger remains the record of
+The store implements durable ownership behind the internal Go contracts.
+The adapter starts no workers and grants no credit by itself. The v1 proof ledger remains the record of
 evidence and decisions. Migration 247 starts with empty ownership tables, even when
 tasks, runs and proofs already exist.
 
@@ -57,6 +57,45 @@ batch. RunWork.Source stays fixed as Owners join or detach.
   the expected generation. Replacement retires the old row and inserts its next
   generation atomically. Earlier observations remain addressable.
 
+### Store boundaries
+
+ProofRunStore uses the same immediate SQLite transaction as AppendProofs.
+The host supplies the actor's Access, isolation domain, independent-execution
+flag and verified resolver output. The adapter rechecks the source and attached
+scopes, including the actor, agreement, pin and task slots. It does not inspect
+a checkout or infer isolation from a Change name. The reservation compares
+deterministic manifest bytes, sorted members, trust policy, agreement, host and
+fresh invocation. Incomplete coverage, unresolved inputs and Independent work
+get a request-specific key. The execution request in the reservation append
+references the actual manifest, or the requested one if actual is absent.
+
+A replay returns current work with Created false. The first reservation
+allocates WardenRequest before dispatch. Use that ID for a new evidence run
+before Start so legacy restart and judge adoption can exclude it even before
+the attempt is bound. Submission, grants, attempts and physical results live in
+the fleet ledger. Recoverable reads that history by request ID in its snapshot.
+Fleet dispatch and proof filing are separate commits. Reconcile a submitted
+request with Warden before launching anything. Start validates the physical
+attempt and binds its run. A local non-Warden attempt still requires the
+existing graph's physical ownership checks.
+
+RunWork.State distinguishes reserved, submitted, running, lost and completed
+work. Remaining includes absent members and explicit gaps in reports. Retain accepts disjoint
+reports for an attempt and at most one cost. Recover takes a filed recovery
+decision with action lost, resume, cancel or replace. For replace, include a
+next-generation execution request for the remaining members in the same
+append. The previous generation retires before insertion. Prior observations
+stay in the work history and existing verdict records are unchanged.
+
+Complete includes the matching execution result in its append. Completed work
+with attached owners stays discoverable after reopen, including the interval
+before any receiver writes its own applicability result and explicit link.
+Delivery must use stable receiving write IDs. Recovery can return already
+delivered work and callers must check the receiving ledger. Detach remains
+possible during that interval. Cancellation blocks further citations by that
+consumer. It does not erase historical decisions or stop a process outside
+SQLite. The coordinator reconciles the last owner's cancellation with Warden.
+
 ## Judgment and test seams
 
 Responder.Decide receives an R1 request record and exact authorized citations.
@@ -79,4 +118,4 @@ Start tests with enginehost.StagedProofRuns or proof.UnavailableRuns. Replace
 individual interfaces with a controlled executor, resolver, ownership store or
 RespondFunc. Use explicit callbacks and generations to order events. Every
 uninstalled service returns ErrUnavailable. store.ProofRunStore is the staged
-transaction adapter. It installs no behavior on the existing Store.
+transaction adapter. Legacy adoption excludes proof-owned runs, including retired attempts.

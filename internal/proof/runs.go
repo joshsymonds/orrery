@@ -16,9 +16,10 @@ func RunConsumerKey(c *v1.ProofRecord_Consumer) (string, error) {
 
 // RunAuthority comes from the host, never from a model answer.
 type RunAuthority struct {
-	Access    Access
-	Isolation string
-	Fresh     bool
+	Access      Access
+	Isolation   string
+	Fresh       bool
+	Independent bool
 	// FreshnessID identifies this authorized invocation when fresh work is required.
 	FreshnessID string
 }
@@ -81,6 +82,13 @@ type Ownership struct {
 
 // RunWork keeps the original source even after its last consumer detaches.
 type RunWork struct {
+	State         string
+	WardenRequest string
+	WardenGrant   string
+	WardenAttempt string
+	WardenResult  string
+	Remaining     []string
+	Completed     *v1.ProofRecord_Executed
 	Fence
 	Source       MemberSet
 	Attempt      *v1.ProofRecord_Attempt
