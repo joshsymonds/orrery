@@ -312,11 +312,31 @@ func TestProjectRunner_RepoProjectFileParses(t *testing.T) {
 	if _, err = pools.Parse(path, data); err != nil {
 		t.Fatalf("pools.Parse error = %v, want nil", err)
 	}
+	if len(runners) != 0 {
+		t.Fatalf("active project runners = %+v, want none", runners)
+	}
+
+	// Pinned projects at 9b8d3c0e3 still need the historical runner table.
+	const historical = `[[release.runners]]
+name = "box"
+argv = ["scripts/gate-remote.sh"]
+note = "A capture sent to box runs wherever there is room, its own host included: orreryd places it on the machine with the most free cores among those it may use. Use it for module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
+machines = ["orrery-gate", "home"]
+machine_env = "ORRERY_GATE_DEST"
+`
+	runners, err = ParseProjectRunners([]byte(historical))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(runners) != 1 || runners[0].Name != "box" {
 		t.Fatalf("ParseProjectRunners = %+v, want one runner named box", runners)
 	}
 	if !slices.Equal(runners[0].Argv, []string{"scripts/gate-remote.sh"}) {
 		t.Errorf("box argv = %q, want [scripts/gate-remote.sh]", runners[0].Argv)
+	}
+	if !slices.Equal(runners[0].Machines, []string{"orrery-gate", "home"}) ||
+		runners[0].MachineEnv != "ORRERY_GATE_DEST" {
+		t.Fatalf("historical box destination = %+v", runners[0])
 	}
 }
 

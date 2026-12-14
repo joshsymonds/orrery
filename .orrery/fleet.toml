@@ -1,0 +1,54 @@
+# Exact work at the requesting commit. Routes are alternatives, not a placement order.
+version = 1
+
+[profiles.check]
+argv = ["scripts/in-devenv", "-c", "just check"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/check.json", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.check_changed]
+argv = ["scripts/in-devenv", "-c", "just check-changed"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/check-changed.json", "test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.capture]
+argv = ["scripts/in-devenv", "-c", "go test -count=1 -v -run 'TestFleetR9_' ./internal/... ./cmd/..."]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
+
+[profiles.command]
+argv = ["just", "check-changed"]
+tree = "."
+base = "commit"
+edits = []
+locality = "portable"
+routes = [{class = "home", name = "fixed"}, {class = "orrery-gate", name = "spot"}]
+toolchain = {lock = "devenv.lock", entry = "devenv", cache = "attempt"}
+inputs = {portable = [], site_bound = []}
+outputs = {paths = ["test-artifacts/diagnostic.dump"], max_bytes = 268435456, return = "return", dump = "return"}
+capabilities = {platform = "linux-amd64", tools = ["nix", "devenv", "just"]}
+exclusive = {host = false, device = false, resources = []}
