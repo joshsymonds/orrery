@@ -1,0 +1,265 @@
+package enginehost
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+// Task proof boundaries. The initial observation never satisfies the isolated
+// witness. Both witness and candidate are keyed by the solution revision.
+const (
+	TaskBaseline  = "task-baseline"
+	TaskGate      = "task-gate"
+	TaskWitness   = "task-witness"
+	TaskCandidate = "task-candidate"
+)
+
+// TaskProofRequest identifies the lifecycle inputs to the trusted stage driver.
+// Run and Baseline are existing gatherer links, never verdicts.
+type TaskProofRequest struct {
+	Change      string        `json:"change"`
+	Task        string        `json:"task"`
+	Base        string        `json:"base"`
+	Candidate   string        `json:"candidate"`
+	Stage       string        `json:"stage"`
+	Gate        string        `json:"gate"`
+	GateDigest  string        `json:"gateDigest"`
+	Step        string        `json:"step"`
+	Run         string        `json:"run"`
+	Witness     string        `json:"witness"`
+	Baseline    string        `json:"baseline"`
+	Requirement string        `json:"requirement"`
+	Amender     string        `json:"amender"`
+	Version     int64         `json:"version"`
+	Try         int64         `json:"try"`
+	Generation  int64         `json:"generation"`
+	Rerun       int64         `json:"rerun"`
+	Round       int64         `json:"round"`
+	Amendment   int64         `json:"amendment"`
+	Slot        *uint32       `json:"slot"`
+	Item        evidence.Item `json:"item"`
+}
+
+// TaskProofResolver reads the retained policy and live authority. An explicit Unbound plan
+// means legacy work or an unrelated explicit gate. An activated evidence slot
+// needs a plan even when the selection finds no applicable regression work.
+// PrepareStage drives the reviewed inventory including witness assessment.
+type TaskProofResolver interface {
+	ResolveTaskProof(context.Context, TaskProofRequest) (*TaskProofPlan, error)
+}
+
+// TaskProofPlan supplies the trusted portion of the receiver and the complete
+// due inventory. Lifecycle fields are set by the caller.
+type TaskProofPlan struct {
+	Unbound     bool
+	Spec        proof.ActivationSpec
+	Authority   proof.RunAuthority
+	Binding     proof.StageBinding
+	Obligations []string
+}
+
+// TaskPlan resolves a policy before a gate is installed or evidence is credited.
+func (s ProofStages) TaskPlan(ctx context.Context, req TaskProofRequest) (*TaskProofPlan, error) {
+	if req.Item.AfterRelease && req.Amendment != 0 {
+		return &TaskProofPlan{Unbound: true}, nil
+	}
+	switch driver := s.StageService.(type) {
+	case nil, proof.UnavailableStages:
+		return &TaskProofPlan{Unbound: true}, nil
+	case TaskProofResolver:
+		plan, err := driver.ResolveTaskProof(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", req.Stage, err)
+		}
+		if plan == nil {
+			return nil, proof.ErrUnavailable
+		}
+		if !plan.Unbound && !req.Item.AfterRelease &&
+			(plan.Binding.Stage != req.Stage || plan.Binding.Gate != req.Gate || plan.Binding.Scope.AfterRelease || len(plan.Obligations) == 0) {
+			return nil, fmt.Errorf("%s binding: %w", req.Stage, proof.ErrInvalid)
+		}
+		return plan, nil
+	default:
+		return nil, proof.ErrUnavailable
+	}
+}
+
+func (req TaskProofRequest) activation(spec proof.ActivationSpec) (proof.ActivationSpec, error) {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return spec, fmt.Errorf("encode task proof: %w", err)
+	}
+	spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(append(data, spec.InputDigest...)))
+	spec.Change, spec.ExecutionBase, spec.Candidate = req.Change, req.Base, req.Candidate
+	spec.Task, spec.TaskVersion, spec.Try, spec.Slot = req.Task, req.Version, req.Try, req.Slot
+	spec.Attempt, spec.Generation, spec.Round = req.Rerun, req.Generation, req.Round
+	if req.Amendment != 0 {
+		spec.Node = fmt.Sprintf("amendment/%s/A%d", req.Requirement, req.Amendment)
+	}
+	return spec, nil
+}
+
+// RequireTaskProof re-enters the same durable stage after a restart. Only
+// exact receiver progress counts. Missing work cannot be inferred from exit 0.
+func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest, plan *TaskProofPlan) (string, error) {
+	if plan == nil || plan.Unbound || req.Item.AfterRelease || s.StageService == nil {
+		return "", proof.ErrUnavailable
+	}
+	spec, err := req.activation(plan.Spec)
+	if err != nil {
+		return "", err
+	}
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return "", fmt.Errorf("freeze %s: %w", req.Stage, err)
+	}
+	key, err := s.PrepareStage(ctx, plan.Authority, spec, plan.Binding)
+	if err != nil {
+		return "", fmt.Errorf("prepare %s: %w", req.Stage, err)
+	}
+	if key.Activation != activation || key.Gate != req.Gate || key.Stage != req.Stage {
+		return "", proof.ErrStale
+	}
+	rows, err := s.InspectDelivery(ctx, plan.Authority, activation)
+	if err != nil {
+		return "", fmt.Errorf("inspect %s: %w", req.Stage, err)
+	}
+	if checkErr := req.check(key, plan.Obligations, rows); checkErr != nil {
+		return key.Key(), checkErr
+	}
+	if req.Stage == TaskWitness {
+		return witnessIdentity(key, rows), nil
+	}
+	return key.Key(), nil
+}
+
+func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof.StageProgress) error {
+	seen := make(map[string]bool)
+	for _, progress := range rows {
+		if progress.Key != key {
+			continue
+		}
+		if seen[progress.Obligation] || !progress.Resolved() {
+			return fmt.Errorf(
+				"%s %s %s: %s: %w",
+				req.Stage,
+				progress.Obligation,
+				progress.Disposition,
+				progress.Explanation,
+				proof.ErrUnavailable,
+			)
+		}
+		seen[progress.Obligation] = true
+		if progress.Disposition == proof.Inapplicable {
+			if req.Stage != TaskGate {
+				return fmt.Errorf("%s requires witness credit: %s", progress.Obligation, progress.Explanation)
+			}
+			continue
+		}
+		if err := req.verdict(progress); err != nil {
+			return err
+		}
+	}
+	for _, id := range due {
+		if !seen[id] {
+			return fmt.Errorf("%s missing %s: %w", req.Stage, id, proof.ErrUnavailable)
+		}
+	}
+	return nil
+}
+
+func (req TaskProofRequest) matchReceiver(progress proof.StageProgress) error {
+	pair := progress.Verdicts
+	receiver := pair.GetReceiver()
+	if receiver.GetScope().GetChange() != req.Change || receiver.GetObligation() != progress.Obligation ||
+		receiver.GetTask() != req.Task || receiver.GetTaskVersion() != req.Version || receiver.GetTaskTry() != req.Try ||
+		(req.Slot != nil && (receiver.Slot == nil || *receiver.Slot != *req.Slot)) {
+		return proof.ErrStale
+	}
+	return req.matchPhase(receiver)
+}
+
+func (req TaskProofRequest) matchPhase(receiver *v1.ProofRecord_Consumer) error {
+	candidate := req.Candidate
+	if req.Stage == TaskWitness {
+		candidate = req.Base
+	}
+	if req.Stage == TaskCandidate && receiver.GetPhase() != evidence.PhaseGreen {
+		return proof.ErrStale
+	}
+	if (req.Stage == TaskBaseline || req.Stage == TaskWitness) && receiver.GetPhase() != evidence.PhaseRed {
+		return proof.ErrStale
+	}
+	if receiver.GetScope().GetCandidate() != candidate {
+		return proof.ErrStale
+	}
+	if req.Requirement != "" && receiver.GetRequirement() != req.Requirement {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
+	if err := req.matchReceiver(progress); err != nil {
+		return err
+	}
+	execution, assertion := progress.Verdicts.Execution, progress.Verdicts.Assertion
+	ok := execution.Outcome == v1.ProofRecord_OUTCOME_SUCCEEDED
+	// A discriminating defect fails in isolation. Direct evidence and
+	// independent preservation controls can execute successfully there.
+	if req.Stage == TaskBaseline {
+		// The initial run records what was observed even if the assertion already held.
+		return nil
+	}
+	if req.Stage == TaskWitness {
+		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
+	}
+	if !ok || assertion.Outcome != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		return fmt.Errorf("%s %s execution %s (%s), assertion %s (%s), verdict %s", req.Stage, progress.Obligation,
+			execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID)
+	}
+	if len(execution.ObservationIds) == 0 || len(execution.ExpectationIds) == 0 ||
+		!slices.Equal(execution.ObservationIds, assertion.ObservationIds) ||
+		!slices.Equal(execution.ExpectationIds, assertion.ExpectationIds) {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+// RequireSolution requires a discriminating pre-fix assessment for this
+// candidate before it may receive credit. The observation at task start
+// remains available to the driver as a link only.
+func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, plan *TaskProofPlan) error {
+	witness := req
+	witness.Stage = TaskWitness
+	before, err := s.TaskPlan(ctx, witness)
+	if err != nil {
+		return err
+	}
+	req.Witness, err = s.RequireTaskProof(ctx, witness, before)
+	if err != nil {
+		return fmt.Errorf("pre-fix witness: %w", err)
+	}
+	_, err = s.RequireTaskProof(ctx, req, plan)
+	return err
+}
+
+// Reassessment on the same tree can replace a verdict. Bind candidate
+// credit to the exact pre-fix decisions as well as to the test inputs.
+func witnessIdentity(key proof.StageKey, rows []proof.StageProgress) string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.Key == key {
+			ids = append(ids, row.VerdictID)
+		}
+	}
+	slices.Sort(ids)
+	return fmt.Sprintf("%s/%x", key.Key(), sha256.Sum256([]byte(fmt.Sprintf("%q", ids))))
+}

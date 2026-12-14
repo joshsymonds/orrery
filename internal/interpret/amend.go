@@ -106,7 +106,7 @@ func (r *Runner) settleOnPass(
 	amended store.EvidenceAmendment,
 ) (bool, error) {
 	for {
-		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())
+		err := r.settleProvedAmendment(ctx, epic, amended)
 		switch {
 		case err == nil, errors.Is(err, store.ErrAmendmentDeferred):
 			return false, nil
@@ -189,7 +189,7 @@ func (r *Runner) driveAmendment(ctx context.Context, epic store.ChangeRow, amend
 // pass.
 func (r *Runner) settleAmendment(ctx context.Context, epic store.ChangeRow, amended store.EvidenceAmendment) error {
 	for {
-		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())
+		err := r.settleProvedAmendment(ctx, epic, amended)
 		switch {
 		case err == nil, errors.Is(err, store.ErrAmendmentDeferred):
 			return nil
@@ -315,6 +315,78 @@ func (r *Runner) amendmentRepro(ctx context.Context, epic store.ChangeRow, amend
 	}
 	if _, err = r.checks.Run(ctx, check); err != nil {
 		return fmt.Errorf("run reproduction of amendment %d: %w", amended.Seq, err)
+	}
+	return nil
+}
+
+// settleProvedAmendment keeps the store's existing amendment authorization
+// and transitions. Only the already authorized amendment row supplies an item.
+func (r *Runner) settleProvedAmendment(
+	ctx context.Context,
+	epic store.ChangeRow,
+	amended store.EvidenceAmendment,
+) error {
+	req := enginehost.TaskProofRequest{
+		Change:      epic.ID,
+		Requirement: amended.Requirement,
+		Amendment:   amended.Seq,
+		Amender:     amended.Amender,
+		Base:        amended.Base,
+		Candidate:   amended.Base,
+		Stage:       enginehost.TaskBaseline,
+		Run:         amended.RedRun,
+		Item:        amended.Item,
+		Rerun:       amended.RedAttempt,
+	}
+	phase := evidence.PhaseRed
+	if amended.State == store.AmendmentCapturing {
+		req.Stage, req.Candidate, req.Run, req.Baseline, req.Rerun = enginehost.TaskCandidate, amended.StoredBase, amended.GreenRun, amended.RedRun, amended.GreenAttempt
+		phase = evidence.PhaseGreen
+	}
+	plan, err := r.proofStages.TaskPlan(ctx, req)
+	if err != nil {
+		return fmt.Errorf("resolve amendment A%d: %w", amended.Seq, err)
+	}
+	if !plan.Unbound {
+		if proofErr := r.checkAmendmentProof(ctx, req, plan, phase); proofErr != nil {
+			return proofErr
+		}
+	}
+	if settleErr := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now()); settleErr != nil {
+		return fmt.Errorf("settle amendment: %w", settleErr)
+	}
+	return nil
+}
+
+func (r *Runner) checkAmendmentProof(
+	ctx context.Context,
+	req enginehost.TaskProofRequest,
+	plan *enginehost.TaskProofPlan,
+	phase string,
+) error {
+	var err error
+
+	if req.Amender == store.AmenderPlanner && plan.Spec.Authorized.Plan != 0 {
+		return fmt.Errorf("amendment A%d needs an authorized Plan revision", req.Amendment)
+	}
+	run, readErr := r.store.EvidenceRun(ctx, req.Run)
+	if readErr != nil {
+		return fmt.Errorf("read amendment A%d: %w", req.Amendment, readErr)
+	}
+	if run.Ended.IsZero() {
+		return store.ErrAmendmentDeferred
+	}
+	if run.Epic != req.Change || run.Item != req.Requirement || run.Revision != req.Candidate || run.Phase != phase ||
+		!evidence.Current(run.Spec, req.Item) {
+		return fmt.Errorf("stale amendment A%d run %s", req.Amendment, req.Run)
+	}
+	if phase == evidence.PhaseRed {
+		_, err = r.proofStages.RequireTaskProof(ctx, req, plan)
+	} else {
+		err = r.proofStages.RequireSolution(ctx, req, plan)
+	}
+	if err != nil {
+		return fmt.Errorf("amendment A%d: %w", req.Amendment, err)
 	}
 	return nil
 }

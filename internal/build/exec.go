@@ -164,7 +164,7 @@ func (r *Runner) checkRefs(ctx context.Context, epic store.ChangeRow, view View,
 func (r *Runner) startRun(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	// All proofs share a task label. Request a fresh ruling even if another proof used identical inputs.
-	fresh := view.Task.Build.Rerun > 0 || len(view.Task.AdditionalEvidence) > 0
+	fresh := view.staged || view.Task.Build.Rerun > 0 || len(view.Task.AdditionalEvidence) > 0
 	_, err := r.evidence.RunTask(ctx, action.ID, epic.ID, seq, action.Revision, action.Phase, fresh)
 	if errors.Is(err, enginehost.ErrEvidenceRefused) {
 		return r.execute(ctx, epic, view, startFault(view, err))

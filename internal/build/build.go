@@ -76,6 +76,8 @@ const (
 // order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
 // unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
 type View struct {
+	staged       bool
+	proofFailure string
 	Epic         string
 	Paused       bool
 	Parked       bool

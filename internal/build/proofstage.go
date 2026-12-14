@@ -1,0 +1,126 @@
+package build
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func taskReceiver(change string, task store.ChangeTask) enginehost.TaskProofRequest {
+	build := task.Build
+	if build.ProofPos < 0 || build.ProofPos > math.MaxUint32 {
+		return enginehost.TaskProofRequest{}
+	}
+	slot := uint32(build.ProofPos)
+	return enginehost.TaskProofRequest{Change: change, Task: taskLabel(task.Seq), Version: task.Version,
+		Try: max(1, build.Attempt), Slot: &slot, Generation: task.Generation, Rerun: build.Rerun, Base: build.Base}
+}
+
+func (r *Runner) bindTaskGate(
+	ctx context.Context,
+	start *enginehost.StepStart,
+	task store.ChangeTask,
+	gate gates.Gate,
+) error {
+	req := taskReceiver(start.Epic, task)
+	req.Stage, req.Gate, req.Step = enginehost.TaskGate, gate.Name, start.ID
+	req.GateDigest = keyOf(gate)
+	plan, err := r.proofStages.TaskPlan(ctx, req)
+	if err != nil {
+		return fmt.Errorf("bind gate %s: %w", gate.Name, err)
+	}
+	if plan.Unbound {
+		start.CommandGate = &gate
+		return nil
+	}
+	start.ProofGate = &req
+	start.TaskStages = r.proofStages
+	return nil
+}
+
+func evidenceReceiver(change string, task store.ChangeTask, id string) enginehost.TaskProofRequest {
+	req := taskReceiver(change, task)
+	req.Run = id
+	req.Item = task.RunItem(task.Build.Stage)
+	if task.Build.Stage == StageRed {
+		req.Stage, req.Candidate = enginehost.TaskBaseline, req.Base
+		if checking, ok := task.Checking(); ok {
+			req.Version = checking.Version
+		}
+	} else {
+		req.Stage, req.Candidate = enginehost.TaskCandidate, task.Build.Revision
+		if red := task.ProofRed(); red != nil {
+			req.Baseline = red.ID
+		}
+	}
+	return req
+}
+
+// readTaskProof uses the gatherer's existing run as physical evidence. A test
+// item's isolated witness belongs to the stage driver, so it replaces the
+// advisory legacy reproduction. Capture-only items use the same direct path.
+func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error {
+	req := evidenceReceiver(view.Epic, view.Task, id)
+	plan, err := r.proofStages.TaskPlan(ctx, req)
+	if err != nil {
+		return fmt.Errorf("resolve task evidence %s: %w", id, err)
+	}
+	if plan.Unbound {
+		return nil
+	}
+	view.staged = true
+	if req.Item.AfterRelease || unitStopped(*view) || view.Task.Build.Held != "" {
+		return nil
+	}
+	run := view.Run
+	if run == nil || run.Ended.IsZero() {
+		return nil
+	}
+	if !currentProofRun(run, req, view.Task.Build.Stage) {
+		return fmt.Errorf("task proof run %s: %w", id, proof.ErrStale)
+	}
+	return r.assessTaskProof(ctx, view, req, plan)
+}
+
+func (r *Runner) assessTaskProof(
+	ctx context.Context,
+	view *View,
+	req enginehost.TaskProofRequest,
+	plan *enginehost.TaskProofPlan,
+) error {
+	run := view.Run
+	id := run.ID
+	if store.EnvironmentExited(run.Exit, run.TimedOut) {
+		return nil
+	}
+	if req.Stage == enginehost.TaskBaseline {
+		if _, err := r.proofStages.RequireTaskProof(ctx, req, plan); err != nil {
+			return fmt.Errorf("baseline %s: %w", id, err)
+		}
+		return nil
+	}
+	if run.NotCaptured != "" || (run.Verdict != "" && !run.Passed) {
+		return nil
+	}
+	err := r.proofStages.RequireSolution(ctx, req, plan)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, proof.ErrUnavailable) || ctx.Err() != nil {
+		return fmt.Errorf("solution %s: %w", id, err)
+	}
+	view.proofFailure = err.Error()
+	return nil
+}
+
+func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, phase string) bool {
+	return run.Epic == req.Change && run.Item == req.Task && run.Revision == req.Candidate &&
+		run.Phase == phase && run.ID == req.Run && evidence.Current(run.Spec, req.Item)
+}

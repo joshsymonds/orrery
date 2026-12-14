@@ -27,7 +27,7 @@ func (task ChangeTask) ProofRed() *EvidenceRun {
 }
 
 // KeepProof records the run just decided. ProofRuns is the extra reds and greens, each a comma-separated list of
-// hex ids, separated by '/'. Runs arrive in proof order; a new primary starts that phase's list over.
+// hex ids (empty for a deferred proof), separated by '/'. Runs arrive in proof order; a new primary starts that phase's list over.
 func (build *TaskBuild) KeepProof(id string) {
 	reds, greens, _ := strings.Cut(build.ProofRuns, "/")
 	if build.Stage == evidence.PhaseRed {
@@ -36,20 +36,20 @@ func (build *TaskBuild) KeepProof(id string) {
 			build.ProofRuns = ""
 			return
 		}
-		reds = appendProof(reds, id)
+		reds = appendProof(reds, id, build.ProofPos)
 	} else {
 		if build.ProofPos == 0 {
 			build.GreenRun = id
 			greens = ""
 		} else {
-			greens = appendProof(greens, id)
+			greens = appendProof(greens, id, build.ProofPos)
 		}
 	}
 	build.ProofRuns = strings.TrimSuffix(reds+"/"+greens, "/")
 }
 
-func appendProof(ids, id string) string {
-	if ids == "" {
+func appendProof(ids, id string, pos int64) string {
+	if pos == 1 {
 		return id
 	}
 	return ids + "," + id
@@ -103,6 +103,9 @@ func (task ChangeTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Quer
 	for pos, id := range strings.Split(ids, ",") {
 		if pos >= len(task.AdditionalEvidence) {
 			return fmt.Errorf("task %d: run %s has no additional proof", task.Seq, id)
+		}
+		if id == "" && task.AdditionalEvidence[pos].AfterRelease {
+			continue
 		}
 		run, err := taskRunOf(ctx, queries, id)
 		if err != nil {
