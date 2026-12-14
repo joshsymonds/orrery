@@ -271,8 +271,8 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		}
 		return nil
 	}
-	if err = driver.checkApplication(ctx, owner, applied.Id); err != nil {
-		return err
+	if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+		return checkErr
 	}
 	review := &v1.ProofRecord_Review{
 		ObservationIds:  []string{obs.Id},
@@ -328,8 +328,8 @@ func (driver *runDriver) fileReview(
 	if err != nil {
 		return err
 	}
-	if err = driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); err != nil {
-		return err
+	if checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId); checkErr != nil {
+		return checkErr
 	}
 	_, err = driver.host.Ledger.AppendAuthorizedProofs(ctx, driver.auth.Access, event.Write)
 	if err != nil {
