@@ -1988,6 +1988,50 @@ type PromptState struct {
 	State     string
 }
 
+type ProofLink struct {
+	ID       string
+	FromID   string
+	ToID     string
+	Relation string
+}
+
+type ProofOutput struct {
+	ObservationID string
+	Run           string
+	Kind          string
+	Name          string
+}
+
+type ProofPin struct {
+	ChangeID  string
+	Version   int64
+	GitObject string
+	Sha256    string
+	PinJson   []byte
+}
+
+type ProofRecord struct {
+	ID              string
+	WriteSeq        int64
+	Version         int64
+	Kind            string
+	RequestID       string
+	Contract        string
+	ContractVersion int64
+	Plan            int64
+	Requirement     string
+	RecordPb        []byte
+}
+
+type ProofWrite struct {
+	Seq              int64
+	ChangeID         string
+	WriteID          string
+	Digest           string
+	Previous         int64
+	DeliverySnapshot string
+}
+
 type PushedAccountNotice struct {
 	AccountKey string
 	Time       int64
