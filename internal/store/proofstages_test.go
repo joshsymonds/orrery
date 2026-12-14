@@ -22,13 +22,22 @@ func namedStageFixture(
 	stage string,
 ) (traceFixture, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding) {
 	t.Helper()
+	return phaseStageFixture(t, stage, evidence.PhaseGreen, storedProofSource{})
+}
+
+func phaseStageFixture(
+	t *testing.T,
+	stage, phase string,
+	source proof.DeclarationReader,
+) (traceFixture, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding) {
+	t.Helper()
 	st := graphStore(t)
 	plan := decideGraph(t, st, graphProposal()).Plan
 	rows := executionRows(t, plan.Changes...)
 	row := &rows[0]
 	decl, err := proof.Resolve(
 		t.Context(),
-		storedProofSource{},
+		source,
 		proof.ResolveRequest{Repository: row.Repository, Host: row.Host, Base: row.Base, Authority: "reviewed"},
 	)
 	if err != nil {
@@ -50,7 +59,7 @@ func namedStageFixture(
 			Target:     plan.Changes[0].Target,
 		},
 	}
-	data := []byte("version=1\n[[bindings]]\nstage='" + stage + "'\nscope={required=true,phases=['green']}\n")
+	data := []byte("version=1\n[[bindings]]\nstage='" + stage + "'\nscope={required=true,phases=['" + phase + "']}\n")
 	pin, err := proof.PinStages(&f.pin, "stage-object", data)
 	if err != nil {
 		t.Fatal(err)

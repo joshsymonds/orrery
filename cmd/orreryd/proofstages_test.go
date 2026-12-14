@@ -158,6 +158,18 @@ func activationChange(
 	peers ...string,
 ) store.ChangeRow {
 	t.Helper()
+	return activationDelivery(t, p, pin, stages, nil, peers...)
+}
+
+func activationDelivery(
+	t *testing.T,
+	p *productionStages,
+	pin *proof.Pin,
+	stages *proof.StagePin,
+	gates []store.EpicGate,
+	peers ...string,
+) store.ChangeRow {
+	t.Helper()
 	ctx := t.Context()
 	st := p.st
 	const design = "proof-activation"
@@ -248,6 +260,7 @@ func activationChange(
 		Phase:       "accepted",
 		ProofPin:    pin,
 		ProofStages: stages,
+		Gates:       gates,
 	}
 	row.Workflow.Name = store.DefaultWorkflowName
 	spec, err := store.DeliverySpecification(plan.Plan.Changes[0])
@@ -281,7 +294,7 @@ func activationChange(
 	); err != nil {
 		t.Fatal(err)
 	}
-	if len(peers) > 0 {
+	if len(peers) > 0 || len(gates) > 0 {
 		return row
 	}
 	t.Run("planned task", func(t *testing.T) { activationTask(t, p, id, pin.Base) })
@@ -403,7 +416,7 @@ func (f *activationPlacement) Resolve(
 ) (proof.ResolvedInputs, error) {
 	m := proto.CloneOf(in.Requested)
 	m.Tree = "controlled-tree"
-	m.Coverage.Members = []string{"whole-lint"}
+	m.Coverage.Members = []string{in.Receiver.Obligation}
 	inputs := make([]*v1.ProofRecord_Input, 0, 3)
 	for _, name := range []string{"base", "candidate", "devenv"} {
 		inputs = append(
@@ -420,6 +433,11 @@ func (f *activationPlacement) Resolve(
 	m.SelectionBases, m.Environment, m.Config, m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs, inputs, inputs, inputs
 	if f.sources != nil {
 		m.Sources = f.sources
+	}
+	if in.Receiver.Task != "" {
+		input := proto.CloneOf(inputs[0])
+		input.Name = "accepted claim authority and witnesses"
+		m.External = append(m.External, input)
 	}
 	digest, err := proof.ManifestDigest(m)
 	if err != nil {
@@ -523,7 +541,7 @@ func activationJudgment(request *proof.Record) *proof.Record {
 			Reason:         "Completed with zero exit",
 			ObservationIds: review.ObservationIds,
 			ExpectationIds: review.ExpectationIds,
-			Members:        []string{"whole-lint"},
+			Members:        []string{req.Receiver.Obligation},
 		}
 		assertion := proto.CloneOf(execution)
 		assertion.Reason = "Report records no lint findings"
@@ -571,6 +589,7 @@ func (f *activationPlacement) Observe(
 	}
 	const passed = v1.ProofRecord_OUTCOME_SUCCEEDED
 	out := &v1.ProofRecord_Output{Run: attempt.Run, Kind: "log", Sha256: digest, Size: &size, Integrity: passed}
+	member := work.Source.Inputs.Receiver.Obligation
 	observation := &v1.ProofRecord_Observation{
 		AttemptId:  attempt.AttemptId,
 		ManifestId: attempt.ManifestId,
@@ -579,12 +598,12 @@ func (f *activationPlacement) Observe(
 		Coverage: &v1.ProofRecord_Coverage{
 			Kind:    "reported",
 			Basis:   attempt.AttemptId,
-			Members: []string{"whole-lint"},
+			Members: []string{member},
 		},
 		Members: []*v1.ProofRecord_Member{
 			{
-				Name:    "whole-lint",
-				Witness: "whole-lint",
+				Name:    member,
+				Witness: member,
 				State:   passed,
 				Reason:  "no lint findings",
 				Outputs: []*v1.ProofRecord_Output{out},
