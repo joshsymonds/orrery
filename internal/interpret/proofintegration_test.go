@@ -1,0 +1,254 @@
+package interpret
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type compositionFixture struct {
+	Store
+	proof.UnavailableStages
+	epic              store.ChangeRow
+	spec              proof.ActivationSpec
+	key, prior        proof.StageKey
+	mode              string
+	batch             store.BatchEnd
+	syncEnd           store.TakeMainEnd
+	composed, failure string
+}
+
+func newComposition(t *testing.T) (*compositionFixture, Action) {
+	t.Helper()
+	repo, _ := nodeRepo(t)
+	var policy strings.Builder
+	policy.WriteString("version=1\n")
+	for _, stage := range []string{"integrate", "round", "take_main"} {
+		fmt.Fprintf(&policy, "[[bindings]]\nstage=%q\ngate='check'\n[bindings.scope]\nphases=['check']\n", stage)
+	}
+	nodeWrite(t, repo, proof.StagePolicyPath, policy.String())
+	nodeGit(t, repo, "add", proof.StagePolicyPath)
+	nodeGit(t, repo, "commit", "-qm", "policy")
+	base := nodeGit(t, repo, "rev-parse", "HEAD")
+	nodeGit(t, repo, "branch", nodeBranchName, base)
+	nodeGit(t, repo, "commit", "--allow-empty", "-qm", "composition")
+	head := nodeGit(t, repo, "rev-parse", "HEAD")
+	scope := proof.Scope{Required: true, Phases: []string{"check"}}
+	pin := &proof.Pin{
+		Repository: repo,
+		Base:       base,
+		Authority:  "reviewed",
+		SHA256:     "declaration",
+		Effective: proof.Declaration{
+			Obligations: []proof.Obligation{{ID: "regression", Scope: scope}, {ID: "solution", Scope: scope},
+				{ID: "optional", Scope: proof.Scope{Phases: scope.Phases}},
+				{ID: "published", Scope: proof.Scope{AfterRelease: true, Phases: scope.Phases}}}},
+	}
+	data, found, err := enginehost.ReadStagePolicy(t.Context(), nil, pin)
+	if err != nil || !found {
+		t.Fatal(found, err)
+	}
+	stages, err := proof.PinStages(pin, nodeGit(t, repo, "rev-parse", base+":"+proof.StagePolicyPath), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &compositionFixture{
+		epic: store.ChangeRow{ID: runEpic, Repository: repo, Base: base, StoredBase: base, ProofPin: pin,
+			ProofStages: stages,
+			Tasks:       []store.ChangeTask{{Seq: 1, Requirements: []string{"A"}, Contributes: []string{"B"}}}},
+	}
+	run := store.NodeRun{Path: "compose", ID: "run", Attempt: 1, Revision: head,
+		Result: fmt.Sprintf(`{"base":%q,"composed":[{"task":1,"commit":%q}]}`, base, head)}
+	return f, Action{Run: run, Path: run.Path, Output: "checks passed"}
+}
+
+func (f *compositionFixture) runner() *Runner { return New(Config{Store: f, ProofStages: f}) }
+func (f *compositionFixture) Epic(context.Context, string) (store.ChangeRow, error) {
+	return f.epic, nil
+}
+func (f *compositionFixture) EpicFlow(context.Context, string) (store.EpicFlow, error) {
+	return store.EpicFlow{Epic: f.epic}, nil
+}
+func (*compositionFixture) LabelledSteps(context.Context, string, string) ([]store.StepRow, error) {
+	return nil, nil
+}
+func (f *compositionFixture) Delivery(_ context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error) {
+	if req.Change != f.epic.ID {
+		return nil, proof.ErrForbidden
+	}
+	return &v1.DeliveryRecord{
+		Contract:  "contract",
+		Version:   2,
+		Snapshot:  "snapshot",
+		Design:    "design",
+		Decisions: []*v1.DeliveryDecision{{Action: "begin", Version: 1, Plan: 1}},
+		Plan: &v1.DeliveryPlan{
+			Revision: 2,
+			Changes:  []*v1.DeliveryChange{{Id: runEpic, AuthorizedVersion: 1, AuthorizedPlan: 1, Target: "main"}},
+		},
+	}, nil
+}
+func (*compositionFixture) DesignConversation(context.Context, string) (string, error) {
+	return "actor", nil
+}
+
+func (f *compositionFixture) EndBatch(
+	_ context.Context,
+	_ string,
+	end store.BatchEnd,
+	_ *store.NodeTrigger,
+	_ time.Time,
+) error {
+	f.batch = end
+	return nil
+}
+func (f *compositionFixture) EndTakeMain(_ context.Context, _ string, end store.TakeMainEnd, _ time.Time) error {
+	f.syncEnd = end
+	return nil
+}
+
+func (f *compositionFixture) ComposeIntegrateRound(
+	_ context.Context,
+	_, _ string,
+	_, _, _ int64,
+	_, result string,
+	_ time.Time,
+) error {
+	f.composed = result
+	return nil
+}
+
+func (f *compositionFixture) FailIntegrateRound(
+	_ context.Context,
+	_, _ string,
+	_, _, _ int64,
+	failure, _ string,
+	_ time.Time,
+) error {
+	f.failure = failure
+	return nil
+}
+
+func (f *compositionFixture) PrepareStage(
+	_ context.Context,
+	_ proof.RunAuthority,
+	spec proof.ActivationSpec,
+	b proof.StageBinding,
+) (proof.StageKey, error) {
+	a, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return proof.StageKey{}, err
+	}
+	f.spec = spec
+	f.key = proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
+	return f.key, nil
+}
+
+func (f *compositionFixture) InspectDelivery(
+	_ context.Context,
+	_ proof.RunAuthority,
+	a proof.Activation,
+) ([]proof.StageProgress, error) {
+	if a != f.key.Activation {
+		return nil, proof.ErrStale
+	}
+	key := f.key
+	if f.mode == "stale" {
+		key = f.prior
+	}
+	success := &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_SUCCEEDED}
+	control := proof.StageProgress{
+		Key:            key,
+		Obligation:     "regression",
+		Revision:       1,
+		Disposition:    proof.Settled,
+		RequestID:      "request",
+		ApplicationID:  "run",
+		VerdictID:      "review",
+		RevalidationID: "carried",
+		Verdicts:       &v1.ProofRecord_Verdicts{Execution: success, Assertion: success},
+	}
+	solution := control
+	solution.Verdicts = &v1.ProofRecord_Verdicts{Execution: success, Assertion: success}
+	solution.Obligation, solution.RevalidationID = "solution", ""
+	optional := solution
+	optional.Obligation = "optional"
+	switch f.mode {
+	case "omit":
+		return []proof.StageProgress{control, optional}, nil
+	case "waiting":
+		solution.Disposition = proof.Outstanding
+	case "scope":
+		optional.Disposition, optional.DecisionID, optional.Explanation = proof.Inapplicable, "scope", "unaffected by origin"
+	case "red":
+		solution.Verdicts.Assertion = &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_FAILED}
+	}
+	return []proof.StageProgress{control, solution, optional}, nil
+}
+
+func TestProofIntegrationStages(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	r := f.runner()
+	ctx := t.Context()
+	round := act
+	round.Tasks = []int64{2}
+	round.Items = []string{"compose", "1", "edited"}
+	if err := r.composeTaskRound(ctx, f.epic, round, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.key.Stage != "round" || f.spec.Candidate != "edited" || f.spec.ExecutionBase != f.epic.StoredBase ||
+		!strings.Contains(f.composed, "revalidation=carried") {
+		t.Fatalf("round %+v %s", f.spec, f.composed)
+	}
+	changed := round
+	changed.Run.Revision = "different parent"
+	target := compositionTarget{stage: proofRound, commit: "edited", task: 2, round: 1}
+	spec, err := r.compositionSpec(ctx, f.epic, changed, target)
+	if err != nil || spec.ResolutionDigest == f.spec.ResolutionDigest {
+		t.Fatal("round parent missing from proof identity", err)
+	}
+	f.prior, f.mode = f.key, "stale"
+	round.Items[1] = "2"
+	if err := r.composeTaskRound(ctx, f.epic, round, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.failure, "missing") || f.spec.Round != 2 {
+		t.Fatalf("prior round credited: %s", f.failure)
+	}
+	if err := r.advance(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.batch.Outcome != outcomeFailed || f.key.Stage != "integrate" {
+		t.Fatalf("stale batch %+v", f.batch)
+	}
+	old := f.key
+	act.Run.Attempt++
+	f.mode = "omit"
+	if err := r.advance(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.key == old || f.batch.Outcome != outcomeFailed || !strings.Contains(f.batch.Output, "solution missing") {
+		t.Fatalf("omission %+v", f.batch)
+	}
+	old = f.key
+	f.epic.Tasks[0].Contributes = []string{"C"}
+	f.mode = ""
+	if err := r.advance(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.key == old || f.batch.Outcome != outcomePassed || f.batch.Over != act.Run.Revision ||
+		!strings.Contains(
+			f.batch.Output,
+			"application=run",
+		) || !strings.Contains(f.batch.Output, "published due after release") {
+		t.Fatalf("batch %+v", f.batch)
+	}
+}

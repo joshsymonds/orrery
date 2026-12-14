@@ -274,14 +274,36 @@ func (g *proofGraph) liveNode(ctx context.Context, epic sqlcgen.Epic) error {
 		return proofLookupError(err)
 	}
 	if spec.TaskVersion != 0 || spec.Try != 0 || node.State != NodeRunning || node.Attempt != spec.Attempt ||
-		node.Round != spec.Round ||
 		node.Mark != spec.Generation {
 		return proof.ErrStale
 	}
-	if !stageCandidate(spec, epic, node) {
+	// Round checks run on the recorded merge before ComposeIntegrateRound
+	// installs it as the node revision. Inspection has no binding yet.
+	stage := g.owner.key.Stage
+	if node.Kind == integrateKind && (stage == "round" || stage == "" && node.Revision != spec.Candidate) {
+		return g.liveRound(ctx, epic, node)
+	}
+	if node.Round != spec.Round || !stageCandidate(spec, epic, node) {
 		return proof.ErrStale
 	}
 	return g.nodeSnapshot(ctx, epic, node)
+}
+
+func (g *proofGraph) liveRound(ctx context.Context, epic sqlcgen.Epic, node sqlcgen.EpicNodeRun) error {
+	spec := g.owner.spec
+	rounds, err := readIntegrateRounds(ctx, g.q, spec.Change)
+	if err != nil {
+		return err
+	}
+	for _, round := range rounds {
+		checked := node
+		checked.Revision = round.Head
+		if round.Path == node.Path && round.Attempt == node.Attempt && round.Round == spec.Round &&
+			round.Verdict == "merged" && round.Outcome == "" && spec.Provisional && stageCandidate(spec, epic, checked) {
+			return g.nodeSnapshot(ctx, epic, node, round)
+		}
+	}
+	return proof.ErrStale
 }
 
 func stageCandidate(spec proof.ActivationSpec, epic sqlcgen.Epic, node sqlcgen.EpicNodeRun) bool {
@@ -291,7 +313,9 @@ func stageCandidate(spec proof.ActivationSpec, epic sqlcgen.Epic, node sqlcgen.E
 	return spec.Candidate == firstCandidate(epic) && (node.Revision == "" || node.Revision == spec.Candidate)
 }
 
-func (g *proofGraph) nodeSnapshot(ctx context.Context, epic sqlcgen.Epic, node sqlcgen.EpicNodeRun) error {
+func (g *proofGraph) nodeSnapshot(
+	ctx context.Context, epic sqlcgen.Epic, node sqlcgen.EpicNodeRun, rounds ...IntegrateRound,
+) error {
 	spec := g.owner.spec
 	tasks, err := g.q.ListEpicTasks(ctx, spec.Change)
 	if err != nil {
@@ -304,6 +328,9 @@ func (g *proofGraph) nodeSnapshot(ctx context.Context, epic sqlcgen.Epic, node s
 	releases, err := g.q.ListEpicReleaseRuns(ctx, spec.Change)
 	if err != nil {
 		return proofLookupError(err)
+	}
+	if len(rounds) != 0 {
+		return g.owner.freezeRows(epic.Candidate, epic.ReleaseTag, node, batch, releases, rounds)
 	}
 	return g.owner.freezeRows(epic.Candidate, epic.ReleaseTag, node, batch, releases)
 }
