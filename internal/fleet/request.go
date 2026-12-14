@@ -108,6 +108,25 @@ func (binder LocalBinder) BindProfile(ctx context.Context, binding Binding) (*fl
 	if err != nil {
 		return nil, Profile{}, err
 	}
+	return resolved.bindProfile(binding)
+}
+
+// BindApprovedProfile reconstructs a request from a destination's trusted
+// snapshot without opening the origin repository on that machine.
+func (resolved Resolution) BindApprovedProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
+	if err := binding.validate(); err != nil {
+		return nil, Profile{}, err
+	}
+	sel := binding.Selection
+	if resolved.Source != sel.RequiredSource || resolved.Code.GetCommit() != sel.CodeCommit ||
+		sel.InstalledCommit != "" && resolved.Declaration.GetCommit() != sel.InstalledCommit ||
+		resolved.Source == projectSource && resolved.Declaration.GetCommit() != sel.CodeCommit {
+		return nil, Profile{}, errors.New("changed approved resolution")
+	}
+	return resolved.bindProfile(binding)
+}
+
+func (resolved Resolution) bindProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
 	name, profile, err := resolved.match(binding)
 	if err != nil {
 		return nil, Profile{}, err

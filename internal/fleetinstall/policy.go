@@ -1,0 +1,238 @@
+package fleetinstall
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+)
+
+// ObjectPin is a disclosure for one use, including Git metadata and deletions.
+// Paths are repository relative. No private bytes belong in the approval.
+type ObjectPin struct {
+	Use                             fleettransport.MaterialUse
+	Commit, Path, OID, Kind, SHA256 string
+	Mode                            uint32
+}
+
+// PinMaterial preserves purpose even when the transport deduplicates bytes.
+func PinMaterial(m fleettransport.Material) ObjectPin {
+	o := m.Object
+	return ObjectPin{m.Use, o.Commit, o.Path, o.OID, o.Kind, fmt.Sprintf("%x", sha256.Sum256(o.Data)), o.Mode}
+}
+
+// Limits is private service policy for a single exact command. Comparison
+// includes commit and tree metadata separately from regular base files.
+type Limits struct {
+	Code, Comparison, Edits, Portable, Site, Devices []string
+	Metadata                                         []string // explicitly approved Git object IDs
+	Outputs                                          fleet.Outputs
+	ProjectCache                                     bool
+	Redactions                                       [][]byte
+}
+
+// Scope comes from the authorized job, independently of the declaration.
+type Scope struct {
+	Objects []ObjectPin
+	Outputs fleet.Outputs
+	Devices []string
+}
+
+// LocalPolicy contains private mappings from the service at this end only.
+type LocalPolicy struct {
+	Tool    fleettransport.ToolConfig
+	Site    map[string]fleettransport.LocalInput
+	Devices map[string][]string
+	Limits  Limits
+}
+
+func component(version string, value any) (*fleetv1.FleetComponent, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, errors.New("invalid installation provenance")
+	}
+	return &fleetv1.FleetComponent{Version: version, Sha256: fmt.Sprintf("%x", sha256.Sum256(data))}, nil
+}
+
+func allows(limit, actual fleet.Delivery) bool {
+	switch actual {
+	case fleet.DeliveryDeny:
+		return true
+	case fleet.DeliveryLocal:
+		return limit == fleet.DeliveryLocal || limit == fleet.DeliveryReturn
+	case fleet.DeliveryReturn:
+		return limit == fleet.DeliveryReturn
+	default:
+		return false
+	}
+}
+
+func subset(paths, allowed []string) bool {
+	for _, name := range paths {
+		if !slices.Contains(allowed, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func withinOutputs(out, limit fleet.Outputs) bool {
+	return out.MaxBytes >= 0 && out.MaxBytes <= limit.MaxBytes && subset(out.Paths, limit.Paths) &&
+		allows(limit.Return, out.Return) && allows(limit.Dump, out.Dump)
+}
+
+func (l Limits) permits(pin ObjectPin) bool {
+	switch pin.Use {
+	case fleettransport.Code:
+		return pin.Kind == blobKind && slices.Contains(l.Code, pin.Path)
+	case fleettransport.Comparison:
+		if pin.Kind == blobKind {
+			return slices.Contains(l.Comparison, pin.Path)
+		}
+		return (pin.Kind == "tree" || pin.Kind == "commit") && slices.Contains(l.Metadata, pin.OID)
+	case fleettransport.WorkingEdit:
+		return slices.Contains(l.Edits, pin.Path)
+	case fleettransport.Portable:
+		return slices.Contains(l.Portable, pin.Path)
+	default:
+		return false
+	}
+}
+
+func (w Work) includes(pin ObjectPin) bool {
+	b, p := w.Binding, w.Profile
+	switch pin.Use {
+	case fleettransport.Code:
+		return pin.Commit == b.Selection.CodeCommit
+	case fleettransport.Comparison:
+		return b.Checkout.Comparison != "" && (pin.Kind == "commit" || pin.Commit == b.Checkout.Comparison ||
+			pin.Kind == "tree" && pin.Commit == b.Selection.CodeCommit)
+	case fleettransport.WorkingEdit:
+		for _, e := range b.Selection.Edits {
+			if path.Join(p.Tree, e.Path) == pin.Path && slices.Contains(p.Edits, e.Path) {
+				return pin.Commit == "" && pin.OID == "" && (e.Deleted && pin == PinMaterial(fleettransport.Material{
+					Use: pin.Use, Object: fleet.SnapshotObject{Path: pin.Path}}) || !e.Deleted && pin.Kind == blobKind && pin.SHA256 == e.SHA256)
+			}
+		}
+	case fleettransport.Portable:
+		for _, name := range p.Inputs.Portable {
+			if pin.Path == path.Join(p.Tree, name) && pin.Commit == "" && pin.OID == "" && pin.Kind == blobKind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
+	approved := make(map[ObjectPin]bool)
+	for _, pin := range w.Scope.Objects {
+		if !w.includes(pin) || !w.Rule.Limits.permits(pin) || !local.permits(pin) {
+			return errors.New("source or comparison outside authorized work")
+		}
+		approved[pin] = true
+	}
+	protected := make(map[string]bool)
+	for _, input := range policy.SiteInputs {
+		protected[input.SHA256] = true
+	}
+	for _, secret := range slices.Concat(w.Rule.Limits.Redactions, local.Redactions) {
+		if len(secret) == 0 {
+			return errors.New("empty redaction")
+		}
+		policy.Redactions = append(policy.Redactions, bytes.Clone(secret))
+	}
+	secrets := policy.Redactions
+	policy.AllowSource = func(ctx context.Context, m fleettransport.Material) error {
+		pin := PinMaterial(m)
+		if ctx.Err() != nil || !approved[pin] || protected[pin.SHA256] {
+			return errors.New("unauthorized source object")
+		}
+		for _, secret := range secrets {
+			if bytes.Contains(m.Object.Data, secret) || bytes.Contains([]byte(pin.Path), secret) {
+				return errors.New("protected material")
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// Policy intersects independent service and site restrictions. Refuse a
+// wider declaration instead of silently changing the selected workload.
+func (w Work) Policy(host fleet.Authority, local LocalPolicy) (fleettransport.Policy, error) {
+	var policy fleettransport.Policy
+	p := w.Profile
+	if !host.Worker || host.Controller || host.Machine.GetMachineId() == "" ||
+		(p.Locality == fleet.LocalityOrigin && !proto.Equal(host.Machine, w.Binding.Origin)) ||
+		!withinOutputs(p.Outputs, w.Scope.Outputs) {
+		return policy, errors.New("destination or output outside work scope")
+	}
+	for _, limit := range []Limits{w.Rule.Limits, local.Limits} {
+		if !withinOutputs(p.Outputs, limit.Outputs) || !subset(p.Inputs.SiteBound, limit.Site) ||
+			p.Toolchain.Cache == fleet.CacheProject && !limit.ProjectCache {
+			return policy, errors.New("output, cache or site escalation")
+		}
+	}
+	policy.Outputs = p.Outputs
+	if err := w.siteInputs(host, local, &policy); err != nil {
+		return fleettransport.Policy{}, err
+	}
+	policy.Devices = make(map[string][]string)
+	for _, id := range w.Scope.Devices {
+		if slices.Contains(host.DeviceIDs, id) && slices.Contains(w.Rule.Limits.Devices, id) &&
+			slices.Contains(local.Limits.Devices, id) && len(local.Devices[id]) != 0 {
+			policy.Devices[id] = slices.Clone(local.Devices[id])
+		}
+	}
+	policy.Tool = local.Tool
+	if policy.Tool.Entry != p.Toolchain.Entry || policy.Tool.LockSHA256 != p.Toolchain.LockSHA256 ||
+		!proto.Equal(policy.Tool.Runner, w.Binding.Runner) || policy.Tool.TrustDomain == "" {
+		return fleettransport.Policy{}, errors.New("unapproved tool or cache domain")
+	}
+	key, err := component("cache-v1", []string{w.Binding.Selection.Repository, w.Binding.Selection.CommonDir,
+		w.Binding.Checkout.Host, w.Binding.Policy.GetSha256(), policy.Tool.Entry, policy.Tool.LockSHA256})
+	if err != nil {
+		return fleettransport.Policy{}, err
+	}
+	policy.Tool.Project = key.Sha256
+	if err = w.disclosure(local.Limits, &policy); err != nil {
+		return fleettransport.Policy{}, err
+	}
+	return policy, nil
+}
+
+func (w Work) siteInputs(host fleet.Authority, local LocalPolicy, policy *fleettransport.Policy) error {
+	p := w.Profile
+	policy.SiteInputs = make(map[string]fleettransport.LocalInput)
+	for _, name := range p.Inputs.SiteBound {
+		var input fleettransport.LocalInput
+		var opaque string
+		for id, mapping := range local.Site {
+			if mapping.Target != name {
+				continue
+			}
+			if opaque != "" || !fleet.ValidSnapshotPath(id) || bytes.ContainsRune([]byte(id), '/') {
+				return errors.New("ambiguous site mapping")
+			}
+			opaque, input = id, mapping
+		}
+		if !proto.Equal(host.Machine, w.Binding.Origin) || p.Outputs.Return == fleet.DeliveryReturn ||
+			p.Outputs.Dump == fleet.DeliveryReturn || !filepath.IsAbs(input.Path) || input.Target == "" || len(input.SHA256) != 64 {
+			return errors.New("site input unavailable or egress forbidden")
+		}
+		policy.SiteInputs[opaque] = input
+	}
+	return nil
+}

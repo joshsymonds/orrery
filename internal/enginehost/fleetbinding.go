@@ -32,7 +32,9 @@ type FleetOrigin struct {
 	CommonDir, InstalledCommit string
 	RequiredSource             fleetv1.FleetSource
 	Required                   func([]string) string
-	Reports                    map[string]string
+	// Authorize checks the exact command and independently deployed declaration.
+	Authorize func(*fleetv1.FleetRequest) error
+	Reports   map[string]string
 	// Privileged identifies independently approved non-controller deployment
 	// acts by the complete verified release step, never by executable name.
 	Privileged                   func(store.EpicReleaseStep) bool
@@ -147,6 +149,11 @@ func (w *workAuthority) Bind(ctx context.Context, binding fleet.Binding) (*fleet
 	request, profile, err := (fleet.LocalBinder{Resolver: fleet.OnOrigin(host)}).BindProfile(ctx, binding)
 	if err != nil {
 		return nil, fmt.Errorf("resolve request pins: %w", err)
+	}
+	if origin.Authorize != nil {
+		if checkErr := origin.Authorize(request); checkErr != nil {
+			return nil, checkErr
+		}
 	}
 	var fresh FleetMaterial
 	if readErr := readWorkspace(ctx, host, checkout, sel, profile, &fresh); readErr != nil {

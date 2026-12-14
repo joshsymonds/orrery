@@ -1196,3 +1196,34 @@ Rebuild from fresh independent sources before reuse. Publish only recovered owne
 On the controller, restore the single broker, protect the slot and reconcile private intents before
 resuming drivers. Keep ambiguous effects fenced through recovery. A closed spot route leaves fixed
 services available and grants no permission to launch.
+
+### Ordinary work and installation provenance
+
+Supply `ReleasePolicy.Derive` to the controller assembly. Its protected deployment reader names the runtime
+commit separately from each project's declaration. The job reader must reconstruct the authorized occurrence
+and disclosure scope from private work state. A request ID, a checkout or a project declaration alone grants
+nothing. The origin reader must authenticate the same host used by the work authority. The deployment binds
+its machine incarnation, boot and mapping to one repository and canonical Git common directory.
+
+For an installed declaration, record the agreement version, plan, change, repository, and shipped commit.
+For a repo-local release, pin the command name and position. Its successful check must match the recorded
+operation and commit after the final candidate. A missing tag or a candidate alone proves nothing. For a
+tagged release, pin the unique release tag and verify its peeled commit. The store checks membership and
+shipment in one delivery snapshot. The requesting host must still resolve the installed ref to that commit and the
+approved declaration digest. Read code, lock and comparison from the job's own commits, including older bases.
+A project joining with a declaration in its code tree uses a separate project binding and approved declaration
+digest. Only explicitly authorized diagnostic vectors in a repository without a declaration can use the
+origin-only profile. A missing required profile never selects that path.
+
+Compute the policy and catalog pins with `Deployment.Pins` at deployment and verify them against the installed
+components at use. Both services enforce purpose-specific object identities, paths and digests. Approve each
+comparison tree and commit independently. Keep local input paths, device nodes and redaction values private.
+Only opaque site identifiers travel. Site inputs require the original machine and prohibit returned artifacts.
+The job, service and destination must each permit the output paths, combined byte ceiling, delivery and dumps.
+Project cache reuse requires both services' approval and a matching repository, trust domain, tool and lock.
+
+| Refusal | Check before retrying |
+| --- | --- |
+| Missing or ambiguous shipment or tag | Compare the protected deployment with the accepted plan and successful release evidence. Resolve conflicting tag records independently. |
+| Changed origin, command or pins | Reauthenticate the host and inspect the job, code, declaration digest, exact argv, runtime and catalog revisions. Moving a ref cannot repair a missing approval. |
+| Disclosure, site, device or output refusal | Inspect the independent job and local permissions for that use. Do not include private paths, bytes or redaction values in diagnostics. |
