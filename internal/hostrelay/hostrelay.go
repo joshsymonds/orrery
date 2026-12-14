@@ -62,6 +62,7 @@ type Config struct {
 
 // Relay is the controller's relay listener. Listen returns it, and Serve runs it.
 type Relay struct {
+	fixed    sync.Map
 	listener net.Listener
 	login    string
 	agents   []hosts.Host
@@ -146,11 +147,11 @@ func (r *Relay) Addr() net.Addr {
 // runs, is refused before the handler sees it (see checkClaims). Shutdown waits for the handlers, which see ctx end and
 // can return.
 func (r *Relay) Serve(ctx context.Context) error {
-	admitted := newAdmitListener(r.listener, func(conn net.Conn) (string, error) {
+	admitted := newAdmitListener(r.listener, func(conn net.Conn) (*peerConn, error) {
 		return r.admit(ctx, conn)
 	}, r.logger)
 	srv := &http.Server{
-		Handler:           r.checkSecret(hostHeader(r.checkClaims(r.handler))),
+		Handler:           r.checkSecret(r.fixedHandler(hostHeader(r.checkClaims(r.handler)))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       connContext,
 		ReadHeaderTimeout: headerTimeout,
@@ -176,31 +177,31 @@ func (r *Relay) Serve(ctx context.Context) error {
 // admit asks WhoIs, within whoIsTimeout, about conn's remote address. It returns the orrery name of the host that
 // conn's peer is, when the peer is an untagged node of the relay's login that matches an agent of hosts.toml. Otherwise
 // it returns the reason the peer is refused.
-func (r *Relay) admit(ctx context.Context, conn net.Conn) (string, error) {
+func (r *Relay) admit(ctx context.Context, conn net.Conn) (*peerConn, error) {
 	remote := conn.RemoteAddr().String()
 	wctx, cancel := context.WithTimeout(ctx, whoIsTimeout)
 	defer cancel()
 	resp, err := r.whoIs.WhoIs(wctx, remote)
 	if err != nil {
-		return "", fmt.Errorf("hostrelay: WhoIs of %s: %w", remote, err)
+		return nil, fmt.Errorf("hostrelay: WhoIs of %s: %w", remote, err)
 	}
 	switch {
 	case resp == nil || resp.Node == nil:
-		return "", fmt.Errorf("hostrelay: peer %s names no node", remote)
+		return nil, fmt.Errorf("hostrelay: peer %s names no node", remote)
 	case resp.Node.IsTagged():
-		return "", fmt.Errorf("hostrelay: peer %s is a tagged node, not a device of its owner", remote)
+		return nil, fmt.Errorf("hostrelay: peer %s is a tagged node, not a device of its owner", remote)
 	case resp.UserProfile == nil:
-		return "", fmt.Errorf("hostrelay: peer %s names no user profile", remote)
+		return nil, fmt.Errorf("hostrelay: peer %s names no user profile", remote)
 	case resp.UserProfile.LoginName != r.login:
-		return "", fmt.Errorf("hostrelay: peer %s is signed in as %s, not %s",
+		return nil, fmt.Errorf("hostrelay: peer %s is signed in as %s, not %s",
 			remote, resp.UserProfile.LoginName, r.login)
 	}
 	for _, agent := range r.agents {
 		if matches(resp.Node, agent.Address) {
-			return agent.Name, nil
+			return &peerConn{Conn: conn, host: agent.Name, stable: resp.Node.StableID}, nil
 		}
 	}
-	return "", fmt.Errorf("hostrelay: peer %s is %s, which no hosts.toml agent names", remote, resp.Node.Name)
+	return nil, fmt.Errorf("hostrelay: peer %s is %s, which no hosts.toml agent names", remote, resp.Node.Name)
 }
 
 // matches reports whether peer is the node of the host at address, which is host:port. The node matches when its Name,
@@ -232,6 +233,7 @@ func connContext(ctx context.Context, conn net.Conn) context.Context {
 	if !ok {
 		return ctx
 	}
+	ctx = context.WithValue(ctx, socketKey{}, peer)
 	return context.WithValue(ctx, hostKey{}, peer.host)
 }
 
@@ -316,7 +318,8 @@ func (r *Relay) refuse(w http.ResponseWriter, req *http.Request, err error) {
 // peerConn is an admitted connection, and the orrery name of the host it was admitted as.
 type peerConn struct {
 	net.Conn
-	host string
+	stable tailcfg.StableNodeID
+	host   string
 }
 
 // admitListener is the listener that Serve gives http.Server. Its Accept yields only the connections that admit has
@@ -324,7 +327,7 @@ type peerConn struct {
 // only its connection, and a refused connection is closed before http.Server reads any byte of it.
 type admitListener struct {
 	inner    net.Listener
-	admit    func(net.Conn) (string, error)
+	admit    func(net.Conn) (*peerConn, error)
 	logger   *slog.Logger
 	admitted chan net.Conn
 	failed   chan error
@@ -334,7 +337,7 @@ type admitListener struct {
 
 // newAdmitListener returns an admitListener over inner, which admit admits each connection by, and starts taking
 // connections from inner.
-func newAdmitListener(inner net.Listener, admit func(net.Conn) (string, error), logger *slog.Logger) *admitListener {
+func newAdmitListener(inner net.Listener, admit func(net.Conn) (*peerConn, error), logger *slog.Logger) *admitListener {
 	listener := &admitListener{
 		inner:    inner,
 		admit:    admit,
@@ -367,14 +370,14 @@ func (l *admitListener) acceptLoop() {
 // admitConn admits conn, and hands it to Accept. It closes conn instead when the peer is refused or the listener is
 // closed first.
 func (l *admitListener) admitConn(conn net.Conn) {
-	host, err := l.admit(conn)
+	peer, err := l.admit(conn)
 	if err != nil {
 		l.logger.Warn("hostrelay: refused a connection", "remote", conn.RemoteAddr().String(), "reason", err)
 		l.closeConn(conn)
 		return
 	}
 	select {
-	case l.admitted <- &peerConn{Conn: conn, host: host}:
+	case l.admitted <- peer:
 	case <-l.closed:
 		l.closeConn(conn)
 	}

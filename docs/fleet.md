@@ -1183,6 +1183,29 @@ exports, entering a provider guard or starting an owner. A missing reader confer
 | Locked build adapter supplies `Exports.Prepare` under existing isolated build authority. | Pin entry, lock, expected closure and revision outside the checkout. `Deliver` checks the current grant, endpoint and disclosure before transfer. Destination verifies the closure again and supplies local `ToolConfig` paths and private attempt cache. |
 | Protected spot adapter in orreryd supplies `capacityInputs` to `deriveInstallation`. | The existing provider rechecks observations, exact destruction evidence, inventory and class bounds under the external guard on vermissian. Explicit `unavailable` carries the diagnostic and strips operational ports while retaining slot identity for `Protect`. Missing inputs alone still fail strict binding. |
 
+#### Restricted fixed relay exchange
+
+`hostrelay.Relay.ServeExchanges` registers a worker on the existing relay listener for the
+service lifetime. The sessions forwarder refuses the reserved method and path before dialing.
+A direct request still needs socket WhoIs admission and the fleet secret. Host and session
+headers cannot select a worker. `hostrelay.OpenController` checks the controller before
+sending the secret and holds a live connection for peer checks. Each owner read opens a
+fresh connection to that same configured relay and carries one JSON request and reply
+between `ControllerSource` and `ServeOwnerRead`.
+
+Both ends check the untagged device, login, configured address, stable tailnet node ID
+and independent protected process observation on the actual socket. The observation must
+match the pinned authority, principal, process and revision. Missing or changed proof
+closes access before disclosure. Disconnect and cancellation interrupt pending reads and
+invalidate the stream. Reconnect requires fresh authentication. A failed exchange is never
+replayed and gives no permission to launch or release.
+
+The production process verifier and positive deployment binding remain unresolved (T28).
+These adapters are inactive without assembly and a verifier on each end. The shared
+secret, request headers and tailnet membership alone cannot establish process identity.
+
+#### Service assembly
+
 Pass the same `*fleetinstall.Routes` from the derived owner to cutover as `Owner` and to
 `FleetTransportFactory` as `ExecutorConfig.BootstrapBusy`. Resolve every full fence against the
 current journal, intent, grant and permitted path, including on release. Use the channel from
