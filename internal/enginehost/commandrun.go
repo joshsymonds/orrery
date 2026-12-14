@@ -233,6 +233,7 @@ func (c *CommandRuns) gateOf(
 		Scope:       c.cfg.GateScope,
 		Started:     started,
 		Tail:        commandRunTail,
+		placement:   c.cfg.Store,
 		Ledger:      gateLedger{ledger: c.cfg.Store, logger: c.cfg.Logger, now: c.cfg.Now},
 		Live:        c.cfg.Live,
 		Lost:        c.cfg.Lost,
@@ -260,6 +261,13 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 		return grants.Request{}, err
 	}
 	req.Ref, req.Repository, req.Routes = id, run.Repository, routes
+	if run.Caller != "" && c.cfg.Store != nil {
+		step, lookupErr := c.cfg.Store.Step(ctx, run.Caller)
+		if lookupErr != nil && !errors.Is(lookupErr, store.ErrNoStep) {
+			return grants.Request{}, lookupErr
+		}
+		req.Epic = step.Epic
+	}
 	return req, nil
 }
 

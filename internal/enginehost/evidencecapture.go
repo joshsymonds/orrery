@@ -35,6 +35,7 @@ const evidenceCaptureKilled = "killed at its limit"
 // the state directory the holder directories live under, gateScope the systemd-run scope the holders run in when it is
 // set. blobs keeps the bytes. logger logs a clean-up that failed, and a nil logger discards (see log).
 type evidenceCapture struct {
+	placement    placementReader
 	row          *store.Capture
 	invalidRoute bool
 	resumeStart  func(context.Context, string, string) error
@@ -302,20 +303,21 @@ func (c evidenceCapture) captureGate(
 	started func(ctx context.Context, grant, holder string) error,
 ) gateRun {
 	return gateRun{
-		Argv:     item.Capture,
-		Dir:      worktree,
-		Limit:    time.Duration(item.Limit) * time.Second,
-		Environ:  c.environ,
-		Host:     c.hostOf(),
-		Name:     "evidence-" + id,
-		StateDir: c.gateStateDir,
-		Scope:    c.gateScope,
-		Started:  started,
-		Tail:     c.tail(),
-		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
-		Live:     c.live,
-		Lost:     c.lost,
-		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
+		placement: c.placement,
+		Argv:      item.Capture,
+		Dir:       worktree,
+		Limit:     time.Duration(item.Limit) * time.Second,
+		Environ:   c.environ,
+		Host:      c.hostOf(),
+		Name:      "evidence-" + id,
+		StateDir:  c.gateStateDir,
+		Scope:     c.gateScope,
+		Started:   started,
+		Tail:      c.tail(),
+		Ledger:    gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
+		Live:      c.live,
+		Lost:      c.lost,
+		Run:       store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
 }
 
