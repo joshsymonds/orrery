@@ -143,6 +143,9 @@ func validateExecution(row ChangeRow, change *v1.DeliveryChange) error {
 		row.Repository == "" || change.GetHost() != "" && row.Host != change.GetHost() {
 		return fmt.Errorf("prepared change %s does not match the approved plan; prepare it again", row.ID)
 	}
+	if err := validatePreparedOverrides(row, change); err != nil {
+		return err
+	}
 	return validatePreparedRequirements(row, change)
 }
 

@@ -1,0 +1,82 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+func validatePreparedOverrides(row ChangeRow, change *v1.DeliveryChange) error {
+	spec, err := DeliverySpecification(change)
+	if err != nil {
+		return err
+	}
+	var overrides *proof.Overrides
+	if row.ProofPin != nil {
+		overrides = row.ProofPin.Overrides
+	}
+	if !proto.Equal(spec.GetProofOverrides(), overrides) {
+		return fmt.Errorf("prepared change %s has different proof overrides", row.ID)
+	}
+	return nil
+}
+
+func insertProofPin(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
+	pin := row.ProofPin
+	if pin == nil {
+		return nil
+	}
+	if pin.Base != row.Base || pin.Repository != row.Repository || pin.Host != row.Host {
+		return fmt.Errorf("proof pin does not match prepared execution")
+	}
+	if err := pin.Validate(); err != nil {
+		return fmt.Errorf("invalid proof pin: %w", err)
+	}
+	data, err := json.Marshal(pin)
+	if err != nil {
+		return fmt.Errorf("encode pin: %w", err)
+	}
+	if err = queries.InsertProofPin(
+		ctx,
+		sqlcgen.InsertProofPinParams{
+			ChangeID:  row.ID,
+			Version:   int64(pin.Version),
+			GitObject: pin.GitObject,
+			Sha256:    pin.SHA256,
+			PinJson:   data,
+		},
+	); err != nil {
+		return fmt.Errorf("store pin: %w", err)
+	}
+	return nil
+}
+
+func loadProofPin(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow) error {
+	stored, err := queries.GetProofPin(ctx, row.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read pin: %w", err)
+	}
+	var pin proof.Pin
+	if err = json.Unmarshal(stored.PinJson, &pin); err != nil {
+		return fmt.Errorf("decode pin: %w", err)
+	}
+	if stored.Version != int64(pin.Version) || stored.GitObject != pin.GitObject || stored.Sha256 != pin.SHA256 {
+		return fmt.Errorf("proof pin identity mismatch")
+	}
+	if err = proof.CheckVersion(pin.Version); err != nil {
+		return fmt.Errorf("read pin version: %w", err)
+	}
+	row.ProofPin = &pin
+	return nil
+}
