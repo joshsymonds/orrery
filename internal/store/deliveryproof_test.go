@@ -662,3 +662,55 @@ func TestDeliveryJudgmentBindsEachRequirementAndDeliveredRevision(t *testing.T) 
 		t.Fatalf("reordered judgment = %v", got)
 	}
 }
+
+func TestFleetR9_ReleasePolicy(t *testing.T) {
+	ctx := t.Context()
+	s := proofFixture(t)
+	pin := FleetRelease{Contract: "bundle", Change: "example/one", Repository: evidenceEpic("example/one").Repository,
+		Plan: 1, Version: 1, Tag: "v1.2.3", Commit: "released"}
+	if err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		return appendDeliveryDecision(ctx, db, &v1.DeliveryDecideRequest{Contract: pin.Contract, Action: deliveryBegin,
+			Reason: "ship"}, proofRecord().Plan, MakerOwner, "owner", runEndedAt())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	step := ReleaseRun{
+		Part:     ReleasePartStep,
+		Attempt:  1,
+		Position: 1,
+		Step:     "Tag",
+		Start:    "shipped",
+		Head:     "prepared",
+		Passed:   true,
+		Tag:      pin.Tag,
+		Evidence: "tag v1.2.3 on origin peels to released",
+		At:       runEndedAt(),
+	}
+	if err := s.RecordRelease(ctx, pin.Change, step); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.VerifyFleetRelease(ctx, pin); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("changed-provenance", func(t *testing.T) {
+		wrong := pin
+		wrong.Repository += "-other"
+		if s.VerifyFleetRelease(t.Context(), wrong) == nil {
+			t.Fatal("accepted another repository")
+		}
+	})
+	t.Run("ambiguous-release", func(t *testing.T) {
+		step.Position++
+		step.Evidence = "tag v1.2.3 on origin peels to other\n" + step.Evidence
+		if err := s.RecordRelease(t.Context(), pin.Change, step); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.VerifyFleetRelease(
+			t.Context(),
+			pin,
+		); err == nil ||
+			!strings.Contains(err.Error(), "ambiguous installation release evidence") {
+			t.Fatalf("conflicting release: %v", err)
+		}
+	})
+}

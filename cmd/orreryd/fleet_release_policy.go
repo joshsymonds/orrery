@@ -1,0 +1,267 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// ReleasePolicy reads protected deployment and occurrence state. Origin
+// returns the authenticated host connection together with its measured identity.
+// Topology is passive and must return privately owned data on each read.
+type ReleasePolicy struct {
+	Store      *store.Store
+	Deployment func(context.Context) (fleetinstall.PolicyDeployment, string, error)
+	Origin     func(context.Context, string) (fleet.Authority, hostexec.Host, error)
+	Job        func(context.Context, string) (fleetinstall.Job, error)
+	Topology   func(context.Context, string) ([]fleetinventory.Path, []PolicyEndpoint, error)
+	Intent     func(context.Context, *wire.Fence) (fleettransport.Intent, error)
+}
+
+// PolicyEndpoint keeps connection authentication and site limits private.
+type PolicyEndpoint struct {
+	Route fleetinstall.RouteBinding
+	Local fleetinstall.LocalPolicy
+}
+
+type releaseReader struct {
+	ReleasePolicy
+	runtime fleetinstall.VerifyRuntime
+	exports fleetinstall.Exports
+}
+
+type releasedOrigin struct {
+	enginehost.FleetOrigin
+	deployment fleetinstall.PolicyDeployment
+	runtime    fleetinstall.Runtime
+	git        fleet.LocalResolver
+}
+
+func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOrigin, error) {
+	deployment, commit, err := r.Deployment(ctx)
+	if err != nil || commit == "" {
+		return releasedOrigin{}, errors.New("missing deployment provenance")
+	}
+	authority, host, err := r.Origin(ctx, name)
+	if err != nil || authority.Name != name || fleetinstall.Missing(host) {
+		return releasedOrigin{}, errors.New("unauthenticated origin")
+	}
+	project, err := deployment.Project(authority, repo)
+	if err != nil {
+		return releasedOrigin{}, fmt.Errorf("resolve release project: %w", err)
+	}
+	if project.Release.Commit != "" {
+		if err := r.Store.VerifyFleetRelease(ctx, project.Release); err != nil {
+			return releasedOrigin{}, fmt.Errorf("verify installation: %w", err)
+		}
+	}
+	runtime, err := r.runtime(ctx, commit)
+	if err != nil || runtime.Commit != commit || runtime.Pins.Runner == nil {
+		return releasedOrigin{}, errors.New("changed installation runtime")
+	}
+	policy, catalog, err := deployment.Pins()
+	if err != nil || !proto.Equal(policy, runtime.Pins.Policy) || !proto.Equal(catalog, runtime.Pins.Capabilities) {
+		return releasedOrigin{}, errors.New("changed policy or capability catalog")
+	}
+	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
+	return releasedOrigin{origin, deployment, runtime, fleet.OnOrigin(host)}, nil
+}
+
+func authorizedOrigin(
+	authority fleet.Authority,
+	project fleetinstall.Project,
+	policy, catalog, runner *fleetv1.FleetComponent,
+) enginehost.FleetOrigin {
+	origin := enginehost.FleetOrigin{
+		Authority:       authority,
+		CommonDir:       project.CommonDir,
+		InstalledCommit: project.Release.Commit,
+		RequiredSource:  project.Source,
+		Policy:          policy,
+		Capabilities:    catalog,
+		Runner:          runner,
+		Reports:         make(map[string]string),
+	}
+	for _, rule := range project.Rules {
+		origin.Reports[rule.Profile] = rule.Report
+	}
+	origin.Required = func(argv []string) string {
+		rule, selectErr := project.Select(argv)
+		if selectErr != nil {
+			return ""
+		}
+		return rule.Profile
+	}
+	origin.Authorize = func(req *fleetv1.FleetRequest) error {
+		rule, selectErr := project.Select(req.Argv)
+		if selectErr != nil || req.Pins.Profile != rule.Profile || req.Pins.Source != project.Source ||
+			req.Pins.Declaration.GetSha256() != project.DeclarationSHA256 {
+			return errors.New("unauthorized vector or declaration")
+		}
+		return nil
+	}
+	return origin
+}
+
+func (r releaseReader) work(ctx context.Context, id string) (releasedOrigin, fleetinstall.Work, error) {
+	job, err := r.Job(ctx, id)
+	binding := job.Binding
+	if err != nil || id == "" || binding.RequestID != id {
+		return releasedOrigin{}, fleetinstall.Work{}, errors.New("missing authorized work")
+	}
+	originData, err := r.read(ctx, binding.Checkout.Host, binding.Selection.Repository)
+	if err != nil {
+		return releasedOrigin{}, fleetinstall.Work{}, err
+	}
+	history, err := r.Store.ReadFleetHistory(ctx, id)
+	if err != nil || !proto.Equal(originData.Runner, binding.Runner) {
+		return releasedOrigin{}, fleetinstall.Work{}, errors.New("missing request or changed runner")
+	}
+	if binding.Selection.RequiredProfile == "" {
+		job.Binding.Selection.RequiredProfile = originData.Required(binding.Argv)
+	}
+	work, err := originData.deployment.Resolve(ctx, originData.Authority, job, originData.git, history.Request)
+	if err != nil {
+		return releasedOrigin{}, fleetinstall.Work{}, fmt.Errorf("resolve authorized work: %w", err)
+	}
+	return originData, work, nil
+}
+
+func (r releaseReader) inventory(
+	ctx context.Context,
+	id string,
+) (fleetinventory.Installation, []PolicyEndpoint, error) {
+	originData, work, err := r.work(ctx, id)
+	if err != nil {
+		return fleetinventory.Installation{}, nil, err
+	}
+	paths, sites, err := r.Topology(ctx, id)
+	if err != nil {
+		return fleetinventory.Installation{}, nil, errors.New("missing protected topology")
+	}
+	in := fleetinventory.Installation{Request: work.Request, Resolution: work.Resolution, Pins: originData.runtime.Pins,
+		Catalog: originData.deployment.Catalog, Outputs: work.Profile.Outputs, Paths: paths}
+	if work.Rule.Profile == "" {
+		in.OriginProfile = work.Profile
+	}
+	for i := range sites {
+		site := &sites[i]
+		ep := &site.Route.Endpoint
+		if !reflect.DeepEqual(site.Route.Pins, in.Pins) {
+			return fleetinventory.Installation{}, nil, errors.New("changed endpoint pins")
+		}
+		if eligiblePolicyEndpoint(ep.Host, paths, work) {
+			ep.Policy, err = work.Policy(ep.Host, site.Local)
+			if err != nil {
+				return fleetinventory.Installation{}, nil, fmt.Errorf("derive endpoint policy: %w", err)
+			}
+			if err := work.CheckSource(ctx, originData.git, ep.Policy); err != nil {
+				return fleetinventory.Installation{}, nil, fmt.Errorf("verify source: %w", err)
+			}
+			export, prepErr := r.exports.Prepare(ctx, work.Binding, originData.runtime, ep.Policy)
+			if prepErr != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||
+				export.Tool.ClosureSHA256 != ep.Policy.Tool.ClosureSHA256 {
+				return fleetinventory.Installation{}, nil, errors.New("unverified locked export")
+			}
+		}
+		in.Endpoints = append(in.Endpoints, *ep)
+	}
+	return in, sites, nil
+}
+
+func (r releaseReader) route(ctx context.Context, fence *wire.Fence) (fleetinstall.RouteBinding, error) {
+	intent, err := r.Intent(ctx, fence)
+	if err != nil || !proto.Equal(intent.Plan.Fence, fence) || !fleettransport.MatchesGrant(fence, intent.Grant) {
+		return fleetinstall.RouteBinding{}, fleet.ErrStaleRuling
+	}
+	history, err := r.Store.ReadFleetHistory(ctx, fence.RequestId)
+	if err != nil {
+		return fleetinstall.RouteBinding{}, fleet.ErrStaleRuling
+	}
+	owner, _ := store.FleetOwner(history)
+	if !fleettransport.MatchesGrant(fence, fleettransport.GrantAt(history, owner)) {
+		return fleetinstall.RouteBinding{}, fleet.ErrStaleRuling
+	}
+	in, sites, err := r.inventory(ctx, fence.RequestId)
+	if err != nil {
+		return fleetinstall.RouteBinding{}, err
+	}
+	var matches []fleetinstall.RouteBinding
+	for _, site := range sites {
+		ep := site.Route.Endpoint
+		if ep.Policy.AllowSource != nil && proto.Equal(ep.Host.Machine, fence.Machine) &&
+			slices.ContainsFunc(in.Paths, func(p fleetinventory.Path) bool {
+				return proto.Equal(p.Reach.Origin, in.Request.Origin) &&
+					proto.Equal(p.Reach.Destination, fence.Machine) &&
+					p.Reach.Route == intent.Route &&
+					slices.Equal(p.Devices, intent.Grant.Lease.GetLease().GetDeviceIds())
+			}) {
+			matches = append(matches, site.Route)
+		}
+	}
+	if len(matches) != 1 {
+		return fleetinstall.RouteBinding{}, errors.New("missing or ambiguous authorized route")
+	}
+	return matches[0], nil
+}
+
+// Derive supplies the passive work adapter to deriveInstallation.
+func (p ReleasePolicy) Derive(runtime fleetinstall.VerifyRuntime, exports fleetinstall.Exports) (workServices, error) {
+	if p.Store == nil || p.Deployment == nil || p.Origin == nil || p.Job == nil || p.Topology == nil ||
+		p.Intent == nil ||
+		runtime == nil ||
+		fleetinstall.Missing(exports) {
+		return workServices{}, errors.New("missing work authority")
+	}
+	reader := releaseReader{p, runtime, exports}
+	return workServices{
+		origins: func(ctx context.Context, name, repo string) (enginehost.FleetOrigin, error) {
+			originData, err := reader.read(ctx, name, repo)
+			return originData.FleetOrigin, err
+		},
+		lookup: func(ctx context.Context, id string) (fleetinventory.Installation, error) {
+			in, _, err := reader.inventory(ctx, id)
+			return in, err
+		},
+		source: func(ctx context.Context, binding fleet.Binding) (fleettransport.Builder, error) {
+			originData, work, err := reader.work(ctx, binding.RequestID)
+			if err != nil {
+				return nil, err
+			}
+			if binding.Selection.RequiredProfile == "" {
+				binding.Selection.RequiredProfile = originData.Required(binding.Argv)
+			}
+			if !reflect.DeepEqual(binding, work.Binding) {
+				return nil, fleet.ErrStaleRuling
+			}
+			return fleettransport.NewBuilder(
+				fleettransport.SourceConfig{
+					Binder:    fleet.LocalBinder{Resolver: originData.git},
+					Snapshots: originData.git,
+				},
+			), nil
+		},
+		resolve: reader.route,
+	}, nil
+}
+
+func eligiblePolicyEndpoint(host fleet.Authority, paths []fleetinventory.Path, work fleetinstall.Work) bool {
+	return host.Worker && !host.Controller && slices.ContainsFunc(paths, func(p fleetinventory.Path) bool {
+		return proto.Equal(p.Reach.Origin, work.Request.Origin) && proto.Equal(p.Reach.Destination, host.Machine) &&
+			slices.Contains(work.Profile.Routes, p.Reach.Route)
+	})
+}

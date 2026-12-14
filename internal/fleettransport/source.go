@@ -139,6 +139,10 @@ func (b SourceBuilder[B]) resolve(ctx context.Context, exec Execution, access Ac
 			}
 			return approveSource(ctx, access.Policy, use, obj)
 		}})
+	// Inventory fills an omitted lock digest from the pinned code tree.
+	if snap.Profile.Toolchain.LockSHA256 == "" && candidate.Profile.Toolchain.LockSHA256 != "" {
+		snap.Profile.Toolchain.LockSHA256 = req.Pins.LockSha256
+	}
 	if err != nil || !proto.Equal(snap.Code, req.Pins.CodeRevision) ||
 		!proto.Equal(snap.Declaration, req.Pins.Declaration) ||
 		!reflect.DeepEqual(snap.Profile, candidate.Profile) {
