@@ -1,0 +1,466 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// The trusted writer supplies the actual session, not a role label from the model.
+func (g *proofGraph) actor(ctx context.Context, change string) error {
+	working, err := readDesignConversation(ctx, g.q, g.delivery.Design)
+	if err != nil {
+		return err
+	}
+	if g.in.Actor == working {
+		return nil
+	}
+	step, err := requireStep(ctx, g.q, g.in.Actor)
+	if errors.Is(err, ErrNoStep) {
+		return proof.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if step.EndValue != "" {
+		return proof.ErrForbidden
+	}
+	if step.Epic == change {
+		return nil
+	}
+	if step.Role == SourceOrchestrator &&
+		slices.ContainsFunc(
+			g.delivery.Plan.GetChanges(),
+			func(consumer *v1.DeliveryChange) bool { return consumer.Id == step.Epic },
+		) {
+		return nil
+	}
+	return proof.ErrForbidden
+}
+
+func originalAgreement(delivery *v1.DeliveryRecord) *proofRevisionKey {
+	for _, decision := range delivery.Decisions {
+		if decision.Action == deliveryBegin {
+			return &proofRevisionKey{Contract: delivery.Contract, Version: decision.Version, Plan: decision.Plan}
+		}
+	}
+	return nil
+}
+
+func (g *proofGraph) authority(ctx context.Context) error {
+	scope, delivery := g.in.Scope, g.delivery
+	effective := &proofRevisionKey{
+		Contract: delivery.Contract,
+		Version:  delivery.Version,
+		Plan:     delivery.Plan.GetRevision(),
+	}
+	if !proto.Equal(scope.Effective, effective) || scope.DeliverySnapshot != delivery.Snapshot {
+		return proof.ErrStale
+	}
+	if scope.Design != delivery.Design || scope.Original == nil ||
+		!proto.Equal(scope.Original, originalAgreement(delivery)) {
+		return proof.ErrForbidden
+	}
+	member := slices.IndexFunc(
+		delivery.Plan.GetChanges(),
+		func(consumer *v1.DeliveryChange) bool { return consumer.Id == scope.Change },
+	)
+	if member < 0 {
+		return proof.ErrForbidden
+	}
+	change := delivery.Plan.Changes[member]
+	if change.Repository != scope.Repository || change.Target != scope.Target || change.Base != scope.Base {
+		return proof.ErrForbidden
+	}
+	auth := &proofRevisionKey{
+		Contract: delivery.Contract,
+		Version:  change.AuthorizedVersion,
+		Plan:     change.AuthorizedPlan,
+	}
+	if !proto.Equal(scope.Authorized, auth) {
+		return proof.ErrForbidden
+	}
+	var host string
+	err := g.tx.QueryRowContext(ctx, `SELECT e.host FROM delivery_changes d
+ JOIN delivery_changes a ON a.contract=d.contract AND a.change_id=d.change_id
+ AND a.revision=d.authorized_plan AND a.version=d.authorized_version
+ JOIN epics e ON e.id=d.change_id WHERE d.change_id=? AND d.contract=? AND d.version=? AND d.revision=?
+ AND d.authorized_version=? AND d.authorized_plan=? AND e.repository=?`, scope.Change, delivery.Contract, delivery.Version, effective.Plan, auth.Version, auth.Plan, scope.Repository).Scan(&host)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
+		return candidateErr
+	}
+	stored, err := g.q.GetProofPin(ctx, scope.Change)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if err = json.Unmarshal(stored.PinJson, &g.pin); err != nil {
+		return fmt.Errorf("%w: decode pin: %w", proof.ErrIntegrity, err)
+	}
+	return g.checkPin(stored, host)
+}
+
+func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
+	var current bool
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
+ (?2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
+ (SELECT 1 FROM epic_tasks t WHERE t.epic=e.id AND t.status='open' AND ?2 IN (t.base,t.revision))))`, scope.Change, scope.Candidate).Scan(&current)
+	if err != nil {
+		return fmt.Errorf("check candidate: %w", err)
+	}
+	if !current {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func (g *proofGraph) checkPin(row sqlcgen.ProofPin, host string) error {
+	pin := g.pin
+	if row.Version != proof.Version || pin.Version != proof.Version || pin.Effective.Version != proof.Version {
+		return proof.ErrUnsupportedVersion
+	}
+	if pin.Host != host || pin.Base != g.in.Scope.Base || pin.Repository != g.in.Scope.Repository ||
+		pin.Authority == "" {
+		return proof.ErrForbidden
+	}
+	if pin.GitObject != row.GitObject || pin.SHA256 != row.Sha256 || pin.SHA256 != proofHash(pin.Original) {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+func (g *proofGraph) declaration(record *v1.ProofRecord_Declaration) error {
+	effective, err := json.Marshal(g.pin.Effective)
+	if err != nil {
+		return fmt.Errorf("effective pin: %w", err)
+	}
+	overrides, err := json.Marshal(g.pin.Overrides)
+	if err != nil {
+		return fmt.Errorf("pin overrides: %w", err)
+	}
+	want := &v1.ProofRecord_Declaration{
+		GitObject:     g.pin.GitObject,
+		Sha256:        g.pin.SHA256,
+		SchemaVersion: g.pin.Version,
+		OriginalToml:  g.pin.Original,
+		Authority:     g.pin.Authority,
+		EffectiveJson: string(effective),
+		OverridesJson: string(overrides),
+	}
+	if g.pin.Overrides == nil && record.OverridesJson == "" {
+		want.OverridesJson = ""
+	}
+	if !proto.Equal(record, want) {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+func (g *proofGraph) claim(id string) string {
+	for _, req := range g.delivery.Requirements {
+		if req.Id == id && (req.Owner == g.in.Scope.Change || slices.Contains(req.Contributors, g.in.Scope.Change)) {
+			return req.Claim
+		}
+	}
+	return ""
+}
+
+func (g *proofGraph) obligation(consumer *proofConsumer) (proof.Obligation, proof.Witness, error) {
+	for _, ob := range g.pin.Effective.Obligations {
+		if consumer.Obligation != ob.ID || !slices.Contains(ob.Scope.Phases, consumer.Phase) {
+			continue
+		}
+		for _, witness := range ob.Witnesses {
+			if consumer.Expectation == witness.ID {
+				return ob, witness, nil
+			}
+		}
+	}
+	return proof.Obligation{}, proof.Witness{}, proof.ErrInvalid
+}
+
+func (g *proofGraph) consumer(ctx context.Context, consumer *proofConsumer) error {
+	if consumer == nil || !proto.Equal(consumer.Scope, g.in.Scope) || consumer.ConsumerId == "" ||
+		consumer.Slot == nil ||
+		g.claim(consumer.Requirement) == "" {
+		return proof.ErrForbidden
+	}
+	if _, _, err := g.obligation(consumer); err != nil {
+		return err
+	}
+	if consumer.Task == "" {
+		if consumer.TaskVersion != 0 || consumer.TaskTry != 0 || consumer.GetSlot() != 0 {
+			return proof.ErrInvalid
+		}
+		return nil
+	}
+	_, _, err := g.taskSlot(ctx, consumer)
+	return err
+}
+
+// Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
+func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
+	seq, err := strconv.ParseInt(strings.TrimPrefix(consumer.Task, "T"), 10, 64)
+	if err != nil || seq < 1 || fmt.Sprintf("T%d", seq) != consumer.Task {
+		return 0, nil, proof.ErrInvalid
+	}
+	var linked bool
+	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND requirement=?3
+ UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND requirement=?3)`, consumer.Scope.Change, seq, consumer.Requirement).
+		Scan(&linked)
+	if err != nil {
+		return 0, nil, fmt.Errorf("task claim: %w", err)
+	}
+	if !linked {
+		return 0, nil, proof.ErrForbidden
+	}
+	row, err := g.q.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: consumer.Scope.Change, Seq: seq})
+	if err != nil {
+		return 0, nil, proofLookupError(err)
+	}
+	versions, err := g.q.ListEpicTaskVersions(ctx, consumer.Scope.Change)
+	if err != nil {
+		return 0, nil, proofLookupError(err)
+	}
+	byTask, err := taskVersionsOf(versions)
+	if err != nil {
+		return 0, nil, err
+	}
+	task, err := taskOf(ctx, g.q, row, nil, nil, nil, nil, nil, nil, byTask[seq])
+	if err != nil {
+		return 0, nil, err
+	}
+	if row.Status == "failed" || task.Version != consumer.TaskVersion || row.Attempt != consumer.TaskTry {
+		return 0, nil, proof.ErrStale
+	}
+	if !taskCandidate(row, consumer) {
+		return 0, nil, proof.ErrStale
+	}
+	return slotRun(seq, task, consumer)
+}
+
+func taskCandidate(row sqlcgen.EpicTask, consumer *proofConsumer) bool {
+	revision := row.Revision
+	if consumer.Phase == evidence.PhaseRed {
+		revision = row.Base
+	}
+	return revision == "" || revision == consumer.Scope.Candidate
+}
+
+func slotRun(seq int64, task ChangeTask, consumer *proofConsumer) (int64, *EvidenceRun, error) {
+	runs := TaskProofRuns{Red: task.Red, Green: task.Green}
+	if slot := int(consumer.GetSlot()); slot > 0 {
+		if slot > len(task.AdditionalRuns) {
+			return 0, nil, proof.ErrInvalid
+		}
+		runs = task.AdditionalRuns[slot-1]
+	}
+	if consumer.Phase == evidence.PhaseRed {
+		return seq, runs.Red, nil
+	}
+	return seq, runs.Green, nil
+}
+
+func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run EvidenceRun) error {
+	var task int64
+	if consumer.Task != "" {
+		seq, slot, err := g.taskSlot(ctx, consumer)
+		if err != nil {
+			return err
+		}
+		if slot == nil || slot.ID != run.ID || run.Item != consumer.Task {
+			return proof.ErrStale
+		}
+		task = seq
+	} else if run.Item != consumer.Requirement {
+		return proof.ErrForbidden
+	}
+	var found bool
+	scope := consumer.Scope
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=? AND change_id=? AND task=? AND requirement=? AND contract=? AND version=? AND plan=? AND target=?)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
+		Scan(&found)
+	if err != nil {
+		return fmt.Errorf("check run ownership: %w", err)
+	}
+	if !found || run.Phase != consumer.Phase {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+type physicalProof struct {
+	run      EvidenceRun
+	exit     int64
+	captured bool
+	cpu      sql.NullInt64
+}
+
+func (g *proofGraph) physical(ctx context.Context, attempt *v1.ProofRecord_Attempt) (physicalProof, error) {
+	var physical physicalProof
+	if attempt.Host == "" || attempt.Run == "" && attempt.Capture == "" && attempt.Check == "" {
+		return physical, proof.ErrInvalid
+	}
+	if attempt.Capture == "" && attempt.WardenRequest == "" && attempt.Host != g.pin.Host {
+		return physical, proof.ErrForbidden
+	}
+	if err := g.measuredRun(ctx, attempt, &physical); err != nil {
+		return physical, err
+	}
+	if err := g.instrument(ctx, attempt, &physical); err != nil {
+		return physical, err
+	}
+	if err := g.nodeCheck(ctx, attempt, &physical); err != nil {
+		return physical, err
+	}
+	return physical, g.warden(ctx, attempt)
+}
+
+func (g *proofGraph) measuredRun(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
+	if attempt.Run != "" {
+		run, err := taskRunOf(ctx, g.q, attempt.Run)
+		if err != nil {
+			return proofLookupError(err)
+		}
+		if run.Epic != g.in.Scope.Change || run.Revision != g.in.Scope.Candidate || run.Capture != attempt.Capture {
+			return proof.ErrForbidden
+		}
+		if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
+			return proof.ErrIntegrity
+		}
+		for _, consumer := range attempt.Consumers {
+			if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
+				return runOwnerErr
+			}
+		}
+		physical.run = run
+		physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""
+		physical.exit = int64(run.Exit)
+	}
+	return nil
+}
+
+func matchesWork(key *fleetv1.FleetWorkKey, attempt *v1.ProofRecord_Attempt, repo string) bool {
+	if key.Repository != repo || key.WorkId != attempt.WardenWork || key.WorkId == "" {
+		return false
+	}
+	switch key.Kind {
+	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN:
+		return key.WorkId == attempt.Run
+	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_CAPTURE:
+		return key.WorkId == attempt.Capture
+	case fleetv1.FleetWorkKind_FLEET_WORK_KIND_REPRODUCTION, fleetv1.FleetWorkKind_FLEET_WORK_KIND_GATE:
+		return key.WorkId == attempt.Check
+	default:
+		return false
+	}
+}
+
+func (g *proofGraph) warden(ctx context.Context, attempt *v1.ProofRecord_Attempt) error {
+	if attempt.WardenRequest == "" && attempt.WardenWork == "" && attempt.WardenAttempt == "" {
+		return nil
+	}
+	row, err := g.q.GetFleetRequest(ctx, attempt.WardenRequest)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	history, err := readFleetHistory(ctx, g.q, row)
+	if err != nil {
+		return err
+	}
+	manifest := g.nodes[attempt.ManifestId].GetManifest()
+	revision := history.Request.GetPins().GetCodeRevision()
+	if revision.GetCommit() != g.in.Scope.Candidate || revision.GetTree() != manifest.Tree ||
+		!slices.Equal(history.Request.Argv, manifest.Argv) {
+		return proof.ErrIntegrity
+	}
+	if !slices.ContainsFunc(
+		history.Request.Keys,
+		func(key *fleetv1.FleetWorkKey) bool { return matchesWork(key, attempt, g.in.Scope.Repository) },
+	) {
+		return proof.ErrForbidden
+	}
+	var found bool
+	for _, record := range history.Records {
+		if record.SupersedesRecordId == attempt.WardenAttempt {
+			return proof.ErrStale
+		}
+		if record.RecordId == attempt.WardenAttempt && record.GetAttempt().GetMachine().GetMachineId() == attempt.Host {
+			found = true
+		}
+	}
+	if !found {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+func (g *proofGraph) invocation(raw, manifest string) error {
+	argv, err := decodeStrings(raw)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(argv, g.nodes[manifest].GetManifest().Argv) {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+func (g *proofGraph) instrument(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
+	scope := g.in.Scope
+	if attempt.Capture == "" {
+		return nil
+	}
+	capture, err := g.q.GetEvidenceCapture(ctx, attempt.Capture)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if capture.Epic != scope.Change || capture.Repository != scope.Repository ||
+		capture.CommitSha != scope.Candidate ||
+		capture.Host != attempt.Host {
+		return proof.ErrForbidden
+	}
+	if invokeErr := g.invocation(capture.Argv, attempt.ManifestId); invokeErr != nil {
+		return invokeErr
+	}
+	if attempt.Run != "" && physical.captured && physical.exit != capture.Exit {
+		return proof.ErrIntegrity
+	}
+	physical.cpu, physical.exit, physical.captured = capture.CpuUsec, capture.Exit, capture.State == runEnded &&
+		capture.NotCaptured == ""
+	return nil
+}
+
+func (g *proofGraph) nodeCheck(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
+	scope := g.in.Scope
+	if attempt.Check != "" {
+		check, err := g.q.GetEpicNodeCheck(ctx, attempt.Check)
+		if err != nil {
+			return proofLookupError(err)
+		}
+		if check.Epic != scope.Change || check.Revision != scope.Candidate || attempt.Capture != "" ||
+			attempt.Run != "" {
+			return proof.ErrForbidden
+		}
+		if invokeErr := g.invocation(check.Argv, attempt.ManifestId); invokeErr != nil {
+			return invokeErr
+		}
+		physical.cpu, physical.exit, physical.captured = check.CpuUsec, check.Exit, check.State == runEnded &&
+			check.NotRun == ""
+	}
+	return nil
+}
