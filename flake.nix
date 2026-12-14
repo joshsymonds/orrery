@@ -97,6 +97,16 @@
             postBuild = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               CGO_ENABLED=0 go build -buildmode=exe -o "$GOPATH/bin/orrery-fleet-worker" ./cmd/orrery-fleet-worker
             '';
+            # Measure final bytes after stripping. The runner's store references retain
+            # its loader and libraries in the same immutable release closure.
+            postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              install -Dm755 ${pkgs.bubblewrap}/bin/bwrap "$out/libexec/orrery/bwrap"
+              helper=$(sha256sum < "$out/bin/orrery-fleet-worker")
+              runner=$(sha256sum < "$out/libexec/orrery/bwrap")
+              printf 'orrery-fleet-runtime-v1 %s %s %s %s %s\n' \
+                '${pkgs.stdenv.hostPlatform.system}' 1 "$(cat "$out/share/orrery/commit")" \
+                "''${helper%% *}" "''${runner%% *}" > "$out/share/orrery/fleet-runtime"
+            '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
             # tree with no commit, such as a dirty one. A release's update step reads it beside a running unit's exe
             # (releasestep.BuildCommitFile) to check that the unit runs a build that holds the released commit.

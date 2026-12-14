@@ -1196,3 +1196,22 @@ Rebuild from fresh independent sources before reuse. Publish only recovered owne
 On the controller, restore the single broker, protect the slot and reconcile private intents before
 resuming drivers. Keep ambiguous effects fenced through recovery. A closed spot route leaves fixed
 services available and grants no permission to launch.
+
+### Private Linux runtime provenance
+
+The Linux default output includes the standalone worker, `libexec/orrery/bwrap` and its Nix loader and library
+closure. After fixup, `share/orrery/fleet-runtime` records the format version, Nix system, worker protocol, release
+commit and final worker and runner SHA-256 digests. Dirty builds lack a release commit and cannot authorize work.
+Darwin has no execution runtime.
+
+Supply `RuntimeReader.Deployment` from authenticated deployment state naming the canonical immutable output.
+Supply `Release` separately from the accepted release record binding that output and its trusted Nix closure to
+the commit and descriptor SHA-256. Install the complete verified closure on each destination. Never derive the
+record from the installed descriptor, the running build, a project, PATH or transferred bytes. Use `Verify` for
+controller preparation and `RuntimeMeasurement` around the local site measurement for recovery and revalidation.
+The release commit versions both executable pins. Site policy and capabilities remain independently measured.
+Transport seals the measured standalone worker before execution and checks the local runner again at launch.
+
+Missing approval, an incompatible platform, descriptor or protocol, or changed pins make the peer unavailable.
+Restore a matching approved deployment and revalidate the owner before advertising execution again. Do not
+downgrade, substitute a host tool, replay ambiguous work or route work to the controller.
