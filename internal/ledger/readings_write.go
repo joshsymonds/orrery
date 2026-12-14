@@ -81,6 +81,9 @@ func mergeReadingIn(ctx context.Context, tx *sql.Tx, account string, at, id int6
 	if err != nil {
 		return fmt.Errorf("read prior reading: %w", err)
 	}
+	if old.codexResetDrift(fields, at) {
+		fields.Reset = old.Reset
+	}
 	next, accept := old.merge(fields, at, id)
 	if !accept {
 		return nil
@@ -91,6 +94,23 @@ func mergeReadingIn(ctx context.Context, tx *sql.Tx, account string, at, id int6
 		return fmt.Errorf("update reading: %w", err)
 	}
 	return nil
+}
+
+// Codex reports window lengths in minutes, but its reset estimate can move back
+// by a few seconds between requests. Keep the recorded boundary as the anchor
+// for sub-minute corrections so successive reports cannot walk it backwards.
+// Only a newer utilization for a still-live window can make this correction.
+func (old readingState) codexResetDrift(fields Claim, at int64) bool {
+	const secondsPerMinute = 60
+	if fields.Provider != ProviderCodex || fields.DurationSeconds == nil || *fields.DurationSeconds <= 0 ||
+		fields.Utilization == nil || at <= old.updated {
+		return false
+	}
+	if old.Reset == nil || fields.Reset == nil || *fields.Reset <= at {
+		return false
+	}
+	earlierBy := *old.Reset - *fields.Reset
+	return earlierBy > 0 && earlierBy < secondsPerMinute
 }
 
 // A new boundary starts empty. A bare reset cannot date an unbounded observation, and a stale period cannot
