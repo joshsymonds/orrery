@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -152,6 +154,9 @@ func appendRelease(ctx context.Context, queries *sqlcgen.Queries, epic string, r
 	stored, err := readReleaseRuns(ctx, queries, epic)
 	if err != nil {
 		return err
+	}
+	if run.Part == ReleasePartCandidate && run.Evidence != "" {
+		run.Evidence = fmt.Sprintf("%d %s", ReleaseGeneration(stored, run.Attempt), run.Evidence)
 	}
 	run.Position = 0
 	for _, prior := range stored {
@@ -497,4 +502,35 @@ func decidedProof(proof ReleaseProof, state string, run ReleaseRun) ReleaseProof
 	proof.Attempt = run.Attempt
 	proof.At = run.At
 	return proof
+}
+
+// ReleasePolicy reads the reviewed stage document from the execution pin.
+// An older declaration alone never opts an execution into stage enforcement.
+func (s *Store) ReleasePolicy(ctx context.Context, change string) ([]byte, error) {
+	row, err := s.accessQueries(ctx).GetProofPin(ctx, change)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read release policy: %w", err)
+	}
+	var pin struct {
+		Stages *struct {
+			Original []byte `json:"original"`
+			SHA256   string `json:"sha256"`
+		} `json:"stages"`
+	}
+	if err = json.Unmarshal(row.PinJson, &pin); err != nil {
+		return nil, fmt.Errorf("decode release policy: %w", err)
+	}
+	if pin.Stages == nil {
+		return nil, nil
+	}
+	if pin.Stages.SHA256 != fmt.Sprintf("%x", sha256.Sum256(pin.Stages.Original)) {
+		return nil, errors.New("release policy digest mismatch")
+	}
+	if len(pin.Stages.Original) == 0 {
+		return nil, errors.New("empty release policy")
+	}
+	return pin.Stages.Original, nil
 }

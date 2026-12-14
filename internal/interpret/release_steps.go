@@ -313,7 +313,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act
 	if _, err := releaseStepAt(epic, position); err != nil {
 		return err
 	}
-	id, start := act.IDs[0], act.Items[1]
+	start := act.Items[1]
 	if position == 1 {
 		current, verifyErr := r.verifyCandidate(ctx, epic, act, start, at)
 		if verifyErr != nil || !current {
@@ -327,6 +327,18 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act
 	if step.Kind != "" {
 		return r.startKindStep(ctx, epic, act, position, step, at)
 	}
+	return r.startReleaseAgent(ctx, epic, act, position, step, at)
+}
+
+func (r *Runner) startReleaseAgent(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	position int64,
+	step store.EpicReleaseStep,
+	at time.Time,
+) error {
+	id, start := act.IDs[0], act.Items[1]
 	dir, err := r.releaseStepDir(id)
 	if err != nil {
 		return err
@@ -342,6 +354,9 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act
 	wt := filepath.Join(dir, releaseWorktree)
 	if err = build.AddWorktree(ctx, host, epic.Repository, wt, start); err != nil {
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
+	}
+	if ready, proofErr := r.releaseBarrier(ctx, epic, act, position, "", at); proofErr != nil || !ready {
+		return errors.Join(proofErr, build.RemoveWorktrees(ctx, host, epic.Repository, dir))
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
 		ID: id, Agent: role.Name, Prompt: releaseStepPrompt(step, start, epic), Schema: releaseStepSchema,
@@ -390,6 +405,9 @@ func (r *Runner) startKindStep(
 		Argv:         releasestep.Argv(step.Kind, params, start, epic.Title),
 		Limit:        int64(releasestep.Limit(step.Kind, params) / time.Second),
 		OnController: releasestep.OnController(step.Kind, params),
+	}
+	if ready, err := r.releaseBarrier(ctx, epic, act, position, params.Branch, at); err != nil || !ready {
+		return err
 	}
 	if _, err := r.checks.Run(ctx, check); err != nil {
 		return fmt.Errorf("start release step %d of epic %s: %w", position, epic.ID, err)
@@ -602,7 +620,7 @@ func removeReleaseWorktree(
 func (r *Runner) staleFirstStep(
 	ctx context.Context, host hostexec.Host, epic store.ChangeRow, act Action, start, reason string, at time.Time,
 ) (string, bool, error) {
-	contained, failure := r.originHeld(ctx, host, epic, start)
+	contained, failure := r.originHeld(ctx, host, epic, start, act.Run.Attempt)
 	switch {
 	case failure != "":
 		return reason + "; origin's main could not be checked against the step's start: " + failure, false, nil
@@ -616,11 +634,30 @@ func (r *Runner) staleFirstStep(
 	return reason, true, nil
 }
 
-// originHeld reports whether origin's current main is in start (candidateContainsOrigin), or why that could not be
-// checked, which is "" when it could.
+// originHeld checks the exact selection for an active release. A failed
+// push can lose its lease to a commit already contained in the candidate.
 func (r *Runner) originHeld(
-	ctx context.Context, host hostexec.Host, epic store.ChangeRow, start string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, start string, attempt int64,
 ) (bool, string) {
+	policy, err := r.store.ReleasePolicy(ctx, epic.ID)
+	if err != nil {
+		return false, err.Error()
+	}
+	if policy != nil {
+		flow, readErr := r.store.EpicFlow(ctx, epic.ID)
+		if readErr != nil {
+			return false, readErr.Error()
+		}
+		_, origin, branch, selectionErr := releaseSelection(flow.Releases, attempt, "")
+		if selectionErr != nil {
+			return false, selectionErr.Error()
+		}
+		target, current, fetchErr := r.fetchOrigin(ctx, host, epic, releaseRef(epic, "origin"))
+		if fetchErr != nil {
+			return false, fetchErr.Error()
+		}
+		return branch == target && (current == origin || current == start), ""
+	}
 	contained, err := r.candidateContainsOrigin(ctx, host, epic, start)
 	if err != nil {
 		return false, err.Error()

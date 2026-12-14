@@ -78,6 +78,7 @@ type ReleaseResult struct {
 	Candidate  string   `json:"candidate"`
 	Tip        string   `json:"tip"`
 	Origin     string   `json:"origin,omitempty"`
+	Target     string   `json:"target,omitempty"`
 	Branch     string   `json:"branch,omitempty"`
 	Conflicts  []string `json:"conflicts,omitempty"`
 	Migrations string   `json:"migrations,omitempty"`
@@ -267,7 +268,7 @@ func currentCandidate(run store.NodeRun, rows Rows) (string, bool) {
 		if candidate.Part != store.ReleasePartCandidate || !candidate.Passed || candidate.Attempt <= replanned {
 			continue
 		}
-		if staleAt(run.Attempt, candidate.Head, rows.Releases) {
+		if CandidateStale(run.Attempt, candidate, rows.Releases) {
 			return "", false
 		}
 		return candidate.Head, true
@@ -275,8 +276,14 @@ func currentCandidate(run store.NodeRun, rows Rows) (string, bool) {
 	return "", false
 }
 
-// staleAt reports whether a verify run of attempt found origin's main not in the candidate head.
-func staleAt(attempt int64, head string, runs []store.ReleaseRun) bool {
+// CandidateStale distinguishes a new selection of the same head after its
+// target moved. Historical candidates have no selection generation.
+func CandidateStale(attempt int64, candidate store.ReleaseRun, runs []store.ReleaseRun) bool {
+	if candidate.Attempt == attempt && candidate.Evidence != "" {
+		generation, _, _ := strings.Cut(candidate.Evidence, " ")
+		return generation != strconv.FormatInt(store.ReleaseGeneration(runs, attempt), 10)
+	}
+	head := candidate.Head
 	_, stale := firstMatch(runs, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartVerify && !r.Passed && r.Attempt == attempt && r.Head == head
 	})

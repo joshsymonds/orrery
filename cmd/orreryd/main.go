@@ -1472,7 +1472,6 @@ func startSessions(
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
-		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(baseEnviron(opts.environ), host.passHosts),
@@ -2533,6 +2532,8 @@ func (h *sessionHost) startFlow(
 		Passed:     passed,
 		Drives:     h.driveListener,
 	})
+	// Install the release fence before any queued check can relaunch.
+	h.resumeNodeChecks(ctx, logger)
 	if owned != nil {
 		owned.set(flow.SettleOwned)
 	}
