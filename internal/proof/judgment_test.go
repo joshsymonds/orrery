@@ -150,7 +150,8 @@ func testHistoryCost(t *testing.T) {
 		t.Fatalf("expected first history page, got %v (%v)", page, err)
 	}
 	cost := page.Context.Entries[0].GetHistory().GetCost()
-	if cost == nil || cost.CpuMicros == nil || *cost.CpuMicros != 0 || cost.UsdMicros != nil || cost.ElapsedMicros != nil {
+	if cost == nil || cost.CpuMicros == nil || *cost.CpuMicros != 0 || cost.UsdMicros != nil ||
+		cost.ElapsedMicros != nil {
 		t.Fatalf("expected measured zero CPU and unknown price and elapsed time, got %v", cost)
 	}
 	stale, err := role.Page(t.Context(), "history", "attempt", page.Continuation)
