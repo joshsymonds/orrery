@@ -54,6 +54,7 @@ var ErrLeaveRefused = errors.New("evidence leave is refused")
 // refuses CaptureEvidence as unavailable, a nil attacher refuses AttachEvidence as unavailable, a nil lister refuses
 // ListCaptures as unavailable, and a nil leaver refuses LeaveEvidence as unavailable.
 type evidenceService struct {
+	proofs   *proofService
 	evidence EvidenceCommands
 	captures CaptureCommands
 	attacher AttachCommands
@@ -132,6 +133,9 @@ func (s *evidenceService) GetEvidenceArtifact(
 	}
 	if stderr && name != "" {
 		return nil, evidenceServiceRefuse(connect.CodeInvalidArgument, "name: a stderr log is named by its run alone")
+	}
+	if err := s.proofs.authorizeRun(ctx, req.Header(), run, name, stderr); err != nil {
+		return nil, err
 	}
 	var data []byte
 	var hash string

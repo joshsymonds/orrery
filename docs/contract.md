@@ -1098,6 +1098,35 @@ The [Design and delivery record](designs.md) specifies the agreement, Plan, Chan
 
 The agreement is the canonical source of the owner's Requirements. A Change's execution specification projects them by id into one repository. In the workflow sections below, the contract read by a task, reviewer or release is this local specification, and a planner turn's plan is a task graph inside one Change. Only the current Design Director can record the [combined judgement](designs.md#7-combined-verification) that establishes fulfillment. The controller routes dependency holds and combined verification as Design events to the current Director. Marks are per recipient and event generation. A continuation receives outstanding work, and new applicable proof wakes verification on the changed snapshot. Only the authenticated owner can answer a pending proposal. A model judges whether a revision stays within delegated authority by comparing the cumulative difference with the owner's baseline.
 
+#### Proof inspection
+
+`orrery.v1.Proofs.Get` is read-only on the session socket and the guarded public Connect API.
+Use `version: 1` and one Design, contract or Change root. See [Proof records](proof-records.md) for
+protobuf JSON examples. No selector requests a compact index. Use `recordId` or `linkId` for a detail,
+`links` for a neighborhood (including `reverse`), and `artifact` only for explicit bytes. An omitted
+contract revision selects the current agreement and Plan. Repeat the same query with the returned
+`snapshot` and `continuation` to advance. A cursor belongs to one principal, query and snapshot.
+Never restart a rejected page silently. Historical snapshots do not preserve past permissions.
+
+The daemon resolves the session or host-stamped tmux pane on each call. The working Director reads
+that Design; a live step with a controller-assigned role reads its own Change, not one it can name
+in a label. The public owner goes through the login, client and device guard. `serve` constructs a new
+request with the admitted login and device only. The controller verifies the serve process on the socket
+and the device's current owner. Supplying owner headers directly, or mixing identities, grants nothing.
+The reader checks the actual Change and repository for every resolved scope, including both ends of
+links. A record id, hash or run name is never authority.
+
+An artifact selector names the observation and exact run output: `artifact` with a name, or `log` or
+`stderr` without one. The reader verifies the stored link and integrity before returning bytes. A present
+empty output differs from absent bytes. The same access check protects linked outputs through
+`Evidence.GetEvidenceArtifact` and public `Evidence.Artifact`, including stdout and stderr. Verified
+ordinary runs keep the existing behavior. An unavailable index is not evidence that a run is unlinked.
+
+Invalid selectors return `invalid_argument`, denied access `permission_denied`, missing proof `not_found`,
+stale snapshots or cursors `aborted`, conflicting identity `already_exists`, and integrity failure `data_loss`.
+A missing backend returns `unavailable`; an unsupported version or older daemon without the RPC returns
+`unimplemented`, never an empty success. Failures do not include protected contents.
+
 <a id="changes"></a>
 
 #### Changes

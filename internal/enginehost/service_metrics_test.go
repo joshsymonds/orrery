@@ -15,10 +15,12 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
-// TestServeRecordsCallMetricsForEveryService serves all five services with nil backends and telemetry's handler
+// TestServeRecordsCallMetricsForEveryService serves the services with nil backends and telemetry's handler
 // options, calls one procedure of each, and expects the scrape to hold one series per procedure labeled with exactly
 // rpc_method and rpc_response_status_code.
 func TestServeRecordsCallMetricsForEveryService(t *testing.T) {
@@ -68,6 +70,11 @@ func TestServeRecordsCallMetricsForEveryService(t *testing.T) {
 		{enginev1connect.PoolsStatusProcedure, func() error {
 			_, err := enginev1connect.NewPoolsClient(httpClient, base).Status(
 				t.Context(), connect.NewRequest(&v1.PoolsStatusRequest{}))
+			return err
+		}},
+		{orreryv1connect.ProofsGetProcedure, func() error {
+			_, err := orreryv1connect.NewProofsClient(httpClient, base).Get(
+				t.Context(), connect.NewRequest(&public.ProofsGetRequest{}))
 			return err
 		}},
 		{enginev1connect.EvidenceListEvidenceProcedure, func() error {

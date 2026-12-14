@@ -80,7 +80,9 @@ type ServeConfig struct {
 	Contracts      *Contracts
 	Designs        *Designs
 	// Delivery holds agreements, their plans and the executions they authorize. Nil refuses both calls.
-	Delivery  *store.Store
+	Delivery *store.Store
+	// Proofs defaults to the Delivery store. Override both read paths together, never the caller's identity.
+	Proofs    ProofReads
 	Stage     enginev1connect.StageHandler
 	PaneSends PaneSendRecorder
 	Accounts  *Accounts
@@ -192,11 +194,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		opts...)
 	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
 		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
-	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
-		&evidenceService{
-			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
-			lister: cfg.Lister, leaver: cfg.Leaver,
-		}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
 	designsPath, designsHandler := enginev1connect.NewDesignsHandler(
@@ -225,7 +222,12 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(stepsPath, stepsHandler)
 	mountDelivery(mux, cfg)
 	mux.Handle(poolsPath, poolsHandler)
-	mux.Handle(evidencePath, evidenceHandler)
+	proofs := newProofService(cfg)
+	mux.Handle(orreryv1connect.NewProofsHandler(proofs, opts...))
+	mux.Handle(enginev1connect.NewEvidenceHandler(&evidenceService{
+		proofs: proofs, evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
+		lister: cfg.Lister, leaver: cfg.Leaver,
+	}, opts...))
 	mux.Handle(cronsPath, cronsHandler)
 	mux.Handle(changesPath, changesHandler)
 	mux.Handle(designsPath, designsHandler)
