@@ -256,6 +256,7 @@ func TestInboxStatesBusy(t *testing.T) {
 	}
 
 	runReader("LiveEpicSteererListsWorking", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{
 			busyEpic(busyPaneEpic, "accepted", busyLivePane),
 			busyEpic(busyHeadEpic, "accepted", busyLiveHead),
@@ -265,6 +266,7 @@ func TestInboxStatesBusy(t *testing.T) {
 	})
 
 	runReader("RunningStepCallerListsWorking", func(t *testing.T) {
+		t.Helper()
 		steps := &busySteps{running: []*enginev1.Step{
 			busyStep(busyStepPane, busyRunPane),
 			busyStep(busyStepHeadless, busyRunHead),
@@ -275,6 +277,7 @@ func TestInboxStatesBusy(t *testing.T) {
 	})
 
 	runReader("ListsDoneOnceNeitherHolds", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{busyEpic(busyPaneEpic, "accepted", busyOncePane)}}
 		steps := &busySteps{running: []*enginev1.Step{busyStep(busyStepHeadless, busyOnceHead)}}
 		sessions := busyClient(t, path, epics, steps)
@@ -288,6 +291,7 @@ func TestInboxStatesBusy(t *testing.T) {
 	})
 
 	runReader("OnlyDoneRowsChange", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{
 			busyEpic(busyPaneEpic, "accepted", busyWaitPane),
 			busyEpic(busyHeadEpic, "accepted", busyWaitHead),
@@ -308,12 +312,14 @@ func TestInboxStatesBusy(t *testing.T) {
 	})
 
 	runReader("NilStepsReadsNone", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{busyEpic(busyPaneEpic, "accepted", busyNilPane)}}
 		sessions := busyClient(t, path, epics, nil)
 		expectBusy(t, "nil steps", sessions, busyNilPane, busyNilHead, busyWorking, busyDone)
 	})
 
 	runReader("StepFailureAnswersUnavailable", func(t *testing.T) {
+		t.Helper()
 		steps := &busySteps{listErr: connect.NewError(connect.CodeInternal, errors.New("synthetic failure"))}
 		sessions := busyClient(t, path, &busyEpics{}, steps)
 
@@ -327,6 +333,7 @@ func TestInboxStatesBusy(t *testing.T) {
 	})
 
 	t.Run("single-store-reader", func(t *testing.T) {
+		t.Parallel()
 		if len(pending) != 0 {
 			t.Fatalf("shared store readers still pending when Run returned: %v", pending)
 		}
