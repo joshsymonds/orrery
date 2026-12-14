@@ -68,7 +68,8 @@ export const labels: Scenario = {
     const second = (await installed.windows()).find(win => win.id !== first.id);
     if (!second) throw new Error("The detached copy has no window");
     const other = second.page;
-    const moved = tab(other, "Review copy");
+    const movedTab = other.locator(`[data-tab-id="${id}"]`);
+    const moved = movedTab.getByRole("tab", { name: /Review copy/ });
     await moved.waitFor();
     capture.trace("color", { swatches });
     capture.assert("color", swatches.join("|") === [
@@ -107,16 +108,16 @@ export const labels: Scenario = {
     capture.assert("clear", await following.isVisible() && !(await moved.isVisible()));
     await label(following, "Review copy");
     await menu(moved, "Pin tab");
-    await tab(other, "Pinned").waitFor();
+    await other.getByRole("tablist", { name: "Pinned tabs" }).getByRole("tab", { name: /Review copy/ }).waitFor();
     capture.assert("pin", await tinted(moved, "100, 220, 182"));
-    const attention = other.locator("[data-tab-id]").filter({ has: moved }).getByLabel("Needs you");
+    const attention = movedTab.getByLabel("Needs attention");
     capture.assert("attention", await attention.isVisible() &&
       await attention.evaluate(el => getComputedStyle(el).backgroundColor !== "rgb(100, 220, 182)"));
     await menu(moved, "Unpin tab");
     await menu(moved, "Duplicate tab");
     await menu(moved, "Close tab");
     await moved.waitFor({ state: "hidden" });
-    await other.keyboard.press("Control+Shift+t");
+    await other.getByRole("button", { name: "Undo close", exact: true }).click();
     await moved.waitFor();
     capture.assert("reopen", await tinted(moved, "100, 220, 182") && await tinted(tab(page, "External"), "187, 152, 255"));
   },

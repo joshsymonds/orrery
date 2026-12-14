@@ -10,6 +10,8 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
 
   // App draws each kind of page at an address: the inbox, the archive, a session, a pane, a step, an epic, a contract, a
   // phase, a worker session. The inbox page stands for them.
+  "desktop-tabs": { replacement: "inbox-home", epic: "F2" },
+  "desktop-workspace": { replacement: "inbox-home", epic: "F2" },
   app: { replacement: "inbox-home", epic: "F2" },
   // Mark draws the Orrery mark, the symbol the rail and the title row open on.
   mark: { replacement: "Tile", epic: "F2" },

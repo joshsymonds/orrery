@@ -1,7 +1,135 @@
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
-import type { AppInputs, DesktopSession } from "./context";
+import type { Address } from "../router";
+import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
+import { rowTarget, type Pane, type Workspace } from "./contracts";
+import { renderPaneContent } from "./panes";
+import type { RestoreConversation } from "./restore";
+import { connectTabs, describe, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
 
-// Until the installed workspace is mounted, provide only the ordinary page.
-export function renderWorkspace(app: AppInputs, _session?: DesktopSession) {
-  return <App {...app} />;
+interface Session extends DesktopSession {
+  restore?: RestoreConversation;
+  labels?: StripProps["labels"];
+  content?: (props: {view: ViewContext}) => ComponentChildren;
+  onRename?: ViewContext["onRename"];
+  onDelivery?: ViewContext["onDelivery"];
+}
+const resolve: RestoreConversation = (pane, app) => {
+  const row = resolveRow(pane.target, app.rows);
+  if (row) return {availability: "ready", row};
+  return {availability: app.answered && !app.listFailed ? "missing" : "pending"};
+};
+
+function addressOf(row?: AppInputs["rows"][number]): Address {
+  return {view: row?.archived ? "archived" : "inbox", entry: !row ? null : row.kind === "session"
+    ? {kind:"session", id:row.id} : {kind:"pane", host:row.host, pane:row.id}};
+}
+
+export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
+  const [snapshot, draw] = useState<Workspace>();
+  const [error, report] = useState("");
+  const [active, focus] = useState(true);
+  const bridge = session.bridge;
+  const controls = useMemo(() => connectTabs(bridge, draw, report, focus), [bridge]);
+  useLayoutEffect(() => controls.start(), [controls]);
+  const w = snapshot?.windows.find(win => win.id === bridge.scope.window);
+  const selected = w?.tabs.find(t => t.id === w.selected);
+  const title = selected ? describe(selected,app.rows,app.designs).title + " · Orrery" : "Orrery";
+  useLayoutEffect(() => {
+    if (!w) return;
+    document.title = title;
+    void controls.title(title);
+  }, [title, !!w, controls]);
+  const history = useRef(new Map<string, {entries: Address[]; index: number}>());
+  const selection = useRef({key:"", number:0});
+  const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
+  if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
+  const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
+  if (!w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
+  const views: ViewContext[] = [];
+  const content = w.tabs.map(tab => <div class="dt-view" key={tab.id} hidden={tab !== selected}>
+    {tab.panes.map(pane => {
+      const owns = active && selected === tab && pane.id === tab.selectedPane;
+      const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
+      const update = (change: (p: Pane) => void) => {
+        void controls.edit(win => {
+          const current = win.tabs.find(t => t.id === tab.id)?.panes.find(p => p.id === pane.id);
+          if (current && JSON.stringify(current.target) === JSON.stringify(pane.target)) change(current);
+        });
+      };
+      const result = (session.restore ?? resolve)(pane, app);
+      const row = result.availability === "ready" ? result.row : undefined;
+      const stack = history.current.get(pane.id) ?? {entries:[addressOf(row)],index:0};
+      if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
+      const navigate = (address: Address) => {
+        const entry = address.entry;
+        const next = app.rows.find(r => entry?.kind === "session" ? r.kind === "session" && r.id === entry.id :
+          entry?.kind === "pane" && r.kind === "pane" && r.host === entry.host && r.id === entry.pane);
+        if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
+        update(p => {
+          const target = next ? rowTarget(next) : {kind:"inbox" as const};
+          if (JSON.stringify(p.target) !== JSON.stringify(target)) {
+            p.target = target;
+            p.anchor = null;
+            p.draft = "";
+          }
+          p.availability = "ready";
+        });
+      };
+      const step = (delta: number) => {
+        const address = stack.entries[stack.index + delta];
+        if (address) { stack.index += delta; navigate(address); }
+      };
+      const local: ViewContext["history"] = {
+        address: row ? addressOf(row) : stack.entries[stack.index],
+        back: () => step(-1), forward: () => step(1),
+        onAddress(address,mode) {
+          if (!owns) return;
+          if (mode === "push") stack.entries.splice(++stack.index);
+          stack.entries[stack.index] = address;
+          navigate(address);
+        },
+      };
+      const inputs = {...app, address:local.address, onAddress:local.onAddress, onWindow:undefined,
+        onViewing:owns ? app.onViewing : undefined, onAlertsSeen:owns ? app.onAlertsSeen : undefined};
+      const retained = row || pane.target.kind === "inbox" ? <App {...inputs} /> :
+        <div role="status">{result.availability === "missing" ? "Conversation unavailable" : "Loading conversation…"}
+          <button onClick={app.onRetry}>Retry</button></div>;
+      const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
+      const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
+        onRename: (...args) => session.onRename?.(...args),
+        onDelivery: event => {
+          session.onDelivery?.(event);
+          if (event.phase === "accepted") update(p => { if (p.draft === pane.draft) p.draft = ""; });
+        },
+        onReading: anchor => update(p => { p.anchor = anchor; }),
+        onDraft: draft => update(p => { p.draft = draft; }),
+      };
+      views.push(view);
+      return <DesktopContext.Provider key={pane.id} value={view}>
+        <div class="dt-pane" data-pane={pane.id} style={{flex: pane === tab.panes[0] ? tab.divider : 1-tab.divider}}
+          onPointerDownCapture={() => {
+            if (tab.selectedPane !== pane.id) void controls.edit(win => {
+              const current = win.tabs.find(t => t.id === tab.id);
+              if (current?.panes.some(p => p.id === pane.id)) current.selectedPane = pane.id;
+            });
+          }}>
+          {(session.content ?? renderPaneContent)({view}) ?? retained}
+        </div>
+      </DesktopContext.Provider>;
+    })}
+  </div>);
+  return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where)}>
+    <div class="dt-workspace" data-active={active}>
+      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views})}
+      {warning}
+      {content}
+      {!selected && <button onClick={() => void controls.open({kind:"inbox"},"here")}>Open Inbox</button>}
+    </div>
+  </TabActions.Provider>;
+}
+
+export function renderWorkspace(app: AppInputs, session?: Session) {
+  return session ? <DesktopWorkspace app={app} session={session} /> : <App {...app} />;
 }

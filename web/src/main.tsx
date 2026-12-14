@@ -685,6 +685,7 @@ if (mount) {
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      start(mount, clients);
+      const bridge = (window as Window & { orreryDesktop?: DesktopSession["bridge"] }).orreryDesktop;
+      start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge } : undefined);
     });
 }

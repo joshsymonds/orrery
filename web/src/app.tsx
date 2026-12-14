@@ -5,8 +5,8 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 
 import { DesktopContext } from "./desktop/context";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
+import { tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
-import { DesktopContext } from "./desktop/context";
 import { renameable, renameConversation, renameNote } from "./desktop/labels";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
@@ -368,6 +368,9 @@ export function App({
   // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
   usage?: UsageData;
 }) {
+  const openTab = useContext(tabActions);
+  const desktop = useContext(DesktopContext);
+  const inactive = desktop?.owner === null;
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
   // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
@@ -518,7 +521,6 @@ export function App({
   // the list's own archived field until the next list answer, which carries that field.
   const [rowMarks, setRowMarks] = useState<Map<string, boolean>>(() => new Map());
   const [epicMarks, setEpicMarks] = useState<Map<string, boolean>>(() => new Map());
-  const desktop = useContext(DesktopContext);
   // The Rename field, open on a row, with the note its last call left and whether a call is in flight. Null while it is shut.
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   // The titles landed renames gave rows, by row key. Each shows in place of the row's own label until a list answer carries it.
@@ -1122,7 +1124,7 @@ export function App({
   const viewed = cursorItem !== null && cursorItem.kind !== "contract" ? cursorItem : null;
   useEffect(() => {
     onViewing?.(viewingOf(viewed));
-  }, [viewed?.kind, viewed?.id]);
+  }, [viewed?.kind, viewed?.id, inactive]);
 
   // A back restores the scroll place of the page it returns to before that page is painted.
   useLayoutEffect(() => {
@@ -1322,6 +1324,11 @@ export function App({
   // Each render tells the watch the cursor's row or unseen ended epic, and whether it reads as unseen. A changed row is a
   // new key, so a change made while the cursor rests on it gets its own dwell; an ending is a key of its own.
   useEffect(() => {
+    if (inactive) {
+      restedSeen.current = null;
+      seenWatch.current?.rest("", false);
+      return;
+    }
     restedSeen.current = watchedRow ?? restedEpic;
     if (restedEpic !== null) {
       seenWatch.current?.rest(endingKey(restedEpic), true);
@@ -1460,6 +1467,7 @@ export function App({
         label: "Open in a new window",
         icon: "open",
         onSelect: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
       },
@@ -2338,6 +2346,7 @@ export function App({
         stripsShown,
         toggleStrips,
         openWindow: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
@@ -3356,7 +3365,6 @@ export function App({
       : null;
   const readerStep =
     pageDrawn && !noticesPage && shownProject === null && !accountsOpen && !hostsOpen ? cursorStep : null;
-  const desktop = useContext(DesktopContext);
   const [focus] = useState(() => new ReaderFocus());
   const owner = desktop ? selectedOwner(desktop) : "browser";
   const ready = !desktop || readyReader(desktop, readerRow);

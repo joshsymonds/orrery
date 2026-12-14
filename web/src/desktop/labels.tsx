@@ -107,12 +107,21 @@ function conversation(target: Target, rows: Row[]) {
   return id ? rows.find(row => row.kind === "session" ? row.id === id : row.archiveId === id) : undefined;
 }
 
-export function tabTitle(tab: Tab, app: Pick<AppInputs, "rows" | "designs">, fallback: string) {
+export function sourceTitle(tab: Tab, app: Pick<AppInputs, "rows" | "designs">, fallback: string) {
   const target = tab.panes[0].target;
   const layout = target.kind === "magnum" && parseRoute(target.route)?.layout;
   const piece = layout && "opened" in layout && layout.opened.piece;
   const title = piece ? app.designs?.find(d => d.id === piece.id)?.title : conversation(target, app.rows)?.label;
-  return tab.label ?? (title || fallback) + (tab.copy === "1" ? "" : " · " + tab.copy);
+  return title || fallback;
+}
+
+export function copySuffix(tab: Tab) {
+  const number = tab.copy.split(":")[0];
+  return /^[2-9]$|^[1-9]\d+$/.test(number) ? " · " + number : "";
+}
+
+export function tabTitle(tab: Tab, app: Pick<AppInputs, "rows" | "designs">, fallback: string) {
+  return tab.label ?? sourceTitle(tab, app, fallback) + copySuffix(tab);
 }
 
 type Patch = Partial<Pick<Tab, "accent" | "label">>;
