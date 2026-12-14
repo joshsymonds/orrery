@@ -95,7 +95,8 @@ func sealImage(file, source *os.File, digest string) bool {
 	return err == nil
 }
 
-func (r workerRoutes) start(ctx context.Context, endpoint Endpoint, fence *wire.Fence) (*sessionLink, error) {
+func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner OwnerHandoff) (*sessionLink, error) {
+	endpoint, fence := binding.Endpoint, binding.Fence
 	image, err := pinnedImage(r.config.HelperExecutable, endpoint.Helper.Sha256)
 	if err != nil {
 		return nil, err
@@ -107,7 +108,20 @@ func (r workerRoutes) start(ctx context.Context, endpoint Endpoint, fence *wire.
 	cmd.Args[0] = "orrery-fleet-helper"
 	cmd.ExtraFiles = []*os.File{image}
 	cmd.Env = []string{}
-	if !endpoint.Local {
+	if endpoint.Local && owner == nil {
+		return nil, errRoute
+	}
+	if endpoint.Local {
+		peer, connectErr := owner.ConnectOwner(ctx, binding)
+		if peer == nil {
+			return nil, errRoute
+		}
+		defer peer.Close()
+		if connectErr != nil {
+			return nil, errRoute
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, peer)
+	} else {
 		cmd, err = r.ssh(ctx, endpoint.SSHHost)
 		if err != nil {
 			return nil, err
@@ -120,7 +134,7 @@ func (r workerRoutes) start(ctx context.Context, endpoint Endpoint, fence *wire.
 		return nil, err
 	}
 	if !endpoint.Local {
-		if err = link.provide(ctx, image, endpoint.Helper.Sha256); err != nil {
+		if err = link.provide(ctx, image, binding); err != nil {
 			return nil, errors.Join(err, link.Close())
 		}
 	}

@@ -2,8 +2,21 @@ package fleettransport
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
 	"os"
+	"slices"
 
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -35,3 +48,382 @@ type RecoverableController interface {
 }
 
 var _ RecoverableController = (*JournalController)(nil)
+
+// DestinationAuthority is assembled by the trusted destination service. Lookup
+// reads the independently authorized occurrence and transfer pin, NOT a Prepare
+// message or the worker's own checkpoint. Site supplies local bindings (in
+// particular runner, offline export, cache domain, devices and disclosure cap).
+// Sample measures this installation, not what the caller expects to find.
+type DestinationAuthority struct {
+	Clock   clock.Clock
+	Journal fleet.Journal
+	Site    Authority
+	Lookup  func(context.Context, Key) (Intent, error)
+	Sample  func(context.Context) (WorkerIdentity, error)
+}
+
+// Identify obtains fresh, locally measured installation and machine pins.
+func (a *DestinationAuthority) Identify(ctx context.Context) (WorkerIdentity, error) {
+	if a == nil || a.Clock == nil || a.Journal == nil || a.Site == nil || a.Lookup == nil || a.Sample == nil ||
+		ctx.Err() != nil {
+		return WorkerIdentity{}, errWorkerAuthority
+	}
+	id, err := a.Sample(ctx)
+	if err != nil || id.Observation.Host == "" {
+		return WorkerIdentity{}, errWorkerAuthority
+	}
+	id.AsOf = a.Clock.Now()
+	return id, nil
+}
+
+// Authorize rechecks the current lease, local policy and exact transfer pin.
+func (a *DestinationAuthority) Authorize(ctx context.Context, frame *wire.Frame) (Policy, error) {
+	if checkFrame(frame) != nil || !workerRequest(frame) {
+		return Policy{}, errWorkerAuthority
+	}
+	access, _, err := a.current(ctx, frame)
+	return access.Policy, err
+}
+
+func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (Access, Grant, error) {
+	id, err := identifyWorker(ctx, a)
+	if err != nil || !completeFence(frame.Fence) {
+		return Access{}, Grant{}, errWorkerAuthority
+	}
+	key := ownerKey(frame.Fence)
+	intent, err := a.Lookup(ctx, key)
+	if err != nil || !proto.Equal(intent.Plan.Fence, frame.Fence) || !linkedSourceGrant(intent.Grant) ||
+		!supportedRequest(intent.Grant.Request) || !matchesGrant(intent.Grant, frame.Fence) {
+		return Access{}, Grant{}, errWorkerAuthority
+	}
+	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
+	if err != nil || !localBinding(id, access, intent) || !freshRoute(access, a.Clock.Now()) ||
+		!localPolicy(intent, access) {
+		return Access{}, Grant{}, errWorkerAuthority
+	}
+	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
+		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
+	})}
+	if !session.workerGrant(ctx, frame, access) {
+		return Access{}, Grant{}, errWorkerAuthority
+	}
+	return access, intent.Grant, nil
+}
+
+// A result can already be committed when its acknowledgement is lost.
+// Custody of the exact lease still permits recovery, never another start.
+func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Access) bool {
+	head, err := x.history(ctx)
+	if err != nil || !head.owns(x.Grant) || !x.boundPlan(access) {
+		return false
+	}
+	if ack := frame.GetAcknowledge(); ack != nil {
+		return x.workerDisposition(head, ack)
+	}
+	if frame.GetCancel() != nil {
+		return x.CancelRequested || !head.active(x.Grant)
+	}
+	if frame.GetPrepare() == nil && frame.GetUpload() == nil && frame.GetLaunch() == nil {
+		return true
+	}
+	return x.workerLaunch(ctx, head, access)
+}
+
+func (x *exchange) workerLaunch(ctx context.Context, head journalHead, access Access) bool {
+	expires := x.Grant.Lease.GetLease().Expires
+	return !x.CancelRequested && head.active(x.Grant) && x.pinned(ctx) && x.eligible(access.Candidate) &&
+		(expires == nil || expires.IsValid() && x.cfg.Clock.Now().Before(expires.AsTime()))
+}
+
+// Possession of a receipt digest is not permission to delete its spool.
+func (x *exchange) workerDisposition(head journalHead, ack *wire.CollectionAck) bool {
+	if ack.GetDiscard() != nil {
+		return !head.active(x.Grant) && head.committed.Result == nil &&
+			x.Report.Status.GetReceiptSha256() == ack.ReceiptSha256
+	}
+	return head.committed.Result != nil && ack.GetCommittedResultId() == head.committed.Result.RecordId &&
+		x.Staged != nil && ack.ReceiptSha256 == x.Staged.ReceiptSHA256
+}
+
+func localBinding(id WorkerIdentity, access Access, intent Intent) bool {
+	endpoint := access.Endpoint
+	sample := id.Observation
+	worker := endpoint.Worker
+	return boundWorker(access, intent.Grant, intent.Route, intent.Plan.Fence) && configured(access) &&
+		sample.Host == worker.Name && proto.Equal(sample.Machine, worker.Machine) &&
+		sample.BootID == endpoint.Observation.BootID && sample.Mapping == endpoint.Observation.Mapping &&
+		(worker.BootID == "" || sample.BootID == worker.BootID) &&
+		(worker.Mapping == "" || sample.Mapping == worker.Mapping) &&
+		proto.Equal(id.Helper, endpoint.Helper) && proto.Equal(id.Runner, access.Policy.Tool.Runner)
+}
+
+func localPolicy(in Intent, access Access) bool {
+	manifest := in.Plan.Manifest
+	want, err := sourceManifest(Execution{Binding: in.Binding, Grant: in.Grant}, access)
+	if err != nil || manifest == nil || !proto.Equal(want.Outputs, manifest.Outputs) ||
+		!proto.Equal(want.Tool, manifest.Tool) || !slices.Equal(want.SiteInputIds, manifest.SiteInputIds) ||
+		!matchingTool(access.Policy.Tool, manifest) || access.Policy.AllowSource == nil {
+		return false
+	}
+	_, err = outputRules(in.Plan, access.Policy)
+	return err == nil
+}
+
+// Only a comparison digest and a fenced Inspect cross the private SSH
+// bootstrap. The remote service reconstructs the records and endpoint itself.
+func (c OwnerConnection) digest() (string, error) {
+	endpoint, grant := c.Endpoint, c.Grant
+	if !completeFence(c.Fence) || !boundEndpoint(endpoint, c.Fence) || !matchesGrant(grant, c.Fence) {
+		return "", errWorkerAuthority
+	}
+	parts := []string{
+		endpoint.Worker.Name,
+		endpoint.SSHHost,
+		endpoint.Reach.Route.Class,
+		endpoint.Reach.Route.Name,
+		endpoint.Worker.Mapping,
+		endpoint.Worker.BootID,
+	}
+	for _, msg := range []proto.Message{c.Fence, endpoint.Helper, endpoint.Reach.Origin, grant.Request, grant.Board, grant.Ruling, grant.Lease, grant.Attempt} {
+		digest, err := messageDigest(msg)
+		if err != nil {
+			return "", errWorkerAuthority
+		}
+		parts = append(parts, digest)
+	}
+	return outputSHA(fmt.Appendf(nil, "%q", parts)), nil
+}
+
+func boundEndpoint(e Endpoint, fence *wire.Fence) bool {
+	return validTransport(e) && e.Worker.Worker && !e.Worker.Controller && e.Worker.Name == e.Observation.Host &&
+		proto.Equal(e.Worker.Machine, fence.Machine) && proto.Equal(e.Observation.Machine, fence.Machine) &&
+		proto.Equal(e.Reach.Destination, fence.Machine)
+}
+
+type destinationOwner struct {
+	done   <-chan struct{}
+	worker *Worker
+	auth   *DestinationAuthority
+}
+
+// NewOwnerFactory binds the destination service to the private handoff port.
+func NewOwnerFactory() OwnerFactory {
+	return func(ctx context.Context, cfg WorkerConfig) (OwnerHandoff, error) {
+		owner, err := newDestinationOwner(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return owner, nil
+	}
+}
+
+// Hold a separate lifetime lock: ownership CAS uses the
+// root directory's lock itself. Recover before publishing any handoff. ctx is
+// the service lifetime; closing it withdraws access, not a request to stop jobs.
+func newDestinationOwner(ctx context.Context, cfg WorkerConfig) (*destinationOwner, error) {
+	auth, ok := cfg.Authority.(*DestinationAuthority)
+	if !ok || auth == nil || privateDirectory(cfg.PrivateRoot, false) != nil {
+		return nil, errWorkerAuthority
+	}
+	root, err := outputRoot(cfg.PrivateRoot, false)
+	if err != nil {
+		return nil, errWorkerAuthority
+	}
+	defer root.Close()
+	if !root.private() {
+		return nil, errWorkerAuthority
+	}
+	lock, err := directoryAt(root.fd(), "owner", true)
+	if err != nil {
+		return nil, errResidue
+	}
+	if !lock.private() || unix.Flock(lock.fd(), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return nil, errors.Join(errResidue, lock.Close())
+	}
+	cfg.Clock = auth.Clock
+	worker, err := NewWorker(ctx, cfg)
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	owner := &destinationOwner{ctx.Done(), worker, auth}
+	listener, err := privateListener(lock)
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	go owner.accept(ctx, listener, lock)
+	return owner, nil
+}
+
+func ownerInspect(fence *wire.Fence) *wire.Frame {
+	return &wire.Frame{Version: ProtocolVersion, Fence: fence, Operation: &wire.Frame_Inspect{Inspect: &wire.Inspect{}}}
+}
+
+func (o *destinationOwner) check(ctx context.Context, fence *wire.Fence, digest string, local bool) error {
+	select {
+	case <-o.done:
+		return errWorkerAuthority
+	default:
+	}
+	access, grant, err := o.auth.current(ctx, ownerInspect(fence))
+	if err != nil || access.Endpoint.Local != local {
+		return errWorkerAuthority
+	}
+	want, err := (OwnerConnection{access.Endpoint, fence, grant}).digest()
+	if err != nil || want != digest {
+		return errWorkerAuthority
+	}
+	return nil
+}
+
+func (o *destinationOwner) ConnectOwner(ctx context.Context, binding OwnerConnection) (*os.File, error) {
+	digest, err := binding.digest()
+	if err != nil || !binding.Endpoint.Local || o.check(ctx, binding.Fence, digest, true) != nil {
+		return nil, errWorkerAuthority
+	}
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, errRoute
+	}
+	owner := os.NewFile(uintptr(pair[0]), "owner")
+	go o.serve(ctx, owner, proto.CloneOf(binding.Fence), digest, true)
+	return os.NewFile(uintptr(pair[1]), "session"), nil
+}
+
+// A subscription can be waiting for progress with no pending read or write.
+// Observe peer hangup independently so a quiet job doesn't retain subscribers.
+func watchHangup(fd int32, cancel context.CancelFunc, done chan<- struct{}) {
+	defer close(done)
+	defer cancel()
+	watch := []unix.PollFd{{Fd: fd, Events: unix.POLLRDHUP}}
+	for {
+		if _, err := unix.Poll(watch, -1); !errors.Is(err, unix.EINTR) {
+			return
+		}
+	}
+}
+
+func (o *destinationOwner) serve(ctx context.Context, file *os.File, fence *wire.Fence, digest string, local bool) {
+	defer file.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	fd := int(file.Fd())
+	if fd < 0 || fd > math.MaxInt32 {
+		return
+	}
+	done, closed := make(chan struct{}), make(chan struct{})
+	go watchHangup(int32(fd), cancel, done)
+	go func() {
+		defer close(closed)
+		select {
+		case <-o.done:
+			cancel()
+		case <-ctx.Done():
+		}
+		if unix.Shutdown(fd, unix.SHUT_RDWR) != nil {
+			cancel()
+		}
+	}()
+	// Join before close: even a late shutdown must not touch a reused fd.
+	defer func() { cancel(); <-closed; <-done }()
+	o.handshake(ctx, file, fence, digest, local)
+}
+
+func (o *destinationOwner) handshake(ctx context.Context, file *os.File, fence *wire.Fence, digest string, local bool) {
+	if !local {
+		request, err := ReadFrame(file)
+		var pin [64]byte
+		if err != nil || request.GetInspect() == nil {
+			return
+		}
+		if _, err = io.ReadFull(file, pin[:]); err != nil {
+			return
+		}
+		fence, digest = request.Fence, string(pin[:])
+	}
+	hello, err := ReadFrame(file)
+	if err != nil || hello.GetHello() == nil || o.check(ctx, fence, digest, local) != nil {
+		return
+	}
+	id, err := identifyWorker(ctx, o.auth)
+	if err != nil || !local && !verifiedSSHPeer(int(file.Fd()), id.Helper.Sha256) {
+		return
+	}
+	ready := workerReady(id, hello.GetHello().Challenge)
+	if WriteFrame(file, &wire.Frame{Version: ProtocolVersion, Operation: &wire.Frame_Ready{Ready: ready}}) != nil {
+		return
+	}
+	s := NewStdio(o.auth, &subscription{Destination: o.worker.destination, changes: o.worker.changes})
+	s.fence = fence
+	if s.serveRequests(ctx, file, file, ready) != nil {
+		return
+	}
+}
+
+// The socket lives under the locked, mode-0700 owner directory, outside all
+// mounts. /proc/self/fd pins the directory and avoids Unix path length limits.
+func privateListener(lock outputDir) (*net.UnixListener, error) {
+	path := fmt.Sprintf("/proc/self/fd/%d/session", lock.fd())
+	if status, err := lock.stat("session"); err == nil {
+		if status.Mode&unix.S_IFMT != unix.S_IFSOCK || unix.Unlinkat(lock.fd(), "session", 0) != nil {
+			return nil, errResidue
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, errResidue
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, errRoute
+	}
+	return listener, nil
+}
+
+func (o *destinationOwner) accept(ctx context.Context, listener *net.UnixListener, lock outputDir) {
+	defer lock.Close()
+	closed := make(chan error, 1)
+	context.AfterFunc(ctx, func() { closed <- listener.Close() })
+	for {
+		conn, err := listener.AcceptUnix()
+		if err != nil {
+			break
+		}
+		file, err := conn.File()
+		closeErr := conn.Close()
+		if err != nil {
+			continue
+		}
+		if closeErr != nil {
+			if file.Close() != nil {
+				break
+			}
+			continue
+		}
+		go o.serve(ctx, file, nil, "", false)
+	}
+	// Keep the lock through unlink, even on accept failure. A stale socket
+	// after a close failure is reclaimed only by the next lock owner.
+	if err := <-closed; err != nil {
+		return
+	}
+}
+
+// SO_PEERCRED names the bootstrap which execs the image in place. Verify
+// *after* Hello so that it is the running sealed image, not Python, we hash.
+func verifiedSSHPeer(fd int, digest string) bool {
+	peer, err := unix.GetsockoptUcred(fd, unix.SOL_SOCKET, unix.SO_PEERCRED)
+	if err != nil || int(peer.Uid) != os.Geteuid() || peer.Pid <= 0 {
+		return false
+	}
+	image, err := os.Open(fmt.Sprintf("/proc/%d/exe", peer.Pid))
+	if err != nil {
+		return false
+	}
+	defer image.Close()
+	seals, err := unix.FcntlInt(image.Fd(), unix.F_GET_SEALS, 0)
+	const required = unix.F_SEAL_WRITE | unix.F_SEAL_GROW | unix.F_SEAL_SHRINK | unix.F_SEAL_SEAL
+	if err != nil || seals&required != required {
+		return false
+	}
+	hash := sha256.New()
+	_, err = io.Copy(hash, image)
+	return err == nil && hex.EncodeToString(hash.Sum(nil)) == digest
+}

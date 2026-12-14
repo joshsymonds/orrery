@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,7 +24,7 @@ import (
 )
 
 // ExecutorConfig contains private controller bindings, not project configuration.
-// LocalSession hands off one already connected descriptor to the verified
+// Owner hands off one already connected descriptor to the verified
 // session helper. Only the destination owns the supervisor and its authority.
 type ExecutorConfig struct {
 	Hooks
@@ -34,7 +33,9 @@ type ExecutorConfig struct {
 	Destruction                                  DestructionVerifier
 	BootstrapBusy                                Busy
 	PrivateRoot, HelperExecutable, SSHExecutable string
-	LocalSession                                 func(context.Context, Endpoint) (*os.File, error)
+	Owner                                        OwnerHandoff
+	// LocalSession is the older in-process adapter, never an SSH fallback.
+	LocalSession func(context.Context, Endpoint) (*os.File, error)
 }
 
 // NewExecutor binds the dormant Controller without admitting or retrying work.
@@ -56,14 +57,12 @@ func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
 			HelperExecutable: cfg.HelperExecutable,
 		},
 	)
+	links.Owner = cfg.Owner
 	if cfg.LocalSession != nil {
-		open := links.open
-		links.open = func(ctx context.Context, access Access, fence *wire.Fence) (Link, error) {
-			if !access.Endpoint.Local {
-				return open(ctx, access, fence)
-			}
-			return cfg.local(ctx, access, fence)
+		if cfg.Owner != nil {
+			return nil, errWorkAuthority
 		}
+		links.Owner = localSession(cfg.LocalSession)
 	}
 	binder := fleet.LocalBinder{}
 	return NewController(
@@ -82,27 +81,10 @@ func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
 	), nil
 }
 
-func (cfg ExecutorConfig) local(ctx context.Context, access Access, fence *wire.Fence) (*sessionLink, error) {
-	image, err := pinnedImage(cfg.HelperExecutable, access.Endpoint.Helper.Sha256)
-	if err != nil {
-		return nil, err
-	}
-	defer image.Close()
-	peer, err := cfg.LocalSession(ctx, access.Endpoint)
-	if err != nil || peer == nil {
-		return nil, errRoute
-	}
-	defer peer.Close()
-	cmd := exec.CommandContext(ctx, "/proc/self/fd/3", "fleet-stdio")
-	cmd.Dir, cmd.Env, cmd.ExtraFiles = "/", []string{}, []*os.File{image, peer}
-	link, err := openSession(cmd, fence)
-	if err != nil {
-		return nil, err
-	}
-	if err = link.identify(ctx, access); err != nil {
-		return nil, errors.Join(err, link.Close())
-	}
-	return link, nil
+type localSession func(context.Context, Endpoint) (*os.File, error)
+
+func (s localSession) ConnectOwner(ctx context.Context, c OwnerConnection) (*os.File, error) {
+	return s(ctx, c.Endpoint)
 }
 
 // Pending lists private keys for restart reconciliation, including tombstones.

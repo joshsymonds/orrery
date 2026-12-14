@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,6 +202,34 @@ func exerciseRoute(t *testing.T, root string, local bool) {
 		SSHExecutable:    root + "ssh",
 	}
 	links := NewLinker(cfg)
+	// The independent packet probe simulates the helper, not its owner. Give
+	// both launchers a private connected endpoint, outside the framed stream.
+	ownerRoot := filepath.Join(root, ".local/state/orrery/fleet-owner/owner")
+	if err := os.MkdirAll(ownerRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := outputRoot(ownerRoot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	listener, err := privateListener(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	links.Owner = localSession(func(context.Context, Endpoint) (*os.File, error) {
+		addr, ok := listener.Addr().(*net.UnixAddr)
+		if !ok {
+			return nil, errRoute
+		}
+		conn, err := net.DialUnix("unix", nil, addr)
+		if err != nil {
+			return nil, err
+		}
+		defer conn.Close()
+		return conn.File()
+	})
 	challenge := bytes.Repeat([]byte{0xee}, 32)
 	ready := &wire.Ready{Challenge: challenge, Machine: f.Machine, Helper: helper, Runner: runner}
 	putReady := func(value *wire.Ready) {
@@ -245,7 +274,9 @@ func exerciseRoute(t *testing.T, root string, local bool) {
 		badCfg.HelperExecutable = root + "/untrusted"
 		changed := routeFile(t, root+"helper")
 		exectest.WriteFile(t, badCfg.HelperExecutable, append(changed, 1), 0o700)
-		if link, badErr := NewLinker(badCfg).Connect(ctx, g, route, plan); badErr == nil || link != nil {
+		badLinks := NewLinker(badCfg)
+		badLinks.Owner = links.Owner
+		if link, badErr := badLinks.Connect(ctx, g, route, plan); badErr == nil || link != nil {
 			t.Fatal("unverified local helper")
 		}
 		t.Log("local executable digest mismatch refused before exec")

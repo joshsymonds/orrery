@@ -504,7 +504,7 @@ func (a *ownedAttempt) resumeScope(ctx context.Context, policy Policy, obs Obser
 	if recorded.Receipt != nil {
 		return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
 	}
-	if recorded.Status.CancelRequested && !obs.Empty && a.Runtime.Stop(ctx, recorded.Scope) != nil {
+	if recorded.Status.CancelRequested && !obs.Empty && a.stopScope(ctx, policy) != nil {
 		return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
 	}
 	if obs.State == ScopeLive {
@@ -742,6 +742,30 @@ func boundReceipt(plan Plan, receipt *wire.Receipt) bool {
 		proto.Equal(receipt.Base, plan.Manifest.Comparison.GetBase())
 }
 
+// Only a current local policy intersected with the original output rules
+// may request a dump. A raw Stop or a cancelled subscription never does so.
+func (a *ownedAttempt) stopScope(ctx context.Context, policy Policy) error {
+	scope := a.owner.Scope
+	runtime, ok := a.Runtime.(*ScopeRuntime)
+	if !ok {
+		if err := a.Runtime.Stop(ctx, scope); err != nil {
+			return errResidue
+		}
+		return nil
+	}
+	rules, err := outputRules(a.owner.Plan, policy)
+	if err != nil {
+		return errWorkerAuthority
+	}
+	spool := a.spool
+	if wrapper, wrapped := spool.(notifyingSpool); wrapped {
+		spool = wrapper.Spool
+	}
+	guard, ok := spool.(*guardedSpool)
+	dump := ok && guard.armDump(rules)
+	return runtime.stopOwned(ctx, scope, dump)
+}
+
 func (a *ownedAttempt) stop(ctx context.Context, policy Policy) error {
 	recorded := a.owner
 	if recorded.Cleanup != nil || recorded.Receipt != nil {
@@ -767,7 +791,7 @@ func (a *ownedAttempt) stop(ctx context.Context, policy Policy) error {
 	if err != nil {
 		return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
 	}
-	if !obs.Empty && a.Runtime.Stop(ctx, recorded.Scope) != nil {
+	if !obs.Empty && a.stopScope(ctx, policy) != nil {
 		return a.phase(ctx, wire.Phase_PHASE_UNKNOWN)
 	}
 	return nil
