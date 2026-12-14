@@ -510,3 +510,10 @@ func RelaySpotRead(ctx context.Context, worker EvidenceStream, control SpotSessi
 	}
 	return nil
 }
+
+// Authorizes checks the complete public bootstrap fence before opening
+// an export connection. The destination still reads its own signed evidence.
+func (b SpotBinding) Authorizes(in Execution) bool {
+	return b.valid() && b.Route == in.Route && proto.Equal(b.Origin, in.Grant.Request.GetOrigin()) &&
+		in.Binding.RequestID == b.Fence.RequestId && matchesGrant(in.Grant, b.Fence)
+}
