@@ -132,10 +132,13 @@ func TestRulingMemoryWardenListsFiveAndSaysTwoMore(t *testing.T) {
 		t.Fatalf("run has %d rulings and %d more, want 5 and 2", len(ex.Rulings), ex.RulingsMore)
 	}
 	text := wardenExceptionalText(now, []ExceptionalRun{ex})
+	remaining := text
 	for i := range 5 {
-		if !strings.Contains(text, fmt.Sprintf(`"reason %d"`, i)) {
-			t.Errorf("warden text does not list ruling %d:\n%s", i, text)
+		_, after, found := strings.Cut(remaining, fmt.Sprintf(`"reason %d"`, i))
+		if !found {
+			t.Fatalf("missing or out-of-order ruling %d:\n%s", i, text)
 		}
+		remaining = after
 	}
 	for i := 5; i < 7; i++ {
 		if strings.Contains(text, fmt.Sprintf(`"reason %d"`, i)) {

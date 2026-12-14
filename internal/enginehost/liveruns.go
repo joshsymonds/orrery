@@ -57,8 +57,9 @@ type LiveRuns struct {
 	report      func(grant, machine string)
 	reportStall func(grant string, stall grants.StallReport) error
 
-	mu   sync.Mutex
-	runs map[string]*liveRunEntry
+	mu       sync.Mutex
+	runs     map[string]*liveRunEntry
+	handoffs map[string]int
 }
 
 // NewLiveRuns returns a LiveRuns that calls report with the grant and the machine of each run that reports its machine.
@@ -316,4 +317,29 @@ func liveRunMachine(ctx context.Context, run *liveRunEntry, logger *slog.Logger)
 		return ""
 	}
 	return info.Machine
+}
+
+func (l *LiveRuns) handoff(grant string) func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.handoffs == nil {
+		l.handoffs = map[string]int{}
+	}
+	l.handoffs[grant]++
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.handoffs[grant]--
+		if l.handoffs[grant] == 0 {
+			delete(l.handoffs, grant)
+		}
+	}
+}
+func (l *LiveRuns) handed(grant string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.handoffs[grant] > 0
 }

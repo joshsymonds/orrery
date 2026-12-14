@@ -77,6 +77,14 @@ func TestRulingMemoryPromptListsFiveAndSaysTwoMore(t *testing.T) {
 	if got := strings.Count(section, "\n- "); got != 5 {
 		t.Errorf("section lists %d rulings, want 5:\n%s", got, section)
 	}
+	remaining := section
+	for i := range 5 {
+		_, after, found := strings.Cut(remaining, fmt.Sprintf(`"reason %d"`, i))
+		if !found {
+			t.Fatalf("missing or out-of-order ruling %d:\n%s", i, section)
+		}
+		remaining = after
+	}
 	want := `2 more rulings on this run are not listed here; command_metrics with {"grant":"grant-7"} reads them.`
 	if !strings.Contains(section, want) {
 		t.Errorf("section does not hold %q:\n%s", want, section)

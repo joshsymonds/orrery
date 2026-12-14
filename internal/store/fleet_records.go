@@ -173,24 +173,50 @@ func appendFleetRecords(
 	if err != nil {
 		return err
 	}
+	return appendFleetHistory(ctx, queries, history, batch, heads)
+}
+
+func appendFleetHistory(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+	heads []fleet.CapacitySnapshot,
+) error {
 	seq := int64(len(history.Records))
 	if batch.ExpectedSequence != seq {
 		return fmt.Errorf("stale fleet head %q: expected %d, have %d", batch.RequestID, batch.ExpectedSequence, seq)
 	}
 	history.Records = append(history.Records, batch.Records...)
-	if err = history.ValidateLinks(); err != nil {
+	if err := history.ValidateLinks(); err != nil {
 		return fmt.Errorf("append fleet records: %w", err)
 	}
 	if fenceErr := checkManagedRecords(heads, history.Records, seq); fenceErr != nil {
 		return fenceErr
 	}
+	return appendValidatedRecords(ctx, queries, history, batch, seq)
+}
+
+// appendValidatedRecords keeps the feedback index and its journal records in the same head-fenced transaction.
+func appendValidatedRecords(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	history fleet.History,
+	batch fleet.Append,
+	seq int64,
+) error {
 	for _, record := range batch.Records {
+		if record.GetFeedback() != nil && history.Request.Provenance != nil {
+			if indexErr := indexFleetFeedback(ctx, queries, history, record); indexErr != nil {
+				return indexErr
+			}
+		}
 		data, encodeErr := proto.Marshal(record)
 		if encodeErr != nil {
 			return fmt.Errorf("encode fleet record %q: %w", record.RecordId, encodeErr)
 		}
 		seq++
-		if err = queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
+		if err := queries.InsertFleetRecord(ctx, sqlcgen.InsertFleetRecordParams{
 			RecordID:  record.RecordId,
 			RequestID: batch.RequestID,
 			Sequence:  seq,

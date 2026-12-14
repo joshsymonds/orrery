@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // MemberState is the state of a pool member as the broker last recorded it.
@@ -177,19 +179,20 @@ func (e Expectation) Cores() float64 {
 // the slice by name, with its memory.current. GPUs is the host's GPU count, GPUBusy the GPUs in use, and VRAMBytes and
 // VRAMUsed the GPUs' video memory and the part of it in use, in bytes; each is zero when the host has none.
 type HostState struct {
-	PressureSomeAvg10 float64           `json:"pressureSomeAvg10"`
-	PressureRead      bool              `json:"pressureRead"`
-	MemTotal          uint64            `json:"memTotal"`
-	MemAvailable      uint64            `json:"memAvailable"`
-	CPUs              int               `json:"cpus"`
-	BusyCPUs          float64           `json:"busyCpus"`
-	GateSliceCPUUsec  uint64            `json:"gateSliceCpuUsec"`
-	GateSliceMemory   uint64            `json:"gateSliceMemory"`
-	Scopes            map[string]uint64 `json:"scopes"`
-	GPUs              int               `json:"gpus,omitempty"`
-	GPUBusy           float64           `json:"gpuBusy,omitempty"`
-	VRAMBytes         uint64            `json:"vramBytes,omitempty"`
-	VRAMUsed          uint64            `json:"vramUsed,omitempty"`
+	Sample            *fleetv1.FleetSample `json:"sample,omitempty"`
+	PressureSomeAvg10 float64              `json:"pressureSomeAvg10"`
+	PressureRead      bool                 `json:"pressureRead"`
+	MemTotal          uint64               `json:"memTotal"`
+	MemAvailable      uint64               `json:"memAvailable"`
+	CPUs              int                  `json:"cpus"`
+	BusyCPUs          float64              `json:"busyCpus"`
+	GateSliceCPUUsec  uint64               `json:"gateSliceCpuUsec"`
+	GateSliceMemory   uint64               `json:"gateSliceMemory"`
+	Scopes            map[string]uint64    `json:"scopes"`
+	GPUs              int                  `json:"gpus,omitempty"`
+	GPUBusy           float64              `json:"gpuBusy,omitempty"`
+	VRAMBytes         uint64               `json:"vramBytes,omitempty"`
+	VRAMUsed          uint64               `json:"vramUsed,omitempty"`
 }
 
 // HostView is a host's state as the broker holds it. Read reports whether State was read, and Unread says why it was

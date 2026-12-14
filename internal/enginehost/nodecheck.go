@@ -364,6 +364,11 @@ func (n *NodeChecks) commitResult(
 // record retries the end write until it lands or Close interrupts recovery.
 func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckEnd) bool {
 	at := n.now()
+	if end.NotRun != "" || end.Stopped != "" {
+		if feedbackErr := finishAbandoned(ctx, n.store, "check:"+id, at, end.Stopped != ""); feedbackErr != nil {
+			n.logger.ErrorContext(ctx, "close check attempt", "check", id, "err", feedbackErr)
+		}
+	}
 	err := n.retry(ctx, "node check end", id,
 		func(storeCtx context.Context) error { return n.store.EndNodeCheck(storeCtx, id, end, at) })
 	if err != nil {

@@ -67,8 +67,8 @@ type Tool struct {
 	// Handler runs when the connected client calls the tool.
 	Handler ToolHandler
 	// Step reports whether the step server serves the tool: the step tools, change_get, the evidence tools a step reads,
-	// the machine reads machine_now, machine_history and command_metrics, and the failure reads failure_list and
-	// failure_get, fleet_receipt_get, plus plan_get and the session-authorized plan_decide.
+	// the machine reads machine_now, machine_history, command_metrics, warden_board and run_estimates, and
+	// the failure reads failure_list and failure_get, fleet_receipt_get, plus plan_get and the session-authorized plan_decide.
 	Step bool
 }
 

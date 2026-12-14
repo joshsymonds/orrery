@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -58,11 +60,12 @@ const (
 // CaptureArgs is what a capture runs: the argv of its command, at the commit it runs at, under the project runner it
 // names. Briefs are the ids of the evidence runs it answers, and Files are the repository files it keeps.
 type CaptureArgs struct {
-	Commit string
-	Argv   []string
-	Runner string
-	Briefs []string
-	Files  []string
+	Estimate *fleetv1.FleetDimensions
+	Commit   string
+	Argv     []string
+	Runner   string
+	Briefs   []string
+	Files    []string
 }
 
 // CaptureStore is the store a capture records captures in and reads its briefs with. *store.Store satisfies it.
@@ -208,17 +211,30 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 	}
 }
 
+func (c *Captures) checkCapture(ctx context.Context, caller string, args CaptureArgs) error {
+	if !fleet.ValidSubmission(args.Estimate) {
+		return captureRefused("invalid estimate")
+	}
+	if args.Estimate != nil && c.store == nil {
+		return fleet.ErrSignalsUnavailable
+	}
+	if err := c.requireRunningStep(ctx, caller); err != nil {
+		return err
+	}
+	if len(args.Argv) == 0 {
+		return captureRefused("argv: empty")
+	}
+	if len(args.Briefs) == 0 {
+		return captureRefused("briefs: none named")
+	}
+	return nil
+}
+
 // Capture runs the command in args for the caller session, which names the step asking for it, and records it as a capture. A
 // request that is refused matches ErrCaptureRefused and records nothing. It returns the capture as stored.
 func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs) (store.Capture, error) {
-	if err := c.requireRunningStep(ctx, caller); err != nil {
+	if err := c.checkCapture(ctx, caller, args); err != nil {
 		return store.Capture{}, err
-	}
-	if len(args.Argv) == 0 {
-		return store.Capture{}, captureRefused("argv: empty")
-	}
-	if len(args.Briefs) == 0 {
-		return store.Capture{}, captureRefused("briefs: none named")
 	}
 	epic, limit, afterRelease, err := c.briefsOf(ctx, args.Briefs)
 	if err != nil {
@@ -253,15 +269,13 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	if err != nil {
 		return store.Capture{}, err
 	}
-	if err = c.store.AddCapture(ctx, store.Capture{
+	capture := store.Capture{
 		ID: id, Epic: epic, Repository: row.Repository, Step: caller, Role: role, Runner: runner, Host: field,
 		Commit: commit, Argv: args.Argv, Files: args.Files, Briefs: args.Briefs, Limit: limit, Created: c.now(),
-	}); err != nil {
-		return store.Capture{}, fmt.Errorf("add capture %s: %w", id, err)
 	}
-	stored, err := c.store.Capture(ctx, id)
+	stored, err := c.storeSubmission(ctx, capture, args.Estimate)
 	if err != nil {
-		return store.Capture{}, fmt.Errorf("read capture %s: %w", id, err)
+		return store.Capture{}, err
 	}
 	item := captureItem(stored, prefix)
 	if _, err = c.begin(ctx, id, func(driveCtx context.Context) {
@@ -269,6 +283,30 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	}); err != nil {
 		return store.Capture{}, fmt.Errorf("capture %s: %w", id, err)
 	}
+	return stored, nil
+}
+
+// storeSubmission records the estimate with the capture before its drive can run.
+func (c *Captures) storeSubmission(
+	ctx context.Context,
+	capture store.Capture,
+	estimate *fleetv1.FleetDimensions,
+) (store.Capture, error) {
+	if _, ok := c.store.(estimateLedger); ok || estimate != nil {
+		signal, err := c.captureSignal(ctx, capture, estimate)
+		if err != nil {
+			return store.Capture{}, err
+		}
+		capture.Signal = signal
+	}
+	if err := c.store.AddCapture(ctx, capture); err != nil {
+		return store.Capture{}, fmt.Errorf("add capture %s: %w", capture.ID, err)
+	}
+	stored, err := c.store.Capture(ctx, capture.ID)
+	if err != nil {
+		return store.Capture{}, fmt.Errorf("read capture %s: %w", capture.ID, err)
+	}
+	stored.Signal = capture.Signal
 	return stored, nil
 }
 
@@ -828,7 +866,7 @@ func (c *Captures) settle(
 		c.logger.InfoContext(ctx, "capture left for a restart", "capture", capture.ID, "err", ctx.Err())
 		return
 	}
-	if !c.recordEnd(ctx, capture.ID, end) {
+	if !c.recordEnd(ctx, capture.ID, end, false) {
 		return
 	}
 	c.settleAndRecord(ctx, endedCapture(capture, end))
@@ -857,7 +895,7 @@ func (c *Captures) settleCancelled(
 	defer stop()
 	end.NotCaptured = warden.Error()
 	end.At = c.now()
-	if !c.recordEnd(endCtx, capture.ID, end) {
+	if !c.recordEnd(endCtx, capture.ID, end, true) {
 		return
 	}
 	c.settleAndRecord(endCtx, endedCapture(capture, end))
@@ -880,7 +918,12 @@ func (c *Captures) endContext(ctx context.Context) (context.Context, context.Can
 
 // recordEnd stores end as the end of the capture with id, retrying a write the store refuses until it lands or ctx ends. It
 // reports whether the end was stored; one that was not is left for a restart to take up.
-func (c *Captures) recordEnd(ctx context.Context, id string, end store.EvidenceCapture) bool {
+func (c *Captures) recordEnd(ctx context.Context, id string, end store.EvidenceCapture, cancelled bool) bool {
+	if end.NotCaptured != "" {
+		if feedbackErr := finishAbandoned(ctx, c.store, captureEventPrefix+id, end.At, cancelled); feedbackErr != nil {
+			c.logger.ErrorContext(ctx, "close capture attempt", "capture", id, "err", feedbackErr)
+		}
+	}
 	err := c.retry(ctx, "capture end", id, func(storeCtx context.Context) error {
 		return c.store.RecordCaptureEnd(storeCtx, id, end)
 	})

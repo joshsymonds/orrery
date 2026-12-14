@@ -12,6 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -31,7 +35,7 @@ const gateHoldersName = "holders"
 
 // gateRunInfoName is the file in a gate's holder directory that the gate's run writes its machine information to, which
 // the gate's environment names in runinfo.Env.
-const gateRunInfoName = "run-info"
+const gateRunInfoName = runinfo.FileName
 
 // gateStateDirName is the directory under os.TempDir that holds a gate's holders when its run names no state directory.
 const gateStateDirName = "orrery-gates"
@@ -58,6 +62,7 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
 	placement placementReader
+	signals   *gateSignals
 	work      managedWork
 	Argv      []string
 	Dir       string
@@ -113,6 +118,7 @@ type gateRun struct {
 // stopped it, the reason the ruling gave, and whether its holder left an exit record, so its output was kept. outputKept
 // is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult).
 type gateResult struct {
+	execution *fleetv1.FleetReadings
 	// Only a ruled step round can continue after model triage.
 	course *gateCourse
 	// The process ledger and command client keep the actual exit. A check or
@@ -240,20 +246,9 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.Exit = &exit
 	killed := result.TimedOut || result.MemoryKills > 0
 	entry.Killed = &killed
-	entry.Cost = result.Cost
-	entry.Grant = result.grant
-	entry.LongestStallUsec = result.longestStallUsec
-	entry.HeldUsec = result.heldUsec
-	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
-	entry.HostLoadStart = result.hostLoadStart
-	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
-	entry.Machine = req.Host
-	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry)
-	if result.placed.Machine != "" {
-		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
-		entry.Runner = result.placed.Runner
-		entry.Machine = result.placed.Machine
-		entry.MachineInstance = result.placed.Instance
+	l.destination(ctx, &entry, run, req, result)
+	if err := run.signals.finish(ctx, entry.Execution, attemptOutcome(result), entry.Ended); err != nil {
+		l.log().ErrorContext(ctx, "record execution feedback", "err", err)
 	}
 	if result.stopChoice != "" {
 		entry.StopChoice = result.stopChoice
@@ -284,12 +279,13 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // goes with the cost: a file that replaces the cost stores its held_usec as the run's held time, and none when it gives
 // none, even where the holder's exit record measured one. A file that names a machine other than engineHost, the host
 // the run was requested on, and gives no cost leaves the run with no held time, as it leaves the holder scope's cost
-// out. The longest stall is not the cost's and is kept whatever the file gives. The machine's name is the part before
-// its first slash, and the file's GPUs and video memory are the machine's.
+// out. A legacy runner stall is independent of that cost; a local tree stall belongs only to that tree.
+// The machine's name is the part before its first slash, and the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
 	dir, engineHost string,
+	unplaced bool,
 	entry *store.ProcessRun,
 ) {
 	if dir == "" {
@@ -298,6 +294,13 @@ func (l gateLedger) reportedMachine(
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	data, err := host.ReadFile(readCtx, filepath.Join(dir, gateRunInfoName))
+	// An unplaced command can forward on its own. Its report supersedes the
+	// provisional local tree as a whole, even if interrupted mid-write. Never
+	// replace the holder's reduction of actual destination pulses this way.
+	if unplaced && entry.Execution.GetScope().GetSource() == runinfo.Direct && !errors.Is(err, fs.ErrNotExist) {
+		entry.Execution = nil
+		clearExecutionCost(entry)
+	}
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			l.log().WarnContext(ctx, "gate run info not read", "dir", dir, "err", err)
@@ -320,6 +323,11 @@ func (l gateLedger) reportedMachine(
 		entry.MachineVRAMBytes = info.VRAMBytes
 	}
 	switch {
+	case entry.Execution != nil:
+		// A partial execution never borrows legacy fields from a wrapper.
+		return
+	case info.Execution != nil:
+		applyExecution(entry, info.Execution)
 	case info.HasCost:
 		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
 		entry.HeldUsec = info.HeldUsec
@@ -329,6 +337,17 @@ func (l gateLedger) reportedMachine(
 		entry.Cost = nil
 		entry.HeldUsec = nil
 		entry.GPU, entry.PeakVRAMBytes = nil, nil
+	}
+}
+
+func attemptOutcome(result gateResult) fleetv1.FleetOutcome {
+	switch {
+	case result.stopChoice != "":
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
+	case result.TimedOut || result.MemoryKills > 0 || result.Exit != 0:
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_FAILED
+	default:
+		return fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED
 	}
 }
 
@@ -458,6 +477,9 @@ func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request,
 		return gateResult{}, err
 	}
 	course := newGateCourse(ctx, pools, req, run, "")
+	if err := course.prepareSignals(ctx, ""); err != nil {
+		return gateResult{}, err
+	}
 	result, err := runGrantedGateAttempts(ctx, course.pools, course)
 	return course.end(ctx, result, err)
 }
@@ -536,6 +558,13 @@ func (c *gateCourse) end(ctx context.Context, result gateResult, err error) (gat
 		recordGateReport(ctx, c.run, result)
 	}
 	if !errors.Is(err, errGateDetach) {
+		if err != nil && c.run.signals != nil {
+			outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
+			if ctx.Err() != nil {
+				outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_CANCELLED
+			}
+			err = errors.Join(err, c.run.signals.finish(ctx, result.execution, outcome, c.run.Ledger.clock()))
+		}
 		c.removeMoved(ctx)
 	}
 	return result, err
@@ -569,6 +598,14 @@ func (c *gateCourse) requeueLost(ctx context.Context, result *gateResult) (bool,
 	if !c.run.Lost.endedGone(ctx, result.placed) {
 		return false, nil
 	}
+	if err := c.run.signals.finish(
+		ctx,
+		result.execution,
+		fleetv1.FleetOutcome_FLEET_OUTCOME_LOST,
+		c.run.Ledger.clock(),
+	); err != nil {
+		return true, err
+	}
 	if c.req.Fleet != nil {
 		if err := c.reoffer(ctx, result.grant, "machine loss", ""); err != nil {
 			return false, err
@@ -581,6 +618,23 @@ func (c *gateCourse) requeueLost(ctx context.Context, result *gateResult) (bool,
 	return true, nil
 }
 
+func (c *gateCourse) finishUnruled(ctx context.Context, stop gateStop, lost bool) error {
+	if lost || stop.ruling == nil {
+		outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
+		if lost {
+			outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
+		}
+		result := gateResult{placed: stop.grant.Placed}
+		if stop.record != nil {
+			result = withRecordCost(result, *stop.record)
+		}
+		if err := c.run.signals.finish(ctx, result.execution, outcome, c.run.Ledger.clock()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // rule carries out the ruling a stopped attempt was stopped with. A stop that a gone machine made queues the run again as a
 // first run, with no ruling's end, no failure and no entry. Each other stop a ruling made is entered in the ledger first, as
 // the attempt that ended on its own is, with the ruling's choice and reason (see enterStopped). A ruling that ends the gate
@@ -591,7 +645,11 @@ func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool,
 	if c.background {
 		return gateResult{}, true, errGateLost
 	}
-	if c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID) {
+	lost := c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID)
+	if err := c.finishUnruled(ctx, stop, lost); err != nil {
+		return gateResult{}, true, err
+	}
+	if lost {
 		if c.req.Fleet != nil {
 			return gateResult{}, false, c.reoffer(ctx, stop.grant.ID, "machine loss", "")
 		}
@@ -669,6 +727,8 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 	req.Epic, req.Ref = c.req.Epic, c.req.Ref
 	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
 	req.Starting = c.req.Starting
+	req.SignalID = c.req.SignalID
+	req.Submitted, req.Provenance, req.Prior = c.req.Submitted, c.req.Provenance, c.req.Prior
 	req.Workspace = moved.Dir
 	c.req = req
 	c.run.Host = moved.Host
@@ -914,6 +974,11 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
 		}
 	}
+	if run.signals != nil {
+		if err = run.signals.begin(ctx, held, run.Ledger.clock()); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
+	}
 	defer run.watchLive(ctx, held.ID, req.Host, plan.host, plan.dir)()
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
@@ -1010,6 +1075,7 @@ func gateHeld(
 	runInfo := filepath.Join(plan.dir, gateRunInfoName)
 	pulse := hostexec.PulseFilePath(plan.dir)
 	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
+	env = executionEnviron(env, run.Scope, held.Placed)
 	if reservation != nil {
 		if err := reservation.BeforeStart(ctx); err != nil {
 			return gateResult{}, nil, failedFleetStart(call, err)
@@ -1122,6 +1188,9 @@ func readoptGrantedGate(
 		return gateResult{}, err
 	}
 	course := newGateCourse(ctx, pools, req, run, grantID)
+	if err := course.prepareSignals(ctx, grantID); err != nil {
+		return gateResult{}, err
+	}
 	pools = course.pools
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
 	if err != nil && !errors.Is(err, errGateDetach) &&
@@ -1225,6 +1294,14 @@ func readoptOlderWire(
 	if err := gateClear(ctx, plan.host, plan.dir); err != nil {
 		return gateResult{}, errors.Join(errGateLost, err)
 	}
+	if err := course.run.signals.finish(
+		ctx,
+		nil,
+		fleetv1.FleetOutcome_FLEET_OUTCOME_LOST,
+		course.run.Ledger.clock(),
+	); err != nil {
+		return gateResult{}, err
+	}
 	course.req.GrantID = grantID
 	return gateRerun(ctx, pools, course)
 }
@@ -1302,6 +1379,14 @@ func readoptEnded(
 	exit, ok := gateExitRecord(plan.host, plan.dir)
 	switch {
 	case ok && exit.Reason == hostexec.ReasonStopped:
+		if err := course.run.signals.finish(
+			ctx,
+			withRecordCost(gateResult{}, exit).execution,
+			fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED,
+			course.run.Ledger.clock(),
+		); err != nil {
+			return gateResult{}, err
+		}
 		if err := course.resumeStopped(ctx, grantID); err != nil {
 			return gateResult{}, errors.Join(errGateLost, err)
 		}
@@ -1466,8 +1551,24 @@ func withRecordCost(result gateResult, exit hostexec.Exit) gateResult {
 	if exit.Cost == nil {
 		return result
 	}
+	result.execution = exit.Cost.Execution
+	if result.execution == nil {
+		// Legacy holders tracked the runner's pulse independently of the
+		// local resource counters, which a forwarded gate must discard.
+		result.longestStallUsec = exit.Cost.LongestStallUsec
+	}
+	if result.placed.Runner != "" && result.execution.GetScope().GetSource() != runinfo.Forwarded {
+		result.execution = nil
+		return result
+	}
+	if result.execution != nil {
+		var entry store.ProcessRun
+		applyExecution(&entry, result.execution)
+		result.Cost = entry.Cost
+		result.longestStallUsec, result.heldUsec = entry.LongestStallUsec, entry.HeldUsec
+		return result
+	}
 	result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
-	result.longestStallUsec = exit.Cost.LongestStallUsec
 	result.heldUsec = exit.Cost.HeldUsec
 	if use := exit.Cost.GPU; use != nil {
 		result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
@@ -1739,4 +1840,117 @@ func gateEnviron(environ []string, base, runInfo, pulse string) []string {
 		kept = append(kept, "ORRERY_GATE_BASE="+base)
 	}
 	return append(kept, runinfo.Env+"="+runInfo, runinfo.PulseEnv+"="+pulse)
+}
+
+// A routed child is the forwarding process, even if its first report never
+// arrives. Unplaced, unscoped launches retain their old no-scope semantics.
+func executionEnviron(env []string, scope string, placed grants.Candidate) []string {
+	source := ""
+	switch {
+	case placed.Runner != "":
+		source = runinfo.Forwarded
+	case placed.Machine != "":
+		source = runinfo.Direct
+	case scope != "":
+		source = runinfo.Unplaced
+	}
+	return withEnv(env, runinfo.SourceEnv, source)
+}
+
+func clearExecutionCost(entry *store.ProcessRun) {
+	entry.Cost, entry.GPU, entry.PeakVRAMBytes = nil, nil, nil
+	entry.HeldUsec, entry.LongestStallUsec = nil, nil
+	entry.WorkUsec = 0
+}
+
+// RunUsec is still the lifecycle duration. Only execution wall time is a
+// denominator for the new dimensions (and the work column used for sizing).
+func applyExecution(entry *store.ProcessRun, reported *fleetv1.FleetReadings) {
+	readings := proto.CloneOf(reported)
+	runinfo.Derive(readings)
+	clearExecutionCost(entry)
+	entry.Execution = readings
+	entry.WorkUsec = readings.GetWallUsec()
+	if readings.CpuUsec != nil && readings.Actual.RamBytes != nil {
+		entry.Cost = &store.GateCost{CPUUsec: *readings.CpuUsec, PeakBytes: *readings.Actual.RamBytes}
+	}
+	entry.GPU, entry.PeakVRAMBytes = readings.GpuUtilization, readings.Actual.VramBytes
+	if readings.Progress != nil {
+		entry.HeldUsec, entry.LongestStallUsec = readings.Progress.HeldUsec, readings.Progress.LongestStallUsec
+	}
+}
+
+// destinationWindow is the existing lifecycle sample ledger. Only an authenticated
+// binding can select a destination window, never the machine named by a report.
+type destinationWindow interface {
+	DestinationMax(context.Context, fleet.AttemptKey, *fleetv1.FleetReadings) error
+}
+
+func (l gateLedger) destination(
+	ctx context.Context,
+	entry *store.ProcessRun,
+	run gateRun,
+	req grants.Request,
+	result gateResult,
+) {
+	// The request may carry an existing R1 binding. Never adopt a journal
+	// identity from a subprocess, including a destination report.
+	binding := entry.Execution
+	entry.Execution = nil
+	entry.Cost = result.Cost
+	entry.Grant = result.grant
+	entry.HeldUsec = result.heldUsec
+	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
+	entry.HostLoadStart = result.hostLoadStart
+	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
+	entry.Machine = req.Host
+	forwarded := result.placed.Runner != ""
+	if forwarded {
+		clearExecutionCost(entry)
+	}
+	if r := result.execution; r != nil && (!forwarded || r.GetScope().GetSource() == runinfo.Forwarded) {
+		applyExecution(entry, r)
+	}
+	unplaced := !forwarded && result.placed.Machine == ""
+	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, unplaced, entry)
+	if result.execution == nil && entry.LongestStallUsec == nil {
+		entry.LongestStallUsec = result.longestStallUsec
+	}
+	l.bindDestination(ctx, entry, binding)
+	if result.placed.Machine != "" {
+		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
+		entry.Runner = result.placed.Runner
+		entry.Machine = result.placed.Machine
+		entry.MachineInstance = result.placed.Instance
+	}
+}
+
+func (l gateLedger) bindDestination(ctx context.Context, entry *store.ProcessRun, binding *fleetv1.FleetReadings) {
+	readings := entry.Execution
+	if readings == nil {
+		return
+	}
+	readings.AttemptId = binding.GetAttemptId()
+	if binding.GetMachine() == nil {
+		return
+	}
+	if readings.Machine != nil && !proto.Equal(binding.Machine, readings.Machine) {
+		clearExecutionCost(entry)
+		entry.Execution = nil
+		return
+	}
+	readings.Machine = binding.Machine
+	if readings.AttemptId == "" {
+		return
+	}
+	readings.DestinationMax = nil
+	ledger, ok := l.ledger.(destinationWindow)
+	if !ok || readings.ExecutionStart == nil || readings.ExecutionEnd == nil {
+		return
+	}
+	key := fleet.AttemptKey{AttemptID: binding.AttemptId, GrantID: entry.Grant}
+	if err := ledger.DestinationMax(ctx, key, readings); err != nil {
+		readings.DestinationMax = nil
+		l.log().WarnContext(ctx, "destination window unavailable", "grant", entry.Grant, "err", err)
+	}
 }

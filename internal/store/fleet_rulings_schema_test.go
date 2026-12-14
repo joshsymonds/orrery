@@ -46,6 +46,9 @@ func TestFleetRulings_Schema(t *testing.T) {
 	if rulings != 242 {
 		t.Fatalf("ruling version %05d, want 00242", rulings)
 	}
+	if _, err = provider.DownTo(ctx, rulings); err != nil {
+		t.Fatal(err)
+	}
 	fresh := schemaObjects(t, db)
 	q := sqlcgen.New(db)
 	checkEmptyFleetRelief(t, q)

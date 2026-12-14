@@ -48,14 +48,15 @@ type Config struct {
 
 // Process is a started command in its own process group.
 type Process struct {
-	cmd         *exec.Cmd
-	stdin       *os.File
-	stdout      io.ReadCloser
-	stdoutTail  *tail // nil unless the stdout is kept in a tail
-	stderr      *tail
-	keyLines    *keylines.Collector // nil unless Config.KeyLines is set
-	captures    []*capture
-	stopTimeout time.Duration
+	started, reaped time.Time
+	cmd             *exec.Cmd
+	stdin           *os.File
+	stdout          io.ReadCloser
+	stdoutTail      *tail // nil unless the stdout is kept in a tail
+	stderr          *tail
+	keyLines        *keylines.Collector // nil unless Config.KeyLines is set
+	captures        []*capture
+	stopTimeout     time.Duration
 	// stopTimer returns the channel that delivers once Stop has waited d after the interrupt. It is time.After; a test
 	// in this package replaces it.
 	stopTimer func(d time.Duration) <-chan time.Time
@@ -118,6 +119,7 @@ func Start(cfg Config) (*Process, error) {
 		Stderr:      childStderr,
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
+	started := time.Now()
 	if err = cmd.Start(); err != nil {
 		return nil, errors.Join(
 			fmt.Errorf("proc: start %s: %w", cfg.Path, err),
@@ -135,6 +137,7 @@ func Start(cfg Config) (*Process, error) {
 	}
 
 	process := &Process{
+		started:     started,
 		cmd:         cmd,
 		stdin:       parentStdin,
 		stdout:      parentStdout,
@@ -259,6 +262,7 @@ func (p *Process) stop() error {
 // run reaps the child, kills whatever remains of its group, and closes Done once the output has drained.
 func (p *Process) run() {
 	waitErr := p.cmd.Wait()
+	p.reaped = time.Now()
 	killErr := signalGroup(p.Pid(), syscall.SIGKILL)
 	expired := make(chan struct{})
 	timer := time.AfterFunc(p.stopTimeout, func() { close(expired) })
@@ -322,4 +326,10 @@ func closeFiles(files ...*os.File) error {
 		}
 	}
 	return closeErr
+}
+
+// Execution returns the child start-to-wait interval and kernel accounting, excluding pipe drainage and helpers.
+func (p *Process) Execution() (time.Time, time.Time, *os.ProcessState) {
+	<-p.done
+	return p.started, p.reaped, p.cmd.ProcessState
 }

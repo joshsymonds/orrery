@@ -47,6 +47,7 @@ const (
 // as the prompt shows, RulingsMore how many more rulings the grant has, and RulingsErr says why they were not read. Hangs
 // are the open hang items of the run's repository, and HangsErr says why they were not read.
 type ExceptionalRun struct {
+	Preview     *JudgePreview `json:"preview,omitempty"`
 	Process     *fleet.ProcessEvidence
 	Host        string
 	Run         grants.BoardRun
@@ -247,6 +248,7 @@ func (w *Warden) liveRun(ctx context.Context, grant string) LiveRun {
 // handExceptional hands each run of wake that names a task to the task's orchestrator, which rules on it before the
 // drive goes on (see taskRuns). A run with a task and no Tasks to hand it to is logged, and is ruled by no one.
 func (w *Warden) handExceptional(ctx context.Context, host string, in WardenPromptInput, wake grants.WardenWake) {
+	cut := snapshotOf(ctx, w.cfg.Broker)
 	for _, run := range taskRuns(in.Board, wake) {
 		if w.cfg.Tasks == nil {
 			w.logFailure(ctx, errNoExceptionalTasks, "hand exceptional run to its task",
@@ -254,7 +256,12 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 			continue
 		}
 		ex := w.exceptionalRun(ctx, host, in, run, wake)
-		if err := w.cfg.Tasks.Exceptional(ctx, ex); err != nil {
+		machine := run.Machine
+		if machine == "" {
+			machine = host
+		}
+		ex.Preview = WatchdogPreview(ctx, cut, machine, run.Grant)
+		if err := w.taskRuling(ctx, ex); err != nil {
 			w.logFailure(ctx, err, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
 		}
@@ -273,4 +280,14 @@ func (w *Warden) ruledExceptional(
 		runs = append(runs, ex)
 	}
 	return runs
+}
+
+func (w *Warden) taskRuling(ctx context.Context, run ExceptionalRun) error {
+	if live, ok := w.cfg.Live.(*LiveRuns); ok && live != nil {
+		defer live.handoff(run.Run.Grant)()
+	}
+	if err := w.cfg.Tasks.Exceptional(ctx, run); err != nil {
+		return fmt.Errorf("task ruling: %w", err)
+	}
+	return nil
 }

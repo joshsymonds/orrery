@@ -298,6 +298,24 @@ func TestCommandMetricsSevenRulingsAllAnswered(t *testing.T) {
 			t.Errorf("ruling %d = %v, want %v", i, got.GetRulings()[i], want[i])
 		}
 	}
+	read := r.reads.SignalAccess(r.store).Metrics
+	query := &v1.CommandMetricsRequest{Grant: "grant-seven", Part: "ruling", Page: &v1.SignalPage{Limit: 4}}
+	var paged []*v1.RunRulingRecord
+	for {
+		page, readErr := read(t.Context(), SignalScope{Session: "reader", Project: cmProject}, query)
+		if readErr != nil || page.GetPage().GetTotal() != 7 || len(page.GetRulings()) > 4 {
+			t.Fatalf("ruling page: %v", readErr)
+		}
+		paged = append(paged, page.Rulings...)
+		if page.Page.NextCursor == "" {
+			break
+		}
+		query.Page.Snapshot = page.Page.Snapshot
+		query.Page.Cursor = page.Page.NextCursor
+	}
+	if !slices.EqualFunc(paged, want, func(a, b *v1.RunRulingRecord) bool { return proto.Equal(a, b) }) {
+		t.Fatal("ruling continuation lost history")
+	}
 }
 
 // TestCommandMetricsCountBoundedAt100 checks that a count above 100 lists 100 runs, newest first, and that a request with no
@@ -335,6 +353,18 @@ func TestCommandMetricsCountBoundedAt100(t *testing.T) {
 	}
 	if len(defaulted.GetRuns()) != 20 {
 		t.Fatalf("runs with no count = %d, want 20", len(defaulted.GetRuns()))
+	}
+	read := r.reads.SignalAccess(r.store).Metrics
+	scope := SignalScope{Session: "reader", Project: cmProject}
+	query := &v1.CommandMetricsRequest{Argv: cmArgv(), Project: cmProject, Count: 150}
+	first, err := read(t.Context(), scope, query)
+	if err != nil || len(first.GetRuns()) != 100 || first.GetPage().GetTotal() != 105 || first.Page.NextCursor == "" {
+		t.Fatalf("first command page: %v", err)
+	}
+	query.Page = &v1.SignalPage{Snapshot: first.Page.Snapshot, Cursor: first.Page.NextCursor}
+	last, err := read(t.Context(), scope, query)
+	if err != nil || len(last.GetRuns()) != 5 || last.Runs[4].StartedMs != 1700000000000 || last.Page.NextCursor != "" {
+		t.Fatalf("last command page: %v", err)
 	}
 }
 

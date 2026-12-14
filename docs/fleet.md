@@ -679,6 +679,192 @@ by reading ordered histories, retaining unresolved effects and live reservations
 replay, release or reserve merely because a process restarted. An unknown record variant cannot establish safety.
 The down migration drops only these new tables and their data; do not use it to recover live work.
 
+## Destination signals and feedback contract
+
+These are additive data and adapter contracts, not execution negotiation. No new observation, dispatch, lease,
+placement or retry follows from their presence. An old host or holder can omit the entire extension. In particular,
+legacy zeros and read flags retain their meanings: never backfill a presence-aware sample from them. An absent
+optional quantity is unknown; a present zero was measured or supplied. Use field presence, not the getter's default.
+
+- `HostReadings.sample`, pool `HostSample.sample` and `MachineReadings.sample` carry `FleetSample`. `source` records
+  origin (node, SSH or scope); `observed` is the source clock and `received` the controller clock (protobuf timestamps).
+  Show both for age and skew. `sample_id` identifies a reading, not a machine. Match `machine_id`, `incarnation`,
+  `boot_id`, source and counter identity before differencing. In `missing`, each metric path maps to its own reason;
+  `reset` lists independent counter discontinuities, e.g. `network.eth0.rx_bytes`. Do not bridge resets, unknown
+  boots or nonpositive intervals. `interval_usec` is the observation interval, not queue time.
+- CPU is busy cores. RAM and VRAM are bytes. `devices` identifies physical device and heap; utilization is a
+  fraction per device. Count a device once, not once per heap. Shared RAM is not extra VRAM capacity; do not sum
+  the same heap twice. CPU, memory and IO PSI `some_avg10`, `some_avg60`, `full_avg10`, `full_avg60` are kernel
+  percentages. OOM kills count since boot. Network RX/TX count bytes; retransmits count events. Rates are per
+  second. A host-wide counter need not have an interface ID. No per-device measurement follows from a host total.
+- `GateCost.execution` on both wires and `execution=` in runinfo carry `FleetReadings`. `wall_usec` measures just
+  execution, `cpu_usec` accumulated process-tree CPU, never transfer or wrapper cost. In `actual`, cores are CPU
+  divided by positive wall time, RAM and VRAM are peaks, GPU count is distinct attributable devices, **not**
+  utilization. `destination_max` contains independent destination maxima during the execution window only;
+  `scope` and `devices` report attributed observations. `FleetPulse` travels in runinfo `signal=` and live pulse
+  `signal`. Both new runinfo keys use one line of compact protobuf JSON. Scope PSI full avg60 gives held shares;
+  `progress.held_usec` is accumulated held time, not current or longest stall. IO and output are cumulative bytes;
+  dumps are evidence references, not inline contents, executable paths or permission to read.
+- The same `FleetInputs` and `Binding` carry `submitted` for gates, captures, direct evidence, reproductions and
+  commands. `minimum` remains a floor; `FleetRequest.estimate` remains the pinned profile default. `provenance`
+  identifies the verified session or role, project, workload and environment; `sizing` and `sizing_sources` record
+  what sizing used per dimension, even when history displaced the submission. `prior` is a small authorized set of
+  earlier pairs. Completion `FleetFeedback` links request, grant, attempt, readings and result; `signed_error` is
+  actual minus submitted in the same units, only for known pairs. Positive means underestimated. The original
+  feedback `estimate` remains a revision, not the submission. Keep outcomes distinct, including stopped work.
+
+Requesters can submit any subset of estimated cores, peak RAM bytes, physical GPU count and peak VRAM bytes.
+An omission has no signed error; an explicit zero does. For example, 300 CPU microseconds over 200 execution
+microseconds is 1.5 cores. Against 2.5 submitted cores the error is −1 core; 900 peak bytes against 500 is +400.
+A device with multiple observed heaps counts once. A utilization reading alone supplies no device count.
+A measured size can displace a hint without erasing it. Sizing records the source for each dimension (history,
+requester, profile, minimum, process_history or fallback). Older process-ledger sizing is not a comparable
+execution pair. The broker preserves placement and active grant sizes. The Warden weighs
+comparable measurements, uncertainty and contention; the numbers do not authorize a new machine or route.
+
+Submission and pending command or capture are committed together. A fresh attempt has a new ordinal even on a
+reused grant. Detach leaves the attempt open: readoption uses the stored request and attempt, not today's defaults.
+The next request previews up to two successful, measured pairs with matching project, workload and environment.
+Stopped, failed and uncertain attempts remain inspectable via `run_estimates` without becoming success examples.
+A missing execution measurement is unknown, never queue or transfer time. A legacy occurrence creates no journal
+lease or result. Journal-backed feedback is indexed only after the actual attempt, readings and result links pass
+the journal's head and ownership checks. Replaying identical completion is harmless; conflicting data is refused.
+
+### Execution evidence
+
+The gate selects the measurement source before launching its holder. A locally placed command uses
+`process-tree`. A placed runner uses `reported` from the start, including waits, missing or malformed reports,
+stops and failed attempts. Its forwarding process, file copies and local sampler never supply execution counters.
+
+A scoped command without placement (`unplaced`) may invoke its own runner. Its local tree is provisional:
+once the holder sees either the pulse or run-info file, even at exit or mid-write, it discards that tree and
+uses only reports. A complete legacy cost pair still replaces the tree; a partial report cannot inherit its
+missing counters from the wrapper. With neither file, the unplaced command is measured as local.
+Unplaced, unscoped legacy launches retain their no-scope behavior. The old run duration still measures the entire
+attempt. `work_usec` and execution core ratios use only the command window, never elapsed transfer time.
+
+On Linux, one-second observations follow the child's descendants across threads, checking PID and start ticks.
+The exit combines sampled tree CPU and proportional resident bytes (PSS, so shared mappings are apportioned)
+with kernel wait accounting, including reaped descendants and peak RSS. This is an observed peak, not a claim
+that every transient allocation was sampled. The monotonic interval ends at wait, before pipe drainage. Scope
+CPU, memory and I/O full avg60 maxima are percentages; CPU full total is microseconds. Neither is a stall.
+
+DRM fdinfo engine deltas use nanoseconds for the measured interval. Duplicate descriptors of a device/client
+count once. A changed owner generation, missing predecessor, reset or nonpositive interval supplies no delta.
+NVIDIA process reports are joined to live tree PIDs and PCI devices, not whole-card utilization. Per-device
+utilization is fractional and capped at one; simultaneous dedicated allocations contribute to the byte peak,
+not the sum of historical peaks. System/shared heaps are not extra VRAM. Unknown counters remain absent.
+
+`process_execution` is optional per process run, not per command spelling or grant. Old rows have no extension.
+New `signal=` samples and `execution=` reports preserve explicit zero separately from omission. A partial result
+never borrows a legacy wrapper counter. Legacy scalar cost still needs its original pair. The longest stall from
+legacy runner pulses is kept in microseconds even if that pair is absent; it is not a resource charge. The exit
+carries final progress and dump references even if a stop clears the directory. A controller-bound journal
+attempt links the readings and pulse in the process insert's transaction; a report cannot choose its own journal identity.
+Destination maxima use the authenticated sample ledger over destination start/end, not forwarding host load.
+
+`fleetinventory.Observer` is bound to an already authenticated node or existing SSH connection, never an address
+or program from a project. `fleet.Sampling` takes a clock, source, normalizer, sink and complete lifecycle demand.
+Missing adapters must refuse: `ClosedObserver` and `ClosedSignals` do not confer eligibility, synthesize samples
+or acknowledge writes. `grants.SignalSnapshot` is a private consistent cut including **all** waits, runs, holds,
+settling and pending outcomes; `FleetBoard.First` cannot stand in for it. `JudgeEvidence` and `JudgePreview` are
+the shared projection boundary. Raw snapshots are not tool responses.
+
+### Live observation provenance and recovery
+
+The dormant executor adapter is `enginehost.FleetProbe`. Its `Current` callback must read a fresh private
+`fleetinventory.Reader` snapshot with current provider and hold facts. The candidate selects endpoints but cannot
+supply authority. `Constraints.ProbeRoute` checks the exact route, roles, locality, private reach and membership
+(including the existing provider checks for a launched worker) **before contact**. `Live` checks again after each
+read, puts the PC and destination observations in the latest snapshot and returns a candidate, not a grant.
+Run the ordinary `Constraints.Check` against that candidate. Use the same probe's `ReadSample` for destination
+load and execution-window samples, never the forwarding PC's counters. Offline validation does none of these reads;
+a heartbeat, stored health or an old list result is not a substitute.
+
+- Supply a binding for the authenticated **connection**, independent of its replies. Pin the configured name,
+  Linux machine ID, installation or instance incarnation, kernel boot ID, authorized device UUIDs and private
+  `Mapping` revision. Rotate that revision when the binding, connection trust or policy (including tool pins)
+  changes. A shared node token or inbox name alone does not identify a peer. Use `FleetNodeObserver` only with
+  an already authorized fixed node and its private state directory. For an SSH-only destination supply the existing
+  authenticated connection to `ProbePolicy.SSH`; it must preserve literal arguments and `/` as the working directory.
+  Neither adapter dials, installs software, forwards credentials or chooses another channel.
+- The embedded Linux request uses isolated Python 3 with an empty inherited environment and a fixed system PATH.
+  It reads machine and boot IDs, a sample UUID, source time and kernel counters. The controller records receipt time;
+  age at receipt is `Received - Observed`. Unknown counters have separate missing reasons. A future timestamp or
+  age at least `MaxAge` invalidates the read. Do not extend validity by re-reading history.
+- Inventory separates online logical CPUs and `MemTotal` from affinity and ancestor cgroup v2 `cpu.max` and
+  `memory.max` ceilings. Unreadable limits or an unmapped device-memory ceiling are not unlimited. `vulkaninfo`
+  associates each hardware UUID with its vendor/device pair, driver ID (ICD), driver name and device-local heap.
+  Discrete cards use separate domains; integrated devices share one RAM domain limited by the smallest reported
+  heap and the RAM ceiling. Never add that domain to RAM. GPU counters are filtered by pinned UUID, not ordinal.
+  Tool discovery hashes system executables without running them. Only an exact private `ToolPin` digest can
+  attest a tool; the locked environment and cache boundary come from the controller's verified association, not
+  a project command or a filename on the destination.
+
+On refusal, discard the observation. Check private reach and the authenticated peer first. After a reboot, machine
+or device replacement, re-establish the independent pins and mapping before taking a fresh reading. For clock skew,
+missing limits, missing ICD or a changed tool digest, verify the destination clock, controller visibility, driver or
+trusted environment respectively, then observe and check again. Until then leave affected capabilities unknown;
+do not loosen the profile, use a different host's data or enable another transport.
+
+### Signal storage
+
+Migration `00243_fleet_signals` adds side tables only. Use the R1 journal and its ownership checks for real
+journal work. For legacy occurrences `signal_requests.request_pb` retains the request projection, keyed by
+request and `signal_work_keys` (repository, kind, occurrence). `signal_attempts` fences attempt ID and ordinal
+within request; grant is a lookup, not the idempotency key. Complete only once, checking the affected row count
+and comparing retained data on replay. Never mint an R1 lease to record legacy feedback. Project/requester and
+project/workload/environment pages use descending (arrival, request ID) with an exclusive cursor. Sample indexes
+bind machine and incarnation: `signal_samples` references a node's existing `host_health` row (same retention),
+or stores the independent remote sample protobuf, not both. Stored time columns are Unix microseconds. Down drops
+only those side tables and their indexes; it does not rewrite health, process rows, grants or journal data.
+
+### Reading destination pressure
+
+`orrery pools` keeps the admission and gate-slice totals. Under them it shows origin, observation and receipt
+ages, machine and boot identity, busy cores, available bytes, PSI, OOM kills, devices and network. A negative
+observation age indicates clock skew. An age beyond the existing node offline interval is marked stale, not
+turned into a fresh zero or used as a new admission rule. An old timed health identifies the clocks but supplies
+no presence-aware measurements. Two reports without destination samples still give the gate slice's CPU
+share over the broker poll interval. With destination samples the share uses observation time and requires
+matching machine, boot and source. Switching between the two starts a new baseline.
+A missing boot identity cannot bind a node observation. The controller stamps
+the receipt and indexes the authenticated node's existing health row in the same transaction. Machine history
+keeps per-sample detail in its receipt buckets; a partial report contributes detail, not zero legacy totals.
+
+`hostload.Linux` reads `fleet.RawSample.Files` by root-relative Linux path (`proc/stat`, `proc/meminfo`,
+`proc/pressure/{cpu,memory,io}`, `proc/vmstat`, `proc/net/{dev,snmp}`), plus `cpus` and `nvidia-smi`
+(UUID, utilization percent, total and used MiB). A matching typed sample can carry device and shared-heap
+identity. On receipt the controller binds the machine ID to the authenticated relay name,
+not the node's OS hostname, and retains the node's boot ID as its incarnation. The first interval
+or a missing predecessor has no rate. Reboot or replacement invalidates all baselines; a single counter drop
+invalidates just its rate. TCP retransmits are host-wide, not assigned to each interface. A bound SSH source
+must supply its own verified machine/incarnation and observation time. Without one there is no SSH poll.
+
+For attempt completion use `Store.DestinationMax` with the attempt key and matching `FleetReadings` execution
+endpoints, not the grant or transfer interval. It folds each PSI field independently on the destination clock;
+late receipt does not move a sample into or out of the window. Rates spanning the start are excluded. Available memory is a low-water mark. Missing
+and reset paths record gaps encountered in the window. No matching observation leaves the maximum absent.
+This does not fill in scope or actual costs. `Store.SampleWindow` reads by controller receipt and incarnation.
+
+## Reading a fleet snapshot
+
+The broker copies the queue in order, counted grants, pool holds, machine readings and settling state together.
+`FleetBoard.First` remains a five-wait preview. The daemon joins the private cut to the checked journal and
+legacy request/attempt rows outside the broker lock. It verifies the session or pane and active step on every
+read. Host and fleet Wardens can inspect the fleet; other callers see their own project. Without an explicit
+request or grant, `run_estimates` defaults to the requesting session for project callers. Project comparison is a
+filter, not a way to acquire access. The client never supplies a role, caller or authority.
+
+Use the [machine tools](engine-protocol.md) to page the authorized projection. Snapshot and continuation tokens
+expire on daemon restart. A changed generation or selection returns `failed_precondition`; missing authority or a
+foreign identity returns `permission_denied`. Neither returns partial data. For current readings the authenticated
+source must match the destination and incarnation and still be fresh. Instances can have SSH samples without a
+node. An absent observation is not zero. History selects the same incarnation, and each peak uses only present
+values. Execution argv is not rewritten: the response copy masks credentials before paging, including scripts
+and separate flag values. Guidance is read from the board repository's fixed tracking-ref file. Retained process
+output is returned as redacted text chunks with a digest of that text. A dump reference alone is not a path or a
+grant to read a file.
 ## Private granted-attempt transport (dormant)
 
 `internal/fleettransport` executes **one already granted attempt** when called explicitly. Nothing connects it to

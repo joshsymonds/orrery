@@ -2,11 +2,16 @@ package stepmcp
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
@@ -38,14 +43,17 @@ type evidenceGetArgs struct {
 	Match  string `json:"match,omitempty"  jsonschema:"return only lines that contain this text"`
 }
 
-// evidenceCaptureArgs is the arguments of evidence_capture, described for its input schema. The handler decodes the
-// arguments with protojson, which refuses an unknown key, so the struct is never decoded into.
+// evidenceCaptureArgs preserves zero separately from omission for each sizing hint.
 type evidenceCaptureArgs struct {
 	Commit string   `json:"commit"           jsonschema:"the commit the command runs at"`
 	Argv   []string `json:"argv"             jsonschema:"the command to run, as its argv; at least one element"`
 	Runner string   `json:"runner,omitempty" jsonschema:"the project runner the command runs under, or local"`
 	Briefs []string `json:"briefs"           jsonschema:"the ids of the evidence runs the capture is for; at least one"`
 	Files  []string `json:"files,omitempty"  jsonschema:"repository-relative paths of the files to keep"`
+	Cores  *float64 `json:"cores,omitempty"  jsonschema:"estimated CPU cores, fractional allowed"`
+	Memory *int64   `json:"memory,omitempty" jsonschema:"estimated peak RAM in bytes"`
+	Gpus   *int64   `json:"gpus,omitempty"   jsonschema:"estimated whole GPU device count"`
+	Vram   *int64   `json:"vram,omitempty"   jsonschema:"estimated peak VRAM in bytes"`
 }
 
 // evidenceAttachArgs is the arguments of evidence_attach, described for its input schema as evidenceCaptureArgs is.
@@ -246,9 +254,29 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.
 // asked for, and answers with the capture id and CaptureNext.
 func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
-		var req v1.CaptureEvidenceRequest
-		if err := decodeProto(call.Arguments, &req); err != nil {
-			return ToolResult{}, err
+		// Keep the original protojson decoder's exact names and duplicate rejection:
+		// a second key must not replace the command or erase a submitted estimate.
+		var args evidenceCaptureArgs
+		if err := json.Unmarshal(call.Arguments, &args, json.RejectUnknownMembers(true)); err != nil {
+			return ToolResult{}, fmt.Errorf("decode arguments: %w", err)
+		}
+		req := v1.CaptureEvidenceRequest{
+			Commit: args.Commit,
+			Argv:   args.Argv,
+			Runner: args.Runner,
+			Briefs: args.Briefs,
+			Files:  args.Files,
+		}
+		if args.Cores != nil || args.Memory != nil || args.Gpus != nil || args.Vram != nil {
+			req.Estimate = fleet.Dimensions{
+				CPUCores:  args.Cores,
+				RAMBytes:  args.Memory,
+				GPUCount:  args.Gpus,
+				VRAMBytes: args.Vram,
+			}.Wire()
+			if !fleet.ValidSubmission(req.Estimate) {
+				return ToolResult{}, errors.New("estimates must be finite and nonnegative")
+			}
 		}
 		if err := requireString("commit", req.GetCommit()); err != nil {
 			return ToolResult{}, err
@@ -266,8 +294,28 @@ func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcre
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return textResult(map[string]string{"capture": captured.Msg.GetCapture(), "next": CaptureNext})
+		return captureResult(captured.Msg)
 	}
+}
+
+// captureResult preserves the legacy acknowledgement when no feedback was supplied.
+func captureResult(msg *v1.CaptureEvidenceResponse) (ToolResult, error) {
+	result := map[string]any{"capture": msg.GetCapture(), "next": CaptureNext}
+	if id := msg.GetRequestId(); id != "" {
+		result["requestId"] = id
+	}
+	if prior := msg.GetPrior(); len(prior) != 0 {
+		rows := make([]jsontext.Value, len(prior))
+		for i, feedback := range prior {
+			data, err := protojson.Marshal(feedback)
+			if err != nil {
+				return ToolResult{}, fmt.Errorf("encode prior feedback: %w", err)
+			}
+			rows[i] = data
+		}
+		result["prior"] = rows
+	}
+	return textResult(result)
 }
 
 // evidenceAttachHandler answers evidence_attach. It refuses a missing capture or briefs before the attach is asked for,

@@ -10,6 +10,7 @@
 package holderv1
 
 import (
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -1011,7 +1012,8 @@ type GateCost struct {
 	// The longest stall of the gate's run, in microseconds. It is unset when the holder sampled none.
 	LongestStallUsec *int64 `protobuf:"varint,4,opt,name=longest_stall_usec,json=longestStallUsec,proto3,oneof" json:"longest_stall_usec,omitempty"`
 	// The time the scope's cpu.pressure counts as full, in microseconds. It is unset when it was not read.
-	HeldUsec      *int64 `protobuf:"varint,5,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
+	HeldUsec      *int64            `protobuf:"varint,5,opt,name=held_usec,json=heldUsec,proto3,oneof" json:"held_usec,omitempty"`
+	Execution     *v1.FleetReadings `protobuf:"bytes,6,opt,name=execution,proto3" json:"execution,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1079,6 +1081,13 @@ func (x *GateCost) GetHeldUsec() int64 {
 		return *x.HeldUsec
 	}
 	return 0
+}
+
+func (x *GateCost) GetExecution() *v1.FleetReadings {
+	if x != nil {
+		return x.Execution
+	}
+	return nil
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
@@ -1214,7 +1223,7 @@ var File_orrery_holder_v1_holder_proto protoreflect.FileDescriptor
 
 const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/holder/v1/holder.proto\x12\x10orrery.holder.v1\"\xb6\x04\n" +
+	"\x1dorrery/holder/v1/holder.proto\x12\x10orrery.holder.v1\x1a\x1borrery/fleet/v1/fleet.proto\"\xb6\x04\n" +
 	"\x05Frame\x12/\n" +
 	"\x05hello\x18\x01 \x01(\v2\x17.orrery.holder.v1.HelloH\x00R\x05hello\x12,\n" +
 	"\x04stop\x18\x02 \x01(\v2\x16.orrery.holder.v1.StopH\x00R\x04stop\x125\n" +
@@ -1278,14 +1287,15 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"costUnread\x12!\n" +
 	"\fstdout_bytes\x18\v \x01(\x03R\vstdoutBytes\x12!\n" +
-	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"\xea\x01\n" +
+	"\fstderr_bytes\x18\f \x01(\x03R\vstderrBytes\"\xa8\x02\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +
 	"peak_bytes\x18\x02 \x01(\x03R\tpeakBytes\x12*\n" +
 	"\x03gpu\x18\x03 \x01(\v2\x18.orrery.holder.v1.GPUUseR\x03gpu\x121\n" +
 	"\x12longest_stall_usec\x18\x04 \x01(\x03H\x00R\x10longestStallUsec\x88\x01\x01\x12 \n" +
-	"\theld_usec\x18\x05 \x01(\x03H\x01R\bheldUsec\x88\x01\x01B\x15\n" +
+	"\theld_usec\x18\x05 \x01(\x03H\x01R\bheldUsec\x88\x01\x01\x12<\n" +
+	"\texecution\x18\x06 \x01(\v2\x1e.orrery.fleet.v1.FleetReadingsR\texecutionB\x15\n" +
 	"\x13_longest_stall_usecB\f\n" +
 	"\n" +
 	"_held_usec\"K\n" +
@@ -1314,22 +1324,23 @@ func file_orrery_holder_v1_holder_proto_rawDescGZIP() []byte {
 
 var file_orrery_holder_v1_holder_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_orrery_holder_v1_holder_proto_goTypes = []any{
-	(*Frame)(nil),     // 0: orrery.holder.v1.Frame
-	(*Hello)(nil),     // 1: orrery.holder.v1.Hello
-	(*Stop)(nil),      // 2: orrery.holder.v1.Stop
-	(*Stopped)(nil),   // 3: orrery.holder.v1.Stopped
-	(*Attach)(nil),    // 4: orrery.holder.v1.Attach
-	(*Attached)(nil),  // 5: orrery.holder.v1.Attached
-	(*Out)(nil),       // 6: orrery.holder.v1.Out
-	(*Ack)(nil),       // 7: orrery.holder.v1.Ack
-	(*Write)(nil),     // 8: orrery.holder.v1.Write
-	(*Written)(nil),   // 9: orrery.holder.v1.Written
-	(*ExitFrame)(nil), // 10: orrery.holder.v1.ExitFrame
-	(*Error)(nil),     // 11: orrery.holder.v1.Error
-	(*Exit)(nil),      // 12: orrery.holder.v1.Exit
-	(*GateCost)(nil),  // 13: orrery.holder.v1.GateCost
-	(*GPUUse)(nil),    // 14: orrery.holder.v1.GPUUse
-	(*Pids)(nil),      // 15: orrery.holder.v1.Pids
+	(*Frame)(nil),            // 0: orrery.holder.v1.Frame
+	(*Hello)(nil),            // 1: orrery.holder.v1.Hello
+	(*Stop)(nil),             // 2: orrery.holder.v1.Stop
+	(*Stopped)(nil),          // 3: orrery.holder.v1.Stopped
+	(*Attach)(nil),           // 4: orrery.holder.v1.Attach
+	(*Attached)(nil),         // 5: orrery.holder.v1.Attached
+	(*Out)(nil),              // 6: orrery.holder.v1.Out
+	(*Ack)(nil),              // 7: orrery.holder.v1.Ack
+	(*Write)(nil),            // 8: orrery.holder.v1.Write
+	(*Written)(nil),          // 9: orrery.holder.v1.Written
+	(*ExitFrame)(nil),        // 10: orrery.holder.v1.ExitFrame
+	(*Error)(nil),            // 11: orrery.holder.v1.Error
+	(*Exit)(nil),             // 12: orrery.holder.v1.Exit
+	(*GateCost)(nil),         // 13: orrery.holder.v1.GateCost
+	(*GPUUse)(nil),           // 14: orrery.holder.v1.GPUUse
+	(*Pids)(nil),             // 15: orrery.holder.v1.Pids
+	(*v1.FleetReadings)(nil), // 16: orrery.fleet.v1.FleetReadings
 }
 var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	1,  // 0: orrery.holder.v1.Frame.hello:type_name -> orrery.holder.v1.Hello
@@ -1346,11 +1357,12 @@ var file_orrery_holder_v1_holder_proto_depIdxs = []int32{
 	12, // 11: orrery.holder.v1.ExitFrame.exit:type_name -> orrery.holder.v1.Exit
 	13, // 12: orrery.holder.v1.Exit.cost:type_name -> orrery.holder.v1.GateCost
 	14, // 13: orrery.holder.v1.GateCost.gpu:type_name -> orrery.holder.v1.GPUUse
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	16, // 14: orrery.holder.v1.GateCost.execution:type_name -> orrery.fleet.v1.FleetReadings
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_orrery_holder_v1_holder_proto_init() }

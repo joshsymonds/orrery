@@ -139,3 +139,16 @@ func TestRunInfoBoxCostKeys(t *testing.T) {
 		}
 	})
 }
+
+func TestDestinationValidation(t *testing.T) {
+	for _, value := range []string{`{"cpuUsec":-1}`, `{"scope":{"cpu":{"fullAvg60":101}}}`, `{"devices":[{"deviceId":"A","utilization":"NaN"}]}`, `{"actual":{"cpuCores":"Infinity"}}`} {
+		if _, err := Parse([]byte("execution=" + value)); err == nil {
+			t.Fatalf("accepted %s", value)
+		}
+	}
+	if _, err := ParseSample([]byte(`n=1
+memory=1
+signal={"progress":{"heldUsec":-1}}`)); err == nil {
+		t.Fatal("negative held time accepted")
+	}
+}

@@ -113,6 +113,17 @@ func (c *CommandRuns) settle(
 		return nil
 	}
 	end.Ended = c.now()
+	if end.State == commandLost || end.State == commandStopped {
+		if feedbackErr := finishAbandoned(
+			ctx,
+			c.cfg.Store,
+			commandRunID(run.ID),
+			end.Ended,
+			end.State == commandStopped,
+		); feedbackErr != nil {
+			c.cfg.Logger.ErrorContext(ctx, "close command attempt", "id", run.ID, "err", feedbackErr)
+		}
+	}
 	if endErr := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), run.ID, end); endErr != nil {
 		return fmt.Errorf("record end of %s: %w", commandRunID(run.ID), endErr)
 	}

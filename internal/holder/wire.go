@@ -17,6 +17,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
@@ -126,6 +127,7 @@ type Frame struct {
 // reached, what its processes used of the GPUs, the longest stall of its run and the time its CPU pressure counted as
 // full.
 type GateCost struct {
+	Execution *fleetv1.FleetReadings
 	// CPUUsec is the scope's CPU time in microseconds, from the usage_usec of its cpu.stat.
 	CPUUsec int64
 	// PeakBytes is the most memory the scope reached in bytes, from its memory.peak.
@@ -390,6 +392,7 @@ func exitMessage(exit *Exit) *holderv1.Exit {
 	}
 	if exit.Cost != nil {
 		msg.Cost = &holderv1.GateCost{
+			Execution:        exit.Cost.Execution,
 			CpuUsec:          exit.Cost.CPUUsec,
 			PeakBytes:        exit.Cost.PeakBytes,
 			Gpu:              gpuUseMessage(exit.Cost.GPU),
@@ -436,6 +439,7 @@ func exitFromMessage(msg *holderv1.Exit) *Exit {
 	}
 	if cost := msg.GetCost(); cost != nil {
 		exit.Cost = &GateCost{
+			Execution:        cost.GetExecution(),
 			CPUUsec:          cost.GetCpuUsec(),
 			PeakBytes:        cost.GetPeakBytes(),
 			GPU:              gpuUseFromMessage(cost.GetGpu()),

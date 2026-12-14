@@ -24,7 +24,7 @@ func (b *Broker) Board(host string) Board {
 	defer b.mu.Unlock()
 	return Board{
 		Host: host, At: b.now(), Running: b.runningOnLocked(host), Waiting: b.waitingOnLocked(host),
-		Sample: hostSampleStatus(host, b.samples[host]),
+		Sample: hostSampleStatus(host, b.lastSampleLocked(host)),
 	}
 }
 
@@ -40,8 +40,15 @@ func (b *Broker) GrantedRun(grant string) (BoardRun, bool) {
 		return BoardRun{}, false
 	}
 	return BoardRun{
-		Grant: grant, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
-		Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind, Command: run.req.Command,
+		Grant:      grant,
+		Epic:       run.req.Epic,
+		Ref:        run.req.Ref,
+		Project:    run.req.Project,
+		Task:       run.req.Task,
+		Repository: run.req.Repository,
+		Workspace:  run.req.Workspace,
+		Kind:       run.req.Kind,
+		Command:    slices.Clone(run.req.Command),
 	}, true
 }
 
@@ -57,16 +64,7 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 		if !slices.ContainsFunc(run.grant.Members, func(m Member) bool { return m.Host == host }) {
 			continue
 		}
-		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
-		watch := run.watch
-		runs = append(runs, BoardRun{
-			Grant: id, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
-			Repository: run.req.Repository, RepositoryHost: b.hostOr(run.req.Host), Workspace: run.req.Workspace,
-			Kind: run.req.Kind, Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen,
-			Since: run.grantedAt, Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal,
-			NormalRuns: watch.runs, Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark,
-			Stalled: watch.stalled, Stall: watch.stall, Admit: run.admit,
-		})
+		runs = append(runs, b.boardRunLocked(host, id, run))
 	}
 	return runs
 }
@@ -78,12 +76,7 @@ func (b *Broker) waitingOnLocked(host string) []BoardWait {
 		if !entry.needsHost(host) {
 			continue
 		}
-		waits = append(waits, BoardWait{
-			Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
-			Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
-			Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-			Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,
-		})
+		waits = append(waits, b.boardWaitLocked(entry))
 	}
 	return waits
 }
@@ -133,4 +126,45 @@ func (b *Broker) Reorder(host string, ids []string) error {
 	b.waiting = queue
 	b.settleLocked(context.Background())
 	return nil
+}
+
+func (b *Broker) boardRunLocked(host, id string, run *waiter) BoardRun {
+	current, seen := b.scopeMemoryLocked(host, run.req.Holder)
+	watch := run.watch
+	return BoardRun{
+		Comparison:     run.req.comparisonText(),
+		Grant:          id,
+		Epic:           run.req.Epic,
+		Ref:            run.req.Ref,
+		Project:        run.req.Project,
+		Task:           run.req.Task,
+		Repository:     run.req.Repository,
+		RepositoryHost: b.hostOr(run.req.Host),
+		Workspace:      run.req.Workspace,
+		Kind:           run.req.Kind,
+		Command:        slices.Clone(run.req.Command),
+		Expected:       run.expected,
+		Current:        current,
+		CurrentSeen:    seen,
+		Since:          run.grantedAt,
+		Limit:          run.req.Limit,
+		Machine:        watch.machine,
+		Normal:         watch.normal,
+		NormalRuns:     watch.runs,
+		Point:          watch.failure,
+		Disaster:       watch.disaster,
+		Mark:           watch.mark,
+		Stalled:        watch.stalled,
+		Stall:          watch.stall,
+		Admit:          run.admit,
+	}
+}
+func (b *Broker) boardWaitLocked(entry *waiter) BoardWait {
+	return BoardWait{
+		Comparison: entry.req.comparisonText(),
+		Request:    entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
+		Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
+		Kind: entry.req.Kind, Command: slices.Clone(entry.req.Command), Expected: entry.expected, Since: entry.queuedAt,
+		Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,
+	}
 }

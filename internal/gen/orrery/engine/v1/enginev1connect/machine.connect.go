@@ -33,6 +33,10 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// MachinesWardenBoardProcedure is the fully-qualified name of the Machines's WardenBoard RPC.
+	MachinesWardenBoardProcedure = "/orrery.engine.v1.Machines/WardenBoard"
+	// MachinesRunEstimatesProcedure is the fully-qualified name of the Machines's RunEstimates RPC.
+	MachinesRunEstimatesProcedure = "/orrery.engine.v1.Machines/RunEstimates"
 	// MachinesMachineNowProcedure is the fully-qualified name of the Machines's MachineNow RPC.
 	MachinesMachineNowProcedure = "/orrery.engine.v1.Machines/MachineNow"
 	// MachinesMachineHistoryProcedure is the fully-qualified name of the Machines's MachineHistory RPC.
@@ -43,6 +47,8 @@ const (
 
 // MachinesClient is a client for the orrery.engine.v1.Machines service.
 type MachinesClient interface {
+	WardenBoard(context.Context, *connect.Request[v1.WardenBoardRequest]) (*connect.Response[v1.WardenBoardResponse], error)
+	RunEstimates(context.Context, *connect.Request[v1.RunEstimatesRequest]) (*connect.Response[v1.RunEstimatesResponse], error)
 	// MachineNow returns how a machine is doing now: its class, its size, its readings when it has any, and the granted
 	// runs on it with their pulses.
 	MachineNow(context.Context, *connect.Request[v1.MachineNowRequest]) (*connect.Response[v1.MachineNowResponse], error)
@@ -65,6 +71,18 @@ func NewMachinesClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 	baseURL = strings.TrimRight(baseURL, "/")
 	machinesMethods := v1.File_orrery_engine_v1_machine_proto.Services().ByName("Machines").Methods()
 	return &machinesClient{
+		wardenBoard: connect.NewClient[v1.WardenBoardRequest, v1.WardenBoardResponse](
+			httpClient,
+			baseURL+MachinesWardenBoardProcedure,
+			connect.WithSchema(machinesMethods.ByName("WardenBoard")),
+			connect.WithClientOptions(opts...),
+		),
+		runEstimates: connect.NewClient[v1.RunEstimatesRequest, v1.RunEstimatesResponse](
+			httpClient,
+			baseURL+MachinesRunEstimatesProcedure,
+			connect.WithSchema(machinesMethods.ByName("RunEstimates")),
+			connect.WithClientOptions(opts...),
+		),
 		machineNow: connect.NewClient[v1.MachineNowRequest, v1.MachineNowResponse](
 			httpClient,
 			baseURL+MachinesMachineNowProcedure,
@@ -88,9 +106,21 @@ func NewMachinesClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 
 // machinesClient implements MachinesClient.
 type machinesClient struct {
+	wardenBoard    *connect.Client[v1.WardenBoardRequest, v1.WardenBoardResponse]
+	runEstimates   *connect.Client[v1.RunEstimatesRequest, v1.RunEstimatesResponse]
 	machineNow     *connect.Client[v1.MachineNowRequest, v1.MachineNowResponse]
 	machineHistory *connect.Client[v1.MachineHistoryRequest, v1.MachineHistoryResponse]
 	commandMetrics *connect.Client[v1.CommandMetricsRequest, v1.CommandMetricsResponse]
+}
+
+// WardenBoard calls orrery.engine.v1.Machines.WardenBoard.
+func (c *machinesClient) WardenBoard(ctx context.Context, req *connect.Request[v1.WardenBoardRequest]) (*connect.Response[v1.WardenBoardResponse], error) {
+	return c.wardenBoard.CallUnary(ctx, req)
+}
+
+// RunEstimates calls orrery.engine.v1.Machines.RunEstimates.
+func (c *machinesClient) RunEstimates(ctx context.Context, req *connect.Request[v1.RunEstimatesRequest]) (*connect.Response[v1.RunEstimatesResponse], error) {
+	return c.runEstimates.CallUnary(ctx, req)
 }
 
 // MachineNow calls orrery.engine.v1.Machines.MachineNow.
@@ -110,6 +140,8 @@ func (c *machinesClient) CommandMetrics(ctx context.Context, req *connect.Reques
 
 // MachinesHandler is an implementation of the orrery.engine.v1.Machines service.
 type MachinesHandler interface {
+	WardenBoard(context.Context, *connect.Request[v1.WardenBoardRequest]) (*connect.Response[v1.WardenBoardResponse], error)
+	RunEstimates(context.Context, *connect.Request[v1.RunEstimatesRequest]) (*connect.Response[v1.RunEstimatesResponse], error)
 	// MachineNow returns how a machine is doing now: its class, its size, its readings when it has any, and the granted
 	// runs on it with their pulses.
 	MachineNow(context.Context, *connect.Request[v1.MachineNowRequest]) (*connect.Response[v1.MachineNowResponse], error)
@@ -128,6 +160,18 @@ type MachinesHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewMachinesHandler(svc MachinesHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	machinesMethods := v1.File_orrery_engine_v1_machine_proto.Services().ByName("Machines").Methods()
+	machinesWardenBoardHandler := connect.NewUnaryHandler(
+		MachinesWardenBoardProcedure,
+		svc.WardenBoard,
+		connect.WithSchema(machinesMethods.ByName("WardenBoard")),
+		connect.WithHandlerOptions(opts...),
+	)
+	machinesRunEstimatesHandler := connect.NewUnaryHandler(
+		MachinesRunEstimatesProcedure,
+		svc.RunEstimates,
+		connect.WithSchema(machinesMethods.ByName("RunEstimates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	machinesMachineNowHandler := connect.NewUnaryHandler(
 		MachinesMachineNowProcedure,
 		svc.MachineNow,
@@ -148,6 +192,10 @@ func NewMachinesHandler(svc MachinesHandler, opts ...connect.HandlerOption) (str
 	)
 	return "/orrery.engine.v1.Machines/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case MachinesWardenBoardProcedure:
+			machinesWardenBoardHandler.ServeHTTP(w, r)
+		case MachinesRunEstimatesProcedure:
+			machinesRunEstimatesHandler.ServeHTTP(w, r)
 		case MachinesMachineNowProcedure:
 			machinesMachineNowHandler.ServeHTTP(w, r)
 		case MachinesMachineHistoryProcedure:
@@ -162,6 +210,14 @@ func NewMachinesHandler(svc MachinesHandler, opts ...connect.HandlerOption) (str
 
 // UnimplementedMachinesHandler returns CodeUnimplemented from all methods.
 type UnimplementedMachinesHandler struct{}
+
+func (UnimplementedMachinesHandler) WardenBoard(context.Context, *connect.Request[v1.WardenBoardRequest]) (*connect.Response[v1.WardenBoardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Machines.WardenBoard is not implemented"))
+}
+
+func (UnimplementedMachinesHandler) RunEstimates(context.Context, *connect.Request[v1.RunEstimatesRequest]) (*connect.Response[v1.RunEstimatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Machines.RunEstimates is not implemented"))
+}
 
 func (UnimplementedMachinesHandler) MachineNow(context.Context, *connect.Request[v1.MachineNowRequest]) (*connect.Response[v1.MachineNowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Machines.MachineNow is not implemented"))

@@ -340,6 +340,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"run_estimates",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -347,6 +348,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"step_start",
 		"step_status",
 		"step_stop",
+		"warden_board",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tool names = %v, want %v", names, want)

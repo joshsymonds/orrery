@@ -459,11 +459,14 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	if err != nil {
 		return "", fmt.Errorf("role of the warden: %w", err)
 	}
+	in.Preview = judgeCut(ctx, snapshotOf(ctx, w.cfg.Broker), host, "", w.cfg.Store)
 	in.Wake = wake
 	in.Last = last
 	in.Exceptional = w.ruledExceptional(ctx, host, in, wake)
 	in.Home = home
 	in.Reports = wardenReports(ctx, w.cfg.Store, home, name)
+	sources := boardGuidance(in.Board)
+	sources.Wake = strings.Join(wake.Why, "\n")
 	offers := recoveryOffers(in.Exceptional)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
 		Agent:       role.Name,
@@ -476,7 +479,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		ReturnCheck: wardenReturnCheck(in.Board, wake, w.cfg.Hosts, offers),
 		Unjudged:    true,
 		Role:        wardenStepRole,
-		Guidance:    boardGuidance(in.Board),
+		Guidance:    sources,
 	})
 	if err != nil {
 		if step == "" {
@@ -679,7 +682,7 @@ func (w *Warden) carryOut(
 		return "wait: kept the queue"
 	case WardenTell:
 		text := wardenNoticeText(ret.Words, wardenBoardText(w.read(ctx, host)))
-		return wardenTellOutcome(w.cfg.Owner.Tell(ctx, QueueWardenName(host), ret.Cause, text), ret.Cause)
+		return wardenTellOutcome(w.cfg.Owner.Tell(ctx, QueueWardenName(host), noticeCause(ret.Cause), text), ret.Cause)
 	case WardenReport:
 		rec := wardenFault(QueueWardenName(host), row, ret.Cause, ret.Words, wardenBoardText(w.read(ctx, host)))
 		return wardenReportOutcome(ret.Cause, w.cfg.Store.RecordFailure(ctx, rec, w.cfg.Now()))

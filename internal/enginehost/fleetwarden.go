@@ -367,6 +367,10 @@ func (f *FleetWarden) startBoundStep(
 		Agent: role.Name, Workspace: home, ReadOnly: true, Task: fleetWardenTask, Host: f.cfg.Controller,
 		Unjudged: true, Role: fleetWardenStepRole, Guidance: fleetGuidance(in.Board),
 	}
+	if cut := snapshotOf(ctx, f.cfg.Broker); cut != nil {
+		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store)
+		start.Guidance = boardGuidance(grants.Board{Waiting: cut.Waiting, Running: cut.Running})
+	}
 	if decision == nil && f.cfg.ObserveOnly {
 		decision = &capacityStep{choices: []FleetChoice{FleetWait, FleetTell, FleetReport},
 			facts: "Observation only: private capacity authority and serialized provider guard not confirmed.\n"}
@@ -383,6 +387,7 @@ func (f *FleetWarden) startBoundStep(
 		start.Prompt = FleetWardenPrompt(in)
 		start.Schema, start.ReturnCheck = fleetWardenSchema, fleetReturnCheck(in.Board)
 	}
+	start.Guidance.Wake = in.Wake.Why
 	step, err := f.cfg.Steps.Start(ctx, start)
 	if err != nil {
 		if step == "" {
@@ -585,7 +590,7 @@ func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret Fleet
 		return "", ""
 	case FleetTell:
 		text := wardenNoticeText(ret.Tell, f.noticeBoard())
-		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), ret.Cause, text), ret.Cause), ""
+		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), noticeCause(ret.Cause), text), ret.Cause), ""
 	case FleetReport:
 		err := f.record(ctx, row, ret.Cause, ret.Tell)
 		if err != nil && f.cfg.Rulings != nil {

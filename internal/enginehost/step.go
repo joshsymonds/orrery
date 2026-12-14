@@ -370,6 +370,7 @@ type Steps struct {
 	live         *LiveRuns
 	lost         *MachineLoss
 	roots        map[string]hostrepo.RootLister
+	readSources  func(context.Context, hostexec.Host, string, time.Duration) (guidanceRead, error)
 	guidanceWake func(ctx context.Context, host, repository string)
 	// readBound bounds each guidance read of a host (see readGuidance); zero is clearTimeout.
 	readBound time.Duration

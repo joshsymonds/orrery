@@ -1994,6 +1994,11 @@ type PlannerUnresolvable struct {
 	Recommended string
 }
 
+type ProcessExecution struct {
+	Run        int64
+	ReadingsPb []byte
+}
+
 type ProcessRun struct {
 	ID               int64
 	Kind             string
@@ -2207,6 +2212,45 @@ type SessionUsageKey struct {
 	ID       string
 	Kind     string
 	UsageKey string
+}
+
+type SignalAttempt struct {
+	AttemptID     string
+	RequestID     string
+	AttemptNo     int64
+	GrantID       sql.NullString
+	StartedUsec   int64
+	CompletedUsec sql.NullInt64
+	FeedbackPb    []byte
+}
+
+type SignalRequest struct {
+	RequestID   string
+	Project     string
+	Requester   string
+	Workload    string
+	Environment string
+	ArrivedUsec int64
+	RequestPb   []byte
+}
+
+type SignalSample struct {
+	SampleID     string
+	MachineID    string
+	Incarnation  string
+	BootID       sql.NullString
+	Source       string
+	ObservedUsec sql.NullInt64
+	ReceivedUsec int64
+	HealthID     sql.NullInt64
+	SamplePb     []byte
+}
+
+type SignalWorkKey struct {
+	Repository string
+	WorkKind   int64
+	WorkID     string
+	RequestID  string
 }
 
 type Step struct {

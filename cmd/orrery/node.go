@@ -27,6 +27,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
@@ -309,37 +310,6 @@ func nodeReports(
 	if cfg.hostStatusCmd != "" {
 		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
 	}
-	rootFS := os.DirFS("/")
-	if cfg.seams.rootFS != nil {
-		rootFS = cfg.seams.rootFS
-	}
-	gpuRead := hostload.LocalGPUs
-	if cfg.seams.gpus != nil {
-		gpuRead = cfg.seams.gpus
-	}
-	cpus := runtime.NumCPU()
-	cpuSampler := hostload.NewCPUSampler(cpus)
-	readings := func(ctx context.Context) (fleetagent.Readings, error) {
-		load, err := hostload.Read(rootFS, cpus)
-		if err != nil {
-			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
-		}
-		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
-		if err != nil {
-			return fleetagent.Readings{}, fmt.Errorf("node: read the host's state: %w", err)
-		}
-		state.BusyCPUs, err = cpuSampler.Read(rootFS)
-		if err != nil {
-			return fleetagent.Readings{}, fmt.Errorf("node: read the host's busy CPUs: %w", err)
-		}
-		gpus, err := gpuRead(ctx)
-		if err != nil {
-			return fleetagent.Readings{}, fmt.Errorf("node: read the host's GPUs: %w", err)
-		}
-		state.GPUs, state.GPUBusy = gpus.Count, gpus.Busy
-		state.VRAMBytes, state.VRAMUsed = gpus.VRAMTotal, gpus.VRAMUsed
-		return fleetagent.Readings{Load: load, State: state}, nil
-	}
 	return fleetagent.Config{
 		Host:  name,
 		Fleet: fleet,
@@ -355,8 +325,80 @@ func nodeReports(
 		Logger:     logger,
 		Now:        now,
 		HostStatus: hostStatus,
-		Readings:   readings,
+		Readings:   nodeReadings(cfg, name, now),
 	}, nil
+}
+
+// nodeReadings owns a baseline for this node only. A legacy read error
+// leaves independently readable counters available to the reporter.
+func nodeReadings(
+	cfg nodeConfig,
+	name string,
+	now func() time.Time,
+) func(context.Context) (fleetagent.Readings, error) {
+	rootFS := cfg.seams.rootFS
+	if rootFS == nil {
+		rootFS = os.DirFS("/")
+	}
+	gpuRead := cfg.seams.gpus
+	if gpuRead == nil {
+		gpuRead = hostload.LocalGPUs
+	}
+	cpus := runtime.NumCPU()
+	cpuSampler := hostload.NewCPUSampler(cpus)
+	var samples nodeSamples
+	return func(ctx context.Context) (fleetagent.Readings, error) {
+		raw := hostload.NodeFiles(rootFS, name, now(), cpus)
+		gpus, gpuErr := gpuRead(ctx)
+		var partial fleetagent.Readings
+		if raw.BootID != "" {
+			current, err := samples.read(raw, gpus)
+			if err != nil {
+				return partial, err
+			}
+			partial.State.Sample = current
+		}
+		load, err := hostload.Read(rootFS, cpus)
+		if err != nil {
+			return partial, fmt.Errorf("node: read the host's load: %w", err)
+		}
+		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
+		if err != nil {
+			return partial, fmt.Errorf("node: read the host's state: %w", err)
+		}
+		state.Sample = partial.State.Sample
+		if state.Sample != nil {
+			state.BusyCPUs = state.Sample.GetBusyCores()
+		} else {
+			state.BusyCPUs, err = cpuSampler.Read(rootFS)
+			if err != nil {
+				return partial, fmt.Errorf("node: read the host's busy CPUs: %w", err)
+			}
+		}
+		if gpuErr != nil {
+			return partial, fmt.Errorf("node: read the host's GPUs: %w", gpuErr)
+		}
+		state.GPUs, state.GPUBusy = gpus.Count, gpus.Busy
+		state.VRAMBytes, state.VRAMUsed = gpus.VRAMTotal, gpus.VRAMUsed
+		return fleetagent.Readings{Load: load, State: state}, nil
+	}
+}
+
+type nodeSamples struct {
+	linux hostload.Linux
+	prev  *fleetv1.FleetSample
+}
+
+func (n *nodeSamples) read(raw fleet.RawSample, gpus hostload.GPUs) (*fleetv1.FleetSample, error) {
+	raw.Files["nvidia-smi"] = []byte(gpus.Report)
+	current, err := n.linux.Normalize(raw, n.prev)
+	if err != nil {
+		return nil, fmt.Errorf("node: normalize counters: %w", err)
+	}
+	if current.Missing["interval_usec"] == "" {
+		n.prev = current
+	}
+	return current, nil
 }
 
 // nodeBuild returns the full commit that the running orrery was built from. A build records it in buildCommitFile, two

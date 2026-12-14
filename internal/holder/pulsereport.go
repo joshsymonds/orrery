@@ -63,6 +63,8 @@ func reportedObservation(sample runinfo.Sample) pulseObservation {
 		})
 	}
 	return pulseObservation{
+		reported:     true,
+		signal:       sample.Signal,
 		procs:        procs,
 		memory:       sample.MemoryBytes,
 		hasIO:        sample.HasIO,
@@ -72,10 +74,9 @@ func reportedObservation(sample runinfo.Sample) pulseObservation {
 	}
 }
 
-// pulseSampling is a gate child's pulse as its holder takes it each tick. The samples the child's runner reports are
-// read from PulseFileName. The holder's own sampler of the child's scope takes the samples until the first one is read,
-// and the reported samples replace it from then on. A holder with no scope has no sampler, and publishes a pulse only
-// once a sample is read.
+// pulseSampling takes one observation per tick. Direct gates walk only the
+// command tree. Forwarded gates have no local sampler at any time. Legacy
+// launches without a source can switch from scope sampling to a runner report.
 type pulseSampling struct {
 	report pulseReport
 	// scope samples the child's scope, and is nil for a holder with no scope of its own.
@@ -88,6 +89,9 @@ type pulseSampling struct {
 // sample. Until a sample has been read, the holder's own scope is sampled, when the holder has one. It returns the
 // error of that sample.
 func (p *pulseSampling) take(child *Child, at time.Time) error {
+	if p.scope != nil && p.scope.tree {
+		return p.scope.sample(child, at)
+	}
 	sample, fresh, err := p.report.read()
 	if err != nil {
 		p.logger.Warn("holder: read the runner's pulse sample", "err", err)

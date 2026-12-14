@@ -141,6 +141,8 @@ func (f *FleetWarden) rulingPrompt(start *StepStart, in FleetWardenPromptInput, 
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s%s\n%s", fleetHeader, pin, fleetDecisionRole)
+	out.WriteString(estimateAdvice)
+	out.WriteString(JudgeView(in.Preview))
 	if view.pin.Shed {
 		out.WriteString("Shed only a verified restartable victim: copy its Attempt fence and name the active holdId.\n")
 	}
@@ -175,7 +177,7 @@ func (f *FleetWarden) projectGuidance(view *fleetView, board grants.FleetBoard, 
 		projects[wait.Project] = true
 		source, ok := f.projectSource(wait.Project, board)
 		if ok && source.Repository != "" && len(sources.Repositories) < fleetPreview {
-			sources.add(source.Host, source.Repository)
+			sources.add(source.Host, source.Repository, wait.Version.RequestID, "")
 			fmt.Fprintf(
 				out,
 				"Guidance source for %s: %s on %s\n",
