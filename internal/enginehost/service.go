@@ -64,6 +64,7 @@ func Listen(socketPath string) (net.Listener, error) {
 // ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules.
 // Options apply to each handler.
 type ServeConfig struct {
+	ProofStages    ProjectStages
 	DeliveryLogger *slog.Logger
 	Commands       Commands
 	Steps          StepCommands
@@ -248,7 +249,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 // newDeliveryService shares the controller's stage checks and execution preparation between their RPCs and plan activation.
 func newDeliveryService(cfg ServeConfig) *deliveryService {
 	epics := &epicService{
-		epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
+		stages: cfg.ProofStages,
+		epics:  cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
 		placement: cfg.Placement, roots: cfg.Roots, delivery: cfg.Delivery,
 	}
 	contracts := &contractService{contracts: cfg.Contracts, delivery: cfg.Delivery != nil}

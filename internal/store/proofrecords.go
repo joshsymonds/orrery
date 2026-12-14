@@ -39,6 +39,18 @@ func (s *Store) AppendAuthorizedProofs(
 	access proof.Access,
 	in proof.Append,
 ) (proof.Receipt, error) {
+	return s.appendWithStage(ctx, access, in, nil)
+}
+
+func (s *Store) appendWithStage(
+	ctx context.Context,
+	access proof.Access,
+	in proof.Append,
+	owner *stageOwner,
+) (proof.Receipt, error) {
+	if owner == nil && strings.HasPrefix(in.WriteID, stageWritePrefix) {
+		return proof.Receipt{}, proof.ErrForbidden
+	}
 	digest, err := submissionDigest(&in)
 	if err != nil {
 		return proof.Receipt{}, err
@@ -46,7 +58,7 @@ func (s *Store) AppendAuthorizedProofs(
 	var receipt proof.Receipt
 	err = s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		graph := proofGraph{
-			access: access, reads: s.proofReads, tx: db,
+			owner: owner, access: access, reads: s.proofReads, tx: db,
 			q:       sqlcgen.New(db),
 			in:      in,
 			nodes:   make(map[string]*proof.Record),
@@ -94,6 +106,8 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	owner         *stageOwner
+	policy        *proof.StagePin
 	runOp         string
 	access        proof.Access
 	reads         proofReadConfig
@@ -121,6 +135,11 @@ func (g *proofGraph) append(ctx context.Context, digest string) (proof.Receipt, 
 	if actorErr := g.actor(ctx, change); actorErr != nil {
 		return proof.Receipt{}, actorErr
 	}
+	if g.owner != nil {
+		if stageErr := g.checkStage(ctx, false); stageErr != nil {
+			return proof.Receipt{}, stageErr
+		}
+	}
 	prior, err := g.q.GetProofWrite(ctx, sqlcgen.GetProofWriteParams{ChangeID: change, WriteID: g.in.WriteID})
 	if err == nil {
 		if !strings.HasPrefix(prior.Digest, digest+":") {
@@ -138,8 +157,10 @@ func (g *proofGraph) append(ctx context.Context, digest string) (proof.Receipt, 
 	if g.in.Previous != last.Seq {
 		return proof.Receipt{}, proof.ErrStale
 	}
-	if authorityErr := g.authority(ctx); authorityErr != nil {
-		return proof.Receipt{}, authorityErr
+	if g.owner == nil {
+		if authorityErr := g.authority(ctx); authorityErr != nil {
+			return proof.Receipt{}, authorityErr
+		}
 	}
 	if loadErr := g.load(ctx); loadErr != nil {
 		return proof.Receipt{}, loadErr
@@ -200,14 +221,20 @@ func runHighWater(ctx context.Context, db sqlcgen.DBTX) (int64, error) {
 
 // Supersession, physical ownership and cross-Change references span the contract, not just the new batch.
 func (g *proofGraph) load(ctx context.Context) (err error) {
-	rows, err := g.tx.QueryContext(ctx, `SELECT record_pb FROM proof_records WHERE contract=?`, g.delivery.Contract)
+	query := `SELECT record_pb,'' FROM proof_records WHERE contract=?`
+	if g.owner != nil {
+		g.owner.writes = map[string]string{}
+		query = `SELECT r.record_pb,w.write_id FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq WHERE r.contract=?`
+	}
+	rows, err := g.tx.QueryContext(ctx, query, g.delivery.Contract)
 	if err != nil {
 		return fmt.Errorf("load history: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var data []byte
-		if err = rows.Scan(&data); err != nil {
+		var write string
+		if err = rows.Scan(&data, &write); err != nil {
 			return fmt.Errorf("load proof: %w", err)
 		}
 		record, decodeErr := proof.Decode(data)
@@ -215,6 +242,9 @@ func (g *proofGraph) load(ctx context.Context) (err error) {
 			return fmt.Errorf("stored proof: %w", decodeErr)
 		}
 		g.nodes[record.Id] = record
+		if g.owner != nil {
+			g.owner.writes[record.Id] = write
+		}
 		for _, id := range record.SupersedesIds {
 			g.retired[id] = true
 		}
@@ -268,6 +298,9 @@ func (g *proofGraph) stage(ctx context.Context) error {
 func (g *proofGraph) validateBatch(ctx context.Context) error {
 	for _, record := range g.in.Records {
 		for _, id := range record.SupersedesIds {
+			if g.owner != nil && !g.owner.owns(id) {
+				return proof.ErrForbidden
+			}
 			if !sameSubject(g.receiver(record), g.receiver(g.nodes[id])) {
 				return proof.ErrForbidden
 			}

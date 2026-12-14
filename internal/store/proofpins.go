@@ -29,8 +29,18 @@ func validatePreparedOverrides(row ChangeRow, change *v1.DeliveryChange) error {
 	return nil
 }
 
+type executionPin struct {
+	proof.Pin
+	Stages *proof.StagePin `json:"stages,omitempty"`
+}
+
 func insertProofPin(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
 	pin := row.ProofPin
+	if row.ProofStages != nil {
+		if _, err := row.ProofStages.Policy(pin); err != nil {
+			return fmt.Errorf("stage policy: %w", err)
+		}
+	}
 	if pin == nil {
 		return nil
 	}
@@ -40,7 +50,7 @@ func insertProofPin(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow
 	if err := pin.Validate(); err != nil {
 		return fmt.Errorf("invalid proof pin: %w", err)
 	}
-	data, err := json.Marshal(pin)
+	data, err := json.Marshal(executionPin{*pin, row.ProofStages})
 	if err != nil {
 		return fmt.Errorf("encode pin: %w", err)
 	}
@@ -67,7 +77,7 @@ func loadProofPin(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow)
 	if err != nil {
 		return fmt.Errorf("read pin: %w", err)
 	}
-	var pin proof.Pin
+	var pin executionPin
 	if err = json.Unmarshal(stored.PinJson, &pin); err != nil {
 		return fmt.Errorf("decode pin: %w", err)
 	}
@@ -77,6 +87,11 @@ func loadProofPin(ctx context.Context, queries *sqlcgen.Queries, row *ChangeRow)
 	if err = proof.CheckVersion(pin.Version); err != nil {
 		return fmt.Errorf("read pin version: %w", err)
 	}
-	row.ProofPin = &pin
+	if pin.Stages != nil {
+		if _, err = pin.Stages.Policy(&pin.Pin); err != nil {
+			return fmt.Errorf("read policy: %w", err)
+		}
+	}
+	row.ProofPin, row.ProofStages = &pin.Pin, pin.Stages
 	return nil
 }

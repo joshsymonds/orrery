@@ -371,7 +371,7 @@ and prior results and submit a fresh review with a new write ID at the current f
    authority. Planned proof changes remain with the Director or Orchestrator and older work
    keeps its amendment authority.
 
-## Candidate stages (inactive)
+## Candidate stages and adoption
 
 The reviewed tree can describe lifecycle bindings in `.orrery/proof-stages.toml`.
 Its version is independent of declaration v1. A binding selects declaration phases
@@ -416,6 +416,32 @@ execution and assertion verdicts, which may be negative. Reuse requires explicit
 revalidation for the receiving key with a link to its decision. Neither a matching
 digest nor a prior settlement confers credit.
 
-The build and interpreter constructors default to unavailable ports. No lifecycle
-calls them yet. The shared release and comparison fixture contracts compile only
-with the proofreplay tag.
+New executions opt in only when both files are regular blobs at the reviewed
+base on the placed host. The controller checks the effective declaration after
+contract overrides, phase coverage and the installed service's support for each
+binding. Invalid policy or missing services stop preparation of the entire Plan,
+including held Changes. The default service is unavailable. Omitting the stage
+file preserves the declaration-only workflow. Install the lifecycle service before
+adopting a policy. Existing executions, including held ones retained on a recut,
+keep their original authorization and immutable pin across restart. No checkout
+read or migration enables stages retroactively.
+
+### Recovery
+
+The lifecycle owner supplies verified resolution and input digests to
+`PrepareStage`. For a task use its current generation, applied version, try and
+present slot (zero for primary). For workflow work use the running node path,
+attempt, round and mark. A provisional revision must already belong to that
+node. For the delivered combination use node `delivery`, the effective Plan
+revision as generation, the delivery snapshot and every released revision in
+Plan order, including peeled tags. Keep the agreement base distinct from the
+current execution base.
+
+Retry preparation with the same frozen inputs. Submit lifecycle records through
+`AppendStageProofs` with the original write ID on retry. The store rechecks
+ownership before returning a receipt. Inspect the latest progress with
+`InspectDelivery`, then resume outstanding work at its next revision. After a
+replacement or changed inputs, invalidate the old activation with a reason and
+prepare the new receiver. A stale key cannot publish a completion. Retain prior
+records for inspection and record a new applicability decision before reusing
+evidence. A configured release check still runs independently of these bindings.

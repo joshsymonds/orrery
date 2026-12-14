@@ -111,7 +111,8 @@ type ChangeRow struct {
 	Report     EpicReport
 	Workflow   EpicWorkflow
 	// ProofPin is nil for work prepared without a proof declaration.
-	ProofPin *proof.Pin
+	ProofPin    *proof.Pin
+	ProofStages *proof.StagePin
 	// Landing is the time the epic landed: it reached a shipped phase. It is the zero time until the epic has landed.
 	Landing time.Time
 

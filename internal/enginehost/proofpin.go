@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const proofBlobKind = "blob"
@@ -58,4 +59,43 @@ func pinOverrides(pin *proof.Pin) *proof.Overrides {
 		return nil
 	}
 	return pin.Overrides
+}
+
+// ProjectStages checks that the installed lifecycle service supports each reviewed
+// stage, gate and required control before any execution is committed.
+type ProjectStages interface {
+	proof.StageService
+	CheckStagePolicy(context.Context, proof.StagePolicy) error
+}
+
+func (s *epicService) resolveStages(ctx context.Context, row store.ChangeRow) (*proof.StagePin, error) {
+	object, data, found, err := (proofReader{hosts: s.hosts}).ReadProofBlob(
+		ctx,
+		row.Repository,
+		row.Host,
+		row.Base,
+		proof.StagePolicyPath,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		var absent *proof.StagePin
+		return absent, nil
+	}
+	pin, err := proof.PinStages(row.ProofPin, object, data)
+	if err != nil {
+		return nil, fmt.Errorf("pin stages: %w", err)
+	}
+	policy, err := pin.Policy(row.ProofPin)
+	if err != nil {
+		return nil, fmt.Errorf("policy: %w", err)
+	}
+	if s.stages == nil {
+		return nil, proof.ErrUnavailable
+	}
+	if err = s.stages.CheckStagePolicy(ctx, policy); err != nil {
+		return nil, fmt.Errorf("installed services: %w", err)
+	}
+	return pin, nil
 }

@@ -102,8 +102,10 @@ func (g *proofGraph) authority(ctx context.Context) error {
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
-		return candidateErr
+	if g.owner == nil {
+		if candidateErr := g.candidate(ctx, scope); candidateErr != nil {
+			return candidateErr
+		}
 	}
 	return g.loadPolicy(ctx, host)
 }
@@ -113,13 +115,18 @@ func (g *proofGraph) loadPolicy(ctx context.Context, host string) error {
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if err = json.Unmarshal(stored.PinJson, &g.pin); err != nil {
+	var pin executionPin
+	if err = json.Unmarshal(stored.PinJson, &pin); err != nil {
 		return fmt.Errorf("%w: decode pin: %w", proof.ErrIntegrity, err)
 	}
+	g.pin, g.policy = pin.Pin, pin.Stages
 	return g.checkPin(stored, host)
 }
 
 func (g *proofGraph) candidate(ctx context.Context, scope *proofScope) error {
+	if g.owner != nil && proto.Equal(scope, g.in.Scope) {
+		return nil
+	}
 	var current bool
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epics e WHERE e.id=?1 AND ?2<>'' AND
  (?2=COALESCE(NULLIF(e.candidate,''),e.stored_base) OR EXISTS
@@ -198,10 +205,20 @@ func (g *proofGraph) obligation(consumer *proofConsumer) (proof.Obligation, proo
 	return proof.Obligation{}, proof.Witness{}, proof.ErrInvalid
 }
 
+func (g *proofGraph) hasClaim(consumer *proofConsumer) bool {
+	if consumer.Requirement == "" {
+		return g.owner != nil && consumer.Task == ""
+	}
+	return g.claim(consumer.Requirement) != ""
+}
+
 func (g *proofGraph) consumer(ctx context.Context, consumer *proofConsumer) error {
 	if consumer == nil || !proto.Equal(consumer.Scope, g.in.Scope) || consumer.ConsumerId == "" ||
 		consumer.Slot == nil ||
-		g.claim(consumer.Requirement) == "" {
+		!g.hasClaim(consumer) {
+		return proof.ErrForbidden
+	}
+	if g.owner != nil && !g.owner.accepts(consumer) {
 		return proof.ErrForbidden
 	}
 	if _, _, err := g.obligation(consumer); err != nil {
@@ -260,18 +277,18 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	if row.Status == "failed" || task.Version != consumer.TaskVersion || row.Attempt != consumer.TaskTry {
 		return 0, nil, proof.ErrStale
 	}
-	if !taskCandidate(row, consumer) {
+	if !taskCandidate(row, consumer, g.owner != nil) {
 		return 0, nil, proof.ErrStale
 	}
 	return slotRun(seq, task, consumer)
 }
 
-func taskCandidate(row sqlcgen.EpicTask, consumer *proofConsumer) bool {
+func taskCandidate(row sqlcgen.EpicTask, consumer *proofConsumer, staged bool) bool {
 	revision := row.Revision
 	if consumer.Phase == evidence.PhaseRed {
 		revision = row.Base
 	}
-	return revision == "" || revision == consumer.Scope.Candidate
+	return !staged && revision == "" || revision == consumer.Scope.Candidate
 }
 
 func slotRun(seq int64, task ChangeTask, consumer *proofConsumer) (int64, *EvidenceRun, error) {
