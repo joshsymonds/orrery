@@ -22,12 +22,7 @@ type capacityInputs struct {
 	facts       enginehost.CapacityObserver
 	guard       enginehost.CapacityGuard
 	destruction fleettransport.DestructionVerifier
-}
-
-// The old service constructor has no private facts or provider guard. It
-// may recover reservations, but a configured argv alone grants no effects.
-func productionFleetInputs() capacityInputs {
-	return capacityInputs{}
+	unavailable string
 }
 
 func (h *sessionHost) fleetNow() time.Time {
@@ -61,12 +56,18 @@ func (h *sessionHost) startFleet(ctx context.Context, controller string, st *sto
 	}
 	launcher := provider.Launcher
 	if launcher == nil {
-		logger.InfoContext(ctx, "fleet observation only: no authorized adapter after restore")
+		logger.InfoContext(
+			ctx,
+			"fleet observation only: no authorized adapter after restore",
+			"provider",
+			inputs.unavailable,
+		)
 		return
 	}
 	pin := launcher.Authority
 	if launcher.Guard == nil {
-		logger.WarnContext(ctx, "fleet slot protected without full private binding; restore binding before dispatch")
+		logger.WarnContext(ctx, "fleet slot protected without full private binding; restore binding before dispatch",
+			"provider", inputs.unavailable)
 	}
 	h.capacity = &enginehost.CapacityController{
 		Authority: pin,
@@ -102,8 +103,11 @@ func restoreBinding(
 		head = history.Entries[len(history.Entries)-1].After
 		if pin.Slot == "" {
 			class, _ := classNamed(classes, head.Class)
-			*inputs = capacityInputs{authority: enginehost.CapacityAuthority{Slot: head.Slot,
-				Class: fleet.Class{Name: head.Class, Launcher: head.Launcher, Reach: class.Reach}}}
+			*inputs = capacityInputs{
+				unavailable: inputs.unavailable,
+				authority: enginehost.CapacityAuthority{Slot: head.Slot,
+					Class: fleet.Class{Name: head.Class, Launcher: head.Launcher, Reach: class.Reach}},
+			}
 		}
 		if pin.Slot != head.Slot || pin.Class.Name != head.Class || pin.Class.Launcher != head.Launcher {
 			return head, false
@@ -123,6 +127,9 @@ func (p *privateCapacity) publish(view enginehost.CapacityView) {
 	var instances []grants.FleetInstance
 	if head.Target.Machine != nil && head.Observation.Presence == fleet.CapacityPresent {
 		instances = []grants.FleetInstance{{Name: head.Target.Name, State: string(store.FleetHostLive)}}
+	}
+	if p.inputs.unavailable != "" {
+		view.Fault = p.inputs.unavailable
 	}
 	p.broker.SetInstances(head.Class, instances, view.Fault)
 }

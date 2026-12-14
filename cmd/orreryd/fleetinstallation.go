@@ -27,11 +27,9 @@ func bindInstallation(in fleetInstallation) (*fleetInstallation, error) {
 	if in.origins == nil || in.lookup == nil || in.source == nil || fleetinstall.Missing(in.owner) {
 		return nil, errors.New("missing fleet origin, inventory, source or owner authority")
 	}
-	c := in.capacity
-	if c.authority.Slot == "" || c.authority.Class.Name == "" || c.authority.Class.Launcher == "" ||
-		fleetinstall.Missing(c.authority.Inventory) || fleetinstall.Missing(c.facts) || c.guard == nil ||
-		fleetinstall.Missing(c.destruction) {
-		return nil, errors.New("incomplete protected fleet provider")
+	in.capacity = productionFleetInputs(&in)
+	if in.capacity.unavailable != "" {
+		return nil, errors.New("incomplete protected fleet provider: " + in.capacity.unavailable)
 	}
 	return &in, nil
 }
