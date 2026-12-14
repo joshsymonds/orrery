@@ -184,7 +184,12 @@ internal fun SessionScreen(
     openSheet: SheetSubject? = null,
     openAsked: AskedQuestion? = null,
 ) {
-    var streamed by remember(sessionId) { mutableStateOf<StreamedConversation?>(null) }
+    val recent = LocalRecentConversations.current
+    val history = remember(client.controllerKey, recent, sessionId) {
+        ConversationHistory("session:$sessionId", recent) { asked ->
+            client.sessionOlder(sessionId, asked.oldest, limit = 100)
+        }
+    }
     // Why the session's stream last failed, or null once a delta has arrived since.
     var refreshFailure by remember(sessionId) { mutableStateOf<String?>(null) }
     val refreshFailed = refreshFailure != null
@@ -242,7 +247,7 @@ internal fun SessionScreen(
         }
     }
 
-    DisposableEffect(sessionId, lifecycle, streams) {
+    DisposableEffect(history, lifecycle, streams) {
         var stream: Job? = null
         var headPoll: Job? = null
         val observer = LifecycleEventObserver { _, event ->
@@ -251,14 +256,13 @@ internal fun SessionScreen(
                     stream = scope.launch {
                         while (true) {
                             try {
-                                client.watchSession(sessionId, after = streamed?.seq ?: 0L) { delta ->
-                                    val next = streamed.applyDelta(delta)
-                                    streamed = next
+                                client.watchSession(sessionId, after = history.resume?.seq ?: 0L) { delta ->
+                                    val next = history.accept(delta)
                                     // The position the stream now holds, which the live streams ack, named by the session.
                                     streams?.conversationRead(
                                         ConversationAck(pane = "", host = "", session = sessionId, transcript = next.transcript, seq = next.seq),
                                     )
-                                    // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
+                                    // Forget delivered messages before a transcript reset can bring their sending rows back.
                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, next.queued)
                                     seenAtOpen = seenAtOpen ?: next.pane?.seen
                                     refreshFailure = null
@@ -305,7 +309,7 @@ internal fun SessionScreen(
         }
     }
 
-    val held = streamed
+    val held = history.current
     val conversation = held?.conversation
     val pane = held?.pane
     ConversationWindowTitle(pane?.label.orEmpty())
@@ -334,12 +338,12 @@ internal fun SessionScreen(
     // say its words.
     val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
     val unsent = held?.let { unsentTexts(sentTexts, it.conversation.items, it.queued) }.orEmpty()
-    val entries = remember(held, unsent) {
-        held?.let {
-            foldConversation(it.shownItems(), now = nowSeconds) +
-                unfinishedEntries(it.unfinished) +
-                unsent.map { message -> ConvoEntry.Sending(message.text) }
-        }.orEmpty()
+    val folded = remember(conversation?.items, held?.queued, held?.unsent) {
+        held?.let { foldConversation(it.shownItems(), now = nowSeconds) }.orEmpty()
+    }
+    val entries = remember(folded, held?.unfinished, unsent) {
+        if (held == null || (held.unfinished.isEmpty() && unsent.isEmpty())) folded
+        else folded + unfinishedEntries(held.unfinished) + unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
     val epicDetails = questionEpicDetails(entries, headEpics.details, client)
     val found = remember(entries, finding?.query) { transcriptMatches(entries, finding?.query.orEmpty(), searchCache) }
@@ -550,6 +554,7 @@ internal fun SessionScreen(
                             ConversationView(
                                 entries,
                                 listState = listState,
+                                history = history,
                                 onFollowing = { atNewest = it },
                                 footer = footer,
                                 checks = stepRow?.checks.orEmpty(),
@@ -576,6 +581,8 @@ internal fun SessionScreen(
                                     }
                                 },
                             )
+                        } else {
+                            ConversationPreview(client, history, nowSeconds)
                         }
                         // At the foot of the body, above the dock, so it never covers the dock's input.
                         ArchiveToast(

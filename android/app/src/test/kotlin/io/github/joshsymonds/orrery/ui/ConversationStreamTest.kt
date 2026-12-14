@@ -13,6 +13,8 @@ import io.github.joshsymonds.orrery.api.UnfinishedText
 import io.github.joshsymonds.orrery.api.WaitingItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import io.github.joshsymonds.orrery.api.SessionOlderPage
 
 class ConversationStreamTest {
     private fun item(text: String) = ConversationItem("reply", 0L, text, "", "", "", false)
@@ -91,12 +93,12 @@ class ConversationStreamTest {
     }
 
     @Test
-    fun firstDeltaWithNothingHeldHoldsOnlyNewestKeepItems() {
+    fun firstDeltaKeepsTheWholePage() {
         val absent: StreamedConversation? = null
 
-        val result = absent.applyDelta(delta(seq = 2L, items = numbered(1, 5)), keep = 3)
+        val result = absent.applyDelta(delta(seq = 2L, items = numbered(1, 5)))
 
-        assertEquals(numbered(3, 5), result.conversation.items)
+        assertEquals(numbered(1, 5), result.conversation.items)
     }
 
     @Test
@@ -138,10 +140,10 @@ class ConversationStreamTest {
     }
 
     @Test
-    fun resetHoldsOnlyNewestKeepItems() {
-        val result = held().applyDelta(delta(seq = 9L, reset = true, items = numbered(1, 5)), keep = 3)
+    fun resetKeepsTheWholePage() {
+        val result = held().applyDelta(delta(seq = 9L, reset = true, items = numbered(1, 5)))
 
-        assertEquals(numbered(3, 5), result.conversation.items)
+        assertEquals(numbered(1, 5), result.conversation.items)
     }
 
     @Test
@@ -155,20 +157,40 @@ class ConversationStreamTest {
     }
 
     @Test
-    fun laterDeltaTrimsToNewestKeepItems() {
+    fun laterDeltaRetainsEarlierItems() {
         val result = held(items = listOf(item("o1"), item("o2"))).applyDelta(
             delta(seq = 3L, items = listOf(item("n1"), item("n2"))),
-            keep = 3,
         )
 
-        assertEquals(listOf(item("o2"), item("n1"), item("n2")), result.conversation.items)
+        assertEquals(listOf(item("o1"), item("o2"), item("n1"), item("n2")), result.conversation.items)
     }
 
     @Test
-    fun defaultKeepIsFiftyNewestItems() {
-        val result = held(items = emptyList()).applyDelta(delta(seq = 4L, items = numbered(1, 51)))
+    fun aLiveDeltaKeepsEveryPageAndItsCursor() = runBlocking {
+        val reader = ConversationHistory("session:s", null) { asked ->
+            val before = asked.oldest.toInt()
+            SessionOlderPage(numbered(before - 100, before - 1), asked.oldest - 100, before > 101)
+        }
+        reader.accept(delta(250, true, numbered(201, 250)).copy(oldest = 201))
+        reader.older()
+        reader.accept(delta(251, items = numbered(251, 251)))
+        reader.older()
+        assertEquals(numbered(1, 251), reader.current?.conversation?.items)
+        assertEquals(0L, reader.current?.oldest)
+        assertEquals(251L, reader.current?.seq)
+    }
 
-        assertEquals(numbered(2, 51), result.conversation.items)
+    @Test
+    fun aResetInvalidatesAnOlderPageEvenWhenTheCursorIsReused() = runBlocking {
+        lateinit var reader: ConversationHistory
+        reader = ConversationHistory("pane:h:%1", null) {
+            reader.accept(delta(3, true, numbered(3, 3), transcript = "other").copy(oldest = 2))
+            SessionOlderPage(numbered(1, 1), 1, false)
+        }
+        reader.accept(delta(2, true, numbered(2, 2)).copy(oldest = 2))
+        reader.older()
+        assertEquals(numbered(3, 3), reader.current?.conversation?.items)
+        assertEquals(2L, reader.current?.oldest)
     }
 
     @Test

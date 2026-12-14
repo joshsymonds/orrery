@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -184,6 +185,8 @@ class ArchiveToastTest {
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
+        // Rows can now arrive before the band above them. Let it settle before targeting screen coordinates.
+        composeRule.awaitUntil { Quiescence.inFlight() == null }
         composeRule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput { longClick() }
     }
 

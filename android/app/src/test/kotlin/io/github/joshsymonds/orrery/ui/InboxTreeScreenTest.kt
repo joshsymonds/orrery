@@ -37,7 +37,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import java.io.File
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -200,9 +202,13 @@ class InboxTreeScreenTest {
     /** Whether the screen is in the composition: a test takes it out and puts it back to leave the screen and return. */
     private var screenShown by mutableStateOf(true)
 
-    private fun setScreen(server: FakeOrreryServer, state: PaneListState = PaneListState()) {
+    private fun setScreen(
+        server: FakeOrreryServer,
+        state: PaneListState = PaneListState(),
+        cache: File? = null,
+    ) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, cacheDir = cache)
         composeRule.setContent {
             backOwner = LocalOnBackPressedDispatcherOwner.current
             if (screenShown) {
@@ -477,69 +483,53 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun failedEpicsReadShowsTheServerDidNotAnswer() {
+    fun aColdStartShowsTheSavedInboxUntilAFreshCompleteListArrives() {
         FakeOrreryServer().use { server ->
+            val cache = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
-            server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
-            setScreen(server)
-
-            awaitText("The server did not answer.")
-            composeRule.onNodeWithText("Trying again…").assertExists()
-            assertEquals("the tree is not drawn beside the error", 0, countNodes(hasTestTag(convoTag("%1"))))
-            composeRule.onNodeWithText("Try now").assertExists()
+            runBlocking { OrreryClient(server.baseUrl, cacheDir = cache).inboxRows() }
+            server.fail(PANES_LIST, Code.UNAVAILABLE, "restarting")
+            setScreen(server, cache = cache)
+            awaitNode(hasTestTag(convoTag("%1")))
+            awaitText("Inbox refresh failed · retrying…")
+            server.respond(PANES_LIST, panesOf(pane("%2", BETA, "working", NOW - 30, NOW - 10, NOW - 30)))
+            composeRule.mainClock.advanceTimeBy(RETRY_DELAY_MILLIS)
+            awaitNode(hasTestTag(convoTag("%2")))
+            assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
+            assertEquals(0, countNodes(hasText("Inbox refresh failed · retrying…")))
         }
     }
 
     @Test
-    fun failedEpicsReadTryNowReadsAgainAndDrawsTheTree() {
+    fun openingAndReturningToTheInboxRequiresNoWorkReads() {
         FakeOrreryServer().use { server ->
-            composeRule.mainClock.autoAdvance = false
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
+            servePanesAndEpic(server)
             server.fail(EPICS_LIST, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
-            awaitFailedRead(server, EPICS_LIST)
-            composeRule.mainClock.advanceTimeByFrame()
-            composeRule.onNodeWithText("The server did not answer.").assertExists()
-
-            server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
-            composeRule.onNodeWithText("Try now").performClick()
-            composeRule.mainClock.advanceTimeByFrame()
-
-            composeRule.awaitUntil("the read Try now asked for") {
-                Quiescence.inFlight() == null && requestsTo(server, EPICS_LIST) == 2
-            }
-            composeRule.mainClock.advanceTimeByFrame()
             awaitNode(hasTestTag(convoTag("%1")))
-            assertEquals(0, countNodes(hasText("The server did not answer.")))
-        }
-    }
-
-    @Test
-    fun aHeldContractSurvivesComingBackWhileContractsListFails() {
-        FakeOrreryServer().use { server ->
-            serveDefaults(server)
-            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
-            server.respond(
-                CONTRACTS_LIST,
-                ContractsListResponse.newBuilder()
-                    .addContracts(contract(CONTRACT_ID, "proposed", ALPHA_SESSION, ALPHA))
-                    .build(),
-            )
-            val state = PaneListState()
-            setScreen(server, state)
-            awaitNode(hasTestTag(convoTag("%1")))
-
             composeRule.runOnIdle { screenShown = false }
-            server.fail(CONTRACTS_LIST, Code.INTERNAL_ERROR, "boom")
             composeRule.runOnIdle { screenShown = true }
-
+            composeRule.awaitUntil { requestsTo(server, PANES_LIST) == 2 }
             awaitNode(hasTestTag(convoTag("%1")))
-            composeRule.awaitUntil { requestsTo(server, CONTRACTS_LIST) == 2 }
-            assertEquals(CONTRACT_ID, state.held?.contracts?.single()?.id)
-            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$CONTRACT_ID"))))
-            assertEquals(0, countNodes(hasText("The server did not answer.")))
+            for (path in listOf(EPICS_LIST, EPICS_GET, CONTRACTS_LIST, "/orrery.v1.Designs/List")) {
+                assertEquals(path, 0, requestsTo(server, path))
+            }
+        }
+    }
+
+    @Test
+    fun aFailedHeadlessRefreshKeepsTheLastCompleteList() {
+        FakeOrreryServer().use { server ->
+            servePanesAndEpic(server)
+            setScreen(server)
+            awaitNode(hasTestTag(convoTag("%1")))
+            composeRule.runOnIdle { screenShown = false }
+            server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
+            server.fail(LIST_HEADLESS, Code.UNAVAILABLE, "restarting")
+            composeRule.runOnIdle { screenShown = true }
+            composeRule.awaitUntil { requestsTo(server, LIST_HEADLESS) >= 2 && Quiescence.inFlight() == null }
+            composeRule.onNodeWithTag(convoTag("%1")).assertExists()
         }
     }
 

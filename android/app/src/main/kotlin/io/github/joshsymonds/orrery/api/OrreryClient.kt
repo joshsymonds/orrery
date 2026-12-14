@@ -208,6 +208,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.OlderRequest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -221,6 +227,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.net.MalformedURLException
 import java.util.UUID
@@ -560,7 +568,7 @@ data class ConversationDelta(
 )
 
 /**
- * One page of a headless session's main-thread items, older than the seq a request gave, oldest first. [oldest] is the
+ * One page of a pane or headless session's main-thread items, older than the seq a request gave, oldest first. [oldest] is the
  * seq of the page's oldest item, 0 when it holds none; [more] is whether items older than the page remain.
  */
 data class SessionOlderPage(val items: List<ConversationItem>, val oldest: Long, val more: Boolean)
@@ -1381,9 +1389,11 @@ class OrreryClient(
     internal val standardReadTimeoutMillis: Int = TIMEOUT_MS,
     /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
     internal val device: ClientDevice? = null,
+    cacheDir: File? = null,
 ) {
     private val root = baseUrl.removeSuffix("/")
     internal val controllerKey: String get() = root
+    private val cache = cacheDir?.let { ReaderCache(it, root, device?.id.orEmpty()) }
 
     /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
     val receipts: Receipts = Receipts(this)
@@ -1420,9 +1430,13 @@ class OrreryClient(
      * The generated clients, with the read timeout of one tier of calls. connect-kotlin's default
      * call deadline is 10 s on every call, so it is turned off: the tier's read timeout is the limit.
      */
-    private inner class Services(readTimeoutMillis: Int) {
+    private inner class Services(readTimeoutMillis: Int, streams: Boolean = false) {
+        // A long-lived watch must not queue behind detail requests for the same host.
+        private val transport = http.newBuilder().apply {
+            if (streams) dispatcher(okhttp3.Dispatcher())
+        }.readTimeout(readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS).build()
         private val protocol = ProtocolClient(
-            ConnectOkHttpClient(http.newBuilder().readTimeout(readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS).build()),
+            ConnectOkHttpClient(transport),
             ProtocolClientConfig(
                 root,
                 GoogleJavaLiteProtobufStrategy(),
@@ -1462,7 +1476,7 @@ class OrreryClient(
     private val standardTier = lazy { Services(standardReadTimeoutMillis) }
     private val composeTier = lazy { Services(composeReadTimeoutMillis) }
     private val pickingTier = lazy { Services(pickerReadTimeoutMillis) }
-    private val streamingTier = lazy { Services(streamReadTimeoutMillis) }
+    private val streamingTier = lazy { Services(streamReadTimeoutMillis, streams = true) }
     private val standard: Services get() = built(standardTier)
     private val compose: Services get() = built(composeTier)
     private val picking: Services get() = built(pickingTier)
@@ -1477,9 +1491,58 @@ class OrreryClient(
             throw MalformedURLException(e.message.orEmpty()).apply { initCause(e) }
         }
 
-    fun panes(): List<Pane> {
-        val response = call(write = false) { standard.panes.list(PanesListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return response.panesList.map { it.toPane() }
+    fun panes(): List<Pane> = paneResponse().panesList.map { it.toPane() }
+
+    private fun paneResponse() = call(write = false) { standard.panes.list(PanesListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+    private fun headlessResponse() = call(write = false) {
+        standard.sessions.listHeadless(ListHeadlessRequest.getDefaultInstance(), CLIENT_HEADERS)
+    }
+    private fun marksResponse() = call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+
+    internal data class InboxRows(val panes: List<Pane>, val headless: List<Pane>, val sessions: SessionList)
+
+    private fun rows(panes: PanesListResponse, headless: ListHeadlessResponse, marks: ListResponse) =
+        InboxRows(panes.panesList.map { it.toPane() }, headless.sessionsList.map { it.toHeadlessPane() }, marks.toSessionList())
+
+    internal fun cachedInbox(): InboxRows? = cache?.read("inbox") { bytes ->
+        val input = bytes.inputStream()
+        val panes = PanesListResponse.parseDelimitedFrom(input)
+        val headless = ListHeadlessResponse.parseDelimitedFrom(input)
+        val marks = ListResponse.parseDelimitedFrom(input)
+        if (panes == null || headless == null || marks == null) null else rows(panes, headless, marks)
+    }
+
+    internal class IncompleteInbox(val available: InboxRows) : IOException("incomplete inbox")
+
+    /** A missing legacy endpoint is empty. A temporary failure cannot erase the last complete inbox. */
+    private fun <T> optionalList(empty: T, read: () -> T): T? = try {
+        read()
+    } catch (error: OrreryCallException) {
+        when (error.code) {
+            Code.NOT_FOUND, Code.UNIMPLEMENTED -> empty
+            Code.UNAVAILABLE -> null
+            else -> throw error
+        }
+    }
+
+    internal suspend fun inboxRows(): InboxRows = coroutineScope {
+        val panes = async(Dispatchers.IO) { paneResponse() }
+        val headless = async(Dispatchers.IO) { optionalList(ListHeadlessResponse.getDefaultInstance(), ::headlessResponse) }
+        val marks = async(Dispatchers.IO) { optionalList(ListResponse.getDefaultInstance(), ::marksResponse) }
+        val p = panes.await()
+        val h = headless.await()
+        val m = marks.await()
+        if (h == null || m == null) {
+            throw IncompleteInbox(rows(p, h ?: ListHeadlessResponse.getDefaultInstance(), m ?: ListResponse.getDefaultInstance()))
+        }
+        if (cache != null) {
+            val bytes = ByteArrayOutputStream()
+            p.writeDelimitedTo(bytes)
+            h.writeDelimitedTo(bytes)
+            m.writeDelimitedTo(bytes)
+            cache.write("inbox", bytes.toByteArray())
+        }
+        rows(p, h, m)
     }
 
     /**
@@ -1488,8 +1551,7 @@ class OrreryClient(
      */
     fun headless(): List<Pane> {
         val sessions = absentAsEmpty {
-            call(write = false) { standard.sessions.listHeadless(ListHeadlessRequest.getDefaultInstance(), CLIENT_HEADERS) }
-                .sessionsList
+            headlessResponse().sessionsList
         }
         return sessions.map { it.toHeadlessPane() }
     }
@@ -1516,12 +1578,16 @@ class OrreryClient(
      */
     fun sessionList(): SessionList {
         val response = try {
-            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+            marksResponse()
         } catch (e: OrreryCallException) {
             if (e.code in ABSENT_LIST) return SessionList(emptyList(), 0L) else throw e
         }
+        return response.toSessionList()
+    }
+
+    private fun ListResponse.toSessionList(): SessionList {
         return SessionList(
-            marks = response.sessionsList.map {
+            marks = sessionsList.map {
                 SessionMark(
                     id = it.id,
                     archived = it.archived,
@@ -1532,7 +1598,7 @@ class OrreryClient(
                     context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
                 )
             },
-            seq = response.seq,
+            seq = seq,
         )
     }
 
@@ -1713,6 +1779,7 @@ class OrreryClient(
             request,
             { it.toConversationDelta() },
             onDelta,
+            { message, delta -> savePreview("pane:$host:$paneId", message.itemsList, delta) },
         )
     }
 
@@ -1735,6 +1802,7 @@ class OrreryClient(
             request,
             { it.toSessionConversationDelta() },
             onDelta,
+            { message, delta -> savePreview("session:$sessionId", message.itemsList, delta) },
         )
     }
 
@@ -1742,11 +1810,11 @@ class OrreryClient(
      * One page of headless session [sessionId]'s main-thread items older than the seq [before], the newest page first.
      * [SessionOlderPage.oldest] is the cursor to pass as before for the next page.
      */
-    fun sessionOlder(sessionId: String, before: Long): SessionOlderPage {
+    fun sessionOlder(sessionId: String, before: Long, limit: Int = 50): SessionOlderPage {
         val request = SessionsOlderRequest.newBuilder()
             .setId(sessionId)
             .setBefore(before)
-            .setLimit(50)
+            .setLimit(limit)
             .build()
         val response = call(write = false) { standard.sessions.older(request, CLIENT_HEADERS) }
         return SessionOlderPage(
@@ -1754,6 +1822,38 @@ class OrreryClient(
             oldest = response.oldest,
             more = response.more,
         )
+    }
+
+    fun paneOlder(pane: String, host: String, transcript: String, before: Long): SessionOlderPage {
+        val request = OlderRequest.newBuilder()
+            .setPane(pane)
+            .setHost(host)
+            .setTranscript(transcript)
+            .setBefore(before)
+            .setLimit(100)
+            .build()
+        val page = call(write = false) { standard.panes.older(request, CLIENT_HEADERS) }
+        return SessionOlderPage(page.itemsList.map { it.toConversationItem() }, page.oldest, page.more)
+    }
+
+    /** Only a preview. Live state, available actions and resume positions always come from the stream. */
+    internal fun preview(key: String): List<ConversationItem> =
+        cache?.read(key) { bytes ->
+            WatchConversationResponse.parseFrom(bytes).itemsList.map { it.toConversationItem() }
+        }.orEmpty()
+
+    private suspend fun savePreview(key: String, items: List<ConversationItemProto>, delta: ConversationDelta) {
+        if (cache == null || (!delta.reset && items.isEmpty())) return
+        withContext(Dispatchers.IO) {
+            val previous = if (delta.reset) null else cache.read(key) { WatchConversationResponse.parseFrom(it) }
+            val earlier = previous?.takeIf { it.transcript == delta.transcript }?.itemsList.orEmpty()
+            val hidden = delta.queued.map { it.promptId }.toSet()
+            val tail = (earlier + items).takeLast(100).filterNot { it.promptId.isNotEmpty() && it.promptId in hidden }
+            cache.write(key, WatchConversationResponse.newBuilder()
+                .setTranscript(delta.transcript)
+                .addAllItems(tail)
+                .build().toByteArray())
+        }
     }
 
     /**
@@ -1767,6 +1867,7 @@ class OrreryClient(
         request: Req,
         toDelta: (Resp) -> ConversationDelta,
         onDelta: suspend (ConversationDelta) -> Unit,
+        afterDelivery: suspend (Resp, ConversationDelta) -> Unit = { _, _ -> },
     ) {
         val responses = stream.responseChannel()
         // The finally also covers the send, so a cancel or a failure while the request is sent closes the stream.
@@ -1775,7 +1876,9 @@ class OrreryClient(
                 throw if (it is IllegalStateException) closedFailure(responses) else streamFailure(it)
             }
             for (message in responses) {
-                onDelta(toDelta(message))
+                val delta = toDelta(message)
+                onDelta(delta)
+                afterDelivery(message, delta)
             }
         } catch (e: ConnectException) {
             throw refused(failure(e, write = false))

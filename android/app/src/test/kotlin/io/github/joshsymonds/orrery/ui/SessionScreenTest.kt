@@ -5,6 +5,8 @@ import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
@@ -36,6 +39,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
@@ -191,6 +196,58 @@ class SessionScreenTest {
             }
         }
         return null
+    }
+
+    @Test
+    fun reopeningShowsSavedMessagesAndResumesWhileTheNewWatchIsQuiet() {
+        FakeOrreryServer().use { server ->
+            serveStreams(server, streamOf(delta(42, listOf(item("reply", "Saved reply", REPLY_TIME)), stateOf("done"))))
+            val client = OrreryClient(server.baseUrl, device = device)
+            val recent = RecentConversations()
+            val open = mutableStateOf(true)
+            composeRule.setContent {
+                CompositionLocalProvider(LocalRecentConversations provides recent) {
+                    if (open.value) MaterialTheme { SessionScreen(SESSION_ID, client) }
+                }
+            }
+            composeRule.awaitExactlyOne(hasText("Saved reply"))
+            composeRule.runOnIdle { open.value = false }
+            composeRule.waitForIdle()
+            val seen = countPosts(server, SEEN_PATH)
+            composeRule.runOnIdle { open.value = true }
+            composeRule.awaitExactlyOne(hasText("Saved messages · refreshing…"))
+            composeRule.awaitExactlyOne(hasText("Saved reply"))
+            composeRule.awaitUntil { watchRequests(server).size == 2 }
+            assertEquals(42L, watchRequests(server).last().after)
+            composeRule.mainClock.advanceTimeBy(2000)
+            assertEquals(seen, countPosts(server, SEEN_PATH))
+        }
+    }
+
+    @Test
+    fun reachingTheTopFetchesThePreviousPageAndKeepsTheCurrentReplyInView() {
+        FakeOrreryServer().use { server ->
+            val path = "/orrery.v1.Sessions/Older"
+            fun replies(range: IntRange) = range.map { item("reply", "Reply number $it") }
+            val recent = delta(150, replies(101..150), stateOf("done")).toBuilder()
+                .setReset(true).setOldest(101).build()
+            serveStreams(server, streamOf(recent))
+            server.respond(path, SessionsOlderResponse.newBuilder().addAllItems(replies(1..100)).setOldest(1).build())
+            setScreen(server)
+            composeRule.awaitExactlyOne(hasText("Reply number 150"))
+            assertEquals(0, countPosts(server, path))
+            composeRule.onNodeWithTag("conversation-list").performScrollToIndex(0)
+            composeRule.awaitUntil { countPosts(server, path) == 1 }
+            val request = SessionsOlderRequest.parseFrom(server.requests.single { it.rawPath == path }.body)
+            assertEquals(SESSION_ID, request.id)
+            assertEquals(101L, request.before)
+            assertEquals(100, request.limit)
+            composeRule.awaitExactlyOne(hasTestTag("entry-row:100"))
+            composeRule.onNodeWithText("Reply number 101").assertIsDisplayed()
+            composeRule.onNodeWithTag("conversation-list").performScrollToIndex(0)
+            composeRule.awaitExactlyOne(hasText("Reply number 1"))
+            assertEquals(1, countPosts(server, path))
+        }
     }
 
     @Test
