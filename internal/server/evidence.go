@@ -60,11 +60,13 @@ func (e evidenceServer) Artifact(
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	name := req.Msg.GetName()
-	resp, err := e.client.GetEvidenceArtifact(ctx, connect.NewRequest(&enginev1.GetEvidenceArtifactRequest{
+	forward := connect.NewRequest(&enginev1.GetEvidenceArtifactRequest{
 		Run:    req.Msg.GetRun(),
 		Name:   name,
 		Stderr: req.Msg.GetStderr(),
-	}))
+	})
+	forwardProofCaller(forward.Header(), req.Header())
+	resp, err := e.client.GetEvidenceArtifact(ctx, forward)
 	if err != nil {
 		return nil, translateError(wrapEngine("evidence artifact", err))
 	}

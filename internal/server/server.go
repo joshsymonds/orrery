@@ -223,6 +223,8 @@ type Config struct {
 	StageCommands enginev1connect.StageClient
 	// DeliveryCommands forwards Delivery and Designs.Begin as the owner, or nil for unavailable.
 	DeliveryCommands orreryv1connect.DeliveryClient
+	// Proofs forwards read-only proof inspection to the controller, or nil for unavailable.
+	Proofs orreryv1connect.ProofsClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -290,6 +292,7 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath, deliveryPath := registerEpicServices(mux, cfg, now)
+	proofsPath := mountProofs(mux, cfg)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
@@ -319,7 +322,7 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath, deliveryPath, proofsPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
