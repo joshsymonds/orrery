@@ -37,3 +37,9 @@ export interface ViewContext extends DesktopSession {
   retained: ComponentChildren;
 }
 export const DesktopContext = createContext<ViewContext | null>(null);
+
+declare global {
+  interface Window {
+    orreryDesktop?: DesktopBridge;
+  }
+}

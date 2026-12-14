@@ -1,5 +1,7 @@
 # orrery
 
+[Install the standalone Linux Wayland app](docs/linux-desktop.md) to use the served Inbox in native windows.
+
 orrery shows the state of every Claude Code session you run in tmux. It is for
 people who keep several sessions open at once and do not want to visit each pane
 to learn which one is working, which one waits for an answer, and which one has

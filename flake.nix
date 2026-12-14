@@ -112,6 +112,9 @@
               '';
           };
         }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
+        }
       );
 
       homeManagerModules.default = import ./nix/home-manager.nix { inherit self; };

@@ -1,0 +1,193 @@
+import { randomUUID } from "node:crypto";
+import {
+  appId, version, validWorkspace, type Command, type HostEvent, type Profile, type WindowState, type Workspace,
+} from "../web/src/desktop/contracts";
+import { Authority } from "./authority";
+import type { WindowHost } from "./main";
+import type { WorkspaceStore } from "./state";
+
+type Transfer = Extract<Command, { kind: "transfer" }>;
+
+export function move(state: Workspace, offer: Transfer, destination: string): Workspace | null {
+  const source = state.windows.find(w => w.id === offer.window);
+  const target = state.windows.find(w => w.id === destination);
+  const tab = source?.tabs.find(t => t.id === offer.tab);
+  if (!source || !target || !tab || source === target || source.pins.includes(tab.id) ||
+      destination !== offer.destination || state.revision !== offer.revision) return null;
+  const tabs = source.tabs.filter(t => t !== tab);
+  const selected = source.selected === tab.id ? tabs[0]?.id ?? null : source.selected;
+  return { ...state, revision: state.revision + 1, windows: state.windows.map(w =>
+    w === source ? { ...source, tabs, selected } :
+    w === target ? { ...target, tabs: [...target.tabs, tab], selected: tab.id } : w) };
+}
+
+function empty(id: string): WindowState {
+  return { id, tabs: [], pins: [], selected: null, recent: [] };
+}
+
+export interface NativeWindow {
+  send(event: HostEvent): void;
+  focus(): void;
+  focused(): boolean;
+  close(): void;
+  title(value: string): void;
+}
+
+type Body<T> = T extends HostEvent ? Omit<T, "version" | "appId" | keyof Profile | "window" | "request"> : never;
+
+export class Windows {
+  private clients = new Map<string, NativeWindow>();
+  private pending = new Map<string, Transfer>();
+  private used = new Set<string>();
+  private queue = Promise.resolve();
+  private state: Workspace;
+
+  constructor(private store: WorkspaceStore, profile: Profile, private open: (id: string) => void) {
+    this.state = { version, appId, ...profile, revision: 0, windows: [empty(randomUUID())] };
+  }
+
+  async start() {
+    const saved = await this.store.read(this.state);
+    if (saved) {
+      if (!validWorkspace(saved, this.state)) throw new Error("Invalid workspace");
+      this.state = saved.windows.length ? saved : { ...saved, windows: this.state.windows };
+    }
+    for (const w of this.state.windows) this.open(w.id);
+  }
+
+  private event(window: string, body: Body<HostEvent>, request: string = randomUUID()): HostEvent {
+    const { service, profile } = this.state;
+    return { version, appId, service, profile, window, request, ...body };
+  }
+
+  notify(id: string, body: Body<HostEvent>) {
+    this.clients.get(id)?.send(this.event(id, body));
+  }
+
+  disconnect(id: string) {
+    this.clients.delete(id);
+    for (const offer of this.pending.values()) {
+      if (offer.window === id || offer.destination === id) this.finish(offer, "cancelled");
+    }
+  }
+
+  private offer(c: Transfer) {
+    this.notify(c.destination, { kind: "offer", transfer: c.transfer, tab: c.tab, source: c.window });
+  }
+
+  private finish(offer: Transfer, kind: "committed" | "cancelled") {
+    this.pending.delete(offer.transfer);
+    for (const id of [offer.window, offer.destination]) {
+      this.notify(id, { kind, transfer: offer.transfer, revision: this.state.revision });
+    }
+  }
+
+  pinned(id: string) {
+    return !!this.state.windows.find(w => w.id === id)?.pins.length;
+  }
+
+  // Keep the last window for relaunch. An explicit native close of any
+  // other window removes it only after the store accepts the new revision.
+  async remove(id: string) {
+    return this.serial(async () => {
+      if (this.pinned(id)) return false;
+      return this.state.windows.length === 1 || this.save(this.state.windows.filter(w => w.id !== id));
+    });
+  }
+
+  private serial<T>(fn: () => Promise<T>) {
+    const result = this.queue.then(fn);
+    this.queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async save(windows: WindowState[]) {
+    const next = { ...this.state, windows, revision: this.state.revision + 1 };
+    if (!validWorkspace(next, this.state)) return false;
+    const result = await this.store.compareAndSwap(this.state, this.state.revision, next);
+    this.state = result.state;
+    for (const id of this.clients.keys()) this.notify(id, { kind: "snapshot", state: this.state });
+    return result.result === "committed";
+  }
+
+  connected(id: string) {
+    return this.clients.has(id);
+  }
+
+  bind(client: NativeWindow, current: () => boolean): WindowHost {
+    const ledger = new Authority();
+    return {
+      store: this.store,
+      dispatch: (sender, command) => {
+        if (!ledger.admit(sender, command)) {
+          return Promise.resolve(this.event(sender.window, { kind: "refused" }));
+        }
+        return this.dispatch(command, client, current);
+      },
+    };
+  }
+
+  private dispatch(c: Command, client: NativeWindow, current: () => boolean) {
+    return this.serial(async () => {
+      const reply = (body: Body<HostEvent>) => this.event(c.window, body, c.request);
+      const refused = reply({ kind: "refused" });
+      const ok = reply({ kind: "ok" });
+      const own = this.state.windows.find(w => w.id === c.window);
+      if (!current() || !own) return refused;
+      if (c.kind === "hello") {
+        const first = !this.clients.has(c.window);
+        this.clients.set(c.window, client);
+        this.notify(c.window, { kind: "snapshot", state: this.state });
+        if (first) {
+          this.notify(c.window, { kind: client.focused() ? "activated" : "deactivated" });
+          for (const offer of this.pending.values()) {
+            if (offer.destination === c.window) this.offer(offer);
+          }
+        }
+        return reply({ kind: "welcome", capabilities: c.requested });
+      }
+      if (this.clients.get(c.window) !== client) return refused;
+      switch (c.kind) {
+        case "title":
+          client.title(c.title.replace(/\p{Cc}/gu, ""));
+          return ok;
+        case "activate":
+          client.focus();
+          return ok;
+        case "close":
+          if (own.pins.length) return refused;
+          client.close();
+          return ok;
+        case "create":
+          if (this.state.windows.some(w => w.id === c.newWindow) ||
+              !await this.save([...this.state.windows, empty(c.newWindow)])) return refused;
+          this.open(c.newWindow);
+          return ok;
+        case "update":
+          if (c.revision !== this.state.revision) {
+            this.notify(c.window, { kind: "snapshot", state: this.state });
+            return reply({ kind: "conflict" });
+          }
+          if (own.pins.some(id => !c.next.tabs.some(t => t.id === id))) return refused;
+          return await this.save(this.state.windows.map(w => w === own ? c.next : w))
+            ? ok : reply({ kind: "conflict" });
+        case "transfer":
+          if (this.used.has(c.transfer) ||
+              !move(this.state, c, c.destination)) return refused;
+          this.used.add(c.transfer);
+          this.pending.set(c.transfer, c);
+          this.offer(c);
+          return ok;
+        case "ack": {
+          const offer = this.pending.get(c.transfer);
+          if (!offer || offer.destination !== c.window) return refused;
+          const next = c.decision === "accept" && move(this.state, offer, c.window);
+          const committed = next && await this.save(next.windows);
+          this.finish(offer, committed ? "committed" : "cancelled");
+          return reply({ kind: committed ? "committed" : "cancelled", transfer: c.transfer,
+            revision: this.state.revision });
+        }
+      }
+    });
+  }
+}

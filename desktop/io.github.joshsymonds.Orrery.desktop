@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Orrery
+Comment=Open your Orrery workspace
+Exec=orrery-desktop
+Icon=io.github.joshsymonds.Orrery
+StartupWMClass=io.github.joshsymonds.Orrery
+Terminal=false
+Categories=Development;
