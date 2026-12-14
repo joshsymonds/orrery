@@ -358,6 +358,7 @@ func TestHolderProcExitErrors(t *testing.T) {
 		{name: "malformed", stat: "123 (holder) ", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			state, err := parseHolderStat([]byte(tc.stat), tc.readErr)
 			if (err != nil) != tc.wantErr || (tc.wantErr && tc.readErr != nil && !errors.Is(err, tc.readErr)) {
 				t.Fatalf("error = %v, wantErr = %t, read error = %v", err, tc.wantErr, tc.readErr)
