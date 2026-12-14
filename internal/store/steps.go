@@ -603,7 +603,7 @@ func returnVerdict(kind, result string) string {
 
 // Step returns the step row with id. It returns an error matching ErrNoStep when no step has that id.
 func (s *Store) Step(ctx context.Context, id string) (StepRow, error) {
-	row, err := sqlcgen.New(s.read).GetStep(ctx, id)
+	row, err := s.accessQueries(ctx).GetStep(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StepRow{}, fmt.Errorf("step %s: %w", id, ErrNoStep)
 	}

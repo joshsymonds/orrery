@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/protobuf/proto"
 
@@ -67,6 +68,108 @@ func (f traceFixture) deny(t *testing.T, access proof.Access, req *v1.ProofsGetR
 	t.Helper()
 	if page, err := f.store.ReadProofs(t.Context(), access, req); !errors.Is(err, want) || page != nil {
 		t.Fatalf("got %v %v; want %v", page, err, want)
+	}
+}
+
+type poolPolicy struct {
+	store   *Store
+	members []string
+	output  *proofOutput
+	deny    bool
+}
+
+func (p *poolPolicy) AuthorizeProof(ctx context.Context, _ proof.Principal, scope *proofScope, out *proofOutput) error {
+	design, err := p.store.ProofChangeDesign(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if design != graphDesignID {
+		return proof.ErrForbidden
+	}
+	p.members = append(p.members, scope.Change)
+	if out != nil {
+		p.output = out
+		if p.deny {
+			return proof.ErrForbidden
+		}
+	}
+	return nil
+}
+
+// With the only connection held by the read, a second acquisition blocks durably.
+// Cancel at quiescence and join the read even on that failure path.
+func poolRead(t *testing.T, read func(context.Context) (*v1.ProofsGetResponse, error)) (*v1.ProofsGetResponse, error) {
+	t.Helper()
+	var page *v1.ProofsGetResponse
+	var err error
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			page, err = read(ctx)
+		}()
+		synctest.Wait()
+		cancel()
+		<-done
+	})
+	return page, err
+}
+
+func TestProofAuthorizationPool(t *testing.T) {
+	first, _ := traceStore(t)
+	initial := first.append(t, first.submission("open", 0, first.definitions(t)...))
+	physical := first.physical(t, "1", first.primary)
+	first.append(t, first.submission("capture", initial.Sequence, physical...))
+	first.store.read.SetMaxOpenConns(1)
+	principal := proof.Principal{Kind: "session", ID: "reader"}
+	t.Run("joint_root", func(t *testing.T) {
+		policy := &poolPolicy{store: first.store}
+		access := proof.Access{Principal: principal, Authorizer: policy}
+		req := first.root()
+		req.Root = &v1.ProofsGetRequest_Design{Design: graphDesignID}
+		req.Requirement = "no-records" // Only the root can account for a member check.
+		page, err := poolRead(t, func(ctx context.Context) (*v1.ProofsGetResponse, error) {
+			return first.store.ReadProofs(ctx, access, req)
+		})
+		slices.Sort(policy.members)
+		t.Logf("joint member checks: %v", policy.members)
+		if err != nil || page.GetSnapshot() == "" || len(page.Records) != 0 ||
+			!slices.Equal(policy.members, []string{graphSecondID, graphFirstID}) {
+			t.Fatalf("joint root: %v, %v", page, err)
+		}
+	})
+	linked := physical[1].GetObservation().GetMembers()[0].GetOutputs()[0]
+	key := &proofOutput{Run: linked.Run, Kind: linked.Kind, Name: linked.Name}
+	req := first.root()
+	req.Selector = &v1.ProofsGetRequest_Artifact{
+		Artifact: &v1.ProofsGetRequest_ArtifactSelector{ObservationId: physical[1].Id, Output: key},
+	}
+	for _, route := range []string{"artifact", "run_guard"} {
+		t.Run(route, func(t *testing.T) {
+			for _, deny := range []bool{false, true} {
+				policy := &poolPolicy{store: first.store, deny: deny}
+				access := proof.Access{Principal: principal, Authorizer: policy}
+				page, err := poolRead(t, func(ctx context.Context) (*v1.ProofsGetResponse, error) {
+					if route == "run_guard" {
+						return nil, first.store.AuthorizeProofArtifact(ctx, access, key)
+					}
+					return first.store.ReadProofs(ctx, access, req)
+				})
+				t.Logf("%s output=%s allowed=%t bytes=%q err=%v",
+					route, policy.output.GetName(), err == nil, page.GetArtifact(), err)
+				if !proto.Equal(policy.output, linked) {
+					t.Fatalf("policy checked %v, want %v", policy.output, linked)
+				}
+				if deny {
+					if !errors.Is(err, proof.ErrForbidden) || page != nil {
+						t.Fatalf("denied output: %v, %v", page, err)
+					}
+				} else if err != nil || route == "artifact" && string(page.GetArtifact()) != "test report" {
+					t.Fatalf("authorized output: %v, %v", page, err)
+				}
+			}
+		})
 	}
 }
 
