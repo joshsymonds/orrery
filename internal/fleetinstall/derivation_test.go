@@ -28,7 +28,7 @@ func TestFleetR9_DerivationPorts(t *testing.T) {
 	local := LocalServices{
 		Root: home.State, Clock: probe, Site: probe, Controller: probe, Probe: home.Worker, Measure: probe,
 	}
-	identity := ServiceIdentity{"worker", "service", "deployment"}
+	identity := ServiceIdentity{Principal: "worker", Process: "service", Revision: "deployment"}
 	binding := RouteBinding{
 		Endpoint: home.Installed.Endpoints[1], Expected: identity, Pins: home.Installed.Pins,
 		Authenticate: func() (ServiceIdentity, bool) { return identity, true },
@@ -72,6 +72,23 @@ func TestFleetR9_DerivationPorts(t *testing.T) {
 	if ep, err := routes.Current(t.Context(), fence); err != nil || ep.Channel != binding.Endpoint.Channel {
 		t.Fatalf("healthy route unavailable: %v", err)
 	}
+	t.Run("fixed-protocol", func(t *testing.T) {
+		original := binding
+		defer func() { binding = original; identity = original.Expected }()
+		binding.Endpoint.Node = true
+		if _, e := routes.Current(t.Context(), fence); e == nil {
+			t.Fatal("SSH identity substituted for fixed service")
+		}
+		identity = ServiceIdentity{Principal: "device", Protocol: FixedOwner, Revision: "deployment"}
+		binding.Expected = identity
+		if _, e := routes.Current(t.Context(), fence); e != nil {
+			t.Fatal(e)
+		}
+		binding.Endpoint.Node = false
+		if _, e := routes.Current(t.Context(), fence); e == nil {
+			t.Fatal("fixed protocol substituted for SSH authentication")
+		}
+	})
 	t.Run("mixed-provenance", func(t *testing.T) {
 		identity.Revision = "rotated"
 		defer func() { identity = binding.Expected }()

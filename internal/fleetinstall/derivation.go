@@ -16,9 +16,16 @@ import (
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
-// ServiceIdentity pins the transport principal and protected process separately
-// from the machine. Revision rotates with deployment or authorization changes.
+// ServiceIdentity pins a fixed machine and protocol or an independently
+// verified SSH principal and process. Revision rotates with deployment or authorization changes.
 type ServiceIdentity = fleettransport.ServiceIdentity
+
+func validService(s ServiceIdentity, node bool) bool {
+	if node {
+		return s.Fixed(FixedOwner)
+	}
+	return s.Valid()
+}
 
 // EndpointSource reads deployment pins independently of live authentication.
 // The selector names an already authorized endpoint, never a dial address.
@@ -30,7 +37,7 @@ type ServeExchanges func(
 	context.Context, ServiceIdentity, func(context.Context, fleettransport.EvidenceStream) error,
 ) error
 
-// OpenController authenticates the configured controller and process on
+// OpenController authenticates the configured controller service on
 // existing reach. The link and all exchanges end on service cancellation.
 type OpenController func(context.Context, ServiceIdentity) (ControllerLink, error)
 
@@ -94,7 +101,7 @@ type Exports interface {
 type RouteBinding struct {
 	Endpoint fleetinventory.Endpoint
 	Expected ServiceIdentity
-	// Authenticate checks the current connection and process behind Endpoint.Channel.
+	// Authenticate checks the current connection and service behind Endpoint.Channel.
 	Authenticate func() (ServiceIdentity, bool)
 	Pins         fleet.ExecutionPins
 }
@@ -132,7 +139,8 @@ func (b RouteBinding) matches(fence *wire.Fence) bool {
 	ep := b.Endpoint
 	_, busy := ep.Channel.(custody)
 	_, local := ep.Channel.(Owner)
-	return busy && !Missing(ep.Channel) && (!ep.Local || local) && b.Expected.Valid() && b.Authenticate != nil &&
+	return busy && !Missing(ep.Channel) && (!ep.Local || local) &&
+		validService(b.Expected, ep.Node) && b.Authenticate != nil &&
 		proto.Equal(ep.Host.Machine, fence.GetMachine()) && proto.Equal(ep.Helper, b.Pins.Helper) &&
 		ep.Local == (ep.SSHHost == "") && (ep.Host.LaunchedClass == "" || !ep.Node && !ep.Local)
 }

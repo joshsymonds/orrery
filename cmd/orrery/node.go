@@ -226,6 +226,12 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 			Secret:  secret,
 			Logger:  logger,
 		}
+		if cfg.fixed != nil && cfg.fixed.peer.Current != nil {
+			service := *cfg.fixed
+			service.id = service.peer.Binding.Journal
+			service.open = hostrelay.OpenController(fwd, node.Tailnet(), service.peer)
+			cfg.fixed = &service
+		}
 		if cfg.seams.clock != nil {
 			fwd.After = cfg.seams.clock.After
 		}

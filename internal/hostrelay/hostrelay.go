@@ -151,7 +151,7 @@ func (r *Relay) Serve(ctx context.Context) error {
 		return r.admit(ctx, conn)
 	}, r.logger)
 	srv := &http.Server{
-		Handler:           r.checkSecret(r.fixedHandler(hostHeader(r.checkClaims(r.handler)))),
+		Handler:           r.fixedHandler(r.checkSecret(hostHeader(r.checkClaims(r.handler)))),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       connContext,
 		ReadHeaderTimeout: headerTimeout,

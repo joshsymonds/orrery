@@ -4,6 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,11 +17,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"tailscale.com/tailcfg"
-
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
-	"github.com/joshsymonds/orrery/internal/fleetinventory"
+
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -33,54 +35,96 @@ var errFixed = errors.New("hostrelay: unavailable private service")
 
 type socketKey struct{}
 
-// ProcessProof must come from a protected observer of the live socket.
-// Socket is the actual local TCP connection observed, never a claimed address.
-type ProcessProof struct {
-	Socket  net.Conn
-	Service fleetinstall.ServiceIdentity
-	Stable  tailcfg.StableNodeID
-	Peer    fleet.Authority
-}
-
-// FixedPeer pins the remote deployment independently of Verify.
+// FixedPeer combines deployment expectations with a fresh private read.
+// The socket and protocol proofs are established here, never by the caller.
 type FixedPeer struct {
-	Peer   fleet.Authority
-	Stable tailcfg.StableNodeID
-	Verify func(context.Context, net.Conn) (ProcessProof, error)
+	Binding fleetinstall.FixedBinding
+	Current func(context.Context) (fleetinstall.FixedBinding, error)
 }
 
-func (pin FixedPeer) valid(id fleetinstall.ServiceIdentity, controller bool) bool {
-	return pin.Verify != nil && pin.Stable != "" && fleetinventory.Pinned(pin.Peer) &&
-		pin.Peer.Controller == controller && pin.Peer.Worker != controller && pin.Peer.LaunchedClass == "" &&
-		id.Principal != "" && id.Process != "" && id.Revision != ""
+func (pin FixedPeer) snapshot() FixedPeer {
+	pin.Binding.Worker = pin.Binding.Worker.Snapshot()
+	pin.Binding.Controller = pin.Binding.Controller.Snapshot()
+	return pin
 }
 
-func (pin FixedPeer) verified(ctx context.Context, conn net.Conn, id fleetinstall.ServiceIdentity) bool {
-	proof, err := pin.Verify(ctx, conn)
-	return err == nil && proof.Socket == conn && proof.Service == id && proof.Stable == pin.Stable &&
-		fleetinventory.SameBinding(proof.Peer, pin.Peer) && ctx.Err() == nil
+func (pin FixedPeer) valid(ctx context.Context) bool {
+	if pin.Current == nil || !pin.Binding.Valid() {
+		return false
+	}
+	current, err := pin.Current(ctx)
+	return err == nil && pin.Binding.Matches(current) && ctx.Err() == nil
+}
+
+func (pin FixedPeer) local(ctx context.Context, conn net.Conn, who node.WhoIs, login, principal string) bool {
+	lookup, cancel := context.WithTimeout(ctx, whoIsTimeout)
+	defer cancel()
+	resp, err := who.WhoIs(lookup, conn.LocalAddr().String())
+	return err == nil && resp != nil && resp.Node != nil && !resp.Node.IsTagged() &&
+		string(resp.Node.StableID) == principal && resp.UserProfile != nil &&
+		resp.UserProfile.LoginName == login && pin.valid(ctx)
+}
+
+// Each side supplies a fresh challenge. The transcript commits to both
+// socket endpoints in worker-first order, the purpose and the deployment.
+// Domain separation prevents reflecting a challenge response as its answer.
+func (pin FixedPeer) authenticate(conn net.Conn, reader io.Reader, secret, purpose string, server bool) bool {
+	worker, controller := conn.LocalAddr().String(), conn.RemoteAddr().String()
+	if server {
+		worker, controller = controller, worker
+	}
+	transcript, err := json.Marshal(
+		[]any{"orrery/fixed/1", fleettransport.ProtocolVersion, protocol.FleetProtocolVersion,
+			purpose, worker, controller, pin.Binding},
+	)
+	if err != nil {
+		return false
+	}
+	var clientNonce, serverNonce [sha256.Size]byte
+	proof := func(role string) []byte {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(transcript)
+		mac.Write(clientNonce[:])
+		mac.Write(serverNonce[:])
+		mac.Write([]byte(role))
+		return mac.Sum(nil)
+	}
+	send := func(buf []byte) bool { n, e := conn.Write(buf); return e == nil && n == len(buf) }
+	receive := func(buf []byte) bool { _, e := io.ReadFull(reader, buf); return e == nil }
+	verify := func(role string) bool {
+		var got [sha256.Size]byte
+		return receive(got[:]) && hmac.Equal(got[:], proof(role))
+	}
+	if server {
+		rand.Read(serverNonce[:])
+		return receive(clientNonce[:]) && send(serverNonce[:]) && send(proof("journal")) && verify("owner") &&
+			send(proof("accepted"))
+	}
+	rand.Read(clientNonce[:])
+	return send(clientNonce[:]) && receive(serverNonce[:]) && verify("journal") && send(proof("owner")) &&
+		verify("accepted")
 }
 
 type fixedHandlerFunc func(http.ResponseWriter, *http.Request, *peerConn)
 
 // ServeExchanges registers one configured worker for the service lifetime.
 func (r *Relay) ServeExchanges(pin FixedPeer) fleetinstall.ServeExchanges {
-	pin.Peer = pin.Peer.Snapshot()
+	pin = pin.snapshot()
 	return func(ctx context.Context, id fleetinstall.ServiceIdentity, serve func(context.Context, fleettransport.EvidenceStream) error) error {
-		if !pin.valid(id, false) || serve == nil {
+		if id != pin.Binding.Owner || !pin.valid(ctx) || serve == nil {
 			return errFixed
 		}
-		handle := r.ownerHandler(pin, id, serve, func(f func()) func() bool {
+		handle := r.ownerHandler(pin, serve, func(f func()) func() bool {
 			if ctx.Err() != nil {
 				f()
 				return func() bool { return false }
 			}
 			return context.AfterFunc(ctx, f)
 		})
-		if _, loaded := r.fixed.LoadOrStore(pin.Peer.Name, handle); loaded {
+		if _, loaded := r.fixed.LoadOrStore(pin.Binding.Worker.Name, handle); loaded {
 			return errFixed
 		}
-		defer r.fixed.Delete(pin.Peer.Name)
+		defer r.fixed.Delete(pin.Binding.Worker.Name)
 		<-ctx.Done()
 		return nil
 	}
@@ -88,16 +132,16 @@ func (r *Relay) ServeExchanges(pin FixedPeer) fleetinstall.ServeExchanges {
 
 func (r *Relay) ownerHandler(
 	pin FixedPeer,
-	id fleetinstall.ServiceIdentity,
 	serve func(context.Context, fleettransport.EvidenceStream) error,
 	onStop func(func()) func() bool,
 ) fixedHandlerFunc {
 	return fixedHandlerFunc(func(w http.ResponseWriter, req *http.Request, peer *peerConn) {
 		check := func(c context.Context) bool {
 			current, err := r.admit(c, peer.Conn)
-			return err == nil && current.host == pin.Peer.Name && current.stable == pin.Stable &&
-				peer.stable == pin.Stable &&
-				pin.verified(c, peer.Conn, id)
+			return err == nil && current.host == pin.Binding.Worker.Name &&
+				string(current.stable) == pin.Binding.Owner.Principal &&
+				peer.stable == current.stable &&
+				pin.local(c, peer.Conn, r.whoIs, r.login, pin.Binding.Journal.Principal)
 		}
 		lifetime, cancel := context.WithCancel(req.Context())
 		defer cancel()
@@ -112,14 +156,21 @@ func (r *Relay) ownerHandler(
 			r.logger.WarnContext(lifetime, "hostrelay: hijack private connection", "err", err)
 			return
 		}
-		stream := newFixedStream(lifetime, conn, rw.Reader, pin.Peer, check)
+		interrupt := context.AfterFunc(lifetime, func() { closeFixed(conn) })
+		defer interrupt()
+		if _, err = io.WriteString(
+			conn,
+			fixedReady,
+		); err != nil || !pin.authenticate(conn, rw.Reader, r.secret, req.URL.RawQuery, true) ||
+			!check(lifetime) {
+			closeFixed(conn)
+			return
+		}
+		stream := newFixedStream(lifetime, conn, rw.Reader, pin.Binding.Worker, check)
 		stream.server = true
 		end := stream.onStop(cancel)
 		defer end()
 		defer stream.abort()
-		if _, err = io.WriteString(conn, fixedReady); err != nil {
-			return
-		}
 		if req.URL.RawQuery == "link" {
 			<-stream.done
 			return
@@ -160,12 +211,12 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 // OpenController uses only the configured relay address and existing secret.
 // A live control connection supplies Peer without dialing on owner samples.
 func OpenController(cfg ForwardConfig, who node.WhoIs, pin FixedPeer) fleetinstall.OpenController {
-	pin.Peer = pin.Peer.Snapshot()
+	pin = pin.snapshot()
 	return func(ctx context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {
-		if !pin.valid(id, true) || who == nil || cfg.Secret == "" {
+		if id != pin.Binding.Journal || !pin.valid(ctx) || who == nil || cfg.Secret == "" {
 			return nil, errFixed
 		}
-		open := pin.opener(cfg, who, id)
+		open := pin.opener(cfg, who)
 		control, err := open(ctx, "?link")
 		if err != nil {
 			return nil, err
@@ -176,7 +227,7 @@ func OpenController(cfg ForwardConfig, who node.WhoIs, pin FixedPeer) fleetinsta
 
 type openFixed func(context.Context, string) (*fixedStream, error)
 
-func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs, id fleetinstall.ServiceIdentity) openFixed {
+func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs) openFixed {
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -189,7 +240,7 @@ func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs, id fleetinstall.S
 		stop := context.AfterFunc(liveCtx, func() { closeFixed(conn) })
 		defer stop()
 		login, err := ownLogin(liveCtx, who, conn.LocalAddr().String())
-		check := pin.controllerCheck(conn, who, cfg.Address, login, id)
+		check := pin.controllerCheck(conn, who, cfg.Address, login)
 		if err != nil || !check(liveCtx) {
 			closeFixed(conn)
 			return nil, errFixed
@@ -201,13 +252,15 @@ func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs, id fleetinstall.S
 		}
 		req.Header.Set("Connection", "Upgrade")
 		req.Header.Set("Upgrade", "orrery-owner")
-		req.Header.Set(protocol.HeaderSecret, cfg.Secret)
+
 		reader := bufio.NewReader(conn)
-		if req.Write(conn) != nil || !ready(reader) || !check(liveCtx) {
+		if req.Write(conn) != nil || !ready(reader) ||
+			!pin.authenticate(conn, reader, cfg.Secret, req.URL.RawQuery, false) ||
+			!check(liveCtx) {
 			closeFixed(conn)
 			return nil, errFixed
 		}
-		return newFixedStream(liveCtx, conn, reader, pin.Peer, check), nil
+		return newFixedStream(liveCtx, conn, reader, pin.Binding.Controller, check), nil
 	}
 }
 
@@ -215,7 +268,6 @@ func (pin FixedPeer) controllerCheck(
 	conn net.Conn,
 	who node.WhoIs,
 	address, login string,
-	id fleetinstall.ServiceIdentity,
 ) func(context.Context) bool {
 	return func(live context.Context) bool {
 		local, lookupErr := ownLogin(live, who, conn.LocalAddr().String())
@@ -228,9 +280,9 @@ func (pin FixedPeer) controllerCheck(
 		return lookupErr == nil && resp != nil && resp.Node != nil && !resp.Node.IsTagged() &&
 			resp.UserProfile != nil &&
 			resp.UserProfile.LoginName == login &&
-			resp.Node.StableID == pin.Stable &&
+			string(resp.Node.StableID) == pin.Binding.Journal.Principal &&
 			matches(resp.Node, address) &&
-			pin.verified(live, conn, id)
+			pin.local(live, conn, who, login, pin.Binding.Owner.Principal)
 	}
 }
 

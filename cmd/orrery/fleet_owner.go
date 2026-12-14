@@ -16,7 +16,7 @@ func (cfg nodeConfig) nodeOwner(ctx context.Context, name string, logger *slog.L
 		return nil
 	}
 	if f := cfg.fixed; f != nil {
-		if cfg.installation != nil {
+		if cfg.installation != nil || f.peer.Current != nil && f.peer.Binding.Controller.Name != cfg.controller {
 			return nil
 		}
 		worker, err := f.fixedInstallation()

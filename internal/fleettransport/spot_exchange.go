@@ -14,14 +14,29 @@ import (
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
-// ServiceIdentity pins a transport principal, protected process and deployment.
+// ServiceIdentity pins a fixed machine and protocol or an independently
+// verified SSH principal and process. Revision rotates with deployment or authorization changes.
 type ServiceIdentity struct {
 	Principal, Process, Revision string
+	Protocol                     string `json:"protocol,omitempty"`
 }
 
-// Valid requires all three independent pins.
+// Fixed service roles include the compatible handshake version.
+const (
+	FixedOwner   = "orrery-owner/1"
+	FixedJournal = "orrery-journal/1"
+)
+
+// Fixed identifies the service protocol on an authorized tailnet machine.
+// Principal is its stable device ID. No process identity is inferred.
+func (s ServiceIdentity) Fixed(protocol string) bool {
+	return s.Principal != "" && s.Revision != "" && s.Process == "" &&
+		s.Protocol == protocol && (protocol == FixedOwner || protocol == FixedJournal)
+}
+
+// Valid requires independent SSH pins and excludes fixed protocol identities.
 func (s ServiceIdentity) Valid() bool {
-	return s.Principal != "" && s.Process != "" && s.Revision != ""
+	return s.Protocol == "" && s.Principal != "" && s.Process != "" && s.Revision != ""
 }
 
 // SpotBinding is private installation data. No field comes from journal traffic.

@@ -14,6 +14,31 @@ import (
 type channel struct {
 	*fleettransport.OwnerService
 	binding
+	continuity func() func() bool
+}
+
+// Probe results are usable only within one live controller session, just
+// like measurements taken for status and handoff.
+func (c *channel) Peer() (fleet.Authority, bool) {
+	if !c.continuity()() {
+		return fleet.Authority{}, false
+	}
+	return c.binding.Peer()
+}
+
+func (c *channel) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	current := c.continuity()
+	if !current() {
+		return nil, errors.New("controller authentication lost")
+	}
+	out, err := c.binding.Command(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	if !current() {
+		return nil, errors.New("controller authentication changed")
+	}
+	return out, nil
 }
 
 type binding struct {

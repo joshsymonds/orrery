@@ -86,7 +86,7 @@ func TestFleetR9_FixedRecovery(t *testing.T) {
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	id := fleetinstall.ServiceIdentity{Principal: "controller", Process: "private", Revision: "one"}
+	id := fleetinstall.ServiceIdentity{Principal: "controller", Protocol: fleetinstall.FixedJournal, Revision: "one"}
 	var opens int
 	var connected <-chan struct{}
 	f := &fixedServices{local: fleetinstall.LocalServices{Root: root, Clock: p, Site: p, Measure: p, Probe: p}, id: id,
@@ -100,6 +100,13 @@ func TestFleetR9_FixedRecovery(t *testing.T) {
 		}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	t.Run("incompatible-journal", func(t *testing.T) {
+		bad := *f
+		bad.id.Protocol = fleetinstall.FixedOwner
+		if _, e := bad.fixedInstallation(); e == nil || opens != 0 {
+			t.Fatal("wrong protocol accepted")
+		}
+	})
 	cfg := nodeConfig{fixed: f}
 	read := cfg.nodeOwner(ctx, p.Binding.Name, slog.Default())
 	if read == nil {

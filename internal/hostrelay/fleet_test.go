@@ -52,8 +52,41 @@ func (o *fixedObservations) WhoIs(_ context.Context, address string) (*apitype.W
 	return peerAnswer(testLogin, peer).resp, nil
 }
 
-func (o *fixedObservations) pin(name string, stable tailcfg.StableNodeID, id fleetinstall.ServiceIdentity) FixedPeer {
-	auth := fleet.Authority{
+func (o *fixedObservations) pin(binding fleetinstall.FixedBinding) FixedPeer {
+	return FixedPeer{Binding: binding, Current: func(context.Context) (fleetinstall.FixedBinding, error) {
+		if o.missing.Load() {
+			return fleetinstall.FixedBinding{}, errFixed
+		}
+		current := binding
+		if o.rotated.Load() {
+			current.Owner.Revision = "new"
+		}
+		return current, nil
+	}}
+}
+
+// Report a different TCP port while retaining the same authorized device.
+type differentSocket struct {
+	net.Conn
+	local bool
+}
+
+func (c differentSocket) LocalAddr() net.Addr {
+	if c.local {
+		return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
+	}
+	return c.Conn.LocalAddr()
+}
+
+func (c differentSocket) RemoteAddr() net.Addr {
+	if !c.local {
+		return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
+	}
+	return c.Conn.RemoteAddr()
+}
+
+func fixedAuthority(name string) fleet.Authority {
+	return fleet.Authority{
 		Name:       name,
 		Worker:     name == "a",
 		Controller: name != "a",
@@ -61,22 +94,6 @@ func (o *fixedObservations) pin(name string, stable tailcfg.StableNodeID, id fle
 		Mapping:    "mapping",
 		Machine:    &fleetv1.FleetMachine{MachineId: name, Incarnation: "fixed"},
 	}
-	return FixedPeer{Peer: auth, Stable: stable, Verify: func(_ context.Context, conn net.Conn) (ProcessProof, error) {
-		if tcp, ok := conn.(*net.TCPConn); ok {
-			o.first.CompareAndSwap(nil, tcp)
-		}
-		if o.missing.Load() {
-			return ProcessProof{}, errFixed
-		}
-		proof := ProcessProof{Socket: conn, Peer: auth, Service: id, Stable: stable}
-		if o.wrong.Load() {
-			proof.Socket = &peerConn{Conn: conn}
-		}
-		if o.rotated.Load() {
-			proof.Service.Revision = "new"
-		}
-		return proof, nil
-	}}
 }
 
 const (
@@ -129,11 +146,33 @@ func TestFleetR9_FixedExchange(t *testing.T) {
 	}
 	server.address = relay.Addr().String()
 	client.address = server.address
-	workerID := fleetinstall.ServiceIdentity{Principal: "agent", Process: "owner", Revision: "1"}
-	controllerID := fleetinstall.ServiceIdentity{Principal: "controller", Process: "journal", Revision: "2"}
-	worker := server.pin("a", "worker", workerID)
-	controller := client.pin("central", "controller", controllerID)
-	cfg := ForwardConfig{Address: server.address, Secret: testSecret}
+	workerID := fleetinstall.ServiceIdentity{Principal: "worker", Protocol: fleetinstall.FixedOwner, Revision: "1"}
+	controllerID := fleetinstall.ServiceIdentity{
+		Principal: "controller",
+		Protocol:  fleetinstall.FixedJournal,
+		Revision:  "2",
+	}
+	binding := fleetinstall.FixedBinding{
+		Worker:     fixedAuthority("a"),
+		Controller: fixedAuthority("central"),
+		Owner:      workerID,
+		Journal:    controllerID,
+	}
+	worker, controller := server.pin(binding), client.pin(binding)
+	cfg := ForwardConfig{
+		Address: server.address,
+		Secret:  testSecret,
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if tcp, ok := conn.(*net.TCPConn); ok {
+				client.first.CompareAndSwap(nil, tcp)
+			}
+			if err == nil && (client.wrong.Load() || server.wrong.Load()) {
+				return differentSocket{conn, server.wrong.Load()}, nil
+			}
+			return conn, err
+		},
+	}
 	open := OpenController(cfg, &client, controller)
 	var accepted atomic.Int32
 	var refused, reconnects int
@@ -178,7 +217,7 @@ func TestFleetR9_FixedExchange(t *testing.T) {
 		name string
 		bad  *atomic.Bool
 	}{
-		{"missing-process-proof", &server.missing}, {"wrong-connection", &server.wrong},
+		{"missing-service-binding", &server.missing}, {"wrong-connection", &server.wrong},
 		{"changed-peer", &server.changed}, {"tagged-peer", &server.tagged},
 		{"controller-changed-peer", &client.changed}, {"controller-wrong-connection", &client.wrong},
 		{"controller-rotated", &client.rotated},
@@ -268,10 +307,10 @@ func TestFleetR9_FixedExchange(t *testing.T) {
 	t.Run("reconnect", func(t *testing.T) {
 		server.rotated.Store(true)
 		if _, exchangeErr := link.Exchange(ctx); exchangeErr == nil {
-			t.Fatal("reused process proof")
+			t.Fatal("reused service binding")
 		}
 		refused++
-		if closeErr := server.first.Load().Close(); closeErr != nil {
+		if closeErr := client.first.Load().Close(); closeErr != nil {
 			t.Fatal(closeErr)
 		}
 		previous, ok := link.(*fixedLink[fleettransport.EvidenceStream])

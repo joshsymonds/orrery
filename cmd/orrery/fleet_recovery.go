@@ -13,9 +13,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
 )
 
 type fixedServices struct {
+	peer  hostrelay.FixedPeer
 	local fleetinstall.LocalServices
 	id    fleetinstall.ServiceIdentity
 	open  fleetinstall.OpenController
@@ -25,7 +27,7 @@ type fixedServices struct {
 // Each node lifetime owns its link, independently of the node relay.
 func (f fixedServices) fixedInstallation() (*fleetinstall.WorkerInstallation, error) {
 	local, id, open := f.local, f.id, f.open
-	if open == nil || id.Principal == "" || id.Process == "" || id.Revision == "" ||
+	if open == nil || !id.Fixed(fleetinstall.FixedJournal) ||
 		!fleetinstall.Missing(local.Controller) {
 		return nil, errors.New("missing or ambiguous controller authentication")
 	}
@@ -48,6 +50,17 @@ func (f fixedServices) fixedInstallation() (*fleetinstall.WorkerInstallation, er
 	worker, err := local.Worker()
 	if err != nil {
 		return nil, fmt.Errorf("fixed installation: %w", err)
+	}
+	if f.peer.Current != nil {
+		binding := f.peer.Binding
+		installed := worker.Installed
+		worker.Installed = func(ctx context.Context) (fleet.Authority, fleet.ExecutionPins, error) {
+			host, pins, readErr := installed(ctx)
+			if readErr != nil || !fleetinventory.SameBinding(binding.Worker, host) {
+				return fleet.Authority{}, fleet.ExecutionPins{}, errors.New("fixed worker deployment changed")
+			}
+			return host, pins, nil
+		}
 	}
 	return &worker, nil
 }

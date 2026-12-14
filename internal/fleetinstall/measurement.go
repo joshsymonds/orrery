@@ -63,8 +63,11 @@ type MeasuredService struct {
 }
 
 func (expected ServicePeer) eligible(name string) bool {
-	return expected.Valid() && expected.Name == name && expected.Address != "" && expected.Incarnation != "" &&
-		expected.Worker && !expected.Controller && expected.Local != (expected.SSHHost != "") &&
+	return validService(expected.ServiceIdentity, expected.Node) && expected.Name == name && expected.Address != "" &&
+		expected.Incarnation != "" &&
+		expected.Worker &&
+		!expected.Controller &&
+		expected.Local != (expected.SSHHost != "") &&
 		(expected.Class == "" || !expected.Local && !expected.Node)
 }
 

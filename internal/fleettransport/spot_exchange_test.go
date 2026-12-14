@@ -98,9 +98,13 @@ func spotPins(s *serviceRun) SpotBinding {
 	controller.Worker, controller.Controller, controller.OriginPC = false, true, false
 	return SpotBinding{
 		Controller: controller, Worker: s.peer,
-		ControlService:     ServiceIdentity{"control-login", "journal-process", "release"},
-		DestinationService: ServiceIdentity{"owner-login", "owner-process", "release"},
-		Origin:             s.exec.Grant.Request.Origin, Route: s.exec.Route, Host: s.access.Endpoint.SSHHost,
+		ControlService: ServiceIdentity{
+			Principal: "control-login", Process: "journal-process", Revision: "release",
+		},
+		DestinationService: ServiceIdentity{
+			Principal: "owner-login", Process: "owner-process", Revision: "release",
+		},
+		Origin: s.exec.Grant.Request.Origin, Route: s.exec.Route, Host: s.access.Endpoint.SSHHost,
 	}
 }
 

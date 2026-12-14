@@ -6,6 +6,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
 )
 
 // OpenFleetRuntime is the unselected daemon assembly point, not an upgrade
@@ -14,7 +15,7 @@ import (
 // Tests supply the same factories, judge, clock and transport barriers as the
 // service. No default here opens a connection or selects a launcher.
 func (h *sessionHost) OpenFleetRuntime(
-	ctx context.Context, cfg enginehost.FleetCutoverConfig,
+	ctx context.Context, cfg enginehost.FleetCutoverConfig, peers ...hostrelay.FixedPeer,
 ) (*enginehost.RuledController, error) {
 	if h.broker != nil {
 		return nil, fleet.ErrRulingsUnavailable
@@ -30,5 +31,7 @@ func (h *sessionHost) OpenFleetRuntime(
 		return nil, fmt.Errorf("open daemon fleet: %w", err)
 	}
 	h.broker = controller.Broker
+	h.fixedController = controller
+	h.fixedPeers = peers
 	return controller, nil
 }

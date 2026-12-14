@@ -154,13 +154,18 @@ func TestFleetR9_DerivationPorts(t *testing.T) {
 	home := inventorytest.New(t)
 	probe := &fixedProbe{Channel: home.Worker}
 	verify := func(context.Context, string) (fleetinstall.Runtime, error) { panic("verified during construction") }
-	identity := fleetinstall.ServiceIdentity{Principal: "worker", Process: "owner", Revision: "installed"}
+	identity := fleetinstall.ServiceIdentity{
+		Principal: "worker",
+		Protocol:  fleetinstall.FixedOwner,
+		Revision:  "installed",
+	}
 	fixed := workServices{
 		origins: func(context.Context, string, string) (enginehost.FleetOrigin, error) { panic("read origin") },
 		lookup:  home.Lookup,
 		source:  func(context.Context, fleet.Binding) (fleettransport.Builder, error) { panic("built source") },
 		resolve: func(context.Context, *wire.Fence) (fleetinstall.RouteBinding, error) {
 			ep := home.Installed.Endpoints[1]
+			ep.Node = true
 			ep.Channel = probe
 			return fleetinstall.RouteBinding{
 				Endpoint: ep, Expected: identity, Pins: home.Installed.Pins,
