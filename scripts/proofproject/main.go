@@ -38,7 +38,7 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	}
 	stage := s.discover
 	if args[0] == runAction {
-		if len(req.Recheck) > 0 {
+		if len(req.Recheck) > 0 || len(req.Delivery) > 0 {
 			if runtimeErr := verifyRuntime(ctx, req, recipe); runtimeErr != nil {
 				return runtimeErr
 			}
@@ -55,6 +55,9 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	result, err := stage(ctx, req, recipe, req.execute())
 	if err != nil {
 		return err
+	}
+	if deliveryErr := req.verifyDelivery(ctx, result.Manifest); deliveryErr != nil {
+		return deliveryErr
 	}
 	return writeResult(out, args[0], req, result)
 }

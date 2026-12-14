@@ -336,3 +336,38 @@ explained decision together. Check the base, HEAD, candidate, phase and
 member. A selected member, an ambiguous exclusion, unresolved inputs or
 a required named test keeps work due. An exclusion gives no execution
 or assertion credit.
+
+### Combined fulfillment sources
+
+The host takes the ordered delivery vector and local Change from the frozen
+fulfillment stage. The reviewed recipe hashes the entire vector into Config.
+Each measured peer adds a Sources entry named by the exact Change ID, with
+its released commit as identity, the repository and vector position in
+provenance and a SHA-256 over paths, Git modes and measured content hashes.
+Change names must be unique and disjoint from candidate source paths.
+Only the local checkout supplies the reviewed candidate and test overlay.
+
+For a peer in the same repository, the reporter compares its base and
+release trees. Every changed entry must survive in the receiving commit
+and in the checkout used by the command, including executable bits and
+deletions. An empty delta, a reverted change or an overlay that substitutes
+peer bytes cannot establish composition.
+
+For accepted command claims across repositories, use the zero-based vector
+position to read a private snapshot. For example, a shell command can run
+`cmp expected "$ORRERY_DELIVERY_1/value"` when the second Change supplies
+`value`. The reporter resolves the commit in that repository on the execution
+host and writes regular Git blobs into a fresh directory. The isolated child
+gets a read-only mount without peer Git metadata. Linux inotify must observe
+a file read from each external snapshot during each claim command. This
+checks consumption. Reviewers still judge whether the assertion tests the
+interaction. Local checks and evidence-only claims receive no external
+snapshot or external source credit.
+
+Missing commits, unsupported entries such as symlinks in a peer snapshot,
+source collisions and unread snapshots stop the exchange with a diagnostic.
+Discovery and physical launch independently materialize inputs. The reporter
+checks the bytes again before returning the result, the host checks the
+sealed manifest, and applicability repeats discovery. A changed peer or
+vector invalidates the combined result. Independent stages keep their own
+manifests.

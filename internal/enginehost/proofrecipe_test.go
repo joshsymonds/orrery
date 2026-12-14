@@ -276,3 +276,149 @@ func TestReaderSelectionConflict(t *testing.T) {
 		t.Fatalf("named test excluded: %v", err)
 	}
 }
+
+func TestProofInteractionSources(t *testing.T) {
+	ctx := t.Context()
+	env := "GOFLAGS="
+	project, req := reducedProject(t, &env)
+	scope := req.Receiver.Scope
+	auth := proof.RunAuthority{
+		Isolation: scope.Repository,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	for _, recipe := range project.Pin.Effective.Recipes {
+		if recipe.ID == "claims" {
+			req.Requested.Recipe = recipe.ID
+			req.Requested.Argv = recipe.Argv
+			req.Requested.Directory = recipe.Directory
+			req.Requested.Coverage.Kind = "claim"
+		}
+	}
+	project.Claims = []proof.RecipeClaim{{
+		Agreement: &v1.ProofRecord_Agreement{Contract: "agreement", Version: 1, Plan: 1},
+		Phase:     "claim", Requirement: "interaction", Witnesses: []string{"matched"},
+		Argv: []string{"/bin/sh", "-ec", `test "$(cat "$ORRERY_DELIVERY_1/value")" = "$(cat expected)"; echo matched`},
+	}}
+	peer := stepGitTestRepo(t)
+	broken := stepGitTestCommit(t, peer, map[string]string{"value": "broken"})
+	fixed := stepGitTestCommit(t, peer, map[string]string{"value": "fixed"})
+	scope.Candidate = stepGitTestCommit(t, scope.Repository, map[string]string{"expected": "fixed"})
+	stage := proof.ActivationSpec{
+		Actor:             "owner",
+		Authority:         "review",
+		Node:              "fulfillment",
+		Host:              project.Pin.Host,
+		Change:            scope.Change,
+		Repository:        scope.Repository,
+		Candidate:         scope.Candidate,
+		DeclarationDigest: project.Pin.SHA256,
+		Delivery: []proof.DeliveryMember{
+			{Change: scope.Change, Repository: scope.Repository, Candidate: scope.Candidate},
+			{Change: "peer", Repository: peer, Candidate: broken},
+		},
+	}
+	activate := func() {
+		activation, err := proof.FreezeActivation(stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project.Stage = proof.StageKey{Activation: activation, Stage: "fulfillment"}
+	}
+	activate()
+	old, err := project.DiscoverStage(ctx, auth, project.Stage, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, old, v1.ProofRecord_OUTCOME_FAILED)
+	t.Log("measured peer consumption at", broken, "failed interaction despite corrected checkout HEAD")
+	stage.Delivery[1].Candidate = fixed
+	activate()
+	if _, err = project.Materialize(ctx, auth, project.Stage, "claims", old); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("changed peer accepted: %v", err)
+	}
+	current, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, current, v1.ProofRecord_OUTCOME_SUCCEEDED)
+	t.Log("changed peer rejected for old result, corrected interaction passed at", fixed)
+	project.Claims[0].Argv = []string{"/bin/sh", "-ec", "echo matched"}
+	unread, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runInteraction(t, &project, auth, unread, v1.ProofRecord_OUTCOME_UNAVAILABLE)
+	t.Log("rejected a matching witness from a command that never read the peer")
+	stage.Delivery[1].Repository = t.TempDir()
+	stage.Delivery[1].Inputs = current.Actual.Digest
+	activate()
+	if _, err = project.Resolve(ctx, auth, req); err == nil {
+		t.Fatal("missing source accepted with claimed digest")
+	}
+	t.Log("missing source rejected despite claimed digest")
+	stage.Delivery[1].Repository = scope.Repository
+	stage.Delivery[1].Base = scope.Candidate
+	stage.Delivery[1].Candidate = stepGitTestCommit(t, scope.Repository, map[string]string{"expected": "spoof"})
+	activate()
+	if _, err = project.Resolve(ctx, auth, req); err == nil {
+		t.Fatal("substituted source accepted")
+	}
+	t.Log("substituted same-repository source rejected")
+}
+
+func runInteraction(
+	t *testing.T,
+	project *ProjectRecipes,
+	auth proof.RunAuthority,
+	in proof.ResolvedInputs,
+	want v1.ProofRecord_Outcome,
+) {
+	t.Helper()
+	ctx := t.Context()
+	work := proof.RunWork{
+		Fence:         proof.Fence{WorkID: "interaction", Generation: 1},
+		WardenRequest: "run",
+		Source: proof.MemberSet{
+			Inputs:    in,
+			Execution: &v1.ProofRecord_Execution{Members: []string{"accepted-claim"}},
+		},
+	}
+	spec, err := project.Check(ctx, auth, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := spec.exchange
+	h := hostexec.NewLocal()
+	root := filepath.Join(t.TempDir(), "candidate")
+	if err = addStepWorktree(ctx, h, project.Pin.Repository, root, x.req.Candidate); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	prefix, err := x.prepare(ctx, h, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.Command(ctx, hostexec.CommandCall{Dir: root, Argv: slices.Concat(prefix, x.recipe.Argv)})
+	if want == v1.ProofRecord_OUTCOME_UNAVAILABLE {
+		if err == nil || !strings.Contains(err.Error(), "no measured read") {
+			t.Fatalf("expected unread peer rejection: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := physicalCheck{
+		spec:        spec,
+		exchangeDir: dir,
+		capture:     evidenceCapture{host: h, blobs: evidenceBlobs{dir: t.TempDir()}},
+		saved:       ProofPlacement{Current: &v1.ProofRecord_Attempt{Run: "interaction"}},
+	}
+	obs := &v1.ProofRecord_Observation{AttemptId: x.req.AttemptID, Coverage: &v1.ProofRecord_Coverage{}}
+	if err = check.projectObservation(ctx, obs); err != nil || len(obs.Members) != 1 || obs.Members[0].State != want {
+		t.Fatalf("interaction %v: %v", obs, err)
+	}
+}
