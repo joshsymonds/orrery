@@ -543,6 +543,11 @@ func (slot *WitnessSlot) check(
 	if assertion.Outcome != passed {
 		return assertion.Outcome
 	}
+	if len(execution.Uncertainties)+len(assertion.Uncertainties) > 0 {
+		assertion.Outcome = missing
+		assertion.Reason += "; unresolved uncertainty"
+		return missing
+	}
 	reason := slot.gap(run, finding, red, execution)
 	if reason != "" {
 		assertion.Reason += "; " + reason
@@ -655,10 +660,34 @@ func (b WitnessBatch) controlsCovered() bool {
 		if !slices.ContainsFunc(b.Slots, func(delta WitnessSlot) bool {
 			return (delta.Basis == Defect || delta.Basis == Direct) &&
 				delta.Receiver.Requirement == control.Receiver.Requirement &&
-				delta.Baseline.Expectation.Id == control.DeltaExpectationID
+				delta.Baseline.Expectation.Id == control.DeltaExpectationID &&
+				delta.Baseline.Attempt.GetAttempt().GetRun() != control.Baseline.Attempt.GetAttempt().GetRun()
 		}) {
 			return false
 		}
 	}
 	return true
+}
+
+// ReviewStage binds the authorized collector's batch to its authenticated writer.
+// The stage supplies a separate reviewer from the selector and execution workers.
+func (b WitnessBatch) ReviewStage(ctx context.Context, auth RunAuthority, path string) (Assessment, error) {
+	if auth.Access.Principal.ID == "" || auth.Access.Authorizer == nil ||
+		b.Write.Actor != "" && b.Write.Actor != auth.Access.Principal.ID {
+		return Assessment{}, ErrForbidden
+	}
+	b.Write.Actor = auth.Access.Principal.ID
+	if err := auth.Access.Authorizer.AuthorizeProof(ctx, auth.Access.Principal, b.Write.Scope, nil); err != nil {
+		return Assessment{}, fmt.Errorf("authorize witness: %w", err)
+	}
+	switch path {
+	case "task":
+		return b.ReviewTask(ctx)
+	case "integration":
+		return b.ReviewIntegration(ctx)
+	case "amendment":
+		return b.ReviewAmendment(ctx)
+	default:
+		return Assessment{}, ErrInvalid
+	}
 }

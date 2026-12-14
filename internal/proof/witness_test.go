@@ -300,3 +300,77 @@ func TestProofReviewPaths(t *testing.T) {
 		}
 	})
 }
+
+type stageWitnessAccess struct{}
+
+func (stageWitnessAccess) AuthorizeProof(
+	context.Context,
+	Principal,
+	*v1.ProofRecord_Scope,
+	*v1.ProofRecord_Output,
+) error {
+	return nil
+}
+
+type stageControlJudge struct{ *reviewProbe }
+
+func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewReturn, error) {
+	reply, err := j.reviewProbe.Review(ctx, in)
+	if err == nil && in.Assertions[0].Preservation {
+		reply.Verdicts[0].Execution.Outcome = passed
+		reply.Finding.Observed = "count=2"
+	}
+	return reply, err
+}
+
+func TestProofStageWitnesses(t *testing.T) {
+	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
+	auth := RunAuthority{Access: Access{Principal: Principal{ID: "stage"}, Authorizer: stageWitnessAccess{}}}
+	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "isolated red then green"} {
+		t.Run(name, func(t *testing.T) {
+			slot := countSlot(scope, 0)
+			run := &slot.Baseline
+			member := run.Observation.GetObservation().Members[0]
+			switch name {
+			case "wrong failure":
+				run.Report = []byte("--- FAIL: TestOther (0s)\ncount=1")
+			case "skipped witness":
+				run.Report = []byte("--- SKIP: TestCount (0s)\ncount=1")
+			case "stale overlay":
+				run.Manifest.GetManifest().ActualOverlays[0].Sha256 = "stale"
+			case "independent baseline control without delta", "shared baseline control":
+				slot.Basis = Preservation
+				run.Report = slot.Candidate.Report
+				run.Observation.GetObservation().ExitCode = proto.Int32(0)
+				member.State = passed
+			}
+			member.Reason = string(run.Report)
+			run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
+			run.Output.Size = proto.Int64(int64(len(run.Report)))
+			probe := new(reviewProbe)
+			batch := WitnessBatch{
+				Write: Append{Scope: scope, WriteID: "stage"},
+				Slots: []WitnessSlot{slot},
+				Judge: stageControlJudge{probe},
+				Store: probe,
+			}
+			if name == "shared baseline control" {
+				delta := countSlot(scope, 1)
+				delta.Baseline.Attempt.GetAttempt().Run = run.Output.Run
+				delta.Baseline.Output.Run = run.Output.Run
+				batch.Slots[0].DeltaExpectationID = delta.Baseline.Expectation.Id
+				batch.Slots = append(batch.Slots, delta)
+			}
+			result, err := batch.ReviewStage(t.Context(), auth, "task")
+			want := name == "isolated red then green"
+			if err != nil || result.Green != want || result.BaselineReady != want || len(probe.records) == 0 ||
+				probe.records[0].Actor != "stage" ||
+				!want && len(probe.calls) != len(batch.Slots) {
+				t.Fatal(result, probe.calls, err)
+			}
+			if slot.Basis == Preservation && !allProven(result.Results) {
+				t.Fatal("control itself should pass")
+			}
+		})
+	}
+}
