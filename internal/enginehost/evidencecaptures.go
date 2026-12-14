@@ -181,6 +181,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		briefs:     cfg.Briefs,
 		controller: cfg.Controller,
 		captures: evidenceCapture{
+			placement:    cfg.Store,
 			pools:        cfg.Pools,
 			environ:      cfg.Environ,
 			worktrees:    filepath.Join(cfg.StateDir, "evidence-worktrees"),

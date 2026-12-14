@@ -361,6 +361,9 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 	if err := c.accept(held, ""); err != nil {
 		return gateRun{}, err
 	}
+	if err := c.checkDestination(held.Placed); err != nil {
+		return gateRun{}, err
+	}
 	r := c.reservation
 	if r == nil {
 		return placedGateRun(c.run, c.req.Routes, held.Placed)

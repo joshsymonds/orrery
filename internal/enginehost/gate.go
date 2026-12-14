@@ -57,22 +57,23 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
-	work     managedWork
-	Argv     []string
-	Dir      string
-	Limit    time.Duration
-	Environ  []string
-	Base     string
-	Host     hostexec.Host
-	Name     string
-	StateDir string
-	Scope    string
-	Started  func(ctx context.Context, grantID, dir string) error
-	Tail     int
-	Ledger   gateLedger
-	Run      store.ProcessRun
-	Gate     string
-	Move     func(ctx context.Context, host string) (gateMoved, error)
+	placement placementReader
+	work      managedWork
+	Argv      []string
+	Dir       string
+	Limit     time.Duration
+	Environ   []string
+	Base      string
+	Host      hostexec.Host
+	Name      string
+	StateDir  string
+	Scope     string
+	Started   func(ctx context.Context, grantID, dir string) error
+	Tail      int
+	Ledger    gateLedger
+	Run       store.ProcessRun
+	Gate      string
+	Move      func(ctx context.Context, host string) (gateMoved, error)
 	// Live, when set, is the LiveRuns the gate is registered in while it runs, and After is the timer its watch waits its
 	// ticks on, time.After when nil (see LiveRuns.register). Production's nil Live registers nothing.
 	Live  *LiveRuns
@@ -453,6 +454,9 @@ const (
 // host the gate runs on; it is not looked up on PATH. A gate that ends
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
+	if err := run.restrictPlacement(ctx, pools, &req); err != nil {
+		return gateResult{}, err
+	}
 	course := newGateCourse(ctx, pools, req, run, "")
 	result, err := runGrantedGateAttempts(ctx, course.pools, course)
 	return course.end(ctx, result, err)
@@ -636,6 +640,9 @@ func (c *gateCourse) enterStopped(ctx context.Context, stop gateStop, choice Exc
 // runs once the gate ends. A gate with no Move, a Move that fails, or a request that cannot be built there, ends as not
 // run: the error names host and the cause.
 func (c *gateCourse) move(ctx context.Context, host string) error {
+	if c.req.RemoteOnly {
+		return fmt.Errorf("remote-only Change %s cannot move to an unplaced host", c.req.Epic)
+	}
 	if c.run.Move == nil {
 		return fmt.Errorf("enginehost: gate not run: no move to host %s: %w", host, errGateNoMove)
 	}
@@ -1111,6 +1118,9 @@ func readoptGrantedGate(
 	run gateRun,
 	grantID string,
 ) (gateResult, error) {
+	if err := run.restrictPlacement(ctx, pools, &req); err != nil {
+		return gateResult{}, err
+	}
 	course := newGateCourse(ctx, pools, req, run, grantID)
 	pools = course.pools
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)

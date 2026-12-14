@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -508,5 +509,111 @@ func TestPlacedGateRunRunsRouteArgvAndSetsMachine(t *testing.T) {
 		t.Errorf("placed on runner gamma, which no route names: placedGateRun returned no error")
 	} else if !strings.Contains(err.Error(), "gamma") {
 		t.Errorf("error %q does not name runner gamma", err)
+	}
+}
+
+func TestRemoteOnlyNodeAndReproduction(t *testing.T) {
+	t.Parallel()
+	repo, base := placeBase(t)
+	f := placeNodeSetup(t, repo, base, grants.Candidate{})
+	_, err := f.st.AnswerEpic(
+		t.Context(), placeEpic, "placement-remote-only", "Remote verification only.", store.Maker{}, time.Now(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.checks.Run(t.Context(), store.NodeCheck{
+		ID: nodeCheckID, Epic: placeEpic, Path: "repro R1", Revision: base, Argv: placeGateArgv(), Limit: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCheckEnded(t, f.ended)
+	got := nodeCheckStored(t, f.st)
+	if got.Stdout != "" || !strings.Contains(got.NotRun, "remote-only") {
+		t.Errorf("local fallback ran or missing explanation: %+v", got)
+	}
+	requests := f.pools.requested()
+	if len(requests) != 1 || !requests[0].RemoteOnly || len(requests[0].Routes) != 2 {
+		t.Fatalf("missing restricted reproduction routes: %+v", requests)
+	}
+}
+
+func TestRemoteOnlyRejectsLocalGrant(t *testing.T) {
+	t.Parallel()
+	c := gateCourse{req: grants.Request{Host: placeHostName, RemoteOnly: true, Routes: wantRoutes()}}
+	for _, tc := range placeCases() {
+		if tc.runner == "" {
+			continue
+		}
+		placed, err := c.place(grants.Grant{Placed: tc.placed})
+		if err != nil || len(placed.Argv) == 0 {
+			t.Fatalf("rejecting remote route %s: %v", tc.name, err)
+		}
+	}
+	for _, placed := range []grants.Candidate{
+		{}, {Machine: placeHostName, Runner: "alpha", Address: "self"}, {Machine: "other"},
+	} {
+		if _, err := c.place(grants.Grant{Placed: placed}); err == nil {
+			t.Errorf("accepted %+v", placed)
+		}
+	}
+}
+
+func TestRemoteOnlyContractPlacement(t *testing.T) {
+	t.Parallel()
+	repo, base := placeBase(t)
+	st := epicTestStore(t)
+	ctx := t.Context()
+	at := time.Unix(1700000000, 0)
+	if err := st.CreateEpic(ctx, store.ChangeRow{
+		ID: placeEpic, Repository: repo, Base: base, Title: "Restrict checks", Intent: "Exercise placement",
+		Care: "serious", Phase: "accepted", Checks: "verify usage\nplacement: remote-only\ncheck", Created: at, Changed: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: nodeCheckStepID, Dir: repo, State: "working", Kind: store.KindStep},
+		store.StepAdd{ID: nodeCheckStepID, Agent: "integrator", Prompt: "merge", Schema: stepLoopSchema, Workspace: repo,
+			Epic: placeEpic, Revision: base, DoneValue: "done"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	host := hostexec.NewLocal()
+	env := startingGateEnviron(t)
+	cmd := CommandRuns{cfg: CommandRunsConfig{Store: st, Environ: env}}
+	run := store.CommandRun{
+		ID: 1, Host: placeHostName, Caller: nodeCheckStepID, Repository: repo, Dir: repo, Argv: placeGateArgv(),
+	}
+	req, err := cmd.request(ctx, run, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := evidenceCapture{placement: st, epic: placeEpic, host: host}.captureGate(repo, "test", evidence.Item{}, nil)
+	step := stepRun{stepRunConfig: stepRunConfig{store: st, host: host}}
+	for _, tc := range []struct {
+		run gateRun
+		req grants.Request
+	}{
+		{cmd.gateOf(run, host, nil), req},
+		{capture, grants.Request{Epic: placeEpic, Kind: grants.KindCapture, Routes: wantRoutes()[:1]}},
+		{step.doneGateRun(1), grants.Request{Epic: placeEpic, Kind: grants.KindStepGate}},
+	} {
+		if err := tc.run.restrictPlacement(ctx, nil, &tc.req); err != nil {
+			t.Fatal(err)
+		}
+		if !tc.req.RemoteOnly || len(tc.req.Routes) == 0 {
+			t.Fatalf("missing placement for %+v", tc.req)
+		}
+	}
+	node := NodeChecks{store: nodeCheckStore{Store: st}, environ: env}
+	stepCheck := store.NodeCheck{Step: nodeCheckStepID, Argv: placeGateArgv()}
+	check, err := node.request(ctx, host, placeHostName, repo, stepCheck)
+	if err != nil || check.Epic != placeEpic {
+		t.Fatalf("step-only check lost its Change: %v %+v", err, check)
+	}
+	deploy := grants.Request{Epic: placeEpic, Command: placeReleaseArgv()}
+	if err := capture.restrictPlacement(ctx, nil, &deploy); err != nil || deploy.RemoteOnly {
+		t.Fatalf("deployment changed: %v %+v", err, deploy)
 	}
 }

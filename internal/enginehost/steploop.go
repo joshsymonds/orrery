@@ -1507,7 +1507,8 @@ func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error
 // gateMoveOf).
 func (r *stepRun) doneGateRun(round int) gateRun {
 	return gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
+		placement: r.store,
+		Argv:      r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
 		Tail:   stepGateLogTail,
 		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},

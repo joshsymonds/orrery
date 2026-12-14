@@ -151,6 +151,7 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	RemoteOnly bool
 	Fleet      *Occurrence `json:"-"`
 	Project    string
 	Pools      []pools.Pool
@@ -2235,8 +2236,8 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		candidates, pending := b.capacityDemandLocked(entry, candidates)
 		views = append(views, Waiting{
-			capacityPending: pending,
-			ID:              entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
+			capacityPending: pending, RemoteOnly: entry.req.RemoteOnly,
+			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})

@@ -74,6 +74,7 @@ type Need struct {
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
+	RemoteOnly bool
 	ID         string
 	Project    string
 	Needs      []Need
@@ -86,6 +87,12 @@ type Waiting struct {
 	Unsampled  []string
 	// A managed route awaiting Warden is neither a local fallback nor a no-fit refusal.
 	capacityPending bool
+}
+
+// An empty set of eligible remote machines must wait for capacity. Treating
+// it like an unrouted request here would grant it on the requesting host.
+func (w Waiting) awaitingCapacity() bool {
+	return w.capacityPending || (w.RemoteOnly && len(w.Candidates) == 0)
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
@@ -330,7 +337,7 @@ func Plan(
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
-		if request.capacityPending {
+		if request.awaitingCapacity() {
 			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCapacity})
 			continue
 		}
