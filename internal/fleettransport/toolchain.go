@@ -261,6 +261,11 @@ func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr err
 	if err = os.CopyFS(stage, os.DirFS(cfg.LockedSource)); err != nil {
 		return fmt.Errorf("copy locked export: %w", err)
 	}
+	if cfg.Entry == lockedEntry {
+		if modeErr := exportModes(cfg.LockedSource, stage); modeErr != nil {
+			return modeErr
+		}
+	}
 	digest, err := MeasureClosure(ctx, stage, cfg)
 	if err != nil || digest != cfg.ClosureSHA256 {
 		return errTool
@@ -329,6 +334,44 @@ func PublishExport(ctx context.Context, cfg *ToolConfig) error {
 	hit, err := CachedExport(ctx, cfg)
 	if err != nil || !hit {
 		return errTool
+	}
+	return nil
+}
+
+// GenerationMatches checks the owner's acknowledgement without accessing
+// its filesystem. Resolve remeasures this same generation on the owner.
+func GenerationMatches(cfg ToolConfig) bool {
+	root, err := generation(cfg)
+	return err == nil && root == cfg.LockedSource
+}
+
+// CopyFS uses the process umask. Preserve approved file permissions and
+// keep all staging directories private and removable by the owner.
+func exportModes(source, stage string) error {
+	const directoryMode fs.FileMode = 0700
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return fmt.Errorf("open private export: %w", err)
+	}
+	err = fs.WalkDir(os.DirFS(source), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type() == os.ModeSymlink {
+			return nil
+		}
+		mode := directoryMode
+		if !entry.IsDir() {
+			info, statErr := entry.Info()
+			if statErr != nil {
+				return fmt.Errorf("read member permissions: %w", statErr)
+			}
+			mode = info.Mode().Perm()
+		}
+		return root.Chmod(path, mode)
+	})
+	if err = errors.Join(err, root.Close()); err != nil {
+		return fmt.Errorf("preserve export permissions: %w", err)
 	}
 	return nil
 }

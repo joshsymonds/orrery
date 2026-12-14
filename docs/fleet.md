@@ -1425,8 +1425,8 @@ The eligible build service supplies the exact roots, NAR digests, entry inputs, 
 member measurements. Keep its independently verified receipt outside the checkout and cache.
 `BuildEvidence.Digest` binds that receipt to the fixed worker and controller identities, installed
 runtime and deterministic request bytes, including the code, lock, entry and policy. It also binds
-the private checkout, comparison, edits and requested files. A missing
-receipt, changed root or substituted hash stops preparation. The daemon reopens the fixed peer
+the private checkout, comparison, edits and requested files. A missing receipt requires a cold preparation grant.
+A changed root or substituted hash prevents use. The daemon reopens the fixed peer
 and checks the binding again when obtaining inputs. The isolated evaluation transport must use
 the eligible service's private staging and NAR verification. There is no controller evaluation fallback.
 
