@@ -114,6 +114,7 @@ func (r *Request) childArgs(command Command) ([]string, error) {
 	}
 	args := []string{
 		"--unshare-all",
+		"--unshare-user",
 		"--disable-userns",
 		"--cap-drop",
 		"ALL",

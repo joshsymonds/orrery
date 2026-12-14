@@ -1,7 +1,9 @@
 package enginehost
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -234,12 +236,19 @@ func TestProjectIsolationAuthority(t *testing.T) {
 		t.Fatalf("PATH launcher: %v", err)
 	}
 	launcher := filepath.Join(t.TempDir(), "bwrap")
-	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+	probe := []byte(`#!/bin/sh
+test "$*" = "--unshare-all --unshare-user --disable-userns --die-with-parent --cap-drop ALL --ro-bind / / -- ` + testRunShellPath + ` -c exit 0"
+`)
+	if err := os.WriteFile(launcher, probe, 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ORRERY_PROOF_BWRAP", launcher)
 	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrIntegrity) || project.Sandbox != nil {
 		t.Fatalf("unmeasured launcher: %v", err)
+	}
+	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", fmt.Sprintf("%x", sha256.Sum256(probe)))
+	if err := project.Isolate(t.Context()); err != nil || project.Sandbox == nil {
+		t.Fatalf("measured namespace probe: %v", err)
 	}
 }
 

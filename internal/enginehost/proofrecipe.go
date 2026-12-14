@@ -735,6 +735,7 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 			Argv: []string{
 				launcher,
 				"--unshare-all",
+				"--unshare-user",
 				"--disable-userns",
 				"--die-with-parent",
 				"--cap-drop",

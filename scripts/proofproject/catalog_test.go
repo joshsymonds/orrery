@@ -260,7 +260,7 @@ func TestChildIsolationRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--unshare-all", "--disable-userns", "--clearenv", "--ro-bind /repo/.git /repo/.git", "--ro-bind " + r.Root + "/.git " + r.Root + "/.git", "--bind " + scratch + " " + scratch} {
+	for _, want := range []string{"--unshare-all --unshare-user --disable-userns", "--cap-drop ALL --die-with-parent --new-session --clearenv", "--ro-bind /repo/.git /repo/.git", "--ro-bind " + r.Root + "/.git " + r.Root + "/.git", "--bind " + scratch + " " + scratch} {
 		if !strings.Contains(strings.Join(args, " "), want) {
 			t.Fatalf("missing %s in %q", want, args)
 		}
