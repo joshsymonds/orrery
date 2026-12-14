@@ -281,3 +281,32 @@ the new admission against the stopped attempt. A missing report entry
 exercises selective recovery. SIGKILL boundaries exercise the holder,
 observation and receiver delivery paths. TestProofRunRecovery covers the
 driver and legacy resume fences under the race detector.
+
+### What a stage judge can inspect
+
+`ProofStagePlan.DriveProofStage` checks the reviewed policy digest and stage
+binding against the activation. Preparation supplies the authorized receiver
+slots, including controls and captures. Each selection names the due inventory,
+the receiving obligation, its measured manifest and discovery gaps. A phase
+outside the binding or a check due after release has a separate explained
+not-applicable disposition for this invocation. Missing choices and unsupported
+skips leave execution due.
+
+`ProofModel` starts a read-only step under the authenticated caller. Use
+`proof_get` with the Change and `context=index`. Keep the snapshot and selector
+with each continuation. Follow related keys with `recordId` for literal records.
+Inspect claims, comparisons against both bases, edits and resolutions, gates,
+dependencies, coverage and unique witnesses. History gives prior observations,
+failures and measured cost. Count a shared attempt once and leave absent costs
+unknown. Inspect applicability and invalidation for input differences,
+uncertainty and supersession. Explain the least costly sufficient evidence and
+flag risks outside configured checks.
+
+A reuse proposal names one observation and its coverage basis. Each receiver
+needs a verified application and its own execution and assertion review.
+A stale or disputed result stays visible and fresh work remains due. A selection
+or reservation alone gives no credit. Recovery can retain completed members and
+replace only outstanding members. For isolated witnesses the collector supplies
+the linked report, overlay inventory, previous finding and authorized basis to
+`WitnessBatch.ReviewStage`. Inspect the actual named failure before candidate
+success. A preservation control needs independent evidence of the delta.
