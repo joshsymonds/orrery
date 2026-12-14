@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
@@ -58,14 +60,16 @@ func relaySecretFile(t *testing.T) string {
 // relayWhoIs is the WhoIs seam of the relay. It names the relay's own address as the controller's node, and every other
 // address as the peer node, and signs both in as relayOwnerLogin.
 type relayWhoIs struct {
-	own  string
+	own  atomic.Pointer[string]
 	peer *tailcfg.Node
 }
 
 // WhoIs implements node.WhoIs.
-func (w relayWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+func (w *relayWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
 	peerNode := w.peer
-	if addr == w.own {
+	// Listen looks up the bound listener before it can accept any peers.
+	w.own.CompareAndSwap(nil, &addr)
+	if addr == *w.own.Load() {
 		peerNode = &tailcfg.Node{ComputedName: "synthetic-controller"}
 	}
 	return &apitype.WhoIsResponse{
@@ -101,20 +105,30 @@ func relayHTTP(t *testing.T, addr string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// TestRelayAuthOrrerydServesListedAgent checks that a --sessions orreryd with --relay-listen and a hosts file that
-// lists agent b answers a Connect call through the relay address, from a peer that WhoIs names as b, signed in as the
-// owner.
-func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
+func startTestRelay(t *testing.T) string {
+	t.Helper()
 	getenv, root := hostMigrationEnv(t, relayHostsFile)
-	relayAddr := relayFreeAddr(t)
 	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "orreryd.sock")),
-		"--relay-listen", relayAddr, "--fleet-secret", relaySecretFile(t))
+		"--relay-listen", "127.0.0.1:0", "--fleet-secret", relaySecretFile(t))
 	opts, err := parseFlags(args, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	opts.relayWhoIs = relayWhoIs{own: relayAddr, peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
+	who := &relayWhoIs{peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
+	opts.relayWhoIs = who
 	startHostMigrationServe(t, getenv, opts)
+	addr := who.own.Load()
+	if addr == nil {
+		t.Fatal("relay ready without a listener WhoIs lookup")
+	}
+	return *addr
+}
+
+// TestRelayAuthOrrerydServesListedAgent checks that a --sessions orreryd with --relay-listen and a hosts file that
+// lists agent b answers a Connect call through the relay address, from a peer that WhoIs names as b, signed in as the
+// owner.
+func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
+	relayAddr := startTestRelay(t)
 
 	client := enginev1connect.NewEpicsClient(relayHTTP(t, relayAddr), "http://epics.invalid",
 		secretOption())
@@ -127,7 +141,7 @@ func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
 // serves its sessions socket, and opens no relay: a dial of the relay address is refused.
 func TestRelayAuthOrrerydNoHostsFileOpensNothing(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, "")
-	relayAddr := relayFreeAddr(t)
+	relayAddr := reserveRelayAddr(t)
 	socket := filepath.Join(root, "orreryd.sock")
 	args := append(hostMigrationSessionArgs(t, socket), "--relay-listen", relayAddr)
 	opts, err := parseFlags(args, getenv)
@@ -140,14 +154,76 @@ func TestRelayAuthOrrerydNoHostsFileOpensNothing(t *testing.T) {
 	if _, err := epics.ListEpics(t.Context(), connect.NewRequest(&v1.ListEpicsRequest{})); err != nil {
 		t.Fatalf("ListEpics on the sessions socket: %v", err)
 	}
+	checkRelayRefused(t, relayAddr)
+}
+
+// Hold a TCP port without listening so no other server can take the negative endpoint.
+func reserveRelayAddr(t *testing.T) string {
+	t.Helper()
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := unix.Close(fd); err != nil {
+			t.Errorf("close reserved socket: %v", err)
+		}
+	})
+	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	addr, err := unix.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v4, ok := addr.(*unix.SockaddrInet4)
+	if !ok {
+		t.Fatalf("unexpected reserved address type %T", addr)
+	}
+	return (&net.TCPAddr{IP: net.IP(v4.Addr[:]), Port: v4.Port}).String()
+}
+
+func checkRelayRefused(t *testing.T, relayAddr string) {
+	t.Helper()
 	conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", relayAddr)
 	if dialErr == nil {
 		if err := conn.Close(); err != nil {
 			t.Errorf("close the connection to %s: %v", relayAddr, err)
 		}
-		t.Fatalf("dial of %s succeeded: a relay listens with no hosts file", relayAddr)
+		t.Fatalf("dial of %s succeeded: expected connection refusal", relayAddr)
 	}
 	if !errors.Is(dialErr, syscall.ECONNREFUSED) {
 		t.Fatalf("dial of %s = %v, want connection refused", relayAddr, dialErr)
 	}
+}
+
+func TestRelayBoundAddresses(t *testing.T) {
+	reserved := reserveRelayAddr(t)
+	first, second := startTestRelay(t), startTestRelay(t)
+	if first == second {
+		t.Fatalf("both relays reported %s", first)
+	}
+	for _, addr := range []string{first, second} {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+		if err != nil {
+			t.Fatalf("dial live relay %s: %v", addr, err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("distinct concurrently live relay listeners %s and %s", first, second)
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", reserved)
+	if err == nil {
+		if err := ln.Close(); err != nil {
+			t.Errorf("close unexpected listener: %v", err)
+		}
+		t.Fatalf("reserved address %s was available", reserved)
+	}
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("listen on %s: %v, want address in use", reserved, err)
+	}
+	checkRelayRefused(t, reserved)
+	t.Logf("reserved non-listening endpoint %s refused connection (ECONNREFUSED)", reserved)
 }
