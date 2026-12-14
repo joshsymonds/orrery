@@ -1,8 +1,10 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import { DesktopContext } from "./desktop/context";
+import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
 import { AccountsPage } from "./accountspage";
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import * as actions from "./actions";
@@ -3355,41 +3357,60 @@ export function App({
       : null;
   const readerStep =
     pageDrawn && !noticesPage && shownProject === null && !accountsOpen && !hostsOpen ? cursorStep : null;
-  // Follow the visible composer by identity. Its ref can arrive a render after navigation.
-  // Refreshes of the same pane must not steal focus from search or reset an editing caret.
-  const lastComposer = useRef<HTMLTextAreaElement | null>(null);
+  const desktop = useContext(DesktopContext);
+  const [focus] = useState(() => new ReaderFocus());
+  const owner = desktop ? selectedOwner(desktop) : "browser";
+  const ready = !desktop || readyReader(desktop, readerRow);
+  useLayoutEffect(() => {
+    document.addEventListener("focusin", focus.cancel);
+    document.addEventListener("pointerdown", focus.cancel);
+    return () => {
+      document.removeEventListener("focusin", focus.cancel);
+      document.removeEventListener("pointerdown", focus.cancel);
+    };
+  }, [focus]);
   useLayoutEffect(() => {
     const current = readerStep !== null
       ? stepInputs.current.get(readerStep.key)
       : readerRow !== null ? composerInputs.current.get(readerRow.key) : undefined;
-    const visible = current?.closest("[hidden]") == null ? current : undefined;
-    const changed = (visible ?? null) !== lastComposer.current;
-    lastComposer.current = visible ?? null;
-    const box = boxOpened?.column === "pinned" ? pinnedInputs.current.get(boxOpened.key) : visible;
-    if (boxOpened !== null && (box !== undefined || boxOpened.key !== middleKey)) setBoxOpened(null);
-    if (!box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
-        noticesOpen || openMenu || (document.activeElement === inputRef.current && !boxOpened)) return;
-    box.focus({ preventScroll: true });
-    box.setSelectionRange(box.value.length, box.value.length);
+    const pinnedOpen = boxOpened?.column === "pinned";
+    const box = pinnedOpen ? pinnedInputs.current.get(boxOpened.key) : current;
+    if (boxOpened && (box || boxOpened.key !== middleKey || !owner)) setBoxOpened(null);
+    const target = desktop?.pane.target;
+    const reader = target?.kind === "session" || target?.kind === "pane"
+      ? JSON.stringify(target) : readerStep?.key ?? readerRow?.key ?? null;
+    const apply = () => {
+      const active = document.activeElement;
+      const editing = active?.closest("input, textarea, select, [contenteditable]") &&
+        active !== box && !active.closest(".reply, .pin-reply");
+      focus.update(owner, reader, boxOpened, ready && (!desktop || document.hasFocus()) ? box : undefined,
+        !!(pickerOpen || starter || renaming || noticesOpen || openMenu ||
+          (editing && !boxOpened) || (active === inputRef.current && !boxOpened)));
+    };
+    apply();
+    if (!desktop || !owner || document.hasFocus()) return;
+    window.addEventListener("focus", apply, { once: true });
+    return () => window.removeEventListener("focus", apply);
   });
 
   // Escape is the only page command. Let editors and overlays own their local dismissal.
   handler.current = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing ||
-        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (!plainEscape(event) || !owner || (desktop && !document.hasFocus())) return;
     if (pickerOpen) setPickerOpen(false);
     else if (starter !== null) setStarter(null);
     else if (noticesOpen) setNoticesOpen(false);
     else if (openMenu !== null) setMenuKey(null);
     else {
       const active = document.activeElement;
-      const reply = active instanceof HTMLElement && !active.closest("[hidden]") ? replyBoxTarget(active) : null;
+      const reply = active instanceof HTMLElement && visible(active) ? replyBoxTarget(active) : null;
       if (flyout !== null && reply?.state !== stateWorking) {
         setFlyout(null);
         event.preventDefault();
         return;
       }
-      if (renaming || document.querySelector('[role="dialog"]:not(.pfly), [role="menu"]')) return;
+      if (renaming || overlayOpen() || !ready) return;
+      if (event.target instanceof Element && event.target !== active) return;
+      if (desktop && (!reply || event.target !== active || !active || !writable(active))) return;
       if (!reply && active?.closest("input, textarea, select, [contenteditable]")) return;
       const target = reply ?? (readerRow && {
         row: readerRow, column: "cursor" as const, state: headState(readerRow, cursorConversation),
