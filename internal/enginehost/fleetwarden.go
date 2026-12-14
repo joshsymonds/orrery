@@ -139,6 +139,8 @@ type FleetWarden struct {
 	resume  *store.StepRow
 	last    FleetOutcome
 	managed capacityWakes
+	// A ruled drive can be nudged during Resume, even by recovery itself.
+	awaitingRestore bool
 	// cancel ends the drive that runs now, and look is the generation of the wait that asked the newest look.
 	cancel context.CancelFunc
 	look   uint64
@@ -182,7 +184,8 @@ func NewFleetWarden(cfg FleetWardenConfig) *FleetWarden {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &FleetWarden{cfg: cfg, done: make(chan struct{})}
+	return &FleetWarden{cfg: cfg, done: make(chan struct{}),
+		awaitingRestore: cfg.Rulings != nil && (cfg.ManagedClass != "" || cfg.ObserveOnly)}
 }
 
 // Wake makes wake one of the fleet warden's wakes. A step starts for it under ctx unless a step runs already, in which
@@ -200,7 +203,7 @@ func (f *FleetWarden) Wake(ctx context.Context, wake grants.FleetWake) {
 // driveLocked starts the drive of the fleet when none runs. The caller holds f.mu. The drive runs on a context that the
 // caller's cancellation does not end, which Close does.
 func (f *FleetWarden) driveLocked(ctx context.Context) {
-	if f.running || f.managed.restoring {
+	if f.running || f.managed.restoring || f.awaitingRestore {
 		return
 	}
 	f.running = true
@@ -731,7 +734,7 @@ func (f *FleetWarden) watch(ctx context.Context, launch fleetLaunch, held hostex
 // names, so that machine is recorded live. The Warden is woken with the launch's end and its last lines, after the fleet
 // is recorded.
 func (f *FleetWarden) launchEnded(ctx context.Context, launch fleetLaunch) {
-	if launch.class.Name == f.cfg.ManagedClass {
+	if f.cfg.ObserveOnly || launch.class.Name == f.cfg.ManagedClass {
 		// An old name or exit record cannot establish causal coverage. Keep
 		// both the reservation and its evidence for private reconciliation.
 		f.cfg.Broker.LaunchEnded(launch.class.Name, false, "legacy launch requires provider confirmation")
@@ -793,18 +796,31 @@ func (f *FleetWarden) Resume(ctx context.Context) error {
 		if err := f.resumeRuling(ctx); err != nil {
 			return err
 		}
-		if f.cfg.Store == nil || f.cfg.Broker == nil || f.cfg.Hosts == nil {
-			return nil
+	}
+	if err := f.restoreLaunches(ctx); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.awaitingRestore {
+		f.awaitingRestore = false
+		if !f.closed && (f.resume != nil || f.managed.due != "" || len(f.pending) != 0) {
+			f.driveLocked(ctx)
 		}
+	}
+	return nil
+}
+
+func (f *FleetWarden) restoreLaunches(ctx context.Context) error {
+	var legacyErr error
+	if (!f.controlsCapacity() || f.cfg.ManagedClass != "") &&
+		(f.cfg.Rulings == nil || (f.cfg.Store != nil && f.cfg.Broker != nil && f.cfg.Hosts != nil)) {
+		legacyErr = f.resumeLaunches(ctx)
 	}
 	if f.controlsCapacity() {
-		var legacyErr error
-		if f.cfg.ManagedClass != "" {
-			legacyErr = f.resumeLaunches(ctx)
-		}
 		return errors.Join(legacyErr, f.resumeCapacity(ctx))
 	}
-	return f.resumeLaunches(ctx)
+	return legacyErr
 }
 
 func (f *FleetWarden) resumeLaunches(ctx context.Context) error {

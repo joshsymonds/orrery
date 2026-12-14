@@ -567,20 +567,48 @@ func (turn *capacityTurn) wake(operation, reason string) {
 	})
 }
 
+// CurrentCapacityIntent rechecks the insertion and both sets of owners after
+// entering the external provider guard. The latch is still on the revision
+// closed to reserve the operation; neither a successor nor a recovered pending
+// operation grants permission to issue. The winner alone calls Dispatch.
+func CurrentCapacityIntent(ctx context.Context, journal fleet.CapacityJournal, barrier grants.CapacityBarrier,
+	op fleet.CapacityOperation,
+) bool {
+	history, err := journal.ReadCapacity(ctx, op.Slot)
+	n := len(history.Entries)
+	if err != nil || n < 2 || int64(n) != op.Revision {
+		return false
+	}
+	last, prior := history.Entries[n-1], history.Entries[n-2].After
+	if last.Intent == nil || !sameCapacity(last.Intent.Target, op.Target) ||
+		(op.Action == fleet.CapacityRetire && !last.After.Draining) {
+		return false
+	}
+	// Compare the remaining fields by value, not protobuf pointer identity.
+	op.Target = last.Intent.Target
+	if *last.Intent != op {
+		return false
+	}
+	owners, err := barrier.CapacityOwners(op.Slot)
+	return err == nil && owners.Closed && owners.Slot == op.Slot && owners.Revision == prior.Revision &&
+		sameCapacity(owners.Target, prior.Target) && capacityIdle(prior, history.Occupancy) &&
+		capacityIdle(prior, owners.Occupancy)
+}
+
 // A surviving, positively identified owner of a fenced boot cannot occupy its
 // replacement. A partial identity or unresolved legacy reservation still can.
-func (turn *capacityTurn) idle(occupancy fleet.CapacityOccupancy) bool {
+func capacityIdle(head fleet.CapacitySnapshot, occupancy fleet.CapacityOccupancy) bool {
 	if !occupancy.Complete || len(occupancy.Unresolved) != 0 {
 		return false
 	}
 	for _, use := range occupancy.Uses {
 		if slices.ContainsFunc(
-			turn.next.Fenced,
+			head.Fenced,
 			func(fence fleet.CapacityIdentity) bool { return sameCapacity(use.Target, fence) },
 		) {
 			continue
 		}
-		if !sameCapacity(use.Target, turn.next.Target) || use.Target.Machine == nil || !use.Released ||
+		if !sameCapacity(use.Target, head.Target) || use.Target.Machine == nil || !use.Released ||
 			!use.HolderResolved || use.Collection != fleet.CollectionComplete || (use.AttemptID != "" && use.ResultID == "") {
 			return false
 		}
@@ -611,7 +639,7 @@ func (turn *capacityTurn) actions() []fleet.CapacityAction {
 		return actions
 	}
 	class := turn.control.Authority.Class
-	idle := turn.idle(turn.history.Occupancy) && turn.idle(turn.owners.Occupancy)
+	idle := capacityIdle(next, turn.history.Occupancy) && capacityIdle(next, turn.owners.Occupancy)
 	if next.Target.Machine != nil {
 		if permitted(class, obs, fleet.CapacityReuse) {
 			actions = append(actions, fleet.CapacityReuse)
@@ -642,7 +670,8 @@ func (turn *capacityTurn) offered(action fleet.CapacityAction) bool {
 		if turn.head.Pending != nil || prior == nil || !permitted(turn.control.Authority.Class, *prior, action) {
 			return false
 		}
-		return prior.Presence == turn.next.Observation.Presence
+		return prior.Presence == turn.next.Observation.Presence &&
+			(action == fleet.CapacityRetire || sameCost(*prior, *turn.next.Observation))
 	}
 	return false
 }

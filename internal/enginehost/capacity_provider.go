@@ -39,10 +39,21 @@ var (
 	_ CapacityObserver = (*CapacityLauncher)(nil)
 )
 
+// CanBind checks private installation inputs only, not current permission.
+// A saved identity can require a barrier without supplying any of these.
+func (launcher *CapacityLauncher) CanBind() bool {
+	pin := launcher.Authority
+	class := pin.Class
+	return launcher.bound(pin.Slot, class.Name, class.Launcher) && class.SpotOnly &&
+		class.Most != nil && *class.Most == 1 && class.BudgetUSD != nil &&
+		*class.BudgetUSD > 0 && !math.IsInf(*class.BudgetUSD, 0) && !missingFleetPort(pin.Inventory) &&
+		!missingFleetPort(launcher.Facts) && launcher.Guard != nil && launcher.Now != nil
+}
+
 func (launcher *CapacityLauncher) bound(slot fleet.CapacitySlot, class, host string) bool {
 	pin, cfg := launcher.Authority, launcher.Class
 	return slot != "" && slot == pin.Slot && class == pin.Class.Name && host == pin.Class.Launcher &&
-		class == cfg.Name && host == cfg.Launcher && host != "" && launcher.Hosts != nil &&
+		class == cfg.Name && host == cfg.Launcher && host != "" && !missingFleetPort(launcher.Hosts) &&
 		cfg.Most == 1 && cfg.Limit > 0 && slices.Equal(cfg.Reach, pin.Class.Reach) &&
 		len(cfg.List) != 0 && len(cfg.Launch) != 0 && len(cfg.Retire) != 0 && launcher.LaunchDir != ""
 }
@@ -54,7 +65,7 @@ func (launcher *CapacityLauncher) ObserveCapacity(
 	ctx context.Context,
 	head fleet.CapacitySnapshot,
 ) (fleet.CapacityObservation, error) {
-	if !launcher.bound(head.Slot, head.Class, head.Launcher) || launcher.Facts == nil {
+	if !launcher.bound(head.Slot, head.Class, head.Launcher) || missingFleetPort(launcher.Facts) {
 		return fleet.CapacityObservation{}, fleet.ErrCapacityUnavailable
 	}
 	names, err := (LauncherLister{Hosts: launcher.Hosts}).List(ctx, launcher.Class)
@@ -94,9 +105,13 @@ func (launcher *CapacityLauncher) Dispatch(
 		return nil, fleet.ErrCapacityUnavailable
 	}
 	var receipt *fleet.CapacityReceipt
-	issued := false
+	called, issued := false, false
 	err := launcher.Guard(ctx, op, func() error {
-		if issued || !launcher.current(ctx, op, before) {
+		if called {
+			return fleet.ErrCapacityUnavailable
+		}
+		called = true
+		if !launcher.current(ctx, op, before) || ctx.Err() != nil {
 			return fleet.ErrCapacityUnavailable
 		}
 		issued = true
@@ -135,7 +150,7 @@ func (launcher *CapacityLauncher) current(
 	obs, fault := launcher.Authority.observe(ctx, launcher, head, launcher.Now)
 	return fault == "" && permitted(launcher.Authority.Class, obs, op.Action) &&
 		((op.Action == fleet.CapacityRetire && obs.Presence == fleet.CapacityPresent) ||
-			(op.Action != fleet.CapacityRetire && obs.Presence == fleet.CapacityAbsent))
+			(op.Action != fleet.CapacityRetire && obs.Presence == fleet.CapacityAbsent && sameCost(before, obs)))
 }
 
 func (launcher *CapacityLauncher) issue(
@@ -264,6 +279,19 @@ func sameCapacity(left, right fleet.CapacityIdentity) bool {
 		left.Machine.GetIncarnation() == right.Machine.GetIncarnation()
 }
 
+// Do not spend on a changed quote or balance without returning to Warden.
+// Unknown is distinct from zero, and elapsed billing is not a quote.
+func sameCost(before, after fleet.CapacityObservation) bool {
+	a, b := before.Provider, after.Provider
+	if a.BudgetRemaining == nil || b.BudgetRemaining == nil || *a.BudgetRemaining != *b.BudgetRemaining {
+		return false
+	}
+	return slices.EqualFunc(a.Instances, b.Instances, func(x, y fleet.Instance) bool {
+		return x.HourlyUSD == nil && y.HourlyUSD == nil ||
+			x.HourlyUSD != nil && y.HourlyUSD != nil && *x.HourlyUSD == *y.HourlyUSD
+	})
+}
+
 func permitted(class fleet.Class, obs fleet.CapacityObservation, action fleet.CapacityAction) bool {
 	if !obs.SerializedGuard || obs.SafetyShutdown || obs.Permission != fleet.CapacityAuthorized {
 		return false
@@ -279,7 +307,7 @@ func (authority CapacityAuthority) observe(
 	head fleet.CapacitySnapshot,
 	now func() time.Time,
 ) (fleet.CapacityObservation, string) {
-	if source == nil || authority.Inventory == nil {
+	if missingFleetPort(source) || missingFleetPort(authority.Inventory) {
 		return fleet.CapacityObservation{}, "private provider unavailable"
 	}
 	obs, err := source.ObserveCapacity(ctx, head)

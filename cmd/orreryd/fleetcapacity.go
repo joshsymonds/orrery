@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
-	"reflect"
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -18,23 +18,16 @@ import (
 // capacityInputs is the private cutover boundary, not configuration a project,
 // route, command line or model can supply. Its zero value grants no effects.
 type capacityInputs struct {
-	legacyClasses bool
-	authority     enginehost.CapacityAuthority
-	facts         enginehost.CapacityObserver
-	guard         enginehost.CapacityGuard
+	authority   enginehost.CapacityAuthority
+	facts       enginehost.CapacityObserver
+	guard       enginehost.CapacityGuard
+	destruction fleettransport.DestructionVerifier
 }
 
-// Until R9, retain the shipped private class adapter. Cutover replaces this
-// selection with the managed inputs; it never infers it from missing authority.
+// The old service constructor has no private facts or provider guard. It
+// may recover reservations, but a configured argv alone grants no effects.
 func productionFleetInputs() capacityInputs {
-	return capacityInputs{legacyClasses: true}
-}
-
-// Even a partial managed input (including any class or inventory field
-// without a slot) rules out the pre-cutover adapter.
-func (inputs *capacityInputs) legacyOnly() bool {
-	return inputs.legacyClasses && reflect.ValueOf(inputs.authority).IsZero() &&
-		inputs.facts == nil && inputs.guard == nil
+	return capacityInputs{}
 }
 
 func (h *sessionHost) fleetNow() time.Time {
@@ -53,48 +46,38 @@ func (h *sessionHost) startFleet(ctx context.Context, controller string, st *sto
 ) {
 	h.legacyFleet = false
 	restored := h.startBroker(ctx, controller, st, logger)
-	h.setClasses(getenv)
-	status := h.broker.Status()
-	classes := status.Classes
-	histories, err := st.ReclaimCapacity(ctx)
-	head, ok := inputs.restoreBinding(histories, classes)
-	if err != nil || !ok {
-		// An unreadable journal may own any launched class. Do not give a
-		// names-only reconciler one of those classes while serving control.
-		const reason = "capacity restoration unavailable; launched classes closed"
-		logger.ErrorContext(ctx, reason)
-		h.closeLaunchedClasses(reason)
+	clk := h.intervals
+	if clk == nil {
+		clk = clock.System{}
+	}
+	install := enginehost.FleetInstallation{Store: st, Clock: clk, Controller: controller,
+		StateDir: stateDir, Getenv: getenv, Hosts: h.controllerHosts}
+	provider, err := inputs.Provider(ctx, install)
+	if !restored || err != nil || provider.Protect(ctx, h.broker) != nil {
+		h.setClasses(getenv)
+		h.closeLaunchedClasses("capacity restoration unavailable; launched classes closed")
+		logger.ErrorContext(ctx, "capacity fence unavailable; serving without launched classes")
 		return
 	}
-	pin := inputs.authority
-	if pin.Slot == "" {
-		h.legacyFleet = restored && inputs.legacyOnly() && status.ClassesErr == "" &&
-			slices.ContainsFunc(classes, hosts.Class.Launched)
-		if !h.legacyFleet {
-			logger.InfoContext(ctx, "fleet observation only: no authorized adapter after restore")
-		}
+	launcher := provider.Launcher
+	if launcher == nil {
+		logger.InfoContext(ctx, "fleet observation only: no authorized adapter after restore")
 		return
 	}
-	if pin.Inventory == nil || inputs.facts == nil || inputs.guard == nil {
+	pin := launcher.Authority
+	if launcher.Guard == nil {
 		logger.WarnContext(ctx, "fleet slot protected without full private binding; restore binding before dispatch")
 	}
-	class, _ := classNamed(classes, pin.Class.Name)
-	launcher := &enginehost.CapacityLauncher{Authority: pin, Class: class, Hosts: h.controllerHosts,
-		LaunchDir: filepath.Join(stateDir, "fleet-launches"), Now: h.fleetNow, Facts: inputs.facts, Guard: inputs.guard}
 	h.capacity = &enginehost.CapacityController{
 		Authority: pin,
 		Observer:  launcher,
 		Provider:  launcher,
 		Journal:   st,
 		Barrier:   h.broker,
-		Signals:   enginehost.CapacitySignals{Now: h.fleetNow, Publish: h.publishCapacity},
+		Signals:   provider.Signals,
 	}
 	h.lost.Managed = &enginehost.CapacityIncidents{Class: pin.Class.Name, Slot: pin.Slot, Control: h.capacity,
 		Manages: h.broker.ManagesMachine, Wake: h.fleetWake.Wake}
-	if _, err = h.broker.CloseCapacity(head); err != nil {
-		h.pools = nil
-		logger.ErrorContext(ctx, "capacity fence unavailable; serving without pools")
-	}
 }
 
 func (h *sessionHost) closeLaunchedClasses(reason string) {
@@ -105,7 +88,8 @@ func (h *sessionHost) closeLaunchedClasses(reason string) {
 // A persisted binding can require protection even when private inputs have
 // disappeared. It can never supply permission. Reject a changed slot rather
 // than treating the new key as an independent vacancy.
-func (inputs *capacityInputs) restoreBinding(
+func restoreBinding(
+	inputs *capacityInputs,
 	histories []fleet.CapacityHistory,
 	classes []hosts.Class,
 ) (fleet.CapacitySnapshot, bool) {
@@ -131,7 +115,7 @@ func (inputs *capacityInputs) restoreBinding(
 // A managed listing never upserts legacy hosts. Project only the confirmed
 // route; SetInstances cannot confer a permit. Preserve legacy reservations
 // on the board until their separate recovery is complete.
-func (h *sessionHost) publishCapacity(view enginehost.CapacityView) {
+func (p *privateCapacity) publish(view enginehost.CapacityView) {
 	head := view.Snapshot
 	if len(view.Owners.Occupancy.Unresolved) != 0 {
 		return
@@ -140,7 +124,7 @@ func (h *sessionHost) publishCapacity(view enginehost.CapacityView) {
 	if head.Target.Machine != nil && head.Observation.Presence == fleet.CapacityPresent {
 		instances = []grants.FleetInstance{{Name: head.Target.Name, State: string(store.FleetHostLive)}}
 	}
-	h.broker.SetInstances(head.Class, instances, view.Fault)
+	p.broker.SetInstances(head.Class, instances, view.Fault)
 }
 
 func (h *sessionHost) listCapacity(ctx context.Context, logger *slog.Logger) {
