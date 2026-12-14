@@ -39,3 +39,33 @@ scope = { required = true, phases = ["check", "check-changed", "shared-input", "
 [[bindings]]
 stage = "fulfillment"
 scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+
+[[bindings]]
+stage = "task-gate"
+gate = "check_changed"
+scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+
+[[bindings]]
+stage = "task-gate"
+gate = "check"
+scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+
+[[bindings]]
+stage = "task-baseline"
+scope = { required = true, phases = ["red"] }
+
+[[bindings]]
+stage = "task-witness"
+scope = { required = true, phases = ["red"] }
+
+[[bindings]]
+stage = "task-candidate"
+scope = { required = true, phases = ["green"] }
+
+[[bindings]]
+stage = "integrate"
+scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
+
+[[bindings]]
+stage = "round"
+scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }

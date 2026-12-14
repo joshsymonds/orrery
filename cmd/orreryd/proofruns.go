@@ -9,7 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// StartProofRuns requires an explicit trusted recipe resolver and a ruled
+// StartProofRuns requires a trusted recipe resolver and the configured
 // capture host. Ordinary evidence sessions never select it from project pins.
 func (h *sessionHost) StartProofRuns(
 	ctx context.Context,
@@ -19,7 +19,7 @@ func (h *sessionHost) StartProofRuns(
 	model proof.Responder,
 	auth proof.RunAuthority,
 ) error {
-	if !enginehost.FleetRuled(h.pools) {
+	if !h.captures.SupportsProofRuns(h.pools) || st == nil || recipe == nil || resolver == nil || model == nil {
 		return proof.ErrUnavailable
 	}
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, recipe, resolver, model)

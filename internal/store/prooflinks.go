@@ -54,9 +54,13 @@ func (g *proofGraph) expected(record *proof.Record, consumer *proofConsumer) err
 		}
 		return nil
 	}
+	claim := g.claim(consumer.Requirement)
+	if g.taskOnly(consumer) {
+		claim = g.owner.item.Conclusion
+	}
 	row := record.GetObligation()
 	if row == nil || !g.local(row.DeclarationId, "declaration") || row.Recipe != ob.Recipe ||
-		row.Claim != g.claim(consumer.Requirement) {
+		row.Claim != claim {
 		return proof.ErrInvalid
 	}
 	if row.Required != ob.Scope.Required || row.Always != ob.Scope.Always || row.Fresh != ob.Scope.Fresh ||
@@ -276,6 +280,12 @@ func (g *proofGraph) source(ctx context.Context, id string) (*v1.ProofRecord_Att
 	}
 	if err := g.candidate(ctx, record.Scope); err != nil {
 		return nil, err
+	}
+	if g.owner != nil && attempt.Capture != "" && g.owner.owns(attempt.AttemptId) {
+		if _, err := g.physical(ctx, attempt); err != nil {
+			return nil, err
+		}
+		return attempt, nil
 	}
 	for _, consumer := range attempt.Consumers {
 		if !proto.Equal(consumer.Scope, record.Scope) {

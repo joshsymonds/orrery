@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -94,7 +95,11 @@ func (driver *runDriver) record(id, reason string, consumer *v1.ProofRecord_Cons
 
 func (driver *runDriver) event(ctx context.Context, records ...*proof.Record) (proof.RunEvent, error) {
 	rec := records[0]
-	seq, err := driver.host.Ledger.ProofPredecessor(ctx, rec.Scope.Change, rec.Id)
+	write := rec.Id
+	if key := driver.auth.Access.Stage.Key(); key != "" {
+		write = "proof-stage/" + key + "/" + write
+	}
+	seq, err := driver.host.Ledger.ProofPredecessor(ctx, rec.Scope.Change, write)
 	if err != nil {
 		return proof.RunEvent{}, fmt.Errorf("read proof fence: %w", err)
 	}
@@ -241,7 +246,11 @@ func (driver *runDriver) start(ctx context.Context) error {
 	if attempt.GetAttemptId() == "" || attempt.Generation != driver.work.Generation {
 		return proof.ErrStale
 	}
-	rec := driver.record(attempt.AttemptId, "Warden admitted the physical attempt", driver.work.Source.Inputs.Receiver)
+	reason := "Warden admitted the physical attempt"
+	if attempt.WardenRequest == "" {
+		reason = "Broker admitted the physical attempt"
+	}
+	rec := driver.record(attempt.AttemptId, reason, driver.work.Source.Inputs.Receiver)
 	rec.RequestId = driver.work.Source.RequestID
 	rec.Payload = &v1.ProofRecord_Attempt_{Attempt: attempt}
 	if driver.work.PriorAttemptID != "" {
@@ -324,9 +333,13 @@ func (driver *runDriver) reports() []string {
 func (driver *runDriver) complete(ctx context.Context, ids []string) error {
 	work := driver.work
 	done := &v1.ProofRecord_Executed{Attempt: work.Attempt, ObservationIds: ids}
+	reason := "Ran the approved selection through Warden"
+	if work.Attempt.GetWardenRequest() == "" {
+		reason = "Ran the approved selection through the grants broker"
+	}
 	choice := driver.record(
 		work.Source.RequestID+"/run",
-		"Ran the approved selection through Warden",
+		reason,
 		work.Source.Inputs.Receiver,
 	)
 	choice.RequestId = work.Source.RequestID
@@ -403,8 +416,56 @@ func (p *proofChecks) ProofCheck(
 		if err = json.Unmarshal(data, &saved); err != nil {
 			return spec, saved, fmt.Errorf("read placement: %w", err)
 		}
+		if verifyErr := p.verifyCapture(ctx, saved, work.Fence); verifyErr != nil {
+			return spec, saved, verifyErr
+		}
 	}
 	return spec, saved, nil
+}
+
+func (p *proofChecks) verifyCapture(ctx context.Context, saved ProofPlacement, fence proof.Fence) error {
+	attempt := saved.Current
+	if !saved.validFence(fence) {
+		return proof.ErrStale
+	}
+	row, err := p.Ledger.Capture(ctx, attempt.Capture)
+	if err != nil {
+		return fmt.Errorf("read proof capture: %w", err)
+	}
+	if row.Host != attempt.Host || row.Holder != saved.Holder || row.Grant != saved.grantID() ||
+		row.Runner != saved.Runner ||
+		!slices.Equal(row.Briefs, []string{attempt.Run}) ||
+		!slices.Equal(row.Argv, saved.Actual.GetArgv()) {
+		return proof.ErrStale
+	}
+	run, err := p.Ledger.EvidenceRun(ctx, attempt.Run)
+	if err != nil {
+		return fmt.Errorf("read proof run: %w", err)
+	}
+	if run.Capture != row.ID || run.Epic != row.Epic || run.Revision != row.Commit {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func (p *proofChecks) verifyGrant(ctx context.Context, next ProofPlacement) error {
+	rows, err := p.Ledger.Grants(ctx)
+	if err != nil {
+		return fmt.Errorf("read proof grant: %w", err)
+	}
+	for _, row := range rows {
+		if row.ID != next.Broker.Grant {
+			continue
+		}
+		if row.Host != next.Origin || row.Holder != next.Holder || row.Kind != string(grants.KindCapture) ||
+			!slices.EqualFunc(row.Members, next.Broker.Members, func(a store.GrantMember, b grants.Member) bool {
+				return a.Host == b.Host && a.Pool == b.Pool && a.Member == b.Name
+			}) || !slices.Equal(row.Command, next.command) {
+			return proof.ErrStale
+		}
+		return nil
+	}
+	return proof.ErrStale
 }
 
 func placementBytes(p ProofPlacement) ([]byte, error) {
@@ -428,12 +489,22 @@ func (p *proofChecks) BindProofCheck(ctx context.Context, fence proof.Fence, pre
 		return err
 	}
 	attempt := next.Current
-	if len(attempt.Consumers) == 0 || attempt.Run != attempt.WardenRequest {
+	if len(attempt.GetConsumers()) == 0 || attempt.Consumers[0] == nil || !next.authorized() ||
+		(next.Broker == nil && attempt.Run != attempt.WardenRequest) ||
+		attempt.Generation != fence.Generation ||
+		attempt.Capture != next.Row.ID ||
+		attempt.AttemptId != next.Row.ID ||
+		attempt.Run == "" {
 		return proof.ErrForbidden
+	}
+	if next.Broker != nil {
+		if verifyErr := p.verifyGrant(ctx, next); verifyErr != nil {
+			return verifyErr
+		}
 	}
 	owner := attempt.Consumers[0]
 	row := next.Row
-	row.Host, row.Grant, row.Holder, row.Started = attempt.Host, next.Fence.GrantID, next.Holder, row.Created
+	row.Host, row.Grant, row.Holder, row.Started = attempt.Host, next.grantID(), next.Holder, row.Created
 	run := store.EvidenceRun{ID: attempt.Run, Item: owner.Requirement, Phase: owner.Phase, Spec: captureItem(row, nil)}
 	if owner.Task != "" {
 		run.Item = owner.Task
@@ -450,6 +521,9 @@ func (p *proofChecks) KeepProofCapture(
 	saved ProofPlacement,
 	end store.EvidenceCapture,
 ) error {
+	if err := p.verifyCapture(ctx, saved, fence); err != nil {
+		return err
+	}
 	data, err := placementBytes(saved)
 	if err != nil {
 		return err
@@ -458,4 +532,11 @@ func (p *proofChecks) KeepProofCapture(
 		return fmt.Errorf("keep proof: %w", err)
 	}
 	return nil
+}
+
+func (saved ProofPlacement) validFence(fence proof.Fence) bool {
+	attempt := saved.Current
+	return saved.authorized() && attempt.Generation == fence.Generation && attempt.Capture != "" &&
+		attempt.AttemptId == attempt.Capture &&
+		attempt.Run != ""
 }

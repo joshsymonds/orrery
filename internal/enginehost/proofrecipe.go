@@ -3,6 +3,7 @@ package enginehost
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -29,6 +31,7 @@ const (
 // Sandbox runs the reviewed argv from the immutable pin, isolating child
 // commands from the exchange files. It must support the selected host.
 type ProjectRecipes struct {
+	Isolation    *proof.ChildIsolation
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
 	Pin          proof.Pin
@@ -74,6 +77,7 @@ func (project ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, 
 			return exchange, proof.ErrIntegrity
 		}
 		req := proof.RecipeRequest{
+			Isolation:         project.Isolation,
 			Version:           proof.Version,
 			Pin:               project.Pin,
 			DeclarationSHA256: project.Pin.SHA256,
@@ -199,11 +203,17 @@ func (exchange *projectExchange) inspect(ctx context.Context) (manifest *v1.Proo
 		return nil, setupErr
 	}
 	defer func() { err = errors.Join(err, removeStepWorktree(clean, host, project.Pin.Repository, root)) }()
+	var applied []*v1.ProofRecord_Overlay
 	if overlays := exchange.req.Manifest.RequestedOverlays; len(overlays) > 0 {
 		if project.Apply == nil {
 			return nil, proof.ErrUnavailable
 		}
-		if _, err = project.Apply(ctx, host, root, proto.CloneOf(exchange.req.Manifest).RequestedOverlays); err != nil {
+		if applied, err = project.Apply(
+			ctx,
+			host,
+			root,
+			proto.CloneOf(exchange.req.Manifest).RequestedOverlays,
+		); err != nil {
 			return nil, fmt.Errorf("overlay: %w", err)
 		}
 	}
@@ -231,6 +241,11 @@ func (exchange *projectExchange) inspect(ctx context.Context) (manifest *v1.Proo
 	)
 	if err != nil {
 		return nil, err
+	}
+	if !slices.EqualFunc(applied, result.Manifest.ActualOverlays, func(a, b *v1.ProofRecord_Overlay) bool {
+		return proto.Equal(a, b)
+	}) || len(applied) != len(exchange.req.Manifest.RequestedOverlays) {
+		return nil, proof.ErrIntegrity
 	}
 	if selectErr := exchange.selection(result, tree); selectErr != nil {
 		return nil, selectErr
@@ -394,6 +409,16 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 		return keepErr
 	}
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
+	// A failed pre-fix command is a measured negative observation. Retain
+	// its exact state and linked inner exit separately from transport integrity.
+	if len(exchange.req.Claims) == 1 && exchange.req.Claims[0].Task != "" && exchange.req.Phase == "red" &&
+		report.ExitCode != nil && *report.ExitCode != 0 && !report.Truncated && len(report.Members) == 1 &&
+		report.Members[0].State == v1.ProofRecord_OUTCOME_FAILED && report.Integrity == v1.ProofRecord_OUTCOME_FAILED &&
+		len(
+			report.Coverage.Gaps,
+		) == 1 && report.Coverage.Gaps[0] == report.Members[0].Name+": "+report.Members[0].Reason {
+		return nil
+	}
 	obs.Coverage.Gaps = append(obs.Coverage.Gaps, report.Coverage.Gaps...)
 	obs.Integrity = report.Integrity
 	// ExitCode belongs to the Warden process. The inner status stays in the report.
@@ -611,12 +636,199 @@ func (exchange *projectExchange) verifySelection(result proof.RecipeResult) erro
 		seen[item.Member] = true
 	}
 	for _, item := range exchange.req.Expected {
-		if !seen[item.Member] &&
-			(len(item.Tests) > 0 || !slices.ContainsFunc(manifest.SelectionBases, func(i *v1.ProofRecord_Input) bool {
-				return i.GetName() == item.Member && i.State == v1.ProofRecord_OUTCOME_NOT_APPLICABLE && i.Provenance != ""
-			})) {
+		excluded := false
+		for _, basis := range manifest.SelectionBases {
+			if basis.GetName() != item.Member {
+				continue
+			}
+			if excluded || seen[item.Member] || basis.State != v1.ProofRecord_OUTCOME_NOT_APPLICABLE ||
+				basis.Provenance == "" ||
+				basis.Identity != "" ||
+				basis.Sha256 != "" {
+				return proof.ErrIntegrity
+			}
+			excluded = true
+		}
+		if !seen[item.Member] && (!excluded || len(item.Tests) > 0 || len(exchange.req.Claims) > 0) {
 			return proof.ErrIntegrity
 		}
 	}
 	return nil
+}
+
+// Isolate verifies host configuration independently of the worker transport.
+// The reporter starts outside the child namespace and receives the measured
+// launcher through its private request. No candidate path participates.
+func (project *ProjectRecipes) Isolate(ctx context.Context) error {
+	project.Sandbox = nil
+	project.Isolation = nil
+	host, err := project.reviewedHost(ctx)
+	if err != nil {
+		return err
+	}
+	raw, err := host.Command(
+		ctx,
+		hostexec.CommandCall{
+			Dir:  "/",
+			Argv: []string{"/bin/sh", "-ec", `printf '%s\n%s' "$ORRERY_PROOF_BWRAP" "$ORRERY_PROOF_BWRAP_SHA256"`},
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("host isolation configuration: %w", err)
+	}
+	launcher, digest, ok := strings.Cut(string(raw), "\n")
+	if !ok || !filepath.IsAbs(launcher) || filepath.Clean(launcher) != launcher || filepath.Base(launcher) != "bwrap" ||
+		len(digest) != sha256.Size*2 {
+		return fmt.Errorf(
+			"host %s has no authorized absolute bubblewrap launcher: %w",
+			project.Pin.Host,
+			proof.ErrUnavailable,
+		)
+	}
+	data, err := host.ReadRooted(ctx, filepath.Dir(launcher), "bwrap")
+	if err != nil {
+		return fmt.Errorf("measure bubblewrap: %w", err)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
+		return proof.ErrIntegrity
+	}
+	if _, err = host.Command(
+		ctx,
+		hostexec.CommandCall{
+			Dir: "/",
+			Argv: []string{
+				launcher,
+				"--unshare-all",
+				"--disable-userns",
+				"--die-with-parent",
+				"--cap-drop",
+				"ALL",
+				"--ro-bind",
+				"/",
+				"/",
+				"--",
+				"/bin/sh",
+				"-c",
+				"exit 0",
+			},
+		},
+	); err != nil {
+		return fmt.Errorf("host %s child isolation unavailable: %w", project.Pin.Host, err)
+	}
+	project.Isolation = &proof.ChildIsolation{Launcher: launcher, SHA256: digest}
+	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
+		if pin.Host != project.Pin.Host || !filepath.IsAbs(root) || !filepath.IsAbs(artifacts) {
+			return nil, proof.ErrForbidden
+		}
+		return []string{"/bin/sh", "-ec", `exec "$@"`, "reporter"}, nil
+	}
+	return nil
+}
+
+// WitnessOverlay measures the authorized test blobs before selection. The
+// dispatcher independently inventories the resulting detached checkout.
+func WitnessOverlay(
+	ctx context.Context,
+	hosts hostexec.Hosts,
+	pin proof.Pin,
+	base, solution string,
+	tests []string,
+) ([]*v1.ProofRecord_Overlay, error) {
+	host, err := resolveHost(hosts, pin.Host)
+	if err != nil {
+		return nil, err
+	}
+	var overlay []*v1.ProofRecord_Overlay
+	changed := false
+	for _, path := range slices.Sorted(slices.Values(tests)) {
+		if !fs.ValidPath(path) || path == "." || strings.Contains("/"+path+"/", "/.git/") {
+			return nil, proof.ErrForbidden
+		}
+		reader := proofReader{hosts}
+		object, data, found, readErr := reader.ReadProofBlob(ctx, pin.Repository, pin.Host, solution, path)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if !found {
+			return nil, proof.ErrUnavailable
+		}
+		old, _, _, readErr := reader.ReadProofBlob(ctx, pin.Repository, pin.Host, base, path)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if object == old {
+			continue
+		}
+		entry, readErr := stepGit(
+			ctx,
+			host,
+			pin.Repository,
+			"--no-replace-objects",
+			"--literal-pathspecs",
+			"ls-tree",
+			solution,
+			"--",
+			path,
+		)
+		if readErr != nil {
+			return nil, readErr
+		}
+		mode := "-rw-r--r--"
+		if strings.HasPrefix(entry, gitModeExecutable+" ") {
+			mode = "-rwxr-xr-x"
+		}
+		overlay = append(
+			overlay,
+			&v1.ProofRecord_Overlay{
+				Path:      path,
+				Operation: "write",
+				Mode:      mode,
+				Sha256:    fmt.Sprintf("%x", sha256.Sum256(data)),
+			},
+		)
+		changed = true
+	}
+	if len(tests) > 0 && !changed {
+		return nil, proof.ErrUnavailable
+	}
+	return overlay, nil
+}
+
+// ApplyWitness restores only the frozen test paths into disposable work.
+func (project *ProjectRecipes) ApplyWitness(spec proof.ActivationSpec) {
+	project.Apply = func(ctx context.Context, host hostexec.Host, root string, requested []*v1.ProofRecord_Overlay) ([]*v1.ProofRecord_Overlay, error) {
+		if spec.Solution == "" || len(requested) == 0 ||
+			!slices.EqualFunc(
+				spec.Overlay,
+				requested,
+				func(a, b *v1.ProofRecord_Overlay) bool { return proto.Equal(a, b) },
+			) {
+			return nil, proof.ErrForbidden
+		}
+		args := []string{
+			"--no-replace-objects",
+			"--literal-pathspecs",
+			"restore",
+			"--staged",
+			"--worktree",
+			"--source=" + spec.Solution,
+			"--",
+		}
+		for _, file := range requested {
+			args = append(args, file.Path)
+		}
+		if _, err := stepGit(ctx, host, root, args...); err != nil {
+			return nil, err
+		}
+		for _, file := range requested {
+			data, err := host.ReadRooted(ctx, root, file.Path)
+			if err != nil {
+				return nil, fmt.Errorf("read injected test: %w", err)
+			}
+			if fmt.Sprintf("%x", sha256.Sum256(data)) != file.Sha256 {
+				return nil, proof.ErrIntegrity
+			}
+		}
+		return requested, nil
+	}
 }

@@ -1,0 +1,709 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type activationRepository struct{ t *testing.T }
+
+func (r activationRepository) ReadProofBlob(
+	_ context.Context,
+	repo, _, commit, path string,
+) (string, []byte, bool, error) {
+	data, err := os.ReadFile(filepath.Join(repo, path))
+	if err != nil {
+		return "", nil, false, err
+	}
+	return buildWiringGit(r.t, repo, "rev-parse", commit+":"+path), data, true, nil
+}
+
+func TestProductionProofActivation(t *testing.T) {
+	st, getenv := openLimitStore(t)
+	writeRoutingFile(
+		t,
+		filepath.Join(getenv("XDG_CONFIG_HOME"), "orrery", "role-definitions.toml"),
+		roleDefinitionsText("verifier", "warden", "planner"),
+	)
+	host, _ := startSessionsHost(t, st, getenv, &recordingRouter{})
+	t.Cleanup(func() {
+		if err := host.stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	p := host.proofStages
+	if p == nil || host.broker == nil || host.pools != host.broker || host.warden == nil ||
+		!host.captures.SupportsProofRuns(host.broker) ||
+		host.proofRuns.Services.Model != p ||
+		host.proofRuns.Services.Resolver != p ||
+		host.proofRuns.Ledger != st {
+		t.Fatal("daemon did not install the broker-backed proof service")
+	}
+	var _ interpret.ReleaseStages = p
+	ctx := t.Context()
+	repo, _ := buildWiringRepo(t)
+	for _, path := range []string{proof.DeclarationPath, proof.StagePolicyPath} {
+		data, err := os.ReadFile(filepath.Join("../..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeRoutingFile(t, filepath.Join(repo, path), string(data))
+	}
+	buildWiringGit(t, repo, "add", ".orrery")
+	buildWiringGit(t, repo, "commit", "-qm", "reviewed")
+	base := buildWiringGit(t, repo, "rev-parse", "HEAD")
+	source := activationRepository{t}
+	pin, err := proof.Resolve(
+		ctx,
+		source,
+		proof.ResolveRequest{Repository: repo, Host: noticesWiringHost, Base: base, Authority: "reviewed"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, data, _, err := source.ReadProofBlob(ctx, repo, noticesWiringHost, base, proof.StagePolicyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stages, err := proof.PinStages(pin, object, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := stages.Policy(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.CheckStagePolicy(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("composition and release", func(t *testing.T) {
+		t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
+		exerciseActivation(t, p, pin, stages, policy)
+	})
+	t.Run("missing service", func(t *testing.T) {
+		missing := *p
+		missing.host = &sessionHost{}
+		if !errors.Is(missing.CheckStagePolicy(t.Context(), policy), proof.ErrUnavailable) {
+			t.Fatal("missing services accepted")
+		}
+	})
+	t.Run("retained execution", func(t *testing.T) {
+		createBuildWiringEpic(t, st, repo, base)
+		plan, planErr := p.ResolveTaskProof(
+			t.Context(),
+			enginehost.TaskProofRequest{Change: buildWiringEpic, Stage: enginehost.TaskGate, Gate: "check"},
+		)
+		if planErr != nil || !plan.Unbound {
+			t.Fatalf("retained gate %v: %v", plan, planErr)
+		}
+	})
+	t.Run("reviewed execution", func(t *testing.T) {
+		req := enginehost.TaskProofRequest{Task: "T1", Version: 1, Slot: new(uint32), Stage: enginehost.TaskCandidate}
+		task := store.ChangeTask{Seq: 1, Version: 1, Contributes: []string{"R7", "R8"}}
+		epic := store.ChangeRow{Tasks: []store.ChangeTask{task}}
+		links, linkErr := taskLinks(epic, req)
+		if linkErr != nil || !slices.Equal(links, task.Contributes) {
+			t.Fatalf("contributions %v: %v", links, linkErr)
+		}
+		req.Requirement = "R9"
+		if _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrForbidden) {
+			t.Fatal("foreign requirement")
+		}
+		req.Requirement = ""
+		epic.Tasks[0].Contributes = nil
+		if links, linkErr = taskLinks(epic, req); linkErr != nil || len(links) != 0 {
+			t.Fatal("invented canonical claim")
+		}
+		req.Item.Conclusion = "substituted"
+		if _, linkErr = taskLinks(epic, req); !errors.Is(linkErr, proof.ErrStale) {
+			t.Fatal("substituted evidence")
+		}
+	})
+	t.Run("unavailable isolation", func(t *testing.T) {
+		project := enginehost.ProjectRecipes{Hosts: p.hosts, Pin: *pin}
+		t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
+		if isolateErr := project.Isolate(t.Context()); isolateErr == nil || project.Sandbox != nil {
+			t.Fatal("accepted PATH isolation")
+		}
+	})
+}
+
+func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages *proof.StagePin) store.ChangeRow {
+	t.Helper()
+	ctx := t.Context()
+	st := p.st
+	const design = "proof-activation"
+	const contract = "test-1234567/agreement"
+	const id = "test-1234567/proof"
+	const actor = "proof-writer"
+	at := routingNow()
+	if err := st.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: actor, Dir: pin.Repository, State: "idle"}},
+		at,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateDesign(
+		ctx,
+		store.Design{ID: design, Title: "Proof", Conversation: actor, Created: at},
+	); err != nil {
+		t.Fatal(err)
+	}
+	body := func(name string) string {
+		return fmt.Sprintf(
+			`{"id":%q,"title":"Proof","repository":%q,"intent":"Measure","requirements":[{"id":"R1","text":"Output matches","item":{"conclusion":"Output matches"}}]}`,
+			name,
+			pin.Repository,
+		)
+	}
+	if err := st.ProposeContractInDesign(
+		ctx,
+		design,
+		contract,
+		store.ContractVersion{
+			Title:      "Proof",
+			Repository: pin.Repository,
+			Body:       body(contract),
+			Writer:     actor,
+			At:         at.Unix(),
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	change := &v1.DeliveryChange{
+		Id:            id,
+		Title:         "Proof",
+		Repository:    pin.Repository,
+		Host:          pin.Host,
+		Base:          pin.Base,
+		Target:        "main",
+		Reason:        "Measure",
+		Owns:          []string{"R1"},
+		Specification: body(id),
+	}
+	open := func(context.Context, string, []string) (store.AcceptedOpen, error) { return store.AcceptedOpen{}, nil }
+	plan, err := st.DecideDelivery(
+		ctx,
+		&v1.DeliveryDecideRequest{
+			Contract: contract,
+			Version:  1,
+			Action:   "plan",
+			Reason:   "Measure",
+			Proposed: &v1.DeliveryPlan{Changes: []*v1.DeliveryChange{change}},
+		},
+		"director",
+		actor,
+		at,
+		nil,
+		open,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := store.ChangeRow{
+		ID:          id,
+		Repository:  pin.Repository,
+		Title:       change.Title,
+		Base:        pin.Base,
+		Host:        pin.Host,
+		Created:     at,
+		Changed:     at,
+		Phase:       "accepted",
+		ProofPin:    pin,
+		ProofStages: stages,
+	}
+	row.Workflow.Name = store.DefaultWorkflowName
+	spec, err := store.DeliverySpecification(plan.Plan.Changes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range spec.Requirements {
+		row.Requirements = append(row.Requirements, store.RequirementOf(r))
+	}
+	if _, err = st.DecideDelivery(
+		ctx,
+		&v1.DeliveryDecideRequest{
+			Contract: contract,
+			Version:  1,
+			Plan:     plan.Plan.Revision,
+			Action:   "begin",
+			Reason:   "Measure",
+		},
+		"owner",
+		"",
+		at,
+		[]store.ChangeRow{row},
+		open,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("planned task", func(t *testing.T) { activationTask(t, p, id, pin.Base) })
+	if err = st.StartNodes(
+		ctx,
+		id,
+		[]store.NodeRun{
+			{Path: "compose", ID: "compose", Node: "compose", Kind: "integrate", Attempt: 1, Mark: 1},
+			{Path: "publish", ID: "publish", Node: "publish", Kind: "release", Attempt: 1, Mark: 2},
+		},
+		nil,
+		at,
+	); err != nil {
+		t.Fatal(err)
+	}
+	row, err = st.Epic(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+func exerciseActivation(
+	t *testing.T,
+	p *productionStages,
+	pin *proof.Pin,
+	stages *proof.StagePin,
+	policy proof.StagePolicy,
+) {
+	t.Helper()
+	ctx := t.Context()
+	row := activationChange(t, p, pin, stages)
+	req := interpret.ReleaseRequest{
+		Change:        row.ID,
+		Repository:    row.Repository,
+		Host:          row.Host,
+		Node:          "publish",
+		Attempt:       1,
+		NodeMark:      2,
+		AgreementBase: row.Base,
+		ExecutionBase: row.StoredBase,
+		Candidate:     row.StoredBase,
+		Tip:           row.Base,
+		Origin:        row.Base,
+		Branch:        "main",
+		PolicyDigest:  stages.SHA256,
+	}
+	plan, err := p.ResolveRelease(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var binding proof.StageBinding
+	for _, b := range policy.Bindings {
+		if b.Stage == "release" {
+			binding = b
+		}
+	}
+	a := plan.Authority
+	t.Run("composition", func(t *testing.T) {
+		composition := plan.Spec
+		composition.Node, composition.Generation = "compose", 1
+		for _, stage := range policy.Bindings {
+			if stage.Stage != "integrate" {
+				continue
+			}
+			key, prepareErr := p.st.PrepareStage(ctx, a, composition, stage)
+			if prepareErr != nil {
+				t.Fatal(prepareErr)
+			}
+			if key.Stage != stage.Stage || key.Activation.Key() == "" {
+				t.Fatal("no integration authority")
+			}
+			rows, inspectErr := p.InspectDelivery(ctx, a, key.Activation)
+			if inspectErr != nil || len(rows) != 0 {
+				t.Fatalf("unmeasured composition %v: %v", rows, inspectErr)
+			}
+			return
+		}
+		t.Fatal("missing integration binding")
+	})
+	k, err := p.PrepareStage(ctx, a, plan.Spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan.Solutions, []string{"accepted-claim"}) || k.Stage != "release" || k.Activation.Key() == "" ||
+		plan.Spec.PolicyDigest != stages.SHA256 ||
+		plan.Spec.Authorized.Version != 1 {
+		t.Fatal("missing reviewed release authority")
+	}
+	stale := plan.Spec
+	stale.Generation++
+	if _, err = p.PrepareStage(ctx, a, stale, binding); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("stale release generation: %v", err)
+	}
+	a.Access.Stage = k
+	if err = p.host.proofRuns.Resume(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err = p.ProveRelease(ctx, a, k, []string{"whole-lint"}); !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("missing isolation: %v", err)
+	}
+	rows, err := p.InspectDelivery(ctx, a, k.Activation)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("credit without isolation %v: %v", rows, err)
+	}
+	activationRecovery(t, p, a, plan, binding, pin)
+}
+
+type activationPlacement struct {
+	*productionStages
+	finish    bool
+	launches  int
+	decisions int
+	fence     proof.Fence
+}
+
+func (f *activationPlacement) DiscoverStage(
+	ctx context.Context,
+	a proof.RunAuthority,
+	_ proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	return f.Resolve(ctx, a, in)
+}
+
+func (f *activationPlacement) Resolve(
+	_ context.Context,
+	_ proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	m := proto.CloneOf(in.Requested)
+	m.Tree = "controlled-tree"
+	m.Coverage.Members = []string{"whole-lint"}
+	inputs := make([]*v1.ProofRecord_Input, 0, 3)
+	for _, name := range []string{"base", "candidate", "devenv"} {
+		inputs = append(
+			inputs,
+			&v1.ProofRecord_Input{
+				Name:       name,
+				Identity:   m.Coverage.Basis,
+				Sha256:     m.DeclarationSha256,
+				Provenance: "isolated checkout",
+				State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+			},
+		)
+	}
+	m.SelectionBases, m.Environment, m.Config, m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs, inputs, inputs, inputs
+	digest, err := proof.ManifestDigest(m)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	m.Digest = digest
+	return proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: in.Receiver, Requested: m}, Actual: m}, nil
+}
+func (f *activationPlacement) Decide(_ context.Context, j proof.Judgment) (*proof.Record, error) {
+	if j.Request.GetRequest().GetApplicability() != nil || j.Request.GetRequest().GetReview() != nil {
+		return activationJudgment(j.Request), nil
+	}
+	sel := j.Request.GetRequest().GetSelection()
+	if len(sel.GetObligationIds()) != 1 {
+		return nil, proof.ErrUnavailable
+	}
+	f.decisions++
+	answer := proto.CloneOf(j.Request)
+	answer.Reason = "Measure the changed lint inputs"
+	answer.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: j.Request.Id,
+			Operation: &v1.ProofRecord_Decision_Selection{
+				Selection: &v1.ProofRecord_SelectionDecision{
+					Dispositions: []*v1.ProofRecord_Disposition{
+						{ObligationId: sel.ObligationIds[0], Action: "run", Reason: answer.Reason},
+					},
+				},
+			},
+		},
+	}
+	return answer, nil
+}
+
+func (f *activationPlacement) Launch(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	w proof.RunWork,
+) (*v1.ProofRecord_Attempt, error) {
+	f.launches++
+	f.fence = w.Fence
+	c := w.Source.Inputs.Receiver
+	row := store.Capture{
+		ID:         "controlled-capture",
+		Epic:       c.Scope.Change,
+		Repository: c.Scope.Repository,
+		Commit:     c.Scope.Candidate,
+		Host:       noticesWiringHost,
+		Runner:     "local",
+		Argv:       w.Source.Inputs.Actual.Argv,
+		Limit:      60,
+		Created:    routingNow(),
+		Started:    routingNow(),
+		Holder:     "holder",
+		Grant:      "held",
+	}
+	run := store.EvidenceRun{ID: w.WardenRequest, Item: c.Requirement, Phase: c.Phase}
+	if err := f.st.BindProofPlacement(ctx, w.Fence, nil, []byte("placement"), row, run); err != nil {
+		return nil, err
+	}
+	return &v1.ProofRecord_Attempt{
+		AttemptId:  row.ID,
+		Generation: w.Generation,
+		ManifestId: w.Source.Execution.ManifestId,
+		Run:        run.ID,
+		Capture:    row.ID,
+		Host:       row.Host,
+		Consumers:  w.Source.Execution.Consumers,
+	}, nil
+}
+
+func activationJudgment(request *proof.Record) *proof.Record {
+	req := request.GetRequest()
+	answer := proto.CloneOf(request)
+	answer.Id += "/decision"
+	answer.State = v1.ProofRecord_OUTCOME_SUCCEEDED
+	answer.Reason = "The controlled report covers the selected lint member"
+	decision := &v1.ProofRecord_Decision{RequestRecordId: request.Id}
+	answer.Payload = &v1.ProofRecord_Decision_{Decision: decision}
+	if app := req.GetApplicability(); app != nil {
+		decision.Operation = &v1.ProofRecord_Decision_Applicability{
+			Applicability: &v1.ProofRecord_ApplicabilityDecision{
+				Receiver:      req.Receiver,
+				ObservationId: app.ObservationId,
+				Applicable:    answer.State,
+				Coverage:      proto.CloneOf(app.Required),
+			},
+		}
+	} else {
+		review := req.GetReview()
+		execution := &v1.ProofRecord_Verdict{
+			Outcome:        answer.State,
+			Reason:         "Completed with zero exit",
+			ObservationIds: review.ObservationIds,
+			ExpectationIds: review.ExpectationIds,
+			Members:        []string{"whole-lint"},
+		}
+		assertion := proto.CloneOf(execution)
+		assertion.Reason = "Report records no lint findings"
+		decision.Operation = &v1.ProofRecord_Decision_Review{
+			Review: &v1.ProofRecord_Verdicts{Receiver: req.Receiver, Execution: execution, Assertion: assertion},
+		}
+	}
+	return answer
+}
+
+func (f *activationPlacement) Observe(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	work proof.RunWork,
+	retain func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	if !f.finish {
+		return nil, proof.ErrUnavailable
+	}
+	path, err := store.Path(f.getenv)
+	if err != nil {
+		return nil, fmt.Errorf("test state: %w", err)
+	}
+	report := []byte("no lint findings")
+	size := int64(len(report))
+	digest := fmt.Sprintf("%x", sha256.Sum256(report))
+	blobs := filepath.Join(filepath.Dir(path), "evidence", "blobs")
+	if err = os.MkdirAll(blobs, 0700); err != nil {
+		return nil, fmt.Errorf("test blobs: %w", err)
+	}
+	if err = os.WriteFile(filepath.Join(blobs, digest+".log"), report, 0600); err != nil {
+		return nil, fmt.Errorf("test report: %w", err)
+	}
+	end := store.EvidenceCapture{LogHash: digest, LogBytes: size, At: routingNow()}
+	attempt := work.Attempt
+	if err = f.st.KeepProofCapture(
+		ctx,
+		work.Fence,
+		[]byte("placement"),
+		attempt.Capture,
+		work.WardenRequest,
+		end,
+	); err != nil {
+		return nil, fmt.Errorf("save report: %w", err)
+	}
+	const passed = v1.ProofRecord_OUTCOME_SUCCEEDED
+	out := &v1.ProofRecord_Output{Run: attempt.Run, Kind: "log", Sha256: digest, Size: &size, Integrity: passed}
+	observation := &v1.ProofRecord_Observation{
+		AttemptId:  attempt.AttemptId,
+		ManifestId: attempt.ManifestId,
+		Integrity:  passed,
+		ExitCode:   new(int32),
+		Coverage: &v1.ProofRecord_Coverage{
+			Kind:    "reported",
+			Basis:   attempt.AttemptId,
+			Members: []string{"whole-lint"},
+		},
+		Members: []*v1.ProofRecord_Member{
+			{
+				Name:    "whole-lint",
+				Witness: "whole-lint",
+				State:   passed,
+				Reason:  "no lint findings",
+				Outputs: []*v1.ProofRecord_Output{out},
+			},
+		},
+		Outputs: []*v1.ProofRecord_Output{out},
+	}
+	data, err := proto.Marshal(observation)
+	if err != nil {
+		return nil, fmt.Errorf("encode report: %w", err)
+	}
+	observation.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	record := &proof.Record{
+		Version:   proof.Version,
+		Id:        "controlled-observation",
+		RequestId: work.Source.RequestID,
+		Scope:     work.Source.Inputs.Receiver.Scope,
+		State:     passed,
+		Reason:    "controlled lint",
+		Payload:   &v1.ProofRecord_Observation_{Observation: observation},
+	}
+	if err = retain(record); err != nil {
+		return nil, fmt.Errorf("retain report: %w", err)
+	}
+	return &v1.ProofRecord_Executed{Attempt: attempt, ObservationIds: []string{record.Id}}, nil
+}
+
+func activationRecovery(
+	t *testing.T,
+	p *productionStages,
+	a proof.RunAuthority,
+	plan interpret.ReleasePlan,
+	b proof.StageBinding,
+	pin *proof.Pin,
+) {
+	t.Helper()
+	ctx := t.Context()
+	placement := &activationPlacement{productionStages: p}
+	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
+	runs.Services.Executor = placement
+	driver := enginehost.ProofStageDriver{StageService: placement, Runs: runs}
+	err := driver.RunBinding(ctx, a, plan.Spec, b, *pin, "", []string{"whole-lint"}, nil)
+	if !errors.Is(err, proof.ErrUnavailable) || placement.decisions != 1 || placement.launches != 1 {
+		t.Fatalf("controlled placement %d decisions %d launches: %v", placement.decisions, placement.launches, err)
+	}
+	authorities, err := p.st.StageRunAuthorities(ctx)
+	if err != nil || len(authorities) != 1 || authorities[0].Access.Stage != a.Access.Stage {
+		t.Fatalf("recover authority %v: %v", authorities, err)
+	}
+	work, err := runs.Services.Ownership.Recoverable(ctx, a)
+	if err != nil || len(work) != 1 || work[0].Attempt == nil || work[0].Attempt.WardenRequest != "" {
+		t.Fatalf("physical work %v: %v", work, err)
+	}
+	shared := work[0].Source
+	shared.RequestID += "/second"
+	shared.Inputs.Receiver = proto.CloneOf(shared.Inputs.Receiver)
+	shared.Inputs.Receiver.ConsumerId += "/second"
+	shared.Execution = proto.CloneOf(shared.Execution)
+	shared.Execution.Consumers = []*v1.ProofRecord_Consumer{shared.Inputs.Receiver}
+	joined, err := runs.Offer(ctx, a, []proof.MemberSet{shared})
+	if err != nil || len(joined) != 1 || joined[0].Fence != work[0].Fence || len(joined[0].Owners) != 2 ||
+		placement.launches != 1 {
+		t.Fatalf("shared attempt launches %d: %v, %v", placement.launches, joined, err)
+	}
+	stale := placement.fence
+	stale.Generation++
+	if err = p.st.KeepProofCapture(
+		ctx,
+		stale,
+		[]byte("placement"),
+		work[0].Attempt.Capture,
+		work[0].WardenRequest,
+		store.EvidenceCapture{},
+	); !errors.Is(
+		err,
+		proof.ErrStale,
+	) {
+		t.Fatalf("stale placement: %v", err)
+	}
+	if err = runs.Resume(ctx, a); !errors.Is(err, proof.ErrUnavailable) || placement.launches != 1 {
+		t.Fatalf("relaunches %d: %v", placement.launches, err)
+	}
+
+	if err = runs.Detach(ctx, a, work[0].Fence, shared.Inputs.Receiver); err != nil {
+		t.Fatal(err)
+	}
+	placement.finish = true
+	if err = runs.Resume(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	completed, err := p.InspectDelivery(ctx, a, a.Access.Stage.Activation)
+	if err != nil || len(completed) != 1 || !completed[0].Resolved() ||
+		completed[0].Verdicts.GetAssertion().GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+		placement.launches != 1 {
+		t.Fatalf("completed release verdict %v after %d starts: %v", completed, placement.launches, err)
+	}
+	if err = p.InvalidateStage(ctx, a, a.Access.Stage.Activation, "candidate replaced"); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := p.st.StageRunAuthorities(ctx)
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("retired memberships %v: %v", remaining, err)
+	}
+	if _, err = p.InspectDelivery(ctx, a, a.Access.Stage.Activation); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("retired stage inspection: %v", err)
+	}
+}
+
+func activationTask(t *testing.T, service *productionStages, id, base string) {
+	t.Helper()
+	ctx := t.Context()
+	turn, err := service.st.ClaimTurn(ctx, id, routingNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := buildWiringPlan()
+	planned.Tasks[0].Requirements = nil
+	planned.Tasks[0].Contributes = []string{"R1"}
+	if err = service.st.CompleteTurn(ctx, id, turn.Seq, planned, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	epic, err := service.st.Epic(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := epic.Tasks[0]
+	req := enginehost.TaskProofRequest{
+		Change:     id,
+		Task:       "T1",
+		Stage:      enginehost.TaskBaseline,
+		Version:    task.Version,
+		Generation: task.Generation,
+		Try:        1,
+		Slot:       new(uint32),
+		Base:       base,
+		Candidate:  base,
+		Item:       task.Evidence,
+	}
+	plan, err := service.ResolveTaskProof(ctx, req)
+	if err != nil || plan.Unbound || !slices.Equal(plan.Links, []string{"R1"}) ||
+		!slices.Equal(plan.Obligations, []string{"accepted-claim"}) {
+		t.Fatalf("contributed baseline %+v: %v", plan, err)
+	}
+	req.Stage, req.Gate = enginehost.TaskGate, "check"
+	gate, err := service.ResolveTaskProof(ctx, req)
+	if err != nil || gate.Unbound || len(gate.Links) != 0 || !slices.Contains(gate.Obligations, "whole-lint") {
+		t.Fatalf("writer gate %+v: %v", gate, err)
+	}
+	req.Generation++
+	if _, err = service.ResolveTaskProof(ctx, req); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("stale writer: %v", err)
+	}
+}

@@ -16,6 +16,9 @@ func (b *batch) claim(ctx context.Context, claim Claim) {
 	if len(claim.Argv) == 0 || current.run(ctx, claim.Argv...) {
 		current.Outputs = append(current.Outputs, claim.Evidence...)
 		current.Reason = "claim witnesses recorded for review"
+		if claim.Structured != nil && claim.Phase != "red" && !claim.Structured.SolutionReport(current.stdout) {
+			current.stop(missing, "required tests or literal not established by this command")
+		}
 		for _, witness := range claim.Witnesses {
 			state := claimWitness(claim, witness, current.stdout)
 			if state != observed {

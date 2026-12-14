@@ -110,3 +110,38 @@ func TestProofTaskGateReturn(t *testing.T) {
 		t.Fatal("lost driver granted credit on restart")
 	}
 }
+
+func TestTaskWitnessActivation(t *testing.T) {
+	slot := uint32(0)
+	req := TaskProofRequest{
+		Stage:     TaskWitness,
+		Change:    "change",
+		Task:      "T1",
+		Slot:      &slot,
+		Base:      "before",
+		Candidate: "solution",
+	}
+	freeze := func() proof.ActivationSpec {
+		t.Helper()
+		spec, err := req.activation(proof.ActivationSpec{Actor: "writer", Authority: "reviewed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+	first := freeze()
+	req.Candidate = "replacement"
+	second := freeze()
+	if first.Candidate != req.Base || second.Candidate != req.Base || first.Solution != "solution" ||
+		second.Solution != req.Candidate || first.InputDigest == second.InputDigest {
+		t.Fatalf("witness revisions %+v, %+v", first, second)
+	}
+	req.Stage, req.Witness = TaskCandidate, "first"
+	green := freeze()
+	req.Witness = "reassessed"
+	next := freeze()
+	if green.Witness != "first" || next.Witness != req.Witness || green.InputDigest == next.InputDigest ||
+		next.Candidate != second.Solution {
+		t.Fatalf("candidate decisions %+v, %+v", green, next)
+	}
+}

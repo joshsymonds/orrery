@@ -189,7 +189,7 @@ func seal(req Request, expected []Expected, result *manifest) error {
 func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error {
 	original := req
 	original.Expected = req.Recheck
-	current, err := discover(ctx, original, recipe, local(req.Root))
+	current, err := discover(ctx, original, recipe, req.execute())
 	if err != nil {
 		return err
 	}

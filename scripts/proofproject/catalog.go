@@ -108,9 +108,9 @@ func (r *Request) validateExpected(recipe proof.Recipe) error {
 func (r *Request) validateClaims() error {
 	for _, claim := range r.Claims {
 		if !hasAgreement(claim) ||
-			claim.Requirement == "" ||
+			claim.Requirement == "" && (claim.Task == "" || claim.Run == "") ||
 			claim.Phase == "" ||
-			len(claim.Witnesses) == 0 ||
+			len(claim.Witnesses) == 0 && (strings.TrimSpace(claim.Conclusion) == "" || len(claim.Argv) == 0) ||
 			(len(claim.Argv) == 0) == (len(claim.Evidence) == 0) ||
 			len(claim.Argv) > 0 && strings.TrimSpace(claim.Argv[0]) == "" {
 			return fmt.Errorf("incomplete accepted claim")

@@ -39,6 +39,9 @@ func (s *Store) AppendAuthorizedProofs(
 	access proof.Access,
 	in proof.Append,
 ) (proof.Receipt, error) {
+	if access.Stage != (proof.StageKey{}) {
+		return s.AppendStageProofs(ctx, proof.RunAuthority{Access: access}, access.Stage, in)
+	}
 	return s.appendWithStage(ctx, access, in, nil)
 }
 

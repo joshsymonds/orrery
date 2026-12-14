@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -117,7 +119,15 @@ func (graph *proofGraph) loadApplication(ctx context.Context) error {
 	if actorErr := graph.actor(ctx, graph.in.Scope.Change); actorErr != nil {
 		return actorErr
 	}
-	if authorityErr := graph.authority(ctx); authorityErr != nil {
+	if graph.access.Stage != (proof.StageKey{}) {
+		graph.owner, err = decodeOwner(graph.access.Stage)
+		if err != nil {
+			return err
+		}
+		if stageErr := graph.checkStage(ctx, false); stageErr != nil {
+			return stageErr
+		}
+	} else if authorityErr := graph.authority(ctx); authorityErr != nil {
 		return authorityErr
 	}
 	return graph.load(ctx)
@@ -164,7 +174,7 @@ func (graph *proofGraph) applicationEvidence(
 	if err := checkProofAccess(ctx, graph.access, graph.in.Scope, nil); err != nil {
 		return chain, err
 	}
-	source, err := graph.historical(ctx, app.Source.GetScope())
+	source, err := graph.applicationSource(ctx, app)
 	if err != nil {
 		return chain, err
 	}
@@ -193,7 +203,18 @@ func (graph *proofGraph) applicationEvidence(
 		return chain, proof.ErrStale
 	}
 	chain.Attempt = graph.nodes[obs.AttemptId]
-	return chain, source.verifyObservation(ctx, app, chain)
+	if verifyErr := source.verifyObservation(ctx, app, chain); verifyErr != nil {
+		return chain, verifyErr
+	}
+	chain.OwnExecution = source == graph && graph.owner != nil && chain.Attempt.GetAttempt().Capture != "" &&
+		proto.Equal(req.Receiver, app.Source) &&
+		app.SourceManifestId == app.ReceiverManifestId
+	if chain.OwnExecution {
+		stage := graph.owner.key.Stage
+		chain.NegativeControl = stage == baselineStage ||
+			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
+	}
+	return chain, nil
 }
 
 // Use the immutable run ownership and original delivery assignment only for a
@@ -384,4 +405,99 @@ func (graph *proofGraph) validateApplication(
 		return proof.ErrInvalid
 	}
 	return graph.application(req.GetRequest(), choice, applied)
+}
+
+// A stage's own measurement must retain its live owner. Historical authority
+// can never substitute for a missing placement or a retired activation.
+func (graph *proofGraph) applicationSource(
+	ctx context.Context,
+	app *v1.ProofRecord_Applicability,
+) (*proofGraph, error) {
+	if graph.owner != nil && graph.local(app.ObservationId, "observation") &&
+		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
+		return graph, nil
+	}
+	return graph.historical(ctx, app.Source.GetScope())
+}
+
+// StageReport reads the command and stdout from the same verified member.
+// The reporter's own exit is a separate measurement.
+func (s *Store) StageReport(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	consumer *proofConsumer,
+	application, observation string,
+) (proof.WitnessRun, error) {
+	var run proof.WitnessRun
+	err := s.withApplication(
+		ctx,
+		auth.Access,
+		proof.Append{Actor: auth.Access.Principal.ID, Scope: consumer.Scope},
+		func(ctx context.Context, graph *proofGraph) error {
+			if graph.owner == nil || graph.owner.spec.Claim == nil {
+				return proof.ErrForbidden
+			}
+			if err := graph.checkApplied(ctx, application, consumer); err != nil {
+				return err
+			}
+			run.Applicability = graph.nodes[application]
+			if !slices.Equal(run.Applicability.GetResult().GetApplicability().ObservationIds, []string{observation}) ||
+				!graph.local(observation, "observation") {
+				return proof.ErrForbidden
+			}
+			run.Observation = graph.nodes[observation]
+			obs := run.Observation.GetObservation()
+			if obs.Truncated || len(obs.Members) != 1 || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+				obs.ExitCode == nil ||
+				*obs.ExitCode != 0 {
+				return proof.ErrIntegrity
+			}
+			run.Attempt = graph.nodes[obs.AttemptId]
+			run.Manifest = graph.nodes[obs.ManifestId]
+			side, err := graph.applicationSide(consumer, obs.ManifestId)
+			if err != nil {
+				return err
+			}
+			run.Expectation = side.Expectation
+			return graph.readCommand(ctx, auth, &run)
+		},
+	)
+	return run, err
+}
+
+func (graph *proofGraph) readCommand(ctx context.Context, auth proof.RunAuthority, run *proof.WitnessRun) error {
+	var err error
+	obs := run.Observation.GetObservation()
+	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: auth.Access}
+	var command struct {
+		Argv []string `json:"argv"`
+		Exit *int32   `json:"exitCode"`
+	}
+	for _, out := range obs.Members[0].Outputs {
+		switch {
+		case strings.HasSuffix(out.Name, "-stdout"):
+			if run.Output != nil {
+				return proof.ErrConflict
+			}
+			run.Output = out
+			run.Report, err = view.bytes(ctx, run.Observation, out)
+			if err != nil {
+				return err
+			}
+		case strings.HasSuffix(out.Name, "-command"):
+			data, readErr := view.bytes(ctx, run.Observation, out)
+			if readErr != nil {
+				return readErr
+			}
+			if command.Exit != nil || json.Unmarshal(data, &command) != nil || command.Exit == nil {
+				return proof.ErrIntegrity
+			}
+		}
+	}
+	if run.Output == nil || command.Exit == nil || !slices.Equal(command.Argv, graph.owner.item.Capture) {
+		return proof.ErrIntegrity
+	}
+	run.Current, run.Complete = true, true
+	run.CommandExit = command.Exit
+	return nil
 }

@@ -63,6 +63,7 @@ type TaskProofPlan struct {
 	Authority   proof.RunAuthority
 	Binding     proof.StageBinding
 	Obligations []string
+	Links       []string
 }
 
 // TaskPlan resolves a policy before a gate is installed or evidence is credited.
@@ -100,6 +101,22 @@ func (req TaskProofRequest) activation(spec proof.ActivationSpec) (proof.Activat
 	spec.Change, spec.ExecutionBase, spec.Candidate = req.Change, req.Base, req.Candidate
 	spec.Task, spec.TaskVersion, spec.Try, spec.Slot = req.Task, req.Version, req.Try, req.Slot
 	spec.Attempt, spec.Generation, spec.Round = req.Rerun, req.Generation, req.Round
+	if req.Task != "" && req.Stage != TaskGate {
+		item, encodeErr := json.Marshal(req.Item)
+		if encodeErr != nil {
+			return spec, fmt.Errorf("encode task evidence: %w", encodeErr)
+		}
+		spec.TaskStage, spec.Requirement, spec.EvidenceRun = req.Stage, req.Requirement, req.Run
+		spec.EvidenceDigest = fmt.Sprintf("%x", sha256.Sum256(item))
+	}
+	switch req.Stage {
+	case TaskGate:
+		spec.WriterStep, spec.Provisional = req.Step, true
+	case TaskWitness:
+		spec.Candidate, spec.Solution = req.Base, req.Candidate
+	case TaskCandidate:
+		spec.Witness = req.Witness
+	}
 	if req.Amendment != 0 {
 		spec.Node = fmt.Sprintf("amendment/%s/A%d", req.Requirement, req.Amendment)
 	}
@@ -111,6 +128,26 @@ func (req TaskProofRequest) activation(spec proof.ActivationSpec) (proof.Activat
 func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest, plan *TaskProofPlan) (string, error) {
 	if plan == nil || plan.Unbound || req.Item.AfterRelease || s.StageService == nil {
 		return "", proof.ErrUnavailable
+	}
+	if req.Requirement == "" && len(plan.Links) > 0 {
+		var keys []string
+		for _, link := range plan.Links {
+			if link == "" {
+				return "", proof.ErrInvalid
+			}
+			linked := req
+			linked.Requirement = link
+			sub, err := s.TaskPlan(ctx, linked)
+			if err != nil {
+				return "", err
+			}
+			key, err := s.RequireTaskProof(ctx, linked, sub)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", link, err)
+			}
+			keys = append(keys, key)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q", keys)))), nil
 	}
 	spec, err := req.activation(plan.Spec)
 	if err != nil {
@@ -135,7 +172,7 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 		return key.Key(), checkErr
 	}
 	if req.Stage == TaskWitness {
-		return witnessIdentity(key, rows), nil
+		return proof.WitnessIdentity(key, rows), nil
 	}
 	return key.Key(), nil
 }
@@ -237,6 +274,26 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 // candidate before it may receive credit. The observation at task start
 // remains available to the driver as a link only.
 func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, plan *TaskProofPlan) error {
+	if plan == nil {
+		return proof.ErrUnavailable
+	}
+	if req.Requirement == "" && len(plan.Links) > 0 {
+		for _, id := range plan.Links {
+			if id == "" {
+				return proof.ErrInvalid
+			}
+			linked := req
+			linked.Requirement = id
+			sub, err := s.TaskPlan(ctx, linked)
+			if err != nil {
+				return err
+			}
+			if err = s.RequireSolution(ctx, linked, sub); err != nil {
+				return fmt.Errorf("%s: %w", id, err)
+			}
+		}
+		return nil
+	}
 	witness := req
 	witness.Stage = TaskWitness
 	before, err := s.TaskPlan(ctx, witness)
@@ -247,19 +304,16 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	if err != nil {
 		return fmt.Errorf("pre-fix witness: %w", err)
 	}
-	_, err = s.RequireTaskProof(ctx, req, plan)
+	candidate := *plan
+	candidate.Spec.Claim, candidate.Spec.ClaimBasis = before.Spec.Claim, before.Spec.ClaimBasis
+	_, err = s.RequireTaskProof(ctx, req, &candidate)
 	return err
 }
 
-// Reassessment on the same tree can replace a verdict. Bind candidate
-// credit to the exact pre-fix decisions as well as to the test inputs.
-func witnessIdentity(key proof.StageKey, rows []proof.StageProgress) string {
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if row.Key == key {
-			ids = append(ids, row.VerdictID)
-		}
+// WitnessInputs returns the frozen request before assertion identification.
+func (req TaskProofRequest) WitnessInputs(spec proof.ActivationSpec) (proof.ActivationSpec, error) {
+	if req.Stage != TaskWitness {
+		return spec, proof.ErrInvalid
 	}
-	slices.Sort(ids)
-	return fmt.Sprintf("%s/%x", key.Key(), sha256.Sum256([]byte(fmt.Sprintf("%q", ids))))
+	return req.activation(spec)
 }

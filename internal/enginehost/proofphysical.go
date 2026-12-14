@@ -46,6 +46,8 @@ type ProofCheck struct {
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
 // across broker reoffers and the current fence for grant reclamation.
 type ProofPlacement struct {
+	command     []string
+	Broker      *brokerPlacement         `json:"broker,omitempty"`
 	ExchangeDir string                   `json:"exchangeDir,omitempty"`
 	Row         store.Capture            `json:"-"`
 	Initial     *v1.ProofRecord_Attempt  `json:"initial"`
@@ -60,6 +62,62 @@ type ProofPlacement struct {
 	Launch      string                   `json:"launch"`
 	Requested   *v1.ProofRecord_Manifest `json:"requested"`
 	Actual      *v1.ProofRecord_Manifest `json:"actual"`
+}
+
+type brokerPlacement struct {
+	Grant   string
+	Members []grants.Member
+	Placed  grants.Candidate
+}
+
+func (p ProofPlacement) grantID() string {
+	if p.Broker != nil {
+		return p.Broker.Grant
+	}
+	return p.Fence.GrantID
+}
+
+func (b brokerPlacement) valid(origin string) bool {
+	if origin == "" || b.Grant == "" || len(b.Members) == 0 ||
+		(b.Placed.Machine != "" && b.Placed.Machine != origin) || b.Placed.Runner != "" {
+		return false
+	}
+	for _, m := range b.Members {
+		if m.Host != origin || m.Pool == "" || m.Name == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (p ProofPlacement) authorized() bool {
+	attempt := p.Current
+	if attempt == nil || attempt.Host == "" || p.Launch == "" || p.Environment == "" || p.Holder == "" {
+		return false
+	}
+	if p.Broker != nil {
+		return p.Broker.valid(p.Origin) && attempt.Host == p.Origin && proto.Equal(attempt, p.Initial) &&
+			p.Fence == (fleet.AttemptFence{}) && attempt.WardenRequest == "" && attempt.WardenWork == "" && attempt.WardenAttempt == ""
+	}
+	return p.ruledAuthority()
+}
+func (p ProofPlacement) ruledAuthority() bool {
+	a := p.Current
+	return completeFence(p.Fence) && p.Fence.GrantID != "" && a.WardenRequest != "" &&
+		a.WardenRequest == p.Fence.RequestID && a.WardenAttempt == p.Fence.AttemptID && a.Host == p.Fence.Machine.MachineId && a.WardenWork == a.Capture
+}
+
+// SupportsProofRuns checks the capture host uses the selected admission authority.
+func (c *Captures) SupportsProofRuns(pools PoolCommands) bool {
+	return c != nil && proofPools(pools) && c.captures.pools == pools
+}
+
+func proofPools(pools PoolCommands) bool {
+	if FleetRuled(pools) {
+		return ingressOf(pools) != nil
+	}
+	b, ok := pools.(*grants.Broker)
+	return ok && b != nil
 }
 
 // ProofCheckStore resolves only live, authorized work from its immutable source.
@@ -158,7 +216,7 @@ func (p *ProofPhysical) resolve(
 	if err := validateProofSource(ctx, auth, work); err != nil {
 		return nil, err
 	}
-	if p.Store == nil || p.Captures == nil || ingressOf(p.Captures.captures.pools) == nil {
+	if p.Store == nil || p.Captures == nil || !proofPools(p.Captures.captures.pools) {
 		return nil, proof.ErrUnavailable
 	}
 	if err := p.live(ctx, auth, work); err != nil {
@@ -168,7 +226,8 @@ func (p *ProofPhysical) resolve(
 	if err != nil {
 		return nil, fmt.Errorf("load check: %w", err)
 	}
-	if !saved.matchesSource(work) {
+	if !saved.matchesSource(work) ||
+		(saved.Initial != nil && (saved.Broker != nil) == FleetRuled(p.Captures.captures.pools)) {
 		return nil, proof.ErrStale
 	}
 	check := &physicalCheck{
@@ -222,7 +281,7 @@ func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string
 		Limit:      spec.Limit,
 		Created:    spec.Arrived,
 		Holder:     check.saved.Holder,
-		Grant:      check.saved.Fence.GrantID,
+		Grant:      check.saved.grantID(),
 	}
 	if row.Runner == "" {
 		row.Runner = localRunnerName
@@ -283,11 +342,8 @@ func (check *physicalCheck) matches(row *store.Capture, origin string) bool {
 	return src.Initial.Run == check.spec.RunID && src.Current.GetRun() == check.spec.RunID &&
 		src.Initial.Generation == check.work.Generation &&
 		src.Initial.Capture == row.ID && src.Current.GetCapture() == row.ID &&
-		src.Current.WardenAttempt == src.Fence.AttemptID &&
-		src.Current.WardenRequest == src.Fence.RequestID &&
-		src.Fence.GrantID != "" &&
-		completeFence(src.Fence) &&
-		src.Holder != "" &&
+		src.authorized() && src.Current.Generation == check.work.Generation &&
+		src.Current.AttemptId == row.ID && src.Current.ManifestId == check.work.Source.Execution.ManifestId &&
 		origin == src.Origin &&
 		row.Runner == src.Runner
 }
@@ -364,15 +420,31 @@ func (check *physicalCheck) apply(ctx context.Context) error {
 
 func (check *physicalCheck) bind(
 	ctx context.Context,
+	held grants.Grant,
 	reservation *grants.Reservation,
 	plan gatePlan,
 	run gateRun,
 	env []string,
 ) error {
+	var fence fleet.AttemptFence
+	var broker *brokerPlacement
+	var adapter, machine, workID string
 	if reservation == nil {
-		return fleet.ErrRulingsUnavailable
+		if FleetRuled(check.capture.pools) || held.Fleet != nil || held.Provenance != nil {
+			return fleet.ErrRulingsUnavailable
+		}
+		machine = check.capture.hostName
+		broker = &brokerPlacement{held.ID, slices.Clone(held.Members), held.Placed}
+		if !broker.valid(machine) || (check.saved.Initial != nil && check.saved.grantID() != held.ID) {
+			return proof.ErrStale
+		}
+	} else {
+		fence = reservation.Use.Attempt
+		if held.Fleet != reservation || !matchesUse(reservation.Use, fence.RequestID, held.ID) {
+			return fleet.ErrStaleRuling
+		}
+		machine, adapter, workID = fence.Machine.MachineId, reservation.Route.Runner, check.capture.row.ID
 	}
-	fence := reservation.Use.Attempt
 	row := check.capture.row
 	src := check.work.Source
 	attempt := &v1.ProofRecord_Attempt{
@@ -381,14 +453,15 @@ func (check *physicalCheck) bind(
 		ManifestId:    src.Execution.ManifestId,
 		WardenRequest: fence.RequestID,
 		WardenAttempt: fence.AttemptID,
-		WardenWork:    row.ID,
+		WardenWork:    workID,
 		Run:           check.spec.RunID,
 		Capture:       row.ID,
 		Consumers:     src.Execution.Consumers,
-		Host:          fence.Machine.MachineId,
+		Host:          machine,
 	}
 	next := ProofPlacement{
 		Row:         *row,
+		command:     run.Argv,
 		ExchangeDir: check.exchangeDir,
 		Initial:     check.saved.Initial,
 		Current:     attempt,
@@ -397,7 +470,8 @@ func (check *physicalCheck) bind(
 		Directory:   check.dir,
 		Origin:      check.capture.hostName,
 		Runner:      row.Runner,
-		Adapter:     reservation.Route.Runner,
+		Adapter:     adapter,
+		Broker:      broker,
 		Environment: signalIdentity(env...),
 		Launch: signalIdentity(
 			plan.program,
@@ -613,15 +687,19 @@ const (
 func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, error) {
 	attempt := check.saved.Current
 	result := check.result
-	if result.grant != "" && result.grant != check.saved.Fence.GrantID {
+	if result.grant != "" && result.grant != check.saved.grantID() {
 		return nil, proof.ErrStale
+	}
+	basis, actor := attempt.WardenAttempt, "warden"
+	if check.saved.Broker != nil {
+		basis, actor = attempt.AttemptId, "broker"
 	}
 	src := check.work.Source
 	obs := &v1.ProofRecord_Observation{
 		AttemptId:  attempt.AttemptId,
 		ManifestId: attempt.ManifestId,
 		Integrity:  proofIntact,
-		Coverage:   &v1.ProofRecord_Coverage{Kind: "reported", Basis: attempt.WardenAttempt},
+		Coverage:   &v1.ProofRecord_Coverage{Kind: "reported", Basis: basis},
 	}
 	check.kept = store.EvidenceCapture{
 		Exit:     result.Exit,
@@ -647,16 +725,16 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 		unknown = append(unknown, "CPU cost unknown")
 	}
 	return &proof.Record{
-		Id:        "observation-" + signalIdentity(attempt.Run, attempt.WardenAttempt, obs.Digest),
+		Id:        "observation-" + signalIdentity(attempt.Run, basis, obs.Digest),
 		Version:   proof.Version,
 		RequestId: src.RequestID,
 		Scope:     src.Inputs.Receiver.Scope,
-		Actor:     "warden",
+		Actor:     actor,
 		State:     state,
 		Reason: fmt.Sprintf(
 			"grant %s attempt %s host %s runner %s adapter %s launch %s environment %s",
-			check.saved.Fence.GrantID,
-			attempt.WardenAttempt,
+			check.saved.grantID(),
+			basis,
 			attempt.Host,
 			check.saved.Runner,
 			check.saved.Adapter,
@@ -897,7 +975,7 @@ func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
 
 func (saved ProofPlacement) matchesSource(work proof.RunWork) bool {
 	if saved.Initial == nil {
-		return work.Attempt == nil && saved.Current == nil && saved.Fence.GrantID == ""
+		return work.Attempt == nil && saved.Current == nil && saved.grantID() == ""
 	}
 	return (work.Attempt == nil || proto.Equal(saved.Initial, work.Attempt)) &&
 		proto.Equal(saved.Actual, work.Source.Inputs.Actual) &&

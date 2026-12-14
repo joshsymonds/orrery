@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -46,6 +47,15 @@ func (s *ProofRunStore) mutate(
 	arg any,
 	apply func(*runMutation) error,
 ) (proof.Reservation, error) {
+	key := event.Authority.Access.Stage
+	if key != (proof.StageKey{}) {
+		if key.Key() == "" || event.Write.WriteID == "" {
+			return proof.Reservation{}, proof.ErrInvalid
+		}
+		event.Write.WriteID = stageWritePrefix + key.Key() + "/" + event.Write.WriteID
+	} else if strings.HasPrefix(event.Write.WriteID, stageWritePrefix) {
+		return proof.Reservation{}, proof.ErrForbidden
+	}
 	digest, err := submissionDigest(&event.Write)
 	if err != nil {
 		return proof.Reservation{}, err
@@ -70,6 +80,13 @@ func (s *ProofRunStore) mutate(
 	err = s.Ledger.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		mutation := &runMutation{proofGraph: runGraph(db, event.Write), auth: auth, fence: event.Fence}
 		mutation.runOp = op
+		if key.Key() != "" {
+			owner, decodeErr := decodeOwner(key)
+			if decodeErr != nil {
+				return decodeErr
+			}
+			mutation.owner, mutation.access, mutation.reads = owner, auth.Access, s.Ledger.proofReads
+		}
 		receipt, writeErr := mutation.append(ctx, proofHash(data))
 		if writeErr != nil {
 			return writeErr
@@ -163,6 +180,7 @@ func (mutation *runMutation) record(id string) *proof.Record {
 // The unique index compares this canonical description byte for byte. Preserve
 // requested inputs even when the resolver found a different physical manifest.
 type reservationIdentity struct {
+	Stage             string   `json:"stage,omitempty"`
 	Requested         []byte   `json:"requested"`
 	Actual            []byte   `json:"actual"`
 	Unknowns          []string `json:"unknowns"`
@@ -219,6 +237,7 @@ func (mutation *runMutation) identity(set proof.MemberSet) (string, error) {
 		return "", fmt.Errorf("encode reviewed policy: %w", err)
 	}
 	key := reservationIdentity{
+		Stage:             mutation.auth.Access.Stage.Key(),
 		Policy:            proofHash(policy),
 		AuthorizedVersion: mutation.in.Scope.Authorized.Version,
 		AuthorizedPlan:    mutation.in.Scope.Authorized.Plan,

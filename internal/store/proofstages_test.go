@@ -363,3 +363,156 @@ func stageRestart(t *testing.T) {
 		t.Fatal("old plan still live")
 	}
 }
+
+func TestStageReservationAuthority(t *testing.T) {
+	ctx := t.Context()
+	f, auth, spec, binding := stageFixture(t)
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", spec.Change)
+	key, err := f.store.PrepareStage(ctx, auth, spec, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.Access.Stage, auth.Isolation = key, spec.Repository
+	receiver := &proofConsumer{
+		Scope:       f.scope,
+		Task:        spec.Task,
+		TaskVersion: 1,
+		TaskTry:     1,
+		Slot: proto.Uint32(
+			0,
+		),
+		Requirement: "R7",
+		Obligation:  "manual",
+		Expectation: "links",
+		Phase:       "green",
+		ConsumerId:  key.Key(),
+	}
+	recipe := f.pin.Effective.Recipes[0]
+	m := &v1.ProofRecord_Manifest{Recipe: recipe.ID, Directory: recipe.Directory, Argv: recipe.Argv,
+		DeclarationSha256: f.pin.SHA256, Tree: "tree", Digest: "resolved",
+		Coverage: &v1.ProofRecord_Coverage{Members: []string{"docs"}}}
+	manifest := f.node("manifest")
+	manifest.Payload = &v1.ProofRecord_Manifest_{Manifest: m}
+	ex := &v1.ProofRecord_Execution{
+		ManifestId: manifest.Id,
+		Consumers:  []*proofConsumer{receiver},
+		Members:    []string{"docs"},
+		Generation: 1,
+	}
+	request := f.node("request")
+	request.RequestId = request.Id
+	request.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Receiver: receiver, Operation: &v1.ProofRecord_Request_Execution{Execution: ex}}}
+	event := proof.RunEvent{Authority: auth, Write: f.submission("reserve", 0, manifest, request)}
+	set := proof.MemberSet{RequestID: request.Id, Execution: ex, Inputs: proof.ResolvedInputs{
+		InputRequest: proof.InputRequest{Receiver: receiver, Requested: m}, Actual: m}}
+	runs := &ProofRunStore{Ledger: f.store}
+	res, err := runs.ReserveOrJoin(ctx, event, set)
+	if err != nil || !res.Created {
+		t.Fatalf("stage reservation %+v: %v", res, err)
+	}
+	check := func(a proof.RunAuthority, count int) {
+		t.Helper()
+		work, recoverErr := runs.Recoverable(ctx, a)
+		if recoverErr != nil || len(work) != count {
+			t.Fatalf("recovered %v, want %d: %v", work, count, recoverErr)
+		}
+	}
+	check(auth, 1)
+	ordinary := auth
+	ordinary.Access.Stage = proof.StageKey{}
+	check(ordinary, 0)
+	proofExec(t, f.store, "UPDATE epic_tasks SET generation=generation+1 WHERE epic=?", spec.Change)
+	check(auth, 0)
+	if _, err = runs.ReserveOrJoin(ctx, event, set); err == nil {
+		t.Fatal("replayed stale stage reservation")
+	}
+}
+
+func TestTaskOnlyClaimAuthority(t *testing.T) {
+	f, auth, s, binding := stageFixture(t)
+	ctx := t.Context()
+	key, err := f.store.PrepareStage(ctx, auth, s, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &proofConsumer{
+		Scope:       f.scope,
+		Task:        s.Task,
+		TaskVersion: 1,
+		TaskTry:     1,
+		Slot:        s.Slot,
+		Phase:       "green",
+		ConsumerId:  "links",
+		Obligation:  "manual",
+		Expectation: "links",
+	}
+	check := func() error {
+		return f.store.stageTransaction(ctx, auth, key, nil, func(g *proofGraph) error {
+			// Exercise receiver validation separately from policy registration.
+			if g.taskOnly(c) {
+				t.Fatal("composition granted task-only authority")
+			}
+			g.owner.key.Stage = "task-candidate"
+			g.owner.spec.TaskStage = g.owner.key.Stage
+			g.owner.spec.Requirement = c.Requirement
+			g.owner.spec.EvidenceRun = "run"
+			g.owner.spec.EvidenceDigest = proofHash([]byte(traceJSON(t, g.owner.item)))
+			return g.consumer(ctx, c)
+		})
+	}
+	if err = check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Requirement = "R7"
+	if check() == nil {
+		t.Fatal("unlinked task claimed delivery")
+	}
+	proofExec(t, f.store, "INSERT INTO epic_task_contributes VALUES (?,1,1,'R7')", s.Change)
+	if err = check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Requirement = ""
+	if check() == nil {
+		t.Fatal("contributor omitted its link")
+	}
+	proofExec(t, f.store, "DELETE FROM epic_task_contributes WHERE epic=?", s.Change)
+	item := runItem()
+	item.Conclusion = "substitution"
+	proofExec(t, f.store, "UPDATE epic_tasks SET evidence=? WHERE epic=?", traceJSON(t, item), s.Change)
+	if check() == nil {
+		t.Fatal("changed conclusion retained authority")
+	}
+}
+
+func TestSolutionWitnessIdentity(t *testing.T) {
+	solution := proof.ActivationSpec{
+		TaskStage:      "task-candidate",
+		ExecutionBase:  "base",
+		Candidate:      "solution",
+		EvidenceRun:    "green",
+		EvidenceDigest: "item",
+		Requirement:    "R7",
+		Witness:        "decision",
+		Slot:           new(uint32),
+	}
+	before := solution
+	before.TaskStage, before.Candidate, before.Solution, before.Witness = witnessStage, "base", "solution", ""
+	if !matchingWitness(before, solution) {
+		t.Fatal("matching pre-fix evidence rejected")
+	}
+	for name, change := range map[string]func(*proof.ActivationSpec){
+		"run":      func(s *proof.ActivationSpec) { s.EvidenceRun = "foreign" },
+		"evidence": func(s *proof.ActivationSpec) { s.EvidenceDigest = "different" },
+		"claim":    func(s *proof.ActivationSpec) { s.Requirement = "R8" },
+		"base":     func(s *proof.ActivationSpec) { s.Candidate = "later" },
+		"solution": func(s *proof.ActivationSpec) { s.Solution = "other" },
+		"slot":     func(s *proof.ActivationSpec) { s.Slot = nil },
+	} {
+		stale := before
+		change(&stale)
+		if matchingWitness(stale, solution) {
+			t.Errorf("accepted substituted %s", name)
+		}
+	}
+}
