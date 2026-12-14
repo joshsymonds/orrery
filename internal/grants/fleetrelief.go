@@ -444,9 +444,7 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 		return fleet.ErrStaleRuling
 	}
 	result := outcome.Result
-	if result.GetAttemptId() != claim.Attempt.AttemptID || result.GetLeaseId() != claim.Attempt.LeaseID ||
-		!proto.Equal(result.GetMachine(), claim.Attempt.Machine) ||
-		result.GetOutcome() == fleetv1.FleetOutcome_FLEET_OUTCOME_UNSPECIFIED {
+	if !matchesClaimResult(claim.Attempt, result) {
 		return fleet.ErrStaleRuling
 	}
 	now := b.now()
@@ -468,6 +466,12 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 		b.rulings.Notify(ctx, fleet.Arrival)
 	}
 	return nil
+}
+
+func matchesClaimResult(owner fleet.AttemptFence, result *fleetv1.FleetResult) bool {
+	return result.GetAttemptId() == owner.AttemptID && result.GetLeaseId() == owner.LeaseID &&
+		proto.Equal(result.GetMachine(), owner.Machine) &&
+		result.GetOutcome() != fleetv1.FleetOutcome_FLEET_OUTCOME_UNSPECIFIED
 }
 
 func unresolvedOwner(state store.FleetRestore, claim fleet.AttemptClaim) (reliefOwner, error) {
