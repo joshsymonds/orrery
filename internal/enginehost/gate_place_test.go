@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -543,5 +544,55 @@ func TestRemoteOnlyRejectsLocalGrant(t *testing.T) {
 		if _, err := c.place(grants.Grant{Placed: placed}); err == nil {
 			t.Errorf("accepted %+v", placed)
 		}
+	}
+}
+
+func TestRemoteOnlyContractPlacement(t *testing.T) {
+	t.Parallel()
+	repo, base := placeBase(t)
+	st := epicTestStore(t)
+	ctx := t.Context()
+	at := time.Unix(1700000000, 0)
+	if err := st.CreateEpic(ctx, store.ChangeRow{
+		ID: placeEpic, Repository: repo, Base: base, Title: "Restrict checks", Intent: "Exercise placement",
+		Care: "serious", Phase: "accepted", Checks: "verify usage\nplacement: remote-only\ncheck", Created: at, Changed: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: nodeCheckStepID, Dir: repo, State: "working", Kind: store.KindStep},
+		store.StepAdd{ID: nodeCheckStepID, Agent: "integrator", Prompt: "merge", Schema: stepLoopSchema, Workspace: repo,
+			Epic: placeEpic, Revision: base, DoneValue: "done"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	host := hostexec.NewLocal()
+	env := startingGateEnviron(t)
+	cmd := CommandRuns{cfg: CommandRunsConfig{Store: st, Environ: env}}
+	run := store.CommandRun{ID: 1, Host: placeHostName, Caller: nodeCheckStepID, Repository: repo, Dir: repo, Argv: placeGateArgv()}
+	req, err := cmd.request(ctx, run, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := evidenceCapture{placement: st, epic: placeEpic, host: host}.captureGate(repo, "test", evidence.Item{}, nil)
+	step := stepRun{stepRunConfig: stepRunConfig{store: st, host: host}}
+	for _, tc := range []struct {
+		run gateRun
+		req grants.Request
+	}{
+		{cmd.gateOf(run, host, nil), req},
+		{capture, grants.Request{Epic: placeEpic, Kind: grants.KindCapture, Routes: wantRoutes()[:1]}},
+		{step.doneGateRun(1), grants.Request{Epic: placeEpic, Kind: grants.KindStepGate}},
+	} {
+		if err := tc.run.restrictPlacement(ctx, nil, &tc.req); err != nil {
+			t.Fatal(err)
+		}
+		if !tc.req.RemoteOnly || len(tc.req.Routes) == 0 {
+			t.Fatalf("missing placement for %+v", tc.req)
+		}
+	}
+	deploy := grants.Request{Epic: placeEpic, Command: placeReleaseArgv()}
+	if err := capture.restrictPlacement(ctx, nil, &deploy); err != nil || deploy.RemoteOnly {
+		t.Fatalf("deployment changed: %v %+v", err, deploy)
 	}
 }
