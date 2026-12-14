@@ -1,0 +1,622 @@
+package enginehost
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+const (
+	exchangeDirMode  = 0700
+	exchangeFileMode = 0600
+)
+
+// ProjectRecipes is constructed by trusted preparation for a receiving stage.
+// Sandbox runs the reviewed argv from the immutable pin, isolating child
+// commands from the exchange files. It must support the selected host.
+type ProjectRecipes struct {
+	Hosts        hostexec.Hosts
+	Stage        proof.StageKey
+	Pin          proof.Pin
+	Expected     []proof.RecipeExpected
+	Claims       []proof.RecipeClaim
+	Sandbox      func(pin proof.Pin, root, artifacts string) ([]string, error)
+	Apply        func(context.Context, hostexec.Host, string, []*v1.ProofRecord_Overlay) ([]*v1.ProofRecord_Overlay, error)
+	Limit        int64
+	Arrived      time.Time
+	AfterRelease bool
+}
+
+var _ proof.StageDiscovery = ProjectRecipes{}
+var _ proof.RecipeMaterializer = ProjectRecipes{}
+var _ proof.InputResolver = ProjectRecipes{}
+
+type projectExchange struct {
+	project ProjectRecipes
+	req     proof.RecipeRequest
+	recipe  proof.Recipe
+}
+
+func (project ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, error) {
+	var exchange projectExchange
+	scope := in.Receiver.GetScope()
+	manifest := in.Requested
+	if project.Hosts == nil || project.Sandbox == nil || scope.GetRepository() != project.Pin.Repository ||
+		scope.GetCandidate() == "" ||
+		scope.Base == "" ||
+		manifest.GetCoverage().GetBasis() != scope.Base ||
+		manifest.GetDeclarationSha256() != project.Pin.SHA256 {
+		return exchange, proof.ErrForbidden
+	}
+	if err := project.Pin.Validate(); err != nil {
+		return exchange, fmt.Errorf("review: %w", err)
+	}
+	for _, recipe := range project.Pin.Effective.Recipes {
+		if recipe.ID != manifest.Recipe {
+			continue
+		}
+		if !slices.Equal(recipe.Argv, manifest.Argv) || recipe.Directory != manifest.Directory ||
+			len(recipe.Discovery) != 1 {
+			return exchange, proof.ErrIntegrity
+		}
+		req := proof.RecipeRequest{
+			Version:           proof.Version,
+			Pin:               project.Pin,
+			DeclarationSHA256: project.Pin.SHA256,
+			Base:              scope.Base,
+			Candidate:         scope.Candidate,
+			Phase:             manifest.Coverage.Kind,
+			Manifest:          manifest,
+			Claims:            project.Claims,
+		}
+		req.Expected = project.expectations(recipe.ID, req.Phase)
+		if len(req.Expected) == 0 {
+			return exchange, proof.ErrInvalid
+		}
+		return projectExchange{project, req, recipe}, nil
+	}
+	return exchange, proof.ErrInvalid
+}
+
+// DiscoverStage resolves the configured receiving stage only.
+func (project ProjectRecipes) DiscoverStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	if key.Key() == "" || key != project.Stage {
+		return proof.ResolvedInputs{}, proof.ErrStale
+	}
+	var stage proof.ActivationSpec
+	if err := json.Unmarshal([]byte(key.Activation.Identity()), &stage); err != nil {
+		return proof.ResolvedInputs{}, fmt.Errorf("stage identity: %w", err)
+	}
+	scope := in.Receiver.GetScope()
+	if stage.Candidate != scope.GetCandidate() || stage.Change != scope.GetChange() ||
+		stage.Repository != scope.GetRepository() ||
+		stage.Host != project.Pin.Host ||
+		stage.DeclarationDigest != project.Pin.SHA256 {
+		return proof.ResolvedInputs{}, proof.ErrStale
+	}
+	return project.Resolve(ctx, auth, in)
+}
+
+// Materialize rechecks selection before returning the reviewed recipe.
+func (project ProjectRecipes) Materialize(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	id string,
+	in proof.ResolvedInputs,
+) (proof.Recipe, error) {
+	actual, err := project.DiscoverStage(ctx, auth, key, in.InputRequest)
+	if err != nil {
+		return proof.Recipe{}, err
+	}
+	if !proto.Equal(actual.Actual, in.Actual) || id != actual.Actual.Recipe {
+		return proof.Recipe{}, proof.ErrStale
+	}
+	exchange, err := project.exchange(in.InputRequest)
+	return exchange.recipe, err
+}
+
+// Resolve inventories a fresh detached candidate on every call.
+func (project ProjectRecipes) Resolve(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	resolved, _, err := project.discover(ctx, auth, in)
+	return resolved, err
+}
+
+func (project ProjectRecipes) discover(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, projectExchange, error) {
+	var exchange projectExchange
+	// The ledger persists both requested and observed manifests. Keep a
+	// caller's unsigned discovery template immutable and seal a private copy.
+	digest, digestErr := proof.ManifestDigest(in.Requested)
+	if digestErr != nil {
+		return proof.ResolvedInputs{}, exchange, fmt.Errorf("requested inputs: %w", digestErr)
+	}
+	if in.Requested.Digest != "" && in.Requested.Digest != digest {
+		return proof.ResolvedInputs{}, exchange, proof.ErrIntegrity
+	}
+	in.Requested = proto.CloneOf(in.Requested)
+	in.Requested.Digest = digest
+	inspect := proof.InspectInputs(
+		func(ctx context.Context, _ proof.RunAuthority, in proof.InputRequest) (*v1.ProofRecord_Manifest, error) {
+			prepared, err := project.exchange(in)
+			if err != nil {
+				return nil, err
+			}
+			exchange = prepared
+			return exchange.inspect(ctx)
+		},
+	)
+	resolved, err := inspect.Resolve(ctx, auth, in)
+	if err != nil {
+		return resolved, exchange, fmt.Errorf("resolve recipe: %w", err)
+	}
+	return resolved, exchange, nil
+}
+
+func (exchange *projectExchange) inspect(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
+	project := exchange.project
+	host, err := project.reviewedHost(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if verifyErr := exchange.verifyCommits(ctx, host); verifyErr != nil {
+		return nil, verifyErr
+	}
+	dir, err := host.MkdirTemp(ctx, "", "proof-discover-")
+	if err != nil {
+		return nil, fmt.Errorf("discovery: %w", err)
+	}
+	clean := context.WithoutCancel(ctx)
+	defer func() { err = errors.Join(err, removeExchange(clean, host, project.Pin.Repository, dir)) }()
+	root := filepath.Join(dir, "candidate")
+	if setupErr := addStepWorktree(ctx, host, project.Pin.Repository, root, exchange.req.Candidate); setupErr != nil {
+		return nil, setupErr
+	}
+	defer func() { err = errors.Join(err, removeStepWorktree(clean, host, project.Pin.Repository, root)) }()
+	if overlays := exchange.req.Manifest.RequestedOverlays; len(overlays) > 0 {
+		if project.Apply == nil {
+			return nil, proof.ErrUnavailable
+		}
+		if _, err = project.Apply(ctx, host, root, proto.CloneOf(exchange.req.Manifest).RequestedOverlays); err != nil {
+			return nil, fmt.Errorf("overlay: %w", err)
+		}
+	}
+	prefix, err := exchange.prepare(ctx, host, root, dir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = host.Command(
+		ctx,
+		hostexec.CommandCall{Dir: dir, Argv: slices.Concat(prefix, exchange.recipe.Discovery[0].Argv)},
+	); err != nil {
+		return nil, fmt.Errorf("discovery command: %w", err)
+	}
+	result, err := exchange.read(ctx, host, dir)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := stepGit(
+		ctx,
+		host,
+		project.Pin.Repository,
+		"--no-replace-objects",
+		"rev-parse",
+		exchange.req.Candidate+"^{tree}",
+	)
+	if err != nil {
+		return nil, err
+	}
+	if selectErr := exchange.selection(result, tree); selectErr != nil {
+		return nil, selectErr
+	}
+	exchange.req.Recheck = exchange.req.Expected
+	exchange.req.Expected = result.Expected
+	exchange.req.Manifest = result.Manifest
+	return result.Manifest, nil
+}
+
+func (exchange *projectExchange) prepare(ctx context.Context, host hostexec.Host, root, dir string) ([]string, error) {
+	if err := addStepWorktree(
+		ctx,
+		host,
+		exchange.req.Pin.Repository,
+		filepath.Join(dir, "reviewed"),
+		exchange.req.Pin.Base,
+	); err != nil {
+		return nil, err
+	}
+	exchange.req.Root = root
+	exchange.req.Artifacts = filepath.Join(dir, "outputs")
+	if err := host.MkdirAll(ctx, exchange.req.Artifacts, exchangeDirMode); err != nil {
+		return nil, fmt.Errorf("outputs: %w", err)
+	}
+	data, err := json.Marshal(exchange.req)
+	if err != nil {
+		return nil, fmt.Errorf("request: %w", err)
+	}
+	if err = host.WriteFile(ctx, filepath.Join(dir, "request"), data, exchangeFileMode); err != nil {
+		return nil, fmt.Errorf("request: %w", err)
+	}
+	return exchange.prefix(dir)
+}
+
+func (exchange *projectExchange) prefix(dir string) ([]string, error) {
+	sandbox, err := exchange.project.Sandbox(exchange.req.Pin, exchange.req.Root, exchange.req.Artifacts)
+	if err != nil || len(sandbox) == 0 || !filepath.IsAbs(sandbox[0]) {
+		return nil, errors.Join(proof.ErrForbidden, err)
+	}
+	return slices.Concat(
+		[]string{"/bin/sh", "-ec", `cd "$1/reviewed"; shift; exec "$@" <../request >../result`, "recipe", dir},
+		sandbox,
+	), nil
+}
+
+func (exchange *projectExchange) read(ctx context.Context, host hostexec.Host, dir string) (proof.RecipeResult, error) {
+	var result proof.RecipeResult
+	data, err := host.ReadRooted(ctx, dir, "result")
+	if err != nil {
+		return result, fmt.Errorf("result: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err = dec.Decode(&result); err != nil {
+		return result, fmt.Errorf("recipe response: %w", err)
+	}
+	if !errors.Is(dec.Decode(new(any)), io.EOF) || result.Version != proof.Version ||
+		result.Phase != exchange.req.Phase ||
+		result.DeclarationSHA256 != exchange.req.DeclarationSHA256 ||
+		result.Manifest == nil {
+		return result, proof.ErrIntegrity
+	}
+	return result, nil
+}
+
+func (exchange *projectExchange) selection(result proof.RecipeResult, tree string) error {
+	manifest := result.Manifest
+	if result.Observation != nil || manifest.GetTree() != tree || tree == "" ||
+		manifest.GetCoverage().GetBasis() != exchange.req.Base ||
+		manifest.Coverage.Kind != exchange.req.Phase ||
+		len(manifest.Coverage.Members) != len(result.Expected) ||
+		!slices.EqualFunc(
+			manifest.RequestedOverlays,
+			exchange.req.Manifest.RequestedOverlays,
+			func(a, b *v1.ProofRecord_Overlay) bool { return proto.Equal(a, b) },
+		) {
+		return proof.ErrIntegrity
+	}
+	if err := exchange.verifySelection(result); err != nil {
+		return err
+	}
+	if err := proof.SealRecipe(manifest); err != nil {
+		return fmt.Errorf("seal recipe: %w", err)
+	}
+	return nil
+}
+
+// Check is the ProofRecipe passed to NewProofCoordinator alongside project as resolver.
+func (project ProjectRecipes) Check(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+) (ProofCheck, error) {
+	src := work.Source
+	actual, exchange, err := project.discover(ctx, auth, src.Inputs.InputRequest)
+	if err != nil {
+		return ProofCheck{}, err
+	}
+	if !proto.Equal(actual.Actual, src.Inputs.Actual) || !slices.Equal(actual.Unknowns, src.Inputs.Unknowns) {
+		return ProofCheck{}, proof.ErrStale
+	}
+	selected := src.Execution.GetMembers()
+	exchange.req.Expected = slices.DeleteFunc(
+		exchange.req.Expected,
+		func(item proof.RecipeExpected) bool { return !slices.Contains(selected, item.Member) },
+	)
+	if len(selected) == 0 || len(exchange.req.Expected) != len(selected) {
+		return ProofCheck{}, proof.ErrInvalid
+	}
+	exchange.req.AttemptID = proofCaptureID(auth, work)
+	return ProofCheck{
+		RunID:        work.WardenRequest,
+		Limit:        project.Limit,
+		Arrived:      project.Arrived,
+		Apply:        project.Apply,
+		AfterRelease: project.AfterRelease,
+		exchange:     &exchange,
+	}, nil
+}
+
+func (check *physicalCheck) projectPrefix(ctx context.Context) error {
+	host := check.capture.host
+	exchange := check.spec.exchange
+	if check.exchangeDir != "" {
+		// Reattach to the original occurrence without overwriting its files.
+		exchange.req.Root = check.root
+		exchange.req.Artifacts = filepath.Join(check.exchangeDir, "outputs")
+		prefix, err := exchange.prefix(check.exchangeDir)
+		check.spec.Prefix = prefix
+		return err
+	}
+	dir, err := host.MkdirTemp(ctx, "", "proof-run-")
+	if err != nil {
+		return fmt.Errorf("private exchange: %w", err)
+	}
+	check.exchangeDir = dir
+	check.spec.Prefix, err = exchange.prepare(ctx, host, check.root, dir)
+	return err
+}
+
+func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.ProofRecord_Observation) error {
+	exchange := check.spec.exchange
+	result, err := exchange.read(ctx, check.capture.host, check.exchangeDir)
+	if err != nil {
+		return err
+	}
+	report := result.Observation
+	if !proto.Equal(result.Manifest, exchange.req.Manifest) ||
+		!reflect.DeepEqual(result.Expected, exchange.req.Expected) ||
+		report.GetAttemptId() != obs.AttemptId ||
+		report.GetManifestId() != exchange.req.Manifest.Digest ||
+		report.GetCoverage().GetKind() != exchange.req.Phase ||
+		report.Coverage.Basis != exchange.req.Base {
+		return proof.ErrIntegrity
+	}
+	if verifyErr := exchange.verifyReport(report); verifyErr != nil {
+		return verifyErr
+	}
+	if keepErr := check.keepProjectOutputs(ctx, report, obs); keepErr != nil {
+		return keepErr
+	}
+	exchange.bindMembers(report, obs, check.saved.Current.Run)
+	obs.Coverage.Gaps = append(obs.Coverage.Gaps, report.Coverage.Gaps...)
+	obs.Integrity = report.Integrity
+	// ExitCode belongs to the Warden process. The inner status stays in the report.
+	if report.GetExitCode() != 0 {
+		obs.Coverage.Gaps = append(obs.Coverage.Gaps, fmt.Sprintf("recipe exit %d", report.GetExitCode()))
+	}
+	obs.Truncated = obs.Truncated || report.Truncated
+	return nil
+}
+
+func (exchange *projectExchange) acceptedEvidence(out *v1.ProofRecord_Output) bool {
+	for _, claim := range exchange.req.Claims {
+		for _, ref := range claim.Evidence {
+			if proto.Equal(ref, out) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (project ProjectRecipes) expectations(recipe, phase string) []proof.RecipeExpected {
+	var expected []proof.RecipeExpected
+	for _, obligation := range project.Pin.Effective.Obligations {
+		if obligation.Recipe != recipe || !slices.Contains(obligation.Scope.Phases, phase) {
+			continue
+		}
+		for _, witness := range obligation.Witnesses {
+			item := proof.RecipeExpected{Member: witness.Member, Obligation: obligation.ID, Witness: witness.ID}
+			for _, approved := range project.Expected {
+				if approved.Member == item.Member && approved.Obligation == item.Obligation &&
+					approved.Witness == item.Witness {
+					item.Tests = append(item.Tests, approved.Tests...)
+					item.Packages = append(item.Packages, approved.Packages...)
+				}
+			}
+			expected = append(expected, item)
+		}
+	}
+	return expected
+}
+
+func (exchange *projectExchange) verifyReport(report *v1.ProofRecord_Observation) error {
+	refs := make(map[string]*v1.ProofRecord_Output)
+	for _, out := range report.Outputs {
+		if out.GetRun() != exchange.req.AttemptID || !fs.ValidPath(out.Name) || out.Name == "result" ||
+			out.Name == "." ||
+			refs[out.Name] != nil {
+			return proof.ErrIntegrity
+		}
+		refs[out.Name] = out
+	}
+	return exchange.verifyMembers(report.Members, refs)
+}
+
+func (exchange *projectExchange) verifyMembers(
+	members []*v1.ProofRecord_Member,
+	refs map[string]*v1.ProofRecord_Output,
+) error {
+	for _, member := range members {
+		if member.GetName() == "" {
+			return proof.ErrIntegrity
+		}
+		for _, item := range exchange.req.Expected {
+			if member.Name == item.Member && item.Witness != member.Witness {
+				return proof.ErrIntegrity
+			}
+		}
+		for _, out := range member.Outputs {
+			if out == nil || (!proto.Equal(refs[out.Name], out) && !exchange.acceptedEvidence(out)) {
+				return proof.ErrIntegrity
+			}
+		}
+	}
+	return nil
+}
+
+func (check *physicalCheck) keepProjectOutputs(ctx context.Context, report, obs *v1.ProofRecord_Observation) error {
+	exchange := check.spec.exchange
+	for _, out := range report.Outputs {
+		if out.Integrity == proofMissing && out.Sha256 == "" {
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing artifact: "+out.Name)
+			continue
+		}
+		artifact, keepErr := check.capture.keepArtifact(ctx, exchange.req.Artifacts, exchange.req.Artifacts, out.Name)
+		if keepErr != nil {
+			return fmt.Errorf("project artifact: %w", keepErr)
+		}
+		if artifact.State != artifactKept || artifact.Hash != out.Sha256 || out.Size == nil ||
+			artifact.Size != *out.Size {
+			return proof.ErrIntegrity
+		}
+		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+	}
+	// Preserve the full report (including supplemental tests and prerequisites)
+	// separately. The ownership ledger only accepts selected members.
+	artifact, err := check.capture.keepArtifact(ctx, check.exchangeDir, check.exchangeDir, "result")
+	if err != nil {
+		return fmt.Errorf("retain report: %w", err)
+	}
+	if artifact.State != artifactKept {
+		return proof.ErrIntegrity
+	}
+	check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+	obs.Outputs = append(
+		obs.Outputs,
+		&v1.ProofRecord_Output{
+			Run:       check.saved.Current.Run,
+			Name:      artifact.Path,
+			Kind:      proofArtifactKind,
+			Size:      &artifact.Size,
+			Sha256:    artifact.Hash,
+			Integrity: proofIntact,
+			MediaType: "application/json",
+		},
+	)
+	return nil
+}
+
+func (exchange *projectExchange) bindMembers(report, obs *v1.ProofRecord_Observation, run string) {
+	retained := map[string]*v1.ProofRecord_Output{}
+	for _, out := range report.Outputs {
+		if out.Sha256 == "" {
+			continue
+		}
+		out.Run = run
+		out.Kind = proofArtifactKind
+		retained[out.Name] = out
+		obs.Outputs = append(obs.Outputs, out)
+	}
+	seen := map[string]*v1.ProofRecord_Member{}
+	for _, member := range report.Members {
+		if !slices.ContainsFunc(
+			exchange.req.Expected,
+			func(want proof.RecipeExpected) bool { return want.Member == member.Name },
+		) {
+			continue
+		}
+		if prev := seen[member.Name]; prev != nil {
+			prev.State = v1.ProofRecord_OUTCOME_CONTRADICTORY
+			prev.Reason = "repeated project member"
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, prev.Reason+": "+member.Name)
+			continue
+		}
+		seen[member.Name] = member
+		refs := member.Outputs
+		member.Outputs = nil
+		for _, out := range refs {
+			if kept := retained[out.Name]; out.Run == exchange.req.AttemptID && kept != nil {
+				member.Outputs = append(member.Outputs, kept)
+			}
+		}
+		obs.Members = append(obs.Members, member)
+		if slices.Contains(report.Coverage.Members, member.Name) {
+			obs.Coverage.Members = append(obs.Coverage.Members, member.Name)
+		}
+	}
+}
+
+func matchesExpectation(item, want proof.RecipeExpected) bool {
+	if item.Member != want.Member || item.Obligation != want.Obligation || item.Witness != want.Witness {
+		return false
+	}
+	for _, name := range want.Tests {
+		if !slices.Contains(item.Tests, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func removeExchange(ctx context.Context, host hostexec.Host, repo, dir string) error {
+	return errors.Join(removeStepWorktree(ctx, host, repo, filepath.Join(dir, "reviewed")), host.RemoveAll(ctx, dir))
+}
+
+func (project ProjectRecipes) reviewedHost(ctx context.Context) (hostexec.Host, error) {
+	pin := project.Pin
+	object, data, found, err := (proofReader{project.Hosts}).ReadProofBlob(
+		ctx,
+		pin.Repository,
+		pin.Host,
+		pin.Base,
+		proof.DeclarationPath,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !found || object != pin.GitObject || !bytes.Equal(data, pin.Original) {
+		return nil, proof.ErrIntegrity
+	}
+	return resolveHost(project.Hosts, pin.Host)
+}
+
+func (exchange *projectExchange) verifyCommits(ctx context.Context, host hostexec.Host) error {
+	project := exchange.project
+	for _, rev := range []string{exchange.req.Base, exchange.req.Candidate, project.Pin.Base} {
+		got, resolveErr := stepGitResolve(ctx, host, project.Pin.Repository, rev)
+		if resolveErr != nil || got != rev {
+			return errors.Join(proof.ErrStale, resolveErr)
+		}
+	}
+	return nil
+}
+
+func (exchange *projectExchange) verifySelection(result proof.RecipeResult) error {
+	manifest := result.Manifest
+	seen := map[string]bool{}
+	for i, item := range result.Expected {
+		if seen[item.Member] || manifest.Coverage.Members[i] != item.Member ||
+			!slices.ContainsFunc(exchange.req.Expected, func(work proof.RecipeExpected) bool {
+				return matchesExpectation(item, work)
+			}) {
+			return proof.ErrIntegrity
+		}
+		seen[item.Member] = true
+	}
+	for _, item := range exchange.req.Expected {
+		if !seen[item.Member] &&
+			(len(item.Tests) > 0 || !slices.ContainsFunc(manifest.SelectionBases, func(i *v1.ProofRecord_Input) bool {
+				return i.GetName() == item.Member && i.State == v1.ProofRecord_OUTCOME_NOT_APPLICABLE && i.Provenance != ""
+			})) {
+			return proof.ErrIntegrity
+		}
+	}
+	return nil
+}

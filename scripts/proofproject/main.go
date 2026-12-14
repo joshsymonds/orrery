@@ -37,6 +37,11 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	}
 	stage := s.discover
 	if args[0] == runAction {
+		if len(req.Recheck) > 0 {
+			if runtimeErr := verifyRuntime(ctx, req, recipe); runtimeErr != nil {
+				return runtimeErr
+			}
+		}
 		switch recipe.Discovery[0].Kind {
 		case "go":
 			stage = s.goBatch
