@@ -326,6 +326,21 @@ The caller loads the active expectation, attempt, manifest, observation and any 
 result at that fence, plus the prior review result when replacing one. A new observation or
 an existing candidate run alone settles nothing.
 
+For a task, supply the solution scope in `Write.Scope` and the red consumer in each
+`Receiver`. Keep the reviewed Change base in both scopes even when the task started later.
+Only the scope candidate changes, from the inventory's pre-fix commit for red to its
+solution commit for green. Red checks the inspected overlay tree and manifest. Green
+checks its own manifest against the solution tree and repeats the same assertion.
+
+The adapter validates the proposed records before filing them. Equal scopes share one
+append. Distinct scopes use the write ID suffixed with `/red` and `/green`, with record
+IDs numbered across the review. All red slots commit first. Green uses the committed
+red receipt sequence as its predecessor. The assessment returns the last receipt.
+If green fails, the call returns an error without credit. Read the committed red history
+through `ReadProofs`. An identical retry with the original fence and IDs reuses the red
+receipt. If another write advanced the fence or authority changed, reload current evidence
+and prior results and submit a fresh review with a new write ID at the current fence.
+
 1. Use `compose.Overlay` on the execution host with the exact pre-fix and candidate commits.
    Inspect that commit with `compose.InspectOverlay`. It reads the literal paths and all
    actual changes, including unexpected ones. The inventory holds all three tree identities,

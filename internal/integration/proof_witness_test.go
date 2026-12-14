@@ -94,11 +94,13 @@ func (w *witnessReplay) Review(_ context.Context, in proof.ReviewInput) (*proof.
 
 func (w *witnessReplay) review(t *testing.T, slots ...proof.WitnessSlot) proof.Assessment {
 	t.Helper()
+	scope := proto.CloneOf(slots[0].Receiver.Scope)
+	scope.Candidate = slots[0].Inventory.Candidate
 	batch := proof.WitnessBatch{
 		Slots: slots,
 		Judge: w,
 		Store: w,
-		Write: proof.Append{Actor: "replay", Scope: slots[0].Receiver.Scope, WriteID: t.Name()},
+		Write: proof.Append{Actor: "replay", Scope: scope, WriteID: t.Name()},
 	}
 	a, err := batch.ReviewIntegration(t.Context())
 	if err != nil {
@@ -246,6 +248,11 @@ func TestProofWitness(t *testing.T) {
 			!strings.Contains(a.Results[1].Reason, "observed retries=1") {
 			t.Fatal(a)
 		}
+		red, green := a.Results[0].Scope.Candidate, a.Results[1].Scope.Candidate
+		if red == green || red != slot.Inventory.Base || green != slot.Inventory.Candidate {
+			t.Fatal(red, green)
+		}
+		t.Logf("red_candidate=%s green_candidate=%s", red, green)
 	})
 	t.Run("direct_evidence", func(t *testing.T) {
 		inv := repo.inventory(t)

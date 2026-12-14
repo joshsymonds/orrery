@@ -15,6 +15,7 @@ import (
 )
 
 type reviewProbe struct {
+	writes                      []Append
 	path                        string
 	calls                       []string
 	records                     []*Record
@@ -27,8 +28,9 @@ func (p *reviewProbe) AppendProofs(_ context.Context, in Append) (Receipt, error
 			return Receipt{}, err
 		}
 	}
+	p.writes = append(p.writes, in)
 	p.records = append(p.records, in.Records...)
-	return Receipt{Sequence: in.Previous + 1}, nil
+	return Receipt{Sequence: in.Previous + 7}, nil
 }
 
 func (p *reviewProbe) Review(_ context.Context, in ReviewInput) (*ReviewReturn, error) {
@@ -78,7 +80,7 @@ func (p *reviewProbe) Review(_ context.Context, in ReviewInput) (*ReviewReturn, 
 
 func countSlot(scope *v1.ProofRecord_Scope, slot uint32) WitnessSlot {
 	consumer := &v1.ProofRecord_Consumer{
-		Scope:       scope,
+		Scope:       proto.CloneOf(scope),
 		Requirement: "R",
 		Obligation:  "count",
 		Expectation: "total",
@@ -89,6 +91,7 @@ func countSlot(scope *v1.ProofRecord_Scope, slot uint32) WitnessSlot {
 		Phase:       redPhase,
 		ConsumerId:  "count",
 	}
+	consumer.Scope.Candidate = scope.Base
 	entry := compose.TreeEntry{Mode: "100644", Object: "oid", SHA256: "digest"}
 	inv := compose.OverlayInventory{
 		Base:          scope.Base,
@@ -104,8 +107,11 @@ func countSlot(scope *v1.ProofRecord_Scope, slot uint32) WitnessSlot {
 	makeRun := func(phase string) WitnessRun {
 		c := proto.CloneOf(consumer)
 		c.Phase = phase
+		if phase == greenPhase {
+			c.Scope.Candidate = inv.Candidate
+		}
 		record := func(kind string) *Record {
-			return &Record{Id: fmt.Sprintf("%s%d%s", phase, slot, kind), Version: Version, Scope: scope}
+			return &Record{Id: fmt.Sprintf("%s%d%s", phase, slot, kind), Version: Version, Scope: c.Scope}
 		}
 		r := WitnessRun{Expectation: record("exp"), Current: true, Complete: true}
 		r.Manifest, r.Attempt, r.Observation = record("manifest"), record("attempt"), record("obs")
@@ -196,6 +202,28 @@ func TestProofReviewPaths(t *testing.T) {
 			}
 		})
 	}
+	t.Run("phase_scopes", func(t *testing.T) {
+		b, p := setup()
+		b.Write.Previous = 17
+		b.Slots = append(b.Slots, countSlot(scope, 1))
+		a, err := b.ReviewTask(t.Context())
+		if err != nil || !a.Green || len(p.writes) != 2 || a.Receipt.Sequence != 31 {
+			t.Fatal(a, err)
+		}
+		ids := map[string]bool{}
+		for i, w := range p.writes {
+			if w.WriteID != []string{"review/red", "review/green"}[i] || w.Previous != int64(17+7*i) ||
+				w.Scope.Candidate != []string{"base", "tip"}[i] || len(w.Records) != 6 {
+				t.Fatal(w)
+			}
+			for _, r := range w.Records {
+				if ids[r.Id] || !proto.Equal(r.Scope, w.Scope) {
+					t.Fatal(r)
+				}
+				ids[r.Id] = true
+			}
+		}
+	})
 	t.Run("primary_and_additional", func(t *testing.T) {
 		b, p := setup()
 		b.Slots = append(b.Slots, countSlot(scope, 1))

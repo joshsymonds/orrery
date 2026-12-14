@@ -113,6 +113,7 @@ func (b *reviewSession) run(ctx context.Context, path string) (Assessment, error
 			return Assessment{}, err
 		}
 	}
+	boundary := len(b.Write.Records)
 	assessment.BaselineReady = allProven(assessment.Results) && b.controlsCovered()
 	if assessment.BaselineReady {
 		for i := range b.Slots {
@@ -126,12 +127,53 @@ func (b *reviewSession) run(ctx context.Context, path string) (Assessment, error
 		}
 		assessment.Green = len(assessment.Results) == 2*len(b.Slots) && allProven(assessment.Results)
 	}
-	receipt, err := b.Store.AppendProofs(ctx, b.Write)
+	receipt, err := b.persist(ctx, boundary)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("file witness reviews: %w", err)
 	}
 	assessment.Receipt = receipt
 	return assessment, nil
+}
+
+// Allocate record IDs across the whole review before separating physical writes.
+func (b *reviewSession) persist(ctx context.Context, boundary int) (Receipt, error) {
+	red := b.Write
+	red.Scope = b.Slots[0].Receiver.Scope
+	split := !proto.Equal(red.Scope, b.Write.Scope)
+	for i, record := range b.Write.Records {
+		scope := red.Scope
+		if i >= boundary {
+			scope = b.Write.Scope
+		}
+		if !proto.Equal(record.Scope, scope) {
+			return Receipt{}, ErrStale
+		}
+		if _, err := Encode(record); err != nil {
+			return Receipt{}, fmt.Errorf("validate witness: %w", err)
+		}
+	}
+	if !split {
+		return b.submit(ctx, b.Write)
+	}
+	red.WriteID += "/red"
+	red.Records = red.Records[:boundary:boundary]
+	receipt, err := b.submit(ctx, red)
+	if err != nil || boundary == len(b.Write.Records) {
+		return receipt, err
+	}
+	green := b.Write
+	green.WriteID += "/green"
+	green.Previous = receipt.Sequence
+	green.Records = green.Records[boundary:]
+	return b.submit(ctx, green)
+}
+
+func (b *reviewSession) submit(ctx context.Context, write Append) (Receipt, error) {
+	receipt, err := b.Store.AppendProofs(ctx, write)
+	if err != nil {
+		return Receipt{}, fmt.Errorf("append %s: %w", write.WriteID, err)
+	}
+	return receipt, nil
 }
 
 func allProven(results []*Record) bool {
@@ -140,7 +182,12 @@ func allProven(results []*Record) bool {
 
 func (slot *WitnessSlot) validate(scope *v1.ProofRecord_Scope, path string) error {
 	consumer := slot.Receiver
-	if !proto.Equal(consumer.GetScope(), scope) || consumer.GetPhase() != redPhase || consumer.Slot == nil ||
+	red := scope
+	if consumer.GetTask() != "" && scope != nil {
+		red = proto.CloneOf(scope)
+		red.Candidate = slot.Inventory.Base
+	}
+	if !proto.Equal(consumer.GetScope(), red) || consumer.GetPhase() != redPhase || consumer.Slot == nil ||
 		consumer.Obligation == "" ||
 		consumer.Expectation == "" ||
 		consumer.Requirement == "" {
@@ -170,7 +217,8 @@ func (slot *WitnessSlot) validateBasis(scope *v1.ProofRecord_Scope) error {
 
 func (slot *WitnessSlot) current(scope *v1.ProofRecord_Scope) bool {
 	inv := &slot.Inventory
-	if inv.Base == "" || inv.Candidate == "" || inv.Base != scope.GetBase() || inv.Candidate != scope.GetCandidate() ||
+	if inv.Base == "" || inv.Candidate == "" || (slot.Receiver.Task == "" && inv.Base != scope.GetBase()) ||
+		inv.Candidate != scope.GetCandidate() ||
 		inv.Tree == "" ||
 		inv.CandidateTree == "" ||
 		inv.BaseTree == "" {
@@ -242,6 +290,7 @@ func (slot *WitnessSlot) bind(run *WitnessRun, green bool) error {
 	consumer := proto.CloneOf(slot.Receiver)
 	if green {
 		consumer.Phase = greenPhase
+		consumer.Scope.Candidate = slot.Inventory.Candidate
 	}
 	for _, record := range []*Record{run.Expectation, run.Manifest, run.Attempt, run.Observation} {
 		if checkRecord(record) != nil || !proto.Equal(record.Scope, consumer.Scope) ||
