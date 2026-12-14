@@ -12,21 +12,36 @@ import (
 // The remote node can advertise only a fixed local service. Neither form
 // of node supplies the controller journal or any transport credentials.
 func (cfg nodeConfig) nodeOwner(ctx context.Context, name string, logger *slog.Logger) fleetagent.Executor {
-	if cfg.controllerForm() || cfg.installation == nil || cfg.installation.Installed == nil {
+	if cfg.controllerForm() {
+		return nil
+	}
+	if f := cfg.fixed; f != nil {
+		if cfg.installation != nil {
+			return nil
+		}
+		worker, err := f.fixedInstallation()
+		if err != nil {
+			logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
+			return nil
+		}
+		cfg.installation = worker
+	}
+	if cfg.installation == nil || cfg.installation.Installed == nil {
 		return nil
 	}
 	installation := *cfg.installation
+	installed := installation.Installed
 	installation.Installed = func(ctx context.Context) (fleet.Authority, fleet.ExecutionPins, error) {
-		host, pins, err := cfg.installation.Installed(ctx)
+		host, pins, err := installed(ctx)
 		if err != nil || host.Name != name || host.Controller || !host.Worker || host.LaunchedClass != "" {
 			return fleet.Authority{}, fleet.ExecutionPins{}, errors.New("missing fixed local worker")
 		}
 		return host, pins, nil
 	}
-	destination, err := installation.Recover(ctx)
+	pinned, err := installation.Pin(ctx)
 	if err != nil {
 		logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
 		return nil
 	}
-	return destination.Status
+	return (&fixedRecovery{worker: pinned}).start(ctx, logger)
 }

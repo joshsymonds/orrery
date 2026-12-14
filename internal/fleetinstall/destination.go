@@ -34,6 +34,38 @@ func (w WorkerInstallation) configured() bool {
 		!Missing(w.Controller) && !Missing(w.Probe) && w.Installed != nil
 }
 
+// Pin freezes the local installation across authentication attempts.
+func (w WorkerInstallation) Pin(ctx context.Context) (WorkerInstallation, error) {
+	if !w.configured() {
+		return WorkerInstallation{}, errors.New("missing private owner installation")
+	}
+	installed := w.Installed
+	host, pins, err := installed(ctx)
+	if err != nil {
+		return WorkerInstallation{}, fmt.Errorf("pin installation: %w", err)
+	}
+	host = host.Snapshot()
+	pins = snapshotPins(pins)
+	w.Installed = func(ctx context.Context) (fleet.Authority, fleet.ExecutionPins, error) {
+		current, live, readErr := installed(ctx)
+		if readErr != nil || !fleetinventory.SameBinding(host, current) || !samePins(live, pins) {
+			return fleet.Authority{}, fleet.ExecutionPins{}, errors.New("fixed installation changed")
+		}
+		return current, live, nil
+	}
+	return w, nil
+}
+
+func snapshotPins(p fleet.ExecutionPins) fleet.ExecutionPins {
+	return fleet.ExecutionPins{Helper: proto.CloneOf(p.Helper), Runner: proto.CloneOf(p.Runner),
+		Policy: proto.CloneOf(p.Policy), Capabilities: proto.CloneOf(p.Capabilities)}
+}
+
+func samePins(live, pins fleet.ExecutionPins) bool {
+	return proto.Equal(live.Capabilities, pins.Capabilities) && proto.Equal(live.Policy, pins.Policy) &&
+		proto.Equal(live.Helper, pins.Helper) && proto.Equal(live.Runner, pins.Runner)
+}
+
 // Recover starts one owner and publishes only after the local installation,
 // authenticated channel and recovered worker all agree.
 func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
@@ -52,12 +84,31 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 		return Destination{}, errors.New("unavailable private owner installation")
 	}
 	host = host.Snapshot()
-	auth.Sample = func(ctx context.Context) (fleettransport.WorkerIdentity, error) {
+	pins = snapshotPins(pins)
+	current := func() bool {
 		peer, connected := w.Controller.Peer()
-		if !connected || !fleetinventory.SameBinding(controller, peer) {
+		return ctx.Err() == nil && connected && fleetinventory.SameBinding(controller, peer)
+	}
+	auth.Continuity = func() func() bool {
+		if link, tracked := w.Controller.(interface{ Continuity() func() bool }); tracked {
+			same := link.Continuity()
+			return func() bool { return current() && same() }
+		}
+		return current
+	}
+	auth.Sample = func(call context.Context) (fleettransport.WorkerIdentity, error) {
+		same := auth.Continuity()
+		if !same() {
 			return fleettransport.WorkerIdentity{}, errors.New("controller authentication lost")
 		}
-		return w.measure(ctx, host, pins)
+		id, measureErr := w.measure(call, host, pins)
+		if measureErr != nil {
+			return fleettransport.WorkerIdentity{}, measureErr
+		}
+		if !same() || call.Err() != nil {
+			return fleettransport.WorkerIdentity{}, errors.New("controller authentication changed")
+		}
+		return id, nil
 	}
 	service, err := fleettransport.StartOwner(
 		ctx,
@@ -76,16 +127,22 @@ func (w WorkerInstallation) measure(
 	host fleet.Authority,
 	pins fleet.ExecutionPins,
 ) (fleettransport.WorkerIdentity, error) {
-	current, live, err := w.Installed(ctx)
-	peer, ok := w.Probe.Peer()
-	if err != nil || !ok || !fleetinventory.SameBinding(host, current) || !fleetinventory.SameBinding(host, peer) ||
-		!proto.Equal(live.Capabilities, pins.Capabilities) || !proto.Equal(live.Policy, pins.Policy) ||
-		!proto.Equal(live.Helper, pins.Helper) || !proto.Equal(live.Runner, pins.Runner) {
+	valid := func() bool {
+		current, live, err := w.Installed(ctx)
+		peer, ok := w.Probe.Peer()
+		return err == nil && ok && fleetinventory.SameBinding(host, current) &&
+			fleetinventory.SameBinding(host, peer) &&
+			samePins(live, pins)
+	}
+	if !valid() {
 		return fleettransport.WorkerIdentity{}, errors.New("owner binding changed")
 	}
 	id, err := w.Authority.Sample(ctx)
 	if err != nil {
 		return fleettransport.WorkerIdentity{}, fmt.Errorf("measure worker: %w", err)
+	}
+	if !valid() {
+		return fleettransport.WorkerIdentity{}, errors.New("owner binding changed")
 	}
 	return id, nil
 }

@@ -56,13 +56,15 @@ var _ RecoverableController = (*JournalController)(nil)
 // particular runner, offline export, cache domain, devices and disclosure cap).
 // Sample measures this installation, not what the caller expects to find.
 type DestinationAuthority struct {
-	service  *OwnerService
-	Evidence EvidenceSource
-	Clock    clock.Clock
-	Journal  fleet.Journal
-	Site     Authority
-	Lookup   func(context.Context, Key) (Intent, error)
-	Sample   func(context.Context) (WorkerIdentity, error)
+	// Continuity captures the authenticated link for a single authorization.
+	Continuity func() func() bool
+	service    *OwnerService
+	Evidence   EvidenceSource
+	Clock      clock.Clock
+	Journal    fleet.Journal
+	Site       Authority
+	Lookup     func(context.Context, Key) (Intent, error)
+	Sample     func(context.Context) (WorkerIdentity, error)
 }
 
 // Identify obtains fresh, locally measured installation and machine pins.
@@ -107,6 +109,10 @@ func (a *DestinationAuthority) readEvidence(ctx context.Context, fence *wire.Fen
 }
 
 func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (Access, Grant, error) {
+	var current func() bool
+	if a.Continuity != nil {
+		current = a.Continuity()
+	}
 	id, err := identifyWorker(ctx, a)
 	if err != nil || !completeFence(frame.Fence) {
 		return Access{}, Grant{}, errWorkerAuthority
@@ -129,10 +135,23 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 			return Access{}, Grant{}, errWorkerAuthority
 		}
 	}
+	// Local policy and measurement can block across a grant change. Use the
+	// final journal head only if it still describes the same operation.
+	if current != nil {
+		latest, readErr := a.readEvidence(ctx, frame.Fence)
+		if readErr != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) {
+			return Access{}, Grant{}, errWorkerAuthority
+		}
+		live, checkErr := identifyWorker(ctx, a)
+		if checkErr != nil || !current() || !localBinding(live, access, intent) || !freshRoute(access, a.Clock.Now()) {
+			return Access{}, Grant{}, errWorkerAuthority
+		}
+		evidence = latest
+	}
 	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
 		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
 	})}
-	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil {
+	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil || current != nil && !current() {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	return access, intent.Grant, nil
