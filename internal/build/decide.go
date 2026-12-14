@@ -76,15 +76,31 @@ func Decide(view View) Action {
 	if action, waiting := faultWaiting(view); waiting {
 		return action
 	}
-	if view.staged && unitStopped(view) {
+	if view.staged {
+		return decideStagedProof(view)
+	}
+	return decideStage(view)
+}
+
+func decideStagedProof(view View) Action {
+	build := view.Task.Build
+	if unitStopped(view) {
 		return Action{Kind: ActNone}
 	}
-	if view.staged && view.Task.RunItem(build.Stage).AfterRelease {
+	if view.Task.RunItem(build.Stage).AfterRelease {
 		// Advance without a run. Keep the slot unoccupied until release.
 		if build.Stage == StageRed {
 			return redOutcome(view, &store.EvidenceRun{}, "")
 		}
 		return Action{Kind: ActMove, Next: afterGreen(view.Task, &store.EvidenceRun{})}
+	}
+	if build.Stage == StageGreen {
+		if view.proofFailure != "" {
+			return spend(view, greenFailure(view.Task, view.proofFailure))
+		}
+		if view.Run == nil {
+			return greenStart(view)
+		}
 	}
 	return decideStage(view)
 }
@@ -102,12 +118,6 @@ func decideStage(view View) Action {
 	case StageOrchestrate:
 		return decideOrchestrate(view)
 	case StageGreen:
-		if view.proofFailure != "" {
-			return spend(view, greenFailure(view.Task, view.proofFailure))
-		}
-		if view.staged && view.Run == nil {
-			return greenStart(view)
-		}
 		return decideGreen(view)
 	case StageReview:
 		return decideReview(view)
