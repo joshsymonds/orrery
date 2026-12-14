@@ -400,8 +400,7 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 		return gateRun{}, ErrFleetRoute
 	}
 	if c.managedTransport() {
-		if len(route.Argv) != 0 || route.MachineEnv != "" || route.Runner == "" ||
-			!slices.Contains(route.Classes, place.Class) {
+		if !supportsManagedRoute(route, place.Class) {
 			return gateRun{}, ErrFleetRoute
 		}
 		return c.run, nil
@@ -414,6 +413,11 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 		return gateRun{}, ErrFleetRoute
 	}
 	return placedGateRun(c.run, []grants.Route{route}, place)
+}
+
+// A managed route names an adapter, never a launch prefix or environment override.
+func supportsManagedRoute(route grants.Route, class string) bool {
+	return len(route.Argv) == 0 && route.MachineEnv == "" && route.Runner != "" && slices.Contains(route.Classes, class)
 }
 
 func supportsPlacement(route grants.Route, place grants.Candidate) bool {

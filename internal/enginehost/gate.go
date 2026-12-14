@@ -1273,17 +1273,7 @@ func readoptGrantedGateEnd(
 		transport := course.ingress.Transport
 		active, lookupErr := transport.Current(ctx, grantID)
 		if lookupErr == nil {
-			use := active.Use
-			if course.req.Fleet.Binding == nil || !matchesUse(use, course.req.Fleet.Binding.RequestID, grantID) {
-				return gateResult{}, fleet.ErrStaleRuling
-			}
-			plan.report = course.declaration
-			held := grants.Grant{ID: grantID, Fleet: &grants.Reservation{Use: use, Reattached: true}}
-			for _, member := range use.Placement.Members {
-				held.Members = append(held.Members, grants.Member(member))
-			}
-			course.reservation = held.Fleet
-			return course.dispatch(ctx, held, plan, nil)
+			return course.readoptManaged(ctx, grantID, active.Use, plan)
 		}
 		if !errors.Is(lookupErr, grants.ErrNoGrant) {
 			return gateResult{}, fmt.Errorf("recover managed reservation: %w", lookupErr)
@@ -1293,6 +1283,13 @@ func readoptGrantedGateEnd(
 		course.req.Fleet = nil
 		course.historical = true
 	}
+	return readoptHolder(ctx, pools, course, plan, grantID)
+}
+
+// readoptHolder follows the original host protocol only for holder-backed work.
+func readoptHolder(
+	ctx context.Context, pools PoolCommands, course *gateCourse, plan gatePlan, grantID string,
+) (gateResult, error) {
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
@@ -1314,6 +1311,22 @@ func readoptGrantedGateEnd(
 		return readoptEnded(ctx, pools, course, plan, grantID)
 	}
 	return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
+}
+
+// readoptManaged observes the original reservation without consuming a new start.
+func (c *gateCourse) readoptManaged(
+	ctx context.Context, grantID string, use fleet.Use, plan gatePlan,
+) (gateResult, error) {
+	if c.req.Fleet.Binding == nil || !matchesUse(use, c.req.Fleet.Binding.RequestID, grantID) {
+		return gateResult{}, fleet.ErrStaleRuling
+	}
+	plan.report = c.declaration
+	held := grants.Grant{ID: grantID, Fleet: &grants.Reservation{Use: use, Reattached: true}}
+	for _, member := range use.Placement.Members {
+		held.Members = append(held.Members, grants.Member(member))
+	}
+	c.reservation = held.Fleet
+	return c.dispatch(ctx, held, plan, nil)
 }
 
 // readoptOlderWire takes over a release step's gate whose holder is live at another wire version. That holder cannot be
