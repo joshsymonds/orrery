@@ -4,6 +4,7 @@ import { App } from "../app";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { rowTarget, type Pane, type Workspace } from "./contracts";
+import { tabTitle } from "./labels";
 import { renderPaneContent } from "./panes";
 import type { RestoreConversation } from "./restore";
 import { connectTabs, describe, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
@@ -35,7 +36,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   useLayoutEffect(() => controls.start(), [controls]);
   const w = snapshot?.windows.find(win => win.id === bridge.scope.window);
   const selected = w?.tabs.find(t => t.id === w.selected);
-  const title = selected ? describe(selected,app.rows,app.designs).title + " · Orrery" : "Orrery";
+  const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;

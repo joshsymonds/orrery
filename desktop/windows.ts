@@ -12,13 +12,14 @@ export function move(state: Workspace, offer: Transfer, destination: string): Wo
   const source = state.windows.find(w => w.id === offer.window);
   const target = state.windows.find(w => w.id === destination);
   const tab = source?.tabs.find(t => t.id === offer.tab);
-  if (!source || !target || !tab || source === target || source.pins.includes(tab.id) ||
+  if (!source || !target || !tab || source === target ||
       destination !== offer.destination || state.revision !== offer.revision) return null;
   const tabs = source.tabs.filter(t => t !== tab);
   const selected = source.selected === tab.id ? tabs[0]?.id ?? null : source.selected;
   return { ...state, revision: state.revision + 1, windows: state.windows.map(w =>
-    w === source ? { ...source, tabs, selected } :
-    w === target ? { ...target, tabs: [...target.tabs, tab], selected: tab.id } : w) };
+    w === source ? { ...source, tabs, selected, pins: source.pins.filter(id => id !== tab.id) } :
+    w === target ? { ...target, tabs: [...target.tabs, tab], selected: tab.id,
+      pins: source.pins.includes(tab.id) ? [...target.pins, tab.id] : target.pins } : w) };
 }
 
 function empty(id: string): WindowState {
