@@ -630,20 +630,8 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 		At:       (gateLedger{now: check.capture.now}).clock(),
 	}
 	check.measure(obs)
-	if err := check.logs(obs); err != nil {
+	if err := check.collectReports(ctx, obs); err != nil {
 		return nil, err
-	}
-	if err := check.artifacts(ctx, obs); err != nil {
-		return nil, err
-	}
-	if check.spec.exchange != nil && result.Exit == 0 && !result.TimedOut {
-		if err := check.projectObservation(ctx, obs); err != nil {
-			return nil, err
-		}
-	}
-	check.verifyMembers(obs)
-	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
-		obs.Integrity = proofMixed
 	}
 	data, err := proto.Marshal(obs)
 	if err != nil {
@@ -680,6 +668,25 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 			obs.Coverage.Gaps...),
 		Payload: &v1.ProofRecord_Observation_{Observation: obs},
 	}, nil
+}
+
+func (check *physicalCheck) collectReports(ctx context.Context, obs *v1.ProofRecord_Observation) error {
+	if err := check.logs(obs); err != nil {
+		return err
+	}
+	if err := check.artifacts(ctx, obs); err != nil {
+		return err
+	}
+	if check.spec.exchange != nil && check.result.Exit == 0 && !check.result.TimedOut {
+		if err := check.projectObservation(ctx, obs); err != nil {
+			return err
+		}
+	}
+	check.verifyMembers(obs)
+	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
+		obs.Integrity = proofMixed
+	}
+	return nil
 }
 
 func (check *physicalCheck) logs(obs *v1.ProofRecord_Observation) error {

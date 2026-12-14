@@ -105,8 +105,7 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 	}
 	expected := make([]Expected, 0, len(req.Expected))
 	for _, item := range req.Expected {
-		required := len(item.Tests) > 0 &&
-			(recipe.ID == selectedRecipe || recipe.ID == goWhole || recipe.ID == scanRecipe)
+		required := requiresGoWitness(item, recipe.ID)
 		always := slices.ContainsFunc(
 			req.Pin.Effective.Obligations,
 			func(o proof.Obligation) bool { return o.ID == item.Obligation && o.Scope.Always },
@@ -210,4 +209,8 @@ func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error 
 		}
 	}
 	return nil
+}
+
+func requiresGoWitness(item Expected, recipe string) bool {
+	return len(item.Tests) > 0 && (recipe == selectedRecipe || recipe == goWhole || recipe == scanRecipe)
 }

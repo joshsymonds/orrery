@@ -19,6 +19,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
+const (
+	flakeLockPath   = "flake.lock"
+	flakeConfigPath = "flake.nix"
+)
+
 type manifest = v1.ProofRecord_Manifest
 type input = v1.ProofRecord_Input
 type query func(...string) (string, bool)
@@ -195,7 +200,7 @@ func classifySource(result *manifest, in *input) {
 			result.Coverage.Gaps = append(result.Coverage.Gaps, "candidate declaration differs from reviewed pin")
 		}
 		result.Config = append(result.Config, in)
-	case "go.mod", "go.sum", "flake.lock", "devenv.lock", "proto/buf.lock", "web/package-lock.json":
+	case "go.mod", "go.sum", flakeLockPath, "devenv.lock", "proto/buf.lock", "web/package-lock.json":
 		result.Dependencies = append(result.Dependencies, in)
 	case "android/build.gradle.kts", "android/app/build.gradle.kts", "android/settings.gradle.kts",
 		"web/package.json", "web/tsconfig.json", "proto/buf.yaml", "proto/buf.gen.yaml", "proto/buf.gen.android.yaml", "proto/buf.gen.web.yaml", ".orrery/project.toml",
@@ -203,7 +208,7 @@ func classifySource(result *manifest, in *input) {
 		".golangci.yml",
 		"sqlc.yaml",
 		"scripts/in-devenv",
-		"flake.nix",
+		flakeConfigPath,
 		"devenv-base.nix",
 		"devenv.nix",
 		"devenv.yaml":
@@ -303,9 +308,9 @@ func runtimeInputs(run query, req Request, result *manifest) error {
 
 // Name the Android selection inventories separately so the receiver can
 // verify every required declaration input even for an empty diff.
-func (tree checkout) androidInputs(result *manifest) {
+func (tree *checkout) androidInputs(result *manifest) {
 	readers := readerPatterns()[androidName]
-	for _, name := range []string{"android/", "proto/", "flake.nix", "flake.lock", "shared test fixtures"} {
+	for _, name := range []string{"android/", "proto/", flakeConfigPath, flakeLockPath, "shared test fixtures"} {
 		var matches []string
 		for _, file := range tree.changes {
 			if (name == "shared test fixtures" && readers.MatchString(file) && (strings.HasPrefix(file, "testdata/") || strings.HasPrefix(file, "internal/"))) ||
