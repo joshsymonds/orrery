@@ -31,6 +31,7 @@ type productionStages struct {
 	proof.DeliveryInspection
 	proof.StageDecisions
 	proof.StageScheduling
+	driver enginehost.ProofStageDriver
 	st     *store.Store
 	host   *sessionHost
 	hosts  hostexec.Hosts
@@ -49,6 +50,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
+	service.driver = driver
 	service.StageDecisions, service.StageScheduling = driver, driver
 }
 
@@ -463,8 +465,7 @@ func (p *productionStages) drive(
 	if claimErr != nil {
 		return claimErr
 	}
-	driver := enginehost.ProofStageDriver{StageService: p, Runs: p.host.proofRuns}
-	if runErr := driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
+	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
 		return fmt.Errorf("drive binding: %w", runErr)
 	}
 	return nil
@@ -477,12 +478,15 @@ func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
 		return
 	}
 	var wg sync.WaitGroup
-	for _, a := range authorities {
+	for _, auth := range authorities {
+		if auth.Access.Stage.Stage == fulfillmentStage {
+			continue
+		}
 		wg.Go(func() {
-			key := a.Access.Stage
-			a.Access = enginehost.ProofRunAccess(p.st, a.Access.Principal.ID)
-			a.Access.Stage = key
-			if resumeErr := p.host.proofRuns.Resume(ctx, a); resumeErr != nil {
+			key := auth.Access.Stage
+			auth.Access = enginehost.ProofRunAccess(p.st, auth.Access.Principal.ID)
+			auth.Access.Stage = key
+			if resumeErr := p.host.proofRuns.Resume(ctx, auth); resumeErr != nil {
 				logger.ErrorContext(ctx, "resume proof stage", "stage", key.Key(), "error", resumeErr)
 			}
 		})
@@ -591,10 +595,16 @@ func (p *productionStages) projectClaims(ctx context.Context,
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, requirement := range epic.Requirements {
-		if requirement.Item.AfterRelease {
+		if len(spec.Delivery) > 0 && requirement.ID != spec.Requirement {
+			continue
+		}
+		if requirement.Item.AfterRelease && len(spec.Delivery) == 0 {
 			continue
 		}
 		if len(requirement.Item.Capture) == 0 {
+			if len(spec.Delivery) > 0 {
+				continue
+			}
 			return nil, 0, fmt.Errorf("claim %s requires linked observations: %w", requirement.ID, proof.ErrUnavailable)
 		}
 		claims = append(
@@ -739,13 +749,20 @@ func (p *productionStages) bindRecipes(ctx context.Context,
 	recipes *enginehost.ProjectRecipes,
 	epic store.ChangeRow,
 	spec proof.ActivationSpec,
-	k proof.StageKey,
+	key proof.StageKey,
 	in proof.InputRequest,
 ) error {
 	var err error
 	for _, gate := range epic.Gates {
-		if k.Gate == gate.Name || k.Gate == "" && len(gate.Argv) > 0 {
+		if key.Gate == gate.Name || key.Gate == "" && len(gate.Argv) > 0 {
 			recipes.Limit = max(recipes.Limit, gate.Limit)
+		}
+	}
+	if key.Stage == fulfillmentStage {
+		for _, ob := range recipes.Pin.Effective.Obligations {
+			if ob.ID == in.Receiver.Obligation {
+				recipes.AfterRelease = ob.Scope.AfterRelease
+			}
 		}
 	}
 	for _, recipe := range recipes.Pin.Effective.Recipes {
@@ -850,6 +867,10 @@ func (p *productionStages) solutionClaims(
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, task := range epic.Tasks {
+		if id := in.Receiver.Requirement; id != "" && !slices.Contains(task.Requirements, id) &&
+			!slices.Contains(task.Contributes, id) {
+			continue
+		}
 		items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
 		for slot, item := range items {
 			if item.AfterRelease {
@@ -860,6 +881,9 @@ func (p *productionStages) solutionClaims(
 				return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
 			}
 			for _, claim := range expected {
+				if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
+					continue
+				}
 				claim.Agreement = in.Receiver.Scope.Effective
 				claim.Phase = in.Receiver.Phase
 				claims = append(claims, claim)

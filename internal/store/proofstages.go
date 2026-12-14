@@ -89,14 +89,17 @@ func (l stageLedger) retire(ctx context.Context, activation proof.Activation, re
 
 const stageWritePrefix = "proof-stage/"
 
+const fulfillmentStage = "fulfillment"
+
 type stageOwner struct {
-	item     evidence.Item
-	writes   map[string]string
-	key      proof.StageKey
-	spec     proof.ActivationSpec
-	snapshot string
-	release  bool
-	binding  proof.StageBinding
+	fulfillment bool
+	item        evidence.Item
+	writes      map[string]string
+	key         proof.StageKey
+	spec        proof.ActivationSpec
+	snapshot    string
+	release     bool
+	binding     proof.StageBinding
 }
 
 func (owner *stageOwner) owns(id string) bool {
@@ -106,7 +109,8 @@ func (owner *stageOwner) owns(id string) bool {
 
 func (owner *stageOwner) accepts(consumer *proofConsumer) bool {
 	spec := owner.spec
-	return (spec.TaskStage == "" || spec.Requirement == consumer.Requirement) && consumer.Task == spec.Task &&
+	return (spec.TaskStage == "" && len(spec.Delivery) == 0 || spec.Requirement == consumer.Requirement) &&
+		consumer.Task == spec.Task &&
 		consumer.TaskVersion == spec.TaskVersion &&
 		consumer.TaskTry == spec.Try &&
 		(spec.Slot == nil || consumer.GetSlot() == *spec.Slot) &&
@@ -175,6 +179,17 @@ func (g *proofGraph) checkBinding(prepare bool) error {
 	if err != nil {
 		return fmt.Errorf("stage policy: %w", err)
 	}
+	return owner.bind(policy, prepare)
+}
+
+func (owner *stageOwner) bind(policy proof.StagePolicy, prepare bool) error {
+	if owner.spec.Node == deliveryKey &&
+		slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage == fulfillmentStage }) {
+		if owner.key.Stage != "" && owner.key.Stage != fulfillmentStage {
+			return proof.ErrForbidden
+		}
+		owner.fulfillment = true
+	}
 	if owner.key.Stage != "" {
 		idx := slices.IndexFunc(
 			policy.Bindings,
@@ -202,6 +217,9 @@ func (g *proofGraph) registration(ctx context.Context, prepare bool) error {
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		if prepare {
+			if spec.Snapshot != g.delivery.Snapshot {
+				return proof.ErrStale
+			}
 			return g.registerOwner(ctx)
 		}
 		return proof.ErrStale
@@ -238,7 +256,8 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
  AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.taskStage'),'')=?
  AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.requirement'),'')=?
  AND (?=0 OR json_extract(CAST(identity_json AS TEXT),'$.inputDigest')=?)
- AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, owner.release, spec.InputDigest, spec.Candidate).Scan(&exists)
+ AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?
+ AND (?<>'fulfillment' OR (json_extract(identity_json,'$.actor')=? AND json_extract(identity_json,'$.inputDigest')=?))))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, owner.release, spec.InputDigest, spec.Candidate, owner.key.Stage, spec.Actor, spec.InputDigest).Scan(&exists)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -260,6 +279,9 @@ func (g *proofGraph) liveOwner(ctx context.Context) error {
 		spec.InputDigest == "" ||
 		spec.ResolutionDigest == "" {
 		return proof.ErrStale
+	}
+	if g.owner.fulfillment || g.owner.key.Stage == fulfillmentStage {
+		return g.fulfillmentOwner(ctx)
 	}
 	if len(spec.Delivery) > 0 {
 		if !deliveryOwner(spec) {
@@ -678,7 +700,14 @@ func (s *Store) CompleteStage(ctx context.Context, auth proof.RunAuthority, prog
 		if err := graph.verifyProgress(ctx, &progress); err != nil {
 			return err
 		}
-		return graph.advanceProgress(ctx, progress)
+		if err := graph.advanceProgress(ctx, progress); err != nil {
+			return err
+		}
+		if progress.Key.Stage == fulfillmentStage && progress.DecisionID != "" {
+			graph.in.Records = []*proof.Record{graph.nodes[progress.DecisionID]}
+			return graph.wakeDelivery(ctx)
+		}
+		return nil
 	})
 }
 
@@ -1223,4 +1252,151 @@ func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
 	return row.Status == "open" && row.Attempt == spec.Try && row.Generation == spec.Generation &&
 		row.Rerun == spec.Attempt &&
 		(row.Base == "" || row.Base == spec.ExecutionBase)
+}
+
+// FulfillmentSpec freezes the released sources in Plan order. Reuse the original
+// evidence fence only for an already registered receiver of these exact inputs.
+func (s *Store) FulfillmentSpec(
+	ctx context.Context,
+	delivery *v1.DeliveryRecord,
+	spec proof.ActivationSpec,
+) (proof.ActivationSpec, error) {
+	spec.Node, spec.Generation, spec.Snapshot = deliveryKey, delivery.Plan.Revision, delivery.Snapshot
+	if err := measureDeliveryInputs(ctx, sqlcgen.New(s.read), delivery, &spec); err != nil {
+		return spec, err
+	}
+	var snapshot string
+	err := s.read.QueryRowContext(ctx, `SELECT json_extract(identity_json,'$.snapshot')
+ FROM proof_activations WHERE change_id=? AND retired_reason IS NULL
+ AND json_extract(identity_json,'$.node')='delivery'
+ AND json_extract(identity_json,'$.actor')=?
+ AND json_extract(identity_json,'$.inputDigest')=?
+ AND COALESCE(json_extract(identity_json,'$.requirement'),'')=?`,
+		spec.Change, spec.Actor, spec.InputDigest, spec.Requirement).Scan(&snapshot)
+	if err == nil {
+		spec.Snapshot = snapshot
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return spec, fmt.Errorf("read delivery activation: %w", err)
+	}
+	return spec, nil
+}
+
+func measureDeliveryInputs(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	delivery *v1.DeliveryRecord,
+	spec *proof.ActivationSpec,
+) error {
+	combination, _, ok := strings.Cut(delivery.Snapshot, ".")
+	if !ok || delivery.State != PhaseVerifying {
+		return proof.ErrStale
+	}
+	spec.Delivery = nil
+	for _, change := range delivery.Plan.Changes {
+		if !ShippedPhase(change.Phase) || change.ReleasedRevision == "" {
+			return proof.ErrStale
+		}
+		member, err := measureDeliveryMember(ctx, queries, change, delivery.Contract)
+		if err != nil {
+			return err
+		}
+		spec.Delivery = append(spec.Delivery, member)
+		if change.Id == spec.Change {
+			spec.Candidate = change.ReleasedRevision
+			spec.ResolutionDigest = member.Resolution
+		}
+	}
+	raw, err := json.Marshal(spec.Delivery)
+	if err != nil {
+		return fmt.Errorf("encode delivery inputs: %w", err)
+	}
+	spec.InputDigest = proofHash(append([]byte(combination), raw...))
+	return nil
+}
+
+func measureDeliveryMember(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	change *v1.DeliveryChange,
+	contract string,
+) (proof.DeliveryMember, error) {
+	member := proof.DeliveryMember{
+		Change:     change.Id,
+		Repository: change.Repository,
+		TargetRef:  change.Target,
+		Base:       change.Base,
+		Candidate:  change.ReleasedRevision,
+		Authorized: proof.AgreementRevision{
+			Contract: contract,
+			Version:  change.AuthorizedVersion,
+			Plan:     change.AuthorizedPlan,
+		},
+	}
+	epic, err := queries.GetEpic(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	if epic.SupersededBy != "" || epic.Repository != change.Repository || epic.Host != change.Host {
+		return member, proof.ErrStale
+	}
+	runs, err := queries.ListEpicReleaseRuns(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	resolved, err := json.Marshal([]any{member, epic.Host, epic.StoredBase, epic.ReleaseTag, runs})
+	if err != nil {
+		return member, fmt.Errorf("release inputs: %w", err)
+	}
+	member.Resolution = proofHash(resolved)
+	tasks, err := queries.ListEpicTasks(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	claims, err := queries.ListEpicRequirements(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	owns, err := queries.ListEpicTaskRequirements(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	contributes, err := queries.ListEpicTaskContributes(ctx, change.Id)
+	if err != nil {
+		return member, proofLookupError(err)
+	}
+	pin, err := queries.GetProofPin(ctx, change.Id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return member, proofLookupError(err)
+	}
+	raw, err := json.Marshal([]any{member, pin, change.Specification, tasks, claims, owns, contributes})
+	if err != nil {
+		return member, fmt.Errorf("delivery inputs: %w", err)
+	}
+	member.Inputs = proofHash(raw)
+	return member, nil
+}
+
+func (g *proofGraph) fulfillmentOwner(ctx context.Context) error {
+	spec := g.owner.spec
+	actor, err := readDesignConversation(ctx, g.q, g.delivery.Design)
+	if err != nil {
+		return err
+	}
+	if actor != spec.Actor || !deliveryOwner(spec) || spec.Requirement != "" && g.claim(spec.Requirement) == "" {
+		return proof.ErrForbidden
+	}
+	if spec.Requirement == "" && slices.ContainsFunc(g.delivery.Requirements, func(r *v1.DeliveryRequirement) bool {
+		return r.Owner == spec.Change || slices.Contains(r.Contributors, spec.Change)
+	}) {
+		return proof.ErrForbidden
+	}
+	current := spec
+	if inputErr := measureDeliveryInputs(ctx, g.q, g.delivery, &current); inputErr != nil {
+		return inputErr
+	}
+	if !slices.Equal(spec.Delivery, current.Delivery) || spec.InputDigest != current.InputDigest ||
+		spec.ResolutionDigest != current.ResolutionDigest || spec.Candidate != current.Candidate {
+		return proof.ErrStale
+	}
+	return nil
 }

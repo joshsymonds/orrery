@@ -3773,9 +3773,10 @@ func (h *sessionHost) runFlow(
 	if owned != nil {
 		owned.set(flow.SettleOwned)
 	}
-	h.subscribeFlowWake(st, flow.Wake)
 	var recovery sync.WaitGroup
-	if h.proofStages != nil {
+	collector := h.subscribeProofFlow(st, flow.Wake)
+	if collector != nil {
+		recovery.Go(func() { collector.run(flowCtx, logger) })
 		recovery.Go(func() { h.proofStages.recover(flowCtx, logger) })
 	}
 	go func() {

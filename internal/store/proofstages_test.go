@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -11,6 +13,14 @@ import (
 )
 
 func stageFixture(t *testing.T) (traceFixture, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding) {
+	t.Helper()
+	return namedStageFixture(t, "integration")
+}
+
+func namedStageFixture(
+	t *testing.T,
+	stage string,
+) (traceFixture, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding) {
 	t.Helper()
 	st := graphStore(t)
 	plan := decideGraph(t, st, graphProposal()).Plan
@@ -40,7 +50,7 @@ func stageFixture(t *testing.T) (traceFixture, proof.RunAuthority, proof.Activat
 			Target:     plan.Changes[0].Target,
 		},
 	}
-	data := []byte("version=1\n[[bindings]]\nstage='integration'\nscope={required=true,phases=['green']}\n")
+	data := []byte("version=1\n[[bindings]]\nstage='" + stage + "'\nscope={required=true,phases=['green']}\n")
 	pin, err := proof.PinStages(&f.pin, "stage-object", data)
 	if err != nil {
 		t.Fatal(err)
@@ -515,4 +525,162 @@ func TestSolutionWitnessIdentity(t *testing.T) {
 			t.Errorf("accepted substituted %s", name)
 		}
 	}
+}
+
+func TestFulfillmentStageAuthority(t *testing.T) {
+	ctx := t.Context()
+	f, auth, s, b := namedStageFixture(t, "fulfillment")
+	st := f.store
+	proofExec(t, st, "UPDATE epics SET phase=?,candidate='',stored_base=id", phaseDone)
+	read := func() *v1.DeliveryRecord { return getGraph(t, st, &v1.DeliveryGetRequest{Contract: graphContractID}) }
+	d := read()
+	s.Task, s.Slot, s.TaskVersion, s.Try = "", nil, 0, 0
+	s.Requirement, s.ExecutionBase = "R7", s.Change
+	s, err := st.FulfillmentSpec(ctx, d, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*proof.ActivationSpec){
+		"vector":             func(v *proof.ActivationSpec) { slices.Reverse(v.Delivery) },
+		"substituted member": func(v *proof.ActivationSpec) { v.Delivery[1].Repository = v.Repository },
+		"changed input":      func(v *proof.ActivationSpec) { v.Delivery[1].Inputs = "substitute" },
+		"resolution":         func(v *proof.ActivationSpec) { v.ResolutionDigest = "foreign" },
+	} {
+		bad := s
+		bad.Delivery = slices.Clone(s.Delivery)
+		mutate(&bad)
+		if _, err = st.PrepareStage(ctx, auth, bad, b); err == nil {
+			t.Fatalf("accepted %s", name)
+		}
+		t.Log("rejected stale authority", name)
+	}
+	k, err := st.PrepareStage(ctx, auth, s, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.scope.Candidate, f.scope.DeliverySnapshot = s.Candidate, s.Snapshot
+	records := fulfillmentSelection(t, f)
+	receipt, err := st.AppendStageProofs(ctx, auth, k, f.submission("measure", 0, records...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read().Snapshot == d.Snapshot {
+		t.Fatal("selection did not advance evidence")
+	}
+	next := proto.CloneOf(records[0])
+	next.Id = "continued"
+	if _, err = st.AppendStageProofs(ctx, auth, k, f.submission("continue", receipt.Sequence, next)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err != nil {
+		t.Fatal(err)
+	}
+	req := &v1.DeliveryDecideRequest{
+		Contract: d.Contract,
+		Version:  d.Version,
+		Plan:     d.Plan.Revision,
+		Action:   "judge",
+		Snapshot: d.Snapshot,
+		Reason:   "old judgment",
+	}
+	if _, err = st.DecideDelivery(
+		ctx,
+		req,
+		"judge",
+		"writer",
+		runEndedAt(),
+		nil,
+		emptyDeliveryStage,
+	); !errors.Is(
+		err,
+		ErrContractVersion,
+	) {
+		t.Fatalf("old judgment: %v", err)
+	}
+	t.Log("live measurement survived evidence growth, old judgment rejected")
+	proofExec(t, st, "UPDATE epic_tasks SET refs='changed' WHERE epic=?", s.Change)
+	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err == nil {
+		t.Fatal("live stage retained changed input")
+	}
+	proofExec(t, st, "UPDATE epic_tasks SET refs='' WHERE epic=?", s.Change)
+	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err != nil {
+		t.Fatal(err)
+	}
+	addDesignSession(t, st, "next")
+	if err = st.ContinueDesign(ctx, graphDesignID, "next", runEndedAt()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.InspectDelivery(ctx, auth, k.Activation); err == nil {
+		t.Fatal("former Director retained stage")
+	}
+	t.Log("stale actor and changed live inputs rejected")
+}
+
+func fulfillmentSelection(t *testing.T, f traceFixture) []*proof.Record {
+	t.Helper()
+	c := &proofConsumer{
+		Scope:       f.scope,
+		ConsumerId:  "delivery",
+		Requirement: "R7",
+		Slot:        new(uint32),
+		Phase:       "green",
+		Obligation:  "manual",
+		Expectation: "links",
+	}
+	decl, exp, ob, req, decision := f.node("decl"), f.node("exp"), f.node("ob"), f.node("select"), f.node("decision")
+	decl.Payload = &v1.ProofRecord_Declaration_{
+		Declaration: &v1.ProofRecord_Declaration{
+			SchemaVersion: 1,
+			GitObject:     f.pin.GitObject,
+			Sha256:        f.pin.SHA256,
+			OriginalToml:  f.pin.Original,
+			EffectiveJson: traceJSON(t, f.pin.Effective),
+			Authority:     f.pin.Authority,
+		},
+	}
+	exp.Payload = &v1.ProofRecord_Expectation_{
+		Expectation: &v1.ProofRecord_Expectation{
+			Consumer:  c,
+			Witness:   "links",
+			Member:    "docs",
+			Assertion: "All links work",
+		},
+	}
+	ob.Payload = &v1.ProofRecord_Obligation_{
+		Obligation: &v1.ProofRecord_Obligation{
+			Consumer:       c,
+			Claim:          "Joined result",
+			Required:       true,
+			Recipe:         "lint",
+			DeclarationId:  decl.Id,
+			ExpectationIds: []string{exp.Id},
+		},
+	}
+	req.RequestId, decision.RequestId = req.Id, req.Id
+	req.Payload = &v1.ProofRecord_Request_{
+		Request: &v1.ProofRecord_Request{
+			Receiver: c,
+			Operation: &v1.ProofRecord_Request_Selection{
+				Selection: &v1.ProofRecord_Selection{ObligationIds: []string{ob.Id}},
+			},
+		},
+	}
+	decision.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: req.Id,
+			Operation: &v1.ProofRecord_Decision_Selection{
+				Selection: &v1.ProofRecord_SelectionDecision{
+					Dispositions: []*v1.ProofRecord_Disposition{
+						{
+							ObligationId: ob.Id,
+							Action:       "run",
+							Reason:       "measure released inputs",
+							State:        v1.ProofRecord_OUTCOME_PENDING,
+						},
+					},
+				},
+			},
+		},
+	}
+	return []*proof.Record{decl, exp, ob, req, decision}
 }

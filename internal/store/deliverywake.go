@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -258,4 +259,57 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 		}
 	}
 	return events, nil
+}
+
+// PendingFulfillments is a boot and wake index. A marked Director event does
+// not remove a shipment from the collector's recovery pass.
+func (s *Store) PendingFulfillments(ctx context.Context) (ids []string, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT a.contract FROM delivery_attention a WHERE a.state IN (?,?)
+ AND EXISTS (SELECT 1 FROM delivery_changes d JOIN proof_pins p ON p.change_id=d.change_id
+ WHERE d.contract=a.contract AND json_extract(p.pin_json,'$.stages') IS NOT NULL)
+ ORDER BY a.contract`, PhaseVerifying, deliveryNeedsWork)
+	if err != nil {
+		return nil, fmt.Errorf("read pending fulfillment: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("pending contract: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list pending contracts: %w", err)
+	}
+	return ids, nil
+}
+
+// FulfillmentGap leaves recovery with the working Director. Do not overwrite
+// a decision or a newer combination while a recipe is finishing.
+func (s *Store) FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord, reason string, at time.Time) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: delivery.Contract})
+		if err != nil {
+			return err
+		}
+		key, _, _ := strings.Cut(delivery.Snapshot, ".")
+		if current.State != PhaseVerifying || current.Plan.Revision != delivery.Plan.Revision ||
+			current.Version != delivery.Version ||
+			!strings.HasPrefix(current.Snapshot, key+".") {
+			return nil
+		}
+		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
+			Contract: delivery.Contract,
+			State:    PhaseVerifying,
+			Snapshot: current.Snapshot,
+			At:       at.Unix(),
+			Words: compositionBrief(
+				delivery.Contract,
+				delivery.Version,
+				delivery.Plan.Revision,
+			) + " Collection gap: " + reason +
+				". Inspect the run and its inputs. Repair evidence or plan corrective work before claiming fulfillment.",
+		})
+	})
 }

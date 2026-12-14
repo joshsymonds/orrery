@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -199,7 +200,7 @@ func (g *proofGraph) deliveryObservation(
 	case !matchesCombination(record.Scope, key):
 		item.InapplicableReason = "different delivered combination"
 	default:
-		return g.measureDelivery(ctx, record, consumer, item, manifest)
+		return g.measureDelivery(ctx, record, consumer, item, manifest, key)
 	}
 	return item, nil
 }
@@ -209,7 +210,7 @@ func (g *proofGraph) measureDelivery(
 	record *proof.Record,
 	consumer *proofConsumer,
 	item *v1.DeliveryProof,
-	manifest *v1.ProofRecord_Manifest,
+	manifest *v1.ProofRecord_Manifest, key string,
 ) (*v1.DeliveryProof, error) {
 	if err := g.liveConsumer(ctx, record.Id, consumer); err != nil {
 		if !errors.Is(err, proof.ErrStale) && !errors.Is(err, proof.ErrForbidden) &&
@@ -232,6 +233,11 @@ func (g *proofGraph) measureDelivery(
 	}
 	item.Applicable = true
 	item.Verdict = observationOutcome(record, manifest, witness.Member)
+	if record.Scope.DeliverySnapshot != "" && consumer.Task == "" {
+		if creditErr := g.fulfillmentCredit(ctx, key, record, consumer, item); creditErr != nil {
+			return nil, creditErr
+		}
+	}
 	if ob.Scope.AfterRelease && item.Phase == localObservation {
 		item.Phase = afterObservation
 	}
@@ -461,4 +467,103 @@ func (g *proofGraph) claimObservations(
 		claim.Evidence = append(claim.Evidence, p)
 	}
 	return nil
+}
+
+// The reservation identifies managed observations even during the interval
+// between retaining a physical report and committing its independent review.
+func (g *proofGraph) fulfillmentCredit(
+	ctx context.Context,
+	key string,
+	record *proof.Record,
+	consumer *proofConsumer,
+	item *v1.DeliveryProof,
+) error {
+	var stage, gate, app, review string
+	var identity []byte
+	err := g.tx.QueryRowContext(ctx, `SELECT json_extract(run.reservation,'$.stage'),COALESCE(p.gate,''),
+ COALESCE(p.application_id,''),COALESCE(p.verdict_id,''),a.identity_json
+ FROM proof_runs run LEFT JOIN proof_stage_progress p ON p.stage_key=json_extract(run.reservation,'$.stage')
+ AND p.obligation=? AND p.stage='fulfillment'
+ LEFT JOIN proof_activations a ON a.activation_key=p.activation_key AND a.retired_reason IS NULL
+ WHERE run.attempt_id=? AND json_extract(run.reservation,'$.stage')<>''
+ ORDER BY p.revision DESC LIMIT 1`, consumer.Obligation, record.GetObservation().AttemptId).Scan(&stage, &gate, &app, &review, &identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delivery review: %w", err)
+	}
+	if review == "" {
+		if item.Verdict == evidence.VerdictHolds {
+			item.Verdict = evidence.VerdictUndetermined
+		}
+		item.Reason += " [awaiting applicability and review]"
+		return nil
+	}
+	if !g.reviewedDelivery(consumer, record.Id, app, review) || len(identity) == 0 {
+		item.Applicable = false
+		item.InapplicableReason = "superseded delivery review or activation"
+		return nil
+	}
+	err = g.verifyDeliveryRun(ctx, key, record, stage, gate, identity)
+	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrNotFound) {
+		item.Applicable = false
+		item.InapplicableReason = "delivery authority, inputs or placement changed"
+		return nil
+	}
+	return err
+}
+
+func (g *proofGraph) verifyDeliveryRun(
+	ctx context.Context,
+	key string,
+	record *proof.Record,
+	stage, gate string,
+	identity []byte,
+) error {
+	var spec proof.ActivationSpec
+	if err := json.Unmarshal(identity, &spec); err != nil {
+		return fmt.Errorf("delivery authority: %w", err)
+	}
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		return fmt.Errorf("delivery identity: %w", err)
+	}
+	owner := &stageOwner{spec: spec, key: proof.StageKey{Activation: activation, Stage: fulfillmentStage, Gate: gate}}
+	if owner.key.Key() != stage || !proto.Equal(owner.scope(), record.Scope) {
+		return proof.ErrIntegrity
+	}
+	live := *g
+	live.owner = owner
+	// The read is still assembling the evidence digest. Only the combination
+	// and its actual sources participate in the execution fence.
+	live.delivery = &v1.DeliveryRecord{Plan: g.delivery.Plan, Contract: g.delivery.Contract, Design: g.delivery.Design,
+		Requirements: g.delivery.Requirements, State: PhaseVerifying, Snapshot: key + "."}
+	if err = live.checkBinding(false); err == nil {
+		err = live.liveOwner(ctx)
+	}
+	if err == nil {
+		var physical physicalProof
+		physical, err = live.physical(ctx, g.nodes[record.GetObservation().AttemptId].GetAttempt())
+		if err == nil {
+			err = physical.measurement(record.GetObservation())
+		}
+	}
+	return err
+}
+
+func (g *proofGraph) reviewedDelivery(consumer *proofConsumer, id, app, review string) bool {
+	applied := g.nodes[app]
+	verdict := g.nodes[review].GetResult()
+	pair := verdict.GetReview()
+	return !g.retired[review] && !g.retired[app] && !g.retired[verdict.GetDecisionId()] &&
+		!g.retired[applied.GetResult().GetDecisionId()] && applied.GetState() == v1.ProofRecord_OUTCOME_SUCCEEDED &&
+		proto.Equal(
+			pair.GetReceiver(),
+			consumer,
+		) && slices.Equal(applied.GetResult().GetApplicability().GetObservationIds(), []string{id}) &&
+		slices.Equal(
+			pair.GetExecution().GetObservationIds(),
+			[]string{id},
+		) && slices.Equal(pair.GetAssertion().GetObservationIds(), []string{id})
 }
