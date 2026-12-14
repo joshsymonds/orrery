@@ -207,13 +207,7 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		args = append(args, readOnlyBind, verified.Mounts[1], "/nix/store")
 	}
 	if manifest.Pins.ToolEntry == "devenv" {
-		snapshot := filepath.Join(verified.Mounts[0], "devenv-env")
-		if info, statErr := os.Lstat(snapshot); statErr == nil && info.Mode().IsRegular() {
-			args = append(args, "--symlink", "/tool/bin/bash", "/bin/sh", "--symlink", "/tool/bin/bash", "/bin/bash",
-				"--symlink", "/tool/bin/env", "/usr/bin/env", "--dir", "/run", "--proc", "/proc")
-			const enter = `set -a; . /tool/devenv-env || exit 1; set +a; exec "$@"`
-			argv = append([]string{"/tool/bin/bash", "-c", enter, "devenv"}, argv...)
-		}
+		args, argv = sandboxDevenv(verified.Mounts[0], args, argv)
 	}
 	bindings, err := sandboxLocalBindings(installed, lock)
 	if err != nil {
@@ -225,6 +219,17 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 	}
 	args = append(args, "--chdir", workMount, "--")
 	return sandboxCommand{program: installed.Workspace.Policy.Tool.Provisioner, args: append(args, argv...)}, nil
+}
+
+func sandboxDevenv(root string, args, argv []string) ([]string, []string) {
+	info, err := os.Lstat(filepath.Join(root, "devenv-env"))
+	if err != nil || !info.Mode().IsRegular() {
+		return args, argv
+	}
+	args = append(args, "--symlink", "/tool/bin/bash", "/bin/sh", "--symlink", "/tool/bin/bash", "/bin/bash",
+		"--symlink", "/tool/bin/env", "/usr/bin/env", "--dir", "/run", "--proc", "/proc")
+	const enter = `set -a; . /tool/devenv-env || exit 1; set +a; exec "$@"`
+	return args, append([]string{"/tool/bin/bash", "-c", enter, "devenv"}, argv...)
 }
 
 func sandboxLocalBindings(installed Installed, lock string) ([]string, error) {
