@@ -28,6 +28,10 @@ type EvidenceSource func(context.Context, Key) (OwnerEvidence, error)
 // OwnerSource runs on the managed controller. Peer must read the authenticated
 // service binding, never a name supplied by the requesting worker.
 func (c *JournalController) OwnerSource(peer func() (fleet.Authority, bool)) EvidenceSource {
+	return c.ownerSource(peer, nil)
+}
+
+func (c *JournalController) ownerSource(peer func() (fleet.Authority, bool), spot *spotStream) EvidenceSource {
 	return func(ctx context.Context, key Key) (OwnerEvidence, error) {
 		if c == nil || !c.configured() || peer == nil || ctx.Err() != nil {
 			return OwnerEvidence{}, errWorkerAuthority
@@ -36,7 +40,7 @@ func (c *JournalController) OwnerSource(peer func() (fleet.Authority, bool)) Evi
 		if !ok || !host.Worker || host.Controller || host.BootID == "" || host.Mapping == "" {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
-		out, err := c.boundEvidence(ctx, key, host)
+		out, err := c.boundEvidence(ctx, key, host, spot)
 		current, ok := peer()
 		if err != nil || !ok || !sameOwner(host, current) {
 			return OwnerEvidence{}, errWorkerAuthority
@@ -45,7 +49,12 @@ func (c *JournalController) OwnerSource(peer func() (fleet.Authority, bool)) Evi
 	}
 }
 
-func (c *JournalController) boundEvidence(ctx context.Context, key Key, host fleet.Authority) (OwnerEvidence, error) {
+func (c *JournalController) boundEvidence(
+	ctx context.Context,
+	key Key,
+	host fleet.Authority,
+	spot *spotStream,
+) (OwnerEvidence, error) {
 	in, rev, err := c.cfg.State.Load(ctx, key)
 	if err != nil || rev == 0 || !validIntentKey(key, in) ||
 		!matchesGrant(in.Grant, in.Plan.Fence) {
@@ -56,6 +65,9 @@ func (c *JournalController) boundEvidence(ctx context.Context, key Key, host fle
 		!boundWorker(access, in.Grant, in.Route, in.Plan.Fence) ||
 		!configured(access) ||
 		!freshRoute(access, c.cfg.Clock.Now()) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	if !spot.permits(access.Endpoint, in) {
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	pin, err := (OwnerConnection{access.Endpoint, in.Plan.Fence, in.Grant}).digest()

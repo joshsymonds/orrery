@@ -202,7 +202,11 @@ func (c *JournalController) ServeOwnerRead(ctx context.Context, stream EvidenceS
 		len(request.Challenge) != sha256.Size {
 		return errWorkerAuthority
 	}
-	read, err := c.OwnerSource(stream.Peer)(ctx, Key{request.Request, request.Attempt})
+	source := c.OwnerSource(stream.Peer)
+	if spot, isSpot := stream.(*spotStream); isSpot {
+		source = c.ownerSource(stream.Peer, spot)
+	}
+	read, err := source(ctx, Key{request.Request, request.Attempt})
 	if err != nil {
 		return errWorkerAuthority
 	}
@@ -251,6 +255,22 @@ func ControllerSource(
 		if !ok || !sameOwner(controller, peer) || ctx.Err() != nil {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
-		return reply.read(key)
+		return reply.accept(ctx, stream, key)
 	}
+}
+
+func (r evidenceReply) accept(ctx context.Context, stream EvidenceStream, key Key) (OwnerEvidence, error) {
+	read, err := r.read(key)
+	if err != nil {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	if spot, isSpot := stream.(*spotStream); isSpot {
+		if spot.controllerSide || !spot.binding.matches(read.Intent) {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		if _, err = spot.Write([]byte{1}); err != nil || ctx.Err() != nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+	}
+	return read, nil
 }
