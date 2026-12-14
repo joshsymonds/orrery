@@ -448,7 +448,7 @@ func (view *proofView) deliveryPage(ctx context.Context, page *v1.ProofsGetRespo
 		return nil, proof.ErrStale
 	}
 	key := view.root.Effective
-	d, err := readDelivery(
+	delivery, err := readDelivery(
 		ctx,
 		view.tx,
 		&v1.DeliveryGetRequest{
@@ -462,51 +462,62 @@ func (view *proofView) deliveryPage(ctx context.Context, page *v1.ProofsGetRespo
 		return nil, err
 	}
 	var entries []*contextEntry
-	for _, r := range d.Requirements {
-		claim := &v1.ProofsGetResponse_Claim{Agreement: key, Id: r.Id, Text: r.Claim, Source: d.Snapshot}
+	for _, requirement := range delivery.Requirements {
+		claim := &v1.ProofsGetResponse_Claim{
+			Agreement: key,
+			Id:        requirement.Id,
+			Text:      requirement.Claim,
+			Source:    delivery.Snapshot,
+		}
 		entries = append(
 			entries,
 			&contextEntry{
-				Fact:        &v1.ProofsGetResponse_Entry_Claim{Claim: claim},
-				Reason:      strings.TrimSpace(r.Verdict.GetVerdict() + " " + r.Verdict.GetReason()),
-				RelatedKeys: r.Verdict.GetRuns(),
+				Fact: &v1.ProofsGetResponse_Entry_Claim{Claim: claim},
+				Reason: strings.TrimSpace(
+					requirement.Verdict.GetVerdict() + " " + requirement.Verdict.GetReason(),
+				),
+				RelatedKeys: requirement.Verdict.GetRuns(),
 			},
 		)
-		for _, p := range r.Evidence {
-			entries = append(entries, deliveryEntry(p, key, d.Snapshot))
+		for _, item := range requirement.Evidence {
+			entries = append(entries, deliveryEntry(item, key, delivery.Snapshot))
 		}
 	}
 	return view.contextSlice(page, entries)
 }
 
-func deliveryEntry(p *v1.DeliveryProof, key *proofRevisionKey, snapshot string) *contextEntry {
+func deliveryEntry(item *v1.DeliveryProof, key *proofRevisionKey, snapshot string) *contextEntry {
 	entry := &contextEntry{
 		Consumer: &proofConsumer{
-			Requirement: p.Requirement,
-			Task:        p.Task,
-			Phase:       p.Phase,
+			Requirement: item.Requirement,
+			Task:        item.Task,
+			Phase:       item.Phase,
 			Scope: &proofScope{
-				Change:           p.Change,
-				Candidate:        p.Revision,
-				Target:           p.Target,
+				Change:           item.Change,
+				Candidate:        item.Revision,
+				Target:           item.Target,
 				Effective:        key,
 				DeliverySnapshot: snapshot,
 			},
 		},
-		RelatedKeys: []string{p.Run},
-		Reason:      strings.TrimSpace(p.Verdict + " " + p.Reason + " " + p.InapplicableReason),
+		RelatedKeys: []string{item.Run},
+		Reason:      strings.TrimSpace(item.Verdict + " " + item.Reason + " " + item.InapplicableReason),
 	}
-	if !p.Applicable {
+	if !item.Applicable {
 		entry.Availability = v1.ProofRecord_OUTCOME_NOT_APPLICABLE
 	}
-	if p.Specification != "" &&
-		(p.Phase == jointObservation || p.Phase == localObservation || p.Phase == regressionDisposition || p.Phase == afterObservation) {
-		entry.RelatedKeys = append(entry.RelatedKeys, p.Specification)
+	if item.Specification != "" &&
+		(item.Phase == jointObservation || item.Phase == localObservation || item.Phase == regressionDisposition || item.Phase == afterObservation) {
+		entry.RelatedKeys = append(entry.RelatedKeys, item.Specification)
 	}
 
-	if p.Phase == evidence.PhaseGreen || p.Phase == evidence.PhaseRed {
-		entry.Consumer.Scope.Effective = &proofRevisionKey{Contract: key.Contract, Plan: p.Plan, Version: p.Version}
-		entry.RelatedKeys = []string{fmt.Sprintf("legacy:%X:%X", p.Run, p.Requirement)}
+	if item.Phase == evidence.PhaseGreen || item.Phase == evidence.PhaseRed {
+		entry.Consumer.Scope.Effective = &proofRevisionKey{
+			Contract: key.Contract,
+			Plan:     item.Plan,
+			Version:  item.Version,
+		}
+		entry.RelatedKeys = []string{fmt.Sprintf("legacy:%X:%X", item.Run, item.Requirement)}
 	}
 	return entry
 }

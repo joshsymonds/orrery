@@ -30,17 +30,17 @@ const (
 func bindDeliveryProof(
 	ctx context.Context,
 	db sqlcgen.DBTX,
-	d *v1.DeliveryRecord,
+	delivery *v1.DeliveryRecord,
 	changes map[string]*deliveryRevisions,
 ) error {
-	key := combinationKey(d, changes)
+	key := combinationKey(delivery, changes)
 	pinned := false
 	for _, change := range changes {
 		pinned = pinned || change.pin != ""
 	}
 	if pinned {
 		graph := runGraph(db, proof.Append{})
-		graph.delivery = d
+		graph.delivery = delivery
 		if err := graph.load(ctx); err != nil {
 			return err
 		}
@@ -49,8 +49,8 @@ func bindDeliveryProof(
 		}
 	}
 	facts := []string{key}
-	for _, claim := range d.Requirements {
-		for _, change := range d.Plan.Changes {
+	for _, claim := range delivery.Requirements {
+		for _, change := range delivery.Plan.Changes {
 			changes[change.Id].afterRelease(claim)
 		}
 		for _, p := range claim.Evidence {
@@ -64,9 +64,9 @@ func bindDeliveryProof(
 			facts = append(facts, proofHash(data))
 		}
 	}
-	d.Snapshot = deliveryDigest(facts)
+	delivery.Snapshot = deliveryDigest(facts)
 	if pinned {
-		d.Snapshot = key + "." + d.Snapshot
+		delivery.Snapshot = key + "." + delivery.Snapshot
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (change *deliveryRevisions) afterRelease(claim *v1.DeliveryRequirement) {
 		if run.Step != claim.Id {
 			continue
 		}
-		p := &v1.DeliveryProof{
+		item := &v1.DeliveryProof{
 			Requirement:   claim.Id,
 			Change:        change.Id,
 			Phase:         ReleasePartAfterRelease,
@@ -88,17 +88,17 @@ func (change *deliveryRevisions) afterRelease(claim *v1.DeliveryRequirement) {
 			Verdict:       evidence.VerdictFails,
 		}
 		if run.Passed {
-			p.Verdict = evidence.VerdictHolds
+			item.Verdict = evidence.VerdictHolds
 		} else if run.End == ReleaseEndUndetermined {
-			p.Verdict = evidence.VerdictUndetermined
+			item.Verdict = evidence.VerdictUndetermined
 		}
 		if run.Head == "" || run.Head != change.ReleasedRevision ||
 			slices.ContainsFunc(change.after[i+1:], func(next ReleaseRun) bool { return next.Step == claim.Id }) {
-			p.InapplicableReason = "superseded after-release check"
+			item.InapplicableReason = "superseded after-release check"
 		} else {
-			p.Applicable = true
+			item.Applicable = true
 		}
-		claim.Evidence = append(claim.Evidence, p)
+		claim.Evidence = append(claim.Evidence, item)
 	}
 }
 
@@ -109,19 +109,19 @@ func (g *proofGraph) deliveryFacts(ctx context.Context, changes map[string]*deli
 	}
 	ids := slices.Sorted(stdmaps.Keys(g.nodes))
 	for _, id := range ids {
-		r := g.nodes[id]
-		change := changes[r.Scope.Change]
-		if change == nil || r.Scope.Effective.Version != g.delivery.Version ||
-			r.Scope.Effective.Plan != g.delivery.Plan.Revision {
+		record := g.nodes[id]
+		change := changes[record.Scope.Change]
+		if change == nil || record.Scope.Effective.Version != g.delivery.Version ||
+			record.Scope.Effective.Plan != g.delivery.Plan.Revision {
 			continue
 		}
-		if r.GetObservation() == nil {
-			if r.Scope.Candidate == change.ReleasedRevision && matchesCombination(r.Scope, key) {
-				g.deliveryDisposition(r, claims)
+		if record.GetObservation() == nil {
+			if record.Scope.Candidate == change.ReleasedRevision && matchesCombination(record.Scope, key) {
+				g.deliveryDisposition(record, claims)
 			}
 			continue
 		}
-		if err := g.claimObservations(ctx, r, claims, change, key); err != nil {
+		if err := g.claimObservations(ctx, record, claims, change, key); err != nil {
 			return err
 		}
 	}
@@ -133,29 +133,29 @@ func (g *proofGraph) deliveryFacts(ctx context.Context, changes map[string]*deli
 	return g.deliveryRegressions(ctx, claims, key)
 }
 
-func (g *proofGraph) deliveryDisposition(r *proof.Record, claims map[string]*v1.DeliveryRequirement) {
-	rows := r.GetResult().GetSelection().GetDispositions()
-	if r.GetDecision() != nil {
-		rows = r.GetDecision().GetSelection().GetDispositions()
+func (g *proofGraph) deliveryDisposition(record *proof.Record, claims map[string]*v1.DeliveryRequirement) {
+	rows := record.GetResult().GetSelection().GetDispositions()
+	if record.GetDecision() != nil {
+		rows = record.GetDecision().GetSelection().GetDispositions()
 	}
 	for _, row := range rows {
 		ob := g.nodes[row.ObligationId].GetObligation()
-		c := ob.GetConsumer()
-		claim := claims[c.GetRequirement()]
+		consumer := ob.GetConsumer()
+		claim := claims[consumer.GetRequirement()]
 		if claim == nil {
 			continue
 		}
 		reason := strings.TrimSpace(row.Action + " " + row.Reason)
-		if g.retired[r.Id] || g.retired[row.ObligationId] {
+		if g.retired[record.Id] || g.retired[row.ObligationId] {
 			reason = "superseded: " + reason
 		}
 		claim.Evidence = append(
 			claim.Evidence,
 			&v1.DeliveryProof{
-				Run:                r.Id,
-				Change:             r.Scope.Change,
+				Run:                record.Id,
+				Change:             record.Scope.Change,
 				Requirement:        claim.Id,
-				Revision:           r.Scope.Candidate,
+				Revision:           record.Scope.Candidate,
 				Phase:              regressionDisposition,
 				Specification:      row.ObligationId,
 				Verdict:            row.State.String(),
@@ -168,85 +168,85 @@ func (g *proofGraph) deliveryDisposition(r *proof.Record, claims map[string]*v1.
 
 func (g *proofGraph) deliveryObservation(
 	ctx context.Context,
-	r *proof.Record,
-	c *proofConsumer,
+	record *proof.Record,
+	consumer *proofConsumer,
 	change *deliveryRevisions,
 	key string,
 ) (*v1.DeliveryProof, error) {
-	obs := r.GetObservation()
+	obs := record.GetObservation()
 	manifest := g.nodes[obs.ManifestId].GetManifest()
-	p := &v1.DeliveryProof{
-		Run:           r.Id,
+	item := &v1.DeliveryProof{
+		Run:           record.Id,
 		Change:        change.Id,
-		Task:          c.Task,
-		Requirement:   c.Requirement,
-		Version:       r.Scope.Effective.Version,
-		Plan:          r.Scope.Effective.Plan,
-		Revision:      r.Scope.Candidate,
-		Target:        r.Scope.Target,
+		Task:          consumer.Task,
+		Requirement:   consumer.Requirement,
+		Version:       record.Scope.Effective.Version,
+		Plan:          record.Scope.Effective.Plan,
+		Revision:      record.Scope.Candidate,
+		Target:        record.Scope.Target,
 		Phase:         localObservation,
-		Reason:        r.Reason,
+		Reason:        record.Reason,
 		Specification: obs.ManifestId,
 		Verdict:       evidence.VerdictUndetermined,
 	}
 	switch {
-	case g.retired[r.Id] || g.retired[obs.AttemptId] || g.retired[obs.ManifestId]:
-		p.InapplicableReason = "superseded observation, attempt or manifest"
-	case c.Phase == evidence.PhaseRed:
-		p.InapplicableReason = "baseline evidence"
-	case r.Scope.Target != change.Target || r.Scope.Repository != change.Repository || p.Revision == "" || p.Revision != change.ReleasedRevision:
-		p.InapplicableReason = "outside delivered revision"
-	case !matchesCombination(r.Scope, key):
-		p.InapplicableReason = "different delivered combination"
+	case g.retired[record.Id] || g.retired[obs.AttemptId] || g.retired[obs.ManifestId]:
+		item.InapplicableReason = "superseded observation, attempt or manifest"
+	case consumer.Phase == evidence.PhaseRed:
+		item.InapplicableReason = "baseline evidence"
+	case record.Scope.Target != change.Target || record.Scope.Repository != change.Repository || item.Revision == "" || item.Revision != change.ReleasedRevision:
+		item.InapplicableReason = "outside delivered revision"
+	case !matchesCombination(record.Scope, key):
+		item.InapplicableReason = "different delivered combination"
 	default:
-		return g.measureDelivery(ctx, r, c, p, manifest)
+		return g.measureDelivery(ctx, record, consumer, item, manifest)
 	}
-	return p, nil
+	return item, nil
 }
 
 func (g *proofGraph) measureDelivery(
 	ctx context.Context,
-	r *proof.Record,
-	c *proofConsumer,
-	p *v1.DeliveryProof,
+	record *proof.Record,
+	consumer *proofConsumer,
+	item *v1.DeliveryProof,
 	manifest *v1.ProofRecord_Manifest,
 ) (*v1.DeliveryProof, error) {
-	if err := g.liveConsumer(ctx, r.Id, c); err != nil {
+	if err := g.liveConsumer(ctx, record.Id, consumer); err != nil {
 		if !errors.Is(err, proof.ErrStale) && !errors.Is(err, proof.ErrForbidden) &&
 			!errors.Is(err, proof.ErrInvalid) {
 			return nil, err
 		}
-		p.InapplicableReason = "consumer no longer current"
-		return p, nil
+		item.InapplicableReason = "consumer no longer current"
+		return item, nil
 	}
-	ob, witness, err := g.obligation(c)
+	ob, witness, err := g.obligation(consumer)
 	if err != nil {
 		return nil, err
 	}
-	if ob.Scope.AfterRelease && r.Scope.DeliverySnapshot == "" {
-		p.InapplicableReason = "no after-release binding"
-		return p, nil
+	if ob.Scope.AfterRelease && record.Scope.DeliverySnapshot == "" {
+		item.InapplicableReason = "no after-release binding"
+		return item, nil
 	}
-	if jointInputs(g.delivery.Plan, p.Change, manifest) {
-		p.Phase = jointObservation
+	if jointInputs(g.delivery.Plan, item.Change, manifest) {
+		item.Phase = jointObservation
 	}
-	p.Applicable = true
-	p.Verdict = observationOutcome(r, manifest, witness.Member)
-	if ob.Scope.AfterRelease && p.Phase == localObservation {
-		p.Phase = afterObservation
+	item.Applicable = true
+	item.Verdict = observationOutcome(record, manifest, witness.Member)
+	if ob.Scope.AfterRelease && item.Phase == localObservation {
+		item.Phase = afterObservation
 	}
-	return p, nil
+	return item, nil
 }
 
 // A local candidate identifies itself. Every other delivered Change must
 // appear as a resolved source at its actual revision in the same invocation.
-func jointInputs(plan *v1.DeliveryPlan, local string, m *v1.ProofRecord_Manifest) bool {
+func jointInputs(plan *v1.DeliveryPlan, local string, manifest *v1.ProofRecord_Manifest) bool {
 	for _, change := range plan.Changes {
 		if change.Id == local {
 			continue
 		}
 		found := false
-		for _, input := range m.Sources {
+		for _, input := range manifest.Sources {
 			if input.Name != change.Id {
 				continue
 			}
@@ -264,19 +264,19 @@ func jointInputs(plan *v1.DeliveryPlan, local string, m *v1.ProofRecord_Manifest
 	return true
 }
 
-func observationOutcome(r *proof.Record, m *v1.ProofRecord_Manifest, member string) string {
-	obs := r.GetObservation()
+func observationOutcome(record *proof.Record, manifest *v1.ProofRecord_Manifest, member string) string {
+	obs := record.GetObservation()
 	const success = v1.ProofRecord_OUTCOME_SUCCEEDED
-	if obs.GetExitCode() != 0 || r.State == v1.ProofRecord_OUTCOME_FAILED {
+	if obs.GetExitCode() != 0 || record.State == v1.ProofRecord_OUTCOME_FAILED {
 		return evidence.VerdictFails
 	}
-	if obs.ExitCode == nil || obs.Integrity != success || obs.Truncated || len(r.Uncertainties) > 0 ||
+	if obs.ExitCode == nil || obs.Integrity != success || obs.Truncated || len(record.Uncertainties) > 0 ||
 		len(obs.Coverage.GetGaps()) > 0 ||
-		!resolvedManifest(m, []string{member}) {
+		!resolvedManifest(manifest, []string{member}) {
 		return evidence.VerdictUndetermined
 	}
 	for _, result := range obs.Members {
-		if result.Name == member && result.State == success && r.State == success {
+		if result.Name == member && result.State == success && record.State == success {
 			return evidence.VerdictHolds
 		}
 	}
@@ -301,50 +301,54 @@ func matchesCombination(scope *proofScope, key string) bool {
 	return scope.DeliverySnapshot == "" || strings.HasPrefix(scope.DeliverySnapshot, key+".")
 }
 
-func (g *proofGraph) liveConsumer(ctx context.Context, id string, c *proofConsumer) error {
-	if err := g.consumer(ctx, c); err != nil {
+func (g *proofGraph) liveConsumer(ctx context.Context, id string, consumer *proofConsumer) error {
+	if err := g.consumer(ctx, consumer); err != nil {
 		return err
 	}
 	attempt := g.nodes[g.nodes[id].GetObservation().AttemptId].GetAttempt()
-	if err := g.sourceSlot(ctx, c, attempt.Run); err != nil {
+	if err := g.sourceSlot(ctx, consumer, attempt.Run); err != nil {
 		return err
 	}
-	return g.runCredit(ctx, id, c)
+	return g.runCredit(ctx, id, consumer)
 }
 
 // Keep both independent rulings with the observation. A command exit cannot
 // overrule a failed assertion, and a stale review cannot revive a retired run.
-func (g *proofGraph) deliveryReview(r *proof.Record, pair *v1.ProofRecord_Verdicts, claim *v1.DeliveryRequirement) {
-	if claim == nil || g.retired[r.Id] || g.retired[r.GetResult().DecisionId] {
+func (g *proofGraph) deliveryReview(
+	record *proof.Record,
+	pair *v1.ProofRecord_Verdicts,
+	claim *v1.DeliveryRequirement,
+) {
+	if claim == nil || g.retired[record.Id] || g.retired[record.GetResult().DecisionId] {
 		return
 	}
-	for _, p := range claim.Evidence {
-		if !p.Applicable || p.Change != r.Scope.Change ||
-			(!slices.Contains(pair.Assertion.GetObservationIds(), p.Run) && !slices.Contains(pair.Execution.GetObservationIds(), p.Run)) {
+	for _, item := range claim.Evidence {
+		if !item.Applicable || item.Change != record.Scope.Change ||
+			(!slices.Contains(pair.Assertion.GetObservationIds(), item.Run) && !slices.Contains(pair.Execution.GetObservationIds(), item.Run)) {
 			continue
 		}
-		obs := g.nodes[p.Run].GetObservation()
+		obs := g.nodes[item.Run].GetObservation()
 		if obs == nil || !containsConsumer(g.nodes[obs.AttemptId].GetAttempt().Consumers, pair.Receiver) {
 			continue
 		}
-		p.Reason += fmt.Sprintf(
+		item.Reason += fmt.Sprintf(
 			" [review %s, execution %s, assertion %s]",
-			r.Id,
+			record.Id,
 			pair.Execution.GetOutcome(),
 			pair.Assertion.GetOutcome(),
 		)
-		applyReviewOutcomes(p, pair)
+		applyReviewOutcomes(item, pair)
 	}
 }
 
-func applyReviewOutcomes(p *v1.DeliveryProof, pair *v1.ProofRecord_Verdicts) {
+func applyReviewOutcomes(item *v1.DeliveryProof, pair *v1.ProofRecord_Verdicts) {
 	for _, v := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
 		if v.GetOutcome() == v1.ProofRecord_OUTCOME_FAILED {
-			p.Verdict = evidence.VerdictFails
+			item.Verdict = evidence.VerdictFails
 		}
-		if p.Verdict == evidence.VerdictHolds &&
+		if item.Verdict == evidence.VerdictHolds &&
 			(v.GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED || len(v.GetUncertainties()) != 0) {
-			p.Verdict = evidence.VerdictUndetermined
+			item.Verdict = evidence.VerdictUndetermined
 		}
 	}
 }
@@ -410,22 +414,22 @@ func (g *proofGraph) deliveredActivation(spec proof.ActivationSpec, scope *proof
 	if len(spec.Delivery) != 0 && len(spec.Delivery) != len(plan.Changes) {
 		return false
 	}
-	for i, c := range plan.Changes {
-		if c.Id == spec.Change && c.ReleasedRevision != spec.Candidate {
+	for i, change := range plan.Changes {
+		if change.Id == spec.Change && change.ReleasedRevision != spec.Candidate {
 			return false
 		}
 		if len(spec.Delivery) == 0 {
 			continue
 		}
-		m := spec.Delivery[i]
+		member := spec.Delivery[i]
 		auth := proof.AgreementRevision{
 			Contract: g.delivery.Contract,
-			Version:  c.AuthorizedVersion,
-			Plan:     c.AuthorizedPlan,
+			Version:  change.AuthorizedVersion,
+			Plan:     change.AuthorizedPlan,
 		}
-		if m.Change != c.Id || m.Repository != c.Repository || m.TargetRef != c.Target ||
-			m.Candidate != c.ReleasedRevision ||
-			m.Authorized != auth {
+		if member.Change != change.Id || member.Repository != change.Repository || member.TargetRef != change.Target ||
+			member.Candidate != change.ReleasedRevision ||
+			member.Authorized != auth {
 			return false
 		}
 	}
@@ -434,23 +438,23 @@ func (g *proofGraph) deliveredActivation(spec proof.ActivationSpec, scope *proof
 
 func (g *proofGraph) claimObservations(
 	ctx context.Context,
-	r *proof.Record,
+	record *proof.Record,
 	claims map[string]*v1.DeliveryRequirement,
 	change *deliveryRevisions,
 	key string,
 ) error {
-	g.in.Scope = r.Scope
+	g.in.Scope = record.Scope
 	g.pin = proof.Pin{}
 	if err := g.loadPolicy(ctx, change.Host); err != nil {
 		return err
 	}
-	attempt := g.nodes[r.GetObservation().AttemptId].GetAttempt()
+	attempt := g.nodes[record.GetObservation().AttemptId].GetAttempt()
 	for _, c := range attempt.GetConsumers() {
 		claim := claims[c.Requirement]
 		if claim == nil {
 			continue
 		}
-		p, err := g.deliveryObservation(ctx, r, c, change, key)
+		p, err := g.deliveryObservation(ctx, record, c, change, key)
 		if err != nil {
 			return err
 		}

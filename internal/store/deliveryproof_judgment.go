@@ -148,20 +148,21 @@ func checkDeliveryCoverage(
 	covered := map[string]bool{}
 	joint := false
 	for _, id := range verdict.GetRuns() {
-		p := available[id]
-		if p == nil {
+		citation := available[id]
+		if citation == nil {
 			return false, fmt.Errorf(
 				"run %q is repeated or inapplicable; read this requirement's applicable evidence",
 				id,
 			)
 		}
-		if positive && p.Verdict != evidence.VerdictHolds {
+		if positive && citation.Verdict != evidence.VerdictHolds {
 			return false, fmt.Errorf("run %q does not support holds", id)
 		}
-		if p.Phase == jointObservation || p.Phase == localObservation || p.Phase == afterObservation {
-			covered[p.Change] = true
+		if citation.Phase == jointObservation || citation.Phase == localObservation ||
+			citation.Phase == afterObservation {
+			covered[citation.Change] = true
 		}
-		joint = joint || p.Phase == jointObservation
+		joint = joint || citation.Phase == jointObservation
 		delete(available, id)
 	}
 	if !positive || !pinned {
