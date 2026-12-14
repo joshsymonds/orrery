@@ -13,6 +13,51 @@ import (
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
+// Completion is installed on a managed executor before recovery or use.
+// The broker owns the sole compare-and-commit; it cannot acknowledge bytes.
+type Completion interface {
+	CheckWork(context.Context, *wire.Fence) error
+	CheckCancel(context.Context, *wire.Fence, *fleet.AttemptClaim) error
+	PublishFleet(context.Context, Report, Committed, int64) error
+	ObserveFleet(context.Context, Report) error
+	Unstarted(context.Context, Key) bool
+}
+
+// BindCompletion is a construction operation. A managed controller never
+// falls back to standalone result publication or lease release.
+func (c *JournalController) BindCompletion(port Completion) error {
+	if c.completion != nil || port == nil {
+		return errWorkAuthority
+	}
+	c.completion = port
+	return nil
+}
+
+// MatchesGrant includes the immutable admission board and ruling as well as
+// the physical owner. The manifest digest comes from private custody.
+func MatchesGrant(fence *wire.Fence, grant Grant) bool {
+	return completeFence(fence) && proto.Equal(fence, controllerFence(grant, fence.ManifestSha256))
+}
+
+// GrantAt returns the immutable admission records for a historical owner.
+func GrantAt(h fleet.History, owner fleet.AttemptFence) Grant {
+	grant := Grant{Request: h.Request}
+	for _, record := range h.Records {
+		switch {
+		case record.GetBoard() != nil:
+			grant.Board = record
+		case record.GetRuling() != nil:
+			grant.Ruling = record
+		case record.RecordId == owner.LeaseID:
+			grant.Lease = record
+		case record.RecordId == owner.AttemptID:
+			grant.Attempt = record
+			return grant
+		}
+	}
+	return Grant{}
+}
+
 // Reconstruct ownership in append order, not by timestamp or presence of
 // an ID somewhere in history. Keep a historical commit readable across
 // settlement, but only if the exact grant was current at publication.
@@ -45,7 +90,11 @@ func (x *exchange) history(ctx context.Context) (journalHead, error) {
 	if history.Request == nil || !proto.Equal(history.Request, x.Grant.Request) {
 		return journalHead{}, errStaleGrant
 	}
-	return x.scan(history.Records)
+	head, err := x.scan(history.Records)
+	if x.completion != nil && head.committed.Result != nil && head.release == nil {
+		return journalHead{}, errUnresolvedEffect
+	}
+	return head, err
 }
 
 func (x *exchange) scan(records []*fv.FleetRecord) (journalHead, error) {
@@ -118,8 +167,12 @@ func (x *exchange) validStage(receipt *wire.Receipt) bool {
 	if err != nil || digest != stage.ReceiptSHA256 || !x.scoped(receipt) {
 		return false
 	}
+	return matchesEvidence(receipt, stage.Evidence)
+}
+
+func matchesEvidence(receipt *wire.Receipt, refs []*fv.FleetEvidence) bool {
 	seen := make(map[string]bool)
-	for _, evidence := range stage.Evidence {
+	for _, evidence := range refs {
 		if !validJournalEvidence(evidence) || seen[evidence.ArtifactId] {
 			return false
 		}
@@ -127,11 +180,26 @@ func (x *exchange) validStage(receipt *wire.Receipt) bool {
 	}
 	for _, artifact := range receipt.Artifacts {
 		if artifact.GetOutput().GetDelivery() == wire.Delivery_DELIVERY_RETURN &&
-			!hasJournalEvidence(stage.Evidence, artifact.Evidence) {
+			!hasJournalEvidence(refs, artifact.Evidence) {
 			return false
 		}
 	}
 	return true
+}
+
+// MatchesReceipt checks a sealed proposal against its digest and every
+// required returned artifact. It is not proof of a committed publication.
+func (pair Committed) MatchesReceipt() bool {
+	digest, err := ReceiptSHA256(pair.Fence, pair.Receipt)
+	if err != nil || pair.Result.GetRecordId() != "result-"+digest ||
+		pair.Readings.GetRecordId() != "readings-"+digest {
+		return false
+	}
+	return proto.Equal(pair.Receipt.GetResult(), pair.Result.GetResult()) &&
+		proto.Equal(
+			pair.Receipt.GetReadings(),
+			pair.Readings.GetReadings(),
+		) && matchesEvidence(pair.Receipt, pair.Result.Evidence)
 }
 
 func validJournalEvidence(evidence *fv.FleetEvidence) bool {
@@ -182,19 +250,31 @@ func (x *exchange) publish(ctx context.Context) error {
 	}
 	batch := fleet.Append{RequestID: x.key.RequestID, ExpectedSequence: head.sequence,
 		Records: x.publication(timestamppb.New(x.cfg.Clock.Now()))}
-	appendErr := x.cfg.Journal.AppendFleetRecords(ctx, batch)
+	var appendErr error
+	if x.completion == nil {
+		appendErr = x.cfg.Journal.AppendFleetRecords(ctx, batch)
+	} else {
+		pair := Committed{
+			Fence:    x.Plan.Fence,
+			Readings: batch.Records[0],
+			Result:   batch.Records[1],
+			Receipt:  x.Staged.Receipt,
+		}
+		appendErr = x.completion.PublishFleet(ctx, x.Report, pair, head.sequence)
+	}
 	// Even a successful reply isn't a token. In particular never acknowledge
 	// or reclaim on an ambiguous failure until the exact pair can be read.
 	after, err := x.history(ctx)
 	if err != nil {
 		return err
 	}
-	if after.committed.Result == nil {
+	if after.committed.Result == nil || (x.completion != nil && after.release == nil) {
 		if appendErr != nil && !after.active(x.Grant) {
 			return errStaleGrant
 		}
 		return errUnresolvedEffect
 	}
+	x.Report.Released = after.release != nil
 	x.accepted(after.committed)
 	return x.save(ctx)
 }

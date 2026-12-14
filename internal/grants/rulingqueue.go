@@ -68,6 +68,9 @@ func reservations(state store.FleetRestore) []reservationLoad {
 	for _, history := range state.Histories {
 		owner, lease := store.FleetOwner(history)
 		if lease == nil {
+			owner, lease = residueOwner(state, history)
+		}
+		if lease == nil {
 			continue
 		}
 		charge, ok := charges[owner.LeaseID]
@@ -78,7 +81,16 @@ func reservations(state store.FleetRestore) []reservationLoad {
 				Devices: int64(len(lease.GetLease().DeviceIds)),
 			}
 		}
-		loads = append(loads, reservationLoad{lease: lease, charge: charge, row: grants[owner.GrantID]})
+		row, live := grants[owner.GrantID]
+		if !live {
+			// A released workspace (or a lost grant row) still owns the
+			// exact members from the admission, across all projects.
+			row.ID = owner.GrantID
+			for _, m := range useFor(state, owner).Placement.Members {
+				row.Members = append(row.Members, store.GrantMember{Host: m.Host, Pool: m.Pool, Member: m.Name})
+			}
+		}
+		loads = append(loads, reservationLoad{lease: lease, charge: charge, row: row})
 		delete(grants, owner.GrantID)
 	}
 	for _, row := range state.Grants {
@@ -106,6 +118,9 @@ func (view rulingView) running(page *fleet.BoardPage) {
 		id := load.lease.GetRequestId()
 		history := historyFor(view.state, id)
 		owner, _ := store.FleetOwner(history)
+		if owner.LeaseID == "" && load.lease != nil {
+			owner, _ = residueOwner(view.state, history)
+		}
 		minimum := dimensions(history.Request.GetMinimum())
 		lease := fleet.LeaseView{RequestID: id, LeaseID: owner.LeaseID, Lease: load.lease.GetLease(), Minimum: minimum}
 		for _, member := range load.row.Members {

@@ -42,6 +42,9 @@ func (x *exchange) predecessors(ctx context.Context) error {
 	}
 	for _, attempt := range head.attempts {
 		if attempt != x.key.AttemptID && !cleared[attempt] {
+			if x.completion != nil && x.completion.Unstarted(ctx, Key{RequestID: x.key.RequestID, AttemptID: attempt}) {
+				continue
+			}
 			return errUnresolvedEffect
 		}
 	}
@@ -132,11 +135,15 @@ func (x *exchange) cleanup(ctx context.Context) error {
 }
 
 func (x *exchange) cleanupMatches(proof *wire.CleanupReceipt) bool {
+	return x.Report.matchesCleanup(proof) && x.dispositionMatches(proof.Collection)
+}
+
+func (r Report) matchesCleanup(proof *wire.CleanupReceipt) bool {
 	if strings.TrimSpace(proof.GetCleanupId()) == "" || !proof.Completed.IsValid() || !proof.ScopeEmpty ||
-		!proof.WorkspaceRemoved || !proof.SpoolRemoved || !proof.BusyReleased || !proto.Equal(proof.Collection, x.Report.Collection) {
+		!proof.WorkspaceRemoved || !proof.SpoolRemoved || !proof.BusyReleased || !proto.Equal(proof.Collection, r.Collection) {
 		return false
 	}
-	return x.dispositionMatches(proof.Collection)
+	return true
 }
 
 func (x *exchange) dispositionMatches(ack *wire.CollectionAck) bool {
@@ -213,7 +220,7 @@ func (c *JournalController) Settle(ctx context.Context, release Release) (Report
 		}
 		return controllerDenied(errStaleGrant)
 	}
-	if head.sequence != release.ExpectedSequence || !head.owns(session.Grant) ||
+	if c.completion != nil || head.sequence != release.ExpectedSequence || !head.owns(session.Grant) ||
 		head.Ruling.GetRecordId() != release.RulingID ||
 		head.Ruling.GetRuling().GetDecision() != fv.FleetDecision_FLEET_DECISION_RELEASE {
 		return controllerDenied(errStaleGrant)
@@ -240,4 +247,35 @@ func (x *exchange) releaseLease(ctx context.Context, release Release, sequence i
 		return controllerDenied(errUnresolvedEffect)
 	}
 	return x.Report, nil
+}
+
+// Disposed checks the durable projection after the private writer has
+// removed bootstrap state. A collection alone does not release custody.
+func (r Report) Disposed() bool {
+	if r.Residue || !completeFence(r.Fence) {
+		return false
+	}
+	if d := r.Destroyed; d != nil {
+		return d.Freshness.Authenticated && proto.Equal(d.Machine, r.Fence.Machine) && validJournalEvidence(d.Evidence)
+	}
+	if r.LinkLost {
+		return false
+	}
+	if r.Cleanup == nil {
+		return r.Status.GetPhase() == wire.Phase_PHASE_NOT_STARTED && !r.EffectUncertain && r.ResultID == "" &&
+			r.Collection == nil
+	}
+	if r.Status.GetPhase() != wire.Phase_PHASE_CLEANED || !r.matchesCleanup(r.Cleanup) {
+		return false
+	}
+	return r.collectedResult()
+}
+
+func (r Report) collectedResult() bool {
+	if r.ResultID == "" {
+		return r.Collection == nil && !r.EffectUncertain
+	}
+	digest, ok := strings.CutPrefix(r.ResultID, "result-")
+	return ok && validSHA256(digest) && digest == r.Collection.GetReceiptSha256() &&
+		r.ResultID == r.Collection.GetCommittedResultId()
 }

@@ -16,13 +16,16 @@ import (
 )
 
 // JournalController implements Controller over the injected R1 journal and private custody adapters.
-type JournalController struct{ cfg ControllerConfig }
+type JournalController struct {
+	cfg        ControllerConfig
+	completion Completion
+}
 
 // NewController executes only already journaled grants. Concurrent sessions
 // share no process-local ownership: private revisions fence session updates
 // and the R1 sequence fences publication and release, including across restart.
 func NewController(config ControllerConfig) *JournalController {
-	return &JournalController{config}
+	return &JournalController{cfg: config}
 }
 
 var _ Controller = (*JournalController)(nil)
@@ -30,9 +33,10 @@ var _ Controller = (*JournalController)(nil)
 type exchange struct {
 	*JournalController
 	Intent
-	key  Key
-	rev  uint64
-	link Link
+	key            Key
+	rev            uint64
+	link           Link
+	dispatchCancel bool
 }
 
 // Adapter errors can contain paths, arguments or unredacted diagnostics.
@@ -238,6 +242,9 @@ func (x *exchange) beforeWork(ctx context.Context, at Boundary) error {
 		return err
 	}
 	if !head.active(x.Grant) {
+		return errStaleGrant
+	}
+	if x.completion != nil && x.completion.CheckWork(ctx, x.Plan.Fence) != nil {
 		return errStaleGrant
 	}
 	if !x.currentRevision(ctx) || x.CancelRequested {

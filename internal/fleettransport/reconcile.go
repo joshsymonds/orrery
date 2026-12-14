@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
@@ -39,6 +40,20 @@ func (x *exchange) save(ctx context.Context) error {
 
 // Cancel records a durable cancellation request and reconciles the exit race.
 func (c *JournalController) Cancel(ctx context.Context, key Key) (Report, error) {
+	return c.cancel(ctx, key, nil)
+}
+
+// CancelClaim carries the winning stop or shed claim across the private
+// transport boundary. A plain Cancel competes for its own claim instead.
+func (c *JournalController) CancelClaim(ctx context.Context, claim fleet.AttemptClaim) (Report, error) {
+	key := Key{RequestID: claim.Attempt.RequestID, AttemptID: claim.Attempt.AttemptID}
+	if c.completion == nil {
+		return controllerDenied(errWorkAuthority)
+	}
+	return c.cancel(ctx, key, &claim)
+}
+
+func (c *JournalController) cancel(ctx context.Context, key Key, claim *fleet.AttemptClaim) (Report, error) {
 	// Persist intent even if no link can be opened. A CAS miss isn't
 	// permission to overwrite concurrent progress or a terminal receipt.
 	var previous uint64
@@ -47,15 +62,19 @@ func (c *JournalController) Cancel(ctx context.Context, key Key) (Report, error)
 		if err != nil {
 			return controllerDenied(err)
 		}
-		if session.CancelRequested || !session.Report.Residue {
+		if session.CancelRequested || !session.Report.Residue || (c.completion != nil && session.Staged != nil) {
 			return session.run(ctx, nil, nil)
 		}
 		if session.rev == previous {
 			return controllerDenied(errUnresolvedEffect)
 		}
+		if c.completion != nil && previous == 0 && c.completion.CheckCancel(ctx, session.Plan.Fence, claim) != nil {
+			return controllerDenied(errStaleGrant)
+		}
 		previous = session.rev
 		session.CancelRequested = true
 		if session.save(ctx) == nil {
+			session.dispatchCancel = true
 			return session.run(ctx, nil, nil)
 		}
 	}
@@ -81,7 +100,10 @@ func (x *exchange) run(ctx context.Context, blobs Blobs, observe Observer) (Repo
 		if !x.cleared() {
 			return controllerDenied(errReturnIntegrity)
 		}
-		return x.Report, nil
+		return x.observed(ctx, nil)
+	}
+	if err = x.recoverStage(ctx, head); err != nil {
+		return controllerDenied(err)
 	}
 	x.Report.Reason = wire.Reason_REASON_UNSPECIFIED
 	err = x.recoverContact(ctx, blobs, observe, head)
@@ -97,6 +119,25 @@ func (x *exchange) run(ctx context.Context, blobs Blobs, observe Observer) (Repo
 		// A concurrent session may have cancelled or already finished.
 		// Do not report our unpersisted cleanup as authoritative.
 		return controllerDenied(saveErr)
+	}
+	return x.observed(ctx, err)
+}
+
+func (x *exchange) recoverStage(ctx context.Context, head journalHead) error {
+	// A sealed receipt survives a lost commit and even a lost destination.
+	// Publish it before reconnecting. No subscription or second exit needed.
+	if x.completion != nil && x.Staged != nil && head.active(x.Grant) {
+		if !x.validStage(x.Staged.Receipt) {
+			return errReturnIntegrity
+		}
+		return x.publish(ctx)
+	}
+	return nil
+}
+
+func (x *exchange) observed(ctx context.Context, err error) (Report, error) {
+	if x.completion != nil && x.completion.ObserveFleet(ctx, x.Report) != nil {
+		return x.Report, errors.Join(err, errUnresolvedEffect)
 	}
 	return x.Report, err
 }
@@ -134,6 +175,9 @@ func (x *exchange) contact(ctx context.Context, blobs Blobs, observe Observer, h
 	}
 	// A paused session must not reinstall a bootstrap after another
 	// session has already recorded disposal or cancellation.
+	if blobs != nil && x.completion != nil && x.completion.CheckWork(ctx, x.Plan.Fence) != nil {
+		return errStaleGrant
+	}
 	if !x.currentRevision(ctx) {
 		return errUnresolvedEffect
 	}
@@ -160,16 +204,24 @@ func (x *exchange) drive(ctx context.Context, blobs Blobs, observe Observer, hea
 		if err := x.launch(ctx, blobs); err != nil {
 			return err
 		}
-	} else {
-		query := &wire.Frame{Operation: &wire.Frame_Inspect{Inspect: &wire.Inspect{}}}
-		if x.CancelRequested || !head.active(x.Grant) {
-			query.Operation = &wire.Frame_Cancel{Cancel: &wire.Cancel{}}
-		}
-		if opErr := x.send(ctx, query); opErr != nil {
-			return opErr
-		}
+	} else if opErr := x.inspect(ctx, head); opErr != nil {
+		return opErr
 	}
 	return x.follow(ctx, observe, head.active(x.Grant), blobs == nil)
+}
+
+func (x *exchange) inspect(ctx context.Context, head journalHead) error {
+	query := &wire.Frame{Operation: &wire.Frame_Inspect{Inspect: &wire.Inspect{}}}
+	if x.dispatchCancel && x.completion != nil {
+		live, err := x.history(ctx)
+		if err != nil || !live.active(x.Grant) || !x.currentRevision(ctx) {
+			return errUnresolvedEffect
+		}
+	}
+	if x.dispatchCancel || (x.completion == nil && (x.CancelRequested || !head.active(x.Grant))) {
+		query.Operation = &wire.Frame_Cancel{Cancel: &wire.Cancel{}}
+	}
+	return x.send(ctx, query)
 }
 
 func (x *exchange) disconnected() error {

@@ -53,6 +53,10 @@ func (s FleetSelection) CheckHolds(state store.FleetRestore, actions []fleet.Act
 	if !s.Hard.Satisfied || s.Target.RequestID == "" || s.Target.Revision <= 0 || s.Target.Sequence <= 0 {
 		return fmt.Errorf("fleet selection is not bound and feasible: %w", fleet.ErrStaleRuling)
 	}
+	return s.checkScopes(state, actions)
+}
+
+func (s FleetSelection) checkScopes(state store.FleetRestore, actions []fleet.Action) error {
 	for _, member := range s.Placement.Members {
 		for _, hold := range state.OperatorHolds {
 			if (hold.Host == "" || hold.Host == member.Host) && hold.Member == member.Name {
@@ -382,6 +386,18 @@ func (b *Broker) dispatchShed(ctx context.Context, claim fleet.AttemptClaim, cur
 	if err != nil {
 		return fmt.Errorf("reconcile unresolved fleet claim %s: %w", claim.ID, err)
 	}
+	if _, managed := managedLease(state, claim.Attempt.LeaseID); managed {
+		after, readErr := b.reliefHead(context.WithoutCancel(ctx))
+		if readErr != nil {
+			return readErr
+		}
+		if !slices.ContainsFunc(after.Finishes, func(f store.FleetFinish) bool {
+			return f.ClaimID == claim.ID && f.AttemptID == claim.Attempt.AttemptID
+		}) {
+			return fleet.ErrRulingsUnavailable
+		}
+		return nil
+	}
 	return b.ResolveFleetClaim(context.WithoutCancel(ctx), claim, outcome)
 }
 
@@ -422,6 +438,11 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 	if err != nil {
 		return err
 	}
+	if _, managed := managedLease(state, claim.Attempt.LeaseID); managed {
+		// Only the verified receipt may finish this claim, never an
+		// independent stop reply or a local stream observation.
+		return fleet.ErrStaleRuling
+	}
 	result := outcome.Result
 	if result.GetAttemptId() != claim.Attempt.AttemptID || result.GetLeaseId() != claim.Attempt.LeaseID ||
 		!proto.Equal(result.GetMachine(), claim.Attempt.Machine) ||
@@ -430,24 +451,19 @@ func (b *Broker) ResolveFleetClaim(ctx context.Context, claim fleet.AttemptClaim
 	}
 	now := b.now()
 	tx := owner.finish(claim, outcome, now)
+	if b.rulings.joined &&
+		(result.EffectUncertain || result.Outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_UNCERTAIN || result.Outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_LOST) {
+		tx.Changes[0].State = store.FleetUncertain
+	}
 	tx.ExpectedGeneration = &state.Generation
 	if isShedClaim(state, claim) {
 		if resultErr := stageShedResult(&tx, claim, outcome, now); resultErr != nil {
 			return resultErr
 		}
 	}
-	if err = b.rulings.Journal.CommitFleet(ctx, tx); err != nil {
+	if err = b.finishOwned(ctx, tx); err != nil {
 		return fmt.Errorf("finish fleet claim %s: %w", claim.ID, err)
 	}
-	// Never free twice if the old stream disconnects after resolution.
-	b.mu.Lock()
-	if held := b.holderLocked(claim.Attempt.GrantID); held != nil {
-		delete(b.attached, claim.Attempt.GrantID)
-		delete(b.detached, claim.Attempt.GrantID)
-		b.freeLocked(held.grant)
-		b.forgetLocked()
-	}
-	b.mu.Unlock()
 	if len(tx.Reoffers) != 0 && b.rulings.Notify != nil {
 		b.rulings.Notify(ctx, fleet.Arrival)
 	}
