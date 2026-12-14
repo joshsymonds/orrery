@@ -48,15 +48,15 @@ func (g *proofGraph) expected(record *proof.Record, consumer *proofConsumer) err
 		return err
 	}
 	if exp := record.GetExpectation(); exp != nil {
-		if exp.Witness != witness.ID || exp.Member != witness.Member || exp.Artifact != witness.Artifact ||
-			exp.Assertion != witness.Assertion {
-			return proof.ErrInvalid
-		}
-		return nil
+		return matchExpectation(exp, witness)
+	}
+	claim := g.claim(consumer.Requirement)
+	if g.taskOnly(consumer) {
+		claim = g.owner.item.Conclusion
 	}
 	row := record.GetObligation()
 	if row == nil || !g.local(row.DeclarationId, "declaration") || row.Recipe != ob.Recipe ||
-		row.Claim != g.claim(consumer.Requirement) {
+		row.Claim != claim {
 		return proof.ErrInvalid
 	}
 	if row.Required != ob.Scope.Required || row.Always != ob.Scope.Always || row.Fresh != ob.Scope.Fresh ||
@@ -276,6 +276,20 @@ func (g *proofGraph) source(ctx context.Context, id string) (*v1.ProofRecord_Att
 	}
 	if err := g.candidate(ctx, record.Scope); err != nil {
 		return nil, err
+	}
+	return g.sourceAttempt(ctx, record, attempt)
+}
+
+func (g *proofGraph) sourceAttempt(
+	ctx context.Context,
+	record *proof.Record,
+	attempt *v1.ProofRecord_Attempt,
+) (*v1.ProofRecord_Attempt, error) {
+	if g.owner != nil && attempt.Capture != "" && g.owner.owns(attempt.AttemptId) {
+		if _, err := g.physical(ctx, attempt); err != nil {
+			return nil, err
+		}
+		return attempt, nil
 	}
 	for _, consumer := range attempt.Consumers {
 		if !proto.Equal(consumer.Scope, record.Scope) {
@@ -702,6 +716,14 @@ func (g *proofGraph) checkManaged(ctx context.Context, id, op string) error {
 	}
 	if owned {
 		return proof.ErrForbidden
+	}
+	return nil
+}
+
+func matchExpectation(exp *v1.ProofRecord_Expectation, witness proof.Witness) error {
+	if exp.Witness != witness.ID || exp.Member != witness.Member || exp.Artifact != witness.Artifact ||
+		exp.Assertion != witness.Assertion {
+		return proof.ErrInvalid
 	}
 	return nil
 }

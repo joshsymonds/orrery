@@ -224,3 +224,55 @@ func verifyRuntimeDrift(t *testing.T, spec ProofCheck, root string, host hostexe
 		t.Fatalf("execution accepted drift or failed for another reason: %v", err)
 	}
 }
+
+func TestProjectIsolationAuthority(t *testing.T) {
+	env := "GOFLAGS="
+	project, _ := reducedProject(t, &env)
+	t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
+	t.Setenv("ORRERY_PROOF_BWRAP_SHA256", strings.Repeat("a", 64))
+	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrUnavailable) || project.Sandbox != nil {
+		t.Fatalf("PATH launcher: %v", err)
+	}
+	launcher := filepath.Join(t.TempDir(), "bwrap")
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ORRERY_PROOF_BWRAP", launcher)
+	if err := project.Isolate(t.Context()); !errors.Is(err, proof.ErrIntegrity) || project.Sandbox != nil {
+		t.Fatalf("unmeasured launcher: %v", err)
+	}
+}
+
+func TestReaderSelectionConflict(t *testing.T) {
+	item := proof.RecipeExpected{Member: "reader", Obligation: "reader", Witness: "reader"}
+	ex := projectExchange{req: proof.RecipeRequest{Expected: []proof.RecipeExpected{item}}}
+	negative := &v1.ProofRecord_Input{
+		Name:       item.Member,
+		State:      v1.ProofRecord_OUTCOME_NOT_APPLICABLE,
+		Provenance: "no changed reader",
+	}
+	m := &v1.ProofRecord_Manifest{
+		Coverage:       &v1.ProofRecord_Coverage{},
+		SelectionBases: []*v1.ProofRecord_Input{negative},
+	}
+	result := proof.RecipeResult{Manifest: m}
+	if err := ex.verifySelection(result); err != nil {
+		t.Fatal(err)
+	}
+	m.Coverage.Members = []string{item.Member}
+	result.Expected = []proof.RecipeExpected{item}
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("selected and excluded: %v", err)
+	}
+	result.Expected = nil
+	m.Coverage.Members = nil
+	m.SelectionBases = append(m.SelectionBases, negative)
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("duplicate exclusion: %v", err)
+	}
+	m.SelectionBases = m.SelectionBases[:1]
+	ex.req.Expected[0].Tests = []string{"TestRequired"}
+	if err := ex.verifySelection(result); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("named test excluded: %v", err)
+	}
+}

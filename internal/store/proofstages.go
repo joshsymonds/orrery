@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -89,6 +90,7 @@ func (l stageLedger) retire(ctx context.Context, activation proof.Activation, re
 const stageWritePrefix = "proof-stage/"
 
 type stageOwner struct {
+	item     evidence.Item
 	writes   map[string]string
 	key      proof.StageKey
 	spec     proof.ActivationSpec
@@ -103,8 +105,11 @@ func (owner *stageOwner) owns(id string) bool {
 
 func (owner *stageOwner) accepts(consumer *proofConsumer) bool {
 	spec := owner.spec
-	return consumer.Task == spec.Task && consumer.TaskVersion == spec.TaskVersion && consumer.TaskTry == spec.Try &&
-		(spec.Slot == nil || consumer.GetSlot() == *spec.Slot) && slices.Contains(owner.binding.Scope.Phases, consumer.Phase)
+	return (spec.TaskStage == "" || spec.Requirement == consumer.Requirement) && consumer.Task == spec.Task &&
+		consumer.TaskVersion == spec.TaskVersion &&
+		consumer.TaskTry == spec.Try &&
+		(spec.Slot == nil || consumer.GetSlot() == *spec.Slot) &&
+		slices.Contains(owner.binding.Scope.Phases, consumer.Phase)
 }
 
 func stageRevision(r proof.AgreementRevision) *proofRevisionKey {
@@ -227,7 +232,9 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
  AND json_extract(CAST(identity_json AS TEXT),'$.try')=?
  AND json_extract(CAST(identity_json AS TEXT),'$.attempt')=?
  AND json_extract(CAST(identity_json AS TEXT),'$.round')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.Candidate).Scan(&exists)
+ AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.taskStage'),'')=?
+ AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.requirement'),'')=?
+ AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, spec.Candidate).Scan(&exists)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -245,7 +252,7 @@ func (g *proofGraph) liveOwner(ctx context.Context) error {
 	}
 	if epic.SupersededBy != "" || epic.Phase == PhaseHeld || epic.Phase == PhaseClosedAbandoned ||
 		epic.Phase == PhaseClosedSuperseded ||
-		epic.StoredBase != spec.ExecutionBase ||
+		spec.Task == "" && epic.StoredBase != spec.ExecutionBase ||
 		spec.InputDigest == "" ||
 		spec.ResolutionDigest == "" {
 		return proof.ErrStale
@@ -280,7 +287,8 @@ func (g *proofGraph) liveNode(ctx context.Context, epic sqlcgen.Epic) error {
 	// Round checks run on the recorded merge before ComposeIntegrateRound
 	// installs it as the node revision. Inspection has no binding yet.
 	stage := g.owner.key.Stage
-	if node.Kind == integrateKind && (stage == "round" || stage == "" && node.Revision != spec.Candidate) {
+	if node.Kind == integrateKind &&
+		(stage == "round" || stage == "" && spec.Provisional && node.Revision != spec.Candidate) {
 		return g.liveRound(ctx, epic, node)
 	}
 	if node.Round != spec.Round || !stageCandidate(spec, epic, node) {
@@ -386,12 +394,65 @@ func (g *proofGraph) liveTask(ctx context.Context, spec proof.ActivationSpec) er
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if spec.Attempt != 0 || spec.Round != 0 || spec.Provisional || row.Status != "open" || row.Attempt != spec.Try ||
-		row.Generation != spec.Generation ||
-		(row.Base != spec.Candidate && row.Revision != spec.Candidate) {
+	if !liveTaskVersion(row, spec) {
 		return proof.ErrStale
 	}
-	return g.taskSnapshot(ctx, row, spec)
+	if spec.WriterStep != "" {
+		if writerErr := g.writerGate(ctx, row, spec); writerErr != nil {
+			return writerErr
+		}
+	} else if spec.Round != 0 || spec.Provisional || (row.Base != spec.Candidate && row.Revision != spec.Candidate) {
+		return proof.ErrStale
+	}
+	if spec.Solution != "" && (spec.Solution != row.Revision || spec.Candidate != row.Base) {
+		return proof.ErrStale
+	}
+	if checkErr := g.taskSnapshot(ctx, row, spec); checkErr != nil {
+		return checkErr
+	}
+	if spec.TaskStage == "task-candidate" {
+		return g.solutionWitness(ctx, spec)
+	}
+	return nil
+}
+
+func (g *proofGraph) writerGate(ctx context.Context, row sqlcgen.EpicTask, spec proof.ActivationSpec) error {
+	step, err := g.q.GetStep(ctx, spec.WriterStep)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	key := g.owner.key
+	if !spec.Provisional || row.Step != step.ID || step.ReadOnly || step.EndValue != "" ||
+		step.Epic != spec.Change || step.Task != spec.Task || step.Revision != spec.ExecutionBase ||
+		step.LoopRound != spec.Round || step.Host != spec.Host || step.GateName == "" ||
+		key.Stage != "" && (key.Stage != writerGateStage || key.Gate != step.GateName) {
+		return proof.ErrStale
+	}
+	return validateWriterSource(step, spec)
+}
+func validateWriterSource(step sqlcgen.StepDetail, spec proof.ActivationSpec) error {
+	var source struct {
+		Step       string  `json:"step"`
+		Change     string  `json:"change"`
+		Task       string  `json:"task"`
+		Gate       string  `json:"gate"`
+		Stage      string  `json:"stage"`
+		Base       string  `json:"base"`
+		Version    int64   `json:"version"`
+		Try        int64   `json:"try"`
+		Generation int64   `json:"generation"`
+		Rerun      int64   `json:"rerun"`
+		Slot       *uint32 `json:"slot"`
+	}
+	data, found := strings.CutPrefix(step.GateSource, "task-proof-v1:")
+	if !found || json.Unmarshal([]byte(data), &source) != nil || source.Step != step.ID ||
+		source.Change != spec.Change || source.Task != spec.Task || source.Gate != step.GateName ||
+		source.Stage != writerGateStage || source.Base != step.Revision || source.Version != spec.TaskVersion ||
+		source.Try != spec.Try || source.Generation != spec.Generation || source.Rerun != spec.Attempt ||
+		source.Slot == nil || *source.Slot != *spec.Slot {
+		return proof.ErrForbidden
+	}
+	return nil
 }
 
 func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spec proof.ActivationSpec) error {
@@ -409,6 +470,15 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 	}
 	if task.Version != spec.TaskVersion || int(*spec.Slot) > len(task.AdditionalEvidence) {
 		return proof.ErrStale
+	}
+	g.owner.item = task.Evidence
+	if slot := int(*spec.Slot); slot > 0 {
+		g.owner.item = task.AdditionalEvidence[slot-1]
+	}
+	if spec.TaskStage != "" {
+		if runErr := g.taskEvidence(ctx, row, task, spec); runErr != nil {
+			return runErr
+		}
 	}
 	return g.owner.freezeRows(row.Base, row.Revision, row.Refs, row.Batch, task.Evidence, task.AdditionalEvidence)
 }
@@ -706,6 +776,10 @@ func (g *proofGraph) disposition(progress *proof.StageProgress) error {
 		}
 	case proof.Outstanding, proof.Superseded:
 	case proof.Inapplicable:
+		progress.Exclusion = nil
+		if decision.GetSelection() != nil {
+			return g.readerExclusion(progress)
+		}
 		if !progress.Resolved() ||
 			decision.GetApplicability().GetApplicable() != v1.ProofRecord_OUTCOME_NOT_APPLICABLE {
 			return proof.ErrInvalid
@@ -790,4 +864,329 @@ func (s *Store) RevalidateStage(
 		}
 	}
 	return proof.StageProgress{}, proof.ErrUnavailable
+}
+
+func (g *proofGraph) readerExclusion(progress *proof.StageProgress) error {
+	req := g.nodes[progress.RequestID].GetRequest()
+	sel := req.GetSelection()
+	if len(sel.GetManifestIds()) != 1 || len(sel.GetObligationIds()) != 1 {
+		return proof.ErrInvalid
+	}
+	ob, witness, err := g.obligation(req.Receiver)
+	if err != nil {
+		return err
+	}
+	manifestID, id := sel.ManifestIds[0], sel.ObligationIds[0]
+	for _, ref := range []string{progress.RequestID, progress.DecisionID, manifestID, id} {
+		if g.owner.writes[ref] == "" || !g.owner.owns(ref) || g.retired[ref] ||
+			!proto.Equal(g.nodes[ref].GetScope(), g.in.Scope) {
+			return proof.ErrStale
+		}
+	}
+	if len(ob.Witnesses) != 1 || !proto.Equal(g.nodes[id].GetObligation().GetConsumer(), req.Receiver) ||
+		g.nodes[manifestID].GetManifest().
+			GetRecipe() !=
+			ob.Recipe || g.manifest(g.nodes[manifestID].GetManifest()) != nil {
+		return proof.ErrInvalid
+	}
+	progress.Exclusion = &proof.ReaderExclusion{
+		Request:  g.nodes[progress.RequestID],
+		Decision: g.nodes[progress.DecisionID],
+		Manifest: g.nodes[manifestID],
+		Member:   witness.Member,
+	}
+	if !progress.AllowsExclusion(ob.Scope, g.owner.binding.Scope) {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
+const baselineStage = "task-baseline"
+const writerGateStage = "task-gate"
+
+func (g *proofGraph) solutionWitness(ctx context.Context, spec proof.ActivationSpec) error {
+	stage, _, found := strings.Cut(spec.Witness, "/")
+	if !found || stage == "" || spec.Claim == nil {
+		return proof.ErrStale
+	}
+	history, err := g.q.StageHistory(ctx, stage)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if len(history) == 0 {
+		return proof.ErrStale
+	}
+	row, err := g.q.LiveProofActivation(
+		ctx,
+		sqlcgen.LiveProofActivationParams{
+			ActivationKey: history[0].ActivationKey,
+			ChangeID:      spec.Change,
+			Candidate:     spec.ExecutionBase,
+		},
+	)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	var before proof.ActivationSpec
+	if json.Unmarshal(row.IdentityJson, &before) != nil {
+		return proof.ErrIntegrity
+	}
+	if !matchingWitness(before, spec) {
+		return proof.ErrStale
+	}
+	activation, err := proof.FreezeActivation(before)
+	if err != nil {
+		return fmt.Errorf("restore witness: %w", err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: witnessStage}
+	if key.Key() != stage {
+		return proof.ErrStale
+	}
+	return g.verifyWitness(ctx, key, spec.Witness)
+}
+
+func matchingWitness(before, solution proof.ActivationSpec) bool {
+	if before.TaskStage != witnessStage || before.Candidate != solution.ExecutionBase ||
+		before.Solution != solution.Candidate ||
+		before.Witness != "" {
+		return false
+	}
+	// The two requests differ in phase and only the red checkout carries an overlay.
+	solution.InputDigest = before.InputDigest
+	solution.Witness = ""
+	solution.Candidate, solution.Solution = solution.ExecutionBase, solution.Candidate
+	solution.TaskStage = before.TaskStage
+	solution.Overlay = before.Overlay
+	return reflect.DeepEqual(before, solution)
+}
+
+func (g *proofGraph) verifyWitness(ctx context.Context, key proof.StageKey, expected string) error {
+	owner, err := decodeOwner(key)
+	if err != nil {
+		return err
+	}
+	red := &proofGraph{
+		owner:    owner,
+		tx:       g.tx,
+		q:        g.q,
+		delivery: g.delivery,
+		access:   g.access,
+		reads:    g.reads,
+		in: proof.Append{
+			Actor: owner.spec.Actor,
+			Scope: owner.scope(),
+		},
+		nodes:   map[string]*proof.Record{},
+		retired: map[string]bool{},
+	}
+	red.access.Stage = key
+	if checkErr := red.actor(ctx, owner.spec.Change); checkErr != nil {
+		return checkErr
+	}
+	if checkErr := red.checkStage(ctx, false); checkErr != nil {
+		return checkErr
+	}
+	var rows []proof.StageProgress
+	if checkErr := red.inspectBinding(ctx, key, &rows); checkErr != nil {
+		return checkErr
+	}
+	if len(rows) != 1 || !rows[0].Resolved() ||
+		rows[0].Verdicts.GetAssertion().GetOutcome() != v1.ProofRecord_OUTCOME_SUCCEEDED ||
+		proof.WitnessIdentity(key, rows) != expected {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+const witnessStage = "task-witness"
+
+func (g *proofGraph) taskEvidence(
+	ctx context.Context,
+	row sqlcgen.EpicTask,
+	task ChangeTask,
+	spec proof.ActivationSpec,
+) error {
+	data, encodeErr := json.Marshal(g.owner.item)
+	if encodeErr != nil {
+		return fmt.Errorf("task evidence: %w", encodeErr)
+	}
+	if spec.EvidenceDigest != proofHash(data) || spec.WriterStep != "" ||
+		g.owner.key.Stage != "" && g.owner.key.Stage != spec.TaskStage {
+		return proof.ErrStale
+	}
+	phase := evidence.PhaseGreen
+	if spec.TaskStage == baselineStage {
+		phase = evidence.PhaseRed
+	}
+	_, run, slotErr := slotRun(row.Seq, task, &proofConsumer{Slot: spec.Slot, Phase: phase})
+	if slotErr != nil || run == nil || run.ID != spec.EvidenceRun || !evidence.Current(g.owner.item, run.Spec) {
+		return proof.ErrStale
+	}
+
+	if !currentStageRun(row, spec, run, phase) {
+		return proof.ErrStale
+	}
+	consumer := &proofConsumer{
+		Scope:       g.owner.scope(),
+		Task:        spec.Task,
+		TaskVersion: spec.TaskVersion,
+		TaskTry:     spec.Try,
+		Slot:        spec.Slot,
+		Requirement: spec.Requirement,
+		Phase:       phase,
+	}
+	if spec.Requirement != "" {
+		return g.deliveryRunOwner(ctx, consumer, *run, row.Seq)
+	}
+	return nil
+}
+
+// PriorWitness recovers an already identified assertion before asking the
+// model again. This is only an input to PrepareStage, which rechecks authority.
+func (s *Store) PriorWitness(
+	ctx context.Context,
+	spec proof.ActivationSpec,
+) (*proof.ClaimExpectation, proof.Basis, error) {
+	if spec.TaskStage != witnessStage || spec.InputDigest == "" {
+		return nil, "", proof.ErrInvalid
+	}
+	var identity []byte
+	err := s.read.QueryRowContext(ctx, `SELECT identity_json FROM proof_activations
+ WHERE change_id=? AND candidate=? AND retired_reason IS NULL
+ AND json_extract(identity_json,'$.taskStage')=? AND json_extract(identity_json,'$.inputDigest')=?
+ AND json_extract(identity_json,'$.snapshot')=? AND json_extract(identity_json,'$.actor')=?`,
+		spec.Change, spec.Candidate, spec.TaskStage, spec.InputDigest, spec.Snapshot, spec.Actor).Scan(&identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", proofLookupError(err)
+	}
+	var prior proof.ActivationSpec
+	if json.Unmarshal(identity, &prior) != nil || prior.Claim == nil {
+		return nil, "", proof.ErrIntegrity
+	}
+	spec.Claim, spec.ClaimBasis = prior.Claim, prior.ClaimBasis
+	left, leftErr := proof.FreezeActivation(spec)
+	right, rightErr := proof.FreezeActivation(prior)
+	if leftErr != nil || rightErr != nil || left != right {
+		return nil, "", proof.ErrStale
+	}
+	return spec.Claim, spec.ClaimBasis, nil
+}
+
+func currentStageRun(row sqlcgen.EpicTask, spec proof.ActivationSpec, run *EvidenceRun, phase string) bool {
+	revision := row.Revision
+	if phase == evidence.PhaseRed {
+		revision = row.Base
+	}
+	return run.Epic == spec.Change && run.Item == spec.Task && run.Phase == phase && run.Revision == revision &&
+		!run.Ended.IsZero()
+}
+
+// SolutionClaims reads required tests from the authorized candidate
+// expectations, independently of the receiving checkout or test report.
+// The returned claims grant no credit. Composition measures them again.
+func (s *Store) SolutionClaims(
+	ctx context.Context,
+	change string,
+	task ChangeTask,
+	slot int,
+) ([]proof.RecipeClaim, error) {
+	item := task.Evidence
+	if slot < 0 || slot > len(task.AdditionalEvidence) {
+		return nil, proof.ErrInvalid
+	}
+	if slot > 0 {
+		item = task.AdditionalEvidence[slot-1]
+	}
+	run := task.Green
+	if slot > 0 {
+		if slot > len(task.AdditionalRuns) {
+			return nil, proof.ErrStale
+		}
+		run = task.AdditionalRuns[slot-1].Green
+	}
+	if run == nil {
+		return nil, nil
+	}
+	if !matchesSolutionRun(change, task, item, run) {
+		return nil, proof.ErrStale
+	}
+	data, err := json.Marshal(item)
+	if err != nil {
+		return nil, fmt.Errorf("solution item: %w", err)
+	}
+	links := slices.Concat(task.Requirements, task.Contributes)
+	slices.Sort(links)
+	if len(links) == 0 {
+		links = []string{""}
+	}
+	claims := make([]proof.RecipeClaim, 0, len(links))
+	for _, link := range slices.Compact(links) {
+		spec, readErr := s.solutionSpec(ctx, task, slot, run, link)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if !matchesSolutionClaim(spec, data) {
+			return nil, proof.ErrStale
+		}
+		claims = append(
+			claims,
+			proof.RecipeClaim{
+				Task:        run.Item,
+				Requirement: link,
+				Run:         run.ID,
+				Conclusion:  item.Conclusion,
+				Argv:        item.Capture,
+				Structured:  spec.Claim,
+				Basis:       spec.ClaimBasis,
+				Witnesses:   spec.Claim.Tests,
+			},
+		)
+	}
+	return claims, nil
+}
+
+func (s *Store) solutionSpec(
+	ctx context.Context,
+	task ChangeTask,
+	slot int,
+	run *EvidenceRun,
+	link string,
+) (proof.ActivationSpec, error) {
+	var spec proof.ActivationSpec
+	var identity []byte
+	err := s.read.QueryRowContext(ctx, `SELECT MIN(identity_json) FROM proof_activations
+ WHERE change_id=? AND candidate=? AND retired_reason IS NULL
+ AND json_extract(identity_json,'$.taskStage')='task-candidate'
+ AND json_extract(identity_json,'$.task')=? AND json_extract(identity_json,'$.taskVersion')=?
+ AND json_extract(identity_json,'$.generation')=? AND json_extract(identity_json,'$.try')=?
+ AND json_extract(identity_json,'$.slot')=? AND json_extract(identity_json,'$.evidenceRun')=?
+ AND COALESCE(json_extract(identity_json,'$.requirement'),'')=?
+ HAVING COUNT(*)=1`, run.Epic, run.Revision, run.Item, task.Version, task.Generation, task.Build.Attempt, slot, run.ID, link).Scan(&identity)
+	if err != nil {
+		return spec, proofLookupError(err)
+	}
+	if json.Unmarshal(identity, &spec) != nil {
+		return spec, proof.ErrIntegrity
+	}
+	return spec, nil
+}
+
+func matchesSolutionClaim(spec proof.ActivationSpec, data []byte) bool {
+	return spec.Claim != nil && spec.Witness != "" && spec.EvidenceDigest == proofHash(data) &&
+		spec.Claim.ItemDigest == spec.EvidenceDigest
+}
+
+func matchesSolutionRun(change string, task ChangeTask, item evidence.Item, run *EvidenceRun) bool {
+	return run.Epic == change && run.Item == fmt.Sprintf("T%d", task.Seq) && run.Phase == evidence.PhaseGreen &&
+		evidence.Current(item, run.Spec) &&
+		run.Revision == task.Build.Revision
+}
+
+func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+	return row.Status == "open" && row.Attempt == spec.Try && row.Generation == spec.Generation &&
+		row.Rerun == spec.Attempt &&
+		(row.Base == "" || row.Base == spec.ExecutionBase)
 }

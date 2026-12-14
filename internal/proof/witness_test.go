@@ -374,3 +374,70 @@ func TestProofStageWitnesses(t *testing.T) {
 		})
 	}
 }
+
+func TestAggregateClaimWitness(t *testing.T) {
+	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
+	slot := countSlot(scope, 2)
+	slot.Expected = "the counter advances"
+	slot.Claim = &ClaimExpectation{
+		Receiver:   proto.CloneOf(slot.Receiver),
+		ItemDigest: "authorized",
+		Conclusion: "increment once",
+		Assertion:  slot.Expected,
+		Tests:      []string{"TestCount", "TestCount/once"},
+	}
+	for _, run := range []*WitnessRun{&slot.Baseline, &slot.Candidate} {
+		exp := run.Expectation.GetExpectation()
+		exp.Assertion, exp.Member = "accepted-claim", "accepted-claim"
+		run.Observation.GetObservation().Members[0].Name = exp.Member
+	}
+	if err := slot.validate(scope, "task"); err != nil {
+		t.Fatal(err)
+	}
+	slot.Claim.Receiver.Slot = proto.Uint32(0)
+	if err := slot.validate(scope, "task"); err == nil {
+		t.Fatal("wrong slot accepted")
+	}
+	slot.Claim.Receiver = proto.CloneOf(slot.Receiver)
+	slot.Claim.Conclusion = "count=2"
+	if err := slot.validate(scope, "task"); err == nil {
+		t.Fatal("ignored declared literal")
+	}
+	slot.Claim.Conclusion = "increment once"
+	for _, tc := range []struct {
+		report, quote string
+		red, ok       bool
+	}{
+		{"--- FAIL: TestCount\n--- FAIL: TestCount/once\nunchanged", "unchanged", true, true},
+		{"--- PASS: TestCount\n--- PASS: TestCount/once\nincremented", "incremented", false, true},
+		{"--- PASS: TestCount\n--- PASS: TestCount/twice", "TestCount", false, false},
+		{"--- FAIL: TestCount\n--- PASS: TestCount/once\n--- FAIL: TestCount/twice", "twice", true, false},
+		{"--- PASS: TestCount\n--- PASS: TestCount/once", "unseen", false, false},
+		{"--- PASS: TestCount\n--- PASS: TestCount/once\n--- FAIL: TestCount/once", "once", false, false},
+	} {
+		run, state := &slot.Candidate, passed
+		if tc.red {
+			run, state = &slot.Baseline, failed
+		}
+		run.Report = []byte(tc.report)
+		run.Output.Size = proto.Int64(int64(len(tc.report)))
+		run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
+		finding := &Finding{Relevant: true, Unweakened: true, TestOnly: true, Observed: tc.quote}
+		gap := slot.gap(run, finding, tc.red, &v1.ProofRecord_Verdict{Outcome: state})
+		if (gap == "") != tc.ok {
+			t.Fatalf("%q: %s", tc.report, gap)
+		}
+	}
+}
+
+func TestSolutionReportRequiresEachResult(t *testing.T) {
+	claim := ClaimExpectation{Tests: []string{"TestCount/once"}, Literal: "count=1"}
+	if !claim.SolutionReport("--- PASS: TestCount/once\ncount=1") {
+		t.Fatal("missing explicit pass")
+	}
+	for _, report := range []string{"TestCount/once\ncount=1", "--- PASS: TestCount/once\ncount=10", "--- PASS: TestCount/twice\ncount=1"} {
+		if claim.SolutionReport(report) {
+			t.Errorf("accepted %q", report)
+		}
+	}
+}

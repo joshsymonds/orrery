@@ -15,17 +15,19 @@ import (
 )
 
 const (
-	passed        = v1.ProofRecord_OUTCOME_SUCCEEDED
-	failed        = v1.ProofRecord_OUTCOME_FAILED
-	missing       = v1.ProofRecord_OUTCOME_MISSING
-	contradictory = v1.ProofRecord_OUTCOME_CONTRADICTORY
-	redPhase      = "red"
-	greenPhase    = "green"
+	taskWitnessPath = "task"
+	passed          = v1.ProofRecord_OUTCOME_SUCCEEDED
+	failed          = v1.ProofRecord_OUTCOME_FAILED
+	missing         = v1.ProofRecord_OUTCOME_MISSING
+	contradictory   = v1.ProofRecord_OUTCOME_CONTRADICTORY
+	redPhase        = "red"
+	greenPhase      = "green"
 )
 
 // WitnessRun joins a recorded attempt to authenticated output and its current
 // expectation. Complete and Current come from the collector, never the model.
 type WitnessRun struct {
+	CommandExit *int32
 	RecordedObservation
 	Expectation       *Record
 	Previous          *Record
@@ -37,6 +39,7 @@ type WitnessRun struct {
 // WitnessSlot is supplied from the authorized plan, independently of discovery.
 // Expected is the exact named target in the pinned assertion.
 type WitnessSlot struct {
+	Claim               *ClaimExpectation
 	Receiver            *v1.ProofRecord_Consumer
 	Basis               Basis
 	Expected            string
@@ -70,7 +73,7 @@ Planned proof changes go to the Director or Orchestrator. Older work retains its
 
 // ReviewTask stages task proof judgments at the applied version and try.
 func (b WitnessBatch) ReviewTask(ctx context.Context) (Assessment, error) {
-	return b.review(ctx, "task")
+	return b.review(ctx, taskWitnessPath)
 }
 
 // ReviewAmendment stages judgments without changing amendment authority.
@@ -190,10 +193,10 @@ func (slot *WitnessSlot) validate(scope *v1.ProofRecord_Scope, path string) erro
 	if !proto.Equal(consumer.GetScope(), red) || consumer.GetPhase() != redPhase || consumer.Slot == nil ||
 		consumer.Obligation == "" ||
 		consumer.Expectation == "" ||
-		consumer.Requirement == "" {
+		!slot.claimAuthority(path, consumer) {
 		return ErrInvalid
 	}
-	if (path == "task" || consumer.Task != "") &&
+	if (path == taskWitnessPath || consumer.Task != "") &&
 		(consumer.Task == "" || consumer.TaskVersion <= 0 || consumer.TaskTry <= 0) {
 		return ErrStale
 	}
@@ -208,6 +211,9 @@ func (slot *WitnessSlot) validateBasis(scope *v1.ProofRecord_Scope) error {
 	case Defect, Preservation, AlreadySatisfied, Direct, Absence:
 	default:
 		return ErrInvalid
+	}
+	if slot.Claim != nil {
+		return slot.validateClaim()
 	}
 	if !hasValue(slot.Baseline.Expectation.GetExpectation().GetAssertion(), slot.Expected) {
 		return ErrInvalid
@@ -448,7 +454,7 @@ func (b *reviewSession) assess(
 		Context: b.Context,
 		Request: proto.CloneOf(request),
 		Witness: &WitnessContext{
-			Path:         path,
+			Path: path, Claim: slot.Claim,
 			Basis:        slot.Basis,
 			Expected:     slot.Expected,
 			OverlayDiff:  slot.Inventory.Diff,
@@ -569,6 +575,9 @@ func (slot *WitnessSlot) gap(run *WitnessRun, finding *Finding, red bool, execut
 	if red && (!slot.isolated(run.Manifest.GetManifest()) || test && !finding.TestOnly) {
 		return "no isolated test injection or equivalent baseline"
 	}
+	if slot.Claim != nil {
+		return slot.claimGap(run, finding, red, execution)
+	}
 	name, _, _ := strings.Cut(slot.Expected, "=")
 	if !strings.HasPrefix(finding.Observed, name+"=") || !hasValue(string(run.Report), finding.Observed) {
 		return "missing named value in linked output"
@@ -681,7 +690,7 @@ func (b WitnessBatch) ReviewStage(ctx context.Context, auth RunAuthority, path s
 		return Assessment{}, fmt.Errorf("authorize witness: %w", err)
 	}
 	switch path {
-	case "task":
+	case taskWitnessPath:
 		return b.ReviewTask(ctx)
 	case "integration":
 		return b.ReviewIntegration(ctx)
@@ -690,4 +699,273 @@ func (b WitnessBatch) ReviewStage(ctx context.Context, auth RunAuthority, path s
 	default:
 		return Assessment{}, ErrInvalid
 	}
+}
+
+// ClaimExpectation binds the interpretation of a versioned evidence item before
+// execution. Tests are exact names, including any required subtest paths.
+type ClaimExpectation struct {
+	Receiver   *v1.ProofRecord_Consumer `json:"receiver"`
+	ItemDigest string                   `json:"itemDigest"`
+	Conclusion string                   `json:"conclusion"`
+	Assertion  string                   `json:"assertion"`
+	Tests      []string                 `json:"tests"`
+	Literal    string                   `json:"literal"`
+}
+
+func (slot *WitnessSlot) validateClaim() error {
+	claim := slot.Claim
+	if !proto.Equal(claim.Receiver, slot.Receiver) || claim.ItemDigest == "" ||
+		strings.TrimSpace(claim.Conclusion) == "" ||
+		strings.TrimSpace(claim.Assertion) == "" ||
+		slot.Expected != claim.Assertion {
+		return ErrInvalid
+	}
+	if slot.Basis != Direct && slot.Basis != Absence && len(claim.Tests) == 0 {
+		return ErrInvalid
+	}
+	for i, name := range claim.Tests {
+		if strings.TrimSpace(name) == "" || slices.Contains(claim.Tests[:i], name) {
+			return ErrInvalid
+		}
+	}
+	return slot.validateLiteral()
+}
+func (slot *WitnessSlot) validateLiteral() error {
+	claim := slot.Claim
+	for _, text := range []string{slot.Baseline.Expectation.GetExpectation().GetAssertion(), claim.Conclusion, claim.Assertion} {
+		for _, field := range strings.Fields(text) {
+			if hasValue(text, field) && field != claim.Literal {
+				return ErrInvalid
+			}
+		}
+	}
+	if claim.Literal != "" && !hasValue(claim.Conclusion+" "+claim.Assertion, claim.Literal) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// Check terminal results separately. A merged test summary can conceal a
+// skipped or contradictory repetition of the same name.
+func (c *ClaimExpectation) matches(report string, failure bool) bool {
+	results := map[string]string{}
+	for line := range strings.SplitSeq(report, "\n") {
+		for _, fact := range testfacts.Read(line).Tests {
+			if fact.Result == "" || !slices.Contains(c.Tests, fact.Name) {
+				continue
+			}
+			if results[fact.Name] != "" {
+				return false
+			}
+			results[fact.Name] = fact.Result
+		}
+	}
+	for _, name := range c.Tests {
+		if failure && results[name] != "failed" || !failure && results[name] != "passed" {
+			return false
+		}
+	}
+	return true
+}
+
+func (slot *WitnessSlot) claimGap(
+	run *WitnessRun,
+	finding *Finding,
+	red bool,
+	execution *v1.ProofRecord_Verdict,
+) string {
+	obs := run.Observation.GetObservation()
+	if !run.Current || !run.Complete || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
+		return "incomplete claim observation"
+	}
+	found, gap := claimMember(run)
+	if gap != "" {
+		return gap
+	}
+	failure := red && slot.Basis == Defect
+	want := passed
+	if failure {
+		want = failed
+	}
+	exit := obs.ExitCode
+	if run.CommandExit != nil {
+		exit = run.CommandExit
+	}
+	if execution.Outcome != want || found.State != want || (*exit != 0) != failure ||
+		!slot.Claim.matches(string(run.Report), failure) {
+		return "required claim execution not established"
+	}
+	return slot.attribution(run, finding, red)
+}
+func (slot *WitnessSlot) attribution(run *WitnessRun, finding *Finding, red bool) string {
+	quote := strings.TrimSpace(finding.Observed)
+	if quote == "" || !strings.Contains(string(run.Report), quote) {
+		return "missing attributable observation"
+	}
+	if value := slot.Claim.Literal; value != "" {
+		name, _, _ := strings.Cut(value, "=")
+		different := red && (slot.Basis == Defect || slot.Basis == Direct)
+		if !strings.HasPrefix(quote, name+"=") || !hasValue(string(run.Report), quote) ||
+			(quote != value) != different {
+			return "literal claim mismatch"
+		}
+	}
+	return ""
+}
+
+// ReviewCommand checks the independently retained reporter and command
+// measurements. The host has already verified the stage's physical ownership.
+func (run *WitnessRun) ReviewCommand(
+	ctx context.Context,
+	judge WitnessReviewer,
+	req *Record,
+	spec ActivationSpec,
+) (*v1.ProofRecord_Verdicts, error) {
+	receiver := req.GetRequest().GetReceiver()
+	if judge == nil || spec.Claim == nil || spec.Claim.Receiver == nil || run.CommandExit == nil || receiver == nil ||
+		!proto.Equal(run.Expectation.GetExpectation().GetConsumer(), receiver) {
+		return nil, ErrForbidden
+	}
+	expected := spec.Claim.Receiver
+	red := spec.TaskStage == "task-witness"
+	if !matchingClaim(expected, receiver, spec, red) {
+		return nil, ErrStale
+	}
+	slot := WitnessSlot{
+		Receiver: expected,
+		Claim:    spec.Claim,
+		Basis:    spec.ClaimBasis,
+		Expected: spec.Claim.Assertion,
+		Baseline: *run,
+	}
+	if err := slot.validateClaim(); err != nil {
+		return nil, err
+	}
+	if overlayErr := run.checkOverlay(spec, red); overlayErr != nil {
+		return nil, overlayErr
+	}
+	input := ReviewInput{
+		Request: req,
+		Assertions: []Assertion{
+			{
+				Receiver:      receiver,
+				ExpectationID: run.Expectation.Id,
+				Expectation:   run.Expectation.GetExpectation(),
+				Observations:  []RecordedObservation{run.RecordedObservation},
+			},
+		},
+		Witness: &WitnessContext{
+			Claim:    spec.Claim,
+			Basis:    spec.ClaimBasis,
+			Path:     spec.TaskStage,
+			Expected: slot.Expected,
+			Current:  run.Current,
+			Complete: run.Complete,
+			Output:   run.Output,
+			Report:   string(run.Report),
+			Instructions: fmt.Sprintf(
+				"Inspect exact tests and revisions. Base %s, solution %s, candidate %s, witness decision %s. Inner command exit %d. Distinguish attributable pre-fix failure from unrelated failure. Check for production edits and weakening.",
+				spec.ExecutionBase,
+				spec.Solution,
+				spec.Candidate,
+				spec.Witness,
+				*run.CommandExit,
+			),
+		},
+	}
+	answer, err := judge.Review(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("task assertion: %w", err)
+	}
+	return slot.commandFinding(req, run, answer, red, len(spec.Overlay) > 0)
+}
+
+func (slot *WitnessSlot) commandFinding(
+	req *Record,
+	run *WitnessRun,
+	answer *ReviewReturn,
+	red, injected bool,
+) (*v1.ProofRecord_Verdicts, error) {
+	if answer == nil || len(answer.Verdicts) != 1 || answer.Finding == nil || len(answer.Recovery) > 0 {
+		return nil, ErrUnavailable
+	}
+	pair := answer.Verdicts[0]
+	if err := validatePair(pair, req, run.Expectation.GetExpectation().Member); err != nil {
+		return nil, err
+	}
+	finding := answer.Finding
+	if pair.Assertion.Outcome == passed {
+		if !finding.Relevant || !finding.Unweakened || red && injected && !finding.TestOnly ||
+			len(pair.Execution.Uncertainties)+len(pair.Assertion.Uncertainties) > 0 {
+			return nil, ErrUnavailable
+		}
+		if gap := slot.claimGap(run, finding, red, pair.Execution); gap != "" {
+			return nil, fmt.Errorf("%s: %w", gap, ErrUnavailable)
+		}
+		pair.Assertion.Reason += ". Observed " + finding.Observed
+	}
+	return pair, nil
+}
+
+func matchingClaim(expected, c *v1.ProofRecord_Consumer, s ActivationSpec, red bool) bool {
+	if expected.Task != c.Task || expected.TaskVersion != c.TaskVersion || expected.TaskTry != c.TaskTry ||
+		expected.Slot == nil || expected.GetSlot() != c.GetSlot() || expected.Requirement != c.Requirement ||
+		expected.Obligation != c.Obligation || expected.Expectation != c.Expectation || expected.Scope.GetChange() != c.Scope.GetChange() ||
+		expected.Scope.GetCandidate() != s.ExecutionBase || s.EvidenceDigest != s.Claim.ItemDigest ||
+		!red && (s.TaskStage != "task-candidate" || s.Witness == "") {
+		return false
+	}
+	return true
+}
+func (run *WitnessRun) checkOverlay(spec ActivationSpec, red bool) error {
+	manifest := run.Manifest.GetManifest()
+	if manifest == nil ||
+		!slices.EqualFunc(
+			spec.Overlay,
+			manifest.ActualOverlays,
+			func(a, b *v1.ProofRecord_Overlay) bool { return proto.Equal(a, b) },
+		) {
+		return ErrIntegrity
+	}
+	switch spec.ClaimBasis {
+	case Defect, AlreadySatisfied:
+		if red && len(spec.Overlay) == 0 {
+			return ErrUnavailable
+		}
+	case Direct, Absence:
+		if len(spec.Overlay) > 0 {
+			return ErrInvalid
+		}
+	default:
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
+	obs := run.Observation.GetObservation()
+	exp := run.Expectation.GetExpectation()
+	var found *v1.ProofRecord_Member
+	for _, m := range obs.Members {
+		if m.GetName() == exp.Member {
+			if found != nil {
+				return nil, "ambiguous aggregate member"
+			}
+			found = m
+		}
+	}
+	if found.GetWitness() != exp.Witness || !run.linked(found) {
+		return nil, "unlinked claim report"
+	}
+	return found, ""
+}
+
+// SolutionReport checks declared report facts before the dispatcher combines
+// multiple command outputs. The assertion still requires a separate review.
+func (c *ClaimExpectation) SolutionReport(report string) bool {
+	return c.matches(report, false) && (c.Literal == "" || hasValue(report, c.Literal))
+}
+
+func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {
+	return consumer.Requirement != "" || path == taskWitnessPath && slot.Claim != nil
 }

@@ -424,6 +424,7 @@ func runReleaseStages(
 	}
 	var keys []proof.StageKey
 	var due [][]string
+	var scopes []proof.Scope
 	for _, binding := range policy.Bindings {
 		if binding.Stage != "release" || binding.Scope.AfterRelease != req.AfterRelease {
 			continue
@@ -440,6 +441,7 @@ func runReleaseStages(
 		}
 		keys = append(keys, key)
 		due = append(due, ids)
+		scopes = append(scopes, binding.Scope)
 	}
 	if len(keys) == 0 {
 		if req.AfterRelease && len(plan.Solutions) == 0 {
@@ -452,7 +454,15 @@ func runReleaseStages(
 		return fmt.Errorf("inspect release: %w", err)
 	}
 	for i, key := range keys {
-		if verdictErr := releaseVerdicts(key, due[i], rows, req); verdictErr != nil {
+		if verdictErr := releaseVerdicts(
+			key,
+			due[i],
+			rows,
+			req,
+			scopes[i],
+			epic.ProofPin.Effective.Obligations,
+			plan.Solutions,
+		); verdictErr != nil {
 			return verdictErr
 		}
 	}
@@ -495,7 +505,9 @@ func releaseObligations(epic store.ChangeRow, plan ReleasePlan, binding proof.St
 			obligation.Scope.Phases,
 			func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) },
 		) {
-			ids = append(ids, obligation.ID)
+			if !slices.Contains(ids, obligation.ID) {
+				ids = append(ids, obligation.ID)
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -504,7 +516,15 @@ func releaseObligations(epic store.ChangeRow, plan ReleasePlan, binding proof.St
 	return ids, nil
 }
 
-func releaseVerdicts(key proof.StageKey, due []string, rows []proof.StageProgress, req ReleaseRequest) error {
+func releaseVerdicts(
+	key proof.StageKey,
+	due []string,
+	rows []proof.StageProgress,
+	req ReleaseRequest,
+	scope proof.Scope,
+	obs []proof.Obligation,
+	solutions []string,
+) error {
 	current, err := currentReleaseProofs(key, rows)
 	if err != nil {
 		return err
@@ -520,6 +540,11 @@ func releaseVerdicts(key proof.StageKey, due []string, rows []proof.StageProgres
 			return fmt.Errorf("%s: %w", id, proof.ErrUnavailable)
 		}
 		if progress.Disposition == proof.Inapplicable {
+			if slices.Contains(solutions, id) || !slices.ContainsFunc(obs, func(ob proof.Obligation) bool {
+				return ob.ID == id && progress.AllowsExclusion(scope, ob.Scope)
+			}) {
+				return fmt.Errorf("%s exclusion: %w", id, proof.ErrUnavailable)
+			}
 			continue
 		}
 		if verdictErr := releaseVerdict(id, progress.Verdicts, req); verdictErr != nil {

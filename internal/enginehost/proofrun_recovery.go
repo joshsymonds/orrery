@@ -13,6 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
+const decisionSuffix = "/decision"
+
 const proofPriority = `Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided." `
 
 // Detach cancels one membership and stops the driver when the last owner leaves.
@@ -89,7 +91,7 @@ func (driver *runDriver) decide(
 	}
 	rec := proto.CloneOf(answer)
 	rec.Actor = req.Actor
-	rec.Id = req.Id + "/decision"
+	rec.Id = req.Id + decisionSuffix
 	return rec, nil
 }
 
@@ -278,7 +280,7 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		if err != nil {
 			return fmt.Errorf("read verdict: %w", err)
 		}
-		return nil
+		return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
 	}
 	if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
 		return checkErr
@@ -295,7 +297,7 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 			Operation: &v1.ProofRecord_Request_Review{Review: review},
 		},
 	}
-	choice, err := driver.decide(ctx, req, owner.Obligation, owner.Expectation, obs, applied)
+	choice, err := driver.reviewDecision(ctx, req, owner.Obligation, owner.Expectation, obs, applied)
 	if err != nil {
 		return err
 	}
@@ -347,6 +349,41 @@ func (driver *runDriver) fileReview(
 	if err != nil {
 		return fmt.Errorf("file verdict: %w", err)
 	}
+	return driver.stageVerdict(ctx, owner, req.Id, req.GetRequest().GetReview().ApplicabilityId, result)
+}
+
+// A restart may find a durable review without its progress pointer.
+func (driver *runDriver) stageVerdict(
+	ctx context.Context,
+	owner proof.Ownership,
+	request, application string,
+	result *proof.Record,
+) error {
+	key := driver.auth.Access.Stage
+	if key.Key() == "" || driver.work.WorkID == "" {
+		return nil
+	}
+	stages, ok := driver.host.Ledger.(proof.StageCompletion)
+	if !ok {
+		return proof.ErrUnavailable
+	}
+	if !proto.Equal(result.GetResult().GetReview().GetReceiver(), owner.Receiver) {
+		return proof.ErrIntegrity
+	}
+	progress := proof.StageProgress{
+		Key:           key,
+		Obligation:    owner.Receiver.Obligation,
+		Revision:      1,
+		Disposition:   proof.Settled,
+		RequestID:     request,
+		DecisionID:    result.GetResult().DecisionId,
+		ApplicationID: application,
+		VerdictID:     result.Id,
+		Explanation:   result.Reason,
+	}
+	if err := stages.CompleteStage(ctx, driver.auth, progress); err != nil {
+		return fmt.Errorf("record stage review: %w", err)
+	}
 	return nil
 }
 
@@ -356,4 +393,38 @@ func (driver *runDriver) checkApplication(ctx context.Context, owner proof.Owner
 		return fmt.Errorf("check application %s: %w", id, err)
 	}
 	return nil
+}
+
+type taskCommandReviewer interface {
+	ReviewTaskCommand(context.Context, proof.RunAuthority, *proof.Record) (*v1.ProofRecord_Verdicts, error)
+}
+
+func (driver *runDriver) reviewDecision(
+	ctx context.Context,
+	req *proof.Record,
+	citations ...*proof.Record,
+) (*proof.Record, error) {
+	stage := driver.auth.Access.Stage.Stage
+	if stage != TaskWitness && stage != TaskCandidate {
+		return driver.decide(ctx, req, citations...)
+	}
+	reviewer, ok := driver.host.Services.Model.(taskCommandReviewer)
+	if !ok {
+		return nil, proof.ErrUnavailable
+	}
+	pair, err := reviewer.ReviewTaskCommand(ctx, driver.auth, req)
+	if err != nil {
+		return nil, fmt.Errorf("review %s: %w", stage, err)
+	}
+	choice := proto.CloneOf(req)
+	choice.Id += decisionSuffix
+	choice.Reason = pair.GetAssertion().GetReason()
+	choice.State = pair.GetAssertion().GetOutcome()
+	choice.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: req.Id,
+			Operation:       &v1.ProofRecord_Decision_Review{Review: pair},
+		},
+	}
+	return choice, nil
 }

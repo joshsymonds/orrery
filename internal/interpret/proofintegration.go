@@ -267,9 +267,8 @@ func (report *compositionReport) addStage(
 }
 
 func (report *compositionReport) addProgress(id string, progress proof.StageProgress, scopes ...proof.Scope) {
-	mandatory, fresh := false, false
+	fresh := false
 	for _, scope := range scopes {
-		mandatory = mandatory || scope.Required || scope.Always
 		fresh = fresh || scope.Fresh
 	}
 	report.text += "\n" + id + " "
@@ -279,7 +278,7 @@ func (report *compositionReport) addProgress(id string, progress proof.StageProg
 	}
 	valid := progress.Resolved()
 	if progress.Disposition == proof.Inapplicable {
-		valid = valid && !mandatory && !fresh
+		valid = progress.AllowsExclusion(scopes...)
 	} else {
 		valid = valid && (!fresh || progress.RevalidationID == "") &&
 			progress.Verdicts.GetExecution().GetOutcome() == v1.ProofRecord_OUTCOME_SUCCEEDED &&

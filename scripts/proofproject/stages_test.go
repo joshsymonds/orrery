@@ -33,12 +33,20 @@ func TestProofStagePolicy(t *testing.T) {
 			t.Fatalf("invalid binding %v", b)
 		}
 		due[key] = true
-		for _, phase := range []string{"check", "check-changed", "shared-input", "claim"} {
-			if !slices.Contains(b.Scope.Phases, phase) {
-				t.Fatalf("%s missing %s", key, phase)
-			}
+		want := []string{"check", "check-changed", "shared-input", "claim"}
+		switch key {
+		case "task-baseline", "task-witness":
+			want = []string{"red"}
+		case "task-candidate":
+			want = []string{"green"}
+		}
+		if !slices.Equal(b.Scope.Phases, want) || b.Scope.Fresh {
+			t.Fatalf("%s scope %v want %v", key, b.Scope, want)
 		}
 		for _, o := range pin.Effective.Obligations {
+			if len(want) == 1 && o.ID != "accepted-claim" {
+				continue
+			}
 			if !o.Scope.Required ||
 				!slices.ContainsFunc(
 					o.Scope.Phases,
@@ -49,7 +57,28 @@ func TestProofStagePolicy(t *testing.T) {
 		}
 		t.Log(key, b.Scope.Phases)
 	}
-	for _, stage := range []string{"task check", "task check_changed", "green check", "green check_changed", "integration", "conflict", "take_main", "release", "fulfillment"} {
+	stages := []string{
+		"integrate",
+		"round",
+		"task-gate check",
+		"task-gate check_changed",
+		"task-baseline",
+		"task-witness",
+		"task-candidate",
+		"task check",
+		"task check_changed",
+		"green check",
+		"green check_changed",
+		"integration",
+		"conflict",
+		"take_main",
+		"release",
+		"fulfillment",
+	}
+	if len(due) != len(stages) {
+		t.Fatalf("unexpected stages %v", due)
+	}
+	for _, stage := range stages {
 		if !due[stage] {
 			t.Fatalf("missing %s", stage)
 		}
@@ -59,6 +88,8 @@ func TestProofStagePolicy(t *testing.T) {
 		"check-changed": "selected-lint selected-race selected-sockets selected-budget scan-TestHostSeam scan-budget scan-sockets check-changed-test lint-moved-checkout-test reap-test-tmux reap-test-holders",
 		"shared-input":  "assembleDebug lintDebug android-jvm-test",
 		"claim":         "accepted-claim",
+		"red":           "accepted-claim",
+		"green":         "accepted-claim",
 	} {
 		for _, id := range strings.Fields(controls) {
 			if !slices.ContainsFunc(

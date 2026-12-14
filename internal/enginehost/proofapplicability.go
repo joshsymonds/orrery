@@ -95,7 +95,7 @@ func (p ProofApplicability) Check(
 	if p.Store == nil || p.Resolver == nil {
 		return proof.ErrUnavailable
 	}
-	if auth.Fresh || auth.Isolation == "" {
+	if auth.Fresh && auth.Access.Stage.Key() == "" || auth.Isolation == "" {
 		return proof.ErrForbidden
 	}
 	input, err := p.Store.AppliedInputs(ctx, auth.Access, actor, id, consumer)
@@ -180,7 +180,7 @@ func (p ProofApplicability) judge(
 ) (*proof.Record, error) {
 	req.Reason += ` Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided." Judge this receiving claim and witness against the measured source. Explain all relevant differences and demonstrate equivalence in coverage basis or leave work outstanding. Unresolved inputs and fresh policy require new execution.`
 	req.Uncertainties = append(req.Uncertainties, chain.Gaps()...)
-	if auth.Fresh {
+	if auth.Fresh && !chain.OwnExecution {
 		req.Uncertainties = append(req.Uncertainties, "fresh invocation required")
 	}
 	citations := chain.Citations()

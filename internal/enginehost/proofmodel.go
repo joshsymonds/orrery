@@ -2,12 +2,14 @@ package enginehost
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -22,6 +24,8 @@ type ProofModel struct {
 }
 
 type proofAnswer struct {
+	Tests           []string `json:"tests"`
+	Literal         string   `json:"literal"`
 	Status          string   `json:"status"`
 	Reason          string   `json:"reason"`
 	Action          string   `json:"action"`
@@ -57,6 +61,9 @@ func proofSchema(fields string) (string, error) {
 		}
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
+		if name == "tests" {
+			properties[name] = properties["uncertainties"]
+		}
 	}
 	data, err := json.Marshal(
 		map[string]any{
@@ -197,7 +204,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: in.Request},
-		reviewInstruction+" Identify the literal observed name=value. Use recovery for requested further work or leave it empty. Resolve contradictions explicitly.",
+		reviewInstruction+" Identify the literal observed name=value when declared. Otherwise quote exact linked output attributable to the specific assertion. Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. For direct evidence require a discriminating baseline and the matching solution observation. Use recovery for requested further work or leave it empty. Resolve contradictions explicitly.",
 		reviewFields+" observed relevant testOnly unweakened resolved recovery",
 		in.Witness,
 	)
@@ -240,7 +247,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	var instruction, fields string
 	switch {
 	case req.GetSelection() != nil:
-		instruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
+		instruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Surface uncovered risks."
 		fields = "action observation basis"
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses. action SUCCEEDED only with demonstrated equivalence in basis, otherwise MISSING."
@@ -332,4 +339,58 @@ func (m ProofModel) bound(req *proof.Record) bool {
 	}
 	return req.Actor == m.Access.Principal.ID && m.Start.Caller.Session == req.Actor &&
 		req.Scope.GetChange() != "" && m.Start.Epic == req.Scope.Change
+}
+
+// IdentifyClaim derives expectations before discovery or execution. The caller
+// supplies the authorized item and receiver, never a report or a test inventory.
+func (m ProofModel) IdentifyClaim(
+	ctx context.Context,
+	receiver *v1.ProofRecord_Consumer,
+	item evidence.Item,
+	claim string,
+) (*proof.ClaimExpectation, proof.Basis, error) {
+	if receiver.GetTask() == "" || receiver.Slot == nil || receiver.TaskVersion <= 0 ||
+		receiver.Requirement == "" && claim != item.Conclusion ||
+		strings.TrimSpace(claim) == "" ||
+		strings.TrimSpace(item.Conclusion) == "" {
+		return nil, "", proof.ErrInvalid
+	}
+	data, err := json.Marshal(item)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode authorized item: %w", err)
+	}
+	req := &proof.Record{
+		Actor: m.Access.Principal.ID,
+		Scope: receiver.Scope,
+		Payload: &v1.ProofRecord_Request_{
+			Request: &v1.ProofRecord_Request{
+				Receiver:  receiver,
+				Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{Assertion: claim}},
+			},
+		},
+	}
+	answer, err := m.ask(
+		ctx,
+		proof.Judgment{Request: req},
+		"Before running the capture, identify the specific assertion and every required exact test and subtest name from the authorized evidence. Inspect the test source at the solution revision where needed. Never infer requirements from observed results. Give literal name=value if declared, otherwise empty. Choose basis defect, preservation, already satisfied, direct or explicit absence. Report ambiguity in uncertainties.",
+		"assertion tests literal basis",
+		item,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(answer.Uncertainties) != 0 || strings.TrimSpace(answer.Assertion) == "" ||
+		len(item.Tests) > 0 && len(answer.Tests) == 0 {
+		return nil, "", proof.ErrUnavailable
+	}
+	return &proof.ClaimExpectation{
+		Receiver:   proto.CloneOf(receiver),
+		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+		Conclusion: item.Conclusion,
+		Assertion:  answer.Assertion,
+		Tests:      answer.Tests,
+		Literal:    answer.Literal,
+	}, proof.Basis(
+		answer.Basis,
+	), nil
 }
