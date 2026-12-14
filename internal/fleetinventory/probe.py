@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -76,6 +77,15 @@ if sys.argv[1] == 'devices':
     files['nvidia-smi'] = query('nvidia-smi', '--query-gpu=uuid,utilization.gpu,memory.total,memory.used',
                                 '--format=csv,noheader,nounits')
 if sys.argv[1] != 'counters':
+    nodes = {}
+    for node in Path('/dev/dri').glob('renderD*'):
+        try:
+            info = node.lstat()
+            if stat.S_ISCHR(info.st_mode) and node.resolve() == node:
+                nodes[str(node)] = f'{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}'
+        except OSError:
+            continue
+    result['nodes'] = nodes
     result['vulkan'] = query('vulkaninfo')
 if sys.argv[1] == 'inventory':
     result.update(arch=os.uname().machine, affinity=len(os.sched_getaffinity(0)),
