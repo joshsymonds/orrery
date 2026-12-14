@@ -303,19 +303,62 @@ func pauseHolder(t *testing.T, pid int) func() {
 // procState returns the state letter /proc gives pid, or "" when /proc holds no stat for it.
 func procState(t *testing.T, pid int) string {
 	t.Helper()
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
+	state, err := procStateRead(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
 	if err != nil {
 		t.Fatalf("read stat of pid %d: %v", pid, err)
+	}
+	return state
+}
+
+func procStateRead(raw []byte, err error) (string, error) {
+	// A process can disappear before open (ENOENT) or between open and read (ESRCH).
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
 	}
 	_, after, found := strings.Cut(string(raw), ") ")
 	fields := strings.Fields(after)
 	if !found || len(fields) == 0 {
-		t.Fatalf("stat of pid %d has no state: %q", pid, raw)
+		return "", fmt.Errorf("stat has no state: %q", raw)
 	}
-	return fields[0]
+	return fields[0], nil
+}
+
+func TestProcStateRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		readErr error
+		want    string
+		wantErr bool
+	}{
+		{name: "wrapped_ESRCH", readErr: &os.PathError{Op: "read", Path: "/proc/42/stat", Err: syscall.ESRCH}},
+		{name: "not_exist", readErr: fs.ErrNotExist},
+		{name: "permission_error", readErr: fs.ErrPermission, wantErr: true},
+		{name: "malformed_stat", raw: "42 (worker) ", wantErr: true},
+		{name: "live_state", raw: "42 (worker thread) S 1 2", want: "S"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, err := procStateRead([]byte(tc.raw), tc.readErr)
+			if state != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("got state %q, error %v, want state %q, wantErr %t", state, err, tc.want, tc.wantErr)
+			}
+			switch {
+			case err != nil:
+				if tc.readErr != nil && !errors.Is(err, tc.readErr) {
+					t.Fatalf("lost read error %v in %v", tc.readErr, err)
+				}
+				t.Logf("error: %v", err)
+			case state == "":
+				t.Log("absent")
+			default:
+				t.Logf("state %s", state)
+			}
+		})
+	}
 }
 
 // waitProcessExited waits until /proc shows pid as ended: no stat, or a zombie that has ended and is not yet reaped.
