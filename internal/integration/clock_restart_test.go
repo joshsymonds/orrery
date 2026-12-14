@@ -33,6 +33,9 @@ func TestClockOrrerydRestart(t *testing.T) {
 	waitUntil(t, func() bool { return gateRunCount(t, r.gateRuns) > 0 })
 	stepReadoptTouch(t, r.gateRelease)
 	r.requireDone(t, r.awaitEnd(t, daemon, id))
+	// Step end precedes session stop. Keep the node serving while the manager clears the holder.
+	r.f.waitForHistory(t, id, func(h store.EngineHistory) bool { return h.State == "stopped" })
+	t.Logf("step session stopped before first shutdown: %s", id)
 
 	wantExit(t, daemon.stop(t), 0)
 	for line := range strings.Lines(daemon.stderr.String()) {
