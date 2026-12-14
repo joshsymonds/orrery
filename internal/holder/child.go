@@ -29,6 +29,8 @@ const MaxGateTail = 16 << 20
 
 // ChildConfig describes the child a holder runs.
 type ChildConfig struct {
+	// CodexMetadata filters native app-server frames before spooling. Nil for every other child.
+	CodexMetadata CodexMetadata
 	// Path is the absolute path of the binary.
 	Path string
 	// Args follows the binary's own path as its argument vector.
@@ -81,11 +83,25 @@ type Child struct {
 	// pulse tracks the run from its samples. It is nil when the holder has no scope of its own, which publishes no pulse.
 	pulse *pulseTracker
 
-	stopOnce sync.Once
+	stopOnce   sync.Once
+	initialize sync.Once
+	codex      *codexOutput
 
 	mu      sync.Mutex
 	fault   error // a failure of the holder's own pump or signals, reported in Exit
 	limited bool  // the gate limit passed while the child ran, so Exit reports ReasonLimit
+}
+
+func childEnv(dir string, nativeCodex bool) []string {
+	if _, set := os.LookupEnv(runinfo.SourceEnv); !set && !nativeCodex {
+		return nil
+	}
+	// Consume holder-only markers, keeping the runner's report paths and exec's PWD adjustment.
+	env := (&exec.Cmd{Dir: dir}).Environ()
+	return slices.DeleteFunc(env, func(entry string) bool {
+		return strings.HasPrefix(entry, runinfo.SourceEnv+"=") ||
+			(nativeCodex && strings.HasPrefix(entry, CodexMetadataEnv+"="))
+	})
 }
 
 // StartChild starts the child in its own process group with its stdout spooled into spool. A positive GateLimit makes
@@ -102,14 +118,8 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	}
 	gate := cfg.GateLimit > 0
 	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
-	if _, set := os.LookupEnv(runinfo.SourceEnv); set {
-		// Only the holder consumes the source. Keep the runner's report paths
-		// and exec's normal PWD adjustment without changing our own environment.
-		env := (&exec.Cmd{Dir: cfg.Dir}).Environ()
-		procCfg.Env = slices.DeleteFunc(env, func(entry string) bool {
-			return strings.HasPrefix(entry, runinfo.SourceEnv+"=")
-		})
-	}
+	nativeCodex := !gate && cfg.CodexMetadata != nil
+	procCfg.Env = childEnv(cfg.Dir, nativeCodex)
 	if gate {
 		tail := gateTailBytes
 		if cfg.GateTail > 0 {
@@ -148,12 +158,18 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 			go child.limitAfter(cfg.Clock.After(cfg.GateLimit))
 		}
 	}
+	if nativeCodex {
+		child.codex = newCodexOutput(cfg.CodexMetadata, started.Stdout(), started.Stdin())
+	}
 	go child.pump()
 	return child, nil
 }
 
 // Write writes p to the child's stdin.
 func (c *Child) Write(p []byte) error {
+	if c.codex != nil {
+		c.initialize.Do(func() { p = c.codex.filter.Initialize(p) })
+	}
 	if _, err := c.proc.Stdin().Write(p); err != nil {
 		return fmt.Errorf("holder: write child stdin: %w", err)
 	}
@@ -217,6 +233,10 @@ func (c *Child) Exit(reason string) Exit {
 	c.mu.Unlock()
 	stdout, stdoutBytes := c.proc.StdoutTailCounted()
 	stderr, stderrBytes := c.proc.StderrCounted()
+	if c.codex != nil {
+		// Diagnostics are unframed and may echo a failed private response.
+		stderr = ""
+	}
 	exit.Stdout, exit.StdoutBytes = stdout, stdoutBytes
 	exit.Stderr, exit.StderrBytes = stderrWith(stderr, faults), stderrBytes
 	exit.KeyLines = c.proc.KeyLines()
@@ -230,6 +250,9 @@ func (c *Child) Exit(reason string) Exit {
 func (c *Child) live(at time.Time) LiveOutput {
 	stdout, stdoutBytes := c.proc.StdoutTailCounted()
 	stderr, stderrBytes := c.proc.StderrCounted()
+	if c.codex != nil {
+		stderr = ""
+	}
 	live := LiveOutput{
 		Stdout:      newestBytes(stdout, liveTailBytes),
 		StdoutBytes: stdoutBytes,
@@ -322,6 +345,10 @@ func (c *Child) pump() {
 	if closeErr != nil {
 		c.fail(fmt.Errorf("holder: close child pipes: %w", closeErr))
 	}
+	if c.codex != nil {
+		close(c.codex.requests)
+		<-c.codex.finished
+	}
 	close(c.done)
 }
 
@@ -329,7 +356,10 @@ func (c *Child) pump() {
 // spool's room, so the spool never refuses an append. Once reaped closes it seals the spool and reads on, so the bytes
 // the child left in its pipe are spooled.
 func (c *Child) copyStdout(reaped <-chan struct{}) error {
-	stdout := c.proc.Stdout()
+	var stdout io.Reader = c.proc.Stdout()
+	if c.codex != nil {
+		stdout = c.codex
+	}
 	buf := make([]byte, ChunkBytes)
 	sealed := false
 	for {

@@ -17,7 +17,7 @@ func (u usageServer) Readings(
 	if u.ledger == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
-	readings, err := u.ledger.Readings(ctx)
+	readings, snapshot, err := u.usageSnapshot(ctx)
 	if err != nil {
 		return nil, listError(connect.CodeUnavailable, "read readings")
 	}
@@ -33,5 +33,5 @@ func (u usageServer) Readings(
 			Dropped:     reading.Dropped,
 		})
 	}
-	return connect.NewResponse(&orreryv1.UsageReadingsResponse{Readings: messages}), nil
+	return connect.NewResponse(&orreryv1.UsageReadingsResponse{Readings: messages, AccountSnapshot: snapshot}), nil
 }

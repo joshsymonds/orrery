@@ -19448,6 +19448,47 @@ func (q *Queries) ListUntoldClientMessages(ctx context.Context) ([]ListUntoldCli
 	return items, nil
 }
 
+const listUsageAccounts = `-- name: ListUsageAccounts :many
+SELECT id, name, provider, kind, seat FROM llm_accounts ORDER BY id
+`
+
+type ListUsageAccountsRow struct {
+	ID       string
+	Name     string
+	Provider string
+	Kind     string
+	Seat     string
+}
+
+func (q *Queries) ListUsageAccounts(ctx context.Context) ([]ListUsageAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsageAccounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsageAccountsRow
+	for rows.Next() {
+		var i ListUsageAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Provider,
+			&i.Kind,
+			&i.Seat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT login FROM users ORDER BY login
 `
@@ -24074,4 +24115,15 @@ type UpsertUnarchivedRowParams struct {
 func (q *Queries) UpsertUnarchivedRow(ctx context.Context, arg UpsertUnarchivedRowParams) error {
 	_, err := q.db.ExecContext(ctx, upsertUnarchivedRow, arg.Kind, arg.ID, arg.UnarchivedAt)
 	return err
+}
+
+const usageAccountRevision = `-- name: UsageAccountRevision :one
+SELECT revision FROM usage_account_revision WHERE id = 1
+`
+
+func (q *Queries) UsageAccountRevision(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, usageAccountRevision)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }

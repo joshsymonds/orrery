@@ -53,7 +53,10 @@ func (r *Reader) Readings(ctx context.Context) ([]Reading, error) {
 }
 
 // queryReadings runs ReadingsQuery on db and scans each reading it returns.
-func queryReadings(ctx context.Context, db *sql.DB) (readings []Reading, err error) {
+func queryReadings(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (readings []Reading, err error) {
 	// A read-only consumer may open the ledger before either writer has run migration 00006.
 	var ordered bool
 	const hasOrder = `SELECT EXISTS (SELECT 1 FROM pragma_table_info('limit_readings') WHERE name='updated_at')`

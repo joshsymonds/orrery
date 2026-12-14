@@ -20,6 +20,17 @@ func (l *Ledger) RecordCodexLimit(ctx context.Context, account string, observed 
 	if err != nil {
 		return fmt.Errorf("begin Codex limit: %w", err)
 	}
+	if err = beginUsageIn(ctx, tx); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	source := claim.Source
+	if source.Kind == "" {
+		source = nativeSource(account)
+	}
+	claim.Provider = ProviderCodex
+	if err = observeIn(ctx, tx, source, observed, 0, claim); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
 	if err = mergeReadingIn(ctx, tx, account, observed, 0, claim); err != nil {
 		return fmt.Errorf("record Codex limit %q: %w", claim.Name, errors.Join(err, tx.Rollback()))
 	}
