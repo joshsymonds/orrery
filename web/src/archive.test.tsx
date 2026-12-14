@@ -420,7 +420,7 @@ test("ArchiveView: a failed archive leaves the row where it was and shows the er
     assert.deepEqual(rowKeys(container), ["s1"]);
   }));
 
-test("RowMenu: a session row draws a More button and no Archive text, and an epic line draws no ⋯", (t) =>
+test("RowMenu: a session row draws a More button and no Archive text, and the inbox leaves out the epic", (t) =>
   withArchive(
     t.signal,
     {
@@ -430,7 +430,7 @@ test("RowMenu: a session row draws a More button and no Archive text, and an epi
     (container) => {
       assert.equal(moreButtonOf(container, "s1").getAttribute("aria-expanded"), "false", "the row has no menu open");
       assert.doesNotMatch(lineOf(container, "s1")?.textContent ?? "", /Archive/, "the row draws no Archive text");
-      assert.equal(lineOf(container, "epic:w/first")?.querySelector('button[aria-label="more"]') === null, true, "the epic line draws no ⋯");
+      assertNone(lineOf(container, "epic:w/first"));
     },
   ));
 

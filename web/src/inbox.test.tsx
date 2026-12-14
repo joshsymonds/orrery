@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
+import type { Address } from "./router";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { accepting, clientsOver, FakeInbox, inboxSendPath } from "./fakeinbox";
@@ -97,7 +98,7 @@ function makeStep(id: string): EpicStep {
 // the test ends, or as soon as signal aborts, as app.test.tsx's withApp does.
 async function withInbox(
   signal: AbortSignal,
-  props: { rows?: Row[]; epics?: EpicsView },
+  props: { rows?: Row[]; epics?: EpicsView; address?: Address },
   check: (container: HTMLElement) => void | Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
@@ -114,7 +115,7 @@ async function withInbox(
   try {
     await act(() => {
       render(
-        <App rows={props.rows ?? fixture()} now={now} clients={clients} epics={props.epics} />,
+        <App rows={props.rows ?? fixture()} now={now} clients={clients} epics={props.epics} address={props.address} />,
         container,
       );
     });
@@ -210,8 +211,8 @@ test("InboxFlyout: a step entry's page has the step as its page crumb, opening o
   const epic = makeEpic("first", { runningSteps: [makeStep("s1")] });
   const detail = create(EpicsGetResponseSchema, { epic, questions: [{ id: "Q1", text: "Which way?" }] });
   const epics = epicsView([epic], new Map([[epic.id, detail]]));
-  return withInbox(t.signal, { rows: [], epics }, async (container) => {
-    await press("G");
+  const address: Address = { view: "inbox", entry: { kind: "step", id: "s1" } };
+  return withInbox(t.signal, { rows: [], epics, address }, async (container) => {
     const reader = 'section[aria-label="reader"] .title-row';
     assert.equal(container.querySelector(`${reader} .crumb.here`)?.textContent, "s1", "the cursor's step is the page");
     assert.equal(container.querySelector(`${reader} .crumbs`)?.firstElementChild?.classList.contains("crumb"), true);

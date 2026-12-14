@@ -488,6 +488,24 @@ class MainActivityTest {
     }
 
     @Test
+    fun recreatingTheActivityKeepsTheChosenSessionAndWindowTitle() {
+        serveSessions(headlessSession(SESSION_ALPHA, "alpha-session"))
+        val controller = launch()
+        awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
+        composeRule.onNodeWithTag("convo:session:$SESSION_ALPHA").performClick()
+        awaitNode(titled("alpha-session"))
+        assertEquals("alpha-session · Orrery", controller.get().title)
+
+        controller.recreate()
+
+        awaitNode(titled("alpha-session"))
+        assertEquals("alpha-session · Orrery", controller.get().title)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
+        composeRule.awaitUntil { controller.get().title == context.getString(R.string.app_name) }
+    }
+
+    @Test
     fun rotatingKeepsTheOpenSession() {
         serveSessions(headlessSession(SESSION_ALPHA, "alpha-session"))
         val controller = launch()

@@ -126,7 +126,7 @@ import { PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
+import { buildTree, conversationTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
 import { snapshotView, UsageBand } from "./usageband";
 import type { UsageData } from "./usagedata";
@@ -328,6 +328,7 @@ const noAlertsSeen = (): void => {};
 
 export function App({
   rows: listedRows,
+  listProjects = conversationTree,
   answered = true,
   listFailed = false,
   onRetry,
@@ -345,10 +346,14 @@ export function App({
   onViewing,
   address,
   onAddress,
+  onWindow,
   headStore,
   usage: pageUsage,
 }: {
   rows: Row[];
+  // The app lists conversations. Component tests for the full project tree
+  // can mount its work controls with the same navigation and data providers.
+  listProjects?: typeof buildTree;
   // Whether the rows and the epics have each answered their first load. Until both have, the inbox says loading.
   answered?: boolean;
   // Whether the latest rows or epics load failed. While it has, the inbox says the server did not answer, in place of
@@ -372,6 +377,7 @@ export function App({
   host?: HostStatusResponse | null;
   onViewing?: (viewing: Viewing) => void;
   address?: Address;
+  onWindow?: (label: string, shown: Address) => void;
   onAddress?: (address: Address, mode: "push" | "replace") => void;
   headStore?: HeadStore;
   // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
@@ -707,8 +713,8 @@ export function App({
   // The tree of the view before the chips and the search narrow it: each project's conversations, with the epics and
   // contracts that hang under them, and each design with the record the app holds of it (round 8, section 4).
   const heldRecords = useMemo(() => recordsHeld(designRecords), [designRecords]);
-  const treeOf = (shown: View) =>
-    buildTree({
+  const treeOf = (shown: View, project = buildTree) =>
+    project({
       rows: shownRows,
       epics: treeEpics,
       details: epics.details,
@@ -744,11 +750,12 @@ export function App({
   const tree = treeOf(view);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
-  const railTree = view === "inbox" ? tree : treeOf("inbox");
-  const counts = countsOf(tree);
+  const railTree = treeOf("inbox", listProjects);
+  const list = view === "inbox" ? railTree : tree;
+  const counts = countsOf(list);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
-  const waitingOf = new Map(tree.map((project) => [project.key, projectWaiting(project)]));
-  const projects = searchTree(narrowTree(tree, view === "inbox" ? narrowBy : ""), words);
+  const waitingOf = new Map(list.map((project) => [project.key, projectWaiting(project)]));
+  const projects = searchTree(narrowTree(list, view === "inbox" ? narrowBy : ""), words);
   // The counted things of the projects as they are narrowed and searched, oldest first, which w walks.
   const waitKeys = waitOrder(projects);
   // A chip whose count reaches zero turns its narrowing off, so the tree is not left narrowed to what it cannot show.
@@ -767,8 +774,13 @@ export function App({
   // The open ⋯ menu's entry, when the list draws it: a menu whose entry is not drawn counts as closed.
   const menuDrawn = menuKey !== null && flat.some((item) => item.key === menuKey);
   const openMenu = menuDrawn ? menuKey : null;
+  // A project, notice or direct link can open work without adding it to the
+  // conversation list or the sequence that the arrow keys walk.
+  const work = view === "inbox" && (cursor.key.startsWith("epic:") || cursor.key.startsWith("step:"))
+    ? treeEntries(tree, folded, endedOpen, convoEndedOpen).find((item) => item.key === cursor.key)
+    : undefined;
   const index = resolveIndex(flat, cursor);
-  const cursorItem = index >= 0 ? flat[index] : null;
+  const cursorItem = work ?? (index >= 0 ? flat[index] : null);
   // The cursor's row, which an epic or step entry never has: the composer and seen watch follow only a row.
   const cursorRow = cursorItem !== null && isRow(cursorItem) ? cursorItem : null;
   const cursorKey = cursorItem?.key ?? "";
@@ -909,6 +921,9 @@ export function App({
               : null,
   };
   const shownForm = formatAddress(shownAddress);
+  const windowLabel = pageDrawn && !accountsOpen && !hostsOpen && shownProject === null
+    ? middleRow?.label || cursorStep?.label || epicEntry?.slug || contract?.title || design?.title || ""
+    : "";
 
   // The held cursor follows the entry shown, so a first render or a clamp does not leave it on a stale key.
   useEffect(() => {
@@ -1823,6 +1838,8 @@ export function App({
     onAddress?.(shownAddress, taken === "push" ? "push" : "replace");
   });
 
+  useLayoutEffect(() => onWindow?.(windowLabel, shownAddress), [onWindow, windowLabel, shownForm]);
+
   // The palette's answered row takes the cursor once the loaded rows hold it, so a row that arrives in a later render
   // is reached too. A filter that hides the row is accepted: the cursor then stays where it is. The answer is an open.
   useEffect(() => {
@@ -2153,7 +2170,22 @@ export function App({
     } else if (entry.kind !== "accounts" && entry.kind !== "hosts") {
       // The accounts page and the hosts view open in the address effect, which applies their addresses at once, so no
       // pending entry is one.
-      const item = flat.find((candidate) => candidate.key === addressKey(entry));
+      const key = addressKey(entry);
+      // A reload closes the ended line. Reopen it for the addressed conversation,
+      // respecting the current search and any local archive action.
+      if (projects.some((project) => project.ended.some((convo) => convo.row?.key === key))) {
+        waitTo(key);
+        setRowOpened(true);
+        adopt();
+        return;
+      }
+      if (entry.kind === "step" && view === "inbox") {
+        waitTo(key);
+        setRowOpened(true);
+        adopt();
+        return;
+      }
+      const item = flat.find((candidate) => candidate.key === key);
       if (item !== undefined) {
         selectItem(item);
         setRowOpened(true);
@@ -2249,8 +2281,11 @@ export function App({
       }
       return;
     }
-    const entry = noticeEntry(flat, notice.key);
-    if (entry !== undefined) {
+    const entry = noticeEntry(treeEntries(tree, folded, endedOpen, convoEndedOpen), notice.key);
+    if (entry?.kind === "step") {
+      waitTo(entry.key);
+      setRowOpened(true);
+    } else if (entry !== undefined) {
       selectItem(entry);
     }
   });
@@ -2506,8 +2541,7 @@ export function App({
     runningStep?.step.status === "running" ? runningStep : null,
     cursorConversation?.items ?? [],
   );
-  // runItems are what runs for the middle conversation besides its designs' steps, which the tree and the rail draw as rows
-  // and marks of its tab while it holds the open thing; a design's steps are drawn in its design's block from its record.
+  // Only the full tree in Archived includes running things under a conversation.
   const runItems: RunItem[] = runningLines
     .filter((line) => line.type !== "step")
     .map((line) => ({ key: `running:${line.key}`, who: line.who, what: line.what, quiet: line.type === "shell" }));
@@ -2530,7 +2564,7 @@ export function App({
   // The rail's tiles, and the lineage the tiles hang under them. The lineage marks open the design whose card is held, else
   // the contract whose panel is open, else the running thing held open, else the epic whose panel is open (panelOpen), else
   // the held list of the middle conversation's designs, whose conversation's mark is the neck, and nothing while a project
-  // page is shown or no panel is open. The middle conversation's tab marks what runs for it.
+  // page is shown or no panel is open.
   const lineageThing =
     design !== undefined
       ? `design:${design.id}`
@@ -2547,7 +2581,6 @@ export function App({
     railTree,
     shownProject ?? cursorKey,
     lineageThing,
-    middleKey === "" ? null : { convo: middleKey, items: runItems },
   );
   // Under 760px an open epic is the page in the conversation's place, unless its conversation is drawn and holds it as the
   // sheet under the head (sheetHeld); the page's foot bar then opens the steering conversation. At the desk the epic panel
@@ -3568,7 +3601,7 @@ export function App({
         onSelect={selectKey}
         held={fading ? drawn.tree : heldThing?.convo === convo.key ? heldThing : null}
         move={fading ? "leave" : drawn.move}
-        running={heldThing !== null && heldThing.convo === convo.key ? runItems : undefined}
+        running={view === "archived" && heldThing?.convo === convo.key ? runItems : undefined}
       />
     );
   };

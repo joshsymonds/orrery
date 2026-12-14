@@ -616,7 +616,7 @@ test("FixtureInbox: Ack is absorbed and records no refusal", async () => {
   assert.deepEqual([...fixture.unserved], [], "the ack is not recorded as unserved");
 });
 
-test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's proposed contract on its epic", (t) => {
+test("FixtureTransport: app/inbox draws the inbox rows, without the fixture's work items", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -626,7 +626,8 @@ test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's propo
       assertNoFailure(root);
       assert.equal(listView(root), "inbox");
       const tide = root.querySelector('[data-key="epic:tidepool/tide-alerts"]');
-      assert.ok(tide?.classList.contains("contract"), "tide-alerts is not drawn as its proposed contract");
+      assertNone(tide);
+      assertNone(root.querySelector(".inbox .epic, .inbox .steers"));
       assertNone(root.querySelector('[data-key="epic:almanac/moon-rounding"]'), "moon-rounding is archived, so the inbox holds it not");
       assertNone(root.querySelector('[data-key="epic:tidepool/tide-warmup"]'), "tide-warmup is archived, so the inbox holds it not");
     },
@@ -684,7 +685,7 @@ test("FixtureTransport: app/pane draws pane %13's row as the cursor's row", (t) 
 
 test("FixtureTransport: app/step draws a step reader, with the worker step as the cursor's entry", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const cursorStep = '.row.step.cur[data-key="step:st-rota-t2-impl"]';
+  const cursorStep = 'textarea[placeholder^="Nudge "]';
   return withStory(
     t,
     App.step,
@@ -2295,7 +2296,7 @@ test("FixtureTransport: a story whose after rejects draws no failure and no erro
 
 // searchValue is the words in the inbox's search field, or null while the field is shut.
 function searchValue(root: HTMLElement): string | null {
-  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search sessions and Changes"]');
+  const field = root.querySelector<HTMLInputElement>('.inbox-search input[aria-label="Search conversations"]');
   return field?.value ?? null;
 }
 
@@ -2380,23 +2381,16 @@ test("InboxTree page/inbox-row-menu draws pane %12's row with its More menu open
   );
 });
 
-test("InboxTree page/inbox-folded folds the orrery directory and opens tidepool's ended line", (t) => {
+test("InboxTree page/inbox-folded folds the orrery directory", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const tidepoolEnded = 'section.dir[aria-label="tidepool"] button.steers-fold';
   return withStory(
     t,
     Page["inbox-folded"],
-    (root) =>
-      root.querySelector('button.fold[aria-label="Unfold orrery"]') !== null &&
-      root.querySelector(tidepoolEnded)?.getAttribute("aria-expanded") === "true",
+    (root) => root.querySelector('button.fold[aria-label="Unfold orrery"]') !== null,
     (root) => {
       assertNoFailure(root);
-      assertNone(root.querySelector('section.dir[aria-label="orrery"] .dir-kids'), "orrery's conversations are drawn");
-      assert.equal(
-        root.querySelector(tidepoolEnded)?.getAttribute("aria-expanded"),
-        "true",
-        "tidepool's ended line is shut",
-      );
+      assertNone(root.querySelector('section.dir[aria-label="orrery"] .dir-kids'));
+      assertNone(root.querySelector(".inbox .steers-fold"));
     },
   );
 });

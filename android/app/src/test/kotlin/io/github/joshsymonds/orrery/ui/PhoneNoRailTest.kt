@@ -9,9 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -183,26 +181,6 @@ class PhoneNoRailTest {
         }
     }
 
-    /**
-     * The design's tab is drawn with its short name and its summary with its title (D22: the tab holds the id past its last
-     * slash, the summary under it the title), and its well with each of [kids] under it.
-     */
-    private fun assertDesignDrawnInFull(designId: String, title: String, kids: List<String>) {
-        composeRule.onNodeWithTag("design-tab:$designId", useUnmergedTree = true).assertExists()
-        composeRule.onNode(
-            hasText(designId.substringAfterLast('/')) and hasAnyAncestor(hasTestTag("design-tab:$designId")),
-            useUnmergedTree = true,
-        ).assertExists()
-        composeRule.onNode(hasText(title) and hasTestTag("design-summary:$designId"), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("design-well:$designId", useUnmergedTree = true).assertExists()
-        for (key in kids) {
-            composeRule.onNode(
-                hasTestTag("hung:$key") and hasAnyAncestor(hasTestTag("design-well:$designId")),
-                useUnmergedTree = true,
-            ).assertExists()
-        }
-    }
-
     /** A node whose test tag names a rail: the rail tab, or an inbox or collapsed rail. */
     private fun railTag(): SemanticsMatcher = SemanticsMatcher("a test tag naming a rail") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag)
@@ -210,10 +188,14 @@ class PhoneNoRailTest {
             ("RailTab" in tag || "rail-tab" in tag || tag.startsWith("inbox-rail") || tag.startsWith("collapsed-rail"))
     }
 
-    /** Holds each design in full, and no rail anywhere in the tree, at the width the screen is laid out at. */
-    private fun assertInboxDrawnInFullWithNoRail() {
-        assertDesignDrawnInFull(DESIGN_A, TITLE_A, listOf("contract:$CONTRACT_A"))
-        assertDesignDrawnInFull(DESIGN_B, TITLE_B, listOf("contract:$CONTRACT_B", "epic:$EPIC_ID"))
+    private fun assertConversationsOnly() {
+        for (id in listOf(SESSION_A, SESSION_B)) {
+            composeRule.onNodeWithTag("convo:session:$id", useUnmergedTree = true).assertExists()
+        }
+        for (id in listOf(DESIGN_A, DESIGN_B)) {
+            composeRule.onNodeWithTag("design-tab:$id", useUnmergedTree = true).assertDoesNotExist()
+            composeRule.onNodeWithTag("design-well:$id", useUnmergedTree = true).assertDoesNotExist()
+        }
         composeRule.onAllNodes(railTag(), useUnmergedTree = true).assertCountEquals(0)
     }
 
@@ -226,24 +208,20 @@ class PhoneNoRailTest {
         }
     }
 
-    /**
-     * Draws the two designs once, then steps the inbox through each width, waiting for the screen to settle at each one
-     * before holding it to the same checks: each design in full and no rail in the tree.
-     */
     @Test
     @Config(sdk = [35], qualifiers = "w1280dp-h800dp")
-    fun phoneNoRailDrawsEveryDesignInFullAtEveryWidth() {
+    fun phoneShowsOnlyConversationsAtEveryWidth() {
         val widths = listOf(320.dp, 411.dp, 600.dp, 891.dp, 1280.dp)
         val width = mutableStateOf(widths.first())
         FakeOrreryServer().use { server ->
             serveTwoDesigns(server)
             setScreen(server, width)
-            awaitNode(hasTestTag("design-well:$DESIGN_B"))
+            awaitNode(hasTestTag("convo:session:$SESSION_B"))
 
             for (next in widths) {
                 composeRule.runOnIdle { width.value = next }
                 composeRule.waitForIdle()
-                atWidth(next) { assertInboxDrawnInFullWithNoRail() }
+                atWidth(next) { assertConversationsOnly() }
             }
         }
     }

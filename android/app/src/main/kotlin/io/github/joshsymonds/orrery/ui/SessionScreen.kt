@@ -308,6 +308,7 @@ internal fun SessionScreen(
     val held = streamed
     val conversation = held?.conversation
     val pane = held?.pane
+    ConversationWindowTitle(pane?.label.orEmpty())
     // The session's usage: read as the screen opens and again when its turn ends, and drawn by the head's title row.
     val usage = rememberSessionUsage(client, sessionId, pane?.state.orEmpty())
     val stepEpic = step?.epic.orEmpty()

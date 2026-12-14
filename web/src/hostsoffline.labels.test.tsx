@@ -135,6 +135,24 @@ test("HostsOffline labels: a waiting host's label says its inbox, 'inbox 3 · ol
   });
 });
 
+test("A busy host leaves the directory name and path readable without queue diagnostics", () => {
+  const project: Project = {
+    key: "dock|/src/orrery", dir: "/src/orrery", name: "orrery", path: "/src/orrery", host: "dock", convos: [], ended: [],
+  };
+  const entry = hostEntry({ name: "dock", reachable: true, heardAgo: 5, inboxQueued: 321, inboxOldestAge: 120 });
+  return drawn(
+    <Dir project={project} folded={false} waiting={0} endedOpen={false} onFold={noop} onEnded={noop}
+      entry={entry} now={now} ended={null}>{null}</Dir>,
+    (container) => {
+      const head = one(container, ".dir-head");
+      assert.equal(textOf(head, ".project-name"), "orrery");
+      assert.equal(textOf(head, ".path"), "/src/orrery");
+      assert.equal(textOf(head, ".dir-host .name"), "dock");
+      assertNone(head.querySelector(".inbox-backlog"));
+    },
+  );
+});
+
 test("HostsOffline labels: a card head names its offline host beside it, 'offline · last heard 3 min ago'", () => {
   const project: Project = {
     key: "sextant|/work/app",

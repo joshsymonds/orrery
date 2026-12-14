@@ -36,8 +36,7 @@ import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /**
  * A project's card: a head with the fold control, the folder, the name, the path with home as ~, and the card's host
- * as a HostLabel, drawn once on the head for every card, the serving host's included, with the host's presence at
- * [nowSeconds] (its offline words with when it was last heard, or its inbox). Folded, the head also says how
+ * below the path, leaving the full line for the directory. Folded, the head also says how
  * many things wait on you (only when [waiting] is not zero) and how many conversations the project holds, and nothing
  * else is drawn. Open, its conversations sit on the card's ground, with no line, then the ended line, which shows the
  * count of ended conversations and opens to them. Each conversation is drawn by [convo], with whether its fold is open
@@ -112,42 +111,49 @@ private fun ProjectHead(
         ) {
             Chevron(open = !folded, color = OrreryTokens.Ink.four)
         }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .testTag("project-open:${project.key}")
-                .clickable(role = Role.Button) { onOpenProject(project.key) },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-        ) {
-            Folder(color = OrreryTokens.Role.place)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    project.name,
-                    color = OrreryTokens.Role.place,
-                    style = ProjectNameStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (project.path.isNotEmpty()) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("project-open:${project.key}")
+                    .clickable(role = Role.Button) { onOpenProject(project.key) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            ) {
+                Folder(color = OrreryTokens.Role.place)
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        project.path,
-                        color = OrreryTokens.Ink.three,
-                        style = OrreryTokens.Type.small,
+                        project.name,
+                        color = OrreryTokens.Role.place,
+                        style = ProjectNameStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                    if (project.path.isNotEmpty()) {
+                        Text(
+                            project.path,
+                            color = OrreryTokens.Ink.three,
+                            style = OrreryTokens.Type.small,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (project.host.isNotEmpty()) {
+                Box(Modifier.testTag("card-host:${project.key}")) {
+                    HostLabel(
+                        name = project.host,
+                        presence = project.presence?.takeIf { presenceWords(it, nowSeconds) != null },
+                        nowSeconds = nowSeconds,
                     )
                 }
             }
         }
         Row(
-            modifier = Modifier.testTag("card-host:${project.key}"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
         ) {
-            if (project.host.isNotEmpty()) {
-                HostLabel(name = project.host, presence = project.presence, nowSeconds = nowSeconds)
-            }
             if (folded && waiting > 0) {
                 Text(
                     "$waiting waiting",

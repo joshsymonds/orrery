@@ -28,7 +28,7 @@ export interface DirProps {
 
 // Dir draws a project's card. Its head is the fold button, the folder icon, the project's name and path, and the host the
 // project's rows run on, drawn once as a heading label (none for a card with no host), with the words that say when that
-// host was last heard, offline once the page judges it so, and its inbox while it waits. With onOpen, the folder, the name
+// host was last heard, offline once the page judges it so, with queue details reserved for Hosts. With onOpen, the folder, the name
 // and the path are one button that opens the project.
 // Folded, the head also says how many things wait on you (only when the count is not zero) and how many conversations it
 // holds, and nothing else is drawn. Open, the conversations hang from a line under the head, then the ended line, which
@@ -52,6 +52,11 @@ export function Dir({
       <Icon name="folder" />
       <span class="project-name">{project.name}</span>
       <span class="path">{project.path}</span>
+      {project.host && (
+        <span class="dir-host">
+          <HostLabel name={project.host} heading entry={entry} now={now} />
+        </span>
+      )}
     </>
   );
   const head = (
@@ -78,7 +83,6 @@ export function Dir({
         </button>
       )}
       <span class="end">
-        <HostLabel name={project.host} heading entry={entry} now={now} />
         {folded && waiting > 0 && <span class="is-attention">{waiting} waiting</span>}
         {folded && <span>{conversationCount(project)}</span>}
       </span>

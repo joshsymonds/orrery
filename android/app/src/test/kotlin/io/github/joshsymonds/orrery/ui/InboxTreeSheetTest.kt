@@ -359,14 +359,15 @@ class InboxTreeSheetTest {
     }
 
     @Test
-    fun archiveOnAnEpicSendsItsIdAsTheEpicKind() {
+    fun archivingAConversationThatSteersAnEpicTargetsOnlyTheConversation() {
         FakeOrreryServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
             server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic(TMUX_SESSION)).build())
             server.respond(EPICS_GET, EpicsGetResponse.newBuilder().setEpic(liveEpic(TMUX_SESSION)).build())
             setScreen(server)
-            awaitTag(epicTag())
-            longPress(epicTag())
+            awaitTag(convoTag(TMUX_PANE))
+            assertEquals(0, countNodes(epicTag()))
+            longPress(convoTag(TMUX_PANE))
             awaitTag("sheet:ARCHIVE")
             assertEquals(0, countNodes("sheet:MARK_SEEN"))
 
@@ -374,7 +375,7 @@ class InboxTreeSheetTest {
 
             composeRule.awaitUntil { requestsTo(server, EPICS_LIST) == 2 }
             val sent = server.requests.filter { it.rawPath == EPICS_ARCHIVE }.map { EpicsArchiveRequest.parseFrom(it.body) }
-            assertEquals(listOf("epic" to EPIC_ID), sent.map { it.kind to it.id })
+            assertEquals(listOf("session" to TMUX_SESSION), sent.map { it.kind to it.id })
         }
     }
 

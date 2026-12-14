@@ -6,7 +6,7 @@ import { ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { at } from "./fixtures/clock";
 import { FakeInbox } from "./fakeinbox";
@@ -305,7 +305,7 @@ async function withApp(t: TestContext, fake: Fake, check: (rig: Rig) => Promise<
   try {
     await act(() => {
       render(
-        <App
+        <ProjectTreeApp
           rows={[tideRow]}
           now={now}
           clients={fake.clients()}

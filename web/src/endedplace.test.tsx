@@ -5,7 +5,7 @@ import { create, type MessageInitShape, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { endedLead, unsteeredLead } from "./endedbar";
 import { type EpicsView, epicsView } from "./epics";
@@ -182,7 +182,7 @@ type Clients = ReturnType<typeof createClients>;
 function draw(container: HTMLElement, clients: Clients, setup: Setup): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={setup.rows}
         now={now}
         clients={clients}

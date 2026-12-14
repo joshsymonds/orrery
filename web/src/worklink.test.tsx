@@ -461,9 +461,7 @@ test("WorkLink: +n holds the list of all the conversation works on as the card s
         all(card, ".hrow.design .dtab .nm").map((name) => name.textContent),
         ["first", "second", "third"],
       );
-      assert.ok(container.querySelector('.inbox .convo-block[data-held="tab"]') !== null, "the conversation's block is the tab");
-      assert.ok(container.querySelector('.inbox .row[data-held="convo"]') !== null, "the conversation's row is the neck");
-      assertNone(container.querySelector('.inbox [data-held="open"]'), "no row is the open one: the list is the whole block");
+      assertNone(container.querySelector(".inbox .design-tab, .inbox .steers"));
       await act(() => all(card, ".hrow.design")[1].click());
       assertNone(container.querySelector('article.held-card[data-kind="designs"]'), "the list is let go");
       assert.ok(
@@ -490,7 +488,7 @@ test("WorkLink: the list's Fold back lets it go, and the conversation is alone a
     },
   ));
 
-test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
+test("WorkLink: pressing a design link opens the card without adding a tab to the inbox", (t) =>
   withApp(
     t.signal,
     {
@@ -506,8 +504,8 @@ test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
         one(container, '.wlink[title="Open d1"]').click();
       });
       assert.ok(container.querySelector('article.held-card[data-kind="design"]') !== null, "the press holds the design's card");
-      const tab = one(container, '.design-tab[data-key="design:d1"]');
-      assert.deepEqual(scrolled, [tab], "the design's tab is scrolled into view");
+      assertNone(container.querySelector(".inbox .design-tab"));
+      assert.deepEqual(scrolled, []);
     },
   ));
 

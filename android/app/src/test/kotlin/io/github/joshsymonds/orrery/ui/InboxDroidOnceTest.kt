@@ -180,7 +180,7 @@ class InboxDroidOnceTest {
     }
 
     @Test
-    fun theInboxDrawsEachConversationOnceAndFoldsItsEndedEpicsUnderItsRow() {
+    fun theInboxDrawsEachConversationOnceWithoutItsEndedEpics() {
         FakeOrreryServer().use { server ->
             serveRows(server)
             setScreen(server)
@@ -190,53 +190,13 @@ class InboxDroidOnceTest {
             // The tree's conversation draws once, and the one behind the ended line does not until the line opens.
             assertDrawnOnce(listOf(convoTag(keyOf(FOLDED_PANE))))
 
-            // Its two ended epics fold under its own row, shut, under their count.
-            assertEquals(1, countNodes(hasText("2 ended")))
-            composeRule.onNode(hasTestTag(foldTag(keyOf(FOLDED_PANE))), useUnmergedTree = true)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "shut"))
+            assertAbsent(foldTag(keyOf(FOLDED_PANE)))
             assertAbsent(hungTag(NEWER_EPIC))
             assertAbsent(hungTag(OLDER_EPIC))
-            assertTrue(
-                "the fold line hangs under its row",
-                nodeTop(hasTestTag(convoTag(keyOf(FOLDED_PANE)))) < nodeTop(hasTestTag(foldTag(keyOf(FOLDED_PANE)))),
-            )
-            assertTrue(
-                "the fold line is above the ended line",
-                nodeTop(hasTestTag(foldTag(keyOf(FOLDED_PANE)))) < nodeTop(hasTestTag(ENDED_TAG)),
-            )
-
-            composeRule.onNodeWithTag(foldTag(keyOf(FOLDED_PANE)), useUnmergedTree = true).performClick()
-            awaitNode(hasTestTag(hungTag(NEWER_EPIC)))
-
-            // Open, each epic draws once in the tree, above the ended line, the newer one first.
-            assertEquals(1, countNodes(hasTestTag(hungTag(NEWER_EPIC)) and hasAnyAncestor(hasTestTag(PROJECT_TAG))))
-            assertEquals(1, countNodes(hasTestTag(hungTag(OLDER_EPIC)) and hasAnyAncestor(hasTestTag(PROJECT_TAG))))
-            assertTrue(
-                "the newer ended epic comes first",
-                nodeTop(hasTestTag(hungTag(NEWER_EPIC))) < nodeTop(hasTestTag(hungTag(OLDER_EPIC))),
-            )
-            assertTrue(
-                "the folded epics are above the ended line",
-                nodeTop(hasTestTag(hungTag(OLDER_EPIC))) < nodeTop(hasTestTag(ENDED_TAG)),
-            )
-            composeRule.onNode(hasTestTag(foldTag(keyOf(FOLDED_PANE))), useUnmergedTree = true)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "open"))
-            assertDrawnOnce(listOf(convoTag(keyOf(FOLDED_PANE))))
-
-            // Opening the ended line draws the conversation behind it, with its own ended epic, and the tree's
-            // conversation still draws once.
             composeRule.onNodeWithTag(ENDED_TAG).performClick()
             awaitNode(hasTestTag(convoTag(keyOf(BEHIND_PANE))))
             assertDrawnOnce(listOf(convoTag(keyOf(FOLDED_PANE)), convoTag(keyOf(BEHIND_PANE))))
-            assertEquals(1, countNodes(hasTestTag(hungTag(BEHIND_EPIC)) and hasAnyAncestor(hasTestTag(PROJECT_TAG))))
-            assertTrue(
-                "the conversation behind the line keeps its ended epic behind the line",
-                nodeTop(hasTestTag(hungTag(BEHIND_EPIC))) > nodeTop(hasTestTag(ENDED_TAG)),
-            )
-            assertEquals(1, countNodes(hasTestTag(hungTag(NEWER_EPIC))))
-            assertEquals(1, countNodes(hasTestTag(hungTag(OLDER_EPIC))))
-            assertEquals(1, countNodes(hasTestTag(foldTag(keyOf(FOLDED_PANE)))))
-            assertEquals(1, countNodes(hasText("2 ended")))
+            assertAbsent(hungTag(BEHIND_EPIC))
         }
     }
 

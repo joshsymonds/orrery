@@ -62,6 +62,12 @@ export interface TreeInput {
   view: View;
 }
 
+// The inbox and its rail share the same conversation rows. Build from the rows
+// themselves so orphaned work cannot create a project, badge or cursor stop.
+export function conversationTree(input: TreeInput): Project[] {
+  return buildTree({ ...input, epics: [], contracts: [], designs: [] });
+}
+
 const homeParents = ["home", "Users"];
 const worktreeSuffixes = [".worktrees", "-worktrees"];
 const noDirectoryKey = "nodir";

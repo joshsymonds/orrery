@@ -5,7 +5,7 @@ import { create, fromJson, type MessageInitShape, toJson } from "@bufbuild/proto
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { at, liveEpoch } from "./fixtures/clock";
 import { type EpicsView, epicsView } from "./epics";
@@ -251,7 +251,7 @@ interface Mount {
 function draw(container: HTMLElement, clients: Clients, reported: Report[], setup: Setup): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={setup.rows ?? []}
         now={now}
         clients={clients}
@@ -429,16 +429,13 @@ test("Running: the card's brief is the Agent call that started it, read from the
     );
   }));
 
-test("Running: the held thing is a row under its conversation in the tree, the neck into its card", (t) =>
+test("Running: holding a running card leaves the inbox conversation-only", (t) =>
   withLists(t.signal, 1600, { rows: [steererRow()] }, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLines(t.signal, container);
     await press(lineOf(container, "s1"));
-    const tab = container.querySelector('.convo-block[data-held="tab"]');
-    assert.ok(tab !== null, "the conversation's block is the tab");
-    const rows = [...(tab?.querySelectorAll(".steers > .row.run") ?? [])].map((item) => item.getAttribute("data-key"));
-    assert.deepEqual(rows, ["running:a1", "running:a2", "running:s1"], "what runs for it is a row each under its row");
-    assert.equal(tab?.querySelector('.row.run[data-held="open"]')?.getAttribute("data-key"), "running:s1");
+    assert.ok(runningCardOf(container));
+    assertNone(container.querySelector(".inbox .row.run"));
   }));
 
 test("Running: a press on the lit line folds the card back, and the address stays the session's own", (t) =>
@@ -459,7 +456,7 @@ test("Running: a press on the lit line folds the card back, and the address stay
     assert.deepEqual(reported.slice(before).map((report) => report.address), []);
   }));
 
-test("Running: Fold back folds the card back, and a row in the tree opens it again", (t) =>
+test("Running: Fold back closes the card and the activity line opens it again", (t) =>
   withLists(t.signal, 1600, { rows: [steererRow()] }, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLines(t.signal, container);
@@ -469,9 +466,7 @@ test("Running: Fold back folds the card back, and a row in the tree opens it aga
     await press(fold);
     assert.equal(runningCardOf(container), null);
     await press(lineOf(container, "a1"));
-    const row = container.querySelector<HTMLElement>('.steers > .row.run[data-key="running:a2"]');
-    assert.ok(row !== null, "the tab draws the other running thing's row");
-    await press(row);
+    await press(lineOf(container, "a2"));
     assert.equal(runningCardOf(container)?.querySelector(".held-title")?.textContent, "agent · Check the holds");
   }));
 

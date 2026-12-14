@@ -100,6 +100,7 @@ const hostBody = {
 function liveEpic(task: string) {
   return {
     id: "repo-a/alpha",
+    steering: "",
     repository: "repo-a",
     slug: "alpha",
     outcome: "",
@@ -345,14 +346,6 @@ function sleep(ms: number): Promise<void> {
 // named by its label.
 function nameOf(row: Element): string {
   return row.querySelector(".title")?.textContent ?? row.querySelector(".label")?.textContent ?? "";
-}
-
-// endedCount is how many ended conversations the drawn projects hold behind their ended lines, which read "N ended".
-function endedCount(root: HTMLElement): number {
-  return [...root.querySelectorAll(".dir .fold-line")].reduce((sum, line) => {
-    const match = /^(\d+) ended$/.exec(line.textContent ?? "");
-    return sum + (match === null ? 0 : Number(match[1]));
-  }, 0);
 }
 
 // labels names each row that is drawn, in the order drawn.
@@ -810,24 +803,40 @@ test("stop aborts the open stream", (t) =>
     }
   }));
 
-test("a live epic from Epics.List and Get shows in the list with its count", (t) =>
+test("Inbox keyboard navigation skips a conversation's work and orphaned contracts", (t) =>
   withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.epics = [liveEpic("draft")];
-    const stop = start(root, clientsFor(server), intervalMs);
-    try {
-      await until(t.signal, () => labels(root).includes("alpha") && labels(root).includes("api"), "the epic and the pane row");
-      const epicRow = root.querySelector('[data-key="epic:repo-a/alpha"]');
-      assert.ok(epicRow !== null, `no epic row; labels were ${JSON.stringify(labels(root))}`);
-      assert.ok(epicRow.querySelector(".l2")?.textContent?.includes("1 of 2 tasks done"), "the count did not come from Epics.Get");
-      assert.ok(labels(root).includes("draft"), `labels were ${JSON.stringify(labels(root))}`);
-      assert.ok(labels(root).includes("api"), "the pane row is missing beside the epic");
-    } finally {
-      stop();
-    }
+    const server = fakeServer("widget");
+    server.headless = [headlessSession("steward", "api")];
+    server.epics = [{ ...liveEpic("draft"), steering: "steward" }];
+    server.contracts = [proposedContract("architecture-payoff", "")];
+    start(root, clientsFor(server), longPollMs);
+    await until(t.signal, () => rowDrawn(root, "session:steward"), "the conversation");
+    assert.deepEqual(labels(root), ["api", "widget", "notes"]);
+    await clickRow(root, "session:steward");
+    await press("j");
+    assert.equal(cursorKey(root), "pane:box:%1");
+    await press("k");
+    assert.equal(cursorKey(root), "session:steward");
+    assertNone(root.querySelector(".inbox .contract, .inbox .epic, .inbox .step"));
   }));
 
-test("InboxTree: a proposed contract from Contracts.List hangs under its conversation, and stays when a later Contracts.List fails", (t) =>
+test("The inbox leaves work on the project page and opens it from there", (t) =>
+  withPage(t.signal, async (root, start) => {
+    const server = fakeServer("api");
+    server.headless = [headlessSession("steward", "widget")];
+    server.epics = [{ ...liveEpic("draft"), steering: "steward" }];
+    start(root, clientsFor(server), longPollMs);
+    await until(t.signal, () => labels(root).includes("api"), "the pane row");
+    assertNone(root.querySelector(".inbox .epic, .inbox .step"));
+    await act(() => root.querySelector<HTMLButtonElement>('section.dir[aria-label="widget"] button.proj')?.click());
+    const card = root.querySelector<HTMLElement>('.project [data-key="epic:repo-a/alpha"]');
+    assert.ok(card);
+    await act(() => card.click());
+    await until(t.signal, () => epicPageDrawn(root), "the Change page");
+    assertNone(root.querySelector(".inbox .epic, .inbox .step"));
+  }));
+
+test("InboxTree: a proposed contract stays out of the inbox across list failures", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api");
     server.headless = [headlessSession("s-1", "draft")];
@@ -840,13 +849,12 @@ test("InboxTree: a proposed contract from Contracts.List hangs under its convers
     try {
       const drawn = () => root.querySelector('[data-key="contract:tide-alerts"]') !== null;
       const listed = () => root.querySelector('[data-key="session:s-1"]') !== null;
-      await until(t.signal, () => drawn() && listed(), "the contract and its conversation");
-      const steers = root.querySelector('[data-key="contract:tide-alerts"]')?.closest(".steers");
-      assert.equal(steers?.previousElementSibling?.getAttribute("data-key"), "session:s-1", "the contract hangs elsewhere");
+      await until(t.signal, listed, "the conversation");
+      assert.ok(!drawn());
       contractsFail = true;
       const asked = server.epicsListCalls;
       await until(t.signal, () => server.epicsListCalls >= asked + 2, "two epics loads with Contracts.List failing");
-      assert.ok(drawn(), "the held contract left the inbox when Contracts.List failed");
+      assert.ok(listed() && !drawn());
       assertNone(root.querySelector(".error"), "a failed Contracts.List drew an error line");
     } finally {
       stop();
@@ -859,27 +867,26 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
     server.epics = [liveEpic("draft")];
     const stop = start(root, clientsFor(server), intervalMs);
     try {
-      await until(t.signal, () => labels(root).includes("alpha") && server.watches.length === 1, "the epic and the stream");
+      await until(t.signal, () => server.paths.has("/orrery.v1.Panes/WatchConversation") && server.watches.length === 1,
+        "the pane and event streams");
       assert.deepEqual(
         [...server.paths].sort(),
         [
           "/orrery.v1.Accounts/List",
           "/orrery.v1.Contracts/List",
-          "/orrery.v1.Delivery/Get",
           epicsGetPath,
           epicsListPath,
-          "/orrery.v1.Epics/History",
           hostStatusPath,
           inboxListPath,
           inboxTakePath,
           panesPath,
+          "/orrery.v1.Panes/WatchConversation",
           sessionsPath,
           headlessPath,
           "/orrery.v1.Routes/Get",
           "/orrery.v1.Usage/Readings",
           "/orrery.v1.Usage/Spend",
           watchPath,
-          "/orrery.v1.Usage/EpicTotals",
         ].sort(),
       );
     } finally {
@@ -887,16 +894,16 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
     }
   }));
 
-test("with the event stream open, a poll tick reloads the epics and shows a changed step", (t) =>
+test("with the event stream open, a poll tick fetches the changed step without disturbing conversations", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api", true);
     server.epics = [liveEpic("draft")];
     const stop = start(root, clientsFor(server), intervalMs);
     try {
-      await until(t.signal, () => server.watches.length === 1 && labels(root).includes("draft"), "the first step and the stream");
+      await until(t.signal, () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0, "the first step and the stream");
       const panesBefore = server.panesCalls;
       server.epics = [liveEpic("review")];
-      await until(t.signal, () => labels(root).includes("review") && !labels(root).includes("draft"), "the changed step");
+      await until(t.signal, () => server.epicsGetCalls === 2, "the changed step");
       assert.equal(server.panesCalls, panesBefore, "the tick reloaded the rows while the stream was open");
       assert.equal(server.watches.length, 1, "the stream was reopened while it was open");
     } finally {
@@ -939,7 +946,7 @@ test("InboxTree: a failed Panes.List and a failed Epics.List each keep the error
       assert.ok(blankText(root).includes("The server did not answer."), "the error cleared while Epics.List still failed");
       assert.deepEqual(labels(root), [], "the tree was drawn while Epics.List still failed");
       failedPaths.splice(0, 1);
-      await until(t.signal, () => labels(root).includes("api") && labels(root).includes("alpha"), "the tree after both answer");
+      await until(t.signal, () => labels(root).includes("api") && server.epicsGetCalls > 0, "the tree after both answer");
       assert.equal(blankText(root), "", "the error stayed drawn once both answered");
     } finally {
       stop();
@@ -962,7 +969,7 @@ test("InboxTree: before the epics answer the first time the inbox says loading a
       assert.equal(blankText(root), "loading…", "the inbox drew the tree before the epics answered");
       assert.deepEqual(labels(root), [], "the tree was drawn before the epics answered");
       releaseEpics();
-      await until(t.signal, () => labels(root).includes("alpha"), "the epic once the epics answer");
+      await until(t.signal, () => labels(root).includes("api"), "the epic once the epics answer");
       assert.equal(blankText(root), "", "the inbox still says loading once both answered");
     } finally {
       stop();
@@ -997,7 +1004,7 @@ test("InboxTree: Try now calls the rows and epics loads at once, and the tree re
       assert.ok(blankText(root).includes("The server did not answer."), "the error cleared while the lists still failed");
       failedPaths.length = 0;
       tryNow(root)?.click();
-      await until(t.signal, () => labels(root).includes("api") && labels(root).includes("alpha"), "the tree after Try now");
+      await until(t.signal, () => labels(root).includes("api") && server.epicsGetCalls > 0, "the tree after Try now");
       assert.equal(blankText(root), "", "the error stayed drawn after both lists answered");
     } finally {
       stop();
@@ -1043,7 +1050,7 @@ test("a second tick during a slow epics load starts no second load", (t) =>
       assert.equal(server.epicsListCalls, 1, "a tick started a second epics load while the first was in flight");
       assert.equal(server.maxEpicsInFlight, 1);
       release();
-      await until(t.signal, () => labels(root).includes("alpha"), "the epic after release");
+      await until(t.signal, () => labels(root).includes("api"), "the epic after release");
     } finally {
       release();
       stop();
@@ -1057,8 +1064,9 @@ const pollMs = 60_000;
 const eventWaitMs = 1_000;
 const mockedRetryMs = 600_000;
 
-// endedBeta is a folded epic that ended before its last seen, so the page lists it as just ended. No load asks for it.
+// A released epic needs no detail load.
 const endedBeta = {
+  steering: "",
   id: "repo-a/beta",
   repository: "repo-a",
   slug: "beta",
@@ -1088,7 +1096,7 @@ test("ChangedEpicsOnly: with the event stream open, an event reload over an unch
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("draft"),
+        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
         "the first load and stream",
         { step: turn },
       );
@@ -1097,7 +1105,7 @@ test("ChangedEpicsOnly: with the event stream open, an event reload over an unch
       // load has drawn, and a load draws only after its Gets have answered, so the count below is final by then.
       server.epics = [liveEpic("draft"), endedBeta];
       await fireEvent(t, server.watches[0], 8);
-      await until(t.signal, () => endedCount(root) === 1, "the event's epics load", { step: turn });
+      await until(t.signal, () => server.epicsListCalls === 2 && server.epicsInFlight === 0, "the event's epics load", { step: turn });
       assert.equal(server.epicsGetCalls, gets, "an event reload over an unchanged list asked for an epic");
     } finally {
       stop();
@@ -1122,7 +1130,7 @@ async function tickAsksChangedOnly(t: TestContext, streaming: boolean): Promise<
     try {
       await until(
         t.signal,
-        () => labels(root).includes("alpha") && labels(root).includes("gamma"),
+        () => labels(root).includes("api") && server.epicsGetIds.length === 2,
         "both epics",
         { step: turn },
       );
@@ -1130,7 +1138,7 @@ async function tickAsksChangedOnly(t: TestContext, streaming: boolean): Promise<
       const gets = server.epicsGetCalls;
       server.epics = [liveEpic("draft"), liveGamma("draft"), endedBeta];
       t.mock.timers.tick(pollMs);
-      await until(t.signal, () => endedCount(root) === 1, "the tick's epics load", { step: turn });
+      await until(t.signal, () => server.epicsListCalls === 2 && server.epicsInFlight === 0, "the tick's epics load", { step: turn });
       assert.equal(server.epicsListCalls, lists + 1, "the tick did not list the epics once");
       assert.equal(server.epicsGetCalls, gets, "a tick over unchanged listed messages asked for an epic");
     } finally {
@@ -1155,14 +1163,14 @@ test("ChangedEpicsOnly: a poll tick asks for the live epic whose listed message 
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("alpha") && labels(root).includes("gamma"),
+        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetIds.length === 2,
         "both epics and the stream",
         { step: turn },
       );
       const asked = server.epicsGetIds.length;
       server.epics = [liveEpic("review"), liveGamma("draft")];
       t.mock.timers.tick(pollMs);
-      await until(t.signal, () => labels(root).includes("review"), "the tick's changed step", { step: turn });
+      await until(t.signal, () => server.epicsGetIds.length > asked, "the tick's changed step", { step: turn });
       assert.deepEqual(server.epicsGetIds.slice(asked), ["repo-a/alpha"]);
     } finally {
       stop();
@@ -1193,7 +1201,7 @@ test("ChangedEpicsOnly: a poll tick asks for the epic the page shows even when i
       server.epics = [liveEpic("draft"), liveGamma("draft"), endedBeta];
       t.mock.timers.tick(pollMs);
       // The folded epic's label draws only once the tick's epics load has drawn, after its Gets answered.
-      await until(t.signal, () => endedCount(root) === 1, "the tick's epics load", { step: settle });
+      await until(t.signal, () => server.epicsGetIds.length > asked, "the tick's epics load", { step: settle });
       assert.deepEqual(server.epicsGetIds.slice(asked), ["repo-a/alpha"]);
     } finally {
       stop();
@@ -1211,7 +1219,7 @@ test("ChangedEpicsOnly: a tick that lands while an epics load is in flight runs 
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("draft"),
+        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
         "the first load and stream",
         { step: turn },
       );
@@ -1231,12 +1239,12 @@ test("ChangedEpicsOnly: a tick that lands while an epics load is in flight runs 
       t.mock.timers.tick(pollMs);
       await turn();
       assert.equal(server.epicsListCalls, 2, "a tick started a second epics load while one was in flight");
-      // With the gate released, the held load draws its changed step, and the tick's load follows it with no event and
+      // With the gate released, the held load fetches its changed step, and the tick's load follows it with no event and
       // no further tick.
       server.epics = [liveEpic("review"), endedBeta];
       release();
-      await until(t.signal, () => labels(root).includes("review"), "the held load's changed step", { step: turn });
-      await until(t.signal, () => endedCount(root) === 1, "the tick's load after the held one", { step: turn });
+      await until(t.signal, () => server.epicsGetCalls === 2, "the held load's changed step", { step: turn });
+      await until(t.signal, () => server.epicsListCalls === 3, "the tick's load after the held one", { step: turn });
       assert.equal(server.epicsListCalls, 3, "the tick's load did not run once after the held one");
       assert.equal(server.maxEpicsInFlight, 1, "two epics loads overlapped");
     } finally {
@@ -1260,7 +1268,7 @@ test("ChangedEpicsOnly: an engine_text event reloads nothing, while an event of 
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("draft"),
+        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
         "the first load and stream",
         { step: turn },
       );
@@ -1278,7 +1286,7 @@ test("ChangedEpicsOnly: an engine_text event reloads nothing, while an event of 
       await fireEvent(t, server.watches[0], 8);
       await until(
         t.signal,
-        () => labels(root).includes("web") && labels(root).includes("review"),
+        () => labels(root).includes("web") && server.epicsGetCalls === 2,
         "the unknown event's reload",
         { step: turn },
       );
@@ -1299,7 +1307,7 @@ test("ChangedEpicsOnly: a running step's state change reloads the epics and not 
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("draft"),
+        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
         "the first load and stream",
         { step: turn },
       );
@@ -1309,7 +1317,7 @@ test("ChangedEpicsOnly: a running step's state change reloads the epics and not 
       sendTyped(server.watches[0], 8, "step-1", { engineChanged: { state: "idle" } });
       await turn();
       t.mock.timers.tick(eventWaitMs);
-      await until(t.signal, () => labels(root).includes("review"), "the step event's epics load", { step: turn });
+      await until(t.signal, () => server.epicsGetCalls === 2, "the step event's epics load", { step: turn });
       assert.equal(server.panesCalls, panes, "a step's event reloaded the rows");
     } finally {
       stop();
@@ -1394,7 +1402,7 @@ test("a refused Host.Status shows no strip host part and no error, while the row
     const stop = start(root, clientsFor(server), intervalMs);
     try {
       await until(t.signal, 
-        () => labels(root).includes("api") && labels(root).includes("alpha") && server.watches.length === 1,
+        () => labels(root).includes("api") && server.epicsGetCalls > 0 && server.watches.length === 1,
         "the rows, the epics and the stream",
       );
       // G moves the cursor to the session, whose page would name this host if a status had come.
@@ -1557,7 +1565,12 @@ async function openAfterArrival(
   start(root, clientsFor(server), longPollMs);
   assert.equal(cursorKey(root), null, "the page opened an entry before its lists answered");
   release();
-  await until(signal, () => cursorKey(root) === key, `the cursor on ${key}`, { step: settle });
+  const opened = () => {
+    if (key.startsWith("step:")) return root.querySelector('textarea[placeholder^="Nudge "]') !== null;
+    if (key.startsWith("epic:")) return root.querySelector('section.page[aria-label="Change"]') !== null;
+    return cursorKey(root) === key;
+  };
+  await until(signal, opened, `the page for ${key}`, { step: settle });
 }
 
 test("HashRoute: a loaded session address opens its row once the rows arrive after the first render", (t) => {
@@ -1706,3 +1719,65 @@ test("HashRoute: a page loaded with no hash writes no history", (t) => {
     assert.equal(window.history.length, before, "the bare load added a history entry");
   });
 });
+
+test("A restart cannot replace a window's session with a neighbouring conversation", (t) =>
+  withPage(t.signal, async (root, start) => {
+    const server = fakeServer("api");
+    const hash = "#/inbox/session/my-work";
+    window.history.replaceState(null, "", hash);
+    server.headless = [headlessSession("my-work", "Widget fixes")];
+    const failed = [headlessPath];
+    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: failing(server, failed) }));
+    start(root, clients, intervalMs);
+    await until(t.signal, () => server.panesCalls >= 2, "the second read");
+    assert.equal(window.location.hash, hash);
+    failed.length = 0;
+    await until(t.signal, () => cursorKey(root) === "session:my-work", "the recovered session");
+    await settle();
+    assert.equal(cursorKey(root), "session:my-work");
+    assert.equal(document.title, "Widget fixes · Orrery");
+    const before = labels(root);
+    failed.push(headlessPath);
+    const calls = server.panesCalls;
+    await until(t.signal, () => server.panesCalls >= calls + 2, "the interrupted reload");
+    assert.deepEqual(labels(root), before);
+    assert.equal(cursorKey(root), "session:my-work");
+    assert.equal(window.location.hash, hash);
+    failed.length = 0;
+    server.headless = [headlessSession("my-work", "Renamed")];
+    await until(t.signal, () => document.title === "Renamed · Orrery", "a renamed session");
+    await clickRow(root, "pane:box:%1");
+    assert.equal(document.title, "api · Orrery");
+  }));
+
+test("Reloading a bare window keeps its conversation when an earlier project arrives", (t) =>
+  withPage(t.signal, async (root, start) => {
+    const server = fakeServer("widget");
+    const stop = start(root, clientsFor(server), longPollMs);
+    await until(t.signal, () => document.title === "widget · Orrery", "the implicit selection");
+    assert.equal(window.history.state?.orrery, "#/inbox/pane/box/%251");
+    stop();
+    server.extraPanes = [paneOf("%2", "api")];
+    start(root, clientsFor(server), longPollMs);
+    await until(t.signal, () => rowDrawn(root, "pane:box:%2") && cursorKey(root) === "pane:box:%1", "the original pane with both projects drawn");
+    await settle();
+    assert.equal(cursorKey(root), "pane:box:%1");
+    assert.equal(window.location.hash, "");
+    assert.equal(document.title, "widget · Orrery");
+    await clickRow(root, "pane:box:%2");
+    assert.equal(document.title, "api · Orrery");
+    window.history.back();
+    await until(t.signal, () => window.location.hash === "" && cursorKey(root) === "pane:box:%1", "Back to the original pane");
+  }));
+
+test("Reloading an ended conversation opens its ended line", (t) =>
+  withPage(t.signal, async (root, start) => {
+    const server = fakeServer("api");
+    const ended = { ...headlessSession("s2", "Notes"), ended: true, endedAt: "51" };
+    server.headless = [ended];
+    window.history.replaceState(null, "", "#/inbox/session/s2");
+    start(root, clientsFor(server), longPollMs);
+    await until(t.signal, () => cursorKey(root) === "session:s2", "the ended conversation");
+    assert.equal(window.location.hash, "#/inbox/session/s2");
+    assert.equal(document.title, "Notes · Orrery");
+  }));

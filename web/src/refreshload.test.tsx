@@ -427,7 +427,7 @@ test("RefreshLoad: a tab hidden at start loads nothing until it is shown, and th
       "a hidden tab holds no Events.Watch stream, and its one Take stream is open",
     );
     visibility.set("visible");
-    await until(t.signal, () => root.querySelector('[data-key="epic:repo-a/e1"]') !== null, "the shown tab's epics", {
+    await until(t.signal, () => serve.counts.epicsGet === liveIds.length, "the shown tab's epics", {
       step: () => act(turn),
     });
     await calm(t, serve);
@@ -458,7 +458,7 @@ test("RefreshLoad: a tick asks Epics.Get for exactly the live epic whose revisio
   });
   try {
     stop = start(root, serve.clients, pollMs, 600_000, visibility.win);
-    await until(t.signal, () => root.querySelector('[data-key="epic:repo-a/e1"]') !== null, "the epics", {
+    await until(t.signal, () => serve.counts.epicsGet === liveIds.length, "the epics", {
       step: () => act(turn),
     });
     await calm(t, serve);
@@ -499,7 +499,7 @@ test("RefreshLoad: step-session events list the epics again and ask Epics.Get fo
   });
   try {
     stop = start(root, serve.clients, pollMs, 600_000, visibility.win);
-    await until(t.signal, () => root.querySelector('[data-key="epic:repo-a/e1"]') !== null, "the epics", {
+    await until(t.signal, () => serve.counts.epicsGet === liveIds.length, "the epics", {
       step: () => act(turn),
     });
     await calm(t, serve);
