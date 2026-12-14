@@ -173,7 +173,7 @@ func TestGathererSettledHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var openIDs []string
+	openIDs := make([]string, 0, len(open))
 	for _, brief := range open {
 		openIDs = append(openIDs, brief.ID)
 	}
@@ -186,7 +186,7 @@ func TestGathererSettledHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var settled []string
+	settled := make([]string, 0, len(earlier))
 	for _, prior := range earlier {
 		settled = append(settled, prior.run.ID)
 	}
