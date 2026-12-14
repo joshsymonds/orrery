@@ -307,6 +307,33 @@ force a grant or retry an ambiguous side effect. Owner stop and free do not wait
   `fleet.Watchdog` separately to the task judge and as `WardenConfig.Fleet` to the taskless judge. Do not offer
   handoff without a working port. The taskless judge raises fleet incidents directly, not through a task or Acquire.
 
+### Private cutover ports (not selected by startup)
+
+`enginehost.OpenFleetCutover` takes `enginehost.FleetFactories` and opens **one** ruled controller. The daemon supplies
+its store, service bindings, clock, judge and transport barriers; there are no default factories. Construct without
+contact or dispatch. Bind completion and transport to the broker, restore the broker (including holds and legacy
+holders), protect saved capacity, then reconcile intents and claims before resuming the judges or publishing services.
+Keep inaccessible owners charged without waiting on the network. On failure return no controller. On shutdown drain
+intake, close judges, transport subscriptions and broker, then release caller-owned sessions and storage.
+
+| Factory / owner | Private inputs and durable responsibility |
+| --- | --- |
+| `Provider`, `Inventory` | Protect the existing slot on that broker. Missing launcher authority leaves observation only. Resolve current policy, authenticated reach, installed peer and owner readiness per candidate; check again before contact and use. |
+| `Work` | Verify listener host and process incarnation for shell lookup. Resolve stored occurrence, keys, arrival, code and independent declaration pins, explicit edits and files. Keep comparison commit separate from optional step base, work argv separate from launch envelope, and verify release proof and postcondition independently. |
+| Broker / `Completion` | Persist request ID and version, snapshot and ruling IDs, grant, lease, attempt, holder and machine incarnation before use. Claim the exact attempt before stop or shed. Stream end cannot win a second result. |
+| `Transport` / destination `OwnerFactory` | Persist controller intent and full fence before bootstrap. Hand the checked helper a connected session only. The recovered destination persists owner, busy and scope IDs before effects and retains receipt and cleanup IDs across disconnect. Readopt by observation, never launch. |
+| `Proof` | Extend the ordinary `CommandRuns` pool over that same ingress, binder, negotiator and journal. The command wrapper still observes Acquire. No proof adapter means no proof control, not a second queue. |
+
+For managed attempts the broker is the **only** settlement writer. Transport stages verified bytes and proposes stable
+receipt-derived readings and result IDs. Join them, the current release ruling and superseding lease ID, claim finish,
+queue transition and grant removal in one fenced transaction. Neither the standalone transport append nor a separate
+stream-end release runs alongside it. Only an exact committed reread permits result or artifact access and collection
+acknowledgment, including on failure or a lost reply. Carry any pending cleanup charge through release and restart;
+clear it only on matching cleanup including bootstrap or independent verified destruction. Publish link loss, unknown
+effects and unresolved stops as observations, not exits. Keep their fences and charges. Destruction alone cannot prove
+safe replay. Only positive predecessor evidence permits a new waiting revision with original age and keys; require a
+fresh Warden decision and new attempt.
+
 ### Fleet Warden step protocol
 
 With `FleetRulingConfig` installed, connect post-commit notifications to `FleetWarden.Notify`. Restore the broker

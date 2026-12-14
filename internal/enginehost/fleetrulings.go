@@ -326,6 +326,7 @@ type RuledControllerConfig struct {
 	Steps     StepsConfig
 	Checks    NodeChecksConfig
 	Commands  CommandRunsConfig
+	cutover   *fleetCutover
 }
 
 // RuledController exposes the shared ports to the listener, build runner,
@@ -404,8 +405,14 @@ func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*Ruled
 	broker := grants.NewBroker(cfg.Broker)
 	controller.Broker = broker
 	broker.OnFleetWake(launches.wake)
+	if cfg.cutover != nil {
+		if err := cfg.cutover.bind(ctx, controller, rc); err != nil {
+			broker.Close()
+			return nil, err
+		}
+	}
 	if err := broker.Restore(ctx); err != nil {
-		broker.Close()
+		controller.closeBroker()
 		return nil, fmt.Errorf("restore ruled broker: %w", err)
 	}
 	controller.Managed.PoolCommands, controller.Shell.PoolCommands, controller.Shell.Now = broker, broker, clk.Now
@@ -413,6 +420,12 @@ func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*Ruled
 	controller.Live.ReportStalls(broker.ReportStall)
 	cfg.Commands.Store, cfg.Commands.Pools, cfg.Commands.Live, cfg.Commands.Now = st, controller.Managed, controller.Live, clk.Now
 	controller.Commands = NewCommandRuns(cfg.Commands)
+	if cfg.cutover != nil {
+		if err := cfg.cutover.restore(ctx, controller, &cfg); err != nil {
+			controller.closeBroker()
+			return nil, err
+		}
+	}
 	cfg.Checks.Store, cfg.Checks.Pools, cfg.Checks.Live = st, controller.Managed, controller.Live
 	cfg.Checks.Now, cfg.Checks.After = clk.Now, clk.After
 	controller.Checks = NewNodeChecks(cfg.Checks)
@@ -487,7 +500,14 @@ func (i controllerIncidents) Pending(ctx context.Context) ([]fleet.Reason, error
 func (c *RuledController) Close() {
 	c.Watchdog.Close()
 	c.Fleet.Close()
-	c.Broker.Close()
+	c.closeBroker()
 	c.Steps.Close()
 	c.Checks.Close()
+}
+
+func (c *RuledController) closeBroker() {
+	if c.Managed.Transport != nil {
+		c.Managed.Transport.Close()
+	}
+	c.Broker.Close()
 }
