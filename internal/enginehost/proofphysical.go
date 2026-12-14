@@ -45,11 +45,19 @@ type ProofCheck struct {
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
 // across broker reoffers and the current fence for grant reclamation.
 type ProofPlacement struct {
-	Row                                                             store.Capture `json:"-"`
-	Initial, Current                                                *v1.ProofRecord_Attempt
-	Fence                                                           fleet.AttemptFence
-	Holder, Directory, Origin, Runner, Adapter, Environment, Launch string
-	Requested, Actual                                               *v1.ProofRecord_Manifest
+	Row         store.Capture            `json:"-"`
+	Initial     *v1.ProofRecord_Attempt  `json:"initial"`
+	Current     *v1.ProofRecord_Attempt  `json:"current"`
+	Fence       fleet.AttemptFence       `json:"fence"`
+	Holder      string                   `json:"holder"`
+	Directory   string                   `json:"directory"`
+	Origin      string                   `json:"origin"`
+	Runner      string                   `json:"runner"`
+	Adapter     string                   `json:"adapter"`
+	Environment string                   `json:"environment"`
+	Launch      string                   `json:"launch"`
+	Requested   *v1.ProofRecord_Manifest `json:"requested"`
+	Actual      *v1.ProofRecord_Manifest `json:"actual"`
 }
 
 // ProofCheckStore resolves only live, authorized work from its immutable source.

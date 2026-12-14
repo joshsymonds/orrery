@@ -28,23 +28,65 @@ type proofReplay struct {
 func newProofReplay() *proofReplay {
 	p := &proofReplay{filed: map[string]*proof.Record{}}
 	p.auth.Access.Principal.ID = "session"
-	p.host = &ProofCoordinator{Ledger: p, Services: ProofRunServices{Ownership: p, Executor: p, Application: p, Model: proof.RespondFunc(p.answer)}}
+	p.host = &ProofCoordinator{
+		Ledger:   p,
+		Services: ProofRunServices{Ownership: p, Executor: p, Application: p, Model: proof.RespondFunc(p.answer)},
+	}
 	w := &p.work
 	w.Fence = proof.Fence{WorkID: "work", Generation: 1}
 	w.Attempt = &v1.ProofRecord_Attempt{AttemptId: "attempt", Generation: 1}
 	for _, id := range []string{"yes", "no"} {
-		c := &v1.ProofRecord_Consumer{ConsumerId: id, Scope: &v1.ProofRecord_Scope{Change: id, Repository: "repo"}, Slot: proto.Uint32(0)}
-		ex := &v1.ProofRecord_Execution{ManifestId: id + "-manifest", Members: []string{"done", "missing"}, Consumers: []*v1.ProofRecord_Consumer{c}, Generation: 1}
-		set := proof.MemberSet{RequestID: id, Execution: ex, Inputs: proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: c}}}
+		c := &v1.ProofRecord_Consumer{
+			ConsumerId: id,
+			Scope:      &v1.ProofRecord_Scope{Change: id, Repository: "repo"},
+			Slot:       proto.Uint32(0),
+		}
+		ex := &v1.ProofRecord_Execution{
+			ManifestId: id + "-manifest",
+			Members:    []string{"done", "missing"},
+			Consumers:  []*v1.ProofRecord_Consumer{c},
+			Generation: 1,
+		}
+		set := proof.MemberSet{
+			RequestID: id,
+			Execution: ex,
+			Inputs:    proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: c}},
+		}
 		if id == "yes" {
 			w.Source = set
 			w.Attempt.Consumers = ex.Consumers
 		}
-		exp := &proof.Record{Id: id + "-expect", Payload: &v1.ProofRecord_Expectation_{Expectation: &v1.ProofRecord_Expectation{Member: "done", Assertion: id}}}
+		exp := &proof.Record{
+			Id: id + "-expect",
+			Payload: &v1.ProofRecord_Expectation_{
+				Expectation: &v1.ProofRecord_Expectation{Member: "done", Assertion: id},
+			},
+		}
 		d := runDriver{auth: p.auth}
-		w.Owners = append(w.Owners, proof.Ownership{Receiver: c, Request: d.execution(set), Expectation: exp, Obligation: &proof.Record{Id: id + "-claim"}, Members: ex.Members})
+		w.Owners = append(
+			w.Owners,
+			proof.Ownership{
+				Receiver:    c,
+				Request:     d.execution(set),
+				Expectation: exp,
+				Obligation:  &proof.Record{Id: id + "-claim"},
+				Members:     ex.Members,
+			},
+		)
 	}
-	w.Observations = []*proof.Record{{Id: "obs", Payload: &v1.ProofRecord_Observation_{Observation: &v1.ProofRecord_Observation{AttemptId: "attempt", ManifestId: "yes-manifest", Members: []*v1.ProofRecord_Member{{Name: "done", State: proofIntact}}}}}}
+	w.Observations = []*proof.Record{
+		{
+			Id: "obs",
+			Payload: &v1.ProofRecord_Observation_{
+				Observation: &v1.ProofRecord_Observation{
+					Integrity:  proofIntact,
+					AttemptId:  "attempt",
+					ManifestId: "yes-manifest",
+					Members:    []*v1.ProofRecord_Member{{Name: "done", State: proofIntact}},
+				},
+			},
+		},
+	}
 	w.Completed = &v1.ProofRecord_Executed{Attempt: w.Attempt, ObservationIds: []string{"obs"}}
 	return p
 }
@@ -55,21 +97,44 @@ func (*proofReplay) ProofPredecessor(context.Context, string, string) (int64, er
 func (p *proofReplay) ProofDelivery(_ context.Context, _ proof.RunAuthority, _, id string) (*proof.Record, error) {
 	return p.filed[id], nil
 }
-func (p *proofReplay) AppendAuthorizedProofs(_ context.Context, _ proof.Access, in proof.Append) (proof.Receipt, error) {
+
+func (p *proofReplay) AppendAuthorizedProofs(
+	_ context.Context,
+	_ proof.Access,
+	in proof.Append,
+) (proof.Receipt, error) {
 	if p.filed[in.WriteID] != nil {
 		return proof.Receipt{}, proof.ErrConflict
 	}
 	p.filed[in.WriteID] = in.Records[2]
 	return proof.Receipt{}, nil
 }
-func (p *proofReplay) Apply(_ context.Context, _ proof.RunAuthority, app proof.Application) (*proof.Record, proof.Receipt, error) {
+
+func (p *proofReplay) Apply(
+	_ context.Context,
+	_ proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
 	p.calls++
 	if p.entered != nil && p.calls == 1 {
 		close(p.entered)
 		<-p.leave
 	}
 	req := app.Request.GetRequest()
-	r := &proof.Record{Id: app.Request.Id + "/applied", State: proofIntact, Payload: &v1.ProofRecord_Result_{Result: &v1.ProofRecord_Result{Operation: &v1.ProofRecord_Result_Applicability{Applicability: &v1.ProofRecord_Applied{Receiver: req.Receiver, ObservationIds: []string{req.GetApplicability().ObservationId}}}}}}
+	r := &proof.Record{
+		Id:    app.Request.Id + "/applied",
+		State: proofIntact,
+		Payload: &v1.ProofRecord_Result_{
+			Result: &v1.ProofRecord_Result{
+				Operation: &v1.ProofRecord_Result_Applicability{
+					Applicability: &v1.ProofRecord_Applied{
+						Receiver:       req.Receiver,
+						ObservationIds: []string{req.GetApplicability().ObservationId},
+					},
+				},
+			},
+		},
+	}
 	p.filed[app.Write.WriteID] = r
 	return r, proof.Receipt{}, nil
 }
@@ -82,20 +147,39 @@ func (*proofReplay) answer(_ context.Context, j proof.Judgment) (*proof.Record, 
 		if !strings.Contains(r.Reason, "missing") || j.Citations[0].Id != "obs" {
 			return nil, proof.ErrInvalid
 		}
-		choice.Operation = &v1.ProofRecord_Decision_Recovery{Recovery: &v1.ProofRecord_RecoveryDecision{Action: "replace", PriorAttemptId: rec.AttemptId, ExpectedGeneration: rec.Generation}}
+		choice.Operation = &v1.ProofRecord_Decision_Recovery{
+			Recovery: &v1.ProofRecord_RecoveryDecision{
+				Action:             "replace",
+				PriorAttemptId:     rec.AttemptId,
+				ExpectedGeneration: rec.Generation,
+			},
+		}
 		return r, nil
 	}
 	rev := req.GetReview()
-	v := &v1.ProofRecord_Verdict{Outcome: proofIntact, Reason: "reported", ObservationIds: rev.ObservationIds, ExpectationIds: rev.ExpectationIds, Members: []string{"done"}}
+	v := &v1.ProofRecord_Verdict{
+		Outcome:        proofIntact,
+		Reason:         "reported",
+		ObservationIds: rev.ObservationIds,
+		ExpectationIds: rev.ExpectationIds,
+		Members:        []string{"done"},
+	}
 	a := proto.CloneOf(v)
 	if rev.Assertion == "no" {
 		a.Outcome = proofMissing
 		a.Uncertainties = []string{"different assertion"}
 	}
-	choice.Operation = &v1.ProofRecord_Decision_Review{Review: &v1.ProofRecord_Verdicts{Receiver: req.Receiver, Execution: v, Assertion: a}}
+	choice.Operation = &v1.ProofRecord_Decision_Review{
+		Review: &v1.ProofRecord_Verdicts{Receiver: req.Receiver, Execution: v, Assertion: a},
+	}
 	return r, nil
 }
-func (p *proofReplay) Recover(_ context.Context, e proof.RunEvent, _ *v1.ProofRecord_RecoveryDecision) (proof.RunWork, error) {
+
+func (p *proofReplay) Recover(
+	_ context.Context,
+	e proof.RunEvent,
+	_ *v1.ProofRecord_RecoveryDecision,
+) (proof.RunWork, error) {
 	p.recovered = e.Write
 	return proof.RunWork{}, proof.ErrUnavailable
 }
@@ -111,12 +195,35 @@ func (*adoptionRows) RunningCaptures(context.Context) ([]store.Capture, error) {
 func (*adoptionRows) UnrecordedCaptureEnds(context.Context) ([]store.Capture, error) {
 	return []store.Capture{{ID: "filed"}}, nil
 }
-func (s *adoptionRows) ProofOwnsCapture(_ context.Context, id string) (bool, error) {
+func (s *adoptionRows) ProofOwnsCapture(ctx context.Context, id string) (bool, error) {
 	s.checked = append(s.checked, id)
-	return true, nil
+	return true, ctx.Err()
+}
+
+func (p *proofReplay) DetachConsumer(_ context.Context, e proof.RunEvent, c *v1.ProofRecord_Consumer) error {
+	if e.Fence != p.work.Fence || !proto.Equal(e.Write.Records[0].GetLink().Receiver, c) {
+		return proof.ErrStale
+	}
+	p.work.Owners = slices.DeleteFunc(p.work.Owners, func(o proof.Ownership) bool { return proto.Equal(o.Receiver, c) })
+	return nil
 }
 
 func TestProofRunRecovery(t *testing.T) {
+	t.Run("last_consumer", func(t *testing.T) {
+		p := newProofReplay()
+		p.work.Completed = nil
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		p.host.active = map[proof.Fence]context.CancelFunc{p.work.Fence: cancel}
+		for remaining := 1; remaining >= 0; remaining-- {
+			if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, p.work.Owners[0].Receiver); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.work.Owners) != remaining || (ctx.Err() != nil) != (remaining == 0) {
+				t.Fatal(remaining, ctx.Err())
+			}
+		}
+	})
 	t.Run("mixed_members", func(t *testing.T) {
 		p := newProofReplay()
 		p.work.Completed = nil
@@ -138,7 +245,8 @@ func TestProofRunRecovery(t *testing.T) {
 		got := map[string]v1.ProofRecord_Outcome{}
 		for _, r := range p.filed {
 			if v := r.GetResult().GetReview(); v != nil {
-				if v.Execution.Outcome != proofIntact || v.Receiver.ConsumerId == "no" && len(v.Assertion.Uncertainties) != 1 {
+				if v.Execution.Outcome != proofIntact ||
+					v.Receiver.ConsumerId == "no" && len(v.Assertion.Uncertainties) != 1 {
 					t.Fatal(v)
 				}
 				got[v.Receiver.ConsumerId] = v.Assertion.Outcome
@@ -170,7 +278,12 @@ func TestProofRunRecovery(t *testing.T) {
 		<-p.entered
 		err := p.host.Resume(t.Context(), p.auth)
 		close(p.leave)
-		if err = errors.Join(err, <-done, p.host.Resume(t.Context(), p.auth)); err != nil || p.calls != 2 || len(p.filed) != 4 {
+		if err = errors.Join(
+			err,
+			<-done,
+			p.host.Resume(t.Context(), p.auth),
+		); err != nil || p.calls != 2 ||
+			len(p.filed) != 4 {
 			t.Fatal(err, p.calls, p.filed)
 		}
 	})

@@ -345,13 +345,6 @@ func (m modelFlag) Set(value string) error {
 }
 
 func main() {
-	if proofReplayEntry != nil && len(os.Args) == 3 && os.Args[1] == "--proof-replay" {
-		if err := proofReplayEntry(os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }
 

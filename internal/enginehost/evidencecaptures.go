@@ -324,17 +324,8 @@ func (c *Captures) Resume(ctx context.Context) error {
 	slices.SortStableFunc(running, resumeOrder)
 	var errs []error
 	for _, capture := range running {
-		if ledger, ok := c.store.(interface {
-			ProofOwnsCapture(context.Context, string) (bool, error)
-		}); ok {
-			owned, readErr := ledger.ProofOwnsCapture(ctx, capture.ID)
-			if readErr != nil {
-				errs = append(errs, readErr)
-				continue
-			}
-			if owned {
-				continue
-			}
+		if c.proofOwned(ctx, capture.ID, &errs) {
+			continue
 		}
 		if err = c.resumeRunning(ctx, capture); err != nil {
 			errs = append(errs, fmt.Errorf("resume capture %s: %w", capture.ID, err))
@@ -348,17 +339,8 @@ func (c *Captures) Resume(ctx context.Context) error {
 	// the start mark (see startctx.Leave).
 	drives := startctx.Leave(ctx)
 	for _, capture := range ended {
-		if ledger, ok := c.store.(interface {
-			ProofOwnsCapture(context.Context, string) (bool, error)
-		}); ok {
-			owned, readErr := ledger.ProofOwnsCapture(ctx, capture.ID)
-			if readErr != nil {
-				errs = append(errs, readErr)
-				continue
-			}
-			if owned {
-				continue
-			}
+		if c.proofOwned(ctx, capture.ID, &errs) {
+			continue
 		}
 		if _, err = c.begin(
 			drives,
@@ -1063,3 +1045,18 @@ func (c *Captures) Cancel(_ context.Context, id, reason string) error {
 }
 
 var _ CaptureCommands = (*Captures)(nil)
+
+func (c *Captures) proofOwned(ctx context.Context, id string, errs *[]error) bool {
+	ledger, ok := c.store.(interface {
+		ProofOwnsCapture(context.Context, string) (bool, error)
+	})
+	if !ok {
+		return false
+	}
+	owned, err := ledger.ProofOwnsCapture(ctx, id)
+	if err != nil {
+		*errs = append(*errs, err)
+		return true
+	}
+	return owned
+}

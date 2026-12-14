@@ -39,13 +39,14 @@ func StagedProofRuns() ProofRunServices {
 	}
 }
 
+// ProofRunLedger provides fenced writes and idempotent delivery reads.
 type ProofRunLedger interface {
 	ProofPredecessor(context.Context, string, string) (int64, error)
 	ProofDelivery(context.Context, proof.RunAuthority, string, string) (*proof.Record, error)
 	AppendAuthorizedProofs(context.Context, proof.Access, proof.Append) (proof.Receipt, error)
 }
 
-// ProofCoordinator is shared by every caller in a daemon. Operations wait for
+// ProofCoordinator is shared by every caller in attempt daemon. Operations wait for
 // their own drivers. A join never inherits the joining caller's cancellation.
 type ProofCoordinator struct {
 	Services ProofRunServices
@@ -57,56 +58,111 @@ type ProofCoordinator struct {
 
 var _ proof.Coordinator = (*ProofCoordinator)(nil)
 
+// NewProofCoordinator connects the ownership ledger, executor and receiving services.
+func NewProofCoordinator(
+	st *store.Store,
+	captures *Captures,
+	recipe ProofRecipe,
+	resolver proof.InputResolver,
+	model proof.Responder,
+) *ProofCoordinator {
+	checks := &proofChecks{&store.ProofRunStore{Ledger: st}, recipe}
+	return &ProofCoordinator{Ledger: st, Services: ProofRunServices{
+		Ownership: checks, Resolver: resolver, Model: model,
+		Executor:    &ProofPhysical{Store: checks, Captures: captures},
+		Application: ProofApplicability{Store: st, Resolver: resolver, Model: model},
+	}}
+}
+
 type runDriver struct {
 	host *ProofCoordinator
 	auth proof.RunAuthority
 	work proof.RunWork
 }
 
-func (d *runDriver) record(id, reason string, c *v1.ProofRecord_Consumer) *proof.Record {
-	return &proof.Record{Version: proof.Version, Id: id, RequestId: id, Scope: c.Scope, Actor: d.auth.Access.Principal.ID, Reason: reason, State: v1.ProofRecord_OUTCOME_PENDING}
-}
-
-func (d *runDriver) event(ctx context.Context, records ...*proof.Record) (proof.RunEvent, error) {
-	r := records[0]
-	seq, err := d.host.Ledger.ProofPredecessor(ctx, r.Scope.Change, r.Id)
-	if err != nil {
-		return proof.RunEvent{}, err
+func (driver *runDriver) record(id, reason string, consumer *v1.ProofRecord_Consumer) *proof.Record {
+	return &proof.Record{
+		Version:   proof.Version,
+		Id:        id,
+		RequestId: id,
+		Scope:     consumer.Scope,
+		Actor:     driver.auth.Access.Principal.ID,
+		Reason:    reason,
+		State:     v1.ProofRecord_OUTCOME_PENDING,
 	}
-	return proof.RunEvent{Authority: d.auth, Fence: d.work.Fence, Write: proof.Append{Actor: d.auth.Access.Principal.ID, Scope: r.Scope, Previous: seq, WriteID: r.Id, Version: proof.Version, Records: records}}, nil
 }
 
-func (d *runDriver) execution(set proof.MemberSet) *proof.Record {
-	req := d.record(set.RequestID, "Execute the approved members against the verified manifest", set.Inputs.Receiver)
-	req.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{Receiver: set.Inputs.Receiver, Operation: &v1.ProofRecord_Request_Execution{Execution: set.Execution}}}
+func (driver *runDriver) event(ctx context.Context, records ...*proof.Record) (proof.RunEvent, error) {
+	rec := records[0]
+	seq, err := driver.host.Ledger.ProofPredecessor(ctx, rec.Scope.Change, rec.Id)
+	if err != nil {
+		return proof.RunEvent{}, fmt.Errorf("read proof fence: %w", err)
+	}
+	return proof.RunEvent{
+		Authority: driver.auth,
+		Fence:     driver.work.Fence,
+		Write: proof.Append{
+			Actor:    driver.auth.Access.Principal.ID,
+			Scope:    rec.Scope,
+			Previous: seq,
+			WriteID:  rec.Id,
+			Version:  proof.Version,
+			Records:  records,
+		},
+	}, nil
+}
+
+func (driver *runDriver) execution(set proof.MemberSet) *proof.Record {
+	req := driver.record(
+		set.RequestID,
+		"Execute the approved members against the verified manifest",
+		set.Inputs.Receiver,
+	)
+	req.Payload = &v1.ProofRecord_Request_{
+		Request: &v1.ProofRecord_Request{
+			Receiver:  set.Inputs.Receiver,
+			Operation: &v1.ProofRecord_Request_Execution{Execution: set.Execution},
+		},
+	}
 	return req
 }
 
-func (d *runDriver) reserve(ctx context.Context, set proof.MemberSet) (proof.Reservation, error) {
-	in, err := d.host.Services.Resolver.Resolve(ctx, d.auth, set.Inputs.InputRequest)
+func (driver *runDriver) reserve(ctx context.Context, set proof.MemberSet) (proof.Reservation, error) {
+	in, err := driver.host.Services.Resolver.Resolve(ctx, driver.auth, set.Inputs.InputRequest)
 	if err != nil {
-		return proof.Reservation{}, err
+		return proof.Reservation{}, fmt.Errorf("resolve inputs: %w", err)
 	}
-	if !proto.Equal(in.Receiver, set.Inputs.Receiver) || !proto.Equal(in.Requested, set.Inputs.Requested) || !proto.Equal(in.Actual, set.Inputs.Actual) || !slices.Equal(in.Unknowns, set.Inputs.Unknowns) {
+	if !proto.Equal(in.Receiver, set.Inputs.Receiver) || !proto.Equal(in.Requested, set.Inputs.Requested) ||
+		!proto.Equal(in.Actual, set.Inputs.Actual) ||
+		!slices.Equal(in.Unknowns, set.Inputs.Unknowns) {
 		return proof.Reservation{}, proof.ErrStale
 	}
-	d.host.writes.Lock()
-	defer d.host.writes.Unlock()
-	e, err := d.event(ctx, d.execution(set))
+	driver.host.writes.Lock()
+	defer driver.host.writes.Unlock()
+	e, err := driver.event(ctx, driver.execution(set))
 	if err != nil {
 		return proof.Reservation{}, err
 	}
-	return d.host.Services.Ownership.ReserveOrJoin(ctx, e, set)
+	reservation, err := driver.host.Services.Ownership.ReserveOrJoin(ctx, e, set)
+	if err != nil {
+		return reservation, fmt.Errorf("reserve proof: %w", err)
+	}
+	return reservation, nil
 }
 
-func (h *ProofCoordinator) Offer(ctx context.Context, auth proof.RunAuthority, sets []proof.MemberSet) ([]proof.RunWork, error) {
+// Offer reserves independent selections and drives each new reservation.
+func (h *ProofCoordinator) Offer(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	sets []proof.MemberSet,
+) ([]proof.RunWork, error) {
 	work := make([]proof.RunWork, len(sets))
 	errs := make([]error, len(sets))
 	var wg sync.WaitGroup
 	for i, set := range sets {
 		wg.Go(func() {
-			d := runDriver{host: h, auth: auth}
-			res, err := d.reserve(ctx, set)
+			driver := runDriver{host: h, auth: auth}
+			res, err := driver.reserve(ctx, set)
 			if err == nil && res.Created {
 				err = h.drive(ctx, auth, res.Work.Fence)
 			}
@@ -117,173 +173,198 @@ func (h *ProofCoordinator) Offer(ctx context.Context, auth proof.RunAuthority, s
 	return work, errors.Join(errs...)
 }
 
+// Resume reclaims authorized work and finishes pending deliveries.
 func (h *ProofCoordinator) Resume(ctx context.Context, auth proof.RunAuthority) error {
 	works, err := h.Services.Ownership.Recoverable(ctx, auth)
 	if err != nil {
-		return err
+		return fmt.Errorf("resume ownership: %w", err)
 	}
 	errs := make([]error, len(works))
 	var wg sync.WaitGroup
-	for i, w := range works {
-		wg.Go(func() { errs[i] = h.drive(ctx, auth, w.Fence) })
+	for i, work := range works {
+		wg.Go(func() { errs[i] = h.drive(ctx, auth, work.Fence) })
 	}
 	wg.Wait()
 	return errors.Join(errs...)
 }
 
-func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f proof.Fence) error {
+func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, fence proof.Fence) error {
 	h.drivers.Lock()
 	if h.active == nil {
 		h.active = make(map[proof.Fence]context.CancelFunc)
 	}
-	if h.active[f] != nil {
+	if h.active[fence] != nil {
 		h.drivers.Unlock()
 		return nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	h.active[f] = cancel
+	h.active[fence] = cancel
 	h.drivers.Unlock()
-	defer func() { cancel(); h.drivers.Lock(); delete(h.active, f); h.drivers.Unlock() }()
-	d := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: f}}
-	if err := d.refresh(ctx); err != nil {
+	defer func() { cancel(); h.drivers.Lock(); delete(h.active, fence); h.drivers.Unlock() }()
+	driver := runDriver{host: h, auth: auth, work: proof.RunWork{Fence: fence}}
+	if err := driver.refresh(ctx); err != nil {
 		return err
 	}
-	if d.work.Completed != nil {
-		return d.deliver(ctx)
+	if driver.work.Completed != nil {
+		return driver.deliver(ctx)
 	}
-	if d.work.State == "lost" {
-		return d.recover(ctx, "lost")
+	if driver.work.State == "lost" {
+		return driver.recover(ctx, "lost")
 	}
-	if d.work.Attempt == nil {
-		if err := d.start(ctx); err != nil {
+	if driver.work.Attempt == nil {
+		if err := driver.start(ctx); err != nil {
 			return err
 		}
 	}
-	return d.observe(ctx)
+	return driver.observe(ctx)
 }
 
-func (d *runDriver) refresh(ctx context.Context) error {
-	works, err := d.host.Services.Ownership.Recoverable(ctx, d.auth)
+func (driver *runDriver) refresh(ctx context.Context) error {
+	works, err := driver.host.Services.Ownership.Recoverable(ctx, driver.auth)
 	if err != nil {
-		return err
+		return fmt.Errorf("refresh ownership: %w", err)
 	}
-	for _, w := range works {
-		if w.Fence == d.work.Fence {
-			d.work = w
+	for _, work := range works {
+		if work.Fence == driver.work.Fence {
+			driver.work = work
 			return nil
 		}
 	}
 	return proof.ErrStale
 }
 
-func (d *runDriver) start(ctx context.Context) error {
-	a, err := d.host.Services.Executor.Launch(ctx, d.auth, d.work)
+func (driver *runDriver) start(ctx context.Context) error {
+	attempt, err := driver.host.Services.Executor.Launch(ctx, driver.auth, driver.work)
 	if err != nil {
-		return err
+		return fmt.Errorf("launch proof: %w", err)
 	}
-	if a.GetAttemptId() == "" || a.Generation != d.work.Generation {
+	if attempt.GetAttemptId() == "" || attempt.Generation != driver.work.Generation {
 		return proof.ErrStale
 	}
-	r := d.record(a.AttemptId, "Warden admitted the physical attempt", d.work.Source.Inputs.Receiver)
-	r.RequestId = d.work.Source.RequestID
-	r.Payload = &v1.ProofRecord_Attempt_{Attempt: a}
-	if d.work.PriorAttemptID != "" {
-		r.SupersedesIds = []string{d.work.PriorAttemptID}
+	rec := driver.record(attempt.AttemptId, "Warden admitted the physical attempt", driver.work.Source.Inputs.Receiver)
+	rec.RequestId = driver.work.Source.RequestID
+	rec.Payload = &v1.ProofRecord_Attempt_{Attempt: attempt}
+	if driver.work.PriorAttemptID != "" {
+		rec.SupersedesIds = []string{driver.work.PriorAttemptID}
 	}
-	d.host.writes.Lock()
-	defer d.host.writes.Unlock()
-	e, err := d.event(ctx, r)
+	driver.host.writes.Lock()
+	defer driver.host.writes.Unlock()
+	e, err := driver.event(ctx, rec)
 	if err != nil {
 		return err
 	}
-	if err := d.host.Services.Ownership.Start(ctx, e, a); err != nil {
-		return err
+	if err = driver.host.Services.Ownership.Start(ctx, e, attempt); err != nil {
+		return fmt.Errorf("start proof: %w", err)
 	}
-	d.work.Attempt = a
+	driver.work.Attempt = attempt
 	return nil
 }
 
-func (d *runDriver) retain(ctx context.Context, record *proof.Record) error {
-	if record.GetObservation().GetAttemptId() != d.work.Attempt.AttemptId || record.RequestId != d.work.Source.RequestID {
+func (driver *runDriver) retain(ctx context.Context, record *proof.Record) error {
+	if record.GetObservation().GetAttemptId() != driver.work.Attempt.AttemptId ||
+		record.RequestId != driver.work.Source.RequestID {
 		return proof.ErrStale
 	}
-	r := proto.CloneOf(record)
-	r.Actor = d.auth.Access.Principal.ID
-	d.host.writes.Lock()
-	defer d.host.writes.Unlock()
-	e, err := d.event(ctx, r)
+	rec := proto.CloneOf(record)
+	rec.Actor = driver.auth.Access.Principal.ID
+	driver.host.writes.Lock()
+	defer driver.host.writes.Unlock()
+	e, err := driver.event(ctx, rec)
 	if err != nil {
 		return err
 	}
-	return d.host.Services.Ownership.Retain(ctx, e, r.Id, r.GetObservation())
+	if err = driver.host.Services.Ownership.Retain(ctx, e, rec.Id, rec.GetObservation()); err != nil {
+		return fmt.Errorf("retain observation: %w", err)
+	}
+	return nil
 }
 
-func (d *runDriver) observe(ctx context.Context) error {
-	ids := d.reports()
+func (driver *runDriver) observe(ctx context.Context) error {
+	ids := driver.reports()
 	if len(ids) == 0 {
-		done, err := d.host.Services.Executor.Observe(ctx, d.auth, d.work, func(r *proof.Record) error { return d.retain(ctx, r) })
+		done, err := driver.host.Services.Executor.Observe(
+			ctx,
+			driver.auth,
+			driver.work,
+			func(rec *proof.Record) error { return driver.retain(ctx, rec) },
+		)
 		if ctx.Err() != nil {
 			return fmt.Errorf("observe proof: %w", ctx.Err())
 		}
-		if refreshErr := d.refresh(ctx); refreshErr != nil {
+		if refreshErr := driver.refresh(ctx); refreshErr != nil {
 			return errors.Join(err, refreshErr)
 		}
 		if err != nil {
-			return d.recover(ctx, err.Error())
+			return driver.recover(ctx, err.Error())
 		}
-		ids = d.reports()
-		if !proto.Equal(done.GetAttempt(), d.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
+		ids = driver.reports()
+		if !proto.Equal(done.GetAttempt(), driver.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
 			return proof.ErrIntegrity
 		}
 	}
-	if err := d.deliver(ctx); err != nil {
+	if err := driver.deliver(ctx); err != nil {
 		return err
 	}
-	if len(d.work.Remaining) > 0 {
-		return d.recover(ctx, "unresolved members")
+	if len(driver.work.Remaining) > 0 {
+		return driver.recover(ctx, "unresolved members")
 	}
-	return d.complete(ctx, ids)
+	return driver.complete(ctx, ids)
 }
 
-func (d *runDriver) reports() []string {
+func (driver *runDriver) reports() []string {
 	var ids []string
-	for _, r := range d.work.Observations {
-		if r.GetObservation().AttemptId == d.work.Attempt.AttemptId {
-			ids = append(ids, r.Id)
+	for _, rec := range driver.work.Observations {
+		if rec.GetObservation().AttemptId == driver.work.Attempt.AttemptId {
+			ids = append(ids, rec.Id)
 		}
 	}
 	return ids
 }
 
-func (d *runDriver) complete(ctx context.Context, ids []string) error {
-	w := d.work
-	done := &v1.ProofRecord_Executed{Attempt: w.Attempt, ObservationIds: ids}
-	choice := d.record(w.Source.RequestID+"/run", "Ran the approved selection through Warden", w.Source.Inputs.Receiver)
-	choice.RequestId = w.Source.RequestID
-	choice.Payload = &v1.ProofRecord_Decision_{Decision: &v1.ProofRecord_Decision{RequestRecordId: w.Source.RequestID, Operation: &v1.ProofRecord_Decision_Execution{Execution: &v1.ProofRecord_ExecutionDecision{Action: "run", Attempt: w.Attempt, Members: w.Source.Execution.Members}}}}
-	result := d.result(choice)
-	result.GetResult().Operation = &v1.ProofRecord_Result_Execution{Execution: done}
-	d.host.writes.Lock()
-	e, err := d.event(ctx, choice, result)
-	if err == nil {
-		err = d.host.Services.Ownership.Complete(ctx, e, done)
+func (driver *runDriver) complete(ctx context.Context, ids []string) error {
+	work := driver.work
+	done := &v1.ProofRecord_Executed{Attempt: work.Attempt, ObservationIds: ids}
+	choice := driver.record(
+		work.Source.RequestID+"/run",
+		"Ran the approved selection through Warden",
+		work.Source.Inputs.Receiver,
+	)
+	choice.RequestId = work.Source.RequestID
+	choice.Payload = &v1.ProofRecord_Decision_{
+		Decision: &v1.ProofRecord_Decision{
+			RequestRecordId: work.Source.RequestID,
+			Operation: &v1.ProofRecord_Decision_Execution{
+				Execution: &v1.ProofRecord_ExecutionDecision{
+					Action:  "run",
+					Attempt: work.Attempt,
+					Members: work.Source.Execution.Members,
+				},
+			},
+		},
 	}
-	d.host.writes.Unlock()
+	result := driver.result(choice)
+	result.GetResult().Operation = &v1.ProofRecord_Result_Execution{Execution: done}
+	driver.host.writes.Lock()
+	e, err := driver.event(ctx, choice, result)
+	if err == nil {
+		err = driver.host.Services.Ownership.Complete(ctx, e, done)
+	}
+	driver.host.writes.Unlock()
 	if err != nil {
-		return err
+		return fmt.Errorf("complete proof: %w", err)
 	}
 	// A join may have committed between the final report and retirement.
-	if err := d.refresh(ctx); err != nil {
-		return err
+	if refreshErr := driver.refresh(ctx); refreshErr != nil {
+		return refreshErr
 	}
-	return d.deliver(ctx)
+	return driver.deliver(ctx)
 }
 
-func (d *runDriver) result(choice *proof.Record) *proof.Record {
-	r := proto.CloneOf(choice)
-	r.Id += "/result"
-	r.Payload = &v1.ProofRecord_Result_{Result: &v1.ProofRecord_Result{DecisionId: choice.Id}}
-	return r
+func (driver *runDriver) result(choice *proof.Record) *proof.Record {
+	rec := proto.CloneOf(choice)
+	rec.Id += "/result"
+	rec.Payload = &v1.ProofRecord_Result_{Result: &v1.ProofRecord_Result{DecisionId: choice.Id}}
+	return rec
 }
 
 // ProofRecipe resolves the authorized invocation, including any selected subset.
@@ -294,34 +375,32 @@ type proofChecks struct {
 	recipe ProofRecipe
 }
 
-func NewProofCoordinator(st *store.Store, c *Captures, recipe ProofRecipe, resolver proof.InputResolver, model proof.Responder) *ProofCoordinator {
-	checks := &proofChecks{&store.ProofRunStore{Ledger: st}, recipe}
-	return &ProofCoordinator{Ledger: st, Services: ProofRunServices{
-		Ownership: checks, Resolver: resolver, Model: model,
-		Executor:    &ProofPhysical{Store: checks, Captures: c},
-		Application: ProofApplicability{Store: st, Resolver: resolver, Model: model},
-	}}
-}
-
 // ProofRunAccess binds an already authenticated daemon session to the same
 // scope checks as the inspection service.
 func ProofRunAccess(st *store.Store, session string) proof.Access {
-	return proof.Access{Principal: proof.Principal{Kind: "session", ID: session}, Authorizer: &proofService{store: st}}
+	return proof.Access{
+		Principal:  proof.Principal{Kind: contractBySession, ID: session},
+		Authorizer: &proofService{store: st},
+	}
 }
 
-func (p *proofChecks) ProofCheck(ctx context.Context, auth proof.RunAuthority, w proof.RunWork) (ProofCheck, ProofPlacement, error) {
+func (p *proofChecks) ProofCheck(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+) (ProofCheck, ProofPlacement, error) {
 	var saved ProofPlacement
-	spec, err := p.recipe(ctx, auth, w)
+	spec, err := p.recipe(ctx, auth, work)
 	if err != nil {
 		return spec, saved, err
 	}
-	spec.RunID = w.WardenRequest
-	data, err := p.Ledger.ProofPlacement(ctx, w.Fence)
+	spec.RunID = work.WardenRequest
+	data, err := p.Ledger.ProofPlacement(ctx, work.Fence)
 	if err != nil {
-		return spec, saved, err
+		return spec, saved, fmt.Errorf("load placement: %w", err)
 	}
 	if len(data) > 0 {
-		if err := json.Unmarshal(data, &saved); err != nil {
+		if err = json.Unmarshal(data, &saved); err != nil {
 			return spec, saved, fmt.Errorf("read placement: %w", err)
 		}
 	}
@@ -339,7 +418,7 @@ func placementBytes(p ProofPlacement) ([]byte, error) {
 	return b, nil
 }
 
-func (p *proofChecks) BindProofCheck(ctx context.Context, f proof.Fence, prev, next ProofPlacement) error {
+func (p *proofChecks) BindProofCheck(ctx context.Context, fence proof.Fence, prev, next ProofPlacement) error {
 	before, err := placementBytes(prev)
 	if err != nil {
 		return err
@@ -348,24 +427,35 @@ func (p *proofChecks) BindProofCheck(ctx context.Context, f proof.Fence, prev, n
 	if err != nil {
 		return err
 	}
-	a := next.Current
-	if len(a.Consumers) == 0 || a.Run != a.WardenRequest {
+	attempt := next.Current
+	if len(attempt.Consumers) == 0 || attempt.Run != attempt.WardenRequest {
 		return proof.ErrForbidden
 	}
-	owner := a.Consumers[0]
+	owner := attempt.Consumers[0]
 	row := next.Row
-	row.Host, row.Grant, row.Holder, row.Started = a.Host, next.Fence.GrantID, next.Holder, row.Created
-	run := store.EvidenceRun{ID: a.Run, Item: owner.Requirement, Phase: owner.Phase, Spec: captureItem(row, nil)}
+	row.Host, row.Grant, row.Holder, row.Started = attempt.Host, next.Fence.GrantID, next.Holder, row.Created
+	run := store.EvidenceRun{ID: attempt.Run, Item: owner.Requirement, Phase: owner.Phase, Spec: captureItem(row, nil)}
 	if owner.Task != "" {
 		run.Item = owner.Task
 	}
-	return p.Ledger.BindProofPlacement(ctx, f, before, after, row, run)
+	if err = p.Ledger.BindProofPlacement(ctx, fence, before, after, row, run); err != nil {
+		return fmt.Errorf("bind placement: %w", err)
+	}
+	return nil
 }
 
-func (p *proofChecks) KeepProofCapture(ctx context.Context, f proof.Fence, saved ProofPlacement, end store.EvidenceCapture) error {
+func (p *proofChecks) KeepProofCapture(
+	ctx context.Context,
+	fence proof.Fence,
+	saved ProofPlacement,
+	end store.EvidenceCapture,
+) error {
 	data, err := placementBytes(saved)
 	if err != nil {
 		return err
 	}
-	return p.Ledger.KeepProofCapture(ctx, f, data, saved.Current.Capture, saved.Current.Run, end)
+	if err = p.Ledger.KeepProofCapture(ctx, fence, data, saved.Current.Capture, saved.Current.Run, end); err != nil {
+		return fmt.Errorf("keep proof: %w", err)
+	}
+	return nil
 }

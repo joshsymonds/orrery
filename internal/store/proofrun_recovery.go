@@ -38,10 +38,8 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if opErr := mutation.restoreSource(ctx, &work, source, key); opErr != nil {
 		return opErr
 	}
-	if fence.Generation > 1 {
-		if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation-1).Scan(&work.PriorAttemptID); err != nil {
-			return fmt.Errorf("prior attempt: %w", err)
-		}
+	if priorErr := mutation.restorePrior(ctx, &work); priorErr != nil {
+		return priorErr
 	}
 	work.Attempt = mutation.nodes[attempt.String].GetAttempt()
 	if attempt.Valid && work.Attempt == nil {
@@ -136,17 +134,8 @@ func (mutation *runMutation) restoreOwners(ctx context.Context, work *proof.RunW
 			i = len(work.Owners)
 			indices[key] = i
 			owner := proof.Ownership{Receiver: consumer, Request: mutation.nodes[row.RequestRecord]}
-			for id, node := range mutation.nodes {
-				if !mutation.retired[id] && proto.Equal(node.GetObligation().GetConsumer(), consumer) {
-					if owner.Obligation != nil {
-						return proof.ErrConflict
-					}
-					owner.Obligation = node
-					ids := node.GetObligation().ExpectationIds
-					if len(ids) == 1 && !mutation.retired[ids[0]] {
-						owner.Expectation = mutation.nodes[ids[0]]
-					}
-				}
+			if ownerErr := mutation.restoreObligation(&owner); ownerErr != nil {
+				return ownerErr
 			}
 			work.Owners = append(work.Owners, owner)
 		}
@@ -351,8 +340,39 @@ func (mutation *runMutation) restoreFleet(ctx context.Context, work *proof.RunWo
 		work.State = "submitted"
 	}
 	restoreFleetRecords(work, history.Records)
-	if work.Attempt != nil &&
-		(work.Attempt.WardenRequest != work.WardenRequest || work.Attempt.WardenAttempt != work.WardenAttempt) {
+	if work.Attempt == nil {
+		return nil
+	}
+	if work.Attempt.WardenRequest != work.WardenRequest {
+		return proof.ErrStale
+	}
+	if work.Attempt.WardenAttempt == work.WardenAttempt {
+		return nil
+	}
+	return mutation.verifyReoffer(ctx, work)
+}
+func (mutation *runMutation) verifyReoffer(ctx context.Context, work *proof.RunWork) error {
+	// A broker reoffer keeps the proof attempt. Only the exact committed
+	// replacement placement may now supply observations for it.
+	var data []byte
+	err := mutation.tx.QueryRowContext(ctx, "SELECT checkpoint FROM proof_placements WHERE work_id=? AND generation=? AND capture=?", work.WorkID, work.Generation, work.Attempt.Capture).
+		Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proof.ErrStale
+	}
+	if err != nil {
+		return fmt.Errorf("restore reoffer: %w", err)
+	}
+	var saved struct {
+		Initial *v1.ProofRecord_Attempt `json:"initial"`
+		Current *v1.ProofRecord_Attempt `json:"current"`
+	}
+	if err = json.Unmarshal(data, &saved); err != nil {
+		return fmt.Errorf("decode reoffer: %w", err)
+	}
+	if !proto.Equal(saved.Initial, work.Attempt) || saved.Current.GetWardenAttempt() != work.WardenAttempt ||
+		saved.Current.GetAttemptId() != work.Attempt.AttemptId ||
+		saved.Current.GetWardenRequest() != work.WardenRequest {
 		return proof.ErrStale
 	}
 	return nil
@@ -391,6 +411,7 @@ func restoreFleetRecords(work *proof.RunWork, records []*fleetv1.FleetRecord) {
 			work.WardenGrant = record.GetLease().GrantId
 		case record.GetAttempt() != nil:
 			work.WardenAttempt = record.RecordId
+			work.WardenResult = ""
 		case record.GetResult() != nil && record.GetResult().AttemptId == work.WardenAttempt:
 			work.WardenResult = record.GetResult().Outcome.String()
 		}
@@ -404,6 +425,7 @@ func reportedMember(obs *v1.ProofRecord_Observation, name string) bool {
 		if part.Name == name {
 			switch part.State {
 			case v1.ProofRecord_OUTCOME_MISSING,
+				v1.ProofRecord_OUTCOME_CONTRADICTORY, v1.ProofRecord_OUTCOME_SKIPPED,
 				v1.ProofRecord_OUTCOME_PENDING,
 				v1.ProofRecord_OUTCOME_UNKNOWN,
 				v1.ProofRecord_OUTCOME_UNAVAILABLE:
@@ -420,6 +442,34 @@ func (mutation *runMutation) reportAccess(ctx context.Context, record *proof.Rec
 	for _, out := range observationOutputs(record.GetObservation()) {
 		if opErr := checkProofAccess(ctx, mutation.auth.Access, record.Scope, out); opErr != nil {
 			return opErr
+		}
+	}
+	return nil
+}
+
+func (mutation *runMutation) restorePrior(ctx context.Context, work *proof.RunWork) error {
+	fence := work.Fence
+	if fence.Generation == 1 {
+		return nil
+	}
+	if err := mutation.tx.QueryRowContext(ctx, "SELECT attempt_id FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation-1).
+		Scan(&work.PriorAttemptID); err != nil {
+		return fmt.Errorf("prior attempt: %w", err)
+	}
+	return nil
+}
+
+func (mutation *runMutation) restoreObligation(owner *proof.Ownership) error {
+	for id, node := range mutation.nodes {
+		if !mutation.retired[id] && proto.Equal(node.GetObligation().GetConsumer(), owner.Receiver) {
+			if owner.Obligation != nil {
+				return proof.ErrConflict
+			}
+			owner.Obligation = node
+			ids := node.GetObligation().ExpectationIds
+			if len(ids) == 1 && !mutation.retired[ids[0]] {
+				owner.Expectation = mutation.nodes[ids[0]]
+			}
 		}
 	}
 	return nil
