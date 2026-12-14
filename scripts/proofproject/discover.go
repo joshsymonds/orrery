@@ -218,7 +218,7 @@ func requiresGoWitness(item Expected, recipe string) bool {
 	return len(item.Tests) > 0 && (recipe == selectedRecipe || recipe == goWhole || recipe == scanRecipe)
 }
 
-func (req Request) verifyDelivery(ctx context.Context, result *manifest) error {
+func (req *Request) verifyDelivery(ctx context.Context, result *manifest) error {
 	if len(req.Delivery) == 0 {
 		return nil
 	}

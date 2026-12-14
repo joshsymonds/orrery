@@ -336,7 +336,7 @@ func (tree *checkout) androidInputs(result *manifest) {
 
 // Delivery names share the source namespace with checkout paths. Never
 // interpret a Change identifier as a filesystem path.
-func (req Request) deliverySources(ctx context.Context, result *manifest, prepare bool) error {
+func (req *Request) deliverySources(ctx context.Context, result *manifest, prepare bool) error {
 	if len(req.Delivery) == 0 {
 		return nil
 	}
@@ -380,18 +380,18 @@ func (req Request) deliverySources(ctx context.Context, result *manifest, prepar
 	return nil
 }
 
-func (req Request) usesPeer(member proof.DeliveryMember) bool {
+func (req *Request) usesPeer(member proof.DeliveryMember) bool {
 	if len(req.Claims) == 0 {
 		return member.Repository == req.Pin.Repository
 	}
 	return req.commandClaims()
 }
 
-func (req Request) commandClaims() bool {
+func (req *Request) commandClaims() bool {
 	return len(req.Claims) > 0 && !slices.ContainsFunc(req.Claims, func(c Claim) bool { return len(c.Argv) == 0 })
 }
 
-func (req Request) peerDir(i int) string {
+func (req *Request) peerDir(i int) string {
 	return filepath.Join(filepath.Dir(req.Artifacts), fmt.Sprintf("delivery-%d", i))
 }
 
@@ -451,7 +451,7 @@ func peerTree(ctx context.Context, repo, rev string) (map[string]peerFile, error
 
 // For a composition, only the peer delta is an input. Verify its final
 // entries against both the receiving commit and the bytes under test.
-func (req Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (map[string]peerFile, error) {
+func (req *Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (map[string]peerFile, error) {
 	files, err := peerTree(ctx, member.Repository, member.Candidate)
 	if err != nil || member.Repository != req.Pin.Repository {
 		return files, err
@@ -479,7 +479,7 @@ func (req Request) peerFiles(ctx context.Context, member proof.DeliveryMember) (
 	return files, nil
 }
 
-func (req Request) measurePeer(ctx context.Context, i int, member proof.DeliveryMember, prepare bool) (*input, error) {
+func (req *Request) measurePeer(ctx context.Context, i int, member proof.DeliveryMember, prepare bool) (*input, error) {
 	files, err := req.peerFiles(ctx, member)
 	if err != nil {
 		return nil, err

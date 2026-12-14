@@ -72,8 +72,7 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 		if recipe.ID != manifest.Recipe {
 			continue
 		}
-		if !slices.Equal(recipe.Argv, manifest.Argv) || recipe.Directory != manifest.Directory ||
-			len(recipe.Discovery) != 1 {
+		if !matchesReviewedRecipe(recipe, manifest) {
 			return exchange, proof.ErrIntegrity
 		}
 		req := proof.RecipeRequest{
@@ -97,6 +96,11 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 		return projectExchange{*project, req, recipe}, nil
 	}
 	return exchange, proof.ErrInvalid
+}
+
+func matchesReviewedRecipe(recipe proof.Recipe, manifest *v1.ProofRecord_Manifest) bool {
+	return slices.Equal(recipe.Argv, manifest.Argv) && recipe.Directory == manifest.Directory &&
+		len(recipe.Discovery) == 1
 }
 
 // Resolve and Check also enter through exchange, including applicability
