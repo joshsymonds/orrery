@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
@@ -33,6 +34,27 @@ func TestProofSchemaUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sources := provider.ListSources()
+	var proofIndex, proofCount int
+	for i, source := range sources {
+		if strings.HasSuffix(source.Path, "_proof_records.sql") {
+			proofIndex = i
+			proofCount++
+		}
+	}
+	if proofIndex == 0 {
+		t.Fatal("expected a proof_records migration with a predecessor")
+	}
+	predecessor, proof := sources[proofIndex-1].Version, sources[proofIndex].Version
+	t.Run("released_order", func(t *testing.T) {
+		t.Logf("embedded predecessor=%d proof=%d proof migrations=%d", predecessor, proof, proofCount)
+		if proofCount != 1 {
+			t.Fatalf("want exactly one proof_records migration, got %d", proofCount)
+		}
+		if proof <= 244 || proof <= predecessor {
+			t.Fatalf("proof version %d must follow released 244 and predecessor %d", proof, predecessor)
+		}
+	})
 	tables := []string{"proof_records", "proof_writes", "proof_links", "proof_outputs", "proof_pins"}
 	t.Run("fresh", func(t *testing.T) {
 		names := freshTableNames(t, db)
@@ -45,11 +67,12 @@ func TestProofSchemaUpgrade(t *testing.T) {
 			t.Fatalf("fresh snapshot = %v, %v", seq, err)
 		}
 	})
-	if _, err = provider.DownTo(ctx, 240); err != nil {
+	if _, err = provider.DownTo(ctx, predecessor); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := provider.GetDBVersion(ctx); err != nil || version != 240 {
-		t.Fatalf("Down version = %d, %v", version, err)
+	down, err := provider.GetDBVersion(ctx)
+	if err != nil || down != predecessor {
+		t.Fatalf("Down version = %d, %v; want %d", down, err, predecessor)
 	}
 	names := freshTableNames(t, db)
 	for _, table := range tables {
@@ -69,13 +92,15 @@ VALUES ('aa','one','T1','base','red','captured','ended','{"capture":["first"]}',
        ('bb','one','T1','base','red','captured','ended','{"capture":["second"]}',2);`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = provider.UpTo(ctx, 245); err != nil {
+	if _, err = provider.UpTo(ctx, proof); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("legacy_down_up", func(t *testing.T) {
-		if version, err := provider.GetDBVersion(ctx); err != nil || version != 245 {
-			t.Fatalf("Up version = %d, %v", version, err)
+		up, err := provider.GetDBVersion(ctx)
+		if err != nil || up != proof {
+			t.Fatalf("Up version = %d, %v; want %d", up, err, proof)
 		}
+		t.Logf("observed Down to predecessor %d, Up to proof %d (%d -> %d)", down, up, down, up)
 		queries := sqlcgen.New(db)
 		row, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: "one", Seq: 1})
 		if err != nil {
