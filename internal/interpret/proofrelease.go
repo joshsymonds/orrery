@@ -12,7 +12,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -24,7 +23,7 @@ type ReleaseRequest struct {
 	Change, Repository, Host, Node                               string
 	Attempt, Round, Generation, NodeMark                         int64
 	AgreementBase, ExecutionBase, Tip, Origin, Branch, Candidate string
-	PolicyDigest                                                 string
+	PolicyDigest, SelectionDigest                                string
 	AfterRelease                                                 bool
 }
 
@@ -170,87 +169,38 @@ func releaseRequest(
 	policy []byte,
 ) (ReleaseRequest, error) {
 	epic := flow.Epic
-	live := slices.ContainsFunc(flow.Runs, func(n store.NodeRun) bool {
-		return n.Path == run.Path && n.Kind == kindRelease && n.State == store.NodeRunning &&
-			n.Attempt == run.Attempt &&
-			n.Round == run.Round && n.Mark == run.Mark
-	})
-	if !live || epic.Phase != store.PhaseReleasing || epic.Paused || epic.Parked != "" || epic.SupersededBy != "" {
+	if epic.Phase != store.PhaseReleasing || epic.Paused || epic.Parked != "" || epic.SupersededBy != "" {
 		return ReleaseRequest{}, proof.ErrStale
 	}
-	candidate, origin, target, err := releaseSelection(flow.Releases, run.Attempt, branch)
+	selection, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
 	if err != nil {
-		return ReleaseRequest{}, err
+		return ReleaseRequest{}, fmt.Errorf("release selection: %w", err)
 	}
-	head, err := publishingHead(flow, candidate.Head, position, start)
-	if err != nil {
-		return ReleaseRequest{}, err
+	count := int64(len(epic.ReleaseSteps))
+	if branch != "" && selection.Target != "refs/heads/"+branch ||
+		position == 0 && selection.Next != count+1 ||
+		position != 0 && (position != selection.Next || position > count || start != selection.Head) {
+		return ReleaseRequest{}, proof.ErrStale
 	}
 	return ReleaseRequest{
-		Change:        epic.ID,
-		Repository:    epic.Repository,
-		Host:          epic.Host,
-		Node:          run.Path,
-		Attempt:       run.Attempt,
-		Round:         run.Round,
-		NodeMark:      run.Mark,
-		Generation:    store.ReleaseGeneration(flow.Releases, run.Attempt),
-		AgreementBase: epic.Base,
-		ExecutionBase: epic.StoredBase,
-		Tip:           candidate.Start,
-		Origin:        origin,
-		Branch:        target,
-		Candidate:     head,
-		PolicyDigest:  fmt.Sprintf("%x", sha256.Sum256(policy)),
-		AfterRelease:  position == 0,
+		Change:          epic.ID,
+		Repository:      epic.Repository,
+		Host:            epic.Host,
+		Node:            run.Path,
+		Attempt:         run.Attempt,
+		Round:           run.Round,
+		NodeMark:        run.Mark,
+		Generation:      store.ReleaseGeneration(flow.Releases, run.Attempt),
+		AgreementBase:   epic.Base,
+		ExecutionBase:   epic.StoredBase,
+		Tip:             selection.Tip,
+		Origin:          selection.Origin,
+		Branch:          selection.Target,
+		Candidate:       selection.Head,
+		PolicyDigest:    fmt.Sprintf("%x", sha256.Sum256(policy)),
+		AfterRelease:    position == 0,
+		SelectionDigest: selection.Digest,
 	}, nil
-}
-
-func releaseSelection(runs []store.ReleaseRun, attempt int64, branch string) (store.ReleaseRun, string, string, error) {
-	since := store.LastReplan(runs)
-	var candidate store.ReleaseRun
-	for _, row := range runs {
-		if row.Part == store.ReleasePartCandidate && row.Passed && row.Attempt > since {
-			candidate = row
-		}
-		if row.Part == store.ReleasePartStop && row.Attempt == attempt {
-			return store.ReleaseRun{}, "", "", proof.ErrStale
-		}
-	}
-	if kinds.CandidateStale(attempt, candidate, runs) {
-		return store.ReleaseRun{}, "", "", proof.ErrStale
-	}
-	_, selection, _ := strings.Cut(candidate.Evidence, " ")
-	origin, target, found := strings.Cut(selection, " ")
-	if !found || origin == "" || target == "" || candidate.Start == "" || candidate.Head == "" ||
-		branch != "" && target != "refs/heads/"+branch {
-		return store.ReleaseRun{}, "", "", proof.ErrStale
-	}
-	return candidate, origin, target, nil
-}
-
-func publishingHead(flow store.EpicFlow, head string, position int64, start string) (string, error) {
-	since := store.LastReplan(flow.Releases)
-	for i := range flow.Epic.ReleaseSteps {
-		pos := int64(i + 1)
-		passed := slices.IndexFunc(flow.Releases, func(row store.ReleaseRun) bool {
-			return row.Part == store.ReleasePartStep && row.Position == pos && row.Attempt > since && row.Passed
-		})
-		if pos == position {
-			if passed >= 0 || head != start {
-				return "", proof.ErrStale
-			}
-			break
-		}
-		if passed < 0 {
-			return "", proof.ErrStale
-		}
-		head = flow.Releases[passed].Head
-	}
-	if head == "" || position > int64(len(flow.Epic.ReleaseSteps)) {
-		return "", proof.ErrStale
-	}
-	return head, nil
 }
 
 func (r *Runner) proveRelease(

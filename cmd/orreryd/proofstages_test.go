@@ -33,7 +33,8 @@ func (r activationRepository) ReadProofBlob(
 	return buildWiringGit(r.t, repo, "rev-parse", commit+":"+path), data, true, nil
 }
 
-func TestProductionProofActivation(t *testing.T) {
+func productionFixture(t *testing.T) (*productionStages, *proof.Pin, *proof.StagePin, proof.StagePolicy) {
+	t.Helper()
 	st, getenv := openLimitStore(t)
 	writeRoutingFile(
 		t,
@@ -91,6 +92,12 @@ func TestProductionProofActivation(t *testing.T) {
 	if err = p.CheckStagePolicy(ctx, policy); err != nil {
 		t.Fatal(err)
 	}
+	return p, pin, stages, policy
+}
+
+func TestProductionProofActivation(t *testing.T) {
+	p, pin, stages, policy := productionFixture(t)
+	st, repo, base := p.st, pin.Repository, pin.Base
 	t.Run("composition and release", func(t *testing.T) {
 		t.Setenv("ORRERY_PROOF_BWRAP", "bwrap")
 		exerciseActivation(t, p, pin, stages, policy)
@@ -283,21 +290,7 @@ func exerciseActivation(
 	t.Helper()
 	ctx := t.Context()
 	row := activationChange(t, p, pin, stages)
-	req := interpret.ReleaseRequest{
-		Change:        row.ID,
-		Repository:    row.Repository,
-		Host:          row.Host,
-		Node:          "publish",
-		Attempt:       1,
-		NodeMark:      2,
-		AgreementBase: row.Base,
-		ExecutionBase: row.StoredBase,
-		Candidate:     row.StoredBase,
-		Tip:           row.Base,
-		Origin:        row.Base,
-		Branch:        "main",
-		PolicyDigest:  stages.SHA256,
-	}
+	req := selectProductionHead(t, p, row, row.Base, row.Base, row.StoredBase)
 	plan, err := p.ResolveRelease(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -591,6 +584,29 @@ func activationRecovery(
 ) {
 	t.Helper()
 	ctx := t.Context()
+	completeProductionProof(t, p, a, plan, b, pin)
+	if err := p.InvalidateStage(ctx, a, a.Access.Stage.Activation, "candidate replaced"); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := p.st.StageRunAuthorities(ctx)
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("retired memberships %v: %v", remaining, err)
+	}
+	if _, err = p.InspectDelivery(ctx, a, a.Access.Stage.Activation); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("retired stage inspection: %v", err)
+	}
+}
+
+func completeProductionProof(
+	t *testing.T,
+	p *productionStages,
+	a proof.RunAuthority,
+	plan interpret.ReleasePlan,
+	b proof.StageBinding,
+	pin *proof.Pin,
+) {
+	t.Helper()
+	ctx := t.Context()
 	placement := &activationPlacement{productionStages: p}
 	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, placement, placement)
 	runs.Services.Executor = placement
@@ -650,16 +666,6 @@ func activationRecovery(
 		placement.launches != 1 {
 		t.Fatalf("completed release verdict %v after %d starts: %v", completed, placement.launches, err)
 	}
-	if err = p.InvalidateStage(ctx, a, a.Access.Stage.Activation, "candidate replaced"); err != nil {
-		t.Fatal(err)
-	}
-	remaining, err := p.st.StageRunAuthorities(ctx)
-	if err != nil || len(remaining) != 0 {
-		t.Fatalf("retired memberships %v: %v", remaining, err)
-	}
-	if _, err = p.InspectDelivery(ctx, a, a.Access.Stage.Activation); !errors.Is(err, proof.ErrStale) {
-		t.Fatalf("retired stage inspection: %v", err)
-	}
 }
 
 func activationTask(t *testing.T, service *productionStages, id, base string) {
@@ -705,5 +711,235 @@ func activationTask(t *testing.T, service *productionStages, id, base string) {
 	req.Generation++
 	if _, err = service.ResolveTaskProof(ctx, req); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("stale writer: %v", err)
+	}
+}
+
+func selectProductionHead(
+	t *testing.T,
+	p *productionStages,
+	row store.ChangeRow,
+	tip, origin, head string,
+) interpret.ReleaseRequest {
+	t.Helper()
+	ctx := t.Context()
+	if err := p.st.PrepareNode(ctx, row.ID, "publish", 1, head, ""); err != nil {
+		t.Fatal(err)
+	}
+	run := store.ReleaseRun{
+		Attempt:  1,
+		Start:    tip,
+		Head:     head,
+		Passed:   true,
+		At:       routingNow(),
+		Evidence: origin + " refs/heads/main",
+	}
+	if err := p.st.RecordCandidate(ctx, row.ID, run); err != nil {
+		t.Fatal(err)
+	}
+	return productionRequest(t, p, row)
+}
+
+func productionRequest(t *testing.T, p *productionStages, row store.ChangeRow) interpret.ReleaseRequest {
+	t.Helper()
+	flow, err := p.st.EpicFlow(t.Context(), row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := flow.ReleaseSelection("publish", 1, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return interpret.ReleaseRequest{
+		Change: row.ID, Repository: row.Repository, Host: row.Host, Node: "publish", Attempt: 1, NodeMark: 2,
+		AgreementBase: row.Base, ExecutionBase: row.StoredBase, Candidate: selection.Head, Tip: selection.Tip,
+		Origin: selection.Origin, Branch: selection.Target, PolicyDigest: row.ProofStages.SHA256,
+		Generation: store.ReleaseGeneration(flow.Releases, 1), SelectionDigest: selection.Digest,
+	}
+}
+
+func TestProductionReleaseAuthority(t *testing.T) {
+	for _, name := range []string{"installed", "merged", "edited", "stale", "re-prepared"} {
+		t.Run(name, func(t *testing.T) {
+			p, pin, stages, policy := productionFixture(t)
+			row := activationChange(t, p, pin, stages)
+			tip, origin, head := row.Base, row.Base, row.StoredBase
+			if name != "installed" {
+				tip, origin, head = productionMerge(t, row.Repository, name == "edited")
+			}
+			req := selectProductionHead(t, p, row, tip, origin, head)
+			var binding proof.StageBinding
+			for _, b := range policy.Bindings {
+				if b.Stage == "release" {
+					binding = b
+				}
+			}
+			plan, key := prepareProductionRelease(t, p, req, binding)
+			if plan.Spec.Provisional != (name != "installed") || plan.Spec.Candidate != head {
+				t.Fatalf("wrong candidate %s provisional %v", plan.Spec.Candidate, plan.Spec.Provisional)
+			}
+			switch name {
+			case "stale":
+				staleProductionRelease(t, p, req, plan, key, binding)
+			case "re-prepared":
+				reprepareProductionRelease(t, p, row, req, plan, key, binding)
+			default:
+				plan.Authority.Access.Stage = key
+				activationRecovery(t, p, plan.Authority, plan, binding, pin)
+			}
+		})
+	}
+}
+
+func productionMerge(t *testing.T, repo string, edited bool) (string, string, string) {
+	t.Helper()
+	git := func(args ...string) string { return buildWiringGit(t, repo, args...) }
+	git("checkout", "-qb", "change")
+	writeRoutingFile(t, filepath.Join(repo, "change"), "change")
+	git("add", "change")
+	git("commit", "-qm", "tip")
+	tip := git("rev-parse", "HEAD")
+	git("checkout", "-q", "main")
+	writeRoutingFile(t, filepath.Join(repo, "target"), "target")
+	git("add", "target")
+	git("commit", "-qm", "target")
+	origin := git("rev-parse", "HEAD")
+	git("checkout", "-q", "change")
+	git("merge", "--no-commit", "main")
+	if edited {
+		writeRoutingFile(t, filepath.Join(repo, "change"), "integrator edit")
+		git("add", "change")
+	}
+	git("commit", "-qm", "integrate")
+	return tip, origin, git("rev-parse", "HEAD")
+}
+
+func prepareProductionRelease(
+	t *testing.T,
+	p *productionStages,
+	req interpret.ReleaseRequest,
+	b proof.StageBinding,
+) (interpret.ReleasePlan, proof.StageKey) {
+	t.Helper()
+	plan, err := p.ResolveRelease(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := p.PrepareStage(t.Context(), plan.Authority, plan.Spec, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan, key
+}
+
+func staleProductionRelease(
+	t *testing.T,
+	p *productionStages,
+	req interpret.ReleaseRequest,
+	plan interpret.ReleasePlan,
+	key proof.StageKey,
+	binding proof.StageBinding,
+) {
+	t.Helper()
+	ctx := t.Context()
+	for _, mutate := range []func(*interpret.ReleaseRequest){
+		func(r *interpret.ReleaseRequest) { r.Candidate = r.Tip },
+		func(r *interpret.ReleaseRequest) { r.Origin = r.Tip },
+		func(r *interpret.ReleaseRequest) { r.Tip = r.Origin },
+		func(r *interpret.ReleaseRequest) { r.AgreementBase = r.Tip },
+		func(r *interpret.ReleaseRequest) { r.ExecutionBase = r.Tip },
+		func(r *interpret.ReleaseRequest) { r.PolicyDigest = "changed" },
+		func(r *interpret.ReleaseRequest) { r.SelectionDigest = "changed" },
+		func(r *interpret.ReleaseRequest) { r.Attempt++ },
+		func(r *interpret.ReleaseRequest) { r.Generation++ },
+		func(r *interpret.ReleaseRequest) { r.NodeMark++ },
+		func(r *interpret.ReleaseRequest) { r.Round++ },
+		func(r *interpret.ReleaseRequest) { r.Branch = "refs/heads/other" },
+	} {
+		changed := req
+		mutate(&changed)
+		if _, err := p.ResolveRelease(ctx, changed); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("accepted changed selection %+v: %v", changed, err)
+		}
+	}
+	substitute := plan.Spec
+	substitute.InputDigest = "changed"
+	if _, err := p.PrepareStage(ctx, plan.Authority, substitute, binding); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("registered substituted inputs: %v", err)
+	}
+	if err := p.InvalidateStage(ctx, plan.Authority, key.Activation, "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.PrepareStage(ctx, plan.Authority, plan.Spec, binding); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("revived invalidated authority: %v", err)
+	}
+}
+
+func reprepareProductionRelease(
+	t *testing.T,
+	p *productionStages,
+	row store.ChangeRow,
+	req interpret.ReleaseRequest,
+	plan interpret.ReleasePlan,
+	key proof.StageKey,
+	binding proof.StageBinding,
+) {
+	t.Helper()
+	ctx := t.Context()
+	auth := plan.Authority
+	auth.Access.Stage = key
+	completeProductionProof(t, p, auth, plan, binding, row.ProofPin)
+	if err := p.st.MarkCandidateStale(
+		ctx,
+		row.ID,
+		req.Node,
+		1,
+		req.Candidate,
+		"target moved",
+		routingNow(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	next := selectProductionHead(t, p, row, req.Tip, row.Base, req.Candidate)
+	fresh, replacement := prepareProductionRelease(t, p, next, binding)
+	if rows, err := p.InspectDelivery(ctx, fresh.Authority, replacement.Activation); err != nil || len(rows) != 0 {
+		t.Fatalf("replacement inherited progress %v: %v", rows, err)
+	}
+	if next.Generation != 1 || replacement == key {
+		t.Fatal("reused original selection")
+	}
+	step := store.ReleaseRun{
+		Part:     store.ReleasePartStep,
+		Attempt:  1,
+		Position: 1,
+		Passed:   true,
+		Start:    req.Candidate,
+		Head:     req.Candidate,
+		At:       routingNow(),
+	}
+	if err := p.st.RecordRelease(ctx, row.ID, step); err != nil {
+		t.Fatal(err)
+	}
+	later := productionRequest(t, p, row)
+	current, laterKey := prepareProductionRelease(t, p, later, binding)
+	if laterKey == replacement {
+		t.Fatal("step revived earlier credit")
+	}
+	if rows, err := p.InspectDelivery(ctx, current.Authority, laterKey.Activation); err != nil || len(rows) != 0 {
+		t.Fatalf("later step progress %v: %v", rows, err)
+	}
+	buildWiringGit(t, row.Repository, "commit", "-q", "--allow-empty", "-m", "release step")
+	step.Head = buildWiringGit(t, row.Repository, "rev-parse", "HEAD")
+	step.Position++
+	if err := p.st.RecordRelease(ctx, row.ID, step); err != nil {
+		t.Fatal(err)
+	}
+	advanced, _ := prepareProductionRelease(t, p, productionRequest(t, p, row), binding)
+	if advanced.Spec.Candidate != step.Head || !advanced.Spec.Provisional {
+		t.Fatalf("ignored step head %s", step.Head)
+	}
+	for _, old := range []proof.StageKey{key, replacement, laterKey} {
+		if _, err := p.InspectDelivery(ctx, plan.Authority, old.Activation); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("old receiver: %v", err)
+		}
 	}
 }

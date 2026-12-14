@@ -95,6 +95,7 @@ type stageOwner struct {
 	key      proof.StageKey
 	spec     proof.ActivationSpec
 	snapshot string
+	release  bool
 	binding  proof.StageBinding
 }
 
@@ -220,6 +221,8 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
 	spec := owner.spec
 	// A changed input snapshot needs explicit invalidation. Concurrent retries of
 	// the exact identity already returned above, under the same writer lock.
+	// For a release, liveRelease verified the digest of append-only history.
+	// Its next step or selection is a new receiver even at the same commit.
 	var exists bool
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE activation_key=? OR
  (change_id=? AND retired_reason IS NULL AND json_extract(CAST(identity_json AS TEXT),'$.task')=?
@@ -234,7 +237,8 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
  AND json_extract(CAST(identity_json AS TEXT),'$.round')=?
  AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.taskStage'),'')=?
  AND COALESCE(json_extract(CAST(identity_json AS TEXT),'$.requirement'),'')=?
- AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, spec.Candidate).Scan(&exists)
+ AND (?=0 OR json_extract(CAST(identity_json AS TEXT),'$.inputDigest')=?)
+ AND json_extract(CAST(identity_json AS TEXT),'$.candidate')=?))`, owner.key.Activation.Key(), spec.Change, spec.Task, spec.Node, spec.Slot, spec.Effective.Version, spec.Effective.Plan, spec.TaskVersion, spec.Generation, spec.Try, spec.Attempt, spec.Round, spec.TaskStage, spec.Requirement, owner.release, spec.InputDigest, spec.Candidate).Scan(&exists)
 	if err != nil {
 		return proofLookupError(err)
 	}
@@ -291,7 +295,37 @@ func (g *proofGraph) liveNode(ctx context.Context, epic sqlcgen.Epic) error {
 		(stage == "round" || stage == "" && spec.Provisional && node.Revision != spec.Candidate) {
 		return g.liveRound(ctx, epic, node)
 	}
+	if node.Kind == releaseKind {
+		return g.liveRelease(ctx, epic, node)
+	}
 	if node.Round != spec.Round || !stageCandidate(spec, epic, node) {
+		return proof.ErrStale
+	}
+	return g.nodeSnapshot(ctx, epic, node)
+}
+
+func (g *proofGraph) liveRelease(ctx context.Context, epic sqlcgen.Epic, node sqlcgen.EpicNodeRun) error {
+	spec := g.owner.spec
+	if stage := g.owner.key.Stage; stage != releaseKind && stage != "" {
+		return proof.ErrStale
+	}
+	runs, err := readReleaseRuns(ctx, g.q, spec.Change)
+	if err != nil {
+		return err
+	}
+	selection, err := ReleaseProofSelection(runs, node.Attempt, node.Revision)
+	if err != nil {
+		return err
+	}
+	if spec.InputDigest != selection.Digest {
+		return proof.ErrStale
+	}
+	// A resumed attempt can inherit a candidate. A passed release step
+	// can advance it. Keep the real node in the ownership snapshot.
+	checked := node
+	checked.Revision = selection.Head
+	g.owner.release = true
+	if node.Round != spec.Round || !stageCandidate(spec, epic, checked) {
 		return proof.ErrStale
 	}
 	return g.nodeSnapshot(ctx, epic, node)
