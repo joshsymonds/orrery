@@ -67,7 +67,10 @@ func (g *proofGraph) authority(ctx context.Context) error {
 		Version:  delivery.Version,
 		Plan:     delivery.Plan.GetRevision(),
 	}
-	if !proto.Equal(scope.Effective, effective) || scope.DeliverySnapshot != delivery.Snapshot {
+	if !proto.Equal(scope.Effective, effective) {
+		return proof.ErrStale
+	}
+	if !g.currentSnapshot(scope, delivery.Snapshot) {
 		return proof.ErrStale
 	}
 	if scope.Design != delivery.Design || scope.Original == nil ||
@@ -589,4 +592,17 @@ func (g *proofGraph) taskOnlyRun(consumer *proofConsumer, run EvidenceRun) error
 		return proof.ErrForbidden
 	}
 	return nil
+}
+
+// Only a registered delivery stage may span evidence growth. Registration
+// compares the entire initial snapshot and liveOwner remeasures inputs.
+func (g *proofGraph) currentSnapshot(scope *proofScope, snapshot string) bool {
+	if scope.DeliverySnapshot == snapshot {
+		return true
+	}
+	key, _, pinned := strings.Cut(snapshot, ".")
+	return pinned && g.owner != nil && (g.owner.key.Stage == fulfillmentStage || g.owner.key.Stage == "") &&
+		deliveryOwner(
+			g.owner.spec,
+		) && proto.Equal(scope, g.owner.scope()) && strings.HasPrefix(scope.DeliverySnapshot, key+".")
 }

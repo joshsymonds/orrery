@@ -536,7 +536,7 @@ func (d ProofStageDriver) RunBinding(
 		return err
 	}
 	inventory := StageInventory{Binding: binding}
-	inventory.Floor.Released = binding.Scope.AfterRelease
+	inventory.Floor.Released = releasedBinding(binding, spec)
 	var pending []error
 	for _, ob := range pin.Effective.Obligations {
 		phase := slices.IndexFunc(
@@ -693,3 +693,7 @@ func stageDeclaration(pin proof.Pin) (*v1.ProofRecord_Declaration, error) {
 }
 
 func bindingDue(due []string, id string) bool { return due == nil || slices.Contains(due, id) }
+
+func releasedBinding(binding proof.StageBinding, spec proof.ActivationSpec) bool {
+	return binding.Scope.AfterRelease || len(spec.Delivery) > 0
+}

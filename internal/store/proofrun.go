@@ -239,7 +239,7 @@ func (mutation *runMutation) identity(set proof.MemberSet) (string, error) {
 		Members:           members,
 		Unknowns:          in.Unknowns,
 		Contract:          mutation.delivery.Contract,
-		Snapshot:          mutation.delivery.Snapshot,
+		Snapshot:          mutation.in.Scope.DeliverySnapshot,
 		Host:              mutation.pin.Host,
 		Authority:         mutation.pin.Authority,
 		Pin:               mutation.pin.GitObject,

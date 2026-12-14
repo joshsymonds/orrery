@@ -478,3 +478,29 @@ evidence. A configured release check still runs independently of these bindings.
    The write rechecks the working conversation and the complete snapshot.
    After correction, judge the new snapshot. Read a prior decision by passing
    its snapshot to `plan_get` for the frozen claims and evidence.
+
+## Collecting and recovering fulfillment proof
+
+When the last Change ships, the daemon reconciles pending deliveries on the
+committed flow wake and again at boot. Only a reviewed execution with a pinned
+`fulfillment` binding starts collection. Reading a Plan or proof page never
+starts a recipe. The working Director is the actor for each owner and
+contributor receiver. Slot zero identifies a non-task claim. The daemon uses
+the pinned project recipes, normal grants and Warden, then records applicability
+and separate execution and assertion verdicts. The ordered release vector
+identifies the work. Only measured manifest sources can establish an interaction.
+
+The first registration compares the full snapshot. During collection the
+evidence digest advances as selections, reports and reviews arrive. A live
+receiver can finish across those writes while its combination, authority and
+inputs still match. A duplicate wake does not schedule another copy. At boot
+the coordinator resumes the registered attempts and checks the inputs of
+retained reviews and exclusions. A report awaiting review cannot support a
+positive verdict.
+
+For a collection gap, follow the Director's delivery event to the claim and
+its run, then inspect the manifest and both verdicts as above. Resolve missing
+inputs or placement before resuming work. If a correction changes a delivered
+revision or the authorized Plan, collect against the new combination and
+inspect the new run IDs. Earlier failures remain inspectable. Use the latest
+full snapshot for judgment, including when reporting a failure or uncertainty.

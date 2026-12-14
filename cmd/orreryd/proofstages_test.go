@@ -143,7 +143,13 @@ func TestProductionProofActivation(t *testing.T) {
 	})
 }
 
-func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages *proof.StagePin) store.ChangeRow {
+func activationChange(
+	t *testing.T,
+	p *productionStages,
+	pin *proof.Pin,
+	stages *proof.StagePin,
+	peers ...string,
+) store.ChangeRow {
 	t.Helper()
 	ctx := t.Context()
 	st := p.st
@@ -197,6 +203,14 @@ func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages 
 		Owns:          []string{"R1"},
 		Specification: body(id),
 	}
+	changes := make([]*v1.DeliveryChange, 1, 1+len(peers))
+	changes[0] = change
+	for _, peer := range peers {
+		contributor := proto.CloneOf(change)
+		contributor.Id, contributor.Specification = peer, body(peer)
+		contributor.Owns, contributor.Contributes = nil, []string{"R1"}
+		changes = append(changes, contributor)
+	}
 	open := func(context.Context, string, []string) (store.AcceptedOpen, error) { return store.AcceptedOpen{}, nil }
 	plan, err := st.DecideDelivery(
 		ctx,
@@ -205,7 +219,7 @@ func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages 
 			Version:  1,
 			Action:   "plan",
 			Reason:   "Measure",
-			Proposed: &v1.DeliveryPlan{Changes: []*v1.DeliveryChange{change}},
+			Proposed: &v1.DeliveryPlan{Changes: changes},
 		},
 		"director",
 		actor,
@@ -236,6 +250,13 @@ func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages 
 	for _, r := range spec.Requirements {
 		row.Requirements = append(row.Requirements, store.RequirementOf(r))
 	}
+	rows := make([]store.ChangeRow, 1, 1+len(peers))
+	rows[0] = row
+	for _, peer := range peers {
+		extra := row
+		extra.ID = peer
+		rows = append(rows, extra)
+	}
 	if _, err = st.DecideDelivery(
 		ctx,
 		&v1.DeliveryDecideRequest{
@@ -248,10 +269,13 @@ func activationChange(t *testing.T, p *productionStages, pin *proof.Pin, stages 
 		"owner",
 		"",
 		at,
-		[]store.ChangeRow{row},
+		rows,
 		open,
 	); err != nil {
 		t.Fatal(err)
+	}
+	if len(peers) > 0 {
+		return row
 	}
 	t.Run("planned task", func(t *testing.T) { activationTask(t, p, id, pin.Base) })
 	if err = st.StartNodes(
@@ -361,10 +385,13 @@ func exerciseActivation(
 
 type activationPlacement struct {
 	*productionStages
-	finish    bool
-	launches  int
-	decisions int
-	fence     proof.Fence
+	sources         []*v1.ProofRecord_Input
+	failAssertion   bool
+	interruptReview bool
+	finish          bool
+	launches        int
+	decisions       int
+	fence           proof.Fence
 }
 
 func (f *activationPlacement) DiscoverStage(
@@ -398,6 +425,9 @@ func (f *activationPlacement) Resolve(
 		)
 	}
 	m.SelectionBases, m.Environment, m.Config, m.External, m.Toolchain, m.Sources, m.Dependencies = inputs, inputs, inputs, inputs, inputs, inputs, inputs
+	if f.sources != nil {
+		m.Sources = f.sources
+	}
 	digest, err := proof.ManifestDigest(m)
 	if err != nil {
 		return proof.ResolvedInputs{}, err
@@ -406,8 +436,16 @@ func (f *activationPlacement) Resolve(
 	return proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: in.Receiver, Requested: m}, Actual: m}, nil
 }
 func (f *activationPlacement) Decide(_ context.Context, j proof.Judgment) (*proof.Record, error) {
+	if f.interruptReview && j.Request.GetRequest().GetReview() != nil {
+		return nil, proof.ErrUnavailable
+	}
 	if j.Request.GetRequest().GetApplicability() != nil || j.Request.GetRequest().GetReview() != nil {
-		return activationJudgment(j.Request), nil
+		result := activationJudgment(j.Request)
+		if pair := result.GetDecision().GetReview(); pair != nil && f.failAssertion {
+			pair.Assertion.Outcome = v1.ProofRecord_OUTCOME_FAILED
+			pair.Assertion.Reason = "consumer cannot read producer"
+		}
+		return result, nil
 	}
 	sel := j.Request.GetRequest().GetSelection()
 	if len(sel.GetObligationIds()) != 1 {
@@ -440,7 +478,7 @@ func (f *activationPlacement) Launch(
 	f.fence = w.Fence
 	c := w.Source.Inputs.Receiver
 	row := store.Capture{
-		ID:         "controlled-capture",
+		ID:         "controlled-capture" + f.suffix(w),
 		Epic:       c.Scope.Change,
 		Repository: c.Scope.Repository,
 		Commit:     c.Scope.Candidate,
@@ -568,7 +606,7 @@ func (f *activationPlacement) Observe(
 	observation.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	record := &proof.Record{
 		Version:   proof.Version,
-		Id:        "controlled-observation",
+		Id:        "controlled-observation" + f.suffix(work),
 		RequestId: work.Source.RequestID,
 		Scope:     work.Source.Inputs.Receiver.Scope,
 		State:     passed,
