@@ -5,11 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -19,7 +16,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -169,23 +166,8 @@ func proofLauncher(l *CapacityLauncher) bool {
 		) && l.bound(l.Authority.Slot, l.Authority.Class.Name, l.Authority.Class.Launcher)
 }
 
-// proc stat starts with pid (comm); comm may itself contain parentheses.
 func proofProcess(pid int) (ProofProcess, int) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return ProofProcess{}, 0
-	}
-	parent, err := holder.ParentOf(data)
-	stat := string(data)
-	fields := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
-	const start = 22 - 3
-	if err != nil || len(fields) <= start || fields[0] == "Z" {
-		return ProofProcess{}, 0
-	}
-	ticks, err := strconv.ParseInt(fields[start], 10, 64)
-	if err != nil || ticks <= 0 {
-		return ProofProcess{}, 0
-	}
+	ticks, parent := hostexec.LocalPeerProcess(pid)
 	return ProofProcess{PID: pid, Start: ticks}, parent
 }
 

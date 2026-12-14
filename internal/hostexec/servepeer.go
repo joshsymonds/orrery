@@ -4,6 +4,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -45,4 +47,27 @@ func LocalPeerPID(conn net.Conn) int {
 		return 0
 	}
 	return pid
+}
+
+// LocalPeerProcess reads start ticks and parent PID from one stat record for
+// the controller's Unix peer or an ancestor. Zero ticks mean unavailable.
+// As with LocalPeerPID, a remote Host cannot attest to a local socket peer.
+func LocalPeerProcess(pid int) (int64, int) {
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, 0
+	}
+	parent, err := holder.ParentOf(data)
+	// Field 3 follows the final ')' of comm, which may contain parentheses.
+	stat := string(data)
+	fields := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
+	const start = 22 - 3
+	if err != nil || len(fields) <= start || fields[0] == "Z" {
+		return 0, 0
+	}
+	ticks, err := strconv.ParseInt(fields[start], 10, 64)
+	if err != nil || ticks <= 0 {
+		return 0, 0
+	}
+	return ticks, parent
 }
