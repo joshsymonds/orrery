@@ -636,20 +636,22 @@ func (w *workAuthority) command(ctx context.Context, inv FleetInvocation, out *F
 		row.Repository != inv.Repository ||
 		row.Limit != inv.Limit ||
 		!slices.Equal(row.Run, inv.Launch) ||
-		!slices.Equal(row.Argv, inv.Argv) {
-		return fleet.ErrStaleRuling
-	}
-	caller, err := w.Store.Step(ctx, row.Caller)
-	if err != nil {
-		return fleet.ErrStaleRuling
-	}
-	// Match CommandRuns.callerHost: older step rows inherit their epic's host.
-	name, err := recordName(ctx, w.Store, caller.Epic, caller.Host)
-	if err != nil || w.host(name) != inv.Host {
+		!slices.Equal(row.Argv, inv.Argv) ||
+		!w.commandCallerMatches(ctx, row.Caller, inv.Host) {
 		return fleet.ErrStaleRuling
 	}
 	out.Arrived = row.Created
 	return nil
+}
+
+// Match CommandRuns.callerHost: older step rows inherit their epic's host.
+func (w *workAuthority) commandCallerMatches(ctx context.Context, step, host string) bool {
+	caller, err := w.Store.Step(ctx, step)
+	if err != nil {
+		return false
+	}
+	name, err := recordName(ctx, w.Store, caller.Epic, caller.Host)
+	return err == nil && w.host(name) == host
 }
 
 func (w *workAuthority) stepGate(ctx context.Context, inv FleetInvocation) error {
