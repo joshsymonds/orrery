@@ -99,6 +99,9 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	if !ok {
 		return LiveRun{}, false
 	}
+	if exec == nil { // Managed entries publish checked destination data directly.
+		return run, true
+	}
 	if attach != nil {
 		run.AttachWait, _ = attach.AttachWait()
 	}

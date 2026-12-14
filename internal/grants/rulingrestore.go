@@ -32,6 +32,11 @@ func historyFor(state store.FleetRestore, id string) fleet.History {
 	return fleet.History{}
 }
 
+// RestoredUse returns the original admission selector, not a new authority.
+func RestoredUse(state store.FleetRestore, owner fleet.AttemptFence) fleet.Use {
+	return useFor(state, owner)
+}
+
 func useFor(state store.FleetRestore, owner fleet.AttemptFence) fleet.Use {
 	for _, decision := range state.Decisions {
 		if _, ok := decision.Allocations[owner.LeaseID]; !ok {

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 )
 
 var errIsolation = errors.New("cannot isolate attempt")
@@ -65,11 +66,8 @@ func sandboxVariables(approved map[string]string, manifest *wire.Manifest) (map[
 		"PATH": "/tool/bin", "HOME": "/home/attempt", "TMPDIR": "/tmp", "XDG_CACHE_HOME": "/cache",
 		"ORRERY_REPORTS": "/reports", "PWD": workMount,
 	}
-	if comparison := manifest.Comparison; comparison != nil {
-		if comparison.Base.GetCommit() == "" {
-			return nil, errIsolation
-		}
-		vars[gateBase] = comparison.Base.Commit
+	if err := gateVariables(vars, manifest); err != nil {
+		return nil, err
 	}
 	for key, value := range approved {
 		_, reserved := vars[key]
@@ -77,12 +75,40 @@ func sandboxVariables(approved map[string]string, manifest *wire.Manifest) (map[
 			key == gateBase {
 			return nil, errIsolation
 		}
-		if key == gateReport && !approvedReport(manifest, value) {
+		if key == gateReport && (manifest.Gate != nil || !approvedReport(manifest, value)) {
 			return nil, errIsolation
 		}
 		vars[key] = value
 	}
 	return vars, nil
+}
+
+func gateVariables(vars map[string]string, manifest *wire.Manifest) error {
+	gate := manifest.Gate
+	comparison := manifest.Comparison
+	if gate == nil {
+		// Pre-cutover manifests used comparison presence as their base flag.
+		if comparison != nil {
+			if comparison.Base.GetCommit() == "" {
+				return errIsolation
+			}
+			vars[gateBase] = comparison.Base.Commit
+		}
+		return nil
+	}
+	if gate.LimitNanos < 0 || gate.StepBase != "" && gate.StepBase != comparison.GetBase().GetCommit() {
+		return errIsolation
+	}
+	if gate.StepBase != "" {
+		vars[gateBase] = gate.StepBase
+	}
+	if gate.Report != "" {
+		if !approvedReport(manifest, gate.Report) {
+			return errIsolation
+		}
+		vars[gateReport] = "/reports/" + gate.Report
+	}
+	return nil
 }
 
 func approvedReport(manifest *wire.Manifest, path string) bool {
@@ -91,6 +117,25 @@ func approvedReport(manifest *wire.Manifest, path string) bool {
 			return o.GetPath() == path && !o.Dump && (o.Delivery == wire.Delivery_DELIVERY_LOCAL ||
 				o.Delivery == wire.Delivery_DELIVERY_RETURN)
 		})
+}
+
+// Only the portable command wrapper is available. Neither a caller's env
+// prefix nor a runner (including a runner called orrery) selects an executable.
+func sandboxArgv(manifest *wire.Manifest) ([]string, error) {
+	check := manifest.Gate.GetReleaseCheck()
+	if len(check) == 0 {
+		return manifest.Argv, nil
+	}
+	params := releasestep.Params{Check: check, Run: manifest.Argv}
+	candidate := manifest.Pins.GetCodeRevision().GetCommit()
+	if field, _ := releasestep.Problem(
+		releasestep.KindCommand,
+		params,
+	); field != "" || candidate == "" ||
+		manifest.Comparison == nil {
+		return nil, errIsolation
+	}
+	return releasestep.Argv(releasestep.KindCommand, params, candidate, ""), nil
 }
 
 type sandboxCommand struct {
@@ -108,7 +153,10 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		return sandboxCommand{}, errIsolation
 	}
 	manifest := installed.Workspace.Plan.Manifest
-	argv := manifest.Argv
+	argv, err := sandboxArgv(manifest)
+	if err != nil {
+		return sandboxCommand{}, err
+	}
 	if len(argv) == 0 || argv[0] == "" ||
 		slices.ContainsFunc(argv, func(s string) bool { return strings.ContainsRune(s, 0) }) {
 		return sandboxCommand{}, errIsolation

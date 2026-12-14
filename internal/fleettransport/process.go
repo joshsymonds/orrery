@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -69,6 +70,8 @@ type processGroup struct {
 }
 
 type scopeRecord struct {
+	Limit       time.Duration          `json:"limit,omitempty"`
+	TimedOut    bool                   `json:"timedOut,omitempty"`
 	draining    bool                   // live supervisor holds the launch record until both pipes drain
 	ID          string                 `json:"id"`
 	Incarnation string                 `json:"incarnation"`
@@ -225,6 +228,7 @@ func (r *ScopeRuntime) Start(
 		record.Group = ref
 		record.Devices = installed.Workspace.Plan.Manifest.DeviceIds
 		record.Started = r.clock.Now()
+		record.Limit = time.Duration(installed.Workspace.Plan.Manifest.Gate.GetLimitNanos())
 		record.State, record.Empty = ScopeUnknown, false
 		if saveErr := record.save(); saveErr != nil {
 			return errors.Join(saveErr, group.remove(), group.close())
@@ -366,6 +370,11 @@ func (r *ScopeRuntime) supervise(
 	}
 	record.State, record.Empty = ScopeExited, true
 	record.Result = runtimeResult(record.Fence, cmd.ProcessState)
+	// A corroborated natural exit wins the race with a limit signal.
+	record.TimedOut = record.TimedOut && record.Result.ExitStatus == nil
+	if record.TimedOut {
+		record.Result.Outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_FAILED
+	}
 	if !verifiedExit(status, record.Result) {
 		record.Result = nil
 		drainErr = errors.Join(drainErr, errIsolation)
@@ -396,6 +405,10 @@ func (r *ScopeRuntime) pulses(
 	exit <-chan error,
 ) error {
 	var pulseErr error
+	var limit <-chan time.Time
+	if record.Limit > 0 {
+		limit = r.clock.After(max(0, record.Limit-r.clock.Now().Sub(record.Started)))
+	}
 	for {
 		if streams.Pulse != nil && pulseErr == nil {
 			if _, pulseErr = r.sample(record, group); pulseErr == nil {
@@ -403,6 +416,10 @@ func (r *ScopeRuntime) pulses(
 			}
 		}
 		select {
+		case <-limit:
+			limit = nil
+			record.TimedOut = true
+			pulseErr = errors.Join(pulseErr, r.Stop(ctx, record.scope()))
 		case err := <-exit:
 			var status *exec.ExitError
 			if err != nil && !errors.As(err, &status) {
@@ -466,7 +483,10 @@ func (r *ScopeRuntime) sample(record *scopeRecord, group processGroup) (bool, er
 	fence := record.Fence
 	readings := &fleetv1.FleetReadings{AttemptId: fence.AttemptId, Machine: proto.CloneOf(fence.Machine),
 		DeviceIds: record.Devices, Actual: &fleetv1.FleetDimensions{}}
-	if wall := r.clock.Now().Sub(record.Started); wall >= 0 {
+	now := r.clock.Now()
+	if wall := now.Sub(record.Started); wall >= 0 {
+		readings.ExecutionStart = timestamppb.New(record.Started)
+		readings.ExecutionEnd = timestamppb.New(now)
 		readings.WallUsec = proto.Int64(wall.Microseconds())
 	}
 	record.Readings = readings
@@ -494,6 +514,7 @@ func (r *ScopeRuntime) Inspect(_ context.Context, scope Scope) (Observation, err
 		observed = Observation{
 			Scope:    record.scope(),
 			State:    record.State,
+			TimedOut: record.TimedOut,
 			Empty:    record.Empty,
 			Result:   record.Result,
 			Readings: record.Readings,

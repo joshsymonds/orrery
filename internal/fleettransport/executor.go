@@ -28,6 +28,10 @@ import (
 // LocalSession hands off one already connected descriptor to the verified
 // session helper. Only the destination owns the supervisor and its authority.
 type ExecutorConfig struct {
+	// Owner uses the same checked handoff for both local and existing SSH reach.
+	Owner OwnerHandoff
+	// Publish replaces the standalone append, including during reconciliation.
+	Publish func(context.Context, fleet.Append, Report) error
 	Hooks
 	Journal                                      fleet.Journal
 	Authority                                    Authority
@@ -65,16 +69,24 @@ func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
 			return cfg.local(ctx, access, fence)
 		}
 	}
+	state := intentFiles{cfg.PrivateRoot}
+	if cfg.Owner != nil {
+		links.open = cfg.ownerSession(state)
+	}
+	journal := cfg.Journal
+	if cfg.Publish != nil {
+		journal = publishingJournal{journal, state, cfg.Publish}
+	}
 	binder := fleet.LocalBinder{}
 	return NewController(
 		ControllerConfig{
 			Hooks:       cfg.Hooks,
-			Journal:     cfg.Journal,
+			Journal:     journal,
 			Binder:      binder,
 			Checker:     fleet.Constraints{},
 			Authority:   cfg.Authority,
 			Destruction: cfg.Destruction,
-			State:       intentFiles{cfg.PrivateRoot},
+			State:       state,
 			Builder:     NewBuilder(SourceConfig{Binder: binder, Snapshots: fleet.LocalResolver{}}),
 			Links:       links,
 			Returns:     NewResultStore(filepath.Join(cfg.PrivateRoot, "returns")),
@@ -580,4 +592,116 @@ func (s *subscription) replay(
 		}
 		return send(frame)
 	})
+}
+
+// Bind the handoff to the saved intent. CheckedRoutes still checks the
+// endpoint before and after this handshake, including on reconnect.
+func (cfg ExecutorConfig) ownerSession(state State[Intent]) func(context.Context, Access, *wire.Fence) (Link, error) {
+	return func(ctx context.Context, access Access, fence *wire.Fence) (Link, error) {
+		intent, _, err := state.Load(ctx, ownerKey(fence))
+		if err != nil || !proto.Equal(intent.Plan.Fence, fence) || !matchesGrant(intent.Grant, fence) {
+			return nil, errRoute
+		}
+		session := cfg
+		session.LocalSession = func(ctx context.Context, endpoint Endpoint) (*os.File, error) {
+			return cfg.Owner.ConnectOwner(
+				ctx,
+				OwnerConnection{Endpoint: endpoint, Fence: proto.CloneOf(fence), Grant: intent.Grant},
+			)
+		}
+		return session.local(ctx, access, fence)
+	}
+}
+
+// Never allow the standalone release or result writer alongside the broker.
+type publishingJournal struct {
+	fleet.Journal
+	state   State[Intent]
+	publish func(context.Context, fleet.Append, Report) error
+}
+
+func (j publishingJournal) AppendFleetRecords(ctx context.Context, batch fleet.Append) error {
+	if len(batch.Records) != 2 || batch.Records[0].GetReadings() == nil || batch.Records[1].GetResult() == nil {
+		return errStaleGrant
+	}
+	key := Key{RequestID: batch.RequestID, AttemptID: batch.Records[1].GetResult().AttemptId}
+	in, _, err := j.state.Load(ctx, key)
+	if err != nil || in.Staged == nil || !proto.Equal(in.Staged.Fence, in.Report.Fence) {
+		return errReturnIntegrity
+	}
+	pair := (&exchange{Intent: in, key: key}).publication(batch.Records[0].Recorded)
+	if !proto.Equal(pair[0], batch.Records[0]) || !proto.Equal(pair[1], batch.Records[1]) {
+		return errReturnIntegrity
+	}
+	return j.publish(ctx, batch, in.Report)
+}
+
+// ReplayResult recovers even the prefix received before a disconnect. Read
+// bounded windows from the committed sealed set, not a live progress cache.
+func (c *JournalController) ReplayResult(ctx context.Context, key Key, out Observer) error {
+	committed, err := c.ReadResult(ctx, key)
+	returns, ok := c.cfg.Returns.(privateResults)
+	if err != nil || !ok || out == nil {
+		return errReturnIntegrity
+	}
+	dir, err := setDirectory(returns.root, committed.Fence, false)
+	if err != nil {
+		return errReturnIntegrity
+	}
+	defer dir.Close()
+	receipt := committed.Receipt
+	streams := []struct {
+		name    string
+		channel wire.Channel
+		blob    *wire.Blob
+	}{
+		{stdoutName, wire.Channel_CHANNEL_STDOUT, receipt.Stdout},
+		{stderrName, wire.Channel_CHANNEL_STDERR, receipt.Stderr},
+		{diagnosticName, wire.Channel_CHANNEL_DIAGNOSTIC, receipt.Diagnostic},
+	}
+	for _, stream := range streams {
+		info, statErr := dir.stat(stream.name)
+		if statErr != nil || stream.blob == nil || info.Size != stream.blob.SizeBytes || info.Nlink != 1 ||
+			info.Mode&unix.S_IFMT != unix.S_IFREG {
+			return errReturnIntegrity
+		}
+		channel := guardedChannel{name: stream.name, stamp: info, size: info.Size, channel: stream.channel}
+		if replayErr := channel.replayCommitted(ctx, dir, committed.Fence, stream.blob.Sha256, out); replayErr != nil {
+			return replayErr
+		}
+	}
+	return nil
+}
+
+func (c *guardedChannel) replayCommitted(
+	ctx context.Context,
+	dir outputDir,
+	fence *wire.Fence,
+	digest string,
+	out Observer,
+) error {
+	// Verify before exposing even the first byte; window checks the same
+	// inode, size and change stamp before and after every read on both passes.
+	hasher := sha256.New()
+	for _, emit := range []bool{false, true} {
+		for off := int64(0); off < c.size; {
+			data, err := c.window(dir, off, c.size)
+			if err != nil || ctx.Err() != nil {
+				return errReturnIntegrity
+			}
+			if emit {
+				err = sendProgress(ctx, out, fence, c.channel, off, data)
+			} else {
+				_, err = hasher.Write(data)
+			}
+			if err != nil {
+				return errReturnIntegrity
+			}
+			off += int64(len(data))
+		}
+		if fmt.Sprintf("%x", hasher.Sum(nil)) != digest {
+			return errReturnIntegrity
+		}
+	}
+	return nil
 }

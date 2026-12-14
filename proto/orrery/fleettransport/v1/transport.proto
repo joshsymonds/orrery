@@ -78,6 +78,16 @@ message Manifest {
   OutputPolicy outputs = 13;
   repeated string device_ids = 14;
   google.protobuf.Timestamp lease_expires = 15;
+  Gate gate = 16;
+}
+
+// Only typed execution inputs, never an arbitrary launch prefix or environment.
+// Presence distinguishes managed work from a pre-cutover manifest.
+message Gate {
+  string step_base = 1;
+  string report = 2;
+  repeated string release_check = 3;
+  int64 limit_nanos = 4;
 }
 
 // Chunks address a blob by digest; zero length requires no chunks.
@@ -226,6 +236,7 @@ message Receipt {
   Blob stderr = 7;
   Blob diagnostic = 8;
   orrery.fleet.v1.FleetRevision base = 9;
+  bool timed_out = 10;
 }
 
 message Artifact {
