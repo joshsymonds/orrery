@@ -21,6 +21,7 @@ type fixedServices struct {
 	local fleetinstall.LocalServices
 	id    fleetinstall.ServiceIdentity
 	open  fleetinstall.OpenController
+	ready *atomic.Pointer[fleetinstall.Destination]
 }
 
 // fixedInstallation wires the independently verified opener without dialing.
@@ -128,7 +129,7 @@ func (p fixedPeer) Peer() (fleet.Authority, bool) {
 
 type fixedRecovery struct {
 	worker fleetinstall.WorkerInstallation
-	ready  atomic.Pointer[fleetinstall.Destination]
+	ready  *atomic.Pointer[fleetinstall.Destination]
 }
 
 func (r *fixedRecovery) start(ctx context.Context, logger *slog.Logger) fleetagent.Executor {

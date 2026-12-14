@@ -8,6 +8,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -122,4 +123,20 @@ func (d Destination) BindOwner(
 	cfg.Owner = service
 	cfg.BootstrapBusy = service
 	return cfg, nil
+}
+
+// StageExecution binds a delivery to the same owner that acquired bootstrap custody.
+func (d Destination) StageExecution(
+	ctx context.Context,
+	fence *wire.Fence,
+) (fleettransport.Execution, fleettransport.Access, error) {
+	service, ok := d.Owner.(*channel)
+	if !ok {
+		return fleettransport.Execution{}, fleettransport.Access{}, errors.New("missing recovered service")
+	}
+	execution, access, err := service.StageExecution(ctx, fence)
+	if err != nil {
+		return fleettransport.Execution{}, fleettransport.Access{}, fmt.Errorf("verify staging: %w", err)
+	}
+	return execution, access, nil
 }

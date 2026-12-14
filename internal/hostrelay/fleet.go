@@ -166,6 +166,10 @@ func (r *Relay) ownerHandler(
 			closeFixed(conn)
 			return
 		}
+		if req.URL.RawQuery == servicePurpose {
+			r.acceptWorker(lifetime, cancel, pin, conn, rw.Reader, check)
+			return
+		}
 		stream := newFixedStream(lifetime, conn, rw.Reader, pin.Binding.Worker, check)
 		stream.server = true
 		end := stream.onStop(cancel)
@@ -193,7 +197,8 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 		peer, ok := req.Context().Value(socketKey{}).(*peerConn)
 		if !ok || req.Method != fixedMethod || req.URL.Path != fixedPath || req.Body != http.NoBody ||
 			req.Header.Get("Upgrade") != "orrery-owner" ||
-			(req.URL.RawQuery != "" && req.URL.RawQuery != "link") || req.Header.Values(protocol.HeaderSession) != nil ||
+			(req.URL.RawQuery != "" && req.URL.RawQuery != "link" && req.URL.RawQuery != servicePurpose) ||
+			req.Header.Values(protocol.HeaderSession) != nil ||
 			req.Header.Values(protocol.HeaderHost) != nil {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -211,13 +216,26 @@ func (r *Relay) fixedHandler(next http.Handler) http.Handler {
 // OpenController uses only the configured relay address and existing secret.
 // A live control connection supplies Peer without dialing on owner samples.
 func OpenController(cfg ForwardConfig, who node.WhoIs, pin FixedPeer) fleetinstall.OpenController {
+	return openController(cfg, who, pin, nil)
+}
+
+func openController(
+	cfg ForwardConfig,
+	who node.WhoIs,
+	pin FixedPeer,
+	service *WorkerService,
+) fleetinstall.OpenController {
 	pin = pin.snapshot()
 	return func(ctx context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {
 		if id != pin.Binding.Journal || !pin.valid(ctx) || who == nil || cfg.Secret == "" {
 			return nil, errFixed
 		}
-		open := pin.opener(cfg, who)
-		control, err := open(ctx, "?link")
+		open := pin.opener(cfg, who, service)
+		purpose := "?link"
+		if service != nil {
+			purpose = "?" + servicePurpose
+		}
+		control, err := open(ctx, purpose)
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +245,7 @@ func OpenController(cfg ForwardConfig, who node.WhoIs, pin FixedPeer) fleetinsta
 
 type openFixed func(context.Context, string) (*fixedStream, error)
 
-func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs) openFixed {
+func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs, service *WorkerService) openFixed {
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -259,6 +277,11 @@ func (pin FixedPeer) opener(cfg ForwardConfig, who node.WhoIs) openFixed {
 			!check(liveCtx) {
 			closeFixed(conn)
 			return nil, errFixed
+		}
+		if service != nil && suffix != "" {
+			control := fixedLifetime(liveCtx, conn, pin.Binding.Controller, check)
+			go service.serve(liveCtx, control, reader)
+			return control, nil
 		}
 		return newFixedStream(liveCtx, conn, reader, pin.Binding.Controller, check), nil
 	}
@@ -352,6 +375,17 @@ func closeFixed(conn net.Conn) {
 // Keep reading after it to observe a disconnect even while the owner is busy.
 func newFixedStream(parent context.Context, conn net.Conn, reader *bufio.Reader, peer fleet.Authority,
 	check func(context.Context) bool) *fixedStream {
+	stream := fixedLifetime(parent, conn, peer, check)
+	go stream.readFrame(reader)
+	return stream
+}
+
+func fixedLifetime(
+	parent context.Context,
+	conn net.Conn,
+	peer fleet.Authority,
+	check func(context.Context) bool,
+) *fixedStream {
 	ctx, cancel := context.WithCancel(parent)
 	context.AfterFunc(ctx, func() { closeFixed(conn) })
 	stream := &fixedStream{
@@ -364,19 +398,20 @@ func newFixedStream(parent context.Context, conn net.Conn, reader *bufio.Reader,
 		conn:    conn,
 		receive: make(chan []byte, 1),
 	}
-	go func() {
-		defer cancel()
-		line, err := bufio.NewReader(io.LimitReader(reader, fleettransport.MaxFrameBytes)).ReadBytes('\n')
-		if err != nil {
-			return
-		}
-		stream.receive <- line
-		// EOF, read failure and additional frames all end this exchange.
-		if _, err = reader.ReadByte(); err == nil {
-			stream.closed.Store(true)
-		}
-	}()
 	return stream
+}
+
+func (s *fixedStream) readFrame(reader *bufio.Reader) {
+	defer s.abort()
+	line, err := bufio.NewReader(io.LimitReader(reader, fleettransport.MaxFrameBytes)).ReadBytes('\n')
+	if err != nil {
+		return
+	}
+	s.receive <- line
+	// EOF, read failure and additional frames all end this exchange.
+	if _, err = reader.ReadByte(); err == nil {
+		s.closed.Store(true)
+	}
 }
 
 func (s *fixedStream) Peer() (fleet.Authority, bool) {

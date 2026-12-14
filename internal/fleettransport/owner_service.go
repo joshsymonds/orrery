@@ -305,3 +305,17 @@ func (s *OwnerService) ConnectOwner(ctx context.Context, b OwnerConnection) (*os
 	}
 	return file, nil
 }
+
+// StageExecution reconstructs the active grant from the journal. A bootstrap
+// reservation must already protect delivery. Inspection alone cannot stage.
+func (s *OwnerService) StageExecution(ctx context.Context, fence *wire.Fence) (Execution, Access, error) {
+	if !completeFence(fence) || !s.busy.bootstrapHeld(fence) {
+		return Execution{}, Access{}, errWorkerAuthority
+	}
+	frame := &wire.Frame{Version: ProtocolVersion, Fence: fence, Operation: &wire.Frame_Launch{Launch: &wire.Launch{}}}
+	access, grant, err := s.auth.current(ctx, frame)
+	if err != nil || !s.busy.bootstrapHeld(fence) {
+		return Execution{}, Access{}, errWorkerAuthority
+	}
+	return Execution{Grant: grant, Route: access.Candidate.Route}, access, nil
+}

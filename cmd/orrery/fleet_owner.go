@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 )
 
 // The remote node can advertise only a fixed local service. Neither form
@@ -43,5 +45,9 @@ func (cfg nodeConfig) nodeOwner(ctx context.Context, name string, logger *slog.L
 		logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
 		return nil
 	}
-	return (&fixedRecovery{worker: pinned}).start(ctx, logger)
+	ready := new(atomic.Pointer[fleetinstall.Destination])
+	if cfg.fixed != nil && cfg.fixed.ready != nil {
+		ready = cfg.fixed.ready
+	}
+	return (&fixedRecovery{worker: pinned, ready: ready}).start(ctx, logger)
 }

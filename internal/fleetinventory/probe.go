@@ -487,6 +487,17 @@ func (data report) renderID(node string) (string, renderIdentity) {
 	return id, hardware
 }
 
+// FixedProbe reconstructs an installed service read from its mode alone.
+// No command, directory or environment crosses the private relay.
+func FixedProbe(mode string) (hostexec.CommandCall, bool) {
+	switch mode {
+	case "installation", "inventory", "devices", "counters":
+		return probeCall(mode), true
+	default:
+		return hostexec.CommandCall{}, false
+	}
+}
+
 // ProbeRequest recognizes only observation requests made by Remote.
 func ProbeRequest(call hostexec.CommandCall) bool {
 	for _, mode := range []string{"inventory", "devices", "counters"} {
