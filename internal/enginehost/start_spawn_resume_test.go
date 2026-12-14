@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,19 +66,28 @@ type startSpawnOutcome struct {
 	err    error
 }
 
-// startSpawnKeeper is the fleethost.Keeper of the remote host. Each CallHost is reported on arrived before it reaches the real
-// Keeper, and its outcome on returned once the Keeper returns it, so the tests wait on the calls and not on time.
-type startSpawnKeeper struct {
-	fleethost.Keeper
-	arrived  chan startSpawnArrival
-	returned chan startSpawnOutcome
+// startSpawnEvent records a delivery or a return. A single FIFO preserves their order even if both are ready before the test reads.
+type startSpawnEvent struct {
+	work    *fleetv1.Work
+	outcome *startSpawnOutcome
 }
 
-// CallHost reports the call on arrived, calls the real Keeper, and reports the outcome on returned.
-func (k startSpawnKeeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+// startSpawnKeeper observes only the first call so later calls can finish without a reader during cleanup.
+type startSpawnKeeper struct {
+	fleethost.Keeper
+	called  atomic.Bool
+	arrived chan startSpawnArrival
+	events  chan startSpawnEvent
+}
+
+// CallHost records the first arrival and queues its outcome behind any preceding delivery.
+func (k *startSpawnKeeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if k.called.Swap(true) {
+		return k.Keeper.CallHost(ctx, host, work)
+	}
 	k.arrived <- startSpawnArrival{work: work, starting: startctx.Starting(ctx)}
 	res, err := k.Keeper.CallHost(ctx, host, work)
-	k.returned <- startSpawnOutcome{result: res, err: err}
+	k.events <- startSpawnEvent{outcome: &startSpawnOutcome{result: res, err: err}}
 	return res, err
 }
 
@@ -99,7 +110,7 @@ type startSpawnRig struct {
 	remote   *fleethost.Host
 	take     context.Context
 	stopTake context.CancelFunc
-	sent     chan *fleetv1.Work
+	sent     sync.Once
 	taken    chan error
 }
 
@@ -109,7 +120,6 @@ func newStartSpawnRig(t *testing.T) *startSpawnRig {
 	rig := &startSpawnRig{
 		st:       epicTestStore(t),
 		refusals: make(chan startSpawnRefusal, 8),
-		sent:     make(chan *fleetv1.Work, 8),
 	}
 	rig.keeper = fleetctl.New(fleetctl.Config{
 		Store:  rig.st,
@@ -120,12 +130,12 @@ func newStartSpawnRig(t *testing.T) *startSpawnRig {
 		},
 	})
 	rig.calls = startSpawnKeeper{
-		Keeper:   rig.keeper,
-		arrived:  make(chan startSpawnArrival, 8),
-		returned: make(chan startSpawnOutcome, 8),
+		Keeper:  rig.keeper,
+		arrived: make(chan startSpawnArrival, 1),
+		events:  make(chan startSpawnEvent, 2),
 	}
 	rig.remote = fleethost.New(fleethost.Config{
-		Name: startSpawnHost, Keeper: rig.calls, Clock: startSpawnClock{}, Logger: slog.New(slog.DiscardHandler),
+		Name: startSpawnHost, Keeper: &rig.calls, Clock: startSpawnClock{}, Logger: slog.New(slog.DiscardHandler),
 	})
 	// The Take is not bound to t.Context, which ends before the cleanups run, so the drives a test's cleanups close are still
 	// answered. endTake ends it, after those cleanups.
@@ -183,8 +193,7 @@ func (rig *startSpawnRig) awaitArrival(t *testing.T, want string) {
 	}
 }
 
-// openTake opens the Take of the remote host. Each Work the Take is sent is handed to the test on sent, and is answered at once
-// with a failed Result, so each host call the drive makes completes with that answer.
+// openTake opens the remote host's Take, which answers every Work, including during teardown.
 func (rig *startSpawnRig) openTake() {
 	rig.taken = make(chan error, 1)
 	go func() {
@@ -192,11 +201,10 @@ func (rig *startSpawnRig) openTake() {
 	}()
 }
 
-// answer is the send of the remote host's Take: it hands the Work it is sent to the test on sent, and reports a failed Result
-// for it, so the call that queued the Work completes.
+// answer records the first delivery before Report can unblock the caller.
 func (rig *startSpawnRig) answer(resp *fleetv1.TakeResponse) error {
 	work := resp.GetWork()
-	rig.sent <- work
+	rig.sent.Do(func() { rig.calls.events <- startSpawnEvent{work: work} })
 	_, err := rig.keeper.Report(rig.take, startSpawnHost, &fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_Result{Result: &fleetv1.Result{
 			Id: work.GetId(), Ok: false, Detail: startSpawnAnswer,
@@ -205,18 +213,49 @@ func (rig *startSpawnRig) answer(resp *fleetv1.TakeResponse) error {
 	return err
 }
 
+// firstAnswer returns nil Work if the call returned before delivery, without waiting for a delivery that may never come.
+func (k *startSpawnKeeper) firstAnswer() (*fleetv1.Work, *startSpawnOutcome) {
+	first := <-k.events
+	if first.outcome != nil {
+		return nil, first.outcome
+	}
+	return first.work, (<-k.events).outcome
+}
+
+func TestStartSpawnAnswerOrder(t *testing.T) {
+	t.Parallel()
+	work := &fleetv1.Work{Id: "first"}
+	answer := &startSpawnOutcome{result: &fleetv1.Result{Id: work.GetId(), Detail: startSpawnAnswer}}
+	t.Run("both-ready", func(t *testing.T) {
+		t.Parallel()
+		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
+		k.events <- startSpawnEvent{work: work}
+		k.events <- startSpawnEvent{outcome: answer}
+		if got, outcome := k.firstAnswer(); got != work || outcome != answer {
+			t.Fatalf("got (%v, %v), want delivered Work and its answer", got, outcome)
+		}
+	})
+	t.Run("premature-return", func(t *testing.T) {
+		t.Parallel()
+		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
+		refusal := &startSpawnOutcome{err: context.Canceled}
+		k.events <- startSpawnEvent{outcome: refusal}
+		k.events <- startSpawnEvent{work: work}
+		if got, outcome := k.firstAnswer(); got != nil || outcome != refusal {
+			t.Fatalf("got (%v, %v), want refusal despite later delivery", got, outcome)
+		}
+	})
+}
+
 // answerFirst opens the remote host's Take, and checks that the drive's first Work is sent to the host, and that its host call
 // completes with the host's answer and that no await was refused.
 func (rig *startSpawnRig) answerFirst(t *testing.T) {
 	t.Helper()
 	rig.openTake()
-	var work *fleetv1.Work
-	select {
-	case work = <-rig.sent:
-	case outcome := <-rig.calls.returned:
+	work, outcome := rig.calls.firstAnswer()
+	if work == nil {
 		t.Fatalf("the drive's host call returned %v before the host took it, want it awaited: it was refused", outcome)
 	}
-	outcome := <-rig.calls.returned
 	if outcome.err != nil {
 		t.Fatalf("the drive's host call failed with %v, want the host's Result", outcome.err)
 	}
