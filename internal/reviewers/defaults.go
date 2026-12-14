@@ -118,3 +118,21 @@ func Generate(rs []Reviewer, exclusions []string) []Reviewer {
 	}
 	return out
 }
+
+// IsLegacyIntegration reports whether the entire inline definition matches the
+// built-in integration reviewer stored before native routing. The old format
+// lacks a default-tools bit. Fail closed on any variation, including other tools.
+func IsLegacyIntegration(agent, agents string) bool {
+	legacy := Reviewer{
+		Name:   "integration",
+		Model:  "chatgpt/astra",
+		Effort: "medium",
+		Prompt: integrationRole,
+		Tools:  readOnlyTools(),
+	}
+	if agent != legacy.AgentName() {
+		return false
+	}
+	expected, err := legacy.Agents()
+	return err == nil && agents == expected
+}

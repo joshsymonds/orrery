@@ -583,3 +583,65 @@ func TestControllerChatGPTRouting(t *testing.T) {
 		t.Fatalf("director route: %+v %v", sp, err)
 	}
 }
+
+func TestStoredIntegrationReviewerNativeRoute(t *testing.T) {
+	t.Parallel()
+	rig := newStepRoleRig(t, nil)
+	rig.writeRoles(t, fullDirectorRole())
+	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
+	if err := os.WriteFile(route, []byte("[models]\n\"chatgpt/astra\"=\"gpt-6.3-astra\""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	defaults, err := reviewers.Merge(reviewers.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy reviewers.Reviewer
+	for _, rev := range defaults {
+		if rev.Name == "integration" {
+			legacy = rev
+		}
+	}
+	legacy.Harness, legacy.Model, legacy.Tools = "", "chatgpt/astra", []string{"Read", "Bash"}
+	for _, tc := range []struct {
+		name, role                 string
+		readOnly, custom, wantList bool
+	}{
+		{"stored default", "epic-reviewer", true, false, false},
+		{"explicit restriction", "epic-reviewer", true, true, true},
+		{"writable", "epic-reviewer", false, false, true},
+		{"other role", "writer", true, false, true},
+	} {
+		rev := legacy
+		if tc.custom {
+			rev.Tools = []string{"Read"}
+		}
+		agents, renderErr := rev.Agents()
+		if renderErr != nil {
+			t.Fatal(renderErr)
+		}
+		step := StepSession{
+			Role:     tc.role,
+			ReadOnly: tc.readOnly,
+			Agent:    rev.AgentName(),
+			Agents:   agents,
+			Schema:   stepRoleSchema,
+		}
+		sp, spawnErr := rig.m.stepSpawn(step)
+		if spawnErr != nil || sp.harness != "codex" || sp.model != "gpt-6.3-astra" ||
+			sp.appendSystemPrompt != rev.Prompt ||
+			sp.readOnly != tc.readOnly ||
+			sp.schema != step.Schema ||
+			(sp.tools != nil) != tc.wantList {
+			t.Errorf(
+				"%s: harness=%q model=%q tools=%v readOnly=%t error=%v",
+				tc.name,
+				sp.harness,
+				sp.model,
+				sp.tools,
+				sp.readOnly,
+				spawnErr,
+			)
+		}
+	}
+}
