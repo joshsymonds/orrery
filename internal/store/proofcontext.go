@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -32,6 +33,8 @@ type contextFacts struct {
 func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
 	selector := view.req.GetContext()
 	switch selector.Section {
+	case "delivery":
+		return view.deliveryPage(ctx, page)
 	case "index",
 		"claims",
 		"comparisons",
@@ -426,4 +429,84 @@ func attemptConsumer(attempt *v1.ProofRecord_Attempt, requirement string) *proof
 func isObservationDetail(record *proof.Record) bool {
 	return record.GetObservation() != nil || record.GetAttempt() != nil || record.GetSummary() != nil ||
 		record.GetResult() != nil
+}
+
+// The root authorization covers the entire Plan only on a joint read.
+func (view *proofView) deliveryPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
+	if view.root.Change != "" {
+		return nil, proof.ErrForbidden
+	}
+	high, err := view.q.ProofHighWater(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read delivery proof fence: %w", err)
+	}
+	runs, err := runHighWater(ctx, view.tx)
+	if err != nil {
+		return nil, err
+	}
+	if high != view.high || runs != view.runs {
+		return nil, proof.ErrStale
+	}
+	key := view.root.Effective
+	d, err := readDelivery(
+		ctx,
+		view.tx,
+		&v1.DeliveryGetRequest{
+			Contract:    key.Contract,
+			Version:     key.Version,
+			Plan:        key.Plan,
+			Requirement: view.req.Requirement,
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	var entries []*contextEntry
+	for _, r := range d.Requirements {
+		claim := &v1.ProofsGetResponse_Claim{Agreement: key, Id: r.Id, Text: r.Claim, Source: d.Snapshot}
+		entries = append(
+			entries,
+			&contextEntry{
+				Fact:        &v1.ProofsGetResponse_Entry_Claim{Claim: claim},
+				Reason:      strings.TrimSpace(r.Verdict.GetVerdict() + " " + r.Verdict.GetReason()),
+				RelatedKeys: r.Verdict.GetRuns(),
+			},
+		)
+		for _, p := range r.Evidence {
+			entries = append(entries, deliveryEntry(p, key, d.Snapshot))
+		}
+	}
+	return view.contextSlice(page, entries)
+}
+
+func deliveryEntry(p *v1.DeliveryProof, key *proofRevisionKey, snapshot string) *contextEntry {
+	entry := &contextEntry{
+		Consumer: &proofConsumer{
+			Requirement: p.Requirement,
+			Task:        p.Task,
+			Phase:       p.Phase,
+			Scope: &proofScope{
+				Change:           p.Change,
+				Candidate:        p.Revision,
+				Target:           p.Target,
+				Effective:        key,
+				DeliverySnapshot: snapshot,
+			},
+		},
+		RelatedKeys: []string{p.Run},
+		Reason:      strings.TrimSpace(p.Verdict + " " + p.Reason + " " + p.InapplicableReason),
+	}
+	if !p.Applicable {
+		entry.Availability = v1.ProofRecord_OUTCOME_NOT_APPLICABLE
+	}
+	if p.Specification != "" &&
+		(p.Phase == jointObservation || p.Phase == localObservation || p.Phase == regressionDisposition || p.Phase == afterObservation) {
+		entry.RelatedKeys = append(entry.RelatedKeys, p.Specification)
+	}
+
+	if p.Phase == evidence.PhaseGreen || p.Phase == evidence.PhaseRed {
+		entry.Consumer.Scope.Effective = &proofRevisionKey{Contract: key.Contract, Plan: p.Plan, Version: p.Version}
+		entry.RelatedKeys = []string{fmt.Sprintf("legacy:%X:%X", p.Run, p.Requirement)}
+	}
+	return entry
 }

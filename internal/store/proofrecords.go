@@ -180,6 +180,9 @@ func (g *proofGraph) persist(ctx context.Context, digest string) (proof.Receipt,
 			return proof.Receipt{}, indexErr
 		}
 	}
+	if err := g.wakeDelivery(ctx); err != nil {
+		return proof.Receipt{}, err
+	}
 	return proofReceipt(seq, digest), nil
 }
 

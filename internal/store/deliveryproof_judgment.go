@@ -62,6 +62,8 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 	for _, requirement := range judged.GetRequirements() {
 		remaining[requirement.GetId()] = requirement
 	}
+	pinned := strings.Contains(current.Snapshot, ".")
+	joint := false
 	for _, verdict := range req.GetVerdicts() {
 		key := verdict.GetRequirement()
 		requirement, ok := remaining[key]
@@ -69,41 +71,113 @@ func judgmentRecord(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) (
 			return nil, fmt.Errorf("unknown or repeated requirement %q", key)
 		}
 		delete(remaining, key)
-		if err := validateDeliveryCitations(verdict, requirement); err != nil {
+		cited, err := validateDeliveryCitations(verdict, requirement, pinned)
+		if err != nil {
 			return nil, fmt.Errorf("requirement %s: %w", key, err)
 		}
+		joint = joint || cited
 		requirement.Verdict = proto.CloneOf(verdict)
 		if verdict.GetVerdict() != evidence.VerdictHolds {
 			judged.State = deliveryNeedsWork
 		}
 	}
+	if pinned && judged.State == deliveryFulfilled && !joint {
+		return nil, errors.New("cite an observation of the delivered combination or report undetermined")
+	}
 	return judged, nil
 }
 
-// Only a model decides whether local measurements settle the combined claim.
-// Missing evidence can itself justify an undetermined result.
-func validateDeliveryCitations(verdict *v1.DeliveryVerdict, requirement *v1.DeliveryRequirement) error {
+func citationIndex(requirement *v1.DeliveryRequirement, positive bool) (map[string]*v1.DeliveryProof, error) {
+	available := make(map[string]*v1.DeliveryProof)
+
+	for _, proof := range requirement.GetEvidence() {
+		if !proof.Applicable {
+			continue
+		}
+		if positive &&
+			(proof.Phase == jointObservation || proof.Phase == ReleasePartAfterRelease || proof.Phase == afterObservation) &&
+			proof.Verdict != evidence.VerdictHolds {
+			return nil, fmt.Errorf("resolve %s %q or report fails or undetermined", proof.Phase, proof.Run)
+		}
+		if prior, duplicate := available[proof.Run]; duplicate {
+			// Several witnesses can share one physical observation for a claim.
+			if prior != nil && prior.Change == proof.Change && prior.Phase == proof.Phase &&
+				prior.Verdict == proof.Verdict &&
+				prior.Specification == proof.Specification {
+				continue
+			}
+			available[proof.Run] = nil
+		} else {
+			available[proof.Run] = proof
+		}
+	}
+	return available, nil
+}
+
+// The Director judges sufficiency. The store checks identity and coverage.
+func validateDeliveryCitations(
+	verdict *v1.DeliveryVerdict,
+	requirement *v1.DeliveryRequirement,
+	pinned bool,
+) (bool, error) {
 	if strings.TrimSpace(verdict.GetReason()) == "" {
-		return errors.New("explain the verdict")
+		return false, errors.New("explain the verdict")
 	}
 	switch verdict.GetVerdict() {
 	case evidence.VerdictHolds, evidence.VerdictFails:
 		if len(verdict.GetRuns()) == 0 {
-			return errors.New("cite evidence at the delivered revision or report undetermined")
+			return false, errors.New("cite evidence at the delivered revision or report undetermined")
 		}
 	case evidence.VerdictUndetermined:
 	default:
-		return errors.New("verdict must be holds, fails or undetermined")
+		return false, errors.New("verdict must be holds, fails or undetermined")
 	}
-	available := make(map[string]bool)
-	for _, proof := range requirement.GetEvidence() {
-		available[proof.GetRun()] = proof.GetApplicable()
+	return checkDeliveryCoverage(verdict, requirement, pinned)
+}
+
+func checkDeliveryCoverage(
+	verdict *v1.DeliveryVerdict,
+	requirement *v1.DeliveryRequirement,
+	pinned bool,
+) (bool, error) {
+	positive := verdict.Verdict == evidence.VerdictHolds
+	available, err := citationIndex(requirement, positive)
+	if err != nil {
+		return false, err
 	}
+	covered := map[string]bool{}
+	joint := false
 	for _, id := range verdict.GetRuns() {
-		if !available[id] {
-			return fmt.Errorf("run %q is repeated or inapplicable; read this requirement's applicable evidence", id)
+		p := available[id]
+		if p == nil {
+			return false, fmt.Errorf(
+				"run %q is repeated or inapplicable; read this requirement's applicable evidence",
+				id,
+			)
 		}
+		if positive && p.Verdict != evidence.VerdictHolds {
+			return false, fmt.Errorf("run %q does not support holds", id)
+		}
+		if p.Phase == jointObservation || p.Phase == localObservation || p.Phase == afterObservation {
+			covered[p.Change] = true
+		}
+		joint = joint || p.Phase == jointObservation
 		delete(available, id)
+	}
+	if !positive || !pinned {
+		return joint, nil
+	}
+	return joint, checkContributions(requirement, covered, joint)
+}
+
+func checkContributions(requirement *v1.DeliveryRequirement, covered map[string]bool, joint bool) error {
+	for _, id := range append([]string{requirement.Owner}, requirement.Contributors...) {
+		if !covered[id] {
+			return fmt.Errorf("cite a current observation from %s or report undetermined", id)
+		}
+	}
+	if len(requirement.Contributors) > 0 && !joint {
+		return errors.New("cite an interaction at the delivered combination or report undetermined")
 	}
 	return nil
 }

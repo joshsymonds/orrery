@@ -87,7 +87,10 @@ func deliveryProofEnded(ctx context.Context, db sqlcgen.DBTX, run string, at tim
 func compositionBrief(contract string, version, plan int64) string {
 	return fmt.Sprintf("Contract %s v%d, Plan %d: verify the combined delivered result. "+
 		"Read plan_get by contract, then each exact requirement, evidence and ownerBody. "+
-		"Check interactions across Changes and actual release revisions. Gather missing proof and refresh the snapshot. "+
+		"Owner (2026-12-11) “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.” "+
+		"Use proof_get context delivery by contract, then recordId. Check actual release revisions, "+
+		"each contributor, joint sources and uncovered regression risks. Resolve failed interactions "+
+		"or report fails or undetermined. Refresh the snapshot. "+
 		"Use plan_decide judge with that snapshot, a reason and verdict per requirement citing applicable runs. "+
 		"A shipment alone proves no claim.", contract, version, plan)
 }
