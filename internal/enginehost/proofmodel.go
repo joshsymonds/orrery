@@ -44,9 +44,9 @@ type proofAnswer struct {
 func proofSchema(fields string) (string, error) {
 	const reasonKey = "reason"
 	const enumKey, itemsKey, propertiesKey, requiredKey = "enum", "items", "properties", "required"
-	properties := map[string]any{"status": map[string]any{"type": schemaString, enumKey: []string{"done"}},
-		reasonKey:       map[string]string{"type": schemaString},
-		"uncertainties": map[string]any{"type": schemaArray, itemsKey: map[string]string{"type": schemaString}}}
+	properties := map[string]any{"status": map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
+		reasonKey:       map[string]string{nodeType: schemaString},
+		"uncertainties": map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}}
 	required := make([]string, 0, len(properties)+len(strings.Fields(fields)))
 	required = append(required, "status", reasonKey, "uncertainties")
 	for _, name := range strings.Fields(fields) {
@@ -56,11 +56,11 @@ func proofSchema(fields string) (string, error) {
 			typ = schemaBoolean
 		}
 		required = append(required, name)
-		properties[name] = map[string]string{"type": typ}
+		properties[name] = map[string]string{nodeType: typ}
 	}
 	data, err := json.Marshal(
 		map[string]any{
-			"type":                 schemaObject,
+			nodeType:               schemaObject,
 			propertiesKey:          properties,
 			requiredKey:            required,
 			"additionalProperties": false,
