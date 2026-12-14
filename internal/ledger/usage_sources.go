@@ -480,6 +480,10 @@ func (w UsageWindow) mergeSample(claim Claim, sample UsageWindow, invalidated bo
 	}
 	old := w.state()
 	old.dropped = invalidated
+	if old.codexResetDrift(claim, at) {
+		claim.Reset = w.ResetAt
+		sample.ResetAt, sample.PeriodKey = w.ResetAt, w.PeriodKey
+	}
 	next, ok := old.merge(claim, at, sample.RequestID)
 	if !ok {
 		return w, false
