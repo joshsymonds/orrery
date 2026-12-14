@@ -2,7 +2,7 @@
 
 `.orrery/proofs.toml` names the version 1 commands, members, obligations,
 phases and witnesses. Existing gates and release checks still run as configured.
-This stage publishes the exchange and dispatcher. Discovery, Go execution and
+Go batches accept resolved requests directly. Discovery and
 auxiliary execution currently return unavailable records.
 
 ## Direct invocation
@@ -75,3 +75,35 @@ CPU budget lines are advisory. Cleanup and socket checks remain observable.
 Android has changed and shared-input scopes, including proto, flake.nix,
 flake.lock and shared fixtures even on fixture-only edits. Whole check
 does not imply Android or the changed-only script tests.
+
+## Inspect a Go batch
+
+Run `go-whole`, `go-selected` or `go-scans` with the resolved request above.
+Use checkout-relative package names such as `./internal/hostexec` on each
+selected lint and race member. For a whole-module selection use `./...`.
+Give race members any required top-level test names in `tests`. Named scans
+use their reviewed package and Go `-run` expression. Request sockets and
+budget alongside the tests they inspect. Each invocation records the two
+`just` reapers before running the checks. Use an isolated runner where
+these test-process cleanup commands are appropriate.
+
+```sh
+jq '.observation | {exit_code, integrity, truncated, coverage}' observation.json
+jq -r '.observation.members[] | [.name, .state, .reason] | @tsv' observation.json
+jq -r '.observation.outputs[] | [.sha256, .name] | @tsv' observation.json
+```
+
+Read the batch exit code (0 or 1) alongside the member states. In
+`proto/orrery/v1/proofs.proto`, 4 means succeeded, 5 failed, 6 mixed,
+7 missing, 10 contradictory and 11 skipped. Look for `package:` and
+`test:` entries beside the recipe IDs. Broader races also report the
+catalog scans for the packages in scope. A no-test package cannot
+supply a named match. Check the gaps even if other members passed.
+
+Resolve each output name under the request's `artifacts` directory.
+The private `go-*` directory holds per-command stdout and stderr,
+the original `*.jsonl` Go events, test artifacts, `test-budget.record`
+and, when requested, advisory `test-budget.lines`. For whole coverage
+compare `coverage.out` with `coverage.cov.out` and inspect the last
+`total:` in `coverage-floor` against the floor member's measured value.
+Only the temporary tmux directory is removed.
