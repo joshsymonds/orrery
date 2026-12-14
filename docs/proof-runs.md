@@ -256,7 +256,11 @@ preserves the initial proof identity and records the new physical attempt.
 Legacy capture resume leaves these rows for the coordinator. Resume reads the
 authorized source, live receivers, earlier attempt and retained observations.
 A running holder can be reclaimed. An already retained report goes straight
-to delivery, where a filed result identifies a completed receiver operation.
+to delivery. A filed review completes that receiver's delivery. For a pending
+review, the coordinator checks the successful application against live receiving
+inputs before judgment and again after judgment, just before filing. A failed
+check leaves the application intact and the claim unresolved, reports the error
+and lets other receivers finish. It does not trigger another execution.
 
 Each receiver gets its own applicability judgment and separate execution and
 assertion verdicts. These cite the original observation, which owns the cost.
