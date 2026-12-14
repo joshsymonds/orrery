@@ -1,3 +1,4 @@
+@import "./desktop/labels.css";
 @import "./tokens.css";
 @import "./magnum/blueprint/blueprint.css";
 @font-face { font-family: "Orrery Mono"; src: url("../../android/app/src/main/res/font/orrery_mono_regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
