@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -111,23 +112,19 @@ func (l Limits) permits(pin ObjectPin) bool {
 }
 
 func (w Work) includes(pin ObjectPin) bool {
-	b, p := w.Binding, w.Profile
+	binding, profile := w.Binding, w.Profile
 	switch pin.Use {
 	case fleettransport.Code:
-		return pin.Commit == b.Selection.CodeCommit
+		return pin.Commit == binding.Selection.CodeCommit
 	case fleettransport.Comparison:
-		return b.Checkout.Comparison != "" && (pin.Kind == "commit" || pin.Commit == b.Checkout.Comparison ||
-			pin.Kind == "tree" && pin.Commit == b.Selection.CodeCommit)
+		return binding.Checkout.Comparison != "" &&
+			(pin.Kind == "commit" || pin.Commit == binding.Checkout.Comparison ||
+				pin.Kind == "tree" && pin.Commit == binding.Selection.CodeCommit)
 	case fleettransport.WorkingEdit:
-		for _, e := range b.Selection.Edits {
-			if path.Join(p.Tree, e.Path) == pin.Path && slices.Contains(p.Edits, e.Path) {
-				return pin.Commit == "" && pin.OID == "" && (e.Deleted && pin == PinMaterial(fleettransport.Material{
-					Use: pin.Use, Object: fleet.SnapshotObject{Path: pin.Path}}) || !e.Deleted && pin.Kind == blobKind && pin.SHA256 == e.SHA256)
-			}
-		}
+		return w.includesEdit(pin)
 	case fleettransport.Portable:
-		for _, name := range p.Inputs.Portable {
-			if pin.Path == path.Join(p.Tree, name) && pin.Commit == "" && pin.OID == "" && pin.Kind == blobKind {
+		for _, name := range profile.Inputs.Portable {
+			if pin.Path == path.Join(profile.Tree, name) && pin.Commit == "" && pin.OID == "" && pin.Kind == blobKind {
 				return true
 			}
 		}
@@ -154,13 +151,13 @@ func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
 		policy.Redactions = append(policy.Redactions, bytes.Clone(secret))
 	}
 	secrets := policy.Redactions
-	policy.AllowSource = func(ctx context.Context, m fleettransport.Material) error {
-		pin := PinMaterial(m)
+	policy.AllowSource = func(ctx context.Context, material fleettransport.Material) error {
+		pin := PinMaterial(material)
 		if ctx.Err() != nil || !approved[pin] || protected[pin.SHA256] {
 			return errors.New("unauthorized source object")
 		}
 		for _, secret := range secrets {
-			if bytes.Contains(m.Object.Data, secret) || bytes.Contains([]byte(pin.Path), secret) {
+			if bytes.Contains(material.Object.Data, secret) || bytes.Contains([]byte(pin.Path), secret) {
 				return errors.New("protected material")
 			}
 		}
@@ -173,19 +170,11 @@ func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
 // wider declaration instead of silently changing the selected workload.
 func (w Work) Policy(host fleet.Authority, local LocalPolicy) (fleettransport.Policy, error) {
 	var policy fleettransport.Policy
-	p := w.Profile
-	if !host.Worker || host.Controller || host.Machine.GetMachineId() == "" ||
-		(p.Locality == fleet.LocalityOrigin && !proto.Equal(host.Machine, w.Binding.Origin)) ||
-		!withinOutputs(p.Outputs, w.Scope.Outputs) {
-		return policy, errors.New("destination or output outside work scope")
+	if err := w.validateDestination(host, local); err != nil {
+		return policy, err
 	}
-	for _, limit := range []Limits{w.Rule.Limits, local.Limits} {
-		if !withinOutputs(p.Outputs, limit.Outputs) || !subset(p.Inputs.SiteBound, limit.Site) ||
-			p.Toolchain.Cache == fleet.CacheProject && !limit.ProjectCache {
-			return policy, errors.New("output, cache or site escalation")
-		}
-	}
-	policy.Outputs = p.Outputs
+	profile := w.Profile
+	policy.Outputs = profile.Outputs
 	if err := w.siteInputs(host, local, &policy); err != nil {
 		return fleettransport.Policy{}, err
 	}
@@ -197,7 +186,7 @@ func (w Work) Policy(host fleet.Authority, local LocalPolicy) (fleettransport.Po
 		}
 	}
 	policy.Tool = local.Tool
-	if policy.Tool.Entry != p.Toolchain.Entry || policy.Tool.LockSHA256 != p.Toolchain.LockSHA256 ||
+	if policy.Tool.Entry != profile.Toolchain.Entry || policy.Tool.LockSHA256 != profile.Toolchain.LockSHA256 ||
 		!proto.Equal(policy.Tool.Runner, w.Binding.Runner) || policy.Tool.TrustDomain == "" {
 		return fleettransport.Policy{}, errors.New("unapproved tool or cache domain")
 	}
@@ -207,32 +196,59 @@ func (w Work) Policy(host fleet.Authority, local LocalPolicy) (fleettransport.Po
 		return fleettransport.Policy{}, err
 	}
 	policy.Tool.Project = key.Sha256
-	if err = w.disclosure(local.Limits, &policy); err != nil {
-		return fleettransport.Policy{}, err
+	if disclosureErr := w.disclosure(local.Limits, &policy); disclosureErr != nil {
+		return fleettransport.Policy{}, disclosureErr
 	}
 	return policy, nil
 }
 
 func (w Work) siteInputs(host fleet.Authority, local LocalPolicy, policy *fleettransport.Policy) error {
-	p := w.Profile
+	profile := w.Profile
 	policy.SiteInputs = make(map[string]fleettransport.LocalInput)
-	for _, name := range p.Inputs.SiteBound {
+	for _, name := range profile.Inputs.SiteBound {
 		var input fleettransport.LocalInput
 		var opaque string
 		for id, mapping := range local.Site {
 			if mapping.Target != name {
 				continue
 			}
-			if opaque != "" || !fleet.ValidSnapshotPath(id) || bytes.ContainsRune([]byte(id), '/') {
+			if opaque != "" || !fleet.ValidSnapshotPath(id) || strings.ContainsRune(id, '/') {
 				return errors.New("ambiguous site mapping")
 			}
 			opaque, input = id, mapping
 		}
-		if !proto.Equal(host.Machine, w.Binding.Origin) || p.Outputs.Return == fleet.DeliveryReturn ||
-			p.Outputs.Dump == fleet.DeliveryReturn || !filepath.IsAbs(input.Path) || input.Target == "" || len(input.SHA256) != 64 {
+		if !proto.Equal(host.Machine, w.Binding.Origin) || profile.Outputs.Return == fleet.DeliveryReturn ||
+			profile.Outputs.Dump == fleet.DeliveryReturn || !filepath.IsAbs(input.Path) || input.Target == "" || len(input.SHA256) != 64 {
 			return errors.New("site input unavailable or egress forbidden")
 		}
 		policy.SiteInputs[opaque] = input
+	}
+	return nil
+}
+
+func (w Work) includesEdit(pin ObjectPin) bool {
+	binding, profile := w.Binding, w.Profile
+	for _, e := range binding.Selection.Edits {
+		if path.Join(profile.Tree, e.Path) == pin.Path && slices.Contains(profile.Edits, e.Path) {
+			return pin.Commit == "" && pin.OID == "" && (e.Deleted && pin == PinMaterial(fleettransport.Material{
+				Use: pin.Use, Object: fleet.SnapshotObject{Path: pin.Path}}) || !e.Deleted && pin.Kind == blobKind && pin.SHA256 == e.SHA256)
+		}
+	}
+	return false
+}
+
+func (w Work) validateDestination(host fleet.Authority, local LocalPolicy) error {
+	profile := w.Profile
+	if !host.Worker || host.Controller || host.Machine.GetMachineId() == "" ||
+		(profile.Locality == fleet.LocalityOrigin && !proto.Equal(host.Machine, w.Binding.Origin)) ||
+		!withinOutputs(profile.Outputs, w.Scope.Outputs) {
+		return errors.New("destination or output outside work scope")
+	}
+	for _, limit := range []Limits{w.Rule.Limits, local.Limits} {
+		if !withinOutputs(profile.Outputs, limit.Outputs) || !subset(profile.Inputs.SiteBound, limit.Site) ||
+			profile.Toolchain.Cache == fleet.CacheProject && !limit.ProjectCache {
+			return errors.New("output, cache or site escalation")
+		}
 	}
 	return nil
 }

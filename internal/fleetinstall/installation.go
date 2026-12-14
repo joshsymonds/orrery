@@ -131,43 +131,52 @@ func (d Deployment) supports(p fleet.Profile) bool {
 // Source and command checks precede all endpoint lookup.
 func (d Deployment) Resolve(ctx context.Context, origin fleet.Authority, job Job, git fleet.LocalResolver,
 	request *fleetv1.FleetRequest) (Work, error) {
-	b := job.Binding
-	p, err := d.Project(origin, b.Selection.Repository)
+	binding := job.Binding
+	project, err := d.Project(origin, binding.Selection.Repository)
 	if err != nil {
 		return Work{}, err
 	}
-	rule, err := p.Select(b.Argv)
+	rule, err := project.Select(binding.Argv)
 	if err != nil {
 		return Work{}, err
 	}
-	if !d.bound(origin, b, p, rule) {
+	if !d.bound(origin, binding, project, rule) {
 		return Work{}, errors.New("changed work, origin or policy pins")
 	}
-	resolved, err := git.Resolve(ctx, b.Selection)
+	resolved, err := git.Resolve(ctx, binding.Selection)
 	if err != nil {
 		return Work{}, errors.New("stale code, command or declaration")
 	}
-	return d.resolveProfile(job, p, rule, resolved, request)
+	return d.resolveProfile(job, project, rule, resolved, request)
 }
 
-func (d Deployment) bound(origin fleet.Authority, b fleet.Binding, p Project, rule Rule) bool {
+func (d Deployment) bound(origin fleet.Authority, binding fleet.Binding, project Project, rule Rule) bool {
 	policy, catalog, err := d.Pins()
-	s, h := b.Selection, b.Checkout
-	return !(err != nil || !proto.Equal(policy, b.Policy) || !proto.Equal(catalog, b.Capabilities) ||
-		h.Host != origin.Name || h.BootID != origin.BootID || h.Mapping != origin.Mapping ||
-		!proto.Equal(origin.Machine, b.Origin) || s.CommonDir != p.CommonDir || s.InstalledCommit != p.Release.Commit ||
-		s.RequiredSource != p.Source || s.RequiredProfile != rule.Profile)
+	selection, checkout := binding.Selection, binding.Checkout
+	return err == nil && proto.Equal(policy, binding.Policy) && proto.Equal(catalog, binding.Capabilities) &&
+		checkout.Host == origin.Name && checkout.BootID == origin.BootID && checkout.Mapping == origin.Mapping &&
+		proto.Equal(
+			origin.Machine,
+			binding.Origin,
+		) && selection.CommonDir == project.CommonDir && selection.InstalledCommit == project.Release.Commit &&
+		selection.RequiredSource == project.Source && selection.RequiredProfile == rule.Profile
 }
 
-func (d Deployment) resolveProfile(job Job, p Project, rule Rule, resolved fleet.Resolution, request *fleetv1.FleetRequest) (Work, error) {
-	b := job.Binding
-	fresh, profile, err := resolved.BindApprovedProfile(b)
-	if err != nil || !proto.Equal(fresh, request) || fresh.Pins.Declaration.GetSha256() != p.DeclarationSHA256 {
+func (d Deployment) resolveProfile(
+	job Job,
+	project Project,
+	rule Rule,
+	resolved fleet.Resolution,
+	request *fleetv1.FleetRequest,
+) (Work, error) {
+	binding := job.Binding
+	fresh, profile, err := resolved.BindApprovedProfile(binding)
+	if err != nil || !proto.Equal(fresh, request) || fresh.Pins.Declaration.GetSha256() != project.DeclarationSHA256 {
 		return Work{}, errors.New("stale code, command or declaration")
 	}
 	if rule.Profile == "" {
 		profile = rule.Diagnostic
-		if !diagnostic(profile, b, resolved) {
+		if !diagnostic(profile, binding, resolved) {
 			return Work{}, errors.New("invalid origin diagnostic")
 		}
 	} else {
@@ -179,10 +188,12 @@ func (d Deployment) resolveProfile(job Job, p Project, rule Rule, resolved fleet
 	return Work{job, rule, profile, fresh, resolved}, nil
 }
 
-func diagnostic(profile fleet.Profile, b fleet.Binding, resolved fleet.Resolution) bool {
-	return !(resolved.Manifest != nil || !slices.Equal(profile.Argv, b.Argv) || profile.Locality != fleet.LocalityOrigin ||
-		len(b.Files) != 0 || len(profile.Inputs.Portable)+len(profile.Inputs.SiteBound) != 0 ||
-		profile.Outputs.Return == fleet.DeliveryReturn || profile.Outputs.Dump == fleet.DeliveryReturn)
+func diagnostic(profile fleet.Profile, binding fleet.Binding, resolved fleet.Resolution) bool {
+	return resolved.Manifest == nil && slices.Equal(profile.Argv, binding.Argv) &&
+		profile.Locality == fleet.LocalityOrigin &&
+		len(binding.Files) == 0 && len(profile.Inputs.Portable)+len(profile.Inputs.SiteBound) == 0 &&
+		profile.Outputs.Return != fleet.DeliveryReturn &&
+		profile.Outputs.Dump != fleet.DeliveryReturn
 }
 
 // CheckSource performs disclosure checks before opening any route.
@@ -212,8 +223,11 @@ func (w Work) CheckSource(ctx context.Context, git fleet.LocalResolver, policy f
 }
 
 func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error {
-	inputs := map[fleettransport.MaterialUse][]fleettransport.FileData{
-		fleettransport.WorkingEdit: w.Source.Edits, fleettransport.Portable: w.Source.Portable,
+	inputs := []struct {
+		use   fleettransport.MaterialUse
+		files []fleettransport.FileData
+	}{
+		{fleettransport.WorkingEdit, w.Source.Edits}, {fleettransport.Portable, w.Source.Portable},
 	}
 	count := len(w.Source.Edits)
 	for _, edit := range w.Binding.Selection.Edits {
@@ -228,11 +242,17 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 	if count != len(w.Binding.Selection.Edits) || len(w.Source.Portable) != len(w.Profile.Inputs.Portable) {
 		return errors.New("incomplete explicit inputs")
 	}
-	for use, files := range inputs {
+	for _, input := range inputs {
 		seen := make(map[string]bool)
-		for _, file := range files {
-			obj := fleet.SnapshotObject{Path: path.Join(w.Profile.Tree, file.Path), Mode: file.Mode, Kind: blobKind, Data: file.Data}
-			if !fleet.ValidSnapshotPath(file.Path) || seen[file.Path] || policy.AllowSource(ctx, fleettransport.Material{Use: use, Object: obj}) != nil {
+		for _, file := range input.files {
+			obj := fleet.SnapshotObject{
+				Path: path.Join(w.Profile.Tree, file.Path),
+				Mode: file.Mode,
+				Kind: blobKind,
+				Data: file.Data,
+			}
+			if !fleet.ValidSnapshotPath(file.Path) || seen[file.Path] ||
+				policy.AllowSource(ctx, fleettransport.Material{Use: input.use, Object: obj}) != nil {
 				return errors.New("unauthorized explicit input")
 			}
 			seen[file.Path] = true
@@ -281,7 +301,11 @@ func (site SiteWork) matches(grant fleettransport.Grant, route fleet.Route) bool
 }
 
 // Current rebuilds local authorization for every phase.
-func (s Site) Current(ctx context.Context, grant fleettransport.Grant, route fleet.Route) (fleettransport.Access, error) {
+func (s Site) Current(
+	ctx context.Context,
+	grant fleettransport.Grant,
+	route fleet.Route,
+) (fleettransport.Access, error) {
 	if s.Read == nil || grant.Request.GetRequestId() == "" {
 		return fleettransport.Access{}, errors.New("missing local authority")
 	}

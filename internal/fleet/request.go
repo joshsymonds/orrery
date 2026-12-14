@@ -113,25 +113,25 @@ func (binder LocalBinder) BindProfile(ctx context.Context, binding Binding) (*fl
 
 // BindApprovedProfile reconstructs a request from a destination's trusted
 // snapshot without opening the origin repository on that machine.
-func (resolved Resolution) BindApprovedProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
+func (r Resolution) BindApprovedProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
 	if err := binding.validate(); err != nil {
 		return nil, Profile{}, err
 	}
 	sel := binding.Selection
-	if resolved.Source != sel.RequiredSource || resolved.Code.GetCommit() != sel.CodeCommit ||
-		sel.InstalledCommit != "" && resolved.Declaration.GetCommit() != sel.InstalledCommit ||
-		resolved.Source == projectSource && resolved.Declaration.GetCommit() != sel.CodeCommit {
+	if r.Source != sel.RequiredSource || r.Code.GetCommit() != sel.CodeCommit ||
+		sel.InstalledCommit != "" && r.Declaration.GetCommit() != sel.InstalledCommit ||
+		r.Source == projectSource && r.Declaration.GetCommit() != sel.CodeCommit {
 		return nil, Profile{}, errors.New("changed approved resolution")
 	}
-	return resolved.bindProfile(binding)
+	return r.bindProfile(binding)
 }
 
-func (resolved Resolution) bindProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
-	name, profile, err := resolved.match(binding)
+func (r Resolution) bindProfile(binding Binding) (*fleetv1.FleetRequest, Profile, error) {
+	name, profile, err := r.match(binding)
 	if err != nil {
 		return nil, Profile{}, err
 	}
-	pins := &fleetv1.FleetPins{CodeRevision: resolved.Code, Runner: binding.Runner, Capabilities: binding.Capabilities,
+	pins := &fleetv1.FleetPins{CodeRevision: r.Code, Runner: binding.Runner, Capabilities: binding.Capabilities,
 		Policy: binding.Policy, Source: originSource}
 	request := &fleetv1.FleetRequest{
 		RequestId: binding.RequestID, Arrived: timestamppb.New(binding.Arrived), Keys: binding.Keys,
@@ -140,16 +140,16 @@ func (resolved Resolution) bindProfile(binding Binding) (*fleetv1.FleetRequest, 
 		Submitted: binding.Submitted, Provenance: binding.Provenance, Prior: binding.Prior,
 	}
 	if name != "" {
-		pins.Source = resolved.Source
+		pins.Source = r.Source
 		if pins.Source == installedSource {
 			pins.DeclarationRef = InstalledRef
 		}
-		pins.Declaration = resolved.Declaration
-		pins.DeclarationVersion = resolved.Manifest.Version
+		pins.Declaration = r.Declaration
+		pins.DeclarationVersion = r.Manifest.Version
 		pins.Profile = name
 		pins.ToolEntry = profile.Toolchain.Entry
 		pins.LockPath = path.Join(profile.Tree, profile.Toolchain.Lock)
-		pins.LockSha256 = resolved.LockSHA256[pins.LockPath]
+		pins.LockSha256 = r.LockSHA256[pins.LockPath]
 		request.OriginOnly = profile.Locality == LocalityOrigin
 		request.Minimum = binding.Minimum.withFloor(profile.Minimum).Wire()
 		request.Estimate = profile.Estimate.Wire()

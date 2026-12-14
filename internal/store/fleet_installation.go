@@ -42,19 +42,8 @@ func verifyFleetRelease(ctx context.Context, db sqlcgen.DBTX, pin FleetRelease) 
 	if err != nil {
 		return fmt.Errorf("installation agreement: %w", err)
 	}
-	if record.OwnerVersion == 0 || record.AcceptedPlan == 0 || record.Version != pin.Version ||
-		record.GetPlan().GetRevision() != pin.Plan || pin.Commit == "" {
-		return errors.New("missing or changed installation agreement")
-	}
-	var matches int
-	for _, change := range record.Plan.Changes {
-		if change.Id == pin.Change && change.Phase == phaseReleased && change.ReleasedRevision == pin.Commit &&
-			change.AuthorizedVersion == pin.Version && change.AuthorizedPlan == pin.Plan {
-			matches++
-		}
-	}
-	if matches != 1 {
-		return errors.New("missing or ambiguous shipped change")
+	if membershipErr := pin.verifyMembership(record); membershipErr != nil {
+		return membershipErr
 	}
 	var id string
 	err = db.QueryRowContext(ctx, `SELECT COALESCE(MIN(id),'') FROM epics
@@ -105,12 +94,16 @@ func verifyFleetTag(pin FleetRelease, runs []ReleaseRun) error {
 
 func verifyLocalRelease(ctx context.Context, db sqlcgen.DBTX, pin FleetRelease, runs []ReleaseRun) error {
 	var raw string
-	err := db.QueryRowContext(ctx, `SELECT params FROM epic_release_steps WHERE epic=? AND position=? AND kind=? AND step=?`, pin.Change, pin.Position, releasestep.KindCommand, pin.Command).Scan(&raw)
+	err := db.QueryRowContext(ctx, `SELECT params FROM epic_release_steps WHERE epic=? AND position=? AND kind=? AND step=?`, pin.Change, pin.Position, releasestep.KindCommand, pin.Command).
+		Scan(&raw)
 	var params releasestep.Params
 	if err != nil || pin.Command == "" || json.Unmarshal([]byte(raw), &params) != nil || len(params.Check) == 0 {
 		return errors.New("missing authorized installation command")
 	}
 	check := "check " + strings.ReplaceAll(strings.Join(params.Check, " "), releasestep.CandidateSlot, pin.Commit)
+	return verifyCommandRuns(pin, runs, check)
+}
+func verifyCommandRuns(pin FleetRelease, runs []ReleaseRun, check string) error {
 	since := LastReplan(runs)
 	var candidate string
 	found := false
@@ -143,11 +136,29 @@ func verifyLocalRelease(ctx context.Context, db sqlcgen.DBTX, pin FleetRelease, 
 }
 
 func matchesCommand(run ReleaseRun, pin FleetRelease, check string) bool {
-	if run.Step != pin.Command || run.Start != pin.Commit || run.Head != pin.Commit || run.End != "done" {
+	if run.Step != pin.Command || run.Start != pin.Commit || run.Head != pin.Commit || run.End != judgeEndDone {
 		return false
 	}
 	lines := strings.Split(strings.TrimSpace(run.Evidence), "\n")
 	last := lines[len(lines)-1]
 	return last == check+" exited 0: the postcondition held, so run was not run" ||
 		last == check+" exited 0 after run: the postcondition holds"
+}
+
+func (pin FleetRelease) verifyMembership(record *v1.DeliveryRecord) error {
+	if record.OwnerVersion == 0 || record.AcceptedPlan == 0 || record.Version != pin.Version ||
+		record.GetPlan().GetRevision() != pin.Plan || pin.Commit == "" {
+		return errors.New("missing or changed installation agreement")
+	}
+	var matches int
+	for _, change := range record.Plan.Changes {
+		if change.Id == pin.Change && change.Phase == phaseReleased && change.ReleasedRevision == pin.Commit &&
+			change.AuthorizedVersion == pin.Version && change.AuthorizedPlan == pin.Plan {
+			matches++
+		}
+	}
+	if matches != 1 {
+		return errors.New("missing or ambiguous shipped change")
+	}
+	return nil
 }

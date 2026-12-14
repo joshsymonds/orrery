@@ -664,7 +664,6 @@ func TestDeliveryJudgmentBindsEachRequirementAndDeliveredRevision(t *testing.T) 
 }
 
 func TestFleetR9_ReleasePolicy(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	s := proofFixture(t)
 	pin := FleetRelease{Contract: "bundle", Change: "example/one", Repository: evidenceEpic("example/one").Repository,
@@ -675,8 +674,18 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	step := ReleaseRun{Part: ReleasePartStep, Attempt: 1, Position: 1, Step: "Tag", Start: "shipped", Head: "prepared", Passed: true,
-		Tag: pin.Tag, Evidence: "tag v1.2.3 on origin peels to released", At: runEndedAt()}
+	step := ReleaseRun{
+		Part:     ReleasePartStep,
+		Attempt:  1,
+		Position: 1,
+		Step:     "Tag",
+		Start:    "shipped",
+		Head:     "prepared",
+		Passed:   true,
+		Tag:      pin.Tag,
+		Evidence: "tag v1.2.3 on origin peels to released",
+		At:       runEndedAt(),
+	}
 	if err := s.RecordRelease(ctx, pin.Change, step); err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +705,11 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 		if err := s.RecordRelease(t.Context(), pin.Change, step); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.VerifyFleetRelease(t.Context(), pin); err == nil || !strings.Contains(err.Error(), "ambiguous installation release evidence") {
+		if err := s.VerifyFleetRelease(
+			t.Context(),
+			pin,
+		); err == nil ||
+			!strings.Contains(err.Error(), "ambiguous installation release evidence") {
 			t.Fatalf("conflicting release: %v", err)
 		}
 	})

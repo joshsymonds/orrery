@@ -44,7 +44,11 @@ func policyDelivery(t *testing.T, st *store.Store, file string, p store.FleetRel
 	t.Helper()
 	ctx := t.Context()
 	at := time.Unix(100, 0)
-	if err := st.ProposeContract(ctx, p.Contract, store.ContractVersion{Title: "Publish", Body: "{}", Writer: "writer", At: 1}); err != nil {
+	if err := st.ProposeContract(
+		ctx,
+		p.Contract,
+		store.ContractVersion{Title: "Publish", Body: "{}", Writer: "writer", At: 1},
+	); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite3", file)
@@ -66,14 +70,51 @@ func policyDelivery(t *testing.T, st *store.Store, file string, p store.FleetRel
 			t.Fatal(err)
 		}
 	}
-	if err = st.CreateEpic(ctx, store.ChangeRow{ID: p.Change, Repository: p.Repository, Created: at, Changed: at, Phase: "released", ReleaseSteps: []store.EpicReleaseStep{{Step: "Install", Kind: releasestep.KindCommand, Params: releasestep.Params{Check: []string{"verify-ref", fleet.InstalledRef, "{candidate}"}, Run: []string{"install-ref", "{candidate}"}}}}}); err != nil {
+	if err = st.CreateEpic(
+		ctx,
+		store.ChangeRow{
+			ID:         p.Change,
+			Repository: p.Repository,
+			Created:    at,
+			Changed:    at,
+			Phase:      "released",
+			ReleaseSteps: []store.EpicReleaseStep{
+				{
+					Step: "Install",
+					Kind: releasestep.KindCommand,
+					Params: releasestep.Params{
+						Check: []string{"verify-ref", fleet.InstalledRef, "{candidate}"},
+						Run:   []string{"install-ref", "{candidate}"},
+					},
+				},
+			},
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err = st.RecordCandidate(ctx, p.Change, store.ReleaseRun{Attempt: 1, Head: p.Commit, Passed: true, At: at}); err != nil {
+	if err = st.RecordCandidate(
+		ctx,
+		p.Change,
+		store.ReleaseRun{Attempt: 1, Head: p.Commit, Passed: true, At: at},
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err = st.RecordRelease(ctx, p.Change, store.ReleaseRun{Part: store.ReleasePartStep, Position: 1, Attempt: 1, Step: "Install", Start: p.Commit, End: "done",
-		Head: p.Commit, Passed: true, At: at, Evidence: "check verify-ref " + fleet.InstalledRef + " " + p.Commit + " exited 0 after run: the postcondition holds"}); err != nil {
+	if err = st.RecordRelease(
+		ctx,
+		p.Change,
+		store.ReleaseRun{
+			Part:     store.ReleasePartStep,
+			Position: 1,
+			Attempt:  1,
+			Step:     "Install",
+			Start:    p.Commit,
+			End:      "done",
+			Head:     p.Commit,
+			Passed:   true,
+			At:       at,
+			Evidence: "check verify-ref " + fleet.InstalledRef + " " + p.Commit + " exited 0 after run: the postcondition holds",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -116,12 +157,22 @@ func (f *policyFixture) commit(t *testing.T, name, data string) string {
 	return f.git(t, "rev-parse", "HEAD")
 }
 
-func (f *policyFixture) Prepare(_ context.Context, _ fleet.Binding, _ fleetinstall.Runtime, p ft.Policy) (fleetinstall.LockedExport, error) {
+func (f *policyFixture) Prepare(
+	_ context.Context,
+	_ fleet.Binding,
+	_ fleetinstall.Runtime,
+	p ft.Policy,
+) (fleetinstall.LockedExport, error) {
 	f.prepares++
 	return fleetinstall.LockedExport{Revision: "export", Tool: p.Tool}, nil
 }
 
-func (f *policyFixture) Deliver(context.Context, ft.Execution, ft.Access, fleetinstall.LockedExport) (ft.ToolConfig, error) {
+func (f *policyFixture) Deliver(
+	context.Context,
+	ft.Execution,
+	ft.Access,
+	fleetinstall.LockedExport,
+) (ft.ToolConfig, error) {
 	f.contacts++
 	return ft.ToolConfig{}, errors.New("unexpected delivery")
 }
@@ -144,7 +195,16 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 	if installed {
 		f.git(t, "update-ref", fleet.InstalledRef, release)
 		p.Source = fv.FleetSource_FLEET_SOURCE_INSTALLED
-		p.Release = store.FleetRelease{Contract: "unit", Change: "unit/print", Repository: f.repo, Command: "Install", Position: 1, Commit: release, Version: 1, Plan: 1}
+		p.Release = store.FleetRelease{
+			Contract:   "unit",
+			Change:     "unit/print",
+			Repository: f.repo,
+			Command:    "Install",
+			Position:   1,
+			Commit:     release,
+			Version:    1,
+			Plan:       1,
+		}
 		policyDelivery(t, st, file, p.Release)
 	} else {
 		code = release
@@ -152,13 +212,35 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 	}
 	sel := fleet.Selection{Repository: f.repo, CommonDir: p.CommonDir, CodeCommit: code, RequiredSource: p.Source,
 		InstalledCommit: p.Release.Commit, RequiredProfile: "print"}
-	limit := fleetinstall.Limits{Code: []string{"lock", "text", fleet.DeclarationPath}, Comparison: []string{"lock"},
-		Site: []string{"private/raw"}, Devices: []string{"card"}, Portable: []string{"page"}, Edits: []string{"text"},
+	limit := fleetinstall.Limits{
+		Code:       []string{"lock", "text", fleet.DeclarationPath},
+		Comparison: []string{"lock"},
+		Site:       []string{"private/raw"},
+		Devices:    []string{"card"},
+		Portable:   []string{"page"},
+		Edits:      []string{"text"},
 		Redactions: [][]byte{[]byte("GAME-CANARY"), []byte("SECRET-CANARY")},
-		Outputs:    fleet.Outputs{Paths: []string{"proof"}, MaxBytes: 32, Return: fleet.DeliveryLocal, Dump: fleet.DeliveryDeny}}
+		Outputs: fleet.Outputs{
+			Paths:    []string{"proof"},
+			MaxBytes: 32,
+			Return:   fleet.DeliveryLocal,
+			Dump:     fleet.DeliveryDeny,
+		},
+	}
 	f.job.Scope = fleetinstall.Scope{Outputs: limit.Outputs, Devices: []string{"card", "other"}}
-	f.job.Source = ft.SourceInputs{BaseCommit: base, Portable: []ft.FileData{{Path: "page", Mode: 0100644, Data: []byte("public")}}}
-	f.job.Scope.Objects = append(f.job.Scope.Objects, fleetinstall.PinMaterial(ft.Material{Use: ft.Portable, Object: fleet.SnapshotObject{Path: "page", Mode: 0100644, Kind: "blob", Data: []byte("public")}}))
+	f.job.Source = ft.SourceInputs{
+		BaseCommit: base,
+		Portable:   []ft.FileData{{Path: "page", Mode: 0100644, Data: []byte("public")}},
+	}
+	f.job.Scope.Objects = append(
+		f.job.Scope.Objects,
+		fleetinstall.PinMaterial(
+			ft.Material{
+				Use:    ft.Portable,
+				Object: fleet.SnapshotObject{Path: "page", Mode: 0100644, Kind: "blob", Data: []byte("public")},
+			},
+		),
+	)
 	git := fleet.OnOrigin(f.host)
 	_, err := git.Snapshot(t.Context(), fleet.SnapshotRequest{Selection: sel, Tree: ".", BaseCommit: base,
 		Approve: func(_ context.Context, obj fleet.SnapshotObject) error {
@@ -168,7 +250,10 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 			} else if obj.Commit == code {
 				use = ft.Code
 			}
-			f.job.Scope.Objects = append(f.job.Scope.Objects, fleetinstall.PinMaterial(ft.Material{Use: use, Object: obj}))
+			f.job.Scope.Objects = append(
+				f.job.Scope.Objects,
+				fleetinstall.PinMaterial(ft.Material{Use: use, Object: obj}),
+			)
 			return nil
 		}})
 	if err != nil {
@@ -185,9 +270,26 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 	runner := &fv.FleetComponent{Version: "v1", Sha256: policyHash("runner")}
 	pins := fleet.ExecutionPins{Runner: runner, Policy: policy, Capabilities: caps, Helper: runner}
 	f.runtime = fleetinstall.Runtime{Commit: release, Pins: pins}
-	f.job.Binding = fleet.Binding{Checkout: fleet.Checkout{Host: origin.Name, BootID: origin.BootID, Mapping: origin.Mapping, Directory: f.repo, Comparison: base},
-		Selection: sel, RequestID: "work", Arrived: time.Unix(100, 0), Argv: argv, Origin: origin.Machine,
-		Keys: []*fv.FleetWorkKey{{Repository: f.repo, WorkId: "job", Kind: fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND}}, Runner: runner, Policy: policy, Capabilities: caps}
+	f.job.Binding = fleet.Binding{
+		Checkout: fleet.Checkout{
+			Host:       origin.Name,
+			BootID:     origin.BootID,
+			Mapping:    origin.Mapping,
+			Directory:  f.repo,
+			Comparison: base,
+		},
+		Selection: sel,
+		RequestID: "work",
+		Arrived:   time.Unix(100, 0),
+		Argv:      argv,
+		Origin:    origin.Machine,
+		Keys: []*fv.FleetWorkKey{
+			{Repository: f.repo, WorkId: "job", Kind: fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND},
+		},
+		Runner:       runner,
+		Policy:       policy,
+		Capabilities: caps,
+	}
 	f.req, err = (fleet.LocalBinder{Resolver: git}).Bind(t.Context(), f.job.Binding)
 	if err != nil {
 		t.Fatal(err)
@@ -195,25 +297,53 @@ func newPolicyFixture(t *testing.T, installed bool) *policyFixture {
 	if err = st.SaveFleetRequest(t.Context(), f.req); err != nil {
 		t.Fatal(err)
 	}
-	f.site = PolicyEndpoint{Route: fleetinstall.RouteBinding{Endpoint: fleetinventory.Endpoint{Host: origin, Local: true, Helper: runner}, Pins: pins,
-		Authenticate: func() (fleetinstall.ServiceIdentity, bool) {
-			f.contacts++
-			return fleetinstall.ServiceIdentity{}, false
-		}},
-		Local: fleetinstall.LocalPolicy{Limits: limit, Site: map[string]ft.LocalInput{"opaque": {Target: "private/raw", Path: "/private/file", SHA256: policyHash("private")}},
+	f.site = PolicyEndpoint{
+		Route: fleetinstall.RouteBinding{
+			Endpoint: fleetinventory.Endpoint{Host: origin, Local: true, Helper: runner},
+			Pins:     pins,
+			Authenticate: func() (fleetinstall.ServiceIdentity, bool) {
+				f.contacts++
+				return fleetinstall.ServiceIdentity{}, false
+			},
+		},
+		Local: fleetinstall.LocalPolicy{
+			Limits: limit,
+			Site: map[string]ft.LocalInput{
+				"opaque": {Target: "private/raw", Path: "/private/file", SHA256: policyHash("private")},
+			},
 			Devices: map[string][]string{"card": {"/dev/one"}, "other": {"/dev/two"}},
-			Tool:    ft.ToolConfig{Entry: "print", LockSHA256: policyHash("old-lock"), ClosureSHA256: policyHash("export"), Runner: runner, TrustDomain: "private"}}}
-	r := ReleasePolicy{Store: st,
+			Tool: ft.ToolConfig{
+				Entry:         "print",
+				LockSHA256:    policyHash("old-lock"),
+				ClosureSHA256: policyHash("export"),
+				Runner:        runner,
+				TrustDomain:   "private",
+			},
+		},
+	}
+	r := ReleasePolicy{
+		Store:      st,
 		Deployment: func(context.Context) (fleetinstall.Deployment, string, error) { return f.d, release, nil },
 		Origin:     func(context.Context, string) (fleet.Authority, hostexec.Host, error) { return origin, f.host, nil },
 		Job:        func(context.Context, string) (fleetinstall.Job, error) { return f.job, nil },
 		Topology: func(context.Context, string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
-			return []fleetinventory.Path{{Reach: fleet.Reach{Origin: origin.Machine, Destination: origin.Machine, Route: fleet.Route{Class: "lab", Name: "press"}}}}, []PolicyEndpoint{f.site}, nil
+			return []fleetinventory.Path{
+				{
+					Reach: fleet.Reach{
+						Origin:      origin.Machine,
+						Destination: origin.Machine,
+						Route:       fleet.Route{Class: "lab", Name: "press"},
+					},
+				},
+			}, []PolicyEndpoint{
+				f.site,
+			}, nil
 		},
 		Intent: func(context.Context, *wire.Fence) (ft.Intent, error) {
 			f.contacts++
 			return ft.Intent{}, errors.New("unexpected route")
-		}}
+		},
+	}
 	f.services, err = r.Derive(func(context.Context, string) (fleetinstall.Runtime, error) { return f.runtime, nil }, f)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +361,8 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := in.Endpoints[0].Policy
-			if f.prepares != 1 || len(p.Devices) != 1 || len(p.Devices["card"]) != 1 || p.Tool.Project == "" || len(p.Redactions) != 4 {
+			if f.prepares != 1 || len(p.Devices) != 1 || len(p.Devices["card"]) != 1 || p.Tool.Project == "" ||
+				len(p.Redactions) != 4 {
 				t.Fatal("missing device, cache, redaction or tool policy")
 			}
 			switch name {
@@ -243,8 +374,10 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 				return
 			case "released-ref":
 				t.Log("authorized untagged command release with older code")
-				if in.Resolution.Code.Commit == in.Resolution.Declaration.Commit || in.Resolution.Declaration.Commit != f.runtime.Commit ||
-					in.Request.Pins.DeclarationRef != fleet.InstalledRef || in.Request.Pins.LockSha256 != policyHash("old-lock") {
+				if in.Resolution.Code.Commit == in.Resolution.Declaration.Commit ||
+					in.Resolution.Declaration.Commit != f.runtime.Commit ||
+					in.Request.Pins.DeclarationRef != fleet.InstalledRef ||
+					in.Request.Pins.LockSha256 != policyHash("old-lock") {
 					t.Fatal("lost independent pins")
 				}
 				origin, readErr := f.services.origins(ctx, "press", f.repo)
@@ -253,7 +386,8 @@ func TestFleetR9_ReleasePolicy(t *testing.T) {
 				}
 				return
 			case "later-project":
-				if in.Resolution.Source != fv.FleetSource_FLEET_SOURCE_PROJECT || in.Resolution.Code.Commit != in.Resolution.Declaration.Commit {
+				if in.Resolution.Source != fv.FleetSource_FLEET_SOURCE_PROJECT ||
+					in.Resolution.Code.Commit != in.Resolution.Declaration.Commit {
 					t.Fatal("joined wrong project")
 				}
 				return
@@ -314,9 +448,22 @@ func checkPolicySite(t *testing.T, f *policyFixture, in fleetinventory.Installat
 	profile := in.Resolution.Manifest.Profiles["print"]
 	profile.Toolchain.LockSHA256 = f.req.Pins.LockSha256
 	route := profile.Routes[0]
-	site := fleetinstall.SiteWork{Deployment: f.d, Origin: origin, Job: f.job, Resolution: in.Resolution,
-		Local: f.site.Local, Endpoint: ft.Endpoint{Worker: origin},
-		Candidate: fleet.Candidate{RequestID: "work", Profile: profile, Origin: origin.Machine, Destination: origin.Machine, Route: route, DeviceIDs: []string{"card"}}}
+	site := fleetinstall.SiteWork{
+		Deployment: f.d,
+		Origin:     origin,
+		Job:        f.job,
+		Resolution: in.Resolution,
+		Local:      f.site.Local,
+		Endpoint:   ft.Endpoint{Worker: origin},
+		Candidate: fleet.Candidate{
+			RequestID:   "work",
+			Profile:     profile,
+			Origin:      origin.Machine,
+			Destination: origin.Machine,
+			Route:       route,
+			DeviceIDs:   []string{"card"},
+		},
+	}
 	reads := 0
 	authority := fleetinstall.Site{Read: func(context.Context, string, fleet.Route) (fleetinstall.SiteWork, error) {
 		reads++
@@ -325,7 +472,8 @@ func checkPolicySite(t *testing.T, f *policyFixture, in fleetinventory.Installat
 	lease := &fv.FleetLease{Machine: origin.Machine, DeviceIds: []string{"card"}}
 	grant := ft.Grant{Request: f.req, Lease: &fv.FleetRecord{Body: &fv.FleetRecord_Lease{Lease: lease}}}
 	access, err := authority.Current(t.Context(), grant, route)
-	if err != nil || access.Policy.AllowSource == nil || access.Policy.Tool.Project != in.Endpoints[0].Policy.Tool.Project {
+	if err != nil || access.Policy.AllowSource == nil ||
+		access.Policy.Tool.Project != in.Endpoints[0].Policy.Tool.Project {
 		t.Fatalf("destination approval: %v", err)
 	}
 	site.Local.Limits.Outputs.MaxBytes--
