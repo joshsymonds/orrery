@@ -166,8 +166,14 @@ type Application struct {
 	Write    Append
 }
 
-// ApplicationService rechecks authority and returns the committed R1 result and receipt.
+// ApplicationService commits and validates receiving results.
 type ApplicationService interface {
+	// Check verifies the consuming actor's authority for the applied result ID
+	// and exact receiver, including its slot. It re-resolves live receiving
+	// inputs before allowing use. Only nil permits consumption.
+	Check(ctx context.Context, auth RunAuthority, actor, appliedResultID string, receiver *v1.ProofRecord_Consumer) error
+
+	// Apply rechecks authority and returns the committed R1 result and receipt.
 	Apply(context.Context, RunAuthority, Application) (*Record, Receipt, error)
 }
 
@@ -256,6 +262,11 @@ var _ Responder = UnavailableRuns{}
 func (UnavailableRuns) Decide(context.Context, Judgment) (*Record, error) { return nil, ErrUnavailable }
 
 var _ ApplicationService = UnavailableRuns{}
+
+// Check grants no credit.
+func (UnavailableRuns) Check(context.Context, RunAuthority, string, string, *v1.ProofRecord_Consumer) error {
+	return ErrUnavailable
+}
 
 // Apply issues no result or receipt.
 func (UnavailableRuns) Apply(context.Context, RunAuthority, Application) (*Record, Receipt, error) {
