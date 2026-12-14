@@ -510,3 +510,38 @@ func TestPlacedGateRunRunsRouteArgvAndSetsMachine(t *testing.T) {
 		t.Errorf("error %q does not name runner gamma", err)
 	}
 }
+
+func TestRemoteOnlyNodeAndReproduction(t *testing.T) {
+	t.Parallel()
+	repo, base := placeBase(t)
+	f := placeNodeSetup(t, repo, base, grants.Candidate{})
+	_, err := f.st.AnswerEpic(t.Context(), placeEpic, "placement-remote-only", "Remote verification only.", store.Maker{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.checks.Run(t.Context(), store.NodeCheck{
+		ID: nodeCheckID, Epic: placeEpic, Path: "repro R1", Revision: base, Argv: placeGateArgv(), Limit: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeCheckEnded(t, f.ended)
+	got := nodeCheckStored(t, f.st)
+	if got.Stdout != "" || !strings.Contains(got.NotRun, "remote-only") {
+		t.Errorf("local fallback ran or missing explanation: %+v", got)
+	}
+	requests := f.pools.requested()
+	if len(requests) != 1 || !requests[0].RemoteOnly || len(requests[0].Routes) != 2 {
+		t.Fatalf("missing restricted reproduction routes: %+v", requests)
+	}
+}
+
+func TestRemoteOnlyRejectsLocalGrant(t *testing.T) {
+	t.Parallel()
+	c := gateCourse{req: grants.Request{Host: placeHostName, RemoteOnly: true, Routes: wantRoutes()}}
+	for _, placed := range []grants.Candidate{{}, {Machine: placeHostName, Runner: "alpha", Address: "self"}, {Machine: "other"}} {
+		if _, err := c.place(grants.Grant{Placed: placed}); err == nil {
+			t.Errorf("accepted %+v", placed)
+		}
+	}
+}

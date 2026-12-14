@@ -337,7 +337,7 @@ func Plan(
 			continue
 		}
 		if request.RemoteOnly && len(request.Candidates) == 0 {
-			decision.waitFor(request, WaitRemote, "")
+			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitRemote})
 			continue
 		}
 		if reason := ledgers.refusal(request); reason != "" {
