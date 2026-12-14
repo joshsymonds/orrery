@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -19,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	publicv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -151,6 +153,57 @@ func (r *evidenceKillRig) steps() enginev1connect.StepsClient {
 	return enginev1connect.NewStepsClient(r.f.client, cli.SessionBaseURL)
 }
 
+// seedEvidenceDirector dates the working conversation to the freshly created repository, not the legacy agreement.
+// Otherwise the daemon's first tidy can prune the idle Director before Plan preparation resolves its caller.
+func seedEvidenceDirector(t *testing.T, st *store.Store, repo string) string {
+	t.Helper()
+	info, err := os.Stat(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := store.EngineAdd{ID: "evidence-director", Dir: repo, State: "idle", Host: testHost}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{writer}, info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	return writer.ID
+}
+
+func TestEvidenceDirectorSurvivesPrune(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "store.db"), storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	repo := t.TempDir()
+	activity := time.Unix(evidenceKillAt, 0).Add(store.EventRetention + time.Second)
+	if err := os.Chtimes(repo, activity, activity); err != nil {
+		t.Fatal(err)
+	}
+	director := seedEvidenceDirector(t, st, repo)
+	control := store.EngineAdd{ID: "stale-control", Dir: repo, State: "idle", Host: testHost}
+	if err := st.ApplyEngine(ctx, []store.EngineOp{control}, time.Unix(evidenceKillAt, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Prune(ctx, activity); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok, err := st.CallerSession(ctx, store.EpicCaller{Session: control.ID}); err != nil || ok || id != "" {
+		t.Fatalf("stale control after prune: CallerSession = %q, %t, %v", id, ok, err)
+	}
+	t.Log("Prune removed the stale control")
+	id, ok, err := st.CallerSession(ctx, store.EpicCaller{Session: director})
+	if err != nil || !ok || id != "evidence-director" {
+		t.Fatalf("Director after prune: CallerSession = %q, %t, %v", id, ok, err)
+	}
+	t.Logf("CallerSession resolved %s after prune", id)
+}
+
 // seedAgreement writes the exact legacy body while orreryd is offline, with the live conversation as writer.
 func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicContract {
 	t.Helper()
@@ -200,20 +253,61 @@ func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicC
 	return contract
 }
 
+// heldDirector checks the process generations recorded for this exact session, not just a PID
+// from the repository (a resumed fake writes the same files and restores its reply counter).
+func (r *evidenceKillRig) heldDirector(t *testing.T, id, stage string) holder.Pids {
+	t.Helper()
+	h := r.f.historyOf(t, id)
+	pids, err := holder.ReadPids(filepath.Join(r.stateDir, "holders", id))
+	if err != nil {
+		t.Fatalf("%s Director %s state=%s reason=%q: %v", stage, id, h.State, h.Reason, err)
+	}
+	pid := fakeClaudePID(t, r.repo)
+	t.Logf("%s Director=%s state=%s reason=%q holder=%d@%s child=%d@%s fake=%d", stage, id, h.State, h.Reason,
+		pids.Holder, pids.HolderStart, pids.Child, pids.ChildStart, pid)
+	if h.State != "working" || h.Reason != "" || !hasBlock(h, "fake trickle 1.1") || pid != pids.Child {
+		t.Fatalf("%s Director %s lost held turn", stage, id)
+	}
+	if running, err := holder.Running(pids.Holder, pids.HolderStart); err != nil || !running {
+		t.Fatalf("%s holder running=%t: %v", stage, running, err)
+	}
+	if running, err := holder.Running(pid, pids.ChildStart); err != nil || !running {
+		t.Fatalf("%s child running=%t: %v", stage, running, err)
+	}
+	return pids
+}
+
 // createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
 // its one Requirement and pins the repository's workflow; its evidence is the committed README.
 func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	t.Helper()
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	director := r.f.start(t, r.repo, "hello")
-	r.f.waitForBlock(t, director, "fake reply 1")
-	pid := fakeClaudePID(t, r.repo)
-	// A clean stop leaves the session holder running. Wait for readoption before proposing the Plan.
+	// Hold turn one at a block boundary. A completed reply leaves no work holding the
+	// process, and Say can race asynchronous host adoption and resume a new child.
+	dirs := []string{r.repo}
+	paceStreams(t, dirs, 1)
+	director := r.f.start(t, r.repo, engineStreamPrompt)
+	r.f.waitForBlock(t, director, "fake trickle 1.1")
+	original := r.heldDirector(t, director, "before stop")
+	check := func(stage string) {
+		t.Helper()
+		if got := r.heldDirector(t, director, stage); got != original {
+			t.Fatalf("%s Director %s changed generation: %+v, want %+v", stage, director, got, original)
+		}
+	}
 	wantExit(t, daemon.stop(t), 0)
+	check("after stop")
 	contract := r.seedAgreement(t, director)
 	daemon = r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	wantExit(t, r.f.untilHeld(t, "session", "say", director, "again"), 0)
-	r.f.waitForBlock(t, director, "fake reply 2")
+	check("restart")
+
+	// Only the restarted daemon can record this next block from the still-open turn.
+	// No session command can start a replacement while we wait for readoption.
+	paceStreams(t, dirs, 2)
+	r.f.waitForBlock(t, director, "fake trickle 1.2")
+	check("readopted")
+	t.Logf("readoption handshake: Director=%s child=%d@%s streamed 1.1 -> 1.2",
+		director, original.Child, original.ChildStart)
 
 	contract.Id = evidenceKillEpic
 	spec, err := protojson.Marshal(contract)
@@ -239,7 +333,7 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 		t.Fatalf("plan decisions = %v, want Director %s", decisions, director)
 	}
 	proposed := decisions[0].GetSession()
-	requireProcessRunning(t, pid)
+	check("proposal")
 	r.beginDelivery(t, client, plan.Msg.GetRecord().GetPlan().GetRevision())
 	epic := r.epicRecord(t)
 	if got := epic.GetWorkflow().GetName(); got != evidenceKillWorkflow {
@@ -249,7 +343,9 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	if prepared != proposed {
 		t.Fatalf("prepared steerer = %q, want proposing Director %q", prepared, proposed)
 	}
-	requireProcessRunning(t, pid)
+	paceStreams(t, dirs, 3)
+	r.f.waitForBlock(t, director, "fake trickle 1.3")
+	check("prepared")
 	t.Logf("director held through preparation: proposal=%s prepared=%s", proposed, prepared)
 	r.f.stopScoped(t, director, r.repo)
 	return daemon
