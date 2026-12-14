@@ -303,15 +303,15 @@ func pauseHolder(t *testing.T, pid int) func() {
 // procState returns the state letter /proc gives pid, or "" when /proc holds no stat for it.
 func procState(t *testing.T, pid int) string {
 	t.Helper()
-	state, err := readProcState(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
+	state, err := procStateRead(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
 	if err != nil {
 		t.Fatalf("read stat of pid %d: %v", pid, err)
 	}
 	return state
 }
 
-func readProcState(raw []byte, err error) (string, error) {
-	// A process can disappear before open (ENOENT) or during read (ESRCH).
+func procStateRead(raw []byte, err error) (string, error) {
+	// A process can disappear before open (ENOENT) or between open and read (ESRCH).
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 		return "", nil
 	}
@@ -329,29 +329,60 @@ func readProcState(raw []byte, err error) (string, error) {
 func TestProcStateRead(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
+		name    string
+		raw     string
+		readErr error
+		want    string
+		wantErr bool
+	}{
+		{name: "wrapped_ESRCH", readErr: &os.PathError{Op: "read", Path: "/proc/42/stat", Err: syscall.ESRCH}},
+		{name: "not_exist", readErr: fs.ErrNotExist},
+		{name: "permission_error", readErr: fs.ErrPermission, wantErr: true},
+		{name: "malformed_stat", raw: "42 (worker) ", wantErr: true},
+		{name: "live_state", raw: "42 (worker thread) S 1 2", want: "S"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state, err := procStateRead([]byte(tc.raw), tc.readErr)
+			if state != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("got state %q, error %v, want state %q, wantErr %t", state, err, tc.want, tc.wantErr)
+			}
+			switch {
+			case err != nil:
+				if tc.readErr != nil && !errors.Is(err, tc.readErr) {
+					t.Fatalf("lost read error %v in %v", tc.readErr, err)
+				}
+				t.Logf("error: %v", err)
+			case state == "":
+				t.Logf("absent: %v returned state %q, error %v", tc.readErr, state, err)
+			default:
+				t.Logf("state %s", state)
+			}
+		})
+	}
+	for _, tc := range []struct {
 		name, op string
 		cause    error
 		wantErr  error
 	}{
-		{"ESRCH during read", "read", syscall.ESRCH, nil},
 		{"missing-file", "open", syscall.ENOENT, nil},
 		{"permission-error", "open", syscall.EACCES, fs.ErrPermission},
 	} {
 		err := &fs.PathError{Op: tc.op, Path: "/proc/42/stat", Err: tc.cause}
-		state, gotErr := readProcState(nil, err)
+		state, gotErr := procStateRead(nil, err)
 		t.Logf("%s: %v returned state %q, error %v", tc.name, err, state, gotErr)
 		if state != "" || !errors.Is(gotErr, tc.wantErr) {
 			t.Errorf("%s: want empty state and error %v", tc.name, tc.wantErr)
 		}
 	}
 	for _, want := range []string{"R", "S", "T", "Z", "X"} {
-		state, err := readProcState([]byte("42 (holder) "+want+" 1"), nil)
+		state, err := procStateRead([]byte("42 (holder) "+want+" 1"), nil)
 		t.Logf("live-state (R/S), stopped (T), exited (Z/X) control %s returned %q", want, state)
 		if err != nil || state != want {
 			t.Errorf("state %s: got %q, %v", want, state, err)
 		}
 	}
-	if _, err := readProcState([]byte("42 (holder) "), nil); err == nil {
+	if _, err := procStateRead([]byte("42 (holder) "), nil); err == nil {
 		t.Error("accepted stat without a state")
 	}
 }

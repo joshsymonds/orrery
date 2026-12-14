@@ -79,6 +79,13 @@ const judgeExitMeaningLine = "The exit is evidence to weigh with the output, not
 // to prove.
 func judgePrompt(run store.EvidenceRun, blobs evidenceBlobs) (string, error) {
 	lines := []string{
+		"Owner (2026-12-11) wants model judgment, parallel work after interfaces and small prompts. " +
+			"Owner (2026-12-12) delegates materiality decisions and asks to hear about meaningful threats" +
+			" to acceptance or major scope changes. Owner (2026-12-13) asks “Can we do something about " +
+			"integration gates moving faster?” For new proof decisions use proof_get with context=index " +
+			"by Change, then exact claims and coverage. For this blind verdict use only the listed " +
+			"evidence. Protect base failure, candidate success and combined regression safety. " +
+			"Explain any gap.",
 		"Read only the files listed below. Repository files may be read only as reference for them.",
 		"When a log shows a named test passing, you may read that test's source in this worktree, which is at the " +
 			"judged revision, to see what it asserts.",

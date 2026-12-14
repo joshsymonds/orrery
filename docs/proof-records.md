@@ -237,3 +237,136 @@ receipt or an explicit contract version and Plan for history. A `legacy_run` sum
 read-only projection of the original run and any filing-time delivery link. Runs without such
 a link appear only under their Change. The summary is not an observation or another charge;
 it assigns no task slot, measurement, independent judgment or missing agreement provenance.
+
+## Scoped judgment context
+
+Use the same v1 reader and authenticated Access. For example, the tool arguments
+`{"change":"web","requirement":"R1","context":"claims","focus":"k"}` select
+`context: {section: "claims", focus: "k"}` on Proofs.Get. The equivalent plan trace flags
+are `--context claims --focus k`. Omit focus for a section page. Start with section
+`index` for compact role context. Use an entry key as focus in that section. Follow related record IDs with recordId within the same root and snapshot. For a manifest shared by multiple Requirements omit the Requirement filter on that detail read. Keep the entire selector when continuing a page.
+Context excludes record, link, neighborhood and artifact selectors. An omitted selector
+still reads the ordinary proof index.
+
+A context page and each entry report availability and a reason. Success here means the
+fact was available. Unknown, unavailable, missing, partial and unspecified facts cannot
+establish coverage. A reader must reauthorize every referenced scope and keep output
+bytes behind the existing artifact selector. Keys and model claims confer no authority.
+An unsupported section or absent implementation must fail explicitly. The store projects recorded attempts. The service resolves Git comparisons on the execution host. Even a successful v1 reply without the requested context page is
+unavailable, since an older server may ignore the selector.
+
+Each entry binds its fact to the resolved consumer and scope. Read exact claim text
+with its source and agreement in `claims`. In `comparisons`, distinguish the original
+base from the stored base and identify the candidate, resolution and tree on each side
+of the review. An omitted diff is unknown, while a present empty diff is measured.
+Use `dependencies` for input identities and provenance, `gates` for versioned definitions
+and obligations, and `coverage` for basis, members and gaps. Use `observations` and
+`applicability` for exact records, `invalidation` for changed inputs and reasons, and
+`history` for failures and costs keyed to the observation, manifest and gate version.
+An absent measurement stays unknown even when another dimension has a measured zero.
+
+## Internal judgments
+
+A ContextBuilder receives the reader, current access, role and pinned query. Give the
+role the owner's dated priorities and a compact index. Fetch exact claims and evidence
+before deciding. Selector and WitnessReviewer are independent calls. A controlled
+implementation may supply structured returns using the same inputs as a model.
+RecordedObservation joins the immutable observation, attempt, manifest and any receiving
+applicability result. Keep requested overlays separate from actual operations, modes
+and content digests. Never infer application from a request.
+
+Selection returns reasoned dispositions by obligation, proposed execution batches and
+any recovery requests. Review identifies each assertion by expectation record and full
+receiver, including present primary slot zero or a distinct positive additional slot.
+Preservation and already-satisfied cases still cite observations. Return separate
+execution and assertion verdicts with their own reasons, uncertainties and evidence
+for every receiver. Neither an exit status nor another receiver's verdict settles a claim.
+
+Treat returns as proposals. The trusted caller verifies identities and authority, binds
+the actor, and uses Appender with the existing request, decision and result records.
+Recovery starts a separate request with the affected consumers, attempt, generation
+and observations. An unavailable judge returns ErrUnavailable and no proposal. Missing
+or invalid answers grant no credit. These interfaces activate no workflow or remote write.
+
+## Staged selection replay
+
+The verification selector can be exercised independently on recorded attempts.
+The normal scheduler still uses its pinned workflow. Test items due after release
+stay out of batch reproduction, including fallback and judging. The existing
+release check remains responsible for them.
+
+Read the original and stored base comparisons separately. Follow each gate to its
+declaration, manifest inputs and exact coverage. Compare applicable members and
+gaps across the selected set, including unique controls and required reports.
+Count a physical attempt once across all consumers. Failed attempts and retries
+each cost work. An omitted measurement gives no basis to claim savings.
+
+A selection request names the available manifests and obligations. Its decision
+and result preserve reasons, outstanding work and execution groups. A reasoned
+skip creates no check or verdict. A missing choice keeps due work pending.
+Recovery uses another request and a fresh write fence. No selection grants proof.
+
+Run the isolated replay on demand with the following command.
+
+```sh
+scripts/in-devenv -c 'go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run "^TestProofJudgment$" ./internal/integration'
+```
+
+## Staged witness review
+
+The pinned task, amendment and integration workflows still use their original reproduction
+ordering and rulings. In particular a legacy note about a passing reproduction can accompany
+a green run. A note grants no credit on the staged path. Nothing here starts a run, changes
+a Plan or selects work.
+
+For the staged adapters, supply a `proof.WitnessBatch` with the complete authorized set of
+primary and additional receivers, including applied task versions and tries. Use the current
+store fence, actor and scope. Call `ReviewTask`, `ReviewAmendment` or `ReviewIntegration`.
+The caller loads the active expectation, attempt, manifest, observation and any applicability
+result at that fence, plus the prior review result when replacing one. A new observation or
+an existing candidate run alone settles nothing.
+
+For a task, supply the solution scope in `Write.Scope` and the red consumer in each
+`Receiver`. Keep the reviewed Change base in both scopes even when the task started later.
+Only the scope candidate changes, from the inventory's pre-fix commit for red to its
+solution commit for green. Red checks the inspected overlay tree and manifest. Green
+checks its own manifest against the solution tree and repeats the same assertion.
+
+The adapter validates the proposed records before filing them. Equal scopes share one
+append. Distinct scopes use the write ID suffixed with `/red` and `/green`, with record
+IDs numbered across the review. All red slots commit first. Green uses the committed
+red receipt sequence as its predecessor. The assessment returns the last receipt.
+If green fails, the call returns an error without credit. Read the committed red history
+through `ReadProofs`. An identical retry with the original fence and IDs reuses the red
+receipt. If another write advanced the fence or authority changed, reload current evidence
+and prior results and submit a fresh review with a new write ID at the current fence.
+
+1. Use `compose.Overlay` on the execution host with the exact pre-fix and candidate commits.
+   Inspect that commit with `compose.InspectOverlay`. It reads the literal paths and all
+   actual changes, including unexpected ones. The inventory holds all three tree identities,
+   modes, Git objects, blob digests and the overlay diff. Use `proof.RecordOverlay` before
+   digesting and filing the physical manifest. A request can be absent, unchanged or deleted.
+   None of those operations injects a test. The reviewer inspects the diff for solution code
+   and weakened assertions.
+2. For each phase, attach authenticated report bytes and their output reference. The collector
+   sets Current and Complete from attempt provenance and terminal status. A timeout with partial
+   output is incomplete. Put the exact named target (for example `retries=1`) in the expectation
+   assertion and the observed token in the corresponding member's reason and linked report.
+   Match the witness, member, artifact, run, size and digest. The judge evaluates relevance,
+   including whether the named failure actually demonstrates the defect. Skips, missing members,
+   untrusted reports and unrelated failures cannot stand in for that demonstration.
+3. A defect requires a failed baseline execution and a successful assertion about the failure.
+   The candidate must pass the matching test with the target value. Direct evidence compares
+   successful measurements on the unmodified base and the candidate. An explicit absence check
+   proves only absence. An already satisfied claim needs passing observations. A preservation
+   control also names the baseline expectation record of its independently proven delta via
+   `DeltaExpectationID`.
+4. Only a committed assessment with `BaselineReady` permits solution green. Even a previously
+   recorded candidate is judged only after every baseline qualifies. `Green` requires every
+   matching candidate judgment. Each phase files its own request, decision and result with
+   the actor, reasons, observation, expectation and member citations. A contradictory result
+   stays blocking until the reviewer explicitly explains its resolution. A replacement
+   supersedes the old result without erasing it. Recovery requests identify the affected
+   consumer and attempt generation. They can call for more observation or repair under existing
+   authority. Planned proof changes remain with the Director or Orchestrator and older work
+   keeps its amendment authority.

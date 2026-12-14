@@ -29,6 +29,8 @@ type ProofQuery struct {
 	Snapshot      string `json:"snapshot,omitempty"`
 	Continuation  string `json:"continuation,omitempty"`
 	PageSize      uint32 `json:"pageSize,omitempty"`
+	Context       string `json:"context,omitempty"`
+	Focus         string `json:"focus,omitempty"`
 	RecordID      string `json:"recordId,omitempty"`
 	LinkID        string `json:"linkId,omitempty"`
 	Links         string `json:"links,omitempty"`
@@ -48,7 +50,7 @@ func proofTool(client orreryv1connect.ProofsClient) (Tool, error) {
 		Name:        "proof_get",
 		Step:        true,
 		InputSchema: schema,
-		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. A claim is not a run.",
+		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. A claim is not a run.",
 		Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 			var q ProofQuery
 			if err := decodeArguments(call.Arguments, &q); err != nil {
@@ -75,6 +77,9 @@ func (q ProofQuery) Read(ctx context.Context, client orreryv1connect.ProofsClien
 	response, err := client.Get(ctx, connect.NewRequest(req))
 	if err != nil {
 		return "", fmt.Errorf("proof_get: %w", err)
+	}
+	if response == nil || response.Msg == nil || !proof.ContextAnswered(req, response.Msg) {
+		return "", proof.ErrUnavailable
 	}
 	data, err := protojson.Marshal(response.Msg)
 	if err != nil {
@@ -123,8 +128,8 @@ func populated(values ...string) int {
 	return count
 }
 
-func (q ProofQuery) selectDetail(req *v1.ProofsGetRequest) error {
-	if populated(q.RecordID, q.LinkID, q.Links, q.ObservationID) > 1 {
+func (q ProofQuery) validateSelectors() error {
+	if populated(q.Context, q.RecordID, q.LinkID, q.Links, q.ObservationID) > 1 {
 		return errors.New("choose only one proof selector")
 	}
 	if q.Reverse && q.Links == "" {
@@ -133,7 +138,21 @@ func (q ProofQuery) selectDetail(req *v1.ProofsGetRequest) error {
 	if q.ObservationID == "" && populated(q.Run, q.Kind, q.Name) > 0 {
 		return errors.New("run, kind and name require observationId")
 	}
+	if q.Focus != "" && q.Context == "" {
+		return errors.New("focus requires context")
+	}
+	return nil
+}
+
+func (q ProofQuery) selectDetail(req *v1.ProofsGetRequest) error {
+	if err := q.validateSelectors(); err != nil {
+		return err
+	}
 	switch {
+	case q.Context != "":
+		req.Selector = &v1.ProofsGetRequest_Context{
+			Context: &v1.ProofsGetRequest_ContextSelector{Section: q.Context, Focus: q.Focus},
+		}
 	case q.RecordID != "":
 		req.Selector = &v1.ProofsGetRequest_RecordId{RecordId: q.RecordID}
 	case q.LinkID != "":

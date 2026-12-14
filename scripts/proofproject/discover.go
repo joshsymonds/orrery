@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Execute) (Result, error) {
+	run := commands(ctx, execute)
+	result := &manifest{
+		Recipe: recipe.ID, Argv: recipe.Argv, Directory: recipe.Directory, DeclarationSha256: req.DeclarationSHA256,
+		Coverage:          &v1.ProofRecord_Coverage{Kind: req.Phase, Basis: req.Base},
+		RequestedOverlays: req.Manifest.GetRequestedOverlays(),
+	}
+	tree := inventory(run, req, result)
+	if err := runtimeInputs(run, req, result); err != nil {
+		return Result{}, err
+	}
+	if len(result.RequestedOverlays) > 0 &&
+		!slices.EqualFunc(
+			result.RequestedOverlays,
+			result.ActualOverlays,
+			func(a, b *v1.ProofRecord_Overlay) bool { return proto.Equal(a, b) },
+		) {
+		tree.unknown = true
+		result.Coverage.Gaps = append(result.Coverage.Gaps, "requested overlay differs from checkout")
+	}
+	scope := classify(tree.changes, tree.owners)
+	if tree.unknown {
+		scope.unknown = true
+		scope.gaps = append(scope.gaps, "unknown impact: incomplete checkout or selection base")
+	}
+	var graph importGraph
+	if recipe.Discovery[0].Kind == "go" {
+		var ok bool
+		graph, ok = dependencies(run, result)
+		if !ok {
+			scope.gaps = append(scope.gaps, "unknown Go importers: incomplete go list -test")
+			if recipe.ID == selectedRecipe {
+				scope.all = true
+			}
+		}
+	}
+	expected := scope.selectMembers(req, recipe, graph, result)
+	result.Coverage.Gaps = append(result.Coverage.Gaps, scope.gaps...)
+	if err := seal(req, expected, result); err != nil {
+		return Result{}, err
+	}
+	return Result{Manifest: result, Expected: expected}, nil
+}
+
+func dependencies(run query, result *manifest) (importGraph, bool) {
+	module, found := run("go", "list", "-m", "-f", "{{.Path}}")
+	listing, listed := run("go", "list", "-test", "-f", `{{.ImportPath}}|{{join .Deps " "}}`, "./...")
+	graph, parsed := parseGraph(strings.TrimSpace(module), listing)
+	ok := found && listed && parsed
+	if result.Recipe == selectedRecipe {
+		result.Dependencies = append(
+			result.Dependencies,
+			record(
+				"holdertest binary consumers",
+				fmt.Sprint(slices.Sorted(maps.Keys(graph.holders))),
+				"go list test variants importing internal/holdertest",
+				ok,
+			),
+			record(
+				"integration and tmuxconf binary readers",
+				"cmd/orrery -> internal/integration internal/tmuxconf; cmd/orreryd -> internal/integration",
+				"project reader mapping",
+				true,
+			),
+		)
+	}
+	result.Dependencies = append(
+		result.Dependencies,
+		record(
+			"production and test reverse imports",
+			digest(module+listing),
+			"go list -test ./... (includes holdertest binary consumers)",
+			ok,
+		),
+	)
+	return graph, ok
+}
+
+func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports importGraph, result *manifest) []Expected {
+	var packages []string
+	switch recipe.ID {
+	case selectedRecipe:
+		packages = scope.packages(imports)
+	case "go-whole":
+		packages = []string{allPackages}
+	}
+	expected := make([]Expected, 0, len(req.Expected))
+	for _, item := range req.Expected {
+		required := len(item.Tests) > 0 &&
+			(recipe.ID == selectedRecipe || recipe.ID == goWhole || recipe.ID == scanRecipe)
+		if !required && req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
+			!scope.applies(recipe.ID, item.Member, packages) {
+			result.SelectionBases = append(
+				result.SelectionBases,
+				&input{
+					Name:       item.Member,
+					State:      v1.ProofRecord_OUTCOME_NOT_APPLICABLE,
+					Provenance: "no changed input matched reader or package scope",
+				},
+			)
+			continue
+		}
+		if recipe.ID == scanRecipe {
+			scope.scan(recipe, &item, imports)
+		} else if len(packages) > 0 || required {
+			item.Packages = packages
+		}
+		result.Coverage.Members = append(result.Coverage.Members, item.Member)
+		expected = append(expected, item)
+	}
+	return expected
+}
+
+func (scope *impact) scan(recipe proof.Recipe, item *Expected, imports importGraph) {
+	for _, member := range recipe.Members {
+		if member.ID != item.Member {
+			continue
+		}
+		pkg, pattern, ok := strings.Cut(member.Selector, " ")
+		if !ok || !strings.HasPrefix(pkg, "./") {
+			return
+		}
+		item.Packages = []string{pkg}
+		names := item.Tests
+		item.Tests = []string{pattern}
+		for _, name := range names {
+			if name != pattern {
+				item.Tests = append(item.Tests, name)
+			}
+		}
+		if !imports.packages[pkg] {
+			scope.gaps = append(scope.gaps, "missing scan reader: "+pkg+" "+pattern)
+		}
+		return
+	}
+}
+
+func seal(req Request, expected []Expected, result *manifest) error {
+	data, err := json.Marshal(struct {
+		Pin      proof.Pin  `json:"pin"`
+		Expected []Expected `json:"expected"`
+	}{req.Pin, expected})
+	if err != nil {
+		return fmt.Errorf("encode discovery authority: %w", err)
+	}
+	result.Config = append(
+		result.Config,
+		record("review and selection", digest(string(data)), "reviewed pin and resolved expectations", true),
+	)
+	for _, group := range [][]*input{result.Environment, result.Toolchain, result.External, result.Dependencies, result.SelectionBases, result.Sources} {
+		for _, in := range group {
+			if in.State == v1.ProofRecord_OUTCOME_UNAVAILABLE {
+				result.Coverage.Gaps = append(result.Coverage.Gaps, "unavailable: "+in.Name)
+			}
+		}
+	}
+	encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(result)
+	if err != nil {
+		return fmt.Errorf("encode manifest: %w", err)
+	}
+	result.Digest = digest(string(encoded))
+	return nil
+}

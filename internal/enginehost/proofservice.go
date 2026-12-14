@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -23,10 +24,11 @@ type ProofReads interface {
 type proofService struct {
 	store *store.Store
 	reads ProofReads
+	hosts hostexec.Hosts
 }
 
 func newProofService(cfg ServeConfig) *proofService {
-	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs}
+	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs, hosts: cfg.Hosts}
 	// Serve can also be used with just the evidence runner, without Delivery mounted.
 	if runner, ok := cfg.Evidence.(*Evidence); ok && service.store == nil && runner != nil {
 		if backing, found := runner.store.(*store.Store); found {
@@ -58,7 +60,7 @@ func (s *proofService) Get(
 	if err != nil {
 		return nil, proofError(err)
 	}
-	if page == nil {
+	if page == nil || !proof.ContextAnswered(req.Msg, page) {
 		return nil, proofError(proof.ErrUnavailable)
 	}
 	if err = proof.CheckVersion(page.GetVersion()); err != nil {
@@ -80,7 +82,15 @@ func checkProofQuery(msg *v1.ProofsGetRequest) error {
 	if msg.GetContinuation() != "" && msg.GetSnapshot() == "" {
 		return proof.ErrStale
 	}
+	return checkProofSelector(msg)
+}
+
+func checkProofSelector(msg *v1.ProofsGetRequest) error {
 	switch msg.GetSelector().(type) {
+	case *v1.ProofsGetRequest_Context:
+		if msg.GetContext().GetSection() == "" {
+			return proof.ErrInvalid
+		}
 	case *v1.ProofsGetRequest_RecordId:
 		if msg.GetRecordId() == "" {
 			return proof.ErrInvalid

@@ -153,6 +153,7 @@ func continuePrompt(record store.DesignRecord, lines []store.DesignLogLine) stri
 			last.Words,
 		)
 	}
+	builder.WriteString("For exact evidence use proof_get with design and context=index. ")
 	builder.WriteString("Use plan_get by design for the agreement, Plan and proof. Compare ownerBody to body and " +
 		"cumulative decisions. Use plan_decide with reasons; never infer owner assent. Owner (2026-12-12): " +
 		"involve me only if acceptance criteria or the agreement are meaningfully changed or threatened, " +

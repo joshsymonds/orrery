@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -210,6 +211,10 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		}
 		original := defs[step.Agent]
 		role.Prompt, role.Tools, role.DisallowedTools = original.Prompt, original.Tools, original.DisallowedTools
+		// As for new default reviewers, Codex enforces read-only and receives the schema separately.
+		if step.ReadOnly && step.Role == "epic-reviewer" && reviewers.IsLegacyIntegration(step.Agent, step.Agents) {
+			role.Tools = nil
+		}
 	}
 	sp := spawnSpec{
 		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
