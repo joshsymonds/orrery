@@ -34,6 +34,8 @@ type Readings struct {
 // status command and returns the stats it printed; nil sends no stats, and the health message says why. Readings samples
 // the host's readings; nil sends no readings, and the health message says why.
 type Config struct {
+	// Executor reads an already installed local owner; nil is reader-only.
+	Executor   Executor
 	Host       string
 	Fleet      fleetv1connect.FleetClient
 	Panes      node.HostPanes

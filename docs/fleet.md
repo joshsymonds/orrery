@@ -512,9 +512,11 @@ before a holder starts. The final start compare consumes only that reserved revi
 
 The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
 Old readers can ignore it. Its absence means no advertised reader. `reader_versions` and `executor_versions` are
-independent sets of declaration versions, not transport versions. The v1 reader may advertise `[1]` for reading only;
-execution stays empty and inactive even if a peer claims otherwise. `Negotiator` must distinguish old, stale and
-incompatible reports from readable ones. No result enables dispatch or silent downgrade. Legacy work and updates
+independent sets of declaration versions, not transport versions. Offline validation and an unconfigured node use
+`ReadOnly` (`[1]` for reading, no executors). A node with a local `fleetagent.Executor` reads the installation and
+recovered owner on each ten-second heartbeat. It adds `[1]` for execution only while the pinned fixed worker,
+helper, runner, capabilities, policy and worker protocol match current authenticated owner support. Losing support
+returns it to reader-only. No result enables dispatch or silent downgrade. Legacy work and updates
 keep their existing wire semantics. Preserve reserved fields and numbers, enum vocabularies and raw-payload checks.
 Additive evolution re-pins only the current descriptor fingerprint. No new `Work` variant carries these records.
 
@@ -523,7 +525,13 @@ direction a matching transport without field 8 is not a reader. `Keeper.FleetPee
 controller's full heartbeat receipt time. Pane and health updates cannot extend a claim; it expires at `OfflineAfter`
 and must be refreshed after controller restart. `ReadOnly.Negotiate` requires an authenticated, current report,
 matching transport and the exact requested version on both reader lists. Even a compatible read reports `inactive`:
-there is no execution or fallback to legacy work.
+there is no execution or fallback to legacy work through this offline negotiator.
+
+`Active.Negotiate` also requires the requested version in both executor lists. This describes compatibility, not
+permission. For a fixed node require both the keeper's current advertisement and the independently authenticated
+owner's support. An agentless SSH worker has no heartbeat: use the recovered owner's own current features and
+check the independent stdio version too. Neither a shared node secret nor a feature claim authenticates a worker.
+A missing or incompatible installation excludes that route, not other projects or a later compatible installation.
 
 ## Controller-only spot capacity
 
@@ -799,9 +807,22 @@ the shared projection boundary. Raw snapshots are not tool responses.
 
 ### Live observation provenance and recovery
 
-The dormant executor adapter is `enginehost.FleetProbe`. Its `Current` callback must read a fresh private
-`fleetinventory.Reader` snapshot with current provider and hold facts. The candidate selects endpoints but cannot
-supply authority. `Constraints.ProbeRoute` checks the exact route, roles, locality, private reach and membership
+The daemon's `serviceInventory` factory supplies `enginehost.FleetInventory` with its service environment, open
+store, clock, keeper, provider and private `fleetinventory.Lookup`. The lookup must read the already authorized
+installation for **this request**: its independently bound request and immutable resolution, component and policy
+pins, output ceilings, tools, devices, exact routes and existing authenticated channels. No installation means no
+execution. Do not fill missing pins from a declaration, checkout, SSH discovery, heartbeat or probe reply. An
+unconfigured command requires a separately authorized origin-only profile. There is no new fleet settings file.
+
+`fleetinventory.Production` checks the current host address and class template against those pins, reads machine
+pools and the service's `$XDG_STATE_HOME/orrery/orrery.db` (otherwise `$HOME/.local/state/orrery/orrery.db`),
+and joins outstanding grants, leases and operator holds. The broker checks Warden holds and allocations. Only
+verified, open, guarded spot occupancy can supply a launched worker. The route selector fences private mapping
+changes; it does not carry an address or confer trust. Resolve the committed placement and unreleased attempt again
+for `BeforeUse` and transport `Current`. Return safe reasons to the board when readings or prerequisites are missing.
+
+`enginehost.FleetProbe` reads current private facts and checks readiness around each live observation. The candidate
+selects endpoints but cannot supply authority. `Constraints.ProbeRoute` checks the exact route, roles, locality, private reach and membership
 (including the existing provider checks for a launched worker) **before contact**. `Live` checks again after each
 read, puts the PC and destination observations in the latest snapshot and returns a candidate, not a grant.
 Run the ordinary `Constraints.Check` against that candidate. Use the same probe's `ReadSample` for destination
