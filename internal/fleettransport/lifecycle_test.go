@@ -19,7 +19,8 @@ import (
 )
 
 func TestFleetR7_PhaseRecovery(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	kit := makePaper(t)
 	phases := []string{
 		"controller-launch",
@@ -37,19 +38,31 @@ func TestFleetR7_PhaseRecovery(t *testing.T) {
 			t.Run(failure+"/"+phase, func(t *testing.T) {
 				t.Parallel()
 				p := kit.start(t)
-				p.interrupt(t, phase, failure == "cancel")
+				p.interrupt(t, home, phase, failure == "cancel")
 			})
 		}
 	}
 	t.Run("superseded-late-writer", func(t *testing.T) { t.Parallel(); kit.start(t).supersede(t) })
 }
 
-func (p *paperRun) interrupt(t *testing.T, phase string, cancel bool) {
+func (p *paperRun) interrupt(t *testing.T, home, phase string, cancel bool) {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	done, proceed := p.runUntil(ctx, t, phase)
 	p.auditHeld(t, phase)
+	if phase == "execution" {
+		scope := p.loadOwner().Scope
+		dir, err := scopeDirectory(scope)
+		if err != nil || dir != filepath.Join(home, ".local/state/orrery/scopes", scope.ID) || !physicalDirectory(dir) {
+			t.Fatal("live scope outside private home")
+		}
+		state, err := os.Lstat(filepath.Join(dir, "state"))
+		if err != nil || !state.Mode().IsRegular() {
+			t.Fatal("missing private scope state")
+		}
+		t.Log("scope home private")
+	}
 	if cancel {
 		stop()
 	} else {
