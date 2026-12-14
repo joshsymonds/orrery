@@ -2095,6 +2095,50 @@ type ProofRecord struct {
 	RecordPb        []byte
 }
 
+type ProofRun struct {
+	WorkID        string
+	Generation    int64
+	Isolation     string
+	Reservation   string
+	SourceID      string
+	ManifestID    string
+	AttemptID     sql.NullString
+	WardenRequest sql.NullString
+	WardenWork    sql.NullString
+	WardenAttempt sql.NullString
+	Run           sql.NullString
+	State         string
+}
+
+type ProofRunConsumer struct {
+	WorkID        string
+	Generation    int64
+	Member        string
+	ConsumerKey   []byte
+	RequestRecord string
+	Detached      int64
+}
+
+type ProofRunEvent struct {
+	EventID    string
+	WorkID     string
+	Generation int64
+	WriteSeq   int64
+}
+
+type ProofRunMember struct {
+	WorkID     string
+	Generation int64
+	Member     string
+}
+
+type ProofRunResult struct {
+	WorkID        string
+	Generation    int64
+	Member        string
+	ObservationID string
+}
+
 type ProofWrite struct {
 	Seq              int64
 	ChangeID         string
