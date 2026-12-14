@@ -503,9 +503,7 @@ function QuestionReading({ epic, question, calls }: { epic: string; question: st
         phase="open"
         picked={null}
         note=""
-        keyCaps={false}
         narrow={false}
-        numberKeys={false}
         onConfirm={(choice, text) =>
           calls.answer(epic, question, choice, text).then((failure) => {
             if (failure === "") {

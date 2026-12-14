@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
@@ -154,7 +155,7 @@ function headWith(links: WorkLinkItem[] | undefined, narrow: boolean): JSX.Eleme
       onFind={noop}
       onHide={noop}
       onShow={noop}
-      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop }}
+      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, pin: noop }}
       workLinks={links === undefined ? undefined : { items: links, onOpen: noop, onAll: noop }}
     />
   );
@@ -402,13 +403,6 @@ async function withApp(
   }
 }
 
-// press sends a key to the document, as the owner's key does.
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 // recordScrolls replaces scrollIntoView on the test window's elements with one that records the element it is called on:
 // happy-dom has no layout, so its own does nothing. The record holds the elements in the order they were scrolled.
 function recordScrolls(t: TestContext): Element[] {
@@ -498,7 +492,7 @@ test("WorkLink: pressing a design link opens the card without adding a tab to th
     },
     async (container) => {
       const scrolled = recordScrolls(t);
-      await press("b");
+      await nav.control('[aria-label="Collapse the inbox"]');
       assertSame(container.querySelector(".panes")?.getAttribute("data-inbox"), "collapsed", "the inbox is collapsed");
       act(() => {
         one(container, '.wlink[title="Open d1"]').click();

@@ -337,7 +337,7 @@ export function ReaderColumn({
               ? undefined
               : {
                   after: answered.after,
-                  line: <AskLine state="answered" n={answered.n} name={answered.name} question={answered.question} keyCaps />,
+                  line: <AskLine state="answered" n={answered.n} name={answered.name} question={answered.question} />,
                 }
           }
           onToggleOpen={onToggleOpen}
@@ -386,8 +386,6 @@ export function ReaderColumn({
                 pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
                 newPromptId={actions.newPromptId}
                 register={(handle) => registerHandle(handles, entry.key, handle)}
-                onPage={(direction) => reader.current?.page(direction) ?? false}
-                onFind={() => openFind({ key: entry.key, query: "", current: 0 })}
                 onInterrupt={onInterrupt === undefined ? undefined : () => onInterrupt(entry)}
                 interrupt={interrupt === undefined || entry.kind !== "session" ? undefined : () => interrupt(entry)}
                 resume={
@@ -461,9 +459,7 @@ function askFor(ask: AskCalls, model: AskModel, key: string, now: number, narrow
       phase={view.phase}
       picked={view.picked}
       note={note}
-      keyCaps
       narrow={narrow}
-      numberKeys={false}
       onAnswer={ask.onAnswer}
       onNotNow={ask.onNotNow}
       onBringBack={ask.onBringBack}
@@ -473,7 +469,7 @@ function askFor(ask: AskCalls, model: AskModel, key: string, now: number, narrow
   );
 }
 
-// headState is the state a row's keys read: the state its dock's line draws, so a stream that reads working counts as
+// headState is the state used for interruption: the state its dock's line draws, so a stream that reads working counts as
 // working where the list still says otherwise.
 export function headState(row: Row, conversation: Conversation | null): string {
   return rowFacts(row, conversation, false).state;

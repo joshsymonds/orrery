@@ -241,10 +241,9 @@ test("HostsOffline dock: an offline working headless session's conversation draw
     assert.equal((container.textContent ?? "").includes("does not answer"), false, "no does-not-answer line is drawn");
   }));
 
-test("HostsOffline dock: the quick keys of an offline working pane act as on a live one: i takes the box, and Escape pulls its queued input back and sends the Escape key", (t) =>
+test("HostsOffline dock: an offline working pane focuses the box, and Escape pulls its queued input back and sends the Escape key", (t) =>
   withApp(t.signal, rowsFrom([pane("%5")], []), status(), async (container, recorded) => {
-    await press("i");
-    assert.equal(document.activeElement === dockOf(container).querySelector("textarea"), true, "i takes the text box");
+    assert.equal(document.activeElement === dockOf(container).querySelector("textarea"), true, "the composer has focus");
     await press("Escape");
     await until(t.signal, () => carried(recorded.inbox.messages, "sendKeys").length === 1, "the Escape key");
     assert.equal(recorded.callsTo(pullPath).length, 1, "the queued input is pulled back first");

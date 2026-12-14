@@ -69,18 +69,17 @@ export interface HeadMenu {
   openWindow: () => void;
   markSeen: () => void;
   archive: (() => void) | null;
-  keys: () => void;
+  pin?: () => void;
 }
 
-// MenuItem is one item of the More menu: its label, the key listed beside it when it has one, and what it runs.
+// MenuItem is one item of the More menu: its label and what it runs.
 interface MenuItem {
   label: string;
-  shortcut?: string;
   run: () => void;
 }
 
 // moreTip is what More's tip says it holds (round 8, D7: its tip names what it holds).
-const moreTip = "Open in a new window, archive, hide the machine, keys";
+const moreTip = "Open in a new window, archive, hide the machine";
 
 // Head is a conversation's header (round 8, D7 and D9): its title row, with the work links after the title when given, the
 // context, the usage readout when given, and Find and More, each a raised button that says what it is in a word; then the
@@ -120,11 +119,11 @@ export function Head({
   };
   const items: MenuItem[] = [
     { label: "Open in a new window", run: menu.openWindow },
-    { label: "Find in this conversation", shortcut: "/", run: onFind },
-    { label: menu.stripsShown ? "Hide the machine" : "Show the machine", shortcut: "m", run: menu.toggleStrips },
-    { label: "Mark seen", shortcut: "x", run: menu.markSeen },
+    { label: "Find in this conversation", run: onFind },
+    { label: menu.stripsShown ? "Hide the machine" : "Show the machine", run: menu.toggleStrips },
+    { label: "Mark seen", run: menu.markSeen },
     ...(menu.archive === null ? [] : [{ label: "Archive", run: menu.archive }]),
-    { label: "Keys", shortcut: "?", run: menu.keys },
+    ...(menu.pin ? [{ label: "Pin beside conversation", run: menu.pin }] : []),
     ...(narrow ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
   ];
   // The machine band is the strip's host and its meters, a row of its own under the title row led by the word machine,
@@ -166,10 +165,9 @@ export function Head({
         {!narrow && links}
         {context !== undefined && figure !== null && <ContextMeter context={context} figure={figure} />}
         {usage}
-        <button type="button" class="btn find" aria-label="Find in this conversation" title="Find in this conversation  /" onClick={() => onFind()}>
+        <button type="button" class="btn find" aria-label="Find in this conversation" title="Find in this conversation" onClick={() => onFind()}>
           <Icon name="search" />
           <span>Find</span>
-          <kbd>/</kbd>
         </button>
         <button
           type="button"
@@ -187,7 +185,6 @@ export function Head({
             {items.map((item) => (
               <button key={item.label} type="button" role="menuitem" onClick={() => choose(item.run)}>
                 {item.label}
-                {item.shortcut !== undefined && <kbd>{item.shortcut}</kbd>}
               </button>
             ))}
           </div>

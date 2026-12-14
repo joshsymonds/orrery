@@ -95,9 +95,7 @@ function baseProps(init: Partial<AskProps>): AskProps {
     phase: "open",
     picked: null,
     note: "",
-    keyCaps: true,
     narrow: false,
-    numberKeys: false,
     ...init,
   };
 }
@@ -419,12 +417,11 @@ test("AskAnswer: a park answers with Retry on confirm, with no Something else an
   );
 });
 
-test("AskAnswer: on an epic's page digits 1 to 9 pick and never confirm", () => {
+test("AskAnswer: on an epic's page digits neither pick nor confirm", () => {
   const answers: string[] = [];
   return withTree(
     <Ask
       {...epicProps({
-        numberKeys: true,
         onConfirm: (choice) => {
           answers.push(choice);
           return Promise.resolve("");
@@ -433,45 +430,32 @@ test("AskAnswer: on an epic's page digits 1 to 9 pick and never confirm", () => 
     />,
     async (container) => {
       await pressKey("2");
-      assert.deepEqual(pickedOptions(container), [1], "digit 2 did not pick option 2");
+      assert.deepEqual(pickedOptions(container), [0]);
       await pressKey("4");
-      assert.deepEqual(pickedOptions(container), [3], "digit 4 did not pick Something else");
+      assert.deepEqual(pickedOptions(container), [0]);
       await pressKey("9");
-      assert.deepEqual(pickedOptions(container), [3], "a digit past the last option moved the pick");
+      assert.deepEqual(pickedOptions(container), [0]);
       assert.deepEqual(answers, [], "a digit confirmed an answer");
     },
   );
 });
 
-test("AskAnswer: keyCaps false draws no caps, and digits pick nothing when numberKeys is off", () =>
-  withTree(<Ask {...epicProps({ keyCaps: false, numberKeys: false })} />, async (container) => {
-    assertNone(container.querySelector("kbd"), "a key cap is drawn with keyCaps false");
-    await pressKey("2");
-    assert.deepEqual(pickedOptions(container), [0], "a digit picked an option inside a transcript");
-  }));
-
-test("AskAnswer: key caps draw at the desk and not under 760 px", async () => {
+test("AskAnswer: options have no key caps at either width", async () => {
   await withAsk({}, async (container) => {
-    assert.equal(textOf(container, ".opts > .opt kbd"), "1", "the desk draws no key cap on option 1");
+    assertNone(container.querySelector("kbd"), "no option shortcuts");
   });
   await withAsk({ narrow: true }, async (container) => {
     assertNone(container.querySelector("kbd"), "a key cap is drawn under 760 px");
   });
 });
 
-test("AskAnswer: the answered line folds to one line, with its key cap at the desk only", async () => {
+test("AskAnswer: the answered line folds to one line, without a shortcut hint", async () => {
   await withTree(
-    <AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" keyCaps />,
+    <AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" />,
     async (container) => {
       assert.equal(textOf(container, ".ask.folded .lbl"), "You answered");
-      assert.equal(textOf(container, ".ask.folded kbd"), "1");
-      assert.equal(textOf(container, ".ask.folded"), "You answered1One query per week· Which fix should I make?");
-    },
-  );
-  await withTree(
-    <AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" keyCaps={false} />,
-    async (container) => {
-      assertNone(container.querySelector("kbd"), "the answered line draws a key cap with keyCaps false");
+      assertNone(container.querySelector("kbd"), "no folded answer shortcut");
+      assert.equal(textOf(container, ".ask.folded"), "You answeredOne query per week· Which fix should I make?");
     },
   );
 });

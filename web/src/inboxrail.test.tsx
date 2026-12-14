@@ -119,7 +119,7 @@ function propsOf(calls: Calls) {
     onNew: () => calls.push("new"),
     onSearch: () => calls.push("search"),
     onNotices: () => calls.push("notices"),
-    onKeys: () => calls.push("keys"),
+    onPicker: () => calls.push("picker"),
     unread: 0,
   };
 }
@@ -129,7 +129,7 @@ function pointerOn(element: Element, type: string): void {
   element.dispatchEvent(new window.PointerEvent(type, { bubbles: type === "pointerover" }));
 }
 
-test("InboxRail is a nav labelled inbox, collapsed: the mark, a separator, the tiles in their own scroll area, the spring, then New, Search, Notices and Keys", async () => {
+test("InboxRail is a nav labelled inbox, collapsed: the mark, a separator, the tiles in their own scroll area, the spring, then New, Search, Notices and the session finder", async () => {
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([])} />);
     const nav = one(container, "nav.rail.start");
@@ -142,7 +142,7 @@ test("InboxRail is a nav labelled inbox, collapsed: the mark, a separator, the t
       "New session",
       "Search",
       "Notices",
-      "Keys",
+      "Find or start a session",
     ]);
     assert.deepEqual(Array.from(one(nav, ".rail-tiles").children).map(labelOf), [
       "lighthouse",
@@ -217,12 +217,12 @@ test("InboxRail mark tile reads Expand the inbox, with its key in its tip", asyn
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([])} tiles={[]} />);
     const mark = tileOf(container, "Expand the inbox");
-    assert.equal(mark.getAttribute("title"), "Expand the inbox  b");
+    assert.equal(mark.getAttribute("title"), "Expand the inbox");
     assert.equal(mark.classList.contains("brand"), true);
   });
 });
 
-test("InboxRail tiles call their props: the mark onMark, a project onTile with its key, then onNew, onSearch, onNotices and onKeys", async () => {
+test("InboxRail tiles call their props: the mark onMark, a project onTile with its key, then onNew, onSearch, onNotices and onPicker", async () => {
   await withDom((container) => {
     const calls: Calls = [];
     draw(container, <InboxRail {...propsOf(calls)} />);
@@ -231,8 +231,8 @@ test("InboxRail tiles call their props: the mark onMark, a project onTile with i
     tileOf(container, "New session").click();
     tileOf(container, "Search").click();
     tileOf(container, "Notices").click();
-    tileOf(container, "Keys").click();
-    assert.deepEqual(calls, ["mark", "tile:tidepool", "new", "search", "notices", "keys"]);
+    tileOf(container, "Find or start a session").click();
+    assert.deepEqual(calls, ["mark", "tile:tidepool", "new", "search", "notices", "picker"]);
   });
 });
 
@@ -309,7 +309,7 @@ test("ProjectFlyout lists its rows in order, the first as the cursor, each with 
   });
 });
 
-test("ProjectFlyout counts the rest on one line, and opens the project's page from its foot with its keys beside", async () => {
+test("ProjectFlyout counts the rest on one line, and opens the project's page from its foot without key hints", async () => {
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([])} flyout={tidepool} />);
     assert.equal(one(container, ".pfly .pf-more").textContent, "and 4 more, none waiting · 6 ended");
@@ -318,7 +318,7 @@ test("ProjectFlyout counts the rest on one line, and opens the project's page fr
     assert.equal(open.classList.contains("cur"), false, "with rows, the page is not the cursor");
     assert.deepEqual(
       Array.from(container.querySelectorAll(".pfly .pf-keys kbd")).map((kbd) => kbd.textContent),
-      ["⏎", "↑", "↓", "esc"],
+      [],
     );
   });
 });

@@ -283,10 +283,10 @@ test("FoldBack: a press on Fold back leaves the conversation alone with the curs
     assert.equal(container.querySelectorAll(".list [data-held]").length, 0, "no row of the tree is held");
   }));
 
-test("FoldBack: ] folds the held card back, and ] again opens it", (t) =>
+test("FoldBack: ] cannot open or close the held card", (t) =>
   mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, async ({ container }) => {
     await pressKey("]");
-    assertNone(container.querySelector("article.held-card"), "] folds the card back");
+    await press(foldBack(container));
     await pressKey("]");
-    assert.ok(container.querySelector('article.held-card[data-kind="epic"]') !== null, "] again opens the card");
+    assertNone(container.querySelector("article.held-card"), "] leaves the card folded");
   }));

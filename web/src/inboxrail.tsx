@@ -1,5 +1,5 @@
 // The collapsed inbox's rail: the mark tile that expands the inbox, a tile per project, then New, Search, Notices and
-// Keys. A project tile is a button with its count, its whole name set sideways and its dots, drawn as round 7's B2c
+// the session finder. A project tile is a button with its count, its whole name set sideways and its dots, drawn as round 7's B2c
 // tile; a project with nothing waiting and nothing new is drawn quiet. One project's flyout opens beside its tile.
 
 import { Fragment, type JSX, type RefObject } from "preact";
@@ -22,7 +22,7 @@ export function noticesTip(unread: number): string {
 }
 
 // RailTile draws one square tile on the rail: the mark or an icon, and its count when it is above zero. label is its
-// accessible name; tip, when given, is its title with its keyboard hint, and the title is label otherwise. newCount draws
+// accessible name; tip, when given, is its title, and the title is label otherwise. newCount draws
 // its count in the new role, as the Notices tile's unread count is drawn.
 export function RailTile({
   label,
@@ -220,7 +220,7 @@ function DesignIcon(): JSX.Element {
 }
 
 // ProjectFlyout draws one project's flyout: its name with its counts and its path, its rows that wait on you and then its
-// new rows, the line that counts the rest, and its foot, which opens the project's page beside the flyout's keys. The
+// new rows, the line that counts the rest, and its foot, which opens the project's page. The
 // first row is the cursor, the row a click on the tile or ⏎ opens; with no rows, the page is. A press on a row calls
 // onRow with it, and the foot calls onPage with the project's key.
 export function ProjectFlyout({
@@ -262,10 +262,6 @@ export function ProjectFlyout({
         >
           Open {model.name}’s page
         </button>
-        <span class="pf-keys">
-          <kbd>⏎</kbd> open <kbd>↑</kbd>
-          <kbd>↓</kbd> projects <kbd>esc</kbd>
-        </span>
       </div>
     </div>
   );
@@ -299,7 +295,7 @@ function FlyoutLine({ row, now, cur, onOpen }: { row: FlyoutRow; now: number; cu
 }
 
 // InboxRail draws the collapsed inbox's rail: the mark tile expands the inbox, the project tiles follow the model's order
-// in a scroll area of their own, each with its lineage under it, and New, Search, Notices and Keys sit under the spring.
+// in a scroll area of their own, each with its lineage under it, and New, Search, Notices and the session finder sit under the spring.
 // Notices counts the unread notices and opens the centre. The pointer over a project tile or its lineage calls onHover with
 // the project's key, over the flyout keeps it, and over any other part of the rail, or leaving it, calls onHoverOff. A press
 // on a lineage mark calls onLineage with its key. The flyout, when given, lies beside the rail, level with its tile's top
@@ -322,7 +318,7 @@ export function InboxRail({
   onSearch,
   unread,
   onNotices,
-  onKeys,
+  onPicker,
 }: {
   tiles: readonly RailTileModel[];
   move?: HeldMove;
@@ -340,7 +336,7 @@ export function InboxRail({
   onSearch: () => void;
   unread: number;
   onNotices: () => void;
-  onKeys: () => void;
+  onPicker: () => void;
 }): JSX.Element {
   const navRef = useRef<HTMLElement>(null);
   const tilesRef = useRef<HTMLDivElement>(null);
@@ -398,7 +394,7 @@ export function InboxRail({
       onPointerOver={pointerOver}
       onPointerLeave={() => onHoverOff()}
     >
-      <RailTile mark bare label="Expand the inbox" tip="Expand the inbox  b" onClick={onMark} />
+      <RailTile mark bare label="Expand the inbox" tip="Expand the inbox" onClick={onMark} />
       <span class="rail-sep" />
       <div class="rail-tiles" ref={tilesRef}>
         {tiles.map((tile) => {
@@ -422,7 +418,7 @@ export function InboxRail({
       <RailTile icon="plus" tone="primary" label="New session" onClick={onNew} />
       <RailTile icon="search" bare label="Search" onClick={onSearch} />
       <RailTile icon="bell" bare label="Notices" tip={noticesTip(unread)} n={unread} newCount onClick={onNotices} />
-      <RailTile icon="keys" bare label="Keys" onClick={onKeys} />
+      <RailTile icon="chat" bare label="Find or start a session" onClick={onPicker} />
     </nav>
   );
 }

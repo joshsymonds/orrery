@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -198,16 +199,16 @@ function railLabels(container: HTMLElement): string[] {
   );
 }
 
-test("InboxRail: at 760px and wider the inbox is expanded, draws no rail, and its foot draws the collapse control after Keys", (t) =>
+test("InboxRail: at 760px and wider the inbox is expanded, draws no rail, and its foot draws the collapse control after the session finder", (t) =>
   withDesk(t.signal, wideWidth, (container) => {
     assert.equal(inboxState(container), "expanded");
     assertNone(container.querySelector("nav.rail.start"));
     const foot = Array.from(container.querySelectorAll(".inbox-foot > *")).map(labelOf);
-    assert.deepEqual(foot.slice(-2), ["Keys", "Collapse the inbox"]);
-    assert.equal(footCollapse(container)?.getAttribute("title"), "Collapse the inbox  b");
+    assert.deepEqual(foot.slice(-2), ["Find or start a session", "Collapse the inbox"]);
+    assert.equal(footCollapse(container)?.getAttribute("title"), "Collapse the inbox");
   }));
 
-test("InboxRail: collapsed, the rail draws the mark, a tile per project in the tree's order, New, Search, Notices and Keys, and the mark expands it", (t) =>
+test("InboxRail: collapsed, the rail draws the mark, a tile per project in the tree's order, New, Search, Notices and the session finder, and the mark expands it", (t) =>
   withDesk(t.signal, wideWidth, async (container) => {
     await collapse(container);
     assert.deepEqual(railLabels(container), [
@@ -220,7 +221,7 @@ test("InboxRail: collapsed, the rail draws the mark, a tile per project in the t
       "New session",
       "Search",
       "Notices",
-      "Keys",
+      "Find or start a session",
     ]);
     const listed = Array.from(container.querySelectorAll("section.dir")).map((section) => section.getAttribute("aria-label"));
     assert.deepEqual(listed, ["api", "docs", "ops"], "the list draws the projects in the order the rail's tiles follow");
@@ -233,23 +234,11 @@ test("InboxRail: collapsed, the rail draws the mark, a tile per project in the t
     assertNone(container.querySelector("nav.rail.start"));
   }));
 
-test("InboxRail: b collapses the inbox and b again expands it, and B does neither", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await key("B");
-    assert.equal(inboxState(container), "expanded", "B does not collapse the inbox");
-    await key("b");
-    assert.equal(inboxState(container), "collapsed", "b collapses the inbox");
-    await key("B");
-    assert.equal(inboxState(container), "collapsed", "B does not expand the inbox");
-    await key("b");
-    assert.equal(inboxState(container), "expanded", "b expands the inbox");
-  }));
-
 test("InboxRail: opening a row leaves the inbox as it was, expanded or collapsed", (t) =>
   withDesk(t.signal, wideWidth, async (container) => {
     await openRow(container, "b");
     assert.equal(inboxState(container), "expanded", "a click on a row leaves the inbox expanded");
-    await key("j");
+    await nav.rowAt(1);
     await key("Enter");
     await blur();
     assert.equal(inboxState(container), "expanded", "Enter on a row leaves the inbox expanded");
@@ -309,7 +298,7 @@ test("InboxRail: the pointer on a tile opens its project's flyout, a tile under 
     assert.equal(flyoutName(container), "api", "the pointer in the flyout keeps it");
     await pointer(tileOf(container, "docs"), "pointerover");
     assert.equal(flyoutName(container), "docs", "the pointer on docs' tile moves the flyout to docs");
-    await pointer(tileOf(container, "Keys"), "pointerover");
+    await pointer(tileOf(container, "Find or start a session"), "pointerover");
     assert.equal(flyoutName(container), null, "the pointer on the rail's other tiles closes it");
     await pointer(tileOf(container, "ops"), "pointerover");
     await pointer(rail(container), "pointerleave");
@@ -346,84 +335,28 @@ test("InboxRail: a click on a flyout's row opens that row", (t) =>
     assert.equal(flyoutName(container), null);
   }));
 
-test("InboxRail: p opens the flyout on the current project's tile, and ↓ j ↑ k move it a tile at a time, held at the ends", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await openRow(container, "c");
-    await collapse(container);
-    await key("p");
-    assert.equal(flyoutName(container), "docs", "p opens the flyout on docs, which holds the open row");
-    await key("ArrowDown");
-    assert.equal(flyoutName(container), "ops", "↓ moves it to the tile below");
-    await key("j");
-    assert.equal(flyoutName(container), "ops", "j at the last tile stays there");
-    await key("k");
-    assert.equal(flyoutName(container), "docs", "k moves it to the tile above");
-    await key("ArrowUp");
-    await key("ArrowUp");
-    assert.equal(flyoutName(container), "api", "↑ at the first tile stays there");
-    assert.equal(cursorKey(container), "c", "moving the flyout moves no cursor");
-    assert.equal(inboxState(container), "collapsed");
-  }));
-
-test("InboxRail: p with no project's page open opens the flyout on the first tile", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await key("v");
-    assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "archived");
-    await collapse(container);
-    assertNone(rail(container).querySelector(".vtile.cur"), "no tile is current in an empty Archived view");
-    await key("p");
-    assert.equal(flyoutName(container), "api");
-  }));
-
-test("InboxRail: ⏎ in the flyout opens its first row, as a click on its tile does, even with a tile focused", (t) =>
+test("InboxRail: Escape closes a flyout and nothing else, and expanding the inbox closes it", (t) =>
   withDesk(t.signal, wideWidth, async (container) => {
     await collapse(container);
-    await key("p");
-    assert.equal(flyoutName(container), "api");
-    assert.ok(one(container, '.pfly .pf-row[data-key="a-old"]').classList.contains("cur"), "the first row is the cursor");
-    await act(() => {
-      tileOf(container, "ops").focus();
-    });
-    await key("Enter");
-    assert.equal(cursorKey(container), "a-old", "⏎ opens api's oldest waiting row, not the focused tile");
-    assert.equal(flyoutName(container), null, "the opening closes the flyout");
-    assert.equal(projectPage(container), null, "the focused ops tile was not pressed");
-    assert.equal(inboxState(container), "collapsed");
-  }));
-
-test("InboxRail: Escape closes a flyout and nothing else, and b closes it and expands the inbox", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await collapse(container);
-    await key("p");
+    await act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await pointer(tileOf(container, "api"), "pointerover");
     await key("Escape");
     assert.equal(flyoutName(container), null, "Escape closes the flyout");
     assert.equal(inboxState(container), "collapsed", "and leaves the inbox collapsed");
-    await key("p");
-    await key("b");
-    assert.equal(inboxState(container), "expanded", "b expands the inbox");
-    await key("b");
+    await pointer(tileOf(container, "api"), "pointerover");
+    await press(tileOf(container, "Expand the inbox"));
+    assert.equal(inboxState(container), "expanded");
+    await collapse(container);
     assert.equal(flyoutName(container), null, "and the flyout it closed stays closed");
   }));
 
-test("InboxRail: a flyout p opened stays when the pointer leaves the rail, and the pointer on a tile takes it over", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await collapse(container);
-    await key("p");
-    await pointer(rail(container), "pointerleave");
-    assert.equal(flyoutName(container), "api", "the pointer leaving keeps a flyout a key opened");
-    await pointer(tileOf(container, "docs"), "pointerover");
-    assert.equal(flyoutName(container), "docs", "the pointer on docs' tile takes it over");
-    await pointer(rail(container), "pointerleave");
-    assert.equal(flyoutName(container), null, "and once the pointer took it, the pointer leaving closes it");
-  }));
-
 for (const name of ["j", "k", "ArrowDown", "ArrowUp", "g", "G", "/", "v"]) {
-  test(`InboxRail: collapsed with no flyout, ${name} expands the inbox and does nothing else`, (t) =>
+  test(`InboxRail: collapsed with no flyout, ${name} leaves the inbox collapsed`, (t) =>
     withDesk(t.signal, wideWidth, async (container) => {
       await openRow(container, "b");
       await collapse(container);
       await key(name);
-      assert.equal(inboxState(container), "expanded", `${name} expands the inbox`);
+      assert.equal(inboxState(container), "collapsed");
       assert.equal(cursorKey(container), "b", "the cursor row is unchanged");
       assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "inbox", "the view is unchanged");
       assertNone(container.querySelector(".inbox-search input"), "no search field opened");
@@ -439,24 +372,6 @@ test("InboxRail: h at a row's first crumb leaves a collapsed inbox collapsed", (
     assert.equal(inboxState(container), "collapsed");
   }));
 
-test("InboxRail: Shift+Tab from a reply box expands a collapsed inbox and focuses the cursor row", (t) =>
-  withDesk(t.signal, wideWidth, async (container) => {
-    await openRow(container, "b");
-    await collapse(container);
-    const box = one(container, ".reply:not([hidden]) textarea");
-    await act(() => {
-      box.focus();
-    });
-    const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
-    await act(() => {
-      box.dispatchEvent(tab);
-    });
-    assert.equal(tab.defaultPrevented, true);
-    assert.equal(inboxState(container), "expanded", "Shift+Tab expands the inbox");
-    assertSame(document.activeElement, container.querySelector(".row.cur"), "the focus is on the cursor row");
-    assert.equal(cursorKey(container), "b");
-  }));
-
 test("InboxRail: the rail's Search tile expands the inbox and opens its search field", (t) =>
   withDesk(t.signal, wideWidth, async (container) => {
     await collapse(container);
@@ -470,7 +385,7 @@ test("InboxRail: in the Archived view the tiles are the inbox's, so a project ke
     await collapse(container);
     const inbox = railLabels(container);
     await press(tileOf(container, "Expand the inbox"));
-    await key("v");
+    await nav.menuItem("Archived");
     await collapse(container);
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "archived", "v shows the Archived view");
     assert.equal(one(tileOf(container, "api"), ".n").textContent, "2", "the api tile keeps its count in the Archived view");
@@ -487,7 +402,7 @@ test("InboxRail: in the Archived view the tiles are the inbox's, so a project ke
 
 test("InboxRail: in the Archived view a click on a tile brings the inbox view back and opens the project's waiting row", (t) =>
   withDesk(t.signal, wideWidth, async (container) => {
-    await key("v");
+    await nav.menuItem("Archived");
     await collapse(container);
     await press(tileOf(container, "api"));
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "inbox", "the inbox view is back");

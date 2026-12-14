@@ -39,7 +39,7 @@ export interface InboxProps {
   onNotices: () => void;
   // onHosts is the head's Hosts control, which opens the hosts view. The head draws it only when given.
   onHosts?: () => void;
-  onKeys?: () => void;
+  onPicker?: () => void;
   // onOpenProject is the press on a project's head, which opens the project's page.
   onOpenProject?: (key: string) => void;
   // onCollapse is the foot's control that collapses the inbox to its rail. The foot draws it only when given.
@@ -88,7 +88,7 @@ export function Inbox({
   unread,
   onNotices,
   onHosts,
-  onKeys,
+  onPicker,
   onOpenProject,
   onCollapse,
   onAccounts,
@@ -136,7 +136,7 @@ export function Inbox({
             <Icon name="bell" />
             {unread > 0 && <span class="n new">{unread}</span>}
           </button>
-          <button type="button" class="btn" title="Start a session, or find one  N" onClick={() => onNew()}>
+          <button type="button" class="btn" title="Start a session, or find one" onClick={() => onNew()}>
             <Icon name="plus" />
             New
           </button>
@@ -185,6 +185,7 @@ export function Inbox({
               onInput={(event) => onSearch(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
+                  event.stopPropagation();
                   onSearch(null);
                 }
               }}
@@ -225,7 +226,6 @@ export function Inbox({
           <button type="button" class="btn quiet" onClick={() => onView("archived")}>
             <Icon name="archive" />
             Archived
-            <kbd>v</kbd>
           </button>
         )}
         {onAccounts !== undefined && (
@@ -239,9 +239,9 @@ export function Inbox({
             <Icon name="gear" />
           </button>
         )}
-        {onKeys !== undefined && (
-          <button type="button" class="btn quiet icon-only" aria-label="Keys" title="Keys  ?" onClick={() => onKeys()}>
-            <Icon name="keys" />
+        {onPicker !== undefined && (
+          <button type="button" class="btn quiet icon-only" aria-label="Find or start a session" title="Find or start a session" onClick={() => onPicker()}>
+            <Icon name="chat" />
           </button>
         )}
         {onCollapse !== undefined && (
@@ -249,7 +249,7 @@ export function Inbox({
             type="button"
             class="btn quiet icon-only"
             aria-label="Collapse the inbox"
-            title="Collapse the inbox  b"
+            title="Collapse the inbox"
             onClick={() => onCollapse()}
           >
             <Icon name="sidebar" />

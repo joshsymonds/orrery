@@ -23,7 +23,7 @@ export function SidePanel({
           <a href={href} target="_blank" rel="noopener" aria-label="Open in a new window" title="Open in a new window">
             ↗
           </a>
-          <button type="button" aria-label="Close the panel" title="Close  ]" onClick={onClose}>
+          <button type="button" aria-label="Close the panel" title="Close" onClick={onClose}>
             ×
           </button>
         </div>

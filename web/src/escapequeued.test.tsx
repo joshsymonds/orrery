@@ -230,7 +230,7 @@ test("EscapeQueued: Escape on a working session calls Control.Interrupt and neve
   withApp(t.signal, [sessionRow("working")], async (container, fake) => {
     fake.replies.set(interruptPath, [{ texts: ["first", "second"] }]);
     await emitQueued(t.signal, container, fake, twoQueued);
-    await press("i");
+
     await typeInto(composer(container), "draft");
     await pressIn(composer(container), "Escape");
     await until(t.signal, () => composer(container).value === "draft\n\nfirst\n\nsecond", "the returned messages");
@@ -258,9 +258,9 @@ test("EscapeQueued: once the stream serves both entries canceled, no queued row 
 
 test("EscapeQueued: Escape on a session that is not working calls neither Control.Interrupt nor Control.Withdraw", (t) =>
   withApp(t.signal, [sessionRow("done")], async (container, fake) => {
-    await press("i");
+
     await pressIn(composer(container), "Escape");
-    await until(t.signal, () => document.activeElement !== composer(container), "the blur");
+    assert.ok(document.activeElement === composer(container));
     await letTurnsRun();
     assert.equal(fake.callsTo(interruptPath).length, 0, "a session that is not working is not interrupted");
     assert.equal(fake.callsTo(withdrawPath).length, 0, "a session that is not working asks for no withdraw");

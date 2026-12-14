@@ -16,14 +16,13 @@ import { elapsed } from "./dockwords";
 // host inline after its label. An open question draws as its Ask, which answers on confirm, and an owner's park as its
 // Ask, whose one answer is Retry, then Stop that asks first; a planner's park, and a park or question the epic's steerer holds, draw as one quiet line
 // with no Ask, and every running step limited as Resume now.
-// numberKeys is whether a digit key picks an option of the Ask; narrow (under 760px) draws it without key caps. A step
+// A step
 // whose host the page judges offline at now draws the dashed glyph and, in place of its state, the words that say when
 // that host was last heard. now is the page's clock, a prop, and the judgement reads nothing else.
 export function NowSection({
   detail,
   now,
   narrow,
-  numberKeys,
   sight = new Map(),
   onAnswer,
   onRetry,
@@ -33,7 +32,6 @@ export function NowSection({
   detail: EpicsGetResponse;
   now: number;
   narrow: boolean;
-  numberKeys: boolean;
   // sight is each listed host's entry; absent reads every host as live.
   sight?: HostSight;
   onAnswer: (questionId: string, choice: string, text: string) => Promise<string>;
@@ -61,9 +59,7 @@ export function NowSection({
           phase="open"
           picked={null}
           note=""
-          keyCaps
           narrow={narrow}
-          numberKeys={numberKeys}
           onConfirm={(choice, text) => onAnswer(asking.question.id, choice, text)}
         />
       )}
@@ -76,9 +72,7 @@ export function NowSection({
             phase="open"
             picked={null}
             note=""
-            keyCaps
             narrow={narrow}
-            numberKeys={numberKeys}
             onConfirm={() => {
               onRetry();
               return Promise.resolve("");

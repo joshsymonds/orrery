@@ -51,7 +51,6 @@ function baseProps(detail: EpicsGetResponse, init: Partial<Props> = {}): Props {
     detail,
     now,
     narrow: false,
-    numberKeys: false,
     onAnswer: () => Promise.resolve(""),
     onRetry: () => {},
     onStop: () => {},
@@ -459,7 +458,7 @@ test("AskAnswer: an epic question draws its Ask with each choice and Something e
   withSection(baseProps(asking(recommended)), async (container) => {
     assert.equal(textOf(container, ".ask .q"), "Which index should it add?");
     assert.deepEqual(textsOf(container, ".ask .opts > .opt .nm"), ["composite", "partial", "none", "Something else"]);
-    assert.deepEqual(textsOf(container, ".ask .opts > .opt kbd"), ["1", "2", "3", "4"], "the desk draws a key cap per option");
+    assert.deepEqual(textsOf(container, ".ask .opts > .opt kbd"), []);
     assert.equal(container.querySelectorAll(".ask .opts .chip").length, 1, "only the recommended option is marked");
     assert.equal(textOf(container, ".ask .opts .chip"), "recommended");
     assert.equal(pickedOption(container), 1);
@@ -494,15 +493,14 @@ test("AskAnswer: an epic answer waits for confirm, then sends its choice's id an
   });
 });
 
-test("AskAnswer: digits 1 to 9 pick on the epic page and never answer", () => {
+test("AskAnswer: digits neither pick nor answer on the epic page", () => {
   const sent = answers();
-  return withSection(baseProps(asking(recommended), { numberKeys: true, onAnswer: sent.onAnswer }), async (container) => {
-    await pressKey("1");
-    assert.equal(pickedOption(container), 0, "digit 1 picks the first choice");
-    await pressKey("4");
-    assert.equal(pickedOption(container), 3, "digit 4 picks Something else");
-    await pressKey("5");
-    assert.equal(pickedOption(container), 3, "a digit past the last option moves no pick");
+  return withSection(baseProps(asking(recommended), { onAnswer: sent.onAnswer }), async (container) => {
+    const initial = pickedOption(container);
+    for (const key of ["1", "4", "5"]) {
+      await pressKey(key);
+      assert.equal(pickedOption(container), initial);
+    }
     assert.deepEqual(sent.calls, [], "a digit answered the question");
   });
 });

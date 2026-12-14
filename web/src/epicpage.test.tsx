@@ -164,7 +164,6 @@ async function withPage(
     now,
     loadArtifact: noArtifact,
     commands: recorder().commands,
-    numberKeys: true,
     onOpenContract: () => {},
     onOpenSession: () => {},
     onBack: () => {},
@@ -286,6 +285,7 @@ test("AskAnswer: the blocker's question is the page's Ask, aged from the page's 
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "2", cancelable: true }));
       });
       assert.deepEqual(calls, [], "a digit answered the question");
+      await press(container, "section.now .ask .opts button.opt:nth-child(2)");
       await pressButton(container, "section.now .ask", "Answer with dev");
       assert.deepEqual(calls, ["answer Q1 dev Use dev."]);
     },

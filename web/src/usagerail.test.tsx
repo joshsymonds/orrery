@@ -157,7 +157,7 @@ function Rail({ usage }: { usage?: { row: BandRow; onOpen: () => void; popover?:
       onSearch={noop}
       unread={0}
       onNotices={noop}
-      onKeys={noop}
+      onPicker={noop}
     />
   );
 }

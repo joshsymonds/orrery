@@ -35,9 +35,6 @@ const answerFailedLine = "Not answered. Your answer is kept.";
 // above its thread, so the line is not one of the thread's messages.
 const askedWhat = "asked";
 
-// optionKeys are the key caps of the options, in order.
-const optionKeys = "abcdefghij";
-
 // messagesOf are the lines of a question's thread: every line that names it, but the one that asked it.
 function messagesOf(lines: DesignLogLine[]): DesignLogLine[] {
   return lines.filter((line) => line.what !== askedWhat);
@@ -160,7 +157,7 @@ function optionRowsOf(question: DesignQuestion): OptionRow[] {
 // QuestionThread draws one design question as its own small conversation (DECISIONS.md F2), the same block in the design
 // and in the conversation that asked it. While it is open its head says it asks you, its id, who asked and when, and the
 // contract it concerns, then how its back and forth stands, a chip for each row it concerns, and, where it is carried out,
-// the way to the other place. Then the question; each option as a row with its key cap, its name and the recommended one
+// the way to the other place. Then the question; each option as a row with its name and the recommended one
 // marked, its description under it, and under the recommended one its reason as "Why:"; the thread; and its foot: a
 // one-line box, an icon-only Send that is the primary control only with a draft, and "Accept: ‹recommendation›", which is
 // primary while the box is empty. A press on an option's row puts that option in the box. Once it is settled it draws
@@ -240,7 +237,6 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
                 onClick={() => setWords(row.label)}
               >
                 <span class="opt-head">
-                  <kbd class="attn">{optionKeys.charAt(index)}</kbd>
                   <span class="nm">{row.label}</span>
                   {isRecommended && <span class="chip">recommended</span>}
                 </span>

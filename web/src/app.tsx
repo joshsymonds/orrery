@@ -64,7 +64,6 @@ import { type HeadStore, memoryHeadStore } from "./headfold";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
 import { HeldCard, type HeldHead, HeldSheet } from "./heldcard";
 import { contractPills, contractTone, designDots, designPills, epicPills } from "./heldhead";
-import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
 import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
@@ -72,14 +71,7 @@ import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
-import {
-  type BoxOpen,
-  type EscapeTarget,
-  handleKey,
-  isRow,
-  type Item,
-  type KeyContext,
-} from "./keymap";
+import { type BoxOpen, type EscapeTarget, isRow, type Item } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
 import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
@@ -127,7 +119,7 @@ import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
 import { buildTree, conversationTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
-import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
+import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
 import { snapshotView, UsageBand } from "./usageband";
 import type { UsageData } from "./usagedata";
 import { useUsage } from "./usageload";
@@ -139,11 +131,8 @@ import { UsageReadout } from "./usagereadout";
 import { activityOf, type WorkConversation, type WorkLinkItem, workLinksOf } from "./work";
 import { WorkerSessionPage } from "./workersession";
 
-// A project's flyout beside the collapsed inbox's rail: the project's key, and whether the pointer or a key opened it. The
-// pointer leaving the rail closes only a flyout the pointer opened.
 interface Flyout {
   key: string;
-  by: "hover" | "key";
 }
 
 // The conversation the reader holds, with the row key it belongs to, so a row never shows another row's transcript.
@@ -236,13 +225,6 @@ interface OpenedRunning {
   id: string;
   cursor: string;
 }
-
-// What a panel held, which ] reopens once no panel is open: a design, an epic, a contract or a running thing by its id.
-type Held =
-  | { kind: "design"; id: string }
-  | { kind: "epic"; id: string }
-  | { kind: "contract"; id: string }
-  | { kind: "running"; id: string };
 
 // The row the palette answered: the pane Picker.Run answered, or the session Control.Start started, by its kind and id.
 interface PendingTarget {
@@ -395,7 +377,6 @@ export function App({
   const [narrowBy, setNarrowBy] = useState<Narrow>("");
   // The focus the search field takes once the render that draws it has run.
   const focusSearch = useRef(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   // Whether the notice centre is open. Its opener sets it; the centre is drawn from it.
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [open, setOpen] = useState(false);
@@ -446,7 +427,7 @@ export function App({
       query.removeEventListener("change", sync);
     };
   }, []);
-  // Whether the picker palette is open, which ⌘K opens.
+  // Whether the session finder is open.
   const [pickerOpen, setPickerOpen] = useState(false);
   // The Starter's place while it is open, or null while it is shut. N, the inbox's New, a folder row and New session
   // here open it. The palette and the Starter are never open together: opening the palette shuts the Starter.
@@ -482,7 +463,7 @@ export function App({
   // The handles of the cursor's and the pinned column's readers. An empty reply box's Page Up and Page Down page them.
   const cursorReader = useRef<ReaderHandle | null>(null);
   const pinnedReader = useRef<ReaderHandle | null>(null);
-  // The row | pinned beside the list, with its own stream. The rows that have been pinned each keep a composer, as the
+  // The row pinned beside the list, with its own stream. The rows that have been pinned each keep a composer, as the
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
@@ -495,15 +476,13 @@ export function App({
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
   const [cursorFind, setCursorFind] = useState<FindState | null>(null);
   const [pinnedFind, setPinnedFind] = useState<FindState | null>(null);
-  // The reply box an opening asks to focus: a click or Enter on a row, or | on a row. The layout effect takes it once the
-  // render that draws the box has run.
+  // An explicit opening also focuses the composer when the row was already selected.
   const [boxOpened, setBoxOpened] = useState<BoxOpen | null>(null);
   // The older page of each followed stream. Its reader calls it at the reader's top, to load the page before its oldest
   // item; each follow effect sets its own.
   const cursorOlder = useRef<() => void>(() => {});
   const pinnedOlder = useRef<() => void>(() => {});
   const sessionOlder = useRef<() => void>(() => {});
-  const pendingG = useRef(false);
   const handler = useRef<(event: KeyboardEvent) => void>();
   // The changed time each row had when its seen write succeeded. A row reads as seen until its changed time moves past it.
   const [seenWritten, setSeenWritten] = useState<Map<string, number>>(() => new Map());
@@ -598,7 +577,6 @@ export function App({
   const [openedRunning, setOpenedRunning] = useState<OpenedRunning | null>(null);
   // Whether the Usage panel is open beside the middle conversation. Opening a running thing shuts it.
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
-  const [held, setHeld] = useState<Held | null>(null);
   // The motion of the held layout (D16), and what the last commit drew of it. The panes hold the custom properties a move reads.
   const [motion, setMotion] = useState<HeldMotion>(noMotion);
   const shownDesk = useRef<DeskShown | null>(null);
@@ -626,15 +604,14 @@ export function App({
   const lastSpots = useRef<Map<string, Placed> | null>(null);
 
   // The address App reports. lastForm is the form it last reported or applied. cause is the mode the next address change
-  // takes: push for an open, a crumb return or the first cursor key after one, replace for a later cursor key. A cause
+  // takes. Explicit navigation pushes and subsequent changes from the data replace. A cause
   // is set together with a render of its own, and the report of that render consumes it, so a cause that changes no
-  // address is never carried to a later change. armed is whether the next cursor key pushes, and engaged whether any
+  // address is never carried to a later change. engaged is whether any
   // cause has come since mount, which a change with no cause waits for. applied is set when an address is applied, and
   // the report after it takes the form App shows without reporting it. pendingOpen is the entry an address names, with its
   // view, until it is applied or dropped, and pageCursor is the cursor key the epic page was last reset for.
   const lastForm = useRef<string | null>(null);
-  const cause = useRef<"push" | "replace" | null>(null);
-  const armed = useRef(false);
+  const cause = useRef<"push" | null>(null);
   const engaged = useRef(false);
   const applied = useRef(false);
   const [, setAddressTick] = useState(0);
@@ -643,21 +620,16 @@ export function App({
   const pageCursor = useRef<string | null>(null);
 
   // renderAddress guarantees a render after a cause or an applied address, whether or not the action changes any state.
-  // Without it, a cause whose action changes nothing, such as h at the inbox, would reach no render, and the next
+  // Without it, a cause whose action changes nothing, such as reopening a row, would reach no render, and the next
   // unrelated change would consume it.
   const renderAddress = () => setAddressTick((tick) => tick + 1);
-  // arm arms the next cursor key to push, and engages the reports: a change with no cause is reported from then on.
-  const arm = () => {
-    armed.current = true;
-    engaged.current = true;
-  };
-  // navigated wraps an open or a crumb return: the address change it makes pushes, and it arms the next cursor key.
+  // An open or a crumb return pushes the address if it changes.
   // An opening closes any flyout, and leaves the inbox as it was.
   const navigated =
     <A extends unknown[]>(action: (...args: A) => void) =>
     (...args: A) => {
       cause.current = "push";
-      arm();
+      engaged.current = true;
       renderAddress();
       setFlyout(null);
       // An opening leaves the accounts page and the hosts view, so the conversation's place is the entry's again.
@@ -665,26 +637,11 @@ export function App({
       setHostsOpen(false);
       action(...args);
     };
-  // keyMoved wraps a cursor key's move: the first cursor key after an arm pushes and disarms, and the later ones
-  // replace.
-  const keyMoved =
-    <A extends unknown[]>(action: (...args: A) => void) =>
-    (...args: A) => {
-      cause.current = armed.current ? "push" : "replace";
-      armed.current = false;
-      engaged.current = true;
-      renderAddress();
-      setFlyout(null);
-      // A cursor move leaves the accounts page and the hosts view too, as an opening does.
-      setAccountsOpen(false);
-      setHostsOpen(false);
-      action(...args);
-    };
-  // adopt records an applied address. It reports nothing, and arms the next cursor key. Its render is the one whose
+  // adopt records an applied address. It reports nothing. Its render is the one whose
   // report takes the applied form, so that form is never left waiting for a later change.
   const adopt = () => {
     applied.current = true;
-    arm();
+    engaged.current = true;
     renderAddress();
   };
 
@@ -757,7 +714,6 @@ export function App({
   const waitingOf = new Map(list.map((project) => [project.key, projectWaiting(project)]));
   const projects = searchTree(narrowTree(list, view === "inbox" ? narrowBy : ""), words);
   // The counted things of the projects as they are narrowed and searched, oldest first, which w walks.
-  const waitKeys = waitOrder(projects);
   // A chip whose count reaches zero turns its narrowing off, so the tree is not left narrowed to what it cannot show.
   useEffect(() => {
     if ((narrowBy === "waiting" && counts.waiting === 0) || (narrowBy === "new" && counts.fresh === 0)) {
@@ -775,7 +731,7 @@ export function App({
   const menuDrawn = menuKey !== null && flat.some((item) => item.key === menuKey);
   const openMenu = menuDrawn ? menuKey : null;
   // A project, notice or direct link can open work without adding it to the
-  // conversation list or the sequence that the arrow keys walk.
+  // conversation list.
   const work = view === "inbox" && (cursor.key.startsWith("epic:") || cursor.key.startsWith("step:"))
     ? treeEntries(tree, folded, endedOpen, convoEndedOpen).find((item) => item.key === cursor.key)
     : undefined;
@@ -1180,20 +1136,6 @@ export function App({
     }
   });
 
-  // An opening focuses the reply box it names, with the caret at the end of its text. The box is drawn by the same render
-  // that moved the cursor or pinned the row, so it is in its ref here.
-  useLayoutEffect(() => {
-    if (boxOpened === null) {
-      return;
-    }
-    const box = (boxOpened.column === "pinned" ? pinnedInputs : composerInputs).current.get(boxOpened.key);
-    if (box !== undefined) {
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    }
-    setBoxOpened(null);
-  }, [boxOpened]);
-
   // seenWrite runs one seen write. A failure shows the fixed line and runs no landed; a landed write clears the line
   // and runs landed.
   const seenWrite = (write: () => Promise<unknown>, landed: () => void) =>
@@ -1522,7 +1464,7 @@ export function App({
         },
       },
       ...(row.unseen
-        ? [{ label: "Mark seen", icon: "check" as const, kbd: "x", onSelect: () => void writeSeen(row) }]
+        ? [{ label: "Mark seen", icon: "check" as const, onSelect: () => void writeSeen(row) }]
         : []),
       ...(renameable(row)
         ? [{ label: "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
@@ -1623,9 +1565,8 @@ export function App({
   // texts of the queued messages Claude cancelled, and those are taken back. A session that is not working is not
   // interrupted and takes nothing back. A headless session's interrupt is marked on the page at once, before the calls
   // below are made. A failed take back shows its line, and a pane's interrupt still goes out. A failed interrupt shows
-  // its line and clears the mark. The composer keeps focus when it interrupted or took messages back, and otherwise
-  // leaves it, as Escape does.
-  const escapeRow = async (target: EscapeTarget, box: HTMLElement | null): Promise<void> => {
+  // its line and clears the mark. The composer keeps focus.
+  const escapeRow = async (target: EscapeTarget): Promise<void> => {
     const { row, state } = target;
     const interrupting = state === stateWorking;
     const marked = interrupting && row.kind === "session";
@@ -1660,9 +1601,6 @@ export function App({
       takeBack(target, cancelled);
     }
     setEscapeErrors(failures);
-    if (box !== null && !interrupting && texts.length === 0) {
-      box.blur();
-    }
   };
   // interruptRow is Send now's interrupt on a session row: the row's interrupt mark is set at once, as Escape sets it, and
   // cleared when the interrupt is refused. It resolves the texts the interrupt cancelled.
@@ -1711,22 +1649,6 @@ export function App({
   // back returns from the page on top to the page under it. toEpicPage returns to the epic page from any page over it.
   const back = navigated(() => leaveTo(epicPage.below.length - 1));
   const toEpicPage = navigated(() => leaveTo(0));
-  // backOneCrumb is h and the left arrow. On a contract, phase output or worker session page it does that page's back.
-  // Under 760px, on an opened page at its first crumb, it is Back: the epic page or the row's or step's page closes to
-  // the inbox. At 760px and wider, at a page's first crumb, it does nothing.
-  const backOneCrumb = () => {
-    if (epicEntry !== null && epicPage.page.kind !== "epic") {
-      back();
-    } else if (!wide) {
-      if (rowOpened) {
-        if (epicEntry !== null) {
-          closeEpicPage();
-        } else {
-          backToInbox();
-        }
-      }
-    }
-  };
   // openPhase opens a task's record over the epic page. On a record, a task's chip opens that task's record in place.
   const openPhase = navigated((task: string, phase: Phase) => {
     if (epicPage.page.kind === "phase") {
@@ -1877,7 +1799,7 @@ export function App({
     }
   };
 
-  // waitTo moves the cursor to a counted thing that w reached, revealing it first. The cursor finds it by key once the
+  // waitTo moves the cursor to a requested entry, revealing it first. The cursor finds it by key once the
   // list is drawn again.
   const waitTo = (key: string) => {
     revealKey(key);
@@ -2056,7 +1978,6 @@ export function App({
     setSearchText(text);
   };
 
-
   // openEpicStep opens a step of an epic: the epic's entry, and the page of the step's worker session over the epic page.
   const openEpicStep = (epic: string, step: string) => {
     openEpic(epic);
@@ -2091,8 +2012,7 @@ export function App({
     if (address === undefined) {
       return;
     }
-    // A prop that already names the shown address applies nothing, so it arms nothing: an address App reported and the
-    // prop holds again leaves the cursor keys' modes as they were.
+    // Ignore the echo of an address App already reported.
     if (addressForm === shownForm) {
       pendingOpen.current = null;
       lastForm.current = shownForm;
@@ -2131,7 +2051,7 @@ export function App({
   // opens: a row or step moves the cursor to its key and opens the row, as a click does, with no seen write and no reply
   // box, and an epic opens the line that holds it and moves the cursor to it, with its sub-page landing in the layout
   // effect above. A hidden one, by the filter or a local archive mark, is dropped: the cursor stays where it is, and App
-  // reports its shown address with replace, arming the next cursor key as an applied address does. This effect is
+  // reports its shown address with replace. This effect is
   // declared after the held cursor's effect, so its cursor move wins over that effect in the commit it applies.
   useEffect(() => {
     const pending = pendingOpen.current;
@@ -2195,7 +2115,7 @@ export function App({
     }
     // lastForm is cleared so the render that follows reports the shown address, even when it equals the last form App
     // reported.
-    arm();
+    engaged.current = true;
     lastForm.current = null;
     renderAddress();
   }, [addressForm, flat, marked, answered, contracts]);
@@ -2290,25 +2210,15 @@ export function App({
     }
   });
 
-  const nextUnseen = () => {
-    for (let step = 1; step <= flat.length; step++) {
-      const target = (index + step) % flat.length;
-      const item = flat[target];
-      if (isRow(item) && item.unseen) {
-        moveTo(target);
-        return;
-      }
-    }
-  };
-
-  // closePin closes the pinned reader, as | does on a pin.
+  // Closing a pin returns focus to the main conversation.
   const closePin = () => {
     setPinned(null);
+    if (middleRow) setBoxOpened({ column: "cursor", key: middleRow.key });
     setPinStream(null);
   };
 
   // toggleInbox collapses the inbox to its rail or expands it, closing any flyout: the inbox foot's control, the rail's
-  // mark and b do this. Under 760px, where the stacked layout draws the inbox, it does nothing.
+  // mark do this. Under 760px, where the stacked layout draws the inbox, it does nothing.
   const toggleInbox = () => {
     if (wide) {
       setInboxCollapsed((value) => !value);
@@ -2320,25 +2230,8 @@ export function App({
     setInboxCollapsed(false);
     setFlyout(null);
   };
-  // hoverTile opens the flyout of the project whose tile is under the pointer, taking over a flyout a key opened.
-  // hoverOff closes a flyout the pointer opened, and leaves one a key opened.
-  const hoverTile = (key: string) =>
-    setFlyout((previous) => (previous?.key === key && previous.by === "hover" ? previous : { key, by: "hover" }));
-  const hoverOff = () => setFlyout((previous) => (previous?.by === "hover" ? null : previous));
-  // openFlyout opens the flyout by key on the tile of the project that holds the open page, else on the first tile.
-  const openFlyout = () => {
-    const tile = tiles.find((candidate) => candidate.cur) ?? tiles[0];
-    if (tile !== undefined) {
-      setFlyout({ key: tile.key, by: "key" });
-    }
-  };
-  // moveFlyout moves the open flyout by key to the tile step below or above its own, held at the first and the last.
-  const moveFlyout = (step: 1 | -1) => {
-    const at = tiles.findIndex((tile) => tile.key === flyoutModel?.key);
-    if (at >= 0) {
-      setFlyout({ key: tiles[Math.max(0, Math.min(tiles.length - 1, at + step))].key, by: "key" });
-    }
-  };
+  const hoverTile = (key: string) => setFlyout((previous) => (previous?.key === key ? previous : { key }));
+  const hoverOff = () => setFlyout(null);
   // openFlyoutItem opens a flyout's row as the tree's press on its item does, and a conversation's row into its reply
   // box, as a click on the row does. The inbox stays collapsed. The rail's flyouts are always the inbox's, so in the
   // Archived view the inbox view comes back first, and the row opens once it has drawn. That open is a passive effect
@@ -2386,7 +2279,7 @@ export function App({
     }
     openFlyoutItem({ kind: "hung", key, name: "", ask: "", changed: 0 });
   };
-  // goToProject is a click on a project's tile, and ⏎ in its flyout: it opens the flyout's cursor row, which is the
+  // goToProject is a click on a project's tile, or its flyout entry: it opens the flyout's cursor row, which is the
   // project's oldest row that waits on you, else its first new row, and with neither it opens the project's page.
   const goToProject = (key: string) => {
     const project = railTree.find((candidate) => candidate.key === key);
@@ -2449,19 +2342,19 @@ export function App({
         },
         markSeen: () => void writeSeen(row),
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
-        keys: () => setHelpOpen((open) => !open),
+        pin: middle && wide && pinned === null ? () => {
+          setPinned(row);
+          setPinStream(null);
+          setBoxOpened({ column: "pinned", key: row.key });
+        } : undefined,
       },
     };
   };
-
   // The note under a row's title row is cleared once the row it names leaves both reader columns.
   useEffect(() => {
     setHeadNote((previous) => (previous.key === cursorRowKey || previous.key === pinnedKey ? previous : noHeadNote));
   }, [cursorRowKey, pinnedKey]);
 
-  // focusCursorRow moves focus to the list's current row, the row the cursor rests on. A collapsed inbox holds that row in
-  // the list it does not draw, so it is expanded first, and the focus waits for the layout effect after the render that
-  // draws it, as a browser takes no focus on a row it does not display.
   const focusPending = useRef(false);
   useLayoutEffect(() => {
     if (focusPending.current) {
@@ -2469,14 +2362,7 @@ export function App({
       document.querySelector<HTMLElement>(".row.cur")?.focus();
     }
   });
-  const focusCursorRow = () => {
-    if (collapsed) {
-      focusPending.current = true;
-      expandInbox();
-      return;
-    }
-    document.querySelector<HTMLElement>(".row.cur")?.focus();
-  };
+
   // tabToShow is the design tab a design link last asked to show, by its key. The layout effect after the render that draws
   // it scrolls the tab into view and clears it, so each press shows its tab, even one that changes nothing else.
   const [tabToShow, setTabToShow] = useState("");
@@ -2616,24 +2502,6 @@ export function App({
               ? { kind: "designs", key: `designs:${middleKey}`, convo: middleKey }
             : null;
   const heldThing: HeldThing | null = wide ? openThing : null;
-  // What the panel holds while it is open: ] reopens it once it shuts. A design is held while its card is held, a contract
-  // while its panel is open, a running thing while its card is held, and an epic while its panel is open.
-  const openHeld: Held | null =
-    design !== undefined
-      ? { kind: "design", id: design.id }
-      : contract !== undefined
-        ? { kind: "contract", id: contract.id }
-        : runningThing !== null
-          ? { kind: "running", id: runningId }
-          : panelOpen && epicEntry !== null
-            ? { kind: "epic", id: epicEntry.id }
-            : null;
-  const heldKey = openHeld === null ? "" : `${openHeld.kind}:${openHeld.id}`;
-  useEffect(() => {
-    if (openHeld !== null) {
-      setHeld(openHeld);
-    }
-  }, [heldKey]);
   // closePanel shuts the epic panel, from its Fold back or ]. It moves the cursor to the steerer's row, as an open,
   // when the list shows that row; with no such row in the list, it closes the epic page instead, which under 760px
   // returns to the inbox.
@@ -2761,63 +2629,6 @@ export function App({
     }
     navigated(openRunning)(id);
   };
-  // togglePanel is ]: it folds the held card back, or shuts the open panel, or with none open reopens the thing the panel
-  // held last, as long as the list still holds it, or it still runs.
-  const togglePanel = () => {
-    if (design !== undefined) {
-      closeDesign();
-      return;
-    }
-    if (designsShown) {
-      closeDesignsList();
-      return;
-    }
-    if (contract !== undefined) {
-      closeContract();
-      return;
-    }
-    if (runningThing !== null) {
-      closeRunning();
-      return;
-    }
-    if (panelOpen) {
-      closePanel();
-      return;
-    }
-    if (held === null) {
-      return;
-    }
-    if (held.kind === "design") {
-      if (designs.some((candidate) => candidate.id === held.id)) {
-        navigated(openDesign)(held.id);
-      }
-      return;
-    }
-    if (held.kind === "contract") {
-      if (contracts.some((candidate) => candidate.id === held.id)) {
-        navigated(openContractPanel)(held.id);
-      }
-      return;
-    }
-    if (held.kind === "epic") {
-      if (!listsEpic(marked, held.id)) {
-        return;
-      }
-      // An epic shut with no conversation to go to keeps the cursor, so its page is opened again where it is: under
-      // 760px drawn alone.
-      if (cursorKey === `epic:${held.id}`) {
-        navigated(() => (wide ? setEpicPage(openEpicPage) : openPageAlone()))();
-      } else {
-        navigated(openEpic)(held.id);
-      }
-      return;
-    }
-    const step = stepOfRecords(designRecords, held.id);
-    if (runningLines.some((line) => line.key === held.id) || step?.step.status === "running") {
-      navigated(openRunning)(held.id);
-    }
-  };
-
   // Under 760px the notice centre is a page of its own, which draws alone: the list, the reader and the pages under it
   // hide while it is open, and Back shows them as they were.
   const noticesPage = !wide && noticesOpen;
@@ -2846,97 +2657,6 @@ export function App({
       panelOpen ||
       contractPageShown ||
       sheetHeld);
-  // The list is on screen where it is drawn: beside the page at the desk unless the inbox is collapsed, and under 760px
-  // unless a page draws alone over it. A project page or the notice centre covers the cursor row unless the list is on
-  // screen, and A, x and e do not act on a covered row.
-  const listOnScreen = wide ? !collapsed : !listHides;
-  const rowCovered = (shownProject !== null || noticesOpen || accountsOpen || hostsOpen) && !listOnScreen;
-
-  // The keys read this render's state and call this render's actions, so the document listener runs the latest context.
-  const keyContext: KeyContext = {
-    pickerOpen,
-    openMenu,
-    helpOpen,
-    collapsed,
-    flyoutOpen: flyoutModel !== null,
-    rowCovered,
-    projectShown: shownProject !== null,
-    noticesOpen,
-    closeNotices: () => setNoticesOpen(false),
-    index,
-    flat,
-    waitKeys,
-    cursorItem,
-    cursorRow,
-    cursorRowKey,
-    cursorStep,
-    cursorStepKey,
-    cursorConversation,
-    pinned,
-    inputRef,
-    composerInputs,
-    stepInputs,
-    pendingG,
-    moveTo: keyMoved(moveTo),
-    waitTo: keyMoved(waitTo),
-    nextUnseen: keyMoved(nextUnseen),
-    writeSeen,
-    escapeRow,
-    replyBoxTarget,
-    focusCursorRow,
-    backOneCrumb: navigated(backOneCrumb),
-    // Enter opens the cursor's page, which shuts a project page open in its place.
-    openCursorPage: () => {
-      setProjectKey(null);
-      if (cursorItem?.kind === "contract") {
-        navigated(openContractPanel)(cursorItem.contract.id);
-        return;
-      }
-      if (!wide) {
-        openPageAlone();
-      }
-    },
-    answerCursor,
-    toggleOpen,
-    closePin,
-    toggleInbox,
-    expandInbox,
-    openFlyout,
-    moveFlyout,
-    openFlyoutRow: () => {
-      if (flyoutModel !== null) {
-        goToProject(flyoutModel.key);
-      }
-    },
-    closeFlyout: () => setFlyout(null),
-    toggleStrips,
-    togglePanel,
-    setPickerOpen,
-    starterOpen: starter !== null,
-    openStarter: () => openStarter(),
-    closeStarter: () => setStarter(null),
-    setMenuKey,
-    setFilter: openSearchField,
-    setRowOpened: navigated((opened: boolean | ((previous: boolean) => boolean)) => {
-      if (opened === true) {
-        setProjectKey(null);
-      }
-      setRowOpened(opened);
-    }),
-    setBoxOpened,
-    setView: openView,
-    setPinned,
-    setPinStream,
-    setHelpOpen,
-  };
-  handler.current = (event: KeyboardEvent) => handleKey(event, keyContext);
-
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => handler.current?.(event);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, []);
-
   // The epic calls the readers of the cursor and the pin make: an epic a call created draws its card, which shows the
   // poll's detail of its epic, or reads an epic the poll holds no detail of when its listed message changes, and opens
   // the epic through openEpic; a step card opens its step through openEpicStep. A move's line names a session by its
@@ -3506,7 +3226,6 @@ export function App({
         now={now}
         loadArtifact={loadArtifact}
         commands={epicCommands(clients, entry.id, setEpicCommandLine, () => rereadEpic(entry.id))}
-        numberKeys={!epicPage.closed}
         sight={sight}
         commandError={epicCommandLine}
         agreement={
@@ -3636,6 +3355,56 @@ export function App({
       : null;
   const readerStep =
     pageDrawn && !noticesPage && shownProject === null && !accountsOpen && !hostsOpen ? cursorStep : null;
+  // Follow the visible composer by identity. Its ref can arrive a render after navigation.
+  // Refreshes of the same pane must not steal focus from search or reset an editing caret.
+  const lastComposer = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const current = readerStep !== null
+      ? stepInputs.current.get(readerStep.key)
+      : readerRow !== null ? composerInputs.current.get(readerRow.key) : undefined;
+    const visible = current?.closest("[hidden]") == null ? current : undefined;
+    const changed = (visible ?? null) !== lastComposer.current;
+    lastComposer.current = visible ?? null;
+    const box = boxOpened?.column === "pinned" ? pinnedInputs.current.get(boxOpened.key) : visible;
+    if (boxOpened !== null && (box !== undefined || boxOpened.key !== middleKey)) setBoxOpened(null);
+    if (!box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
+        noticesOpen || openMenu || (document.activeElement === inputRef.current && !boxOpened)) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(box.value.length, box.value.length);
+  });
+
+  // Escape is the only page command. Let editors and overlays own their local dismissal.
+  handler.current = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (pickerOpen) setPickerOpen(false);
+    else if (starter !== null) setStarter(null);
+    else if (noticesOpen) setNoticesOpen(false);
+    else if (openMenu !== null) setMenuKey(null);
+    else {
+      const active = document.activeElement;
+      const reply = active instanceof HTMLElement && !active.closest("[hidden]") ? replyBoxTarget(active) : null;
+      if (flyout !== null && reply?.state !== stateWorking) {
+        setFlyout(null);
+        event.preventDefault();
+        return;
+      }
+      if (renaming || document.querySelector('[role="dialog"]:not(.pfly), [role="menu"]')) return;
+      if (!reply && active?.closest("input, textarea, select, [contenteditable]")) return;
+      const target = reply ?? (readerRow && {
+        row: readerRow, column: "cursor" as const, state: headState(readerRow, cursorConversation),
+      });
+      if (!target || target.state !== stateWorking || active?.closest("[hidden]")) return;
+      void escapeRow(target);
+    }
+    event.preventDefault();
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handler.current?.(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
+
   // stepPageStrip is the strip under the reader column's step title row, which the column asks for only while it shows a
   // step: the step's host.
   const stepPageStrip = () => (readerStep === null ? undefined : stepStrip(readerStep.step));
@@ -3989,7 +3758,7 @@ export function App({
       onToggleOpen={toggleOpen}
       ask={askCalls}
       onInterrupt={(row) =>
-        void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) }, null)
+        void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) })
       }
       interrupt={interruptRow}
       step={readerStep}
@@ -4065,7 +3834,7 @@ export function App({
             }}
             unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
-            onKeys={() => setHelpOpen(true)}
+            onPicker={() => setPickerOpen(true)}
           />
         )}
         {stacked.length > 0 && (
@@ -4134,7 +3903,7 @@ export function App({
             unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
             onHosts={openHosts}
-            onKeys={() => setHelpOpen(true)}
+            onPicker={() => setPickerOpen(true)}
             onOpenProject={openProject}
             onCollapse={wide ? toggleInbox : undefined}
             onAccounts={openAccounts}
@@ -4223,7 +3992,7 @@ export function App({
             open={false}
             interrupt={interruptRow}
             onInterrupt={(row) =>
-              void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) }, null)
+              void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) })
             }
           />,
         )}
@@ -4285,7 +4054,6 @@ export function App({
           onClose={() => setStarter(null)}
         />
       )}
-      {helpOpen && <KeyList onClose={() => setHelpOpen(false)} />}
     </main>
   );
 }

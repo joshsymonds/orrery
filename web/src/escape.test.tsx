@@ -316,7 +316,7 @@ async function sendFromComposer(
   fake: FakeServer,
   text: string,
 ): Promise<string> {
-  await press("i");
+
   await typeInto(composer(container), text);
   await pressIn(composer(container), "Enter");
   await until(signal, () => fake.inbox.messages.length === 1, "the say");
@@ -352,18 +352,18 @@ test("EscapeInterrupt: Escape on a working pane pulls its queued input into the 
 
 test("EscapeInterrupt: Escape on a waiting session calls no Control.Interrupt", (t) =>
   withApp(t.signal, { rows: [{ ...sessionRow, state: "waiting" }] }, async (container, fake) => {
-    await press("i");
+
     await pressIn(composer(container), "Escape");
-    await until(t.signal, () => document.activeElement !== composer(container), "the blur");
+    assert.ok(document.activeElement === composer(container));
     assert.equal(fake.callsTo(withdrawPath).length, 0, "a session that is not working asks for no withdraw");
     assert.equal(fake.callsTo(interruptPath).length, 0, "a waiting session is not interrupted");
   }));
 
 test("EscapeInterrupt: Escape on a waiting session marks no interrupt, so the session later working reads working", (t) =>
   withApp(t.signal, { rows: [{ ...sessionRow, state: "waiting" }] }, async (container, fake) => {
-    await press("i");
+
     await pressIn(composer(container), "Escape");
-    await until(t.signal, () => document.activeElement !== composer(container), "the blur");
+    assert.ok(document.activeElement === composer(container));
     await act(() => {
       render(<App rows={[sessionRow]} now={now} clients={fake.clients} />, container);
     });
@@ -395,11 +395,11 @@ test("EscapeInterrupt: Escape on a working pane marks no interrupt, so its line 
 test("EscapeInterrupt: Escape in a step's box calls neither Control.Interrupt nor Control.Withdraw", (t) =>
   withApp(t.signal, { rows: [], epics: oneEpic(), address: { view: "inbox", entry: { kind: "step", id: "s1" } } }, async (container, fake) => {
     assert.equal(container.querySelector(".title-row .crumb.here")?.textContent, "s1");
-    await press("i");
+
     const box = composer(container);
     assert.equal(document.activeElement === box, true);
     await pressIn(box, "Escape");
-    assert.equal(document.activeElement === box, false, "Escape leaves the step's box");
+    assert.equal(document.activeElement === box, true, "Escape keeps focus in the step box");
     assert.equal(fake.callsTo(withdrawPath).length, 0);
     assert.equal(fake.callsTo(interruptPath).length, 0);
   }));
@@ -411,7 +411,7 @@ test("EscapeInterrupt: composer text already present is kept ahead of the return
       { promptId: "p1", text: "first" },
       { promptId: "p2", text: "second" },
     ]);
-    await press("i");
+
     await typeInto(composer(container), "draft");
     await pressIn(composer(container), "Escape");
     await until(t.signal, () => composer(container).value !== "draft", "the returned messages");

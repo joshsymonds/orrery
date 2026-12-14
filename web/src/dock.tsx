@@ -108,8 +108,8 @@ export interface DockHandle {
 // box carries the line's tone as data-state. Enter and the send button send the text once; Shift+Enter or Alt+Enter puts
 // a line break at the cursor instead. A refused send shows its line under the box and keeps the draft; a Say refused by
 // a headless session on an offline host names the host and when it was last heard. A send whose outcome is unknown
-// keeps the draft and shows its note, and a send the host has queued shows its queued note. Up in an empty box pulls the newest queued text back. In an
-// empty box with no modifier held, Page Up and Page Down go to onPage, and / goes to onFind. A sent message's receipt
+// keeps the draft and shows its note, and a send the host has queued shows its queued note.
+// A sent message's receipt
 // is followed through settled: its delivered receipt calls onDelivered, and a failed one calls onUnsent and puts the
 // draft back in the box with the refused line, leaving no id for the next send of that text to reuse.
 //
@@ -144,8 +144,6 @@ export function Dock(props: {
   onUnsent?: (promptId: string) => void; // called when a send rejects, or its receipt fails later
   settled?: (promptId: string) => Promise<MessageReceipt>; // resolves the delivered or failed receipt of a message id
   onDelivered?: (promptId: string) => void; // called when a sent message's delivered receipt arrives
-  onPage?: (direction: "up" | "down") => boolean; // an empty box's Page Up or Page Down; true prevents the key
-  onFind?: () => void; // an empty box's /; the key is always prevented, so no slash is typed
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
   interrupt?: () => Promise<string[]>; // Send now's interrupt, resolving the texts it cancelled; no Send now when absent
   resume?: () => Promise<void>; // the state line's Resume on a cut-off session; no Resume control when absent
@@ -173,8 +171,6 @@ export function Dock(props: {
     onUnsent,
     settled,
     onDelivered,
-    onPage,
-    onFind,
     onInterrupt,
     interrupt,
     resume,
@@ -514,24 +510,12 @@ export function Dock(props: {
   }
 
   function onKeyDown(event: JSX.TargetedKeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       if (event.shiftKey || event.altKey) {
         lineBreakAt(event.currentTarget);
       } else {
         void submit();
-      }
-    } else if (event.key === "ArrowUp" && text === "" && pull !== null) {
-      event.preventDefault();
-      void pullBack(dockLines.takeAllBackFailed);
-    } else if (text === "" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      if ((event.key === "PageUp" || event.key === "PageDown") && onPage !== undefined) {
-        if (onPage(event.key === "PageUp" ? "up" : "down")) {
-          event.preventDefault();
-        }
-      } else if (event.key === "/" && onFind !== undefined) {
-        event.preventDefault();
-        onFind();
       }
     }
   }

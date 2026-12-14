@@ -111,7 +111,7 @@ function headProps(row: Row): HeadProps {
     onFind: noop,
     onHide: noop,
     onShow: noop,
-    menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop },
+    menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, pin: noop },
   };
 }
 

@@ -27,7 +27,7 @@ type Phase = "prompt" | "loading" | "several" | "none" | "failed" | "typed";
 // preselected and set as the host and folder below. Choosing another proposal sets them; typing a folder or choosing a
 // host closes the listbox. Start is on once the prompt has words and there is a folder. It sends the host, the folder,
 // the prompt, optional harness and model, and the form's start id to Control.Start, and onStarted receives the session it
-// started. A refused or failed Start keeps everything and shows the fixed line. ⌘⏎ or Ctrl+⏎ starts it at the desk, and
+// started. A refused or failed Start keeps everything and shows the fixed line.
 // Escape closes it through onClose. A folder and a host given open the Starter with them typed.
 export function Starter({
   clients,
@@ -118,13 +118,10 @@ export function Starter({
     );
   };
 
-  // onKey closes the Starter on Escape, and starts it on ⌘⏎ or Ctrl+⏎ at the desk.
+  // onKey closes the Starter on Escape.
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       onClose();
-    } else if (!sheet && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      start();
     }
   };
 
@@ -270,7 +267,6 @@ export function Starter({
           {starting && <span class="inote">starting…</span>}
           <button type="button" class="act primary" disabled={starting || !canStart} onClick={start}>
             Start the session
-            {!sheet && <kbd>⌘⏎</kbd>}
           </button>
         </span>
       </div>

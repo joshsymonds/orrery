@@ -458,22 +458,14 @@ test("HostsWebStarter: Escape closes it", (t) => {
   });
 });
 
-test("HostsWebStarter: ⌘⏎ and Ctrl+⏎ start it at the desk", (t) => {
+test("HostsWebStarter: ⌘⏎ and Ctrl+⏎ never start it at the desk", (t) => {
   const started: string[] = [];
   return withStarter(t.signal, { folder: "/work/api", host: "halyard", onStarted: (session) => started.push(session) }, async (container, services) => {
     await typeInto(promptBox(container), prompt);
     await pressKey(promptBox(container), "Enter", { metaKey: true });
-    await untilTurn(t.signal, () => started.length === 1, "⌘⏎ reports the session");
     await pressKey(promptBox(container), "Enter", { ctrlKey: true });
-    await untilTurn(t.signal, () => started.length === 2, "Ctrl+⏎ reports the session");
-    assert.deepEqual(services.proposeCalls, [], "⌘⏎ and Ctrl+⏎ start the session and do not propose a place");
-    assert.deepEqual(
-      services.startCalls.map((call) => [call.host, call.dir, call.prompt]),
-      [
-        ["halyard", "/work/api", prompt],
-        ["halyard", "/work/api", prompt],
-      ],
-      "each start sends the place and the prompt",
-    );
+    assert.deepEqual(started, []);
+    assert.deepEqual(services.startCalls, []);
+    assert.deepEqual(services.proposeCalls, []);
   });
 });

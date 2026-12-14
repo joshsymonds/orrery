@@ -235,7 +235,6 @@ async function withEpicPage(
     now,
     loadArtifact: noArtifact,
     commands,
-    numberKeys: false,
     commandError: "",
     onOpenContract: () => {},
     onOpenSession: () => {},
