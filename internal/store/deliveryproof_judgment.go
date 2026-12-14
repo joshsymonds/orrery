@@ -298,8 +298,8 @@ func legacyCurrentJudgment(
 	if len(frozen) != len(changes) {
 		return nil, sql.ErrNoRows
 	}
-	if err = bindDeliveryProof(ctx, db, judged, frozen); err != nil {
-		return nil, err
+	if bindErr := bindDeliveryProof(ctx, db, judged, frozen); bindErr != nil {
+		return nil, bindErr
 	}
 	if judged.Snapshot != record.Snapshot {
 		return nil, sql.ErrNoRows
