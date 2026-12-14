@@ -798,6 +798,25 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 	<-changed
 }
 
+// PauseNextAttach blocks the next attach timer's caller after arming the timer.
+// On a fresh follow this is after the live check and before the socket dial.
+// AwaitAttachWaits observes the timer even while paused. The returned function
+// releases the caller, as does test cleanup.
+func (f *Fleet) PauseNextAttach(tb testing.TB, name string) func() {
+	tb.Helper()
+	clock := f.rig(tb, name).attach
+	resume := make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	tb.Cleanup(release)
+	clock.mu.Lock()
+	defer clock.mu.Unlock()
+	if clock.resume != nil {
+		tb.Fatalf("agent %s already has a pending attach pause", name)
+	}
+	clock.resume = resume
+	return release
+}
+
 // AwaitAttachTimer waits until the agent named name has armed a timer on the clock its attach waits run on: an attach attempt's
 // bound, or the wait before the next attempt. Nothing else the agent does times its waits on that clock.
 func (f *Fleet) AwaitAttachTimer(tb testing.TB, name string) {
@@ -1507,7 +1526,8 @@ type fakeClock struct {
 	// waits counts the timers After has set, by their duration.
 	waits map[time.Duration]int
 	// armed receives a signal, without blocking, at each After, so awaitTimer and awaitWaits look again.
-	armed chan struct{}
+	armed  chan struct{}
+	resume <-chan struct{}
 }
 
 // fakeTimer is a timer that is set and not yet fired: the time it fires at, and the channel it fires on.
@@ -1534,10 +1554,15 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	c.timers = append(c.timers, fakeTimer{at: c.now.Add(d), fired: fired})
 	c.waits[d]++
+	resume := c.resume
+	c.resume = nil
 	c.mu.Unlock()
 	select {
 	case c.armed <- struct{}{}:
 	default:
+	}
+	if resume != nil {
+		<-resume
 	}
 	return fired
 }
