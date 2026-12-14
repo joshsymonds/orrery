@@ -32,6 +32,10 @@ func productionFleetInputs(services ...*fleetInstallation) capacityInputs {
 			source: &spotSource{Class: installed.Class, MaxAge: installed.MaxAge},
 		}
 	}
+	return inputs.validateProvider()
+}
+
+func (inputs capacityInputs) validateProvider() capacityInputs {
 	pin := inputs.authority
 	class := pin.Class
 	if pin.Slot == "" || class.Name == "" || class.Launcher == "" {
@@ -47,19 +51,9 @@ func productionFleetInputs(services ...*fleetInstallation) capacityInputs {
 	case fleetinstall.Missing(pin.Inventory):
 		closed.unavailable = "private worker inventory unavailable"
 	case inputs.source != nil:
-		source := *inputs.source
-		cfg := source.Class
-		if !fleetinstall.Missing(inputs.facts) || !fleetinstall.Missing(inputs.destruction) ||
-			cfg.Name != class.Name || cfg.Launcher != class.Launcher || class.BudgetUSD == nil ||
-			source.MaxAge <= 0 || !enginehost.OperationLauncher(cfg) {
+		if !pinSpotSource(&inputs, class) {
 			closed.unavailable = "invalid protected launcher installation"
-			return closed
 		}
-		source.Class.Launch = slices.Clone(cfg.Launch)
-		source.Class.List = slices.Clone(cfg.List)
-		source.Class.Retire = slices.Clone(cfg.Retire)
-		source.Class.Reach = slices.Clone(cfg.Reach)
-		inputs.source = &source
 	case fleetinstall.Missing(inputs.facts):
 		closed.unavailable = "private provider observations unavailable"
 	case fleetinstall.Missing(inputs.destruction):
@@ -80,4 +74,20 @@ func productionFleetInputs(services ...*fleetInstallation) capacityInputs {
 	class.Reach = slices.Clone(class.Reach)
 	inputs.authority.Class = class
 	return inputs
+}
+
+func pinSpotSource(inputs *capacityInputs, class fleet.Class) bool {
+	source := *inputs.source
+	cfg := source.Class
+	if !fleetinstall.Missing(inputs.facts) || !fleetinstall.Missing(inputs.destruction) ||
+		cfg.Name != class.Name || cfg.Launcher != class.Launcher || class.BudgetUSD == nil ||
+		source.MaxAge <= 0 || !enginehost.OperationLauncher(cfg) {
+		return false
+	}
+	source.Class.Launch = slices.Clone(cfg.Launch)
+	source.Class.List = slices.Clone(cfg.List)
+	source.Class.Retire = slices.Clone(cfg.Retire)
+	source.Class.Reach = slices.Clone(cfg.Reach)
+	inputs.source = &source
+	return true
 }

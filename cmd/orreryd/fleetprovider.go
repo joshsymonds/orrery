@@ -85,22 +85,7 @@ func (inputs capacityInputs) prepare(ctx context.Context, install enginehost.Fle
 		head = fleet.CapacitySnapshot{}
 	}
 	class, _ := classNamed(classes, head.Class)
-	if source := inputs.source; source != nil && inputs.guard != nil && inputs.authority.Class.BudgetUSD != nil &&
-		reflect.DeepEqual(source.Class, class) && install.Hosts != nil {
-		host, hostErr := install.Hosts.Host(class.Launcher)
-		if hostErr == nil && host != nil {
-			reader := &spotAuthority{
-				spotSource: *source,
-				Host:       host,
-				Now:        install.Clock.Now,
-				Journal:    install.Store,
-				inventory:  inputs.authority.Inventory,
-				slot:       inputs.authority.Slot,
-				budget:     *inputs.authority.Class.BudgetUSD,
-			}
-			inputs.facts, inputs.destruction = reader, reader
-		}
-	}
+	bindSpotReader(&inputs, install, class)
 	binding := &privateCapacity{install: install, inputs: inputs, class: class}
 	provider := enginehost.FleetProvider{
 		Signals: enginehost.CapacitySignals{Now: install.Clock.Now, Publish: binding.publish},
@@ -222,4 +207,23 @@ func (p *privateCapacity) fenced(ctx context.Context, machine *fleetv1.FleetMach
 	head := history.Entries[len(history.Entries)-1].After
 	return head.Class == p.class.Name && head.Launcher == p.class.Launcher && slices.ContainsFunc(head.Fenced,
 		func(id fleet.CapacityIdentity) bool { return id.ProviderID != "" && proto.Equal(id.Machine, machine) })
+}
+
+func bindSpotReader(inputs *capacityInputs, install enginehost.FleetInstallation, class hosts.Class) {
+	if source := inputs.source; source != nil && inputs.guard != nil && inputs.authority.Class.BudgetUSD != nil &&
+		reflect.DeepEqual(source.Class, class) && install.Hosts != nil {
+		host, hostErr := install.Hosts.Host(class.Launcher)
+		if hostErr == nil && host != nil {
+			reader := &spotAuthority{
+				spotSource: *source,
+				Host:       host,
+				Now:        install.Clock.Now,
+				Journal:    install.Store,
+				inventory:  inputs.authority.Inventory,
+				slot:       inputs.authority.Slot,
+				budget:     *inputs.authority.Class.BudgetUSD,
+			}
+			inputs.facts, inputs.destruction = reader, reader
+		}
+	}
 }
