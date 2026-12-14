@@ -3,6 +3,7 @@ import { render } from "preact";
 
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
 import type { DesktopSession } from "./desktop/context";
+import { connectLabels } from "./desktop/labels";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
@@ -391,10 +392,16 @@ export function start(
     runEpics(true);
   };
 
+  const labels = desktop && connectLabels(desktop.bridge, () => loaded.rows, rows => {
+    loaded = { ...loaded, rows };
+    draw();
+  }, () => reloadRows());
+
   // runRows runs one rows load at a time. A rows load that reports a seq opens the stream when none is open.
   const runRows = coalesced(async () => {
+    const generation = labels?.generation();
     const next = await loadRows(clients);
-    if (stopped) {
+    if (stopped || generation !== labels?.generation()) {
       return;
     }
     rowsAnswered = true;
@@ -408,6 +415,7 @@ export function start(
       }
       return;
     }
+    labels?.refreshTitle(next.rows);
     loaded = { ...loaded, rows: next.rows, error: next.error };
     lastPanes = next.panes;
     settleAddress();
@@ -640,7 +648,8 @@ export function start(
     void loadHostStatus();
     reloadEpics(shownEpic());
     usageReads.tick();
-    if (stream === null || !rowsComplete) {
+    // Installed titles include pane labels, absent from the conversations-only poll.
+    if (labels || stream === null || !rowsComplete) {
       pollRows();
     } else {
       pollConversations();
@@ -650,6 +659,7 @@ export function start(
 
   return () => {
     stopped = true;
+    labels?.close();
     window.removeEventListener("popstate", onPopState);
     win.document.removeEventListener("visibilitychange", onVisibility);
     root.removeEventListener("input", onInput);

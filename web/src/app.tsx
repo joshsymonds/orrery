@@ -6,7 +6,8 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { DesktopContext } from "./desktop/context";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
 import { AccountsPage } from "./accountspage";
-import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
+import { DesktopContext } from "./desktop/context";
+import { renameable, renameConversation, renameNote } from "./desktop/labels";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
@@ -517,6 +518,7 @@ export function App({
   // the list's own archived field until the next list answer, which carries that field.
   const [rowMarks, setRowMarks] = useState<Map<string, boolean>>(() => new Map());
   const [epicMarks, setEpicMarks] = useState<Map<string, boolean>>(() => new Map());
+  const desktop = useContext(DesktopContext);
   // The Rename field, open on a row, with the note its last call left and whether a call is in flight. Null while it is shut.
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   // The titles landed renames gave rows, by row key. Each shows in place of the row's own label until a list answer carries it.
@@ -1427,21 +1429,17 @@ export function App({
   // re-lists, so the row shows what stands.
   const renameRow = async (row: Row, title: string) => {
     setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note: "", saving: true } : previous));
-    const outcome = await runWrite<unknown>(() =>
-      row.kind === "pane"
-        ? clients.panes.rename({ pane: row.id, host: row.host, title })
-        : clients.control.rename({ id: row.id, title }),
-    );
+    const outcome = await renameConversation(clients, row, title, desktop);
     if (outcome.kind === "done") {
-      setRenamed((previous) => new Map(previous).set(row.key, title));
+      if (!desktop) setRenamed((previous) => new Map(previous).set(row.key, title));
       setRenaming((previous) => (previous?.row.key === row.key ? null : previous));
-      onRetry?.();
+      if (!desktop) onRetry?.();
       return;
     }
-    const note = outcome.kind === "refused" ? `Not renamed: ${outcome.reason} ${nothingChanged}` : couldNotTell;
+    const note = renameNote(outcome);
     setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note, saving: false } : previous));
     if (outcome.kind === "unknown") {
-      onRetry?.();
+      if (!desktop) onRetry?.();
     }
   };
   // The More menu of a list row: its items, each acting on that row alone. Mark seen is drawn while the row is unseen, and
@@ -1469,7 +1467,7 @@ export function App({
         ? [{ label: "Mark seen", icon: "check" as const, onSelect: () => void writeSeen(row) }]
         : []),
       ...(renameable(row)
-        ? [{ label: "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
+        ? [{ label: desktop ? "Rename conversation" : "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
         : []),
       ...(row.archiveKind === "none"
         ? []
@@ -2343,6 +2341,7 @@ export function App({
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
+        rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         pin: middle && wide && pinned === null ? () => {
           setPinned(row);
@@ -4279,12 +4278,6 @@ interface Renaming {
   row: Row;
   note: string;
   saving: boolean;
-}
-
-// renameable is whether a row's More menu offers Rename: a pane with an orrery_id, which renames as its pane, and a headless
-// session, which renames as its session. A pane with no orrery_id, and a Sessions.List row, offer none.
-function renameable(row: Row): boolean {
-  return row.kind === "pane" ? row.archiveKind === "session" : row.archiveKind === "headless";
 }
 
 // withRenamed applies the title a landed rename gave a row. A row with no title held is returned as it is.

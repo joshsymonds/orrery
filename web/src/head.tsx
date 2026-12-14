@@ -68,6 +68,7 @@ export interface HeadMenu {
   toggleStrips: () => void;
   openWindow: () => void;
   markSeen: () => void;
+  rename?: () => void;
   archive: (() => void) | null;
   pin?: () => void;
 }
@@ -122,6 +123,7 @@ export function Head({
     { label: "Find in this conversation", run: onFind },
     { label: menu.stripsShown ? "Hide the machine" : "Show the machine", run: menu.toggleStrips },
     { label: "Mark seen", run: menu.markSeen },
+    ...(menu.rename ? [{ label: "Rename conversation", run: menu.rename }] : []),
     ...(menu.archive === null ? [] : [{ label: "Archive", run: menu.archive }]),
     ...(menu.pin ? [{ label: "Pin beside conversation", run: menu.pin }] : []),
     ...(narrow ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
