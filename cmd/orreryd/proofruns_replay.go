@@ -98,11 +98,16 @@ func runProofReplay(root string) (err error) {
 	defer ctrl.Close()
 	r.broker = ctrl.Broker
 	r.pools = ctrl.Managed
+	// Only the isolated fixture origin may resolve to this machine.
+	origin, err := hostexec.LocalHosts().Host(replayOrigin)
+	if err != nil {
+		return fmt.Errorf("resolve replay origin: %w", err)
+	}
 	r.captures = enginehost.NewCaptures(
 		enginehost.CapturesConfig{
 			Store:        st,
 			Steps:        ctrl.Steps,
-			Hosts:        hostexec.Map{replayOrigin: hostexec.NewLocal()},
+			Hosts:        hostexec.Map{replayOrigin: origin},
 			Controller:   replayOrigin,
 			Pools:        ctrl.Managed,
 			Environ:      os.Environ(),
