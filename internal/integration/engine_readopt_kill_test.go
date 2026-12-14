@@ -300,31 +300,73 @@ func pauseHolder(t *testing.T, pid int) func() {
 	return resume
 }
 
-// procState returns the state letter /proc gives pid, or "" when /proc holds no stat for it.
-func procState(t *testing.T, pid int) string {
+type holderProcState string
+
+func (state holderProcState) exited() bool {
+	return state == "" || state == "Z" || state == "X"
+}
+
+// procState returns the state letter /proc gives pid, or "" when the process has disappeared.
+func procState(t *testing.T, pid int) holderProcState {
 	t.Helper()
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
+	state, err := parseHolderStat(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
 	if err != nil {
 		t.Fatalf("read stat of pid %d: %v", pid, err)
 	}
-	_, after, found := strings.Cut(string(raw), ") ")
-	fields := strings.Fields(after)
-	if !found || len(fields) == 0 {
-		t.Fatalf("stat of pid %d has no state: %q", pid, raw)
-	}
-	return fields[0]
+	return state
 }
 
-// waitProcessExited waits until /proc shows pid as ended: no stat, or a zombie that has ended and is not yet reaped.
+func parseHolderStat(raw []byte, err error) (holderProcState, error) {
+	// A process can disappear before open (ENOENT) or during read (ESRCH).
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	_, after, found := strings.Cut(string(raw), ") ")
+	fields := strings.Fields(after)
+	if !found || len(fields) == 0 || len(fields[0]) != 1 {
+		return "", fmt.Errorf("stat has no valid state: %q", raw)
+	}
+	return holderProcState(fields[0]), nil
+}
+
 func waitProcessExited(t *testing.T, pid int) {
 	t.Helper()
-	waitUntil(t, func() bool {
-		state := procState(t, pid)
-		return state == "" || state == "Z" || state == "X"
-	})
+	waitUntil(t, func() bool { return procState(t, pid).exited() })
+}
+
+func TestHolderProcExitErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		stat    string
+		readErr error
+		state   holderProcState
+		exited  bool
+		wantErr bool
+	}{
+		{name: "ENOENT", readErr: fmt.Errorf("open stat: %w", syscall.ENOENT), exited: true},
+		{name: "ESRCH", readErr: fmt.Errorf("read stat: %w", syscall.ESRCH), exited: true},
+		{name: "stopped", stat: "123 (holder) T 1", state: "T"},
+		{name: "live", stat: "123 (holder) R 1", state: "R"},
+		{name: "zombie", stat: "123 (holder) Z 1", state: "Z", exited: true},
+		{name: "dead", stat: "123 (holder) X 1", state: "X", exited: true},
+		{name: "permission", readErr: syscall.EACCES, wantErr: true},
+		{name: "unrelated-error", readErr: syscall.EIO, wantErr: true},
+		{name: "malformed", stat: "123 (holder) ", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, err := parseHolderStat([]byte(tc.stat), tc.readErr)
+			if (err != nil) != tc.wantErr || (tc.wantErr && tc.readErr != nil && !errors.Is(err, tc.readErr)) {
+				t.Fatalf("error = %v, wantErr = %t, read error = %v", err, tc.wantErr, tc.readErr)
+			}
+			if err == nil && (state != tc.state || state.exited() != tc.exited) {
+				t.Fatalf("state = %q, exited = %t, want %q, %t", state, state.exited(), tc.state, tc.exited)
+			}
+		})
+	}
 }
 
 // holderOutput returns the stdout that the holder in holderDir spools, in order. A segment the holder deletes while it is
