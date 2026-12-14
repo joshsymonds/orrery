@@ -53,7 +53,7 @@ func loadDeliveryEvidence(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 	if record.GetState() == deliveryRunning {
 		record.State = PhaseVerifying
 	}
-	return readDeliveryJudgment(ctx, db, record)
+	return readDeliveryJudgment(ctx, db, record, changes)
 }
 
 type deliveryRevisions struct {
@@ -334,4 +334,32 @@ func combinationKey(record *v1.DeliveryRecord, changes map[string]*deliveryRevis
 func deliveryDigest(facts []string) string {
 	slices.Sort(facts)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(facts, "\n"))))
+}
+
+// Reproduce the lookup key used before delivery proof pins. Never issue it for a new decision.
+func legacyDeliverySnapshot(record *v1.DeliveryRecord, changes map[string]*deliveryRevisions) string {
+	facts := make([]string, 0, len(changes))
+	for _, change := range changes {
+		facts = append(facts, fmt.Sprintf("change %q %q %q %q %q %q", change.GetId(), change.GetRepository(),
+			change.GetTarget(), change.GetReleasedRevision(), change.tag, change.commits))
+	}
+	for _, requirement := range record.GetRequirements() {
+		for _, proof := range requirement.GetEvidence() {
+			if proof.GetApplicable() {
+				facts = append(
+					facts,
+					fmt.Sprintf("proof %q %q %q", requirement.GetId(), proof.GetRun(), proof.GetVerdict()),
+				)
+			}
+		}
+	}
+	slices.Sort(facts)
+	text := fmt.Sprintf(
+		"%q %d %d\n%s",
+		record.GetContract(),
+		record.GetVersion(),
+		record.GetPlan().GetRevision(),
+		strings.Join(facts, "\n"),
+	)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
 }

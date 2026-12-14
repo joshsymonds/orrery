@@ -238,7 +238,9 @@ func frozenJudgment(
 	return judged, nil
 }
 
-func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord) error {
+func readDeliveryJudgment(
+	ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, changes map[string]*deliveryRevisions,
+) error {
 	judged, err := storedDeliveryJudgment(
 		ctx,
 		db,
@@ -248,11 +250,15 @@ func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		record.GetPlan().GetRevision(),
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		judged, err = legacyCurrentJudgment(ctx, db, record, changes)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 	}
 	if err != nil {
 		return err
 	}
+	record.Snapshot = judged.Snapshot
 	verdicts := make(map[string]*v1.DeliveryVerdict)
 	for _, requirement := range judged.GetRequirements() {
 		verdicts[requirement.GetId()] = requirement.GetVerdict()
@@ -265,4 +271,39 @@ func readDeliveryJudgment(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		record.State = judged.GetState()
 	}
 	return nil
+}
+
+// The old key authenticates the release tags and commit lists, which are
+// absent from the frozen Plan. Replay all other facts from the filed body
+// against today's fence so a matching legacy key alone cannot grant credit.
+func legacyCurrentJudgment(
+	ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, changes map[string]*deliveryRevisions,
+) (*v1.DeliveryRecord, error) {
+	if strings.Contains(record.Snapshot, ".") {
+		return nil, sql.ErrNoRows
+	}
+	key := legacyDeliverySnapshot(record, changes)
+	judged, err := storedDeliveryJudgment(ctx, db, record.Contract, key, record.Version, record.Plan.Revision)
+	if err != nil {
+		return nil, err
+	}
+	frozen := make(map[string]*deliveryRevisions)
+	for _, member := range judged.GetPlan().GetChanges() {
+		current := changes[member.Id]
+		if current == nil {
+			return nil, sql.ErrNoRows
+		}
+		frozen[member.Id] = &deliveryRevisions{DeliveryChange: member, tag: current.tag, commits: current.commits}
+	}
+	if len(frozen) != len(changes) {
+		return nil, sql.ErrNoRows
+	}
+	if err := bindDeliveryProof(ctx, db, judged, frozen); err != nil {
+		return nil, err
+	}
+	if judged.Snapshot != record.Snapshot {
+		return nil, sql.ErrNoRows
+	}
+	judged.Snapshot = key
+	return judged, nil
 }

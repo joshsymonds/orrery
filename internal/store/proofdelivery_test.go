@@ -276,3 +276,38 @@ func TestProofDeliveryAssertionAndDisposition(t *testing.T) {
 		t.Fatalf("wrong decision: %v", exact)
 	}
 }
+
+func TestLegacyDeliveryJudgmentStillCurrent(t *testing.T) {
+	t.Parallel()
+	// Snapshot filed by the pre-cutover proofFixture.
+	const legacy = "bbcdd4b05111c24a90648f35a0439fcc36d59197b04fc78827fe60762b8be5b5"
+	for _, state := range []string{deliveryFulfilled, deliveryNeedsWork} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			s := proofFixture(t)
+			current := readProofs(t, s, proofRecord())
+			current.Snapshot = legacy
+			req := proofDecision(current)
+			if state == deliveryNeedsWork {
+				req.Verdicts[0].Verdict = "fails"
+			}
+			if err := judgeProof(t.Context(), s, req, current); err != nil {
+				t.Fatal(err)
+			}
+			got := readProofs(t, s, proofRecord())
+			if got.State != state || got.Snapshot != legacy || got.Judgment != req.Reason ||
+				!proto.Equal(got.Requirements[1].Verdict, req.Verdicts[0]) {
+				t.Fatalf("lost filed judgment: %v", got)
+			}
+			changed := proofRecord()
+			changed.Requirements[0].Contributors = nil
+			if readProofs(t, s, changed).State != PhaseVerifying {
+				t.Fatal("legacy judgment survived a changed contribution")
+			}
+			proofRun(t, s, "fresh", "example/two", "T1", "done", runItem())
+			if readProofs(t, s, proofRecord()).State != PhaseVerifying {
+				t.Fatal("legacy judgment survived fresh evidence")
+			}
+		})
+	}
+}
