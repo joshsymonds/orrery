@@ -1,0 +1,298 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type proofReplay struct {
+	proof.UnavailableRuns
+	work           proof.RunWork
+	auth           proof.RunAuthority
+	host           *ProofCoordinator
+	filed          map[string]*proof.Record
+	entered, leave chan struct{}
+	recovered      proof.Append
+	calls          int
+}
+
+func newProofReplay() *proofReplay {
+	p := &proofReplay{filed: map[string]*proof.Record{}}
+	p.auth.Access.Principal.ID = "session"
+	p.host = &ProofCoordinator{
+		Ledger:   p,
+		Services: ProofRunServices{Ownership: p, Executor: p, Application: p, Model: proof.RespondFunc(p.answer)},
+	}
+	w := &p.work
+	w.Fence = proof.Fence{WorkID: "work", Generation: 1}
+	w.Attempt = &v1.ProofRecord_Attempt{AttemptId: "attempt", Generation: 1}
+	for _, id := range []string{"yes", "no"} {
+		c := &v1.ProofRecord_Consumer{
+			ConsumerId: id,
+			Scope:      &v1.ProofRecord_Scope{Change: id, Repository: "repo"},
+			Slot:       proto.Uint32(0),
+		}
+		ex := &v1.ProofRecord_Execution{
+			ManifestId: id + "-manifest",
+			Members:    []string{"done", "missing"},
+			Consumers:  []*v1.ProofRecord_Consumer{c},
+			Generation: 1,
+		}
+		set := proof.MemberSet{
+			RequestID: id,
+			Execution: ex,
+			Inputs:    proof.ResolvedInputs{InputRequest: proof.InputRequest{Receiver: c}},
+		}
+		if id == "yes" {
+			w.Source = set
+			w.Attempt.Consumers = ex.Consumers
+		}
+		exp := &proof.Record{
+			Id: id + "-expect",
+			Payload: &v1.ProofRecord_Expectation_{
+				Expectation: &v1.ProofRecord_Expectation{Member: "done", Assertion: id},
+			},
+		}
+		d := runDriver{auth: p.auth}
+		w.Owners = append(
+			w.Owners,
+			proof.Ownership{
+				Receiver:    c,
+				Request:     d.execution(set),
+				Expectation: exp,
+				Obligation:  &proof.Record{Id: id + "-claim"},
+				Members:     ex.Members,
+			},
+		)
+	}
+	w.Observations = []*proof.Record{
+		{
+			Id: "obs",
+			Payload: &v1.ProofRecord_Observation_{
+				Observation: &v1.ProofRecord_Observation{
+					Integrity:  proofIntact,
+					AttemptId:  "attempt",
+					ManifestId: "yes-manifest",
+					Members:    []*v1.ProofRecord_Member{{Name: "done", State: proofIntact}},
+				},
+			},
+		},
+	}
+	w.Completed = &v1.ProofRecord_Executed{Attempt: w.Attempt, ObservationIds: []string{"obs"}}
+	return p
+}
+func (p *proofReplay) Recoverable(context.Context, proof.RunAuthority) ([]proof.RunWork, error) {
+	return []proof.RunWork{p.work}, nil
+}
+func (*proofReplay) ProofPredecessor(context.Context, string, string) (int64, error) { return 0, nil }
+func (p *proofReplay) ProofDelivery(_ context.Context, _ proof.RunAuthority, _, id string) (*proof.Record, error) {
+	return p.filed[id], nil
+}
+
+func (p *proofReplay) AppendAuthorizedProofs(
+	_ context.Context,
+	_ proof.Access,
+	in proof.Append,
+) (proof.Receipt, error) {
+	if p.filed[in.WriteID] != nil {
+		return proof.Receipt{}, proof.ErrConflict
+	}
+	p.filed[in.WriteID] = in.Records[2]
+	return proof.Receipt{}, nil
+}
+
+func (p *proofReplay) Apply(
+	_ context.Context,
+	_ proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
+	p.calls++
+	if p.entered != nil && p.calls == 1 {
+		close(p.entered)
+		<-p.leave
+	}
+	req := app.Request.GetRequest()
+	r := &proof.Record{
+		Id:    app.Request.Id + "/applied",
+		State: proofIntact,
+		Payload: &v1.ProofRecord_Result_{
+			Result: &v1.ProofRecord_Result{
+				Operation: &v1.ProofRecord_Result_Applicability{
+					Applicability: &v1.ProofRecord_Applied{
+						Receiver:       req.Receiver,
+						ObservationIds: []string{req.GetApplicability().ObservationId},
+					},
+				},
+			},
+		},
+	}
+	p.filed[app.Write.WriteID] = r
+	return r, proof.Receipt{}, nil
+}
+func (*proofReplay) answer(_ context.Context, j proof.Judgment) (*proof.Record, error) {
+	r := proto.CloneOf(j.Request)
+	req := r.GetRequest()
+	choice := &v1.ProofRecord_Decision{RequestRecordId: r.Id}
+	r.Payload = &v1.ProofRecord_Decision_{Decision: choice}
+	if rec := req.GetRecovery(); rec != nil {
+		if !strings.Contains(r.Reason, "missing") || j.Citations[0].Id != "obs" {
+			return nil, proof.ErrInvalid
+		}
+		choice.Operation = &v1.ProofRecord_Decision_Recovery{
+			Recovery: &v1.ProofRecord_RecoveryDecision{
+				Action:             "replace",
+				PriorAttemptId:     rec.AttemptId,
+				ExpectedGeneration: rec.Generation,
+			},
+		}
+		return r, nil
+	}
+	rev := req.GetReview()
+	v := &v1.ProofRecord_Verdict{
+		Outcome:        proofIntact,
+		Reason:         "reported",
+		ObservationIds: rev.ObservationIds,
+		ExpectationIds: rev.ExpectationIds,
+		Members:        []string{"done"},
+	}
+	a := proto.CloneOf(v)
+	if rev.Assertion == "no" {
+		a.Outcome = proofMissing
+		a.Uncertainties = []string{"different assertion"}
+	}
+	choice.Operation = &v1.ProofRecord_Decision_Review{
+		Review: &v1.ProofRecord_Verdicts{Receiver: req.Receiver, Execution: v, Assertion: a},
+	}
+	return r, nil
+}
+
+func (p *proofReplay) Recover(
+	_ context.Context,
+	e proof.RunEvent,
+	_ *v1.ProofRecord_RecoveryDecision,
+) (proof.RunWork, error) {
+	p.recovered = e.Write
+	return proof.RunWork{}, proof.ErrUnavailable
+}
+
+type adoptionRows struct {
+	CaptureStore
+	checked []string
+}
+
+func (*adoptionRows) RunningCaptures(context.Context) ([]store.Capture, error) {
+	return []store.Capture{{ID: "bound"}}, nil
+}
+func (*adoptionRows) UnrecordedCaptureEnds(context.Context) ([]store.Capture, error) {
+	return []store.Capture{{ID: "filed"}}, nil
+}
+func (s *adoptionRows) ProofOwnsCapture(ctx context.Context, id string) (bool, error) {
+	s.checked = append(s.checked, id)
+	return true, ctx.Err()
+}
+
+func (p *proofReplay) DetachConsumer(_ context.Context, e proof.RunEvent, c *v1.ProofRecord_Consumer) error {
+	if e.Fence != p.work.Fence || !proto.Equal(e.Write.Records[0].GetLink().Receiver, c) {
+		return proof.ErrStale
+	}
+	p.work.Owners = slices.DeleteFunc(p.work.Owners, func(o proof.Ownership) bool { return proto.Equal(o.Receiver, c) })
+	return nil
+}
+
+func TestProofRunRecovery(t *testing.T) {
+	t.Run("last_consumer", func(t *testing.T) {
+		p := newProofReplay()
+		p.work.Completed = nil
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		p.host.active = map[proof.Fence]context.CancelFunc{p.work.Fence: cancel}
+		for remaining := 1; remaining >= 0; remaining-- {
+			if err := p.host.Detach(t.Context(), p.auth, p.work.Fence, p.work.Owners[0].Receiver); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.work.Owners) != remaining || (ctx.Err() != nil) != (remaining == 0) {
+				t.Fatal(remaining, ctx.Err())
+			}
+		}
+	})
+	t.Run("mixed_members", func(t *testing.T) {
+		p := newProofReplay()
+		p.work.Completed = nil
+		p.work.Remaining = []string{"missing"}
+		err := p.host.Resume(t.Context(), p.auth)
+		if !errors.Is(err, proof.ErrUnavailable) || len(p.filed) != 4 || len(p.recovered.Records) != 4 {
+			t.Fatal(err, p.filed, p.recovered)
+		}
+		next := p.recovered.Records[3].GetRequest().GetExecution()
+		if next.Generation != 2 || !slices.Equal(next.Members, []string{"missing"}) {
+			t.Fatal(next)
+		}
+	})
+	t.Run("dissent", func(t *testing.T) {
+		p := newProofReplay()
+		if err := p.host.Resume(t.Context(), p.auth); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]v1.ProofRecord_Outcome{}
+		for _, r := range p.filed {
+			if v := r.GetResult().GetReview(); v != nil {
+				if v.Execution.Outcome != proofIntact ||
+					v.Receiver.ConsumerId == "no" && len(v.Assertion.Uncertainties) != 1 {
+					t.Fatal(v)
+				}
+				got[v.Receiver.ConsumerId] = v.Assertion.Outcome
+			}
+		}
+		if got["yes"] != proofIntact || got["no"] != proofMissing {
+			t.Fatal(got)
+		}
+	})
+	t.Run("late_delivery", func(t *testing.T) {
+		p := newProofReplay()
+		d := runDriver{host: p.host, auth: p.auth, work: p.work}
+		p.work.Generation++
+		if !errors.Is(d.refresh(t.Context()), proof.ErrStale) {
+			t.Fatal("old generation accepted")
+		}
+		late := proto.CloneOf(p.work.Observations[0])
+		late.RequestId = d.work.Source.RequestID
+		late.GetObservation().AttemptId = "superseded"
+		if !errors.Is(d.retain(t.Context(), late), proof.ErrStale) {
+			t.Fatal("late report accepted")
+		}
+	})
+	t.Run("resume_once", func(t *testing.T) {
+		p := newProofReplay()
+		p.entered, p.leave = make(chan struct{}), make(chan struct{})
+		done := make(chan error, 1)
+		go func() { done <- p.host.Resume(t.Context(), p.auth) }()
+		<-p.entered
+		err := p.host.Resume(t.Context(), p.auth)
+		close(p.leave)
+		if err = errors.Join(
+			err,
+			<-done,
+			p.host.Resume(t.Context(), p.auth),
+		); err != nil || p.calls != 2 ||
+			len(p.filed) != 4 {
+			t.Fatal(err, p.calls, p.filed)
+		}
+	})
+	t.Run("legacy_coexistence", func(t *testing.T) {
+		ledger := new(adoptionRows)
+		c := NewCaptures(CapturesConfig{Store: ledger, Now: commandTestTime})
+		defer c.Close()
+		if err := c.Resume(t.Context()); err != nil || !slices.Equal(ledger.checked, []string{"bound", "filed"}) {
+			t.Fatal(err, ledger.checked)
+		}
+	})
+}

@@ -235,3 +235,41 @@ The replay uses controlled discovery changes and structured model answers,
 reads persisted protobuf records independently and reopens the store to
 challenge stale and foreign credit. TestProofApplicability covers the
 transaction and artifact checks under the race detector.
+
+## Daemon coordination and recovery
+
+An authenticated session host can start a ProofCoordinator with a trusted
+recipe, resolver, responder and run authority. The host needs a ruled pool.
+Ordinary and pinned evidence keep their existing entry points. The coordinator
+offers independent selections concurrently and gives each live generation one
+driver. Joining adds a receiver to the reservation. Detaching the last receiver
+retires it and cancels its driver.
+
+Migration 248 adds proof_placements. The first placement commits the capture,
+run, brief and private checkpoint together. Later placements compare the
+generation and previous checkpoint before updating the grant. A Warden reoffer
+preserves the initial proof identity and records the new physical attempt.
+Legacy capture resume leaves these rows for the coordinator. Resume reads the
+authorized source, live receivers, earlier attempt and retained observations.
+A running holder can be reclaimed. An already retained report goes straight
+to delivery, where a filed result identifies a completed receiver operation.
+
+Each receiver gets its own applicability judgment and separate execution and
+assertion verdicts. These cite the original observation, which owns the cost.
+Incomplete reports remain available for recovery without granting credit.
+The responder sees the retained evidence and remaining members. A replacement
+requires an explicit recovery decision and advances the generation with only
+the outstanding selection. A stop or a loss notification alone cannot grant
+credit or choose a retry.
+
+## Execution replay
+
+TestProofExecution builds a separate proofreplay daemon. Its private control
+stream supplies fixture decisions, while ordinary TestMain binaries stay
+unchanged. The test reads SQLite histories and the reduced commands' start
+journal independently. FIFO barriers hold two worktrees at the same revision
+open together. The driven clock advances a Warden hold and the test checks
+the new admission against the stopped attempt. A missing report entry
+exercises selective recovery. SIGKILL boundaries exercise the holder,
+observation and receiver delivery paths. TestProofRunRecovery covers the
+driver and legacy resume fences under the race detector.

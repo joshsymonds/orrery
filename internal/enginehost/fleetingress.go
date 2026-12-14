@@ -190,6 +190,9 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	if !source.Arrived.IsZero() {
 		inv.Arrived = source.Arrived
 	}
+	if check := run.work.proof; check != nil && check.work.WardenRequest != "" {
+		source.Inputs.RequestID = check.work.WardenRequest
+	}
 	if source.Inputs.RequestID == "" {
 		source.Inputs.RequestID = fmt.Sprintf(
 			"%x",

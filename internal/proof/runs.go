@@ -76,19 +76,21 @@ type Fence struct {
 
 // Ownership lists members still needed by one attached receiver.
 type Ownership struct {
-	Receiver *v1.ProofRecord_Consumer
-	Members  []string
+	Request, Expectation, Obligation *Record
+	Receiver                         *v1.ProofRecord_Consumer
+	Members                          []string
 }
 
 // RunWork keeps the original source even after its last consumer detaches.
 type RunWork struct {
-	State         string
-	WardenRequest string
-	WardenGrant   string
-	WardenAttempt string
-	WardenResult  string
-	Remaining     []string
-	Completed     *v1.ProofRecord_Executed
+	PriorAttemptID string
+	State          string
+	WardenRequest  string
+	WardenGrant    string
+	WardenAttempt  string
+	WardenResult   string
+	Remaining      []string
+	Completed      *v1.ProofRecord_Executed
 	Fence
 	Source       MemberSet
 	Attempt      *v1.ProofRecord_Attempt
