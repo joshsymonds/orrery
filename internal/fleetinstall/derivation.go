@@ -18,13 +18,7 @@ import (
 
 // ServiceIdentity pins the transport principal and protected process separately
 // from the machine. Revision rotates with deployment or authorization changes.
-type ServiceIdentity struct {
-	Principal, Process, Revision string
-}
-
-func (s ServiceIdentity) valid() bool {
-	return s.Principal != "" && s.Process != "" && s.Revision != ""
-}
+type ServiceIdentity = fleettransport.ServiceIdentity
 
 // EndpointSource reads deployment pins independently of live authentication.
 // The selector names an already authorized endpoint, never a dial address.
@@ -138,7 +132,7 @@ func (b RouteBinding) matches(fence *wire.Fence) bool {
 	ep := b.Endpoint
 	_, busy := ep.Channel.(custody)
 	_, local := ep.Channel.(Owner)
-	return busy && !Missing(ep.Channel) && (!ep.Local || local) && b.Expected.valid() && b.Authenticate != nil &&
+	return busy && !Missing(ep.Channel) && (!ep.Local || local) && b.Expected.Valid() && b.Authenticate != nil &&
 		proto.Equal(ep.Host.Machine, fence.GetMachine()) && proto.Equal(ep.Helper, b.Pins.Helper) &&
 		ep.Local == (ep.SSHHost == "") && (ep.Host.LaunchedClass == "" || !ep.Node && !ep.Local)
 }

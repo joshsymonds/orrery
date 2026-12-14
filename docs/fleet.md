@@ -1157,10 +1157,20 @@ checks current reach against the authenticated worker, and returns the decision 
 The worker checks it against its own measurement and policy for each operation. A challenge alone proves
 no identity. Neither the helper stream nor the shared node relay can supply this authority.
 
-The repository does not provision that private channel. The node flags in `cmd/orrery/node.go` provide a
-shared relay secret or a local sessions socket. The SSH bootstrap in `internal/fleettransport/ssh.go` has
-only session and marker access. Neither supplies a separately authenticated controller peer and journal
-stream. Without the installed bindings the node remains read-only. External availability is unverified.
+For agentless workers, `fleetinstall.SpotExchanges` opens a separate SSH session from the authorized
+origin for each read. The literal command runs `~/.local/libexec/orrery-fleet-owner-read`. Its only
+job is to hand the connected stdio to the private destination service for `fleetinstall.SpotController`.
+The destination requests one fenced read and acknowledges receipt before the origin reaps SSH. Work
+stdio, owner status and bootstrap markers use their own sessions. Losing a subscriber grants no
+cancellation, retry or cleanup authority. On control loss, reauthenticate and serve a fresh session.
+Discard the old challenge and response. Service cancellation interrupts outstanding exchanges.
+
+Production authentication and deployment of that handoff remain prerequisites. Supply independent
+proof for the actual connection, controller process, destination service, origin reach and provider
+incarnation at both ends. Signal revocation even on transient changes. An SSH alias, host check or
+journal message alone cannot supply these proofs. The node flags in `cmd/orrery/node.go` provide a
+shared relay secret or a local sessions socket. Without the installed bindings the node remains
+read-only. External availability is unverified.
 
 After a disconnect restore the same roots, service identity and private link. Reopen the original controller
 journal and intent store, then reconcile the pending key against the recovered owner. Observe an existing
