@@ -293,5 +293,35 @@ func runtimeInputs(run query, req Request, result *manifest) error {
 			record("accepted claim authority and witnesses", digest(string(data)), "caller claims (JSON SHA256)", true),
 		)
 	}
+	if len(result.External) == 0 {
+		result.External = []*input{
+			record("external inventory", "none", "reviewed recipe has no external comparator or claims", true),
+		}
+	}
 	return nil
+}
+
+// Name the Android selection inventories separately so the receiver can
+// verify every required declaration input even for an empty diff.
+func (tree checkout) androidInputs(result *manifest) {
+	readers := readerPatterns()[androidName]
+	for _, name := range []string{"android/", "proto/", "flake.nix", "flake.lock", "shared test fixtures"} {
+		var matches []string
+		for _, file := range tree.changes {
+			if (name == "shared test fixtures" && readers.MatchString(file) && (strings.HasPrefix(file, "testdata/") || strings.HasPrefix(file, "internal/"))) ||
+				file == name ||
+				strings.HasSuffix(name, "/") && strings.HasPrefix(file, name) {
+				matches = append(matches, file)
+			}
+		}
+		result.SelectionBases = append(
+			result.SelectionBases,
+			record(
+				name,
+				digest(strings.Join(matches, "\x00")),
+				"Android reader paths in candidate diff",
+				!tree.unknown,
+			),
+		)
+	}
 }

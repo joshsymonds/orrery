@@ -21,7 +21,8 @@ No scheduler or previous process is required. Send one JSON object to stdin.
 A nonzero exit means the exchange failed. Exit zero means stdout contains a
 result, including when no proof was obtained. Diagnostics go to stderr.
 
-Use Go `encoding/json` on the types in `scripts/proofproject/exchange.go`.
+Use Go `encoding/json` on `proof.RecipeRequest` and `proof.RecipeResult` in
+`internal/proof/recipeexchange.go`.
 The outer names below are literal. Nested proof records use generated Go
 JSON tags (snake case, numeric outcomes), and the pin uses its own JSON tags
 including base64 original bytes.
@@ -270,3 +271,41 @@ statement drops coverage below 80% while race succeeds. Removing the
 release reader leaves the other project scans green. A broken lint script
 exits 23 while sibling scripts pass. A claimed test name absent from
 successful output stays missing even though the batch exits zero.
+
+## Host integration
+
+The reviewed `.orrery/proof-stages.toml` maps task and green gates, integration,
+conflict, take_main, release and fulfillment to the union of declaration phases.
+Resolve each applicable obligation once per receiver. Keep the whole check's
+coverage and generation work, changed reader scans, cleanup and resource
+controls, and Android shared readers. Supply claims separately per accepted
+receiver. A negative reader selection records its provenance. An empty member
+list offers no execution or reusable proof. Inspect the selection entries and
+uncovered paths before recording an explained inapplicability decision.
+Preserve the effective obligation's required, always, fresh and after-release
+flags and the receiving authority's independent and freshness identities.
+
+Construct `enginehost.ProjectRecipes` from the authorized hosts, frozen stage,
+reviewed pin, original named expectations or accepted claim, placement timing
+and trusted sandbox. Pass its `Check` method and the same resolver to
+`NewProofCoordinator`. The requested manifest carries the reviewed recipe,
+argv, directory, declaration digest, requested overlays and coverage phase and
+base. Use full Git commit IDs. The optional overlay callback must apply and
+measure authorized contents inside the private candidate checkout.
+
+The sandbox factory returns an absolute launcher and arguments. The bridge
+appends the reviewed argv, starts it in a separate detached checkout of the
+reviewed base and supplies a private JSON exchange. The launcher must protect
+the reviewed checkout, repository metadata, request and result from candidate
+processes, restrict writes to the disposable candidate and authorized outputs,
+and isolate child processes from the trusted reporter. Provide the same tool
+environment on both paths. No unsandboxed fallback is installed.
+
+Discovery checks the wire digest before recording measured negative selections
+and input gaps. The host sends the original selection as optional `recheck`
+on run requests. The reviewed dispatcher repeats discovery inside the actual
+execution environment and verifies the selected subset before starting work.
+The host checks occurrence, manifest, witnesses and rooted output bytes before
+retaining artifacts with the evidence run. Unknown inputs stay visible and
+force private work through the reservation ledger. The applicability service
+re-resolves the receiving manifest before and after judgment.

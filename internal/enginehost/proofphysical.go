@@ -30,6 +30,7 @@ import (
 // Prefix contains the trusted sandbox envelope. Apply materializes and verifies
 // the resolver's overlays on the selected host before admission.
 type ProofCheck struct {
+	exchange                   *projectExchange
 	RunID                      string
 	Runner                     string
 	AfterRelease               bool
@@ -45,6 +46,7 @@ type ProofCheck struct {
 // ProofPlacement is the private restart checkpoint. Keep the initial identity
 // across broker reoffers and the current fence for grant reclamation.
 type ProofPlacement struct {
+	ExchangeDir string                   `json:"exchangeDir,omitempty"`
 	Row         store.Capture            `json:"-"`
 	Initial     *v1.ProofRecord_Attempt  `json:"initial"`
 	Current     *v1.ProofRecord_Attempt  `json:"current"`
@@ -82,20 +84,21 @@ type ProofPhysical struct {
 var _ proof.PhysicalExecutor = (*ProofPhysical)(nil)
 
 type physicalCheck struct {
-	store     ProofCheckStore
-	spec      ProofCheck
-	saved     ProofPlacement
-	work      proof.RunWork
-	capture   evidenceCapture
-	root, dir string
-	epic      store.ChangeRow
-	ready     chan *v1.ProofRecord_Attempt
-	done      chan struct{}
-	result    gateResult
-	kept      store.EvidenceCapture
-	err       error
-	prepared  bool
-	observing bool
+	store       ProofCheckStore
+	spec        ProofCheck
+	saved       ProofPlacement
+	work        proof.RunWork
+	capture     evidenceCapture
+	root, dir   string
+	epic        store.ChangeRow
+	ready       chan *v1.ProofRecord_Attempt
+	done        chan struct{}
+	result      gateResult
+	kept        store.EvidenceCapture
+	err         error
+	exchangeDir string
+	prepared    bool
+	observing   bool
 }
 
 func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
@@ -169,12 +172,13 @@ func (p *ProofPhysical) resolve(
 		return nil, proof.ErrStale
 	}
 	check := &physicalCheck{
-		store: p.Store,
-		spec:  spec,
-		saved: saved,
-		work:  work,
-		ready: make(chan *v1.ProofRecord_Attempt, 1),
-		done:  make(chan struct{}),
+		store:       p.Store,
+		spec:        spec,
+		exchangeDir: saved.ExchangeDir,
+		saved:       saved,
+		work:        work,
+		ready:       make(chan *v1.ProofRecord_Attempt, 1),
+		done:        make(chan struct{}),
 	}
 	if setupErr := check.setup(ctx, p.Captures, proofCaptureID(auth, work)); setupErr != nil {
 		return nil, setupErr
@@ -197,7 +201,7 @@ func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string
 	if err != nil {
 		return err
 	}
-	if epic.Repository != scope.Repository {
+	if epic.Repository != scope.Repository || (spec.exchange != nil && name != spec.exchange.req.Pin.Host) {
 		return proof.ErrForbidden
 	}
 	check.epic = epic
@@ -385,6 +389,7 @@ func (check *physicalCheck) bind(
 	}
 	next := ProofPlacement{
 		Row:         *row,
+		ExchangeDir: check.exchangeDir,
 		Initial:     check.saved.Initial,
 		Current:     attempt,
 		Fence:       fence,
@@ -424,12 +429,21 @@ func (check *physicalCheck) run(ctx context.Context) (gateResult, error) {
 	if !ok {
 		return gateResult{}, ErrFleetRoute
 	}
-	item := captureItem(*row, slices.Concat(check.spec.Prefix, prefix))
+
 	if row.Grant == "" {
 		if prepareErr := check.prepare(ctx); prepareErr != nil {
 			return gateResult{}, prepareErr
 		}
 	}
+	if check.spec.exchange != nil {
+		if len(prefix) > 0 {
+			return gateResult{}, proof.ErrForbidden
+		}
+		if prefixErr := check.projectPrefix(ctx); prefixErr != nil {
+			return gateResult{}, prefixErr
+		}
+	}
+	item := captureItem(*row, slices.Concat(check.spec.Prefix, prefix))
 	req, err := capture.captureRequest(ctx, row.Repository, check.root, row.ID, item)
 	if err != nil {
 		return gateResult{}, err
@@ -486,7 +500,12 @@ func (check *physicalCheck) remove(ctx context.Context) error {
 	capture := check.capture
 	capture.turns.mu.Lock()
 	defer capture.turns.mu.Unlock()
-	return removeStepWorktree(context.WithoutCancel(ctx), capture.host, capture.row.Repository, check.root)
+	clean := context.WithoutCancel(ctx)
+	err := removeStepWorktree(clean, capture.host, capture.row.Repository, check.root)
+	if check.exchangeDir != "" {
+		err = errors.Join(err, removeExchange(clean, capture.host, capture.row.Repository, check.exchangeDir))
+	}
+	return err
 }
 
 func (p *ProofPhysical) forget(id string) {
@@ -617,6 +636,11 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 	if err := check.artifacts(ctx, obs); err != nil {
 		return nil, err
 	}
+	if check.spec.exchange != nil && result.Exit == 0 && !result.TimedOut {
+		if err := check.projectObservation(ctx, obs); err != nil {
+			return nil, err
+		}
+	}
 	check.verifyMembers(obs)
 	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
 		obs.Integrity = proofMixed
@@ -627,7 +651,7 @@ func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, err
 	}
 	obs.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	state := v1.ProofRecord_OUTCOME_FAILED
-	if result.Exit == 0 && !result.TimedOut {
+	if result.Exit == 0 && !result.TimedOut && (check.spec.exchange == nil || obs.Integrity == proofIntact) {
 		state = proofIntact
 	}
 	unknown := slices.Clone(src.Inputs.Unknowns)

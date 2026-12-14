@@ -94,7 +94,7 @@ func (r *Request) validateExpected(recipe proof.Recipe) error {
 	}
 	for _, e := range r.Expected {
 		key := link{e.Obligation, e.Member, e.Witness}
-		if r.Manifest != nil && !slices.Contains(r.Manifest.GetCoverage().GetMembers(), e.Member) {
+		if r.AttemptID != "" && r.Manifest != nil && !slices.Contains(r.Manifest.GetCoverage().GetMembers(), e.Member) {
 			return fmt.Errorf("member %q absent from manifest", e.Member)
 		}
 		if !allowed[key] {
@@ -107,7 +107,7 @@ func (r *Request) validateExpected(recipe proof.Recipe) error {
 
 func (r *Request) validateClaims() error {
 	for _, claim := range r.Claims {
-		if !claim.hasAgreement() ||
+		if !hasAgreement(claim) ||
 			claim.Requirement == "" ||
 			claim.Phase == "" ||
 			len(claim.Witnesses) == 0 ||
@@ -146,7 +146,7 @@ func (r *Request) validateManifest(recipe proof.Recipe) error {
 	return nil
 }
 
-func (claim Claim) hasAgreement() bool {
+func hasAgreement(claim Claim) bool {
 	agreement := claim.Agreement
 	return agreement.GetContract() != "" && agreement.GetVersion() > 0 && agreement.GetPlan() > 0
 }

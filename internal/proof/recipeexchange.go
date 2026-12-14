@@ -1,6 +1,12 @@
 package proof
 
-import "context"
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+)
 
 // StageDiscovery resolves inputs for the exact receiving stage.
 type StageDiscovery interface {
@@ -41,4 +47,73 @@ func (UnavailableStages) DecideStage(context.Context, RunAuthority, StageKey, Ju
 // ScheduleStage returns ErrUnavailable without granting progress.
 func (UnavailableStages) ScheduleStage(context.Context, RunAuthority, StageKey, []MemberSet) ([]RunWork, error) {
 	return nil, ErrUnavailable
+}
+
+// RecipeRequest is supplied by the trusted caller, including the reviewed claim authority.
+type RecipeRequest struct {
+	Version           uint32                   `json:"version"`
+	Pin               Pin                      `json:"pin"`
+	DeclarationSHA256 string                   `json:"declarationSha256"`
+	Root              string                   `json:"root"`
+	Artifacts         string                   `json:"artifacts"`
+	Base              string                   `json:"base"`
+	Candidate         string                   `json:"candidate"`
+	Phase             string                   `json:"phase"`
+	Expected          []RecipeExpected         `json:"expected"`
+	Claims            []RecipeClaim            `json:"claims"`
+	Manifest          *v1.ProofRecord_Manifest `json:"manifest"`
+	Recheck           []RecipeExpected         `json:"recheck,omitempty"`
+	AttemptID         string                   `json:"attemptId"`
+}
+
+// RecipeExpected binds a declared witness to its resolved selectors.
+type RecipeExpected struct {
+	Obligation string   `json:"obligation"`
+	Member     string   `json:"member"`
+	Witness    string   `json:"witness"`
+	Packages   []string `json:"packages"`
+	Tests      []string `json:"tests"`
+}
+
+// RecipeClaim carries accepted evidence or an authorized capture.
+type RecipeClaim struct {
+	Agreement   *v1.ProofRecord_Agreement `json:"agreement"`
+	Requirement string                    `json:"requirement"`
+	Phase       string                    `json:"phase"`
+	Argv        []string                  `json:"argv"`
+	Evidence    []*v1.ProofRecord_Output  `json:"evidence"`
+	Witnesses   []string                  `json:"witnesses"`
+}
+
+// RecipeResult carries discovery or a batch observation.
+type RecipeResult struct {
+	Version           uint32                      `json:"version"`
+	DeclarationSHA256 string                      `json:"declarationSha256"`
+	Phase             string                      `json:"phase"`
+	Expected          []RecipeExpected            `json:"expected"`
+	Manifest          *v1.ProofRecord_Manifest    `json:"manifest"`
+	Observation       *v1.ProofRecord_Observation `json:"observation"`
+}
+
+// SealRecipe verifies the wire digest before adding the receiving inventory
+// checks. An explicit negative selection is a measured result, not a missing
+// dependency. Preserve its provenance when other members of the batch run.
+func SealRecipe(manifest *v1.ProofRecord_Manifest) error {
+	digest, err := ManifestDigest(manifest)
+	if err != nil || digest != manifest.Digest {
+		return ErrIntegrity
+	}
+	for _, in := range manifest.SelectionBases {
+		if in.GetState() == v1.ProofRecord_OUTCOME_NOT_APPLICABLE && in.Provenance != "" {
+			in.State = v1.ProofRecord_OUTCOME_SUCCEEDED
+			in.Identity = "not applicable"
+			in.Sha256 = fmt.Sprintf("%x", sha256.Sum256([]byte(in.Identity)))
+		}
+	}
+	if manifest.Coverage == nil {
+		return ErrInvalid
+	}
+	manifest.Coverage.Gaps = InputGaps(manifest)
+	manifest.Digest, err = ManifestDigest(manifest)
+	return err
 }
