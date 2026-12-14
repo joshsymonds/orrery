@@ -65,7 +65,7 @@ func newServiceRig(t *testing.T) *serviceRig {
 	pin := &fleetv1.FleetComponent{Version: "1", Sha256: strings.Repeat("a", 64)}
 	pins := fleet.ExecutionPins{Helper: pin, Runner: pin, Capabilities: pin, Policy: pin}
 	peer := fleetinstall.ServicePeer{ServiceIdentity: fleetinstall.ServiceIdentity{
-		Principal: "stable", Process: "protected", Revision: "one"}, Name: serviceName, Address: "route",
+		Principal: "stable", Protocol: fleetinstall.FixedOwner, Revision: "one"}, Name: serviceName, Address: "route",
 		Incarnation: "installation", Worker: true, Local: true, Node: true}
 	rig := &serviceRig{peer: peer, deployment: fleetinstall.Deployment{
 		Expected:    peer,
@@ -126,6 +126,7 @@ func TestFleetR9_ServiceIdentity(t *testing.T) {
 				r.deployment.Equipment = append(r.deployment.Equipment, "/dev/dri/renderD129")
 			}
 			if name == "ssh" {
+				r.peer.Protocol, r.peer.Process = "", "protected"
 				r.peer.Local, r.peer.Node, r.peer.SSHHost, r.peer.Class = false, false, "alias", "spot"
 				r.deployment.Expected = r.peer
 			}
@@ -188,6 +189,7 @@ func TestFleetR9_ServiceIdentity(t *testing.T) {
 		{"changed-boot", func(r *serviceRig) { r.live["boot"] = "other" }, 1, 1},
 		{"changed-incarnation", func(r *serviceRig) { r.peer.Incarnation = "other" }, 0, 0},
 		{"ssh-substitution", func(r *serviceRig) {
+			r.peer.Protocol, r.peer.Process = "", "protected"
 			r.peer.Node, r.peer.Local, r.peer.SSHHost = false, false, "alias"
 			r.deployment.Expected = r.peer
 			r.peer.Principal = "other"
@@ -197,6 +199,7 @@ func TestFleetR9_ServiceIdentity(t *testing.T) {
 			r.deployment.Expected = r.peer
 		}, 0, 0},
 		{"substitution", func(r *serviceRig) { r.peer.Principal = "other" }, 0, 0},
+		{"wrong-protocol", func(r *serviceRig) { r.peer.Protocol = "unsupported"; r.deployment.Expected = r.peer }, 0, 0},
 		{"process", func(r *serviceRig) { r.peer.Process = "other" }, 0, 0},
 		{"role", func(r *serviceRig) { r.peer.OriginPC = true }, 0, 0},
 		{"outside-equipment", func(r *serviceRig) { r.deployment.Equipment = nil }, 0, 0},

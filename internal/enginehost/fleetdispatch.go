@@ -410,3 +410,20 @@ func (d *fleetDispatch) publish(ctx context.Context, batch fleet.Append, report 
 	}
 	return fleet.ErrStaleRuling
 }
+
+// FixedOwnerReads exposes only the journal read of the restored managed
+// executor. A legacy broker or another transport cannot supply this port.
+func FixedOwnerReads(controller *RuledController) func(context.Context, ft.EvidenceStream) error {
+	if controller == nil || controller.Managed == nil {
+		return nil
+	}
+	dispatch, ok := controller.Managed.Transport.(*fleetDispatch)
+	if !ok || dispatch == nil {
+		return nil
+	}
+	journal, ok := dispatch.RecoverableController.(*ft.JournalController)
+	if !ok || journal == nil {
+		return nil
+	}
+	return journal.ServeOwnerRead
+}

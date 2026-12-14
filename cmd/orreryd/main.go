@@ -1152,6 +1152,8 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	fixedController *enginehost.RuledController
+	fixedPeers      []hostrelay.FixedPeer
 	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
 	intervals clock.Clock
 	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
@@ -1659,7 +1661,7 @@ func (h *sessionHost) startRelay(
 	h.stopRelay = cancel
 	h.relayAddr = relay.Addr().String()
 	h.relayDone = make(chan error, 1)
-	go func() { h.relayDone <- relay.Serve(relayCtx) }()
+	go func() { h.relayDone <- h.serveFixed(relayCtx, relay, file.Name, logger) }()
 	return nil
 }
 

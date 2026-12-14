@@ -1146,8 +1146,9 @@ local pins restores availability. Each operation still needs fresh evidence for 
 controller, machine or installation cannot take over. On restart, reopen the existing root and reconcile
 durable custody before accepting new work.
 
-Synthetic authenticated links exercise these transitions. They establish no live production verification
-or successful fixed handoff. Those require the deployed verifier, service bindings and a real exchange.
+The loopback fixed-service test uses the relay, journal, bootstrap marker and local owner handshake.
+It supplies synthetic WhoIs, deployment, runtime and site data. It cannot establish the availability of
+those inputs on a deployed machine.
 The controller form never starts an owner.
 Run the same destination service independently on authorized agentless capacity without installing a node.
 For a local handoff use `Destination.BindOwner`. For SSH use `fleetinstall.BindSSH` with the authorized
@@ -1167,10 +1168,17 @@ checks current reach against the authenticated worker, and returns the decision 
 The worker checks it against its own measurement and policy for each operation. A challenge alone proves
 no identity. Neither the helper stream nor the shared node relay can supply this authority.
 
-The repository does not provision that private channel. The node flags in `cmd/orrery/node.go` provide a
-shared relay secret or a local sessions socket. The SSH bootstrap in `internal/fleettransport/ssh.go` has
-only session and marker access. Neither supplies a separately authenticated controller peer and journal
-stream. Without the installed bindings the node remains read-only. External availability is unverified.
+On the remote form, the installed fixed service opens the controller link at the configured relay
+address using the same secret file as the forwarder. It never obtains authority through sessions.sock.
+The controller registers each authorized worker on its existing relay against the restored managed
+executor. Without the installed peer bindings, local services and managed executor, the node stays
+read-only. The SSH bootstrap in `internal/fleettransport/ssh.go` retains independent authentication.
+
+The managed assembly point is `OpenFleetRuntime` with the deployed fixed peers. The node needs
+`fixedServices` with the corresponding peer and measured local services before `serveNode`.
+The current default startup still selects the legacy broker and supplies no private node installation.
+The relay flags and hosts file alone cannot supply the service revision, stable device pins, machine
+mapping or local execution policy.
 
 After a disconnect restore the same roots, service identity and private link. Reopen the original controller
 journal and intent store, then reconcile the pending key against the recovered owner. Observe an existing
@@ -1185,7 +1193,7 @@ exports, entering a provider guard or starting an owner. A missing reader confer
 
 | Producer and handoff | Verification at use |
 | --- | --- |
-| Controller deployment reader supplies `fleetinstall.EndpointSource` from deployed hosts, pools, class reach and service pins. | The route resolver compares the permitted endpoint with the authenticated connection. `Routes` compares principal, protected process and revision, machine incarnation, mapping, boot, devices and resources around each owner read. |
+| Controller deployment reader supplies `fleetinstall.EndpointSource` from deployed hosts, pools, class reach and service pins. | The route resolver compares the permitted endpoint with the authenticated connection. `Routes` compares principal, service protocol (SSH process for agentless reach) and revision, machine incarnation, mapping, boot, devices and resources around each owner read. |
 | Fixed relay supplies `ServeExchanges` in orreryd and `OpenController` in the remote node. The agentless service supplies the same pair over authorized SSH reach. | Both ends verify the actual connection and service boundary on reconnect. Fixed admission retains WhoIs, login, untagged device, configured address and secret checks. SSH requires independent provider incarnation and host authentication. Each read pairs `ServeOwnerRead` with `ControllerSource`. |
 | Destination measurement adapter supplies `Measurement` to `LocalServices.Worker`. The controller reader independently pins equipment before project contact. | `WorkerInstallation.Recover` binds the protected root and rechecks installation and probe against fresh local samples. The destination's own `Site.Current` applies local restrictions and device mapping on every authorization. Controller policy cannot supply this port. |
 | Release adapter supplies `VerifyRuntime` from the durable release commit and immutable installed package descriptor. | Check helper, isolation runner, runtime dependencies and component digests against approved artifacts at installation and on revalidation. A received image cannot establish its own expected digest. |
@@ -1203,16 +1211,20 @@ sending the secret and holds a live connection for peer checks. Each owner read 
 fresh connection to that same configured relay and carries one JSON request and reply
 between `ControllerSource` and `ServeOwnerRead`.
 
-Both ends check the untagged device, login, configured address, stable tailnet node ID
-and independent protected process observation on the actual socket. The observation must
-match the pinned authority, principal, process and revision. Missing or changed proof
-closes access before disclosure. Disconnect and cancellation interrupt pending reads and
-invalidate the stream. Reconnect requires fresh authentication. A failed exchange is never
-replayed and gives no permission to launch or release.
+The fixed trust unit is the configured machine running installed Orrery. Each side checks the
+actual socket with WhoIs, the configured peer address, matching login, untagged devices and stable
+IDs. The private upgrade uses the fleet secret as a key without sending it in a request header.
+Both sides contribute random challenges. Separate HMAC-SHA256 proofs for the journal, owner and
+acceptance cover those challenges, both TCP endpoints, the link or read purpose, protocol versions
+and both private machine and service bindings. Each side compares its own expectations, including
+the service revisions. A different socket, replay or changed deployment cannot reuse an exchange.
+Cancellation interrupts the stream. Each reconnect repeats admission and the proofs.
 
-The production process verifier and positive deployment binding remain unresolved (T28).
-These adapters are inactive without assembly and a verifier on each end. The shared
-secret, request headers and tailnet membership alone cannot establish process identity.
+This authenticates a service within the machine boundary. It makes no claim to distinguish processes
+with access to the same credentials on that machine. Keep the owner root, service configuration and
+secret outside project mounts. The isolation runner clears the environment and unshares the network
+and PID namespaces. The generic forwarder also rejects the private path and method before dialing.
+Never use a session claim or heartbeat as proof. A lost reply gives no permission to repeat an effect.
 
 #### Service assembly
 
@@ -1235,8 +1247,8 @@ services available and grants no permission to launch.
 Use one `fleetinstall.ServiceReader` per already authenticated session. Supply the current private
 deployment for the selector, including eligible workload reach, service revision, installed component
 pins, equipment and the workload's granted render nodes. Supply `Authenticate` independently from the
-fixed device session or verified SSH peer and provider identity. It must identify the protected process,
-stable principal, installation or instance incarnation, role and route on that very session. Never derive
+fixed device session or verified SSH peer and provider identity. It must identify the fixed protocol
+or independently verified SSH process, stable principal, installation or instance incarnation, role and route on that very session. Never derive
 these from a heartbeat, probe reply, checkout or SSH alias. A controller, an ineligible route, a launched
 node or a disagreement with deployment stops before either measurement.
 

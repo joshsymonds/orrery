@@ -109,7 +109,8 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	if err != nil {
 		return Destination{}, fmt.Errorf("recover owner: %w", err)
 	}
-	return Destination{Authority: auth, Installed: w.Installed, Owner: &channel{service, binding{w.Probe, host}}}, nil
+	owner := &channel{service, binding{w.Probe, host}, auth.Continuity}
+	return Destination{Authority: auth, Installed: w.Installed, Owner: owner}, nil
 }
 
 func (w WorkerInstallation) continuity(ctx context.Context, controller fleet.Authority) func() bool {
