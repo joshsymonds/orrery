@@ -34,7 +34,11 @@ func TestFleetR9_ProjectProfiles(t *testing.T) {
 		Selection: fleet.Selection{Repository: repo, CommonDir: filepath.Join(repo, ".git"), CodeCommit: base,
 			RequiredSource: fleetv1.FleetSource_FLEET_SOURCE_PROJECT},
 		Origin: &fleetv1.FleetMachine{MachineId: "origin", Incarnation: "boot"},
-		Runner: paperComponent("runner"), Capabilities: paperComponent("capabilities"), Policy: paperComponent("policy"),
+		Runner: paperComponent(
+			"runner",
+		),
+		Capabilities: paperComponent("capabilities"),
+		Policy:       paperComponent("policy"),
 	}
 	resolved, err := (fleet.LocalResolver{}).Resolve(t.Context(), in.Selection)
 	if err != nil {
@@ -115,7 +119,10 @@ func TestFleetR9_ProjectProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("command", func(t *testing.T) {
-		if !slices.Equal(run, []string{"scripts/in-devenv", "-c", `exec "$@"`, "orrery-command", "just", "check-changed"}) {
+		if !slices.Equal(
+			run,
+			[]string{"scripts/in-devenv", "-c", `exec "$@"`, "orrery-command", "just", "check-changed"},
+		) {
 			t.Fatalf("command environment: %q", run)
 		}
 		verify(t, "command", command)

@@ -334,7 +334,8 @@ machine_env = "ORRERY_GATE_DEST"
 	if !slices.Equal(runners[0].Argv, []string{"scripts/gate-remote.sh"}) {
 		t.Errorf("box argv = %q, want [scripts/gate-remote.sh]", runners[0].Argv)
 	}
-	if !slices.Equal(runners[0].Machines, []string{"orrery-gate", "home"}) || runners[0].MachineEnv != "ORRERY_GATE_DEST" {
+	if !slices.Equal(runners[0].Machines, []string{"orrery-gate", "home"}) ||
+		runners[0].MachineEnv != "ORRERY_GATE_DEST" {
 		t.Fatalf("historical box destination = %+v", runners[0])
 	}
 }
