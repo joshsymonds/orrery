@@ -1196,3 +1196,55 @@ Rebuild from fresh independent sources before reuse. Publish only recovered owne
 On the controller, restore the single broker, protect the slot and reconcile private intents before
 resuming drivers. Keep ambiguous effects fenced through recovery. A closed spot route leaves fixed
 services available and grants no permission to launch.
+
+### Building and delivering the offline entry
+
+Bind `fleetinstall.NewExports` on the eligible build service under its existing unprivileged identity.
+Give it a private mode-0700 root outside all checkouts. The controller's work adapter supplies the
+authenticated binding, origin binder and snapshotter. `Prepare` binds the profile again, compares the
+release through `VerifyRuntime`, and uses the pinned code commit for the entry files. The installed
+declaration selects the profile when applicable. The lock bytes must hash to the request and policy pin.
+
+The release and work reader `Inputs` selects the exact files relative to that profile's tree. Include
+the lock, modules, imports and dependency manifests the entry reads. Select immutable build inputs
+from the approved release and work, including locked input sources and fixed-output dependencies.
+`BuildInputs.Store` maps each approved store object, including dependencies of the bootstrap tools,
+to the independently expected hex SHA256 of its NAR. Supply the Nix, devenv, Bash and coreutils store
+roots and the released nix-store executable digest. Additional runtime roots such as a locked offline
+dependency repository go in `Requisites` and must also be approved inputs. Use the approved environment
+to address them inside the job. A path mentioned by project code, found in a cache or listed by Nix
+does not establish approval. Missing objects or pins stop preparation.
+
+The service copies those objects into a disposable store, checks each copy with the pinned
+`nix-store --dump` and reads registration records for only those paths. The verified isolation runner
+starts a fresh unprivileged namespace with a private store, staged work at `/work`, a read-only lock,
+empty home, private temporary storage and no external network. Inside it, `nix-store --load-db`
+registers the inputs. Offline `devenv print-dev-env` builds the snapshot with local Nix, without a host
+daemon, host store mount, host cache or credentials. The outer namespace confines evaluation and builds.
+The service queries the shell output's requisites in that private store. It exports the selected objects,
+snapshot and restricted commands, measures them with `MeasureClosure` and removes the build tree.
+The offline devenv command serves only `print-dev-env`. The job shell loads the measured environment
+and executes the declared argument vector. A snapshot refresh in a checkout therefore needs no evaluation.
+The comparison base and approved variables come from the verified launch plan.
+
+Bind the prepared digest into the controller and destination policies independently of the byte stream.
+`Deliver` rebinds the work, checks the release, current grant and selected worker, and checks each
+`ToolMaterial` path, mode and content against both controller disclosure and destination restrictions.
+It rechecks authority before opening `Exchange`. The selected route pairs one authenticated duplex
+stream with `ServeExport` for the same execution. The owner requests an archive only after a cache miss.
+The sender checks the requested project, trust domain and digest before writing tar bytes. A successful
+receipt binds those same pins to the owner's local tool paths. Keep the execution, expected pins,
+cache root and provisioner on the private control path. No archive member supplies them.
+
+The owner checks its current site grant and remeasures a hit before accepting it without reading bytes.
+A miss goes into private staging. Only directories, regular files and link text are accepted. The owner
+measures the received tree, checks current site policy again and publishes by rename without replacement.
+A competing winner must measure identically. Invalid hits stop delivery. At launch the worker rechecks
+the installed lock, runner and generation and mounts only the measured tools read-only. Project, trust
+domain and digest separate generations. Home, temporary storage and writable caches belong to the attempt.
+
+On interruption close the stream and discard incomplete staging. A lost acknowledgement leaves delivery
+uncertain. Reconcile the original grant and owner before requesting another delivery. A verified published
+generation can be reused even if its acknowledgement was lost. A temporary directory never counts as a hit.
+After service loss remove abandoned staging only under exclusive service custody after builders and
+receivers have drained. Delivery never starts or replays the workload.

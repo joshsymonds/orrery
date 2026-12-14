@@ -51,11 +51,10 @@ func resolveTools(ctx context.Context, installed Installed, cold bool) (Environm
 	if err := privateDirectory(cfg.CacheRoot, cold); err != nil {
 		return Environment{}, err
 	}
-	key, err := json.Marshal([]string{cfg.Project, cfg.TrustDomain, cfg.ClosureSHA256})
+	root, err := generation(cfg)
 	if err != nil {
-		return Environment{}, fmt.Errorf("encode tool namespace: %w", err)
+		return Environment{}, err
 	}
-	root := filepath.Join(cfg.CacheRoot, fmt.Sprintf("closure-%x", sha256.Sum256(key)))
 	if _, err = os.Lstat(root); cold && errors.Is(err, fs.ErrNotExist) {
 		if copyErr := installExport(ctx, cfg, root); copyErr != nil {
 			return Environment{}, copyErr
@@ -273,6 +272,63 @@ func installExport(ctx context.Context, cfg ToolConfig, dest string) (retErr err
 		stage = ""
 	} else if !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("publish locked export: %w", err)
+	}
+	return nil
+}
+
+func generation(cfg ToolConfig) (string, error) {
+	key, err := json.Marshal([]string{cfg.Project, cfg.TrustDomain, cfg.ClosureSHA256})
+	if err != nil {
+		return "", fmt.Errorf("encode tool namespace: %w", err)
+	}
+	root := filepath.Join(cfg.CacheRoot, fmt.Sprintf("closure-%x", sha256.Sum256(key)))
+	return root, nil
+}
+
+// PublishedExport checks the protected location independently of caller paths.
+func PublishedExport(cfg ToolConfig) bool {
+	root, err := generation(cfg)
+	return err == nil && cfg.LockedSource == root && physicalDirectory(root)
+}
+
+// CachedExport distinguishes absence from a damaged or inaccessible generation.
+func CachedExport(ctx context.Context, cfg *ToolConfig) (bool, error) {
+	if !validSHA256(cfg.ClosureSHA256) || cfg.Project == "" || cfg.TrustDomain == "" {
+		return false, errTool
+	}
+	if err := privateDirectory(cfg.CacheRoot, true); err != nil {
+		return false, err
+	}
+	root, err := generation(*cfg)
+	if err != nil {
+		return false, err
+	}
+	if _, err = os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	digest, err := MeasureClosure(ctx, root, *cfg)
+	if err != nil || digest != cfg.ClosureSHA256 {
+		return false, errTool
+	}
+	cfg.LockedSource = root
+	return true, nil
+}
+
+// PublishExport verifies and atomically publishes a private incoming tree.
+func PublishExport(ctx context.Context, cfg *ToolConfig) error {
+	if hit, err := CachedExport(ctx, cfg); err != nil || hit {
+		return err
+	}
+	root, err := generation(*cfg)
+	if err != nil {
+		return err
+	}
+	if installExportErr := installExport(ctx, *cfg, root); installExportErr != nil {
+		return installExportErr
+	}
+	hit, err := CachedExport(ctx, cfg)
+	if err != nil || !hit {
+		return errTool
 	}
 	return nil
 }

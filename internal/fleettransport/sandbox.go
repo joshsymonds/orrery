@@ -206,6 +206,15 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 	if len(verified.Mounts) > 1 {
 		args = append(args, readOnlyBind, verified.Mounts[1], "/nix/store")
 	}
+	if manifest.Pins.ToolEntry == "devenv" {
+		snapshot := filepath.Join(verified.Mounts[0], "devenv-env")
+		if info, statErr := os.Lstat(snapshot); statErr == nil && info.Mode().IsRegular() {
+			args = append(args, "--symlink", "/tool/bin/bash", "/bin/sh", "--symlink", "/tool/bin/bash", "/bin/bash",
+				"--symlink", "/tool/bin/env", "/usr/bin/env", "--dir", "/run", "--proc", "/proc")
+			const enter = `set -a; . /tool/devenv-env || exit 1; set +a; exec "$@"`
+			argv = append([]string{"/tool/bin/bash", "-c", enter, "devenv"}, argv...)
+		}
+	}
 	bindings, err := sandboxLocalBindings(installed, lock)
 	if err != nil {
 		return sandboxCommand{}, err
