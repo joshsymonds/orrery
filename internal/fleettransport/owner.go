@@ -1,6 +1,7 @@
 package fleettransport
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,16 +56,19 @@ var _ RecoverableController = (*JournalController)(nil)
 // particular runner, offline export, cache domain, devices and disclosure cap).
 // Sample measures this installation, not what the caller expects to find.
 type DestinationAuthority struct {
-	Clock   clock.Clock
-	Journal fleet.Journal
-	Site    Authority
-	Lookup  func(context.Context, Key) (Intent, error)
-	Sample  func(context.Context) (WorkerIdentity, error)
+	service  *OwnerService
+	Evidence EvidenceSource
+	Clock    clock.Clock
+	Journal  fleet.Journal
+	Site     Authority
+	Lookup   func(context.Context, Key) (Intent, error)
+	Sample   func(context.Context) (WorkerIdentity, error)
 }
 
 // Identify obtains fresh, locally measured installation and machine pins.
 func (a *DestinationAuthority) Identify(ctx context.Context) (WorkerIdentity, error) {
-	if a == nil || a.Clock == nil || a.Journal == nil || a.Site == nil || a.Lookup == nil || a.Sample == nil ||
+	if a == nil || a.Clock == nil || a.Site == nil || (a.Evidence == nil && (a.Journal == nil || a.Lookup == nil)) ||
+		a.Sample == nil ||
 		ctx.Err() != nil {
 		return WorkerIdentity{}, errWorkerAuthority
 	}
@@ -91,7 +95,13 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	key := ownerKey(frame.Fence)
-	intent, err := a.Lookup(ctx, key)
+	var evidence OwnerEvidence
+	if a.Evidence != nil {
+		evidence, err = a.Evidence(ctx, key)
+	} else {
+		evidence.Intent, err = a.Lookup(ctx, key)
+	}
+	intent := evidence.Intent
 	if err != nil || !proto.Equal(intent.Plan.Fence, frame.Fence) || !linkedSourceGrant(intent.Grant) ||
 		!supportedRequest(intent.Grant.Request) || !matchesGrant(intent.Grant, frame.Fence) {
 		return Access{}, Grant{}, errWorkerAuthority
@@ -101,10 +111,17 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		!localPolicy(intent, access) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
+	if a.Evidence != nil {
+		digest, digestErr := (OwnerConnection{access.Endpoint, frame.Fence, intent.Grant}).digest()
+		if digestErr != nil || digest != evidence.Binding ||
+			a.service != nil && !a.service.matchesInstallation(access, intent.Grant) {
+			return Access{}, Grant{}, errWorkerAuthority
+		}
+	}
 	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
 		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
 	})}
-	if !session.workerGrant(ctx, frame, access) {
+	if !session.workerGrant(ctx, frame, access, evidence) || ctx.Err() != nil {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	return access, intent.Grant, nil
@@ -112,8 +129,18 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 
 // A result can already be committed when its acknowledgement is lost.
 // Custody of the exact lease still permits recovery, never another start.
-func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Access) bool {
-	head, err := x.history(ctx)
+func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Access, evidence OwnerEvidence) bool {
+	var head journalHead
+	var err error
+	if x.cfg.Journal != nil {
+		head, err = x.history(ctx)
+	} else {
+		h := evidence.History
+		if h.ValidateLinks() != nil || !proto.Equal(h.Request, x.Grant.Request) {
+			return false
+		}
+		head, err = x.scan(h.Records)
+	}
 	if err != nil || !head.owns(x.Grant) || !x.boundPlan(access) {
 		return false
 	}
@@ -126,12 +153,26 @@ func (x *exchange) workerGrant(ctx context.Context, frame *wire.Frame, access Ac
 	if frame.GetPrepare() == nil && frame.GetUpload() == nil && frame.GetLaunch() == nil {
 		return true
 	}
-	return x.workerLaunch(ctx, head, access)
+	return x.workerPins(ctx, evidence) && x.workerLaunch(head, access)
+}
+func (x *exchange) workerPins(ctx context.Context, evidence OwnerEvidence) bool {
+	if x.cfg.Journal != nil {
+		return x.pinned(ctx)
+	}
+	if len(evidence.Pins) == 0 || len(evidence.Pins) != len(x.Grant.Request.Keys) {
+		return false
+	}
+	for _, pin := range evidence.Pins {
+		if !proto.Equal(pin, x.Grant.Request.Pins) {
+			return false
+		}
+	}
+	return true
 }
 
-func (x *exchange) workerLaunch(ctx context.Context, head journalHead, access Access) bool {
+func (x *exchange) workerLaunch(head journalHead, access Access) bool {
 	expires := x.Grant.Lease.GetLease().Expires
-	return !x.CancelRequested && head.active(x.Grant) && x.pinned(ctx) && x.eligible(access.Candidate) &&
+	return !x.CancelRequested && head.active(x.Grant) && x.eligible(access.Candidate) &&
 		(expires == nil || expires.IsValid() && x.cfg.Clock.Now().Before(expires.AsTime()))
 }
 
@@ -268,6 +309,9 @@ func (o *destinationOwner) check(ctx context.Context, fence *wire.Fence, digest 
 	if err != nil || access.Endpoint.Local != local {
 		return errWorkerAuthority
 	}
+	if service := o.auth.service; service != nil && !service.busy.bootstrapHeld(fence) {
+		return errWorkerAuthority
+	}
 	want, err := (OwnerConnection{access.Endpoint, fence, grant}).digest()
 	if err != nil || want != digest {
 		return errWorkerAuthority
@@ -330,7 +374,17 @@ func (o *destinationOwner) serve(ctx context.Context, file *os.File, fence *wire
 
 func (o *destinationOwner) handshake(ctx context.Context, file *os.File, fence *wire.Fence, digest string, local bool) {
 	if !local {
-		request, err := ReadFrame(file)
+		var prefix [4]byte
+		if _, err := io.ReadFull(file, prefix[:]); err != nil {
+			return
+		}
+		if string(prefix[:]) == ownerPrefix {
+			if o.auth.service != nil {
+				o.auth.service.control(ctx, file)
+			}
+			return
+		}
+		request, err := ReadFrame(io.MultiReader(bytes.NewReader(prefix[:]), file))
 		var pin [64]byte
 		if err != nil || request.GetInspect() == nil {
 			return

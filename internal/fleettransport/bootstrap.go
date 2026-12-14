@@ -23,19 +23,29 @@ import (
 // controller restart only the marker needs recovery, from the saved fence.
 type SessionBootstrap struct{ Busy Busy }
 
+func bootstrapID(digest string) string { return outputSHA([]byte("bootstrap-" + digest)) }
+
+// Installed markers are tied to the same transport as the work session.
+func (b SessionBootstrap) matches(endpoint Endpoint) bool {
+	bound, ok := b.Busy.(interface{ matchesEndpoint(Endpoint) bool })
+	return b.Busy != nil && (!ok || bound.matchesEndpoint(endpoint))
+}
+
 // Ensure acquires (or verifies) the same marker before any helper transfer.
-func (b SessionBootstrap) Ensure(ctx context.Context, fence *wire.Fence, _ Endpoint) error {
+func (b SessionBootstrap) Ensure(ctx context.Context, fence *wire.Fence, endpoint Endpoint) error {
 	owner, err := messageDigest(fence)
-	if err != nil || b.Busy == nil || !completeFence(fence) || b.Busy.Acquire(ctx, fence, "bootstrap-"+owner) != nil {
+	if err != nil || !b.matches(endpoint) || !completeFence(fence) ||
+		b.Busy.Acquire(ctx, fence, bootstrapID(owner)) != nil {
 		return errRoute
 	}
 	return nil
 }
 
 // Cleanup releases only bootstrap protection, never attempt resources.
-func (b SessionBootstrap) Cleanup(ctx context.Context, fence *wire.Fence, _ Endpoint) error {
+func (b SessionBootstrap) Cleanup(ctx context.Context, fence *wire.Fence, endpoint Endpoint) error {
 	owner, err := messageDigest(fence)
-	if err != nil || b.Busy == nil || !completeFence(fence) || b.Busy.Release(ctx, fence, "bootstrap-"+owner) != nil {
+	if err != nil || !b.matches(endpoint) || !completeFence(fence) ||
+		b.Busy.Release(ctx, fence, bootstrapID(owner)) != nil {
 		return errRoute
 	}
 	return nil
