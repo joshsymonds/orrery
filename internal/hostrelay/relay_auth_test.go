@@ -5,14 +5,15 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
+	"sync"
 	"testing"
 
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -38,8 +39,9 @@ type fakeWhoIs struct {
 }
 
 type whoIsAnswer struct {
-	resp *apitype.WhoIsResponse
-	err  error
+	release <-chan struct{}
+	resp    *apitype.WhoIsResponse
+	err     error
 }
 
 func (f fakeWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
@@ -66,6 +68,7 @@ func peerAnswer(login string, peer *tailcfg.Node) whoIsAnswer {
 // call is one request that the spy handler recorded: its path, the Orrery-Host it carried, and the values of the fleet
 // secret header it carried, which are none once the relay has deleted it.
 type call struct {
+	remote  string
 	path    string
 	host    string
 	secrets []string
@@ -83,6 +86,7 @@ func newSpy() spy {
 
 func (s spy) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	s.seen <- call{
+		remote:  req.RemoteAddr,
 		path:    req.URL.Path,
 		host:    req.Header.Get(protocol.HeaderHost),
 		secrets: req.Header.Values(protocol.HeaderSecret),
@@ -90,52 +94,61 @@ func (s spy) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// freeLoopbackAddr returns a loopback address that no socket holds, for a listener or a client to use. A test that needs
-// more than one takes them together from freeLoopbackAddrs, so no two are the same.
+// freeLoopbackAddr supplies an address for tests that expect no listener.
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
-	return freeLoopbackAddrs(t, 1)[0]
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return addr
 }
 
-// freeLoopbackAddrs returns n loopback addresses that no socket holds and no two of which are the same. It holds all n
-// listeners open before it closes any: the kernel may give a port it just freed to the next listener on port 0, so
-// addresses taken one at a time could repeat, and a test that keys its WhoIs answers by peer address would then answer
-// one peer for the other.
-func freeLoopbackAddrs(t *testing.T, n int) []string {
-	t.Helper()
-	listeners := make([]net.Listener, 0, n)
-	addrs := make([]string, 0, n)
-	for range n {
-		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		listeners = append(listeners, ln)
-		addrs = append(addrs, ln.Addr().String())
-	}
-	for _, ln := range listeners {
-		if err := ln.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return addrs
+type relayFixture struct {
+	addr  string
+	seen  chan call
+	mu    sync.Mutex
+	peers map[string]whoIsAnswer
 }
 
-// startRelay listens on addr with agents, whois and a spy handler, and serves the relay until the test ends. It returns
-// the spy's record of the calls. The test fails when Listen or Serve returns an error.
-func startRelay(t *testing.T, addr string, agents []hosts.Host, whois node.WhoIs) chan call {
+func (f *relayFixture) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+	if f.peers == nil { // Listen looks up its own bound address before Serve starts.
+		return ownAnswer().resp, nil
+	}
+	f.mu.Lock()
+	answer, ok := f.peers[addr]
+	delete(f.peers, addr)
+	f.mu.Unlock()
+	if !ok {
+		return nil, errors.New("no pending connection from " + addr)
+	}
+	if answer.release != nil {
+		<-answer.release
+	}
+	return answer.resp, answer.err
+}
+
+func startRelay(t *testing.T, agents []hosts.Host) *relayFixture {
 	t.Helper()
+	f := &relayFixture{}
 	spied := newSpy()
 	relay, err := Listen(t.Context(), Config{
-		Address: addr,
+		Address: "127.0.0.1:0",
 		Hosts:   agents,
-		WhoIs:   whois,
+		WhoIs:   f,
 		Handler: spied,
 		Secret:  testSecret,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.addr = relay.Addr().String()
+	f.seen = spied.seen
+	f.peers = make(map[string]whoIsAnswer)
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(ctx) }()
@@ -145,18 +158,30 @@ func startRelay(t *testing.T, addr string, agents []hosts.Host, whois node.WhoIs
 			t.Error(err)
 		}
 	})
-	return spied.seen
+	return f
 }
 
-// clientFrom returns an HTTP client that dials from the local address from, and opens a connection for each request.
-func clientFrom(t *testing.T, from string) *http.Client {
-	t.Helper()
-	local, err := net.ResolveTCPAddr("tcp", from)
+// Accept may run before DialContext returns. Hold off WhoIs until the kernel's
+// choice of source address is registered for this connection.
+func (f *relayFixture) dial(ctx context.Context, peer whoIsAnswer) (net.Conn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", f.addr)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	dialer := net.Dialer{LocalAddr: local}
-	transport := &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true}
+	f.peers[conn.LocalAddr().String()] = peer
+	return conn, nil
+}
+
+func (f *relayFixture) client(t *testing.T, peer whoIsAnswer) *http.Client {
+	t.Helper()
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return f.dial(ctx, peer)
+		},
+	}
 	t.Cleanup(transport.CloseIdleConnections)
 	return &http.Client{Transport: transport}
 }
@@ -239,72 +264,138 @@ func expectNoListener(t *testing.T, addr string) {
 	}
 }
 
+func TestRelayKernelPorts(t *testing.T) {
+	f := startRelay(t, testAgents())
+	peers := []string{"a", "b", "unlisted"}
+	type result struct {
+		name   string
+		addr   netip.AddrPort
+		status int
+		err    error
+	}
+	ready := make(chan result, len(peers))
+	release := make(chan struct{})
+	done := make(chan result, len(peers))
+	for _, name := range peers {
+		// Keep even the refused connection open until all ports have been checked.
+		peer := peerAnswer(testLogin, &tailcfg.Node{Name: name + ".tail1234.ts.net."})
+		peer.release = release
+		client := f.client(t, peer)
+		req := callRequest(t, f.addr)
+		go func() {
+			r := result{name: name}
+			connected := false
+			trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+				addr, err := netip.ParseAddrPort(info.Conn.LocalAddr().String())
+				if err != nil {
+					t.Error(err)
+				}
+				r.addr = addr
+				connected = true
+				ready <- r
+			}}
+			resp, err := client.Do(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+			r.err = err
+			if err == nil {
+				r.status = resp.StatusCode
+				if err := resp.Body.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+			if !connected {
+				ready <- r
+			}
+			done <- r
+		}()
+	}
+
+	ports := make(map[uint16]string)
+	want := make(map[string]string)
+	for range peers {
+		r := <-ready
+		port := r.addr.Port()
+		if port == 0 || ports[port] != "" {
+			t.Errorf("invalid or duplicate source port for %s: %v (%v)", r.name, r.addr, r.err)
+		}
+		ports[port] = r.name
+		if r.name != "unlisted" {
+			want[r.addr.String()] = r.name
+		}
+	}
+	close(release)
+	refused := 0
+	for range peers {
+		r := <-done
+		if r.err != nil {
+			refused++
+			if r.name != "unlisted" {
+				t.Errorf("%s: %v", r.name, r.err)
+			}
+			continue
+		}
+		if r.status != http.StatusNoContent || r.name == "unlisted" {
+			t.Errorf("%s got status %d", r.name, r.status)
+		}
+	}
+	for len(f.seen) > 0 {
+		got := <-f.seen
+		if host, ok := want[got.remote]; !ok || got.host != host {
+			t.Errorf("handler saw %s as %q, want %q", got.remote, got.host, host)
+		}
+		delete(want, got.remote)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing calls from %v", want)
+	}
+	if refused != 1 {
+		t.Errorf("got %d refusals, want 1", refused)
+	}
+	if !t.Failed() {
+		t.Logf("distinct active source ports %v, refusal count %d", ports, refused)
+	}
+}
+
 func TestRelayAuthServesHostsAgent(t *testing.T) {
-	addrs := freeLoopbackAddrs(t, 2)
-	relayAddr, agentAddr := addrs[0], addrs[1]
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		agentAddr: peerAnswer(testLogin, &tailcfg.Node{
-			Name:         "b.tail1234.ts.net.",
-			ComputedName: "b",
-		}),
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-	expectAdmitted(t, clientFrom(t, agentAddr), relayAddr, seen, "b")
+	f := startRelay(t, testAgents())
+	peer := peerAnswer(testLogin, &tailcfg.Node{
+		Name:         "b.tail1234.ts.net.",
+		ComputedName: "b",
+	})
+	expectAdmitted(t, f.client(t, peer), f.addr, f.seen, "b")
 }
 
 func TestRelayAuthRefusesUnlistedNode(t *testing.T) {
-	addrs := freeLoopbackAddrs(t, 2)
-	relayAddr, peerAddr := addrs[0], addrs[1]
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		peerAddr: peerAnswer(testLogin, &tailcfg.Node{
-			Name:         "c.tail1234.ts.net.",
-			ComputedName: "c",
-		}),
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-	expectRefused(t, clientFrom(t, peerAddr), relayAddr, seen)
+	f := startRelay(t, testAgents())
+	peer := peerAnswer(testLogin, &tailcfg.Node{
+		Name:         "c.tail1234.ts.net.",
+		ComputedName: "c",
+	})
+	expectRefused(t, f.client(t, peer), f.addr, f.seen)
 }
 
 func TestRelayAuthRefusesOtherLogin(t *testing.T) {
-	addrs := freeLoopbackAddrs(t, 2)
-	relayAddr, peerAddr := addrs[0], addrs[1]
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		peerAddr: peerAnswer(otherLogin, &tailcfg.Node{
-			Name:         "b.tail1234.ts.net.",
-			ComputedName: "b",
-		}),
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-	expectRefused(t, clientFrom(t, peerAddr), relayAddr, seen)
+	f := startRelay(t, testAgents())
+	peer := peerAnswer(otherLogin, &tailcfg.Node{
+		Name:         "b.tail1234.ts.net.",
+		ComputedName: "b",
+	})
+	expectRefused(t, f.client(t, peer), f.addr, f.seen)
 }
 
 func TestRelayAuthRefusesFailedWhoIs(t *testing.T) {
-	addrs := freeLoopbackAddrs(t, 2)
-	relayAddr, peerAddr := addrs[0], addrs[1]
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		peerAddr:  {err: errors.New("tailscaled is not running")},
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-	expectRefused(t, clientFrom(t, peerAddr), relayAddr, seen)
+	f := startRelay(t, testAgents())
+	peer := whoIsAnswer{err: errors.New("tailscaled is not running")}
+	expectRefused(t, f.client(t, peer), f.addr, f.seen)
 }
 
 func TestRelayAuthRefusesTaggedNode(t *testing.T) {
-	addrs := freeLoopbackAddrs(t, 2)
-	relayAddr, peerAddr := addrs[0], addrs[1]
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		peerAddr: peerAnswer(testLogin, &tailcfg.Node{
-			Name:         "b.tail1234.ts.net.",
-			ComputedName: "b",
-			Tags:         []string{"tag:server"},
-		}),
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-	expectRefused(t, clientFrom(t, peerAddr), relayAddr, seen)
+	f := startRelay(t, testAgents())
+	peer := peerAnswer(testLogin, &tailcfg.Node{
+		Name:         "b.tail1234.ts.net.",
+		ComputedName: "b",
+		Tags:         []string{"tag:server"},
+	})
+	expectRefused(t, f.client(t, peer), f.addr, f.seen)
 }
 
 // TestRelayAuthMatchesHostByNameOrAddress checks each rule by which a node matches an agent's address: its Name without
@@ -346,21 +437,15 @@ func TestRelayAuthMatchesHostByNameOrAddress(t *testing.T) {
 		{Name: "b", Address: "b.tail1234.ts.net:7443"},
 		{Name: "c", Address: "100.64.0.2:7443"},
 	}
-	addrs := freeLoopbackAddrs(t, len(cases)+1)
-	relayAddr, peers := addrs[0], addrs[1:]
-	answers := map[string]whoIsAnswer{relayAddr: ownAnswer()}
-	for i := range cases {
-		answers[peers[i]] = peerAnswer(testLogin, &cases[i].peer)
-	}
-	seen := startRelay(t, relayAddr, agents, fakeWhoIs{answers: answers})
-	for i, tc := range cases {
+	f := startRelay(t, agents)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			client := clientFrom(t, peers[i])
+			client := f.client(t, peerAnswer(testLogin, &tc.peer))
 			if tc.host == "" {
-				expectRefused(t, client, relayAddr, seen)
+				expectRefused(t, client, f.addr, f.seen)
 				return
 			}
-			expectAdmitted(t, client, relayAddr, seen, tc.host)
+			expectAdmitted(t, client, f.addr, f.seen, tc.host)
 		})
 	}
 }

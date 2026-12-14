@@ -56,25 +56,14 @@ func expectUnauthenticated(t *testing.T, client *http.Client, addr, secret strin
 // secret reaches the handler without the header, a call with no secret or another one is refused unauthenticated before
 // the handler runs, and Listen opens no socket with an empty secret.
 func TestRelaySecret(t *testing.T) {
-	// Each subtest calls from an address of its own, since a client that disables keep-alives cannot bind the local port
-	// of a connection that is still in TIME_WAIT.
-	addrs := freeLoopbackAddrs(t, 4)
-	relayAddr, rightAddr, noneAddr, otherAddr := addrs[0], addrs[1], addrs[2], addrs[3]
+	f := startRelay(t, testAgents())
 	agentNode := peerAnswer(testLogin, &tailcfg.Node{
 		Name:         "b.tail1234.ts.net.",
 		ComputedName: "b",
 	})
-	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
-		relayAddr: ownAnswer(),
-		rightAddr: agentNode,
-		noneAddr:  agentNode,
-		otherAddr: agentNode,
-	}}
-	seen := startRelay(t, relayAddr, testAgents(), whois)
-
 	t.Run("right secret reaches the handler without the header", func(t *testing.T) {
-		client := clientFrom(t, rightAddr)
-		resp, err := client.Do(callWithSecret(t, relayAddr, testSecret))
+		client := f.client(t, agentNode)
+		resp, err := client.Do(callWithSecret(t, f.addr, testSecret))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +74,7 @@ func TestRelaySecret(t *testing.T) {
 			t.Fatalf("status %d, want %d", resp.StatusCode, http.StatusNoContent)
 		}
 		select {
-		case got := <-seen:
+		case got := <-f.seen:
 			if got.path != callPath {
 				t.Fatalf("handler saw path %q, want %q", got.path, callPath)
 			}
@@ -98,11 +87,11 @@ func TestRelaySecret(t *testing.T) {
 	})
 
 	t.Run("no secret is refused unauthenticated", func(t *testing.T) {
-		expectUnauthenticated(t, clientFrom(t, noneAddr), relayAddr, "", seen)
+		expectUnauthenticated(t, f.client(t, agentNode), f.addr, "", f.seen)
 	})
 
 	t.Run("another secret is refused unauthenticated", func(t *testing.T) {
-		expectUnauthenticated(t, clientFrom(t, otherAddr), relayAddr, otherSecret, seen)
+		expectUnauthenticated(t, f.client(t, agentNode), f.addr, otherSecret, f.seen)
 	})
 
 	t.Run("Listen refuses an empty secret and opens no socket", func(t *testing.T) {
