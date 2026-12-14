@@ -45,7 +45,12 @@ func (s *Store) SaveHostHealth(ctx context.Context, host string, hostTime, recei
 				return sampleErr
 			}
 		}
-		if err = queries.PruneHostHealth(ctx, received.Add(-EventRetention).Unix()); err != nil {
+		// The writer need not enforce ON DELETE CASCADE. Remove linked indexes while the health IDs still exist.
+		cutoff := received.Add(-EventRetention).Unix()
+		if err = queries.PruneHostHealthSamples(ctx, cutoff); err != nil {
+			return fmt.Errorf("prune host health samples: %w", err)
+		}
+		if err = queries.PruneHostHealth(ctx, cutoff); err != nil {
 			return fmt.Errorf("prune host health: %w", err)
 		}
 		return nil

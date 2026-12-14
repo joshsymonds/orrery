@@ -42,6 +42,9 @@ ORDER BY arrived_usec DESC, request_id DESC LIMIT sqlc.arg(page_size);
 INSERT INTO signal_samples (sample_id, machine_id, incarnation, boot_id, source, observed_usec, received_usec, health_id, sample_pb)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: PruneHostHealthSamples :exec
+DELETE FROM signal_samples WHERE health_id IN (SELECT id FROM host_health WHERE received < ?);
+
 -- name: GetSignalSample :one
 SELECT * FROM signal_samples WHERE sample_id = ?;
 

@@ -513,3 +513,12 @@ func (q *Queries) PreviousSignalSample(ctx context.Context, arg PreviousSignalSa
 	)
 	return i, err
 }
+
+const pruneHostHealthSamples = `-- name: PruneHostHealthSamples :exec
+DELETE FROM signal_samples WHERE health_id IN (SELECT id FROM host_health WHERE received < ?)
+`
+
+func (q *Queries) PruneHostHealthSamples(ctx context.Context, received int64) error {
+	_, err := q.db.ExecContext(ctx, pruneHostHealthSamples, received)
+	return err
+}
