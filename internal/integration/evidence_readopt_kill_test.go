@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -152,9 +151,8 @@ func (r *evidenceKillRig) steps() enginev1connect.StepsClient {
 	return enginev1connect.NewStepsClient(r.f.client, cli.SessionBaseURL)
 }
 
-// createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
-// its one Requirement and pins the repository's workflow; its evidence is the committed README.
-func (r *evidenceKillRig) createEpic(t *testing.T) {
+// seedAgreement writes the exact legacy body while orreryd is offline, with the live conversation as writer.
+func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicContract {
 	t.Helper()
 	contract := &v1.EpicContract{
 		Id:         evidenceKillAgreement,
@@ -182,13 +180,9 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	writer := store.EngineAdd{ID: "evidence-director", Dir: r.repo, State: "idle", Host: testHost}
-	if err = st.ApplyEngine(t.Context(), []store.EngineOp{writer}, time.Unix(evidenceKillAt, 0)); err != nil {
-		t.Fatal(err)
-	}
 	version := store.ContractVersion{
 		Repository: r.repo, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
-		At: evidenceKillAt, Writer: writer.ID,
+		At: evidenceKillAt, Writer: director,
 	}
 	if err = st.ProposeContract(t.Context(), evidenceKillAgreement, version); err != nil {
 		t.Fatalf("propose contract %s: %v", evidenceKillAgreement, err)
@@ -203,6 +197,24 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 	if err = st.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
+	return contract
+}
+
+// createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
+// its one Requirement and pins the repository's workflow; its evidence is the committed README.
+func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
+	t.Helper()
+	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	director := r.f.start(t, r.repo, "hello")
+	r.f.waitForBlock(t, director, "fake reply 1")
+	pid := fakeClaudePID(t, r.repo)
+	// A clean stop leaves the session holder running. Wait for readoption before proposing the Plan.
+	wantExit(t, daemon.stop(t), 0)
+	contract := r.seedAgreement(t, director)
+	daemon = r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	wantExit(t, r.f.untilHeld(t, "session", "say", director, "again"), 0)
+	r.f.waitForBlock(t, director, "fake reply 2")
+
 	contract.Id = evidenceKillEpic
 	spec, err := protojson.Marshal(contract)
 	if err != nil {
@@ -217,15 +229,30 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 			Workflow: evidenceKillWorkflow,
 		}}},
 	})
-	proposal.Header().Set(protocol.HeaderSession, writer.ID)
+	proposal.Header().Set(protocol.HeaderSession, director)
 	plan, err := client.Decide(t.Context(), proposal)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
+	decisions := plan.Msg.GetRecord().GetDecisions()
+	if len(decisions) != 1 || decisions[0].GetSession() != director {
+		t.Fatalf("plan decisions = %v, want Director %s", decisions, director)
+	}
+	proposed := decisions[0].GetSession()
+	requireProcessRunning(t, pid)
 	r.beginDelivery(t, client, plan.Msg.GetRecord().GetPlan().GetRevision())
-	if got := r.epicRecord(t).GetWorkflow().GetName(); got != evidenceKillWorkflow {
+	epic := r.epicRecord(t)
+	if got := epic.GetWorkflow().GetName(); got != evidenceKillWorkflow {
 		t.Fatalf("pinned workflow = %q, want %q", got, evidenceKillWorkflow)
 	}
+	prepared := epic.GetSteerer()
+	if prepared != proposed {
+		t.Fatalf("prepared steerer = %q, want proposing Director %q", prepared, proposed)
+	}
+	requireProcessRunning(t, pid)
+	t.Logf("director held through preparation: proposal=%s prepared=%s", proposed, prepared)
+	r.f.stopScoped(t, director, r.repo)
+	return daemon
 }
 
 // The private client shares serve's uid and can copy every public header. Only the guarded public process may
@@ -369,8 +396,7 @@ func (r *evidenceKillRig) requireCaptureWorktreesEmpty(t *testing.T) {
 func TestEvidenceReadoptSigkillDuringJudge(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	r.createEpic(t)
+	daemon := r.createEpic(t)
 	run := r.runEvidence(t)
 
 	judge := r.awaitJudge(t, run)
@@ -473,9 +499,7 @@ func (r *evidenceKillRig) epicRecord(t *testing.T) *v1.StoredEpic {
 func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
-	r.createEpic(t)
-	r.requireLegacyBody(t)
+	daemon := r.createEpic(t)
 
 	run := r.runEvidence(t)
 	judge := r.awaitJudge(t, run)
@@ -508,4 +532,5 @@ func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 		t.Fatalf("item of R1 after the run = %v, want %v", got, want)
 	}
 	wantExit(t, daemon.stop(t), 0)
+	r.requireLegacyBody(t)
 }
