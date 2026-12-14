@@ -2123,6 +2123,7 @@ func (h *sessionHost) startEvidence(
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
+		Pools:      h.pools,
 		Store:      st,
 		Steps:      h.steps,
 		Deliver:    h.steps.DeliverChildEnd,

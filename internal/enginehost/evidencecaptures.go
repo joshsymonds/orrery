@@ -518,15 +518,10 @@ func (c *Captures) prepareCapture(
 		return captures.forRoutes(routes), err
 	}
 	captures.row = &capture
-	if capture.Runner != "" && capture.Runner != localRunnerName {
-		row, err := c.store.Epic(ctx, capture.Epic)
-		if err != nil {
-			return evidenceCapture{}, fmt.Errorf("read capture project: %w", err)
-		}
-		prefix, found, lookupErr := runnerPrefix(ctx, host, row, capture.Runner)
-		captures.invalidRoute = lookupErr != nil || !found
-		*item = captureItem(capture, prefix)
-	}
+	// A new request for a named adapter is unsupported, never a prefix or
+	// a fallback. A historical holder only carries its label for display.
+	captures.invalidRoute = capture.Grant == "" && capture.Runner != "" && capture.Runner != localRunnerName
+	*item = captureItem(capture, nil)
 	return captures, nil
 }
 

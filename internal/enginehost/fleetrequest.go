@@ -25,6 +25,7 @@ import (
 // to rebuild its Binding for revalidation. Neither a project runner name nor a
 // stored launch wrapper is authority for the fleet runner or its policy.
 type FleetInputs struct {
+	Checkout                     fleet.Checkout
 	Submitted                    *fleetv1.FleetDimensions
 	Provenance                   *fleetv1.FleetProvenance
 	Prior                        []*fleetv1.FleetFeedback
@@ -39,7 +40,7 @@ func (in FleetInputs) key(kind fleetv1.FleetWorkKind, id string) *fleetv1.FleetW
 }
 
 func (in FleetInputs) binding(kind fleetv1.FleetWorkKind, id string, arrived time.Time, argv []string) fleet.Binding {
-	return fleet.Binding{Submitted: in.Submitted, Provenance: in.Provenance, Prior: in.Prior,
+	return fleet.Binding{Checkout: in.Checkout, Submitted: in.Submitted, Provenance: in.Provenance, Prior: in.Prior,
 		Selection: in.Selection, RequestID: in.RequestID, Arrived: arrived,
 		Keys: []*fleetv1.FleetWorkKey{in.key(kind, id)}, Argv: argv, Origin: in.Origin,
 		Runner: in.Runner, Capabilities: in.Capabilities, Policy: in.Policy}

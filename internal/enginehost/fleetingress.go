@@ -48,6 +48,7 @@ func (f *FleetIngress) Acquire(ctx context.Context, req grants.Request, send fun
 // FleetInvocation is private controller input, never a board projection. Argv
 // is project work; Launch includes the sandbox/environment/release envelope.
 type FleetInvocation struct {
+	sandbox                                            *testRunSandbox
 	Kind                                               grants.Kind
 	ID, Repository, Workspace, Revision, Host, GrantID string
 	Epic, Task, Step, Gate, Runner                     string
@@ -56,6 +57,9 @@ type FleetInvocation struct {
 	Limit                                              time.Duration
 	Release                                            *store.EpicReleaseStep
 	Material                                           FleetMaterial
+	Briefs                                             []string
+	Reproduces                                         string
+	Submitted                                          *fleetv1.FleetDimensions
 }
 
 // FleetProvenance is trusted installation data, not supplied by an RPC. For
@@ -94,6 +98,8 @@ func ingressOf(pools PoolCommands) *FleetIngress {
 }
 
 type managedWork struct {
+	sandbox    *testRunSandbox
+	verified   *FleetMaterial
 	stepHolder string
 	item       evidence.Item
 	command    *store.CommandRun
@@ -120,14 +126,38 @@ func (w *managedWork) matchesHolder(dir string) bool {
 
 func (c *gateCourse) invocation(grant string) FleetInvocation {
 	run, req := c.run, c.req
-	inv := FleetInvocation{Kind: req.Kind, ID: req.Ref, Repository: req.Repository, Workspace: run.Dir, Host: req.Host,
-		Revision: run.Run.Revision, Epic: req.Epic, Task: req.Task, Step: run.Run.Step, Gate: run.Gate, GrantID: grant,
-		Argv: req.Command, Launch: run.Argv, Limit: run.Limit, Release: run.work.release}
+	inv := FleetInvocation{
+		sandbox:    run.work.sandbox,
+		Kind:       req.Kind,
+		ID:         req.Ref,
+		Repository: req.Repository,
+		Workspace:  run.Dir,
+		Host:       req.Host,
+		Revision:   run.Run.Revision,
+		Epic:       req.Epic,
+		Task:       req.Task,
+		Step:       run.Run.Step,
+		Gate:       run.Gate,
+		GrantID:    grant,
+		Argv:       req.Command,
+		Launch:     run.Argv,
+		Limit:      run.Limit,
+		Release:    run.work.release,
+		Submitted:  req.Submitted,
+		Material:   FleetMaterial{StepBase: run.Base, Files: run.work.item.Artifacts},
+	}
+	if run.work.verified != nil {
+		inv.Material = *run.work.verified
+	}
+	if run.work.original != nil {
+		inv.Reproduces = run.work.original.ID
+	}
 	switch work := run.work; {
 	case work.command != nil:
 		inv.Step, inv.Arrived = work.command.Caller, work.command.Created
 		inv.ID = fmt.Sprint(work.command.ID)
 	case work.capture != nil:
+		inv.Briefs = work.capture.Briefs
 		inv.Step, inv.Runner, inv.Arrived, inv.Argv = work.capture.Step, work.capture.Runner, work.capture.Created, work.capture.Argv
 	case work.check != nil:
 		inv.Arrived = work.check.Created
@@ -187,6 +217,7 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	inv := course.invocation(grant)
 	course.req.Routes = nil
 	source, err := course.provenance(ctx, inv)
+	course.run.work.verified = &source.Verified
 	if err == nil && source.Privileged {
 		course.background = true
 		course.pools = course.ingress.Background
@@ -196,10 +227,7 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 		inv.Arrived = source.Arrived
 	}
 	if source.Inputs.RequestID == "" {
-		source.Inputs.RequestID = fmt.Sprintf(
-			"%x",
-			sha256.Sum256([]byte(string(inv.Kind)+"\x00"+inv.Repository+"\x00"+inv.ID)),
-		)
+		source.Inputs.RequestID = inv.requestID()
 	}
 	// Even an unavailable resolver leaves a keyed, display-only occurrence.
 	if err != nil {
@@ -210,6 +238,7 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 		err = bindErr
 	}
 	if err == nil {
+		binding.Arrived = inv.Arrived
 		err = course.validateBinding(ctx, binding)
 	}
 	if err == nil {
@@ -402,4 +431,8 @@ func failedFleetStart(call *gateCall, cause error) error {
 		return errors.Join(cause, err)
 	}
 	return errors.Join(errFleetStart, cause)
+}
+
+func (inv FleetInvocation) requestID() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(inv.Kind)+"\x00"+inv.Repository+"\x00"+inv.ID)))
 }

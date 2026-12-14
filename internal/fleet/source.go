@@ -24,20 +24,37 @@ const (
 	originSource    = fleetv1.FleetSource_FLEET_SOURCE_LEGACY_ORIGIN_ONLY
 )
 
-// LocalResolver only reads the controller's repository. Environment overrides
-// (including alternate object stores, Git directories and config) do not enter it.
-type LocalResolver struct{}
+// LocalResolver reads the controller's repository with an empty ambient
+// environment by default. An authenticated origin can supply its own host.
+type LocalResolver struct{ origin hostexec.Host }
+
+// OnOrigin uses the authenticated repository host for both Git and file
+// reads. Never interpret a remote checkout path on the controller.
+func OnOrigin(host hostexec.Host) LocalResolver { return LocalResolver{origin: host} }
+
+func (resolver LocalResolver) reader(common string) objectReader {
+	host := resolver.origin
+	if _, local := host.(*hostexec.Local); local || host == nil {
+		host = &hostexec.Local{Environ: []string{}}
+	}
+	return objectReader{common: common, host: host}
+}
+
+// CheckWorktree verifies both sides of the Git registration. Checking only
+// the common directory reported by a copied .git marker is insufficient.
+func (resolver LocalResolver) CheckWorktree(ctx context.Context, root, common string) error {
+	reader := resolver.reader(common)
+	return reader.checkRepository(ctx, root)
+}
 
 type objectReader struct {
-	host   hostexec.Local
+	host   hostexec.Host
 	common string
 }
 
 // Resolve never searches other repositories, worktrees, refs or release data.
-func (LocalResolver) Resolve(ctx context.Context, sel Selection) (Resolution, error) {
-	reader := objectReader{common: sel.CommonDir, host: hostexec.Local{Environ: []string{
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0",
-	}}}
+func (resolver LocalResolver) Resolve(ctx context.Context, sel Selection) (Resolution, error) {
+	reader := resolver.reader(sel.CommonDir)
 	if err := reader.checkRepository(ctx, sel.Repository); err != nil {
 		return Resolution{}, err
 	}
@@ -76,7 +93,18 @@ func (LocalResolver) Resolve(ctx context.Context, sel Selection) (Resolution, er
 
 func (r *objectReader) git(ctx context.Context, dir string, input []byte, args ...string) ([]byte, error) {
 	prefix := []string{"--no-lazy-fetch", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false"}
-	out, err := r.host.Git(ctx, hostexec.GitCall{Dir: dir, Args: append(prefix, args...), Stdin: input})
+	out, err := r.host.Git(ctx, hostexec.GitCall{
+		Dir:   dir,
+		Args:  append(prefix, args...),
+		Stdin: input,
+		Env: []string{
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_ALLOW_PROTOCOL=",
+			"GIT_OPTIONAL_LOCKS=0",
+			"GIT_GRAFT_FILE=/dev/null",
+		},
+	})
 	if err != nil {
 		return nil, errors.New("local fleet Git lookup failed; check repository and pinned objects")
 	}

@@ -106,6 +106,9 @@ func (b *Broker) restoreStopLocked(ctx context.Context, state store.FleetRestore
 	kept := b.detached[grantID]
 	owner := durableOwner(state, grantID)
 	kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
+	if kept.req.Kind == "" && owner.AttemptID != "" {
+		kept.grant.Fleet.Route.Argv = slices.Clone(kept.req.Command)
+	}
 	// A claimed attempt is still charged but can't be stopped again, even
 	// after a client reattaches or an operator repeats the hold.
 	kept.stopping = slices.ContainsFunc(
@@ -549,4 +552,55 @@ func finishChange(
 		},
 		Reasons: []fleet.Reason{reason},
 	}
+}
+
+// RestoreShell returns the live kindless grant and the exact decision which
+// owns it. A missing grant, claimed attempt or another process is not a retry.
+func RestoreShell(
+	state store.FleetRestore,
+	id, host string,
+	pid int,
+	start int64,
+) (Request, fleet.Use, *fleetv1.FleetRequest, error) {
+	owner := ownerOf(state, id)
+	if owner.AttemptID == "" || start <= 0 {
+		return Request{}, fleet.Use{}, nil, ErrNoGrant
+	}
+	for _, row := range state.Grants {
+		if row.ID != id || row.Kind != "" || row.Holder != "" || row.ClientHost != host || row.ClientPID != pid ||
+			row.ClientStart != start {
+			continue
+		}
+		use := useFor(state, owner)
+		saved := historyFor(state, owner.RequestID).Request
+		if use.DecisionID == "" || saved == nil || !slices.Equal(saved.Argv, row.Command) {
+			break
+		}
+		defs, err := decodePools(row.Pools)
+		if err != nil {
+			return Request{}, fleet.Use{}, nil, err
+		}
+		return Request{
+			ClientHost: host,
+			ClientPID:  pid,
+			GrantID:    id,
+			Project:    row.Project,
+			Command:    row.Command,
+			Pools:      defs,
+			Needs:      shellNeeds(use.Placement.Members),
+		}, use, saved, nil
+	}
+	return Request{}, fleet.Use{}, nil, ErrNoGrant
+}
+
+func shellNeeds(selected []fleet.Member) []Need {
+	members := make([]Member, len(selected))
+	for i, m := range selected {
+		members[i] = Member(m)
+	}
+	needs := needsOf(members)
+	for i := range needs {
+		needs[i].Host = ""
+	}
+	return needs
 }

@@ -490,6 +490,11 @@ func (plan *proposal) reserve(ctx context.Context, broker *Broker, action fleet.
 		Kind:        string(req.Kind),
 		Granted:     broker.now(),
 	}
+	// A remote shell's start tick comes from its authenticated origin,
+	// verified again by the binder before consumption, not our local /proc.
+	if req.Kind == "" && req.Fleet.Binding.Checkout.Start > 0 {
+		row.ClientStart = req.Fleet.Binding.Checkout.Start
+	}
 	for _, member := range place.Members {
 		row.Members = append(row.Members, store.GrantMember{Host: member.Host, Pool: member.Pool, Member: member.Name})
 	}

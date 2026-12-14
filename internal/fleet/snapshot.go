@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // Snapshotter is the local, read-only companion to Resolver. Snapshot reads
@@ -84,13 +83,7 @@ func (resolver LocalResolver) Snapshot(ctx context.Context, req SnapshotRequest)
 	if profile.Tree != req.Tree {
 		return Snapshot{}, errors.New("snapshot tree differs from selected profile")
 	}
-	reader := objectReader{common: sel.CommonDir, host: hostexec.Local{Environ: []string{
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_ALLOW_PROTOCOL=",
-		"GIT_OPTIONAL_LOCKS=0",
-		"GIT_GRAFT_FILE=/dev/null",
-	}}}
+	reader := resolver.reader(sel.CommonDir)
 	if checkErr := reader.checkRepository(ctx, sel.Repository); checkErr != nil {
 		return Snapshot{}, checkErr
 	}

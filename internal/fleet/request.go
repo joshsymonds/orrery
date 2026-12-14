@@ -54,6 +54,7 @@ type Resolver interface {
 // Binding carries the real occurrence keys and independent controller pins.
 // A reproduction has its own key and a reference to the original work.
 type Binding struct {
+	Checkout     Checkout // private revalidation selectors; never a source of authority
 	Submitted    *fleetv1.FleetDimensions
 	Provenance   *fleetv1.FleetProvenance
 	Prior        []*fleetv1.FleetFeedback
@@ -71,6 +72,14 @@ type Binding struct {
 	Policy       *fleetv1.FleetComponent
 }
 
+// Checkout identifies the working copy and any shell client on its origin.
+type Checkout struct {
+	Host, Directory, StepBase, Comparison string
+	BootID, Mapping, Material             string
+	PID                                   int
+	Start                                 int64
+}
+
 // Binder resolves anew for Revalidate and refuses every changed pin. Only
 // genuinely unconfigured work may produce a legacy, origin-only request.
 // Failure yields no request, never an instruction to execute locally.
@@ -81,20 +90,27 @@ type Binder interface {
 
 // LocalBinder always obtains its own trusted resolution. No caller-supplied
 // draft, parsed profile or previously resolved pin can stand in for that read.
-type LocalBinder struct{}
+type LocalBinder struct{ Resolver LocalResolver }
 
 // Bind builds an immutable request, not a grant or a dispatch decision.
-func (LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetRequest, error) {
+func (binder LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetRequest, error) {
+	request, _, err := binder.BindProfile(ctx, binding)
+	return request, err
+}
+
+// BindProfile returns the exact declaration policy selected by Bind, so a
+// caller can verify live workspace bytes against that same resolution.
+func (binder LocalBinder) BindProfile(ctx context.Context, binding Binding) (*fleetv1.FleetRequest, Profile, error) {
 	if err := binding.validate(); err != nil {
-		return nil, err
+		return nil, Profile{}, err
 	}
-	resolved, err := (LocalResolver{}).Resolve(ctx, binding.Selection)
+	resolved, err := binder.Resolver.Resolve(ctx, binding.Selection)
 	if err != nil {
-		return nil, err
+		return nil, Profile{}, err
 	}
 	name, profile, err := resolved.match(binding)
 	if err != nil {
-		return nil, err
+		return nil, Profile{}, err
 	}
 	pins := &fleetv1.FleetPins{CodeRevision: resolved.Code, Runner: binding.Runner, Capabilities: binding.Capabilities,
 		Policy: binding.Policy, Source: originSource}
@@ -123,7 +139,7 @@ func (LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetReq
 	if request.Provenance != nil {
 		Size(request)
 	}
-	return request, nil
+	return request, profile, nil
 }
 
 func (d Dimensions) withFloor(floor Dimensions) Dimensions {
