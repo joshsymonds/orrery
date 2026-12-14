@@ -24,7 +24,14 @@ func session() error {
 	if err != nil || hello.GetHello() == nil {
 		return fleettransport.ErrFrame
 	}
-	const ownerFD = 4
+	const imageFD, ownerFD = 3, 4
+	const required = unix.F_SEAL_WRITE | unix.F_SEAL_SHRINK | unix.F_SEAL_GROW | unix.F_SEAL_SEAL
+	seals, err := unix.FcntlInt(imageFD, unix.F_GET_SEALS, 0)
+	var image, running unix.Stat_t
+	if err != nil || seals&required != required || unix.Fstat(imageFD, &image) != nil ||
+		unix.Stat("/proc/self/exe", &running) != nil || image.Dev != running.Dev || image.Ino != running.Ino {
+		return fleettransport.ErrLinkLost
+	}
 	peer, err := unix.Getpeername(ownerFD)
 	if _, ok := peer.(*unix.SockaddrUnix); err != nil || !ok {
 		return fleettransport.ErrLinkLost

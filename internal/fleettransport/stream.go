@@ -228,8 +228,69 @@ func NewEgress() Egress { return destinationEgress{} }
 
 type guardedSpool struct {
 	*returnSet
-	workspace string
-	pulse     *fleetv1.FleetReadings
+	workspace    string
+	pulse        *fleetv1.FleetReadings
+	dumpPath     string
+	dumpBytes    []byte
+	dumpOverflow bool
+	dumpArmed    bool
+}
+
+// Some runtimes produce a named report on QUIT, others write a stack to
+// stderr. For a single unambiguous dump target quarantine that stream before
+// signaling. Never turn a raw stack into live progress or an undeclared file.
+func (s *guardedSpool) armDump(current *returnRules) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.failed || s.receipt != nil || s.dumpArmed || !proto.Equal(s.Fence, current.Fence) {
+		return false
+	}
+	var targets []string
+	for path, out := range current.paths {
+		if out.Dump && out.Delivery != denyFiles && proto.Equal(out, s.paths[path]) {
+			targets = append(targets, path)
+		}
+	}
+	if len(targets) == 0 || current.Manifest.Outputs.GetMaxBytes() == 0 {
+		return false
+	}
+	s.dumpArmed = true
+	// Never turn suppressed progress into a returning artifact or guess
+	// which of several permitted paths should receive a captured stack.
+	if !s.private && len(targets) == 1 {
+		s.dumpPath = targets[0]
+	}
+	// Include the pending suffix in the same redaction domain: the signal
+	// can interrupt a credential in the middle of a line.
+	s.captureDump(s.channels[1].pending)
+	s.channels[1].pending = nil
+	return true
+}
+
+func (s *guardedSpool) captureDump(data []byte) {
+	if s.dumpPath == "" || s.dumpOverflow ||
+		int64(len(data)) > s.Manifest.Outputs.GetMaxBytes()-int64(len(s.dumpBytes)) {
+		s.dumpOverflow = true
+		s.dumpBytes = nil
+		return
+	}
+	s.dumpBytes = append(s.dumpBytes, data...)
+}
+
+// A named report wins over captured stderr. Never displace a report or
+// truncate a diagnostic to fit the remaining disclosure budget.
+func (s *guardedSpool) includeDump(files map[string][]byte) {
+	defer func() { s.dumpBytes = nil }()
+	if _, present := files[s.dumpPath]; present || len(s.dumpBytes) == 0 {
+		return
+	}
+	remaining := s.Manifest.Outputs.GetMaxBytes()
+	for _, data := range files {
+		remaining -= int64(len(data))
+	}
+	if int64(len(s.dumpBytes)) <= remaining && int64(len(s.clean(string(s.dumpBytes)))) <= remaining {
+		files[s.dumpPath] = s.dumpBytes
+	}
 }
 
 func (destinationEgress) Open(ctx context.Context, workspace Workspace, root string) (Spool, error) {
@@ -251,6 +312,10 @@ func (w spoolWriter) Write(data []byte) (int, error) {
 	defer spool.mu.Unlock()
 	if spool.closed || spool.failed || spool.receipt != nil {
 		return 0, errReturn
+	}
+	if spool.dumpArmed && w.channel.channel == wire.Channel_CHANNEL_STDERR {
+		spool.captureDump(data)
+		return len(data), nil
 	}
 	for start := 0; start < len(data); start += returnChunk {
 		if _, err := w.channel.consume(
@@ -388,6 +453,7 @@ func (s *guardedSpool) Finish(
 	if err != nil {
 		return nil, err
 	}
+	s.includeDump(files)
 	if stageFilesErr := s.stageFiles(files, receipt); stageFilesErr != nil {
 		return nil, stageFilesErr
 	}

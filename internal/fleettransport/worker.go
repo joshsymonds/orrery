@@ -16,6 +16,7 @@ import (
 type WorkerStdio struct {
 	auth       WorkerAuthority
 	supervisor Supervisor
+	fence      *wire.Fence
 }
 
 // NewStdio binds a single authenticated connection to a longer-lived local
@@ -69,7 +70,7 @@ func (w *WorkerStdio) Serve(ctx context.Context, src io.Reader, dst io.Writer) e
 }
 
 func (w *WorkerStdio) serveRequests(ctx context.Context, src io.Reader, dst io.Writer, ready *wire.Ready) error {
-	var bound *wire.Fence
+	bound := w.fence
 	for {
 		frame, readErr := ReadFrame(src)
 		if errors.Is(readErr, io.EOF) {

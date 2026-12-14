@@ -30,7 +30,8 @@ type workerRoutes struct{ config LinkConfig }
 // and after the handshake. A failed recheck never exposes the live session.
 type CheckedRoutes[L Link] struct {
 	workerRoutes
-	open func(context.Context, Access, *wire.Fence) (L, error)
+	Owner OwnerHandoff
+	open  func(context.Context, Access, OwnerConnection, OwnerHandoff) (L, error)
 }
 
 var _ Linker = CheckedRoutes[Link]{}
@@ -40,8 +41,8 @@ func NewLinker(config LinkConfig) CheckedRoutes[Link] {
 	r := workerRoutes{config}
 	return CheckedRoutes[Link]{
 		workerRoutes: r,
-		open: func(ctx context.Context, access Access, fence *wire.Fence) (Link, error) {
-			link, err := r.start(ctx, access.Endpoint, fence)
+		open: func(ctx context.Context, access Access, binding OwnerConnection, owner OwnerHandoff) (Link, error) {
+			link, err := r.start(ctx, binding, owner)
 			if err != nil {
 				return nil, err
 			}
@@ -70,7 +71,7 @@ func (r CheckedRoutes[L]) Connect(ctx context.Context, grant Grant, route fleet.
 	if err = r.config.Bootstrap.Ensure(ctx, fence, access.Endpoint); err != nil {
 		return none, errRoute
 	}
-	link, err := r.open(ctx, access, fence)
+	link, err := r.open(ctx, access, OwnerConnection{access.Endpoint, fence, grant}, r.Owner)
 	if err != nil {
 		return none, err
 	}

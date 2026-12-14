@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clock"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 )
 
 var errScope = errors.New("unverified attempt scope")
@@ -63,6 +64,7 @@ type scopeManager interface {
 type processGroup struct {
 	attach func(*exec.Cmd)
 	sample func(*fleetv1.FleetReadings) (bool, error) // populated, including descendants
+	signal func(unix.Signal) error
 	kill   func() error
 	remove func() error
 	close  func() error
@@ -506,6 +508,57 @@ func (r *ScopeRuntime) Inspect(_ context.Context, scope Scope) (Observation, err
 	return observed, err
 }
 
+// stopOwned is reached only on explicit cancellation, never on link loss.
+// Reopen the fenced group for each escalation. Never hold the scope lock
+// during a grace: the stream owner needs it to publish exit and close done.
+func (r *ScopeRuntime) stopOwned(ctx context.Context, scope Scope, dump bool) error {
+	var done <-chan struct{}
+	if job, ok := r.active.Load(scope.ID); ok {
+		flight, valid := job.(*flight)
+		if !valid {
+			return errScope
+		}
+		done = flight.done
+	}
+	for _, sig := range []unix.Signal{unix.SIGQUIT, unix.SIGTERM} {
+		if sig == unix.SIGQUIT && !dump {
+			continue
+		}
+		sent, err := r.signal(scope, sig)
+		if err != nil {
+			return errors.Join(err, r.Stop(ctx, scope))
+		}
+		if !sent {
+			break
+		}
+		select {
+		case <-done:
+			return nil
+		case <-r.clock.After(holder.DefaultGrace):
+		}
+	}
+	return r.Stop(ctx, scope)
+}
+
+func (r *ScopeRuntime) signal(scope Scope, sig unix.Signal) (bool, error) {
+	sent := false
+	err := withScope(scope, func(record *scopeRecord) error {
+		if record.Group.Path == "" {
+			return nil
+		}
+		group, err := r.manager.open(record.Group)
+		if err != nil {
+			return err
+		}
+		if group.signal == nil {
+			return group.close()
+		}
+		sent = true
+		return errors.Join(group.signal(sig), group.close())
+	})
+	return sent, err
+}
+
 // Stop fences a pending launch or signals the exact group, not its name.
 func (r *ScopeRuntime) Stop(_ context.Context, scope Scope) error {
 	return withScope(scope, func(record *scopeRecord) error {
@@ -651,7 +704,7 @@ func (cgroupManager) open(ref groupRef) (processGroup, error) {
 	if group.ref != ref {
 		return processGroup{}, errors.Join(errScope, group.close())
 	}
-	return processGroup{group.attach, group.sample, group.kill, group.remove, group.close}, nil
+	return processGroup{group.attach, group.sample, group.signal, group.kill, group.remove, group.close}, nil
 }
 
 func (g *cgroup) attach(cmd *exec.Cmd) {
@@ -686,6 +739,63 @@ func groupCounter(data []byte, key string) *int64 {
 		}
 	}
 	return nil
+}
+
+// Signal the sandbox processes, not the outer bubblewrap monitor or its
+// namespace init. Pin each task before rechecking membership: cgroup.procs
+// can race exits and PID reuse. Never use kill(pid) or an ambient process group.
+func (g *cgroup) signal(sig unix.Signal) error {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/self/fd/%d/cgroup.procs", g.dir.Fd()))
+	if err != nil {
+		return errScope
+	}
+	for _, word := range strings.Fields(string(data)) {
+		pid, parseErr := strconv.Atoi(word)
+		if parseErr != nil || pid <= 0 {
+			return errScope
+		}
+		if err = g.signalMember(
+			pid,
+			sig,
+		); err != nil && !errors.Is(err, unix.ESRCH) &&
+			!errors.Is(err, os.ErrNotExist) {
+			return errScope
+		}
+	}
+	return nil
+}
+
+func (g *cgroup) signalMember(pid int, sig unix.Signal) (retErr error) {
+	fd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		return fmt.Errorf("pin scope member: %w", err)
+	}
+	defer func() { retErr = errors.Join(retErr, unix.Close(fd)) }()
+	proc := fmt.Sprintf("/proc/%d/", pid)
+	status, err := os.ReadFile(filepath.Clean(proc + "status"))
+	if err != nil {
+		return fmt.Errorf("observe namespace: %w", err)
+	}
+	for line := range strings.SplitSeq(string(status), "\n") {
+		if pids, found := strings.CutPrefix(line, "NSpid:"); found {
+			ids := strings.Fields(pids)
+			if len(ids) < 2 || ids[len(ids)-1] == "1" {
+				return nil
+			}
+			membership, readErr := os.ReadFile(filepath.Clean(proc + "cgroup"))
+			if readErr != nil {
+				return fmt.Errorf("observe scope membership: %w", readErr)
+			}
+			if string(membership) != "0::"+strings.TrimPrefix(g.ref.Path, "/sys/fs/cgroup")+"\n" {
+				return nil
+			}
+			if err = unix.PidfdSendSignal(fd, sig, nil, 0); err != nil {
+				return fmt.Errorf("signal scope member: %w", err)
+			}
+			return nil
+		}
+	}
+	return errScope
 }
 
 func (g *cgroup) kill() error {

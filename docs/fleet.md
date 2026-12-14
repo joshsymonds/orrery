@@ -904,19 +904,24 @@ execution on the controller or fallback to another route.
   binding, a private durable directory and pinned executables. Call `Execute` with the original binding, grant,
   selected route, explicit source inputs and optional observer. Neither the executable location nor authority comes
   from the project. A disconnect ends the subscription, not destination ownership.
-- The Linux package installs `orrery-fleet-worker` beside the other binaries. Pin the **installed** standalone image's
-  SHA-256 and version independently. The launcher verifies and seals it before execution. The only entry is
-  `fleet-stdio`; a private launcher must supply a connected destination-owner descriptor (4; 3 reserved for the
-  image). No named socket or credentials travel. `LocalSession` supplies that handoff on an existing local route.
-  The existing SSH bootstrap can transfer a verified image but does not confer owner access. Without the handoff the
-  helper exits silently. R9 still has to bind actual callers, private launchers, authority and destination lifetimes
-  on existing reach. This is R7 build proof, not R10–R12 live evidence.
-- The trusted destination constructs one `NewWorker(ctx, WorkerConfig)` per private root and shares it across
-  `Worker.Serve` sessions. Recovery precedes service. Supply independently observed identity, per-frame authority
-  and private policy. Provision the pinned isolation runner and a locked tool export outside the checkout. Verify
-  the staged lock, runner and measured closure against the pins before launch, including on cache reuse. Scope the
-  cache by project, trust domain and closure. Do not expose the export source, authority, local inputs from another
-  machine or controller state to the command.
+- Pin the installed standalone Linux `orrery-fleet-worker` by SHA-256 and version independently of the project.
+  The only command is `fleet-stdio`. It requires the sealed running image on fd 3 and a connected Unix stream on
+  fd 4. On a local route set `ExecutorConfig.Owner` to the existing destination handoff. The older `LocalSession`
+  adapter is mutually exclusive, not a fallback. On SSH the fixed bootstrap verifies the private installation (or
+  sealed cold transfer), connects **on the destination** and execs in place. No socket forwarding, new trust,
+  project launcher, agent forwarding, remote node or TCP service. A missing or different owner fails the dial.
+- On the trusted worker only, construct `NewOwnerFactory()` and call it with the **service** context and
+  `WorkerConfig`. The private root for SSH is `~/.local/state/orrery/fleet-owner`, physical, owned and mode 0700.
+  An exclusive lock on its `owner` directory protects recovery and publication of one `NewWorker` across sessions.
+  The local socket pair or the private `owner/session` Unix socket is never mounted into a job. Before `Ready` the
+  SSH owner checks the connecting UID and the actual sealed peer executable after exec. The bootstrap supplies a
+  fenced `Inspect` and a comparison digest of the endpoint and grant records, not grant authority or policy.
+- Supply `DestinationAuthority` with a clock, independently authenticated local sample, private site policy,
+  journal and lookup of the authorized occurrence and transfer pin. Never populate lookup from the stream. Check
+  the exact current lease, attempt, worker, reach, tool, inputs and output rules again on requests. New work also
+  requires an active unexpired grant, eligibility and current pins. Missing facts close access. Provision the pinned
+  isolation runner and locked export outside the checkout; verify lock, runner and closure even on reuse. Only the
+  measured read-only generation can be shared by project, trust domain and closure. All writable caches are private.
 - For recovery, restore both private roots and the journal; enumerate `Pending` (includes tombstones), inspect
   `ReadReceipt` and match history by request, attempt and incarnation. `Reconcile` reconnects and resumes verified
   custody; `Cancel` explicitly stops pending or running work. Do not resubmit, hand-delete a spool or free a lease
@@ -995,7 +1000,14 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
   authenticated destination state, never calls `Launch`. Distinguish proven never-started, matching live, exited and
   unknown by actual scope and durable records. Reattach or collect without replay. `Cancel` persists a request, fences
   pending launch, stops and drains only matching descendants and reconciles an exit race. Context cancellation or
-  session loss alone proves neither cancellation nor completion.
+  session loss alone proves neither cancellation nor completion. For an active grant the destination requires
+  durable cancellation intent; closing a helper or losing SSH only detaches that observer.
+- On explicit stop, request QUIT only for a declared dump permitted by both policies. Signal sandbox members
+  through pidfds after rechecking the reserved cgroup and its membership. Allow the holder grace, then TERM,
+  another grace and descriptor-scoped `cgroup.kill` if needed. Without permission skip QUIT. A named dump wins;
+  for one unambiguous returning target with public streams, quarantine post-QUIT stderr as a fallback. Never
+  truncate it to fit or stream a raw stack. Drain, redact, enforce the aggregate cap and seal evidence before
+  publication. Only a verified commit or authorized discard permits removal of the uncollected spool.
 - Contact can succeed before `Prepare` reaches the worker. With no ownership, `Inspect` reports `NOT_STARTED`
   without reserving the attempt. An authorized `Cancel` or `Cleanup` must win the same fenced ownership creation
   as `Prepare` before replying. It records a terminal tombstone with no manifest, workspace, scope, busy marker or
