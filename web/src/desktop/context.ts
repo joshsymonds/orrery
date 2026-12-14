@@ -5,6 +5,7 @@ import type { App } from "../app";
 import type { MagnumRoute } from "../magnum/route";
 import type { Row } from "../rows";
 import type { DesktopBridge, Pane, Tab, WindowState } from "./contracts";
+import type { RestoreConversation } from "./restore";
 import type { ComposerOwner } from "./focus";
 
 export type AppInputs = Parameters<typeof App>[0];
@@ -16,6 +17,7 @@ export interface MagnumProviders {
 }
 export interface DesktopSession {
   bridge: DesktopBridge;
+  restore?: RestoreConversation;
   magnum?: MagnumProviders;
 }
 export type Delivery =

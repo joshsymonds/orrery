@@ -4,6 +4,7 @@ import { render } from "preact";
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
 import type { DesktopSession } from "./desktop/context";
 import { connectLabels } from "./desktop/labels";
+import { desktopRowReads, restoreConversation } from "./desktop/restore";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
@@ -156,6 +157,7 @@ export function start(
   page: PageBuild = bundledPage,
   desktop?: DesktopSession,
 ): () => void {
+  const session = desktop && { restore: restoreConversation, ...desktop };
   let loaded: Loaded = { rows: [], error: "", epics: noEpics, epicsError: "", contracts: [], designs: [] };
   // The page's alert inbox: book holds the alerts and their marks that the stack, the notice centre and both bells draw,
   // and alertsFailed is whether the latest Inbox.List failed. alertsRetry is the timer that reads the list again.
@@ -228,6 +230,7 @@ export function start(
     render(
       renderWorkspace({
         rows: loaded.rows,
+        ...(desktop && { rowsComplete }),
         answered: rowsAnswered && epicsAnswered,
         listFailed: loaded.error !== "" || loaded.epicsError !== "",
         onRetry: retryLists,
@@ -247,7 +250,7 @@ export function start(
         onWindow,
         headStore,
         usage,
-      }, desktop),
+      }, session),
       root,
     );
   };
@@ -397,13 +400,17 @@ export function start(
     draw();
   }, () => reloadRows());
 
-  // runRows runs one rows load at a time. A rows load that reports a seq opens the stream when none is open.
-  const runRows = coalesced(async () => {
+  // A desktop retry or reconnect can overtake a held response. The generation
+  // fences the old snapshot even for services that return no sequence.
+  const beginRows = desktop && desktopRowReads();
+  const readRows = async () => {
+    const current = beginRows?.();
     const generation = labels?.generation();
     const next = await loadRows(clients);
     if (stopped || generation !== labels?.generation()) {
       return;
     }
+    if (current && !current(next)) return;
     rowsAnswered = true;
     // A partial list during a restart must not move the cursor, erase a deep link or
     // replace a pane's start time with zero. Keep polling the full lists until they recover.
@@ -411,8 +418,8 @@ export function start(
     if (!rowsComplete) {
       if (lastPanes === null) {
         loaded = { ...loaded, error: next.error || "sessions unavailable" };
-        draw();
       }
+      if (desktop || lastPanes === null) draw();
       return;
     }
     labels?.refreshTitle(next.rows);
@@ -425,9 +432,13 @@ export function start(
     if (stream === null && next.seq > 0n && !hidden()) {
       void watchEvents(next.seq);
     }
-  }, isStopped);
-  // reloadRows asks for a rows load that runs once a load in flight ends, as an event's does.
-  const reloadRows = () => runRows(true);
+  };
+  const runRows = coalesced(readRows, isStopped);
+  // Browser reloads queue behind an in-flight read. Desktop reloads can overtake it.
+  const reloadRows = () => {
+    if (desktop && !stopped) void readRows();
+    else runRows(true);
+  };
   // pollRows asks for a rows load that is dropped while one is in flight, as a tick's is: the load in flight is as new
   // as the tick, and the next tick polls again.
   const pollRows = () => runRows(false);
@@ -591,11 +602,16 @@ export function start(
   // reader is the page's one inbox reader. Each alert or cleared item it takes is applied to the book and drawn, and its
   // seen acks go out through onAlertsSeen. The outbox takes each receipt, and the reader's Acks carry the places of the
   // conversations the page follows.
+  const device = desktop ? {
+    locks: navigator.locks,
+    channel: new BroadcastChannel("orrery.device.inbox"),
+  } : undefined;
+  if (device) clients.outbox.coordinate(device.locks);
   const reader = watchInbox(clients.inbox, pageStorage(), clients.places, (response) => {
     clients.outbox.take(response);
     book = takeItem(book, response.item);
     draw();
-  });
+  }, undefined, device);
 
   // onVisibility closes the streams of a page that is hidden and marks it stale, and reloads a stale page as it becomes
   // visible: the host, the rows, which reopen Events.Watch, and the epics that changed or that the page shows.
@@ -623,10 +639,10 @@ export function start(
   };
 
   const loadedHash = windowHash();
-  if (loadedHash !== "") {
+  if (!desktop && loadedHash !== "") {
     takeAddress(parseAddress(loadedHash));
   }
-  window.addEventListener("popstate", onPopState);
+  if (!desktop) window.addEventListener("popstate", onPopState);
   win.document.addEventListener("visibilitychange", onVisibility);
   root.addEventListener("input", onInput);
   draw();
@@ -649,7 +665,7 @@ export function start(
     reloadEpics(shownEpic());
     usageReads.tick();
     // Installed titles include pane labels, absent from the conversations-only poll.
-    if (labels || stream === null || !rowsComplete) {
+    if (desktop || stream === null || !rowsComplete) {
       pollRows();
     } else {
       pollConversations();

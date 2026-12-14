@@ -93,9 +93,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       };
       const inputs = {...app, address:local.address, onAddress:local.onAddress, onWindow:undefined,
         onViewing:owns ? app.onViewing : undefined, onAlertsSeen:owns ? app.onAlertsSeen : undefined};
-      const retained = row || pane.target.kind === "inbox" ? <App {...inputs} /> :
-        <div role="status">{result.availability === "missing" ? "Conversation unavailable" : "Loading conversation…"}
-          <button onClick={app.onRetry}>Retry</button></div>;
+      const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
         onRename: (...args) => session.onRename?.(...args),

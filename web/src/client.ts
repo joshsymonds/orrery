@@ -91,11 +91,14 @@ export class ConversationPlaces {
 
   // listen sets the listener each note calls. It calls the listener at once when places are kept already, so a note
   // made before the listener was set is still acknowledged.
-  listen(listener: () => void): void {
+  listen(listener: () => void): () => void {
     this.listener = listener;
     if (this.kept.size > 0) {
       listener();
     }
+    return () => {
+      if (this.listener === listener) this.listener = null;
+    };
   }
 
   take(): ConversationPlace[] {

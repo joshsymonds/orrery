@@ -5,6 +5,8 @@ import { aboutMessage } from "./contracts";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import type { ViewContext } from "./desktop/context";
+import { selected } from "./desktop/restore";
 import { Ctl } from "./ctl";
 import {
   type DockFacts,
@@ -127,6 +129,7 @@ export interface DockHandle {
 // it could not say go back into the box. The waits line counts the pending events that wait on the owner, and the about
 // line says what the message is about until Not about this clears it.
 export function Dock(props: {
+  desktop?: ViewContext;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
   now: number; // unix seconds, for the state line's ages and clocks
   send: (text: string, promptId: string) => Promise<SendOutcome | void>; // a step's nudge resolves nothing
@@ -183,7 +186,15 @@ export function Dock(props: {
   const { state } = facts;
   const line = stateLine(facts, now);
   const narrow = !window.matchMedia(deskQuery).matches;
-  const [text, setText] = useState("");
+  const { desktop } = props;
+  const [text, setText] = useState(desktop?.pane.draft ?? "");
+  const saved = useRef(text);
+  useLayoutEffect(() => {
+    if (desktop && saved.current !== text) {
+      saved.current = text;
+      desktop.onDraft(text);
+    }
+  }, [desktop, text]);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [local, setLocal] = useState<LocalQueued[]>([]);
@@ -345,6 +356,7 @@ export function Dock(props: {
   }
 
   async function submit(): Promise<void> {
+    if (!mounted.current || (desktop && !selected(desktop))) return;
     if (stepCalls !== undefined) {
       await nudgeStep();
       return;
@@ -362,12 +374,14 @@ export function Dock(props: {
     inFlight.current = true;
     setError("");
     setNote("");
+    desktop?.onDelivery({ phase: "sending", promptId });
     onSending?.({ text: message, promptId });
     if (state === "working") {
       setLocal((current) => [...current, { promptId, text: message, wasQueued: false }]);
     }
     try {
       const outcome = await send(message, promptId);
+      if (outcome) desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome });
       failed.current = null;
       setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
@@ -380,6 +394,7 @@ export function Dock(props: {
       // A failed receipt leaves no id to reuse, so the next send of the text mints a new one. A send that got no answer
       // keeps its id, so its repeat carries the same message.
       failed.current = isReceiptFailure(failure) ? null : { text: sent, promptId };
+      desktop?.onDelivery({ phase: failed.current ? "unknown" : "failed", promptId });
       sendFailedLine(failure);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
