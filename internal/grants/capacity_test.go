@@ -74,15 +74,29 @@ func closeSpot(t *testing.T, b *Broker, s fleet.CapacitySnapshot) fleet.Capacity
 	return state
 }
 
-func admitSpot(t *testing.T, b *Broker) {
+// Pin the fixture to this incarnation before preparing its member and list.
+// This alone cannot place it, even when the capacity barrier is open.
+func pinSpot(t *testing.T, b *Broker, ends <-chan struct{}) {
 	t.Helper()
 	waits := b.FleetBoard().First
 	if len(waits) != 1 {
 		t.Fatalf("expected one request for Warden: %+v", waits)
 	}
-	if err := b.Admit([]AdmitRuling{{Request: waits[0].Request, Maker: "warden", Reason: "run now"}}); err != nil {
-		t.Fatal(err)
+	ruling := AdmitRuling{Request: waits[0].Request, Maker: "warden", Reason: "run now"}
+	if err := b.Admit([]AdmitRuling{ruling}); !errors.Is(err, fleet.ErrRulingsUnavailable) {
+		t.Fatalf("legacy admission on open capacity: %v", err)
 	}
+	b.mu.Lock()
+	entry := b.waiting[0]
+	permits, err := b.admissionPermitsLocked(entry)
+	if err != nil || len(permits) != 1 {
+		b.mu.Unlock()
+		t.Fatalf("pin spot: %v, permits=%v", err, permits)
+	}
+	entry.permits = permits
+	b.settleLocked(t.Context())
+	b.mu.Unlock()
+	awaitQuiet(b, ends)
 }
 
 // Check both the broker's public ledgers and its actual placement input. A
@@ -158,7 +172,8 @@ func TestFleetR8_DrainBarrier(t *testing.T) {
 	}
 	spotList(b)
 	checkSpot(t, b, "verified reuse alone", true, 1, 0)
-	admitSpot(t, b)
+	pinSpot(t, b, ends)
+	recordPlacement(t, b, spotName)
 	awaitQuiet(b, ends)
 	closed := closeSpot(t, b, spotHead(3, 1))
 	close(deliver)
@@ -197,7 +212,7 @@ func TestFleetR8_DrainBarrier(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := fitQueue(t.Context(), t, b, ends, req)
-	admitSpot(t, b)
+	pinSpot(t, b, ends)
 	if class := <-listing; class != placeGate {
 		t.Fatalf("listing %s", class)
 	}
@@ -228,7 +243,8 @@ func TestFleetR8_DrainBarrier(t *testing.T) {
 	}
 	spotList(b)
 	checkSpot(t, b, "old admission not replayed", true, 1, 0)
-	admitSpot(t, b)
+	pinSpot(t, b, ends)
+	recordPlacement(t, b, spotName)
 	if g := next.next(t).Grant; g == nil || g.Placed.permit == stale.permit || !g.QueuedAt.Equal(before.Since) {
 		t.Fatalf("fresh admission = %+v", g)
 	}
@@ -248,7 +264,8 @@ func TestFleetR8_SurvivingLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := fitQueue(t.Context(), t, b, ends, req)
-	admitSpot(t, b)
+	pinSpot(t, b, ends)
+	recordPlacement(t, b, spotName)
 	grant := old.next(t).Grant
 	if grant == nil || grant.Placed.Instance != spotName {
 		t.Fatalf("old placement = %+v", grant)
@@ -286,7 +303,7 @@ func TestFleetR8_SurvivingLease(t *testing.T) {
 	if err := b.Hold(t.Context(), testHost, free); err != nil {
 		t.Fatal(err)
 	}
-	admitSpot(t, b)
+	pinSpot(t, b, ends)
 	b.mu.Lock()
 	b.grantLocked(t.Context(), Assignment{Request: b.waiting[0].id, Placed: grant.Placed})
 	b.mu.Unlock()
@@ -294,6 +311,8 @@ func TestFleetR8_SurvivingLease(t *testing.T) {
 	if err := b.Free(t.Context(), testHost, free); err != nil {
 		t.Fatal(err)
 	}
+	awaitQuiet(b, ends)
+	recordPlacement(t, b, spotName)
 	newGrant := fresh.next(t).Grant
 	state = checkSpot(t, b, "independent owners", true, 0, 2)
 	if newGrant == nil || !slices.ContainsFunc(state.Occupancy.Uses, func(use fleet.CapacityUse) bool {

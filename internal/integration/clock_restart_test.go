@@ -94,6 +94,16 @@ func TestClockOrrerydRestart(t *testing.T) {
 	}
 	waitUntil(t, func() bool { return holderAsks(t, st) > 0 })
 	t.Logf("restarted orreryd asked its host once the test advanced its clock to %v", driver.Now())
+	// The first daemon may have stopped before delivering the step end.
+	// Let the restart finish that delivery while the node can still answer
+	// the caller's launch, before shutdown closes the session socket.
+	waitUntil(t, func() bool {
+		marked, readErr := st.CallerEventMarked(t.Context(), "step:"+id, r.caller)
+		if readErr != nil {
+			t.Fatalf("read step end delivery: %v", readErr)
+		}
+		return marked
+	})
 	wantExit(t, restarted.stop(t), 0)
 }
 

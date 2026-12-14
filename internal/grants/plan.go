@@ -71,8 +71,8 @@ type Need struct {
 // cost. Admitted is set when a ruling admits the request on the machines it is judged on, whatever room they have (see
 // Admit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
 // the request has no routes. A request with Candidates is judged on each candidate's machine, not on the machine its
-// expectation names (see admit). Unlisted names the launched classes among Candidates whose machines are not listed
-// since a run last went to one of their instances, so an idle instance of one waits for its list (see place).
+// expectation names (see routedWait). Unlisted names the launched classes among Candidates whose machines are not listed
+// since a run last went to one of their instances, so an idle instance of one waits for its list (see routedWait).
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
@@ -90,8 +90,7 @@ type Waiting struct {
 	capacityPending bool
 }
 
-// Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
-// request has no routes or no Kind (such a request is planned as it always was).
+// Assignment grants Members to Request. Plan never sets a placement; only the ruled queue can select a route.
 type Assignment struct {
 	Request string
 	Members []Member
@@ -246,13 +245,14 @@ const (
 	WaitGPU          WaitReason = "gpu"
 	WaitVRAM         WaitReason = "vram"
 	WaitListing      WaitReason = "listing"
+	WaitPlacement    WaitReason = "awaiting Warden placement"
 	WaitCapacity     WaitReason = "awaiting Warden on managed capacity"
 	WaitFreshReading WaitReason = "awaiting a fresh reading"
 	WaitNoReading    WaitReason = "unsized with no reading"
 )
 
 // Wait says why the request named Request waits. Machine is the machine its Reason was judged on, for a reason admission
-// judges on a machine: for a request with candidates, the candidate place gives the reason of (see place), and for any
+// judges on a machine: for a request with candidates, the machine supplying the diagnostic (see routedWait), and for any
 // other, the first machine it is judged on that does not fit it (see admit). It is empty for cap, members and listing,
 // which no one machine holds.
 type Wait struct {
@@ -311,7 +311,7 @@ type poolKey struct {
 // (see admit), in which case it reserves nothing. Any other request prepares its reserved awake and asleep members.
 // Unknown and unavailable members are never reserved, and a pool absent from pools has no members and a cap of zero.
 // Each request with a Kind that waits gets one Wait with its reason, in arrival order; a request with no Kind is planned
-// as it always was, with no Wait. A request whose only fit is an idle instance of an unlisted class waits for listing.
+// without admission unless it has candidates. Routed requests can supply wait facts but never grants.
 // A request with a Kind that no machine it may run on could fit even when idle is refused, reserves nothing, and is
 // named in Refused (see refusal).
 func Plan(
@@ -348,13 +348,9 @@ func Plan(
 		// The needs are picked on a copy, so a request that does not fit on its host reserves nothing.
 		trial := maps.Clone(reserved)
 		taken := planNeeds(byKey, request, trial)
-		var placed Candidate
-		if taken.granted && request.Kind != "" {
-			var reason WaitReason
-			var machine string
-			placed, reason, machine = ledgers.admit(request, unlisted)
-			if reason != "" {
-				decision.waitFor(request, reason, machine)
+		if taken.granted {
+			if wait := ledgers.admit(request, unlisted); wait.Reason != "" {
+				decision.Waits = append(decision.Waits, wait)
 				continue
 			}
 		}
@@ -369,7 +365,6 @@ func Plan(
 			decision.Grants = append(decision.Grants, Assignment{
 				Request: request.ID,
 				Members: taken.members,
-				Placed:  placed,
 			})
 			continue
 		}
@@ -379,9 +374,9 @@ func Plan(
 }
 
 // waitFor records that request waits for reason, judged on machine, which is empty for a reason no one machine holds.
-// Only a request with a Kind waits: a request with no Kind is planned as it always was, with no Wait.
+// Routed requests wait even if the broker has no sampler and supplies no Kind.
 func (d *Decision) waitFor(request Waiting, reason WaitReason, machine string) {
-	if request.Kind != "" {
+	if request.Kind != "" || len(request.Candidates) != 0 {
 		d.Waits = append(d.Waits, Wait{Request: request.ID, Reason: reason, Machine: machine})
 	}
 }
@@ -519,70 +514,57 @@ func (a admission) of(machine string) *hostLedger {
 	return l
 }
 
-// admit judges a request with a Kind on the machines it may run on. A request with candidates is placed (see place).
-// Any other request is judged on the machines it is judged on (see judgedOn): it returns why the request does not fit,
-// and the first of those machines that does not fit it, or the empty reason when it fits, and when it does it records
-// the request's expectation on each of those machines. The candidate it returns is the one the request is placed on,
-// and it is zero for a request without candidates. A request that does not fit holds no other request: a later request
-// that fits is granted past it. unlisted is the set of classes whose list stands for no further run to an idle instance
-// (see place).
-func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, WaitReason, string) {
-	if len(request.Candidates) > 0 {
-		return a.place(request, unlisted)
+// admit never charges a routed request. An unrouted request with a Kind
+// charges each of its machines only if all fit.
+func (a admission) admit(request Waiting, unlisted map[string]bool) Wait {
+	if len(request.Candidates) != 0 {
+		return a.routedWait(request, unlisted)
+	}
+	if request.Kind == "" {
+		return Wait{}
 	}
 	machines := judgedOn(request)
 	for _, machine := range machines {
 		if reason := a.of(machine).fits(request.Expected, request.Admitted, false); reason != "" {
-			return Candidate{}, reason, machine
+			return Wait{Request: request.ID, Reason: reason, Machine: machine}
 		}
 	}
 	for _, machine := range machines {
 		a.of(machine).grant(request.Expected)
 	}
-	return Candidate{}, "", ""
+	return Wait{}
 }
 
-// place judges a request with candidates on each candidate's machine, and grants it on the one with the most free cores
-// among those where it fits, ties to the earliest candidate, recording its expectation there. It returns that candidate
-// and the empty reason. An idle instance of a class in unlisted does not fit, since the class's machines must be listed
-// before a run goes to one with nothing running on it: when such an instance would otherwise fit and no candidate does,
-// the request waits for listing. Granting on an instance of a class takes its list, so unlisted gains the class for the
-// requests judged after it in the call. When no candidate fits, it grants nothing and returns the reason of the
-// candidate with the most free cores, ties to the earliest, and that candidate's machine. An admitted request fits every
-// candidate but an idle instance of an unlisted class, so an admit places it on that same candidate unless that is
-// such an instance. A request that waits for listing returns no machine.
-func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, WaitReason, string) {
-	chosen := -1
-	var chosenCores, mostCores float64
-	var mostReason WaitReason
-	var mostMachine string
+// routedWait reports evidence for the legacy boards, never a destination.
+// When nothing fits, retain the reason and machine of the largest CPU headroom
+// for room-unused wakes. Neither a fit nor a legacy Admit selects or charges a
+// machine, consumes a listing or reserves members for the request.
+func (a admission) routedWait(request Waiting, unlisted map[string]bool) Wait {
+	wait := Wait{Request: request.ID, Reason: WaitPlacement}
+	if request.Kind == "" {
+		return wait
+	}
+	var headroom float64
 	listing := false
 	for i, candidate := range request.Candidates {
-		l := a.of(candidate.Machine)
-		spare, _ := l.free()
-		reason := l.fits(request.Expected, request.Admitted, candidate.Instance != "")
-		if reason == "" && candidate.Instance != "" && !l.busy() && unlisted[candidate.Class] {
-			reason, listing = WaitListing, true
+		ledger := a.of(candidate.Machine)
+		reason := ledger.fits(request.Expected, false, candidate.Instance != "")
+		if reason == "" {
+			if candidate.Instance != "" && !ledger.busy() && unlisted[candidate.Class] {
+				listing = true
+				continue
+			}
+			return Wait{Request: request.ID, Reason: WaitPlacement}
 		}
-		if i == 0 || spare.cores > mostCores {
-			mostCores, mostReason, mostMachine = spare.cores, reason, candidate.Machine
-		}
-		if reason == "" && (chosen < 0 || spare.cores > chosenCores) {
-			chosen, chosenCores = i, spare.cores
+		spare, _ := ledger.free()
+		if i == 0 || spare.cores > headroom {
+			headroom, wait.Reason, wait.Machine = spare.cores, reason, candidate.Machine
 		}
 	}
-	if chosen < 0 {
-		if listing {
-			return Candidate{}, WaitListing, ""
-		}
-		return Candidate{}, mostReason, mostMachine
+	if listing {
+		return Wait{Request: request.ID, Reason: WaitListing}
 	}
-	placed := request.Candidates[chosen]
-	a.of(placed.Machine).grant(request.Expected)
-	if placed.Instance != "" {
-		unlisted[placed.Class] = true
-	}
-	return placed, "", ""
+	return wait
 }
 
 // judgedOn returns the machines a request with a Kind is judged on when it has no candidates: the machine its
@@ -596,9 +578,8 @@ func judgedOn(request Waiting) []string {
 
 // fits reports why a request with the expectation exp does not fit on the machine, or the empty reason when it does.
 // A request a ruling admits (admitted) fits whatever the machine holds: the ruling has judged it, so the machine's
-// room, reading and size are not asked (see Admit). instance is set when the machine is an instance candidate. An
-// instance candidate with neither a reading nor a size takes a request only while nothing runs on the machine, so that
-// its first run sizes it, and it waits for settling otherwise. An unsized request is judged by fitsUnsized. A sized
+// room, reading and size are not asked (see Admit). For an instance with no reading or size, report occupancy as
+// settling for diagnostics, never a slot count or authority to start on an idle instance. A sized
 // request on a machine whose node agent's view was not read waits for the host, and so does one on a machine with
 // neither a reading nor a size. A sized request on any other machine fits when its room holds it (see room.lacks). The
 // memory pressure of a host holds no request: it is shown on the board for the warden to weigh.

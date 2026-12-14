@@ -9,15 +9,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
-// AdmitRuling is the ruling that admits the waiting request Request on the machines it is judged on, whatever room they
+// AdmitRuling admits an unrouted request on the machines it is judged on, whatever room they
 // have. Admission holds a request for what the engine can count (see AdmitWaives): the memory, cores, GPUs and video
-// memory its machine has free by the sizes of the runs counted on it, a machine that is settling, a host whose state
+// memory its machine has free by the sizes of the runs counted on it, a host whose state
 // cannot be read, or, for an unsized request, a reading newer than the last unsized grant or any reading at all. Each
 // of those is the engine's count of the machine, not the machine: a run may use far less than its size, and a missing
 // or failed reading means the broker has no figures, not that the machine cannot run work. Whether to run the request
 // anyway is a judgement, and the ruling is that judgement: Plan grants the request once its members are admitted, and
 // asks its machines nothing (see hostLedger.fits). It waives no pool rule: the request still waits for its pool's cap,
-// for its members and for the listing of a class. Maker names who ruled, such as the warden of the request's host, and
+// and for its members. Maker names who ruled, such as the warden of the request's host, and
 // Reason says why. The broker keeps the ruling on the request for as long as it lives, so a rerun of it is admitted the
 // same way, and the board shows the ruling on the request while it waits and on its run once granted.
 type AdmitRuling struct {
@@ -31,17 +31,15 @@ type AdmitRuling struct {
 // for no judgement of a machine, so a ruling changes nothing for it until that wait ends.
 func AdmitWaives(reason WaitReason) bool {
 	switch reason {
-	case WaitCapacity: // Only for a currently eligible incarnation; Admit never opens the barrier.
+	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitHostUnread, WaitFreshReading, WaitNoReading:
 		return true
-	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread, WaitFreshReading, WaitNoReading:
-		return true
-	case WaitCap, WaitMembers, WaitListing, "":
+	case WaitCap, WaitMembers, WaitListing, WaitPlacement, WaitCapacity, WaitSettling, "":
 		return false
 	}
 	return false
 }
 
-// Admit carries out rulings, each on the waiting request it names: the request is admitted on the machines it is judged
+// Admit carries out unrouted rulings, each on the waiting request it names: the request is admitted on the machines it is judged
 // on whatever room they have, and the broker settles once, so Plan judges them all at once. A later ruling on a request
 // replaces the earlier one. It returns ErrNotWaiting, naming each request that does not wait, and admits none when
 // there is one, and it returns ErrClosed after Close.
@@ -67,16 +65,16 @@ func (b *Broker) Admit(rulings []AdmitRuling) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("admit: %s not waiting: %w", strings.Join(missing, ", "), ErrNotWaiting)
 	}
-	// Pin only the incarnations open at this ruling. Do the whole batch's
-	// validation first so a closed route cannot leave a partial admission.
-	permits := make(map[*waiter][]*capacityPermit)
-	if len(b.fleet.capacity) != 0 {
-		for entry := range admitted {
-			current, err := b.admissionPermitsLocked(entry)
-			if err != nil {
+	// Preserve the closed-capacity error. A room waiver cannot name a
+	// versioned route or reserve it, even when the barrier is open.
+	for entry := range admitted {
+		if len(b.fleet.capacity) != 0 {
+			if _, err := b.admissionPermitsLocked(entry); err != nil {
 				return err
 			}
-			permits[entry] = current
+		}
+		if len(entry.req.Routes) != 0 {
+			return fleet.ErrRulingsUnavailable
 		}
 	}
 	ctx := context.Background()
@@ -86,7 +84,6 @@ func (b *Broker) Admit(rulings []AdmitRuling) error {
 			continue
 		}
 		entry.admit = ruling
-		entry.permits = permits[entry]
 		b.logger.InfoContext(ctx, "request admitted by a ruling", "request", ruling.Request,
 			"project", entry.req.Project, "kind", entry.req.Kind, "epic", entry.req.Epic, "ref", entry.req.Ref,
 			"waited_for", entry.reason, "maker", ruling.Maker, "reason", ruling.Reason)

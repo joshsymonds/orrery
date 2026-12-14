@@ -284,7 +284,15 @@ func waitsForRoom(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling:
 		return true
-	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
+	case WaitCap,
+		WaitMembers,
+		WaitHostUnread,
+		WaitListing,
+		WaitPlacement,
+		WaitCapacity,
+		WaitFreshReading,
+		WaitNoReading,
+		"":
 		return false
 	}
 	return false
@@ -292,9 +300,7 @@ func waitsForRoom(reason WaitReason) bool {
 
 // readingHoldsLocked returns the machine the waiting request's reason was judged on (see Wait) when its reading holds
 // what the request is expected to cost, with the room that reading shows, and whether it does. That machine alone is
-// read: it is the one the reason names, and the one an admit places the request on, so the fact, the wait and what the
-// warden can do about it name one machine. Another machine the request may run on, whose reading shows room its count
-// withholds, is left out: the reason is not that machine's, and an admit would not place the request there. A
+// read: another candidate's reading cannot explain this machine's wait. The reason does not select a destination. A
 // reading's room is what its sample read with nothing counted against it (see readingRoom), so a machine with no
 // sample read holds no request here.
 func (b *Broker) readingHoldsLocked(waiting *waiter) (string, room, bool) {

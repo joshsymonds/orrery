@@ -46,7 +46,7 @@ func roomUnusedLines(wakes []WardenWake) []string {
 // is counted at its size while gnomon's reading shows it using none. A request of 8 cores then fits neither machine by
 // the count: testHost has 6 cores free and gnomon 4, so it waits for cores on testHost, the candidate with the most free
 // cores, and its board says so. Gnomon's reading shows 16 cores free, which would hold the request, but the wait is not
-// gnomon's, and an admit would place the request on testHost, whose reading has no room for it: the warden is not woken
+// gnomon's, and testHost’s reading has no room for it: the warden is not woken
 // for room unused. Then testHost gets busier, so gnomon has the most free cores and the request waits for cores there:
 // the wait is now gnomon's, its reading holds the request, and the warden is woken once for room unused on gnomon, and
 // the board names gnomon as the machine of the reason.
@@ -74,7 +74,7 @@ func TestRoomUnusedReadsTheMachineTheWaitIsJudgedOn(t *testing.T) {
 	def := awakePool(t, "fleet", 4, "m1", "m2")
 	route := Route{Runner: "ssh", Classes: []string{"fixed"}}
 
-	holder, _ := grantOf(t, b, placeRun(def, testHost, "holder", "holder", route))
+	holder := placedRun(t, b, ends, placeRun(def, testHost, "holder", "holder", route), routedRoomMachine)
 	if holder.Placed.Machine != routedRoomMachine {
 		t.Fatalf("holder placed on %+v, want %s", holder.Placed, routedRoomMachine)
 	}

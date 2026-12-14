@@ -50,7 +50,7 @@ func isAdmissionRefusal(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
 		return true
-	case WaitCap, WaitMembers, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
+	case WaitCap, WaitMembers, WaitListing, WaitPlacement, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false

@@ -28,7 +28,7 @@ func TestMachineNowGrantedRunsListTheMachineEachCountsOn(t *testing.T) {
 
 	sentReq := placeRun(awakePool(t, "fleet", 4, "m1", "m2"), testHost, "sent", "sent", route)
 	sentReq.Epic, sentReq.Task = "epic sent", "T1"
-	sent, _ := grantOf(t, b, sentReq)
+	sent := placedRun(t, b, ends, sentReq, placeFixed)
 
 	requestedDef := onHost(awakePool(t, "fleet", 4, "d1", "d2"), otherHost)
 	requestedReq := placeRun(requestedDef, otherHost, "requested", "requested")

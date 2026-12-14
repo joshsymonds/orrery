@@ -183,9 +183,11 @@ func TestFleetWardenWakeIdleOncePerRunEnd(t *testing.T) {
 	route := Route{Runner: "ssh", Classes: []string{placeGate}}
 
 	ctx, endFirst := context.WithCancel(t.Context())
-	first, callFirst := grantUnder(ctx, t, b, placeRun(def, testHost, "a", "check", route))
-	if first.Placed.Machine != "gate-1" {
-		t.Fatalf("first run placed on %+v, want gate-1", first.Placed)
+	callFirst := fitQueue(ctx, t, b, ends, placeRun(def, testHost, "a", "check", route))
+	recordPlacement(t, b, "gate-1")
+	first := callFirst.next(t).Grant
+	if first == nil || first.Placed.Machine != "gate-1" {
+		t.Fatalf("first grant = %+v, want gate-1", first)
 	}
 	wantFleetWakes(t, rec.settled(t, b, ends))
 
@@ -196,7 +198,11 @@ func TestFleetWardenWakeIdleOncePerRunEnd(t *testing.T) {
 	wantFleetWakes(t, rec.settled(t, b, ends), []FleetWakeReason{FleetWakeIdle})
 
 	ctx, endSecond := context.WithCancel(t.Context())
-	_, callSecond := grantUnder(ctx, t, b, placeRun(def, testHost, "b", "check", route))
+	callSecond := fitQueue(ctx, t, b, ends, placeRun(def, testHost, "b", "check", route))
+	recordPlacement(t, b, "gate-1")
+	if e := callSecond.next(t); e.Grant == nil || e.Grant.Placed.Machine != "gate-1" {
+		t.Fatalf("second placement: %+v", e)
+	}
 	wantFleetWakes(t, rec.settled(t, b, ends), []FleetWakeReason{FleetWakeIdle})
 
 	endGrant(t, endSecond, callSecond)

@@ -1123,6 +1123,11 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 			}
 		}
 		if queued, position := b.requeuedLocked(req); queued != nil {
+			// A historical grant row has no routes. Reattaching that grant
+			// is not permission to issue a new, routed grant after a stop.
+			if len(queued.req.Routes) == 0 {
+				queued.req.Routes = req.Routes
+			}
 			queued.unattached = false
 			b.unwatchLocked(queued)
 			b.settleLocked(storeCtx)
@@ -1804,7 +1809,11 @@ func (b *Broker) settleLocked(ctx context.Context) {
 			fmt.Errorf("%w: %w: %s", ErrRefused, ErrNoFit, refusal.Reason))
 	}
 	for _, assignment := range decision.Grants {
-		b.grantLocked(ctx, assignment)
+		// Only Apply may grant routed work. Check the original request, not
+		// a projection that may lack candidates or a sampled Kind.
+		if entry := b.queuedLocked(assignment.Request); entry != nil && len(entry.req.Routes) == 0 {
+			b.grantLocked(ctx, assignment)
+		}
 	}
 	for _, reserved := range decision.Prepare {
 		b.prepareLocked(ctx, reserved)
@@ -2320,12 +2329,9 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 			break
 		}
 		kind := b.admitKind(entry.req)
-		var candidates []Candidate
-		var unlisted []string
-		if kind != "" {
-			candidates = b.candidatesLocked(entry.req)
-			unlisted = b.unlistedLocked(candidates)
-		}
+		// Never erase routing when admission sampling is off or Kind is empty.
+		candidates := b.candidatesLocked(entry.req)
+		unlisted := b.unlistedLocked(candidates)
 		var unsampled []string
 		if kind != "" {
 			unsampled = b.unsampledOfLocked(entry)

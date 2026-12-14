@@ -68,6 +68,49 @@ func soleCandidates(t *testing.T, b *Broker) []Candidate {
 	return views[0].Candidates
 }
 
+// recordPlacement seeds a historical placed grant for the legacy accounting,
+// loss and listing tests. Only test code supplies this exact assignment; the
+// production planner never makes one. Require the live candidate and a free,
+// prepared member, and keep the broker's durable grant and capacity checks.
+func recordPlacement(t *testing.T, b *Broker, machine string) {
+	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	views := b.waitingViewsLocked()
+	if len(views) != 1 || b.waiting[0].reason != WaitPlacement {
+		t.Fatalf("expected one request awaiting placement: %+v", views)
+	}
+	view := views[0]
+	at := slices.IndexFunc(view.Candidates, func(c Candidate) bool { return c.Machine == machine })
+	if at < 0 {
+		t.Fatalf("missing selected machine %s: %+v", machine, view.Candidates)
+	}
+	byKey := make(map[poolKey]PoolView)
+	for _, pool := range b.poolViewsLocked() {
+		byKey[poolKey{host: pool.Host, name: pool.Name}] = pool
+	}
+	taken := planNeeds(byKey, view, make(map[Member]bool))
+	if !taken.granted || len(taken.members) != 1 {
+		t.Fatalf("member unavailable: %+v", taken)
+	}
+	b.grantLocked(t.Context(), Assignment{Request: view.ID, Placed: view.Candidates[at], Members: taken.members})
+	if b.queuedLocked(view.ID) != nil {
+		t.Fatal("selected grant was not committed")
+	}
+	b.settleLocked(t.Context())
+}
+
+func placedRun(t *testing.T, b *Broker, ends <-chan struct{}, req Request, machine string) *Grant {
+	t.Helper()
+	c := fitQueue(t.Context(), t, b, ends, req)
+	recordPlacement(t, b, machine)
+	grant := c.next(t).Grant
+	if grant == nil {
+		t.Fatal("missing selected grant")
+	}
+	return grant
+}
+
 // boardMachine returns the machine named name on b's fleet board, failing the test when the board has none.
 func boardMachine(t *testing.T, b *Broker, name string) FleetBoardMachine {
 	t.Helper()
@@ -160,7 +203,7 @@ func TestBrokerPlaceFixedHostCountsSentAndRequestedRuns(t *testing.T) {
 	def := awakePool(t, "fleet", 4, "m1", "m2", "m3", "m4")
 	route := Route{Runner: "ssh", Classes: []string{"fixed"}}
 
-	sent, _ := grantOf(t, b, placeRun(def, testHost, "sent", "sent", route))
+	sent := placedRun(t, b, ends, placeRun(def, testHost, "sent", "sent", route), placeFixed)
 	if sent.Placed.Machine != placeFixed {
 		t.Fatalf("sent run placed on %+v, want %s", sent.Placed, placeFixed)
 	}
@@ -238,12 +281,16 @@ func TestBrokerPlaceFailedListLeavesInstancesOut(t *testing.T) {
 
 	gate2 := FleetInstance{Name: "gate-2", State: string(store.FleetHostLaunching), CPUs: 64, MemBytes: 64 * gib}
 	b.SetInstances(placeGate, []FleetInstance{gate1, gate2}, "")
+	want := Candidate{
+		Machine: "gate-1", Runner: "ssh", Address: "orrery@gate-1.tailnet", Class: placeGate, Instance: "gate-1",
+	}
+	if got := soleCandidates(t, b); !slices.Equal(got, []Candidate{{Machine: testHost}, want}) {
+		t.Fatalf("after list, want origin and live instance only, got %+v", got)
+	}
+	recordPlacement(t, b, "gate-1")
 	e := c.next(t)
 	if e.Grant == nil {
 		t.Fatalf("event = %+v, want the grant once the list reads", e)
-	}
-	want := Candidate{
-		Machine: "gate-1", Runner: "ssh", Address: "orrery@gate-1.tailnet", Class: placeGate, Instance: "gate-1",
 	}
 	if e.Grant.Placed != want {
 		t.Fatalf("placed = %+v, want %+v", e.Grant.Placed, want)
@@ -265,7 +312,7 @@ func unsizedGateBroker(t *testing.T, sizes *fitSizes) (*Broker, <-chan struct{})
 }
 
 // TestBrokerPlaceUnsizedLiveInstanceTakesOneRun checks that a live instance with no reported size takes one run, which
-// sizes it. testHost has no free cores, so a 1-core request routed to placeGate is granted on gate-1, the instance with
+// sizes it. testHost has no free cores, and the fixture selects gate-1, the instance with
 // no CPUs and no memory. A second 1-core request then waits while the first runs on gate-1, and it is not refused. A
 // request wider than testHost's 2 CPUs is granted on gate-1 too, not refused because gate-1 has no known total that
 // lacks it.
@@ -281,7 +328,7 @@ func TestBrokerPlaceUnsizedLiveInstanceTakesOneRun(t *testing.T) {
 		sizes.set("second", placeCores(1))
 		b, ends := unsizedGateBroker(t, sizes)
 		def := awakePool(t, "fleet", 4, "m1", "m2", "m3")
-		first, _ := grantOf(t, b, placeRun(def, testHost, "first", "first", route))
+		first := placedRun(t, b, ends, placeRun(def, testHost, "first", "first", route), gate1.Machine)
 		if first.Placed != gate1 {
 			t.Fatalf("first run placed = %+v, want %+v", first.Placed, gate1)
 		}
@@ -289,15 +336,17 @@ func TestBrokerPlaceUnsizedLiveInstanceTakesOneRun(t *testing.T) {
 		second.next(t)
 		awaitQuiet(b, ends)
 		wantRuns(t, b, "while the first run sizes gate-1", "first")
-		soleWaiter(t, b)
+		if count := boardMachine(t, b, gate1.Machine).Runs; count != 1 || soleWaiter(t, b).Reason == "" {
+			t.Fatalf("unsized instance occupancy = %d, want one and a visible wait", count)
+		}
 	})
 
 	t.Run("a request the requesting host cannot hold is not refused", func(t *testing.T) {
 		sizes := newFitSizes()
 		sizes.set("wide", placeCores(4))
-		b, _ := unsizedGateBroker(t, sizes)
+		b, ends := unsizedGateBroker(t, sizes)
 		def := awakePool(t, "fleet", 4, "m1", "m2", "m3")
-		wide, _ := grantOf(t, b, placeRun(def, testHost, "wide", "wide", route))
+		wide := placedRun(t, b, ends, placeRun(def, testHost, "wide", "wide", route), gate1.Machine)
 		if wide.Placed != gate1 {
 			t.Fatalf("wide run placed = %+v, want %+v", wide.Placed, gate1)
 		}
@@ -306,7 +355,7 @@ func TestBrokerPlaceUnsizedLiveInstanceTakesOneRun(t *testing.T) {
 
 // TestBrokerPlaceGrantCarriesRunnerAndAddress checks that a grant placed on a fixed host carries the route's runner, the
 // class's address with the host's name in place of {name}, and the class. testHost has 2 CPUs free and placeFixed 8,
-// so the request, which needs 2 cores, is placed on placeFixed.
+// and the explicit selection names placeFixed.
 func TestBrokerPlaceGrantCarriesRunnerAndAddress(t *testing.T) {
 	s := openStore(t)
 	states := newAdmitHosts()
@@ -314,13 +363,31 @@ func TestBrokerPlaceGrantCarriesRunnerAndAddress(t *testing.T) {
 	states.set(placeFixed, placeState(8, 0))
 	sizes := newFitSizes()
 	sizes.set("sent", placeCores(2))
-	b, _ := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{placeFixed: nil}, nil)
+	b, ends := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{placeFixed: nil}, nil)
 	b.SetClasses([]hosts.Class{placeFixedClass(placeFixed)}, "")
 	def := awakePool(t, "fleet", 4, "m1", "m2")
 	route := Route{Runner: "ssh-runner", Classes: []string{"fixed"}}
-	grant, _ := grantOf(t, b, placeRun(def, testHost, "a", "sent", route))
+	grant := placedRun(t, b, ends, placeRun(def, testHost, "a", "sent", route), placeFixed)
 	want := Candidate{Machine: placeFixed, Runner: "ssh-runner", Address: "orrery@vermissian.tailnet", Class: "fixed"}
 	if grant.Placed != want {
 		t.Fatalf("placed = %+v, want %+v", grant.Placed, want)
+	}
+
+	// In the ruled queue the executable address is private adapter data,
+	// not part of the public selector or a project-provided runner prefix.
+	rig := placementRig(t, []HostView{
+		{Host: testHost, Read: true, State: placeState(2, 0)},
+		{Host: placeFixed, Read: true, State: placeState(8, 0)},
+	}, nil)
+	req := placementRequest(rig, "sent", placeCores(2))
+	req.Routes = []Route{
+		{Runner: "unselected", Classes: []string{"fixed"}, Argv: []string{"wrong"}},
+		{Runner: want.Runner, Classes: []string{"fixed"}, Argv: []string{"private-adapter", grant.Placed.Address}},
+	}
+	c := rig.queue(t, req)
+	selected := selectedGrant(t, rig, c, "sent", placeFixed)
+	if selected.Placed.Runner != want.Runner || selected.Placed.Class != want.Class ||
+		!slices.Equal(selected.Fleet.Route.Argv, []string{"private-adapter", want.Address}) {
+		t.Fatalf("wrong selected adapter: %+v %+v", selected.Placed, selected.Fleet.Route)
 	}
 }
