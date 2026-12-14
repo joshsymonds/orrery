@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -263,6 +264,37 @@ func integratorSections() []string {
 		"Contract", "Decisions", "Merge", "Conflicted paths", "Migration collisions", "Tasks", "Candidate commits",
 		"Origin commits", "Same change", "Candidate changes", "Origin changes", "Changed on both sides", "Done gates",
 		"Evidence commands", "Earlier reviews", "Origin since the reviewed candidates",
+	}
+}
+
+func TestReleaseMergeKeepsConflictDespiteRecordedResolution(t *testing.T) {
+	t.Parallel()
+	w := newConflictWorld(t, nodeRequirements()...)
+	nodeGit(t, w.repo, "config", "rerere.enabled", "true")
+	nodeGit(t, w.repo, "config", "rerere.autoupdate", "true")
+	nodeGit(t, w.repo, "fetch", "origin")
+	// Teach Git a resolution in another worktree sharing the release repository.
+	prior := filepath.Join(t.TempDir(), "prior")
+	nodeGit(t, w.repo, "worktree", "add", "--detach", prior, w.tip)
+	cmd := exec.Command("git", "-C", prior, "-c", "merge.conflictStyle=zdiff3", "merge", "--no-commit", w.origin)
+	if out, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("training merge: %v: %s", err, out)
+	}
+	stages := nodeGit(t, prior, "ls-files", "-u", "--", "README")
+	if stages == "" {
+		t.Fatal("training merge did not conflict on README")
+	}
+	nodeWrite(t, prior, "README", "prior resolution\n")
+	nodeGit(t, prior, "rerere")
+	nodeGit(t, prior, "merge", "--abort")
+
+	w.pass()
+	wt := w.worktree()
+	if got := nodeGit(t, wt, "ls-files", "-u", "--", "README"); got != stages {
+		t.Fatalf("want original README stages %q, got %q", stages, got)
+	}
+	if got := nodeGit(t, wt, "diff", "AUTO_MERGE", "--", "README"); got != "" {
+		t.Fatalf("recorded resolution changed the conflict before review: %s", got)
 	}
 }
 

@@ -7,7 +7,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -44,15 +46,21 @@ type MachineStore interface {
 // MachineReads is the orreryd MachineReader: it answers the Machines reads from the grants broker, the store and the
 // live runs. Broker, Store and Live are the reads' sources, and Now is the clock they are judged against.
 type MachineReads struct {
+	signer signalSigner
 	Broker MachineReadBroker
 	Store  MachineStore
 	Live   *LiveRuns
 	Now    func() time.Time
+	// Guidance resolves only repository identities from the authorized cut.
+	Guidance func(context.Context, GuidanceSource) (*v1.SignalDetail, error)
+	// Observations supplies authenticated samples keyed by the trusted destination.
+	Observations func(context.Context, string) (fleet.Observation, *fleetv1.FleetSample, error)
 }
 
 // machineService implements the Machines RPCs over reader. A nil reader answers every RPC as unavailable.
 type machineService struct {
-	reader MachineReader
+	reader  MachineReader
+	signals SignalAccess
 }
 
 // ready returns the refusal every Machines RPC gets when there is no machine reader.
@@ -71,6 +79,10 @@ func (s *machineService) MachineNow(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	if s.signals.Resolve != nil || req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" ||
+		req.Msg.GetGrant() != "" {
+		return scopedRead(ctx, s, req, "machine_now", s.signals.Now)
+	}
 	res, err := s.reader.MachineNow(ctx, req.Msg)
 	if err != nil {
 		return nil, machineReadError(err)
@@ -87,6 +99,11 @@ func (s *machineService) MachineHistory(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	if s.signals.Resolve != nil || req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" ||
+		req.Msg.GetGrant() != "" ||
+		len(req.Msg.GetSignals()) != 0 {
+		return scopedRead(ctx, s, req, "machine_history", s.signals.History)
+	}
 	res, err := s.reader.MachineHistory(ctx, req.Msg)
 	if err != nil {
 		return nil, machineReadError(err)
@@ -101,6 +118,9 @@ func (s *machineService) CommandMetrics(
 ) (*connect.Response[v1.CommandMetricsResponse], error) {
 	if err := s.ready(); err != nil {
 		return nil, err
+	}
+	if s.signals.Resolve != nil || req.Msg.GetPage() != nil || req.Msg.GetRequest() != "" || req.Msg.GetPart() != "" {
+		return scopedRead(ctx, s, req, "command_metrics", s.signals.Metrics)
 	}
 	res, err := s.reader.CommandMetrics(ctx, req.Msg)
 	if err != nil {

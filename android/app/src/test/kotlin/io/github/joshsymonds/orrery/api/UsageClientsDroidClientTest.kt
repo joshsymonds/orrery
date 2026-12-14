@@ -7,6 +7,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -19,12 +20,55 @@ class UsageClientsDroidClientTest {
                 UsageReadingsResponse.newBuilder().addReadings(FIVE_HOUR_READING).addReadings(WEEKLY_READING_UNSET).build(),
             )
 
-            val rows = OrreryClient(server.baseUrl).usageReadings()
+            val result = OrreryClient(server.baseUrl).usageReadings()
 
-            assertEquals(listOf(FIVE_HOUR_ROW, WEEKLY_ROW_UNSET), rows)
+            assertEquals(listOf(FIVE_HOUR_ROW, WEEKLY_ROW_UNSET), result.readings)
+            assertNull(result.snapshot)
             assertEquals(listOf(USAGE_READINGS), server.requests.map { it.rawPath })
             assertRequest(USAGE_READINGS, server.requests.single())
         }
+    }
+
+    @Test
+    fun quotaWirePreservesLegacyAndSnapshotPresence() {
+        val scenarios = usageReplay().associateBy { it.key }
+        fun read(key: String, name: String): UsageReadings {
+            val step = scenarios.getValue(key).steps.single { it.name == name }
+            val response = requireNotNull(step.response)
+            return FakeOrreryServer().use { server ->
+                server.respond(USAGE_READINGS, response)
+                val result = OrreryClient(server.baseUrl).usageReadings()
+                assertRequest(USAGE_READINGS, server.requests.single())
+                assertEquals(response.accountSnapshot.takeIf { response.hasAccountSnapshot() }, result.snapshot)
+                result
+            }
+        }
+
+        val legacy = read("legacy", "old-server")
+        assertNull(legacy.snapshot)
+        assertEquals(0.0, legacy.readings.first().utilization)
+        assertEquals(true, legacy.readings.first().dropped)
+        assertNull(legacy.readings.last().utilization)
+
+        val mixed = read("mixed", "accounts")
+        assertEquals(legacy.readings, mixed.readings)
+        val snapshot = requireNotNull(mixed.snapshot)
+        assertEquals(1uL, snapshot.revision.toULong())
+        val work = snapshot.rowsList.single { it.identity.accountKey == "k2" }
+        assertEquals(true, work.hasCurrent())
+        assertEquals(false, work.current)
+        assertEquals(false, snapshot.rowsList.single { it.identity.sourceKey == "n3" }.hasCurrent())
+
+        val presence = read("presence", "limits")
+        assertEquals(emptyList<UsageReadingRow>(), presence.readings)
+        val windows = requireNotNull(presence.snapshot).rowsList.single().windowsList.associateBy { it.claim }
+        val zero = windows.getValue("5h")
+        assertEquals(true, zero.hasUtilization())
+        assertEquals(0.0, zero.utilization, 0.0)
+        assertEquals(true, zero.hasLimited())
+        assertEquals(false, zero.limited)
+        assertEquals(false, windows.getValue("overage").hasUtilization())
+        assertEquals(false, windows.getValue("7d").hasLimited())
     }
 
     @Test

@@ -47,10 +47,12 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 		"evidence_list",
 		"failure_get",
 		"failure_list",
+		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"run_estimates",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -58,6 +60,7 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 		"step_start",
 		"step_status",
 		"step_stop",
+		"warden_board",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tool names = %v, want %v", names, want)

@@ -16,10 +16,17 @@ import (
 )
 
 func fleetCommand(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
-	if len(args) == 0 || args[0] != "validate" {
-		return usagef("fleet: expected validate --explain FILE")
+	if len(args) > 0 && args[0] == "verify" {
+		return verifyFleet(ctx, args[1:], out, getenv)
 	}
-	in, err := fleetInspection(args[1:])
+	if len(args) == 0 || args[0] != "validate" {
+		return usagef("fleet: expected validate --explain FILE, exercise or verify")
+	}
+	return validateFleet(ctx, args[1:], out, getenv)
+}
+
+func validateFleet(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
+	in, err := fleetInspection(args)
 	if err != nil {
 		return err
 	}

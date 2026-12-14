@@ -113,6 +113,17 @@ func (c *CommandRuns) settle(
 		return nil
 	}
 	end.Ended = c.now()
+	if end.State == commandLost || end.State == commandStopped {
+		if feedbackErr := finishAbandoned(
+			ctx,
+			c.cfg.Store,
+			commandRunID(run.ID),
+			end.Ended,
+			end.State == commandStopped,
+		); feedbackErr != nil {
+			c.cfg.Logger.ErrorContext(ctx, "close command attempt", "id", run.ID, "err", feedbackErr)
+		}
+	}
 	if endErr := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), run.ID, end); endErr != nil {
 		return fmt.Errorf("record end of %s: %w", commandRunID(run.ID), endErr)
 	}
@@ -222,6 +233,7 @@ func (c *CommandRuns) gateOf(
 ) gateRun {
 	id := commandRunID(run.ID)
 	return gateRun{
+		work:        managedWork{command: &run},
 		Argv:        run.Run,
 		Dir:         run.Dir,
 		Limit:       run.Limit,
@@ -232,6 +244,7 @@ func (c *CommandRuns) gateOf(
 		Scope:       c.cfg.GateScope,
 		Started:     started,
 		Tail:        commandRunTail,
+		placement:   c.cfg.Store,
 		Ledger:      gateLedger{ledger: c.cfg.Store, logger: c.cfg.Logger, now: c.cfg.Now},
 		Live:        c.cfg.Live,
 		Lost:        c.cfg.Lost,
@@ -251,11 +264,21 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 	if err != nil {
 		return grants.Request{}, err
 	}
-	routes, err := commandRoutes(ctx, host, run.Repository)
+	var routes []grants.Route
+	if !FleetRuled(c.cfg.Pools) {
+		routes, err = commandRoutes(ctx, host, run.Repository)
+	}
 	if err != nil {
 		return grants.Request{}, err
 	}
 	req.Ref, req.Repository, req.Routes = id, run.Repository, routes
+	if run.Caller != "" && c.cfg.Store != nil {
+		step, lookupErr := c.cfg.Store.Step(ctx, run.Caller)
+		if lookupErr != nil && !errors.Is(lookupErr, store.ErrNoStep) {
+			return grants.Request{}, fmt.Errorf("placement of command %s: %w", id, lookupErr)
+		}
+		req.Epic = step.Epic
+	}
 	return req, nil
 }
 

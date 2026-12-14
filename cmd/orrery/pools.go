@@ -5,9 +5,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
 	"connectrpc.com/connect"
 
@@ -132,6 +138,7 @@ func renderHosts(status *v1.PoolsStatusResponse, now time.Time) string {
 	for _, host := range status.GetHosts() {
 		fmt.Fprintf(&out, "  %s  sampled %s ago  %s\n",
 			host.GetHost(), elapsedText(now, host.GetSampledAt()), hostText(host, now))
+		renderDestination(&out, host.GetSample(), now)
 	}
 	return out.String()
 }
@@ -144,6 +151,9 @@ func hostText(host *v1.HostSample, now time.Time) string {
 			return "not read: " + host.GetUnread()
 		}
 		return fmt.Sprintf("not read for %s: %s", elapsedText(now, host.GetUnreadSince()), host.GetUnread())
+	}
+	if host.GetSample().GetSource() == "ssh" {
+		return "remote observation (no node gate slice)"
 	}
 	gateCPUs := float64(host.GetCpus()) * host.GetGateSliceCpuPercent() / 100
 	return fmt.Sprintf(
@@ -164,4 +174,93 @@ func memoryText(bytes int64) string {
 // now reads as 0s.
 func elapsedText(now time.Time, since int64) string {
 	return max(now.Sub(time.Unix(since, 0)), 0).Round(time.Second).String()
+}
+
+func signalAge(now time.Time, at *timestamppb.Timestamp) string {
+	if !at.IsValid() {
+		return "unknown"
+	}
+	age := now.Sub(at.AsTime()).Round(time.Second).String()
+	if !fleetctl.Online(at.AsTime(), now) {
+		return age + " (stale)"
+	}
+	return age
+}
+
+func renderDestination(out *strings.Builder, sample *fleetv1.FleetSample, now time.Time) {
+	if sample == nil {
+		out.WriteString("    destination unavailable: origin and age unknown; no sample supplied\n")
+		return
+	}
+	fmt.Fprintf(
+		out,
+		"    origin %q  observed age %s  received age %s  machine %q/%q boot %q\n",
+		sample.Source,
+		signalAge(now, sample.Observed),
+		signalAge(now, sample.Received),
+		sample.Machine.GetMachineId(),
+		sample.Machine.GetIncarnation(),
+		sample.BootId,
+	)
+	fmt.Fprintf(
+		out,
+		"    busy cores %s  available bytes %s  OOM kills %s\n",
+		quantity(sample.BusyCores),
+		quantity(sample.AvailableRamBytes),
+		quantity(sample.OomKills),
+	)
+	for _, row := range []struct {
+		name string
+		p    *fleetv1.FleetPressure
+	}{{"CPU", sample.Cpu}, {"memory", sample.Memory}, {"IO", sample.Io}} {
+		if row.p == nil {
+			continue
+		}
+		fmt.Fprintf(
+			out,
+			"    %s PSI avg10/60 some %s/%s full %s/%s\n",
+			row.name,
+			quantity(row.p.SomeAvg10),
+			quantity(row.p.SomeAvg60),
+			quantity(row.p.FullAvg10),
+			quantity(row.p.FullAvg60),
+		)
+	}
+	for _, device := range sample.Devices {
+		fmt.Fprintf(
+			out,
+			"    GPU %q heap %q shared RAM %s  use %s  VRAM bytes %s/%s\n",
+			device.DeviceId,
+			device.HeapId,
+			quantity(device.SharedRam),
+			quantity(device.Utilization),
+			quantity(device.VramBytes),
+			quantity(device.VramTotalBytes),
+		)
+	}
+	for _, link := range sample.Network {
+		if link.InterfaceId != "" {
+			fmt.Fprintf(
+				out,
+				"    network %q RX/TX B/s %s/%s\n",
+				link.InterfaceId,
+				quantity(link.RxBytesPerSecond),
+				quantity(link.TxBytesPerSecond),
+			)
+		}
+		if link.Retransmits != nil || link.RetransmitsPerSecond != nil {
+			fmt.Fprintf(
+				out,
+				"    TCP retransmits %s (%s/s)\n",
+				quantity(link.Retransmits),
+				quantity(link.RetransmitsPerSecond),
+			)
+		}
+	}
+	for _, key := range sample.Reset_ {
+		fmt.Fprintf(out, "    reset %q\n", key)
+	}
+	for _, key := range slices.Sorted(maps.Keys(sample.Missing)) {
+		fmt.Fprintf(out, "    missing %q: %q\n", key, sample.Missing[key])
+	}
 }

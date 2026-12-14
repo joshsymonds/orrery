@@ -33,9 +33,9 @@ func ReproJudgeID(run store.NodeRun, id string, judge int64) string {
 // (ReproJudgeStart), and one whose step has ended is recorded (ReproJudgeRecord), so a first judge that gave no
 // verdict is recorded and the second starts. A judge whose step runs makes the run wait once no other judge needs
 // either. A ruling adds no cause, so it returns settled once every such reproduction is settled.
-func reproJudges(run store.NodeRun, rows Rows) (Action, bool) {
+func reproJudges(run store.NodeRun, rows Rows, tests []store.ChangeRequirement) (Action, bool) {
 	running := false
-	for _, requirement := range testRequirements(rows.Epic.Requirements) {
+	for _, requirement := range tests {
 		check, _, _ := reproCheck(rows.Checks, run, requirement.ID)
 		if !store.PassedOnBase(check) {
 			continue

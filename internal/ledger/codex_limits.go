@@ -31,9 +31,7 @@ func (l *Ledger) RecordCodexLimit(ctx context.Context, account string, observed 
 	if err = observeIn(ctx, tx, source, observed, 0, claim); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
-	_, err = tx.ExecContext(ctx, upsertReadingSQL, account, claim.Name, claim.Utilization,
-		claim.Reset, claim.Status, observed, 0)
-	if err != nil {
+	if err = mergeReadingIn(ctx, tx, account, observed, 0, claim); err != nil {
 		return fmt.Errorf("record Codex limit %q: %w", claim.Name, errors.Join(err, tx.Rollback()))
 	}
 	if err = tx.Commit(); err != nil {

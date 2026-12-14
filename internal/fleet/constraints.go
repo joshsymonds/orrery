@@ -13,12 +13,28 @@ type Constraints struct{}
 
 type evaluation struct {
 	Candidate
-	result Check
+	result     Check
+	allocation Allocation
 }
 
 // Check evaluates a typed profile against private facts. Findings contain
 // static text only; each cause and field can be tested independently.
 func (Constraints) Check(candidate Candidate) Check {
+	result, _ := (Constraints{}).Pack(candidate, nil)
+	return result
+}
+
+// Allocation records one physical charge per distinct selected heap in a
+// lease. RAM includes the shared domains. No estimate participates.
+type Allocation struct {
+	CPU     float64          `json:"cpu"`
+	RAM     int64            `json:"ram"`
+	Devices int64            `json:"devices"`
+	Heaps   map[string]int64 `json:"heaps,omitempty"`
+}
+
+// Pack checks the exact selection against outstanding charges on this incarnation.
+func (Constraints) Pack(candidate Candidate, active []Allocation) (Check, Allocation) {
 	eval := evaluation{Candidate: candidate}
 	origin := eval.authority(candidate.Origin, "origin")
 	worker := eval.authority(candidate.Destination, "destination")
@@ -29,8 +45,9 @@ func (Constraints) Check(candidate Candidate) Check {
 	eval.capabilities(sample)
 	eval.exclusive(worker, sample)
 	eval.totals(worker, sample)
+	eval.pack(sample, active)
 	eval.result.Satisfied = len(eval.result.Findings) == 0
-	return eval.result
+	return eval.result, eval.allocation
 }
 
 func (e *evaluation) deny(code, field, summary string) {
@@ -340,6 +357,7 @@ func (e *evaluation) devices(worker Authority, sample Observation) {
 			weakest = limited(weakest, heap.TotalBytes)
 		}
 		selected[id] = true
+		e.chargeHeap(heap)
 		if heap.Kind == HeapShared {
 			shared[heap.ID] = true
 		}
@@ -347,6 +365,15 @@ func (e *evaluation) devices(worker Authority, sample Observation) {
 	e.result.Usable.VRAMBytes = weakest
 	e.deviceCount(sample, int64(len(selected)))
 	e.sharedMemory(int64(len(shared)))
+}
+
+func (e *evaluation) chargeHeap(heap Heap) {
+	if need := e.Profile.Minimum.VRAMBytes; heap.ID != "" && need != nil && *need > 0 {
+		if e.allocation.Heaps == nil {
+			e.allocation.Heaps = make(map[string]int64)
+		}
+		e.allocation.Heaps[heap.ID] = *need
+	}
 }
 
 func (e *evaluation) deviceCount(sample Observation, count int64) {
@@ -433,5 +460,68 @@ func (e *evaluation) sharedMemory(domains int64) {
 	}
 	if available/domains < *need.VRAMBytes {
 		e.deny("shared", "minimum.ram_bytes", "combined shared heap and RAM minima exceed physical memory")
+		return
+	}
+	e.allocation.RAM = domains * *need.VRAMBytes
+}
+
+func (e *evaluation) pack(sample Observation, active []Allocation) {
+	if len(e.result.Findings) > 0 {
+		return
+	}
+	need := e.Profile.Minimum
+	if need.CPUCores != nil {
+		e.allocation.CPU = *need.CPUCores
+	}
+	if need.RAMBytes != nil {
+		e.allocation.RAM += *need.RAMBytes
+	}
+	e.allocation.Devices = int64(len(e.DeviceIDs))
+	if len(active) == 0 {
+		return
+	}
+	all := append(slices.Clone(active), e.allocation)
+	fitsCharges(e, "minimum.cpu_cores", e.result.Usable.CPUCores, all, func(a Allocation) float64 { return a.CPU })
+	fitsCharges(e, "minimum.ram_bytes", e.result.Usable.RAMBytes, all, func(a Allocation) int64 { return a.RAM })
+	fitsCharges(
+		e,
+		"minimum.gpu_count",
+		limited(sample.Hardware.GPUCount, sample.Limits.GPUCount),
+		all,
+		func(a Allocation) int64 { return a.Devices },
+	)
+	for id := range e.allocation.Heaps {
+		heap, _ := single(sample.Heaps, func(h Heap) bool { return h.ID == id })
+		fitsCharges(
+			e,
+			"minimum.vram_bytes",
+			e.heapBytes(sample, heap),
+			all,
+			func(a Allocation) int64 { return a.Heaps[id] },
+		)
+	}
+}
+
+func fitsCharges[amountType int64 | float64](
+	eval *evaluation,
+	field string,
+	total *amountType,
+	all []Allocation,
+	amount func(Allocation) amountType,
+) {
+	var remaining amountType
+	if total != nil {
+		remaining = *total
+	}
+	for _, charge := range all {
+		need := amount(charge)
+		if need == 0 {
+			continue
+		}
+		if total == nil || !validTotal(need) || need > remaining {
+			minimum(eval, field, &need, limited(total, &remaining))
+			return
+		}
+		remaining -= need
 	}
 }

@@ -21,7 +21,7 @@ func TestCodexUsageMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Seed through the current writer before removing the source table it uses.
+	// Seed through the current writer before removing the source table and reading-order column it uses.
 	start := inventedStart()
 	start.Source = Attribution{Kind: SourceGateway, Seat: start.Seat}
 	id, err := l.Start(ctx, start)

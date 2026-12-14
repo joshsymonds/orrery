@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/gateway/awssig"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
@@ -173,9 +174,8 @@ type Gateway struct {
 	// failoversMu guards failovers. A request that fails over holds it while it chooses or keeps its account.
 	failoversMu sync.Mutex
 
-	// failovers holds, for each account that is limited, the subscription account its requests were failed over to, so
-	// that the choice is kept while the limited account stays limited and the chosen one does not.
-	failovers map[string]string
+	// failovers keeps each target with the claim and reset it was chosen for.
+	failovers map[string]accountroute.Failover
 
 	// directories holds the directories read from the store for sessions the snapshot does not map. It is guarded by
 	// its own mutex, and it is reset whenever a request finds a newer snapshot than the one it was filled from.
@@ -253,7 +253,7 @@ func New(cfg Config) (*Gateway, error) {
 		interval:         interval,
 		admission:        make(chan struct{}, capacity),
 		readingsReader:   cfg.Readings,
-		failovers:        map[string]string{},
+		failovers:        map[string]accountroute.Failover{},
 
 		awsCredentials:  cfg.AWSCredentials,
 		bedrockEndpoint: cfg.BedrockEndpoint,

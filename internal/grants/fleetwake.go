@@ -1,11 +1,14 @@
 package grants
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -47,7 +50,7 @@ func isAdmissionRefusal(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
 		return true
-	case WaitCap, WaitMembers, WaitListing, WaitFreshReading, WaitNoReading, "":
+	case WaitCap, WaitMembers, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false
@@ -95,11 +98,35 @@ func (b *Broker) LaunchEnded(class string, ok bool, lastLines string) {
 	b.wakeFleetLocked(facts)
 }
 
-// MachineLost records that machine was lost with the runs named by runs on it, and wakes the Warden with
+// signalFleet bridges broker events without an error return. Keep raw launch
+// output and repository paths off the shared board. Call outside the broker lock.
+func (b *Broker) signalFleet(ctx context.Context, reason fleet.Reason) {
+	if err := b.Raise(ctx, reason); err != nil && !errors.Is(err, ErrClosed) {
+		b.logger.ErrorContext(ctx, "record fleet event", "cause", reason.Cause, "err", err)
+	}
+}
+
+func (b *Broker) holdChanged(ctx context.Context, host, member, cause string) {
+	if b.Ruled() && cause != "" {
+		b.signalFleet(ctx, fleet.Reason{Lane: fleet.Distress, Cause: cause, Explanation: host + "/" + member})
+	}
+}
+
+// MachineLost in ruled mode reports even an idle loss without changing a grant.
+// Otherwise it records that machine was lost with the runs named by runs on it, and wakes the Warden with
 // FleetWakeLost for each of them that is granted and not yet recorded as lost. A granted run that was requeued after a
 // loss and is lost again also wakes the Warden with FleetWakeRequeuedStuck. A call that names no granted run that is
 // new wakes no one. It changes no grant, and it does nothing after Close, or with no OnFleetWake function.
 func (b *Broker) MachineLost(machine string, runs []string) {
+	if b.Ruled() {
+		reason := fleet.Reason{Lane: fleet.Distress, Cause: string(FleetWakeLost),
+			Explanation: fmt.Sprintf("lost %s; grants %q", machine, runs)}
+		if len(runs) != 0 {
+			reason.ID = fmt.Sprintf("loss:%q:%q", machine, runs)
+		}
+		b.signalFleet(context.Background(), reason)
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || b.fleetWake.wake == nil {
@@ -166,6 +193,10 @@ func (b *Broker) noRoomLocked(facts *fleetFacts) {
 // must reach the request's requesting host, since only such a class has a candidate for it. Live and launching
 // machines both count toward most.
 func (b *Broker) noRoomWhyLocked(entry *waiter) (string, bool) {
+	// Draining machines still count toward Most, but Warden needs the new demand.
+	if entry.reason == WaitCapacity {
+		return fmt.Sprintf("%s: %s", WaitCapacity, describeRequest(entry)), true
+	}
 	if len(entry.req.Routes) == 0 || !isAdmissionRefusal(entry.reason) {
 		return "", false
 	}
@@ -269,7 +300,7 @@ func (b *Broker) forgetInstancesLocked() {
 // runEndedLocked records that the granted run under grant ended, as the last run to end on the instance it counted on,
 // when that is a live instance. It does nothing with no OnFleetWake function. The caller holds the lock.
 func (b *Broker) runEndedLocked(run *waiter, grant string) {
-	if b.fleetWake.wake == nil {
+	if b.fleetWake.wake == nil || b.replacedLocked(run) {
 		return
 	}
 	live := b.liveLocked()

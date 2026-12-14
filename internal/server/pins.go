@@ -297,28 +297,32 @@ func (r pinsResolver) entry(ctx context.Context, dir string) (*orreryv1.PinsReso
 	return entry, nil
 }
 
-// fallbackOf returns the account the requests of account run on now when its own account is limited: the newest failover
-// row the ledger holds for account whose reset is still ahead gives it, with the claim and reset that failed it over, and
-// otherwise the choice accountroute makes now does. It reports false for the caller's own login, and when neither applies.
-// An error is a ledger read that failed.
+// fallbackOf shows the live choice unless the newest unexpired failover still holds for this limit. A historical
+// reason cannot establish a limit, or keep a target that would no longer be eligible.
 func (r pinsResolver) fallbackOf(ctx context.Context, account string) (accountroute.Failover, bool, error) {
 	if account == "" {
 		return accountroute.Failover{}, false, nil
 	}
-	if r.ledgerReader != nil {
-		rows, err := r.ledgerReader.FailoverRows(ctx, account)
-		if err != nil {
-			return accountroute.Failover{}, false, fmt.Errorf("read failover rows of %s: %w", account, err)
-		}
-		for _, row := range rows {
-			claim, until, ok := accountroute.ParseFailoverReason(row.Reason)
-			if ok && until > r.now {
-				return accountroute.Failover{Account: row.Account, Claim: claim, Until: until}, true, nil
-			}
-		}
+	choice, found := accountroute.Choose(r.accounts, r.readings, account, r.now)
+	if !found || r.ledgerReader == nil {
+		return choice, found, nil
 	}
-	choice, ok := accountroute.Choose(r.accounts, r.readings, account, r.now)
-	return choice, ok, nil
+	rows, err := r.ledgerReader.FailoverRows(ctx, account)
+	if err != nil {
+		return accountroute.Failover{}, false, fmt.Errorf("read failover rows of %s: %w", account, err)
+	}
+	for _, row := range rows {
+		claim, until, ok := accountroute.ParseFailoverReason(row.Reason)
+		if !ok || until <= r.now {
+			continue
+		}
+		if claim == choice.Claim && until == choice.Until &&
+			accountroute.Eligible(r.accounts, r.readings, account, row.Account, r.now) {
+			choice.Account = row.Account
+		}
+		break
+	}
+	return choice, true, nil
 }
 
 // moves counts the conversations a pin on dir would take from the pin or default holding them now: those that, with a pin

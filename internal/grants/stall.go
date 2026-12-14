@@ -16,9 +16,9 @@ type StallReport struct {
 }
 
 // ReportStall records a stall report for the granted run grant, at the time of the call. A report that is not Ended marks
-// the run stalled. It wakes the warden once for the run, with WakeForStall, when the stall outlasts every stall the run
-// has reported before; a run that already bears the stall mark wakes nothing. Ended lifts only the stall mark, and wakes
-// nothing. A grant that is not a granted run gives ErrNotRunning, and a broker that is closed gives ErrClosed.
+// the run stalled. It wakes the warden once for the run, with WakeForStall, for each new stall in ruled fleet mode. Otherwise the stall
+// must outlast every prior stall. A run that already bears the stall mark wakes nothing. Ended lifts only the stall mark
+// and wakes nothing. A grant that is not a granted run gives ErrNotRunning, and a broker that is closed gives ErrClosed.
 func (b *Broker) ReportStall(grant string, report StallReport) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -39,7 +39,8 @@ func (b *Broker) ReportStall(grant string, report StallReport) error {
 	watch.stalled, watch.stalledBefore = true, true
 	watch.stall = report.Stall
 	watch.longestStall = max(watch.longestStall, report.Stall)
-	if !fresh || !outlasts {
+	// A new stall must reach the process judge even during fleet recovery.
+	if !fresh || (!b.Ruled() && !outlasts) {
 		return nil
 	}
 	b.wakeExceptionalLocked(grantRun{id: grant, run: run}, b.now(), WokenRun{

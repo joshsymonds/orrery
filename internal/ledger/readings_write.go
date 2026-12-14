@@ -13,6 +13,20 @@ const (
 	rejected  = "rejected"
 )
 
+// Start with a write even on conflict. This takes SQLite's writer lock before reading the prior state, including
+// for a native push whose transaction (unlike Finish's) hasn't already written a request.
+const insertReadingSQL = `INSERT INTO limit_readings
+	(account, claim, utilization, reset_at, status, observed_at, request_id, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (account, claim) DO NOTHING`
+
+const priorReadingSQL = `SELECT utilization, reset_at, status, observed_at, request_id,
+	COALESCE(updated_at, observed_at), ` + effectiveDroppedSQL + `
+	FROM limit_readings WHERE account = ? AND claim = ?`
+
+const updateReadingSQL = `UPDATE limit_readings SET utilization = ?, reset_at = ?, status = ?,
+	observed_at = ?, request_id = ?, updated_at = ?, dropped = 0 WHERE account = ? AND claim = ?`
+
 // Only normalize the copy for limit_readings. Finish has already recorded the answer itself in request_claims.
 func readingFields(fields Claim) Claim {
 	if u := fields.Utilization; u != nil && (*u < 0 || math.IsNaN(*u) || math.IsInf(*u, 0)) {
@@ -32,6 +46,51 @@ type readingState struct {
 	Claim
 	observed, requestID, updated int64
 	dropped                      bool
+}
+
+func mergeReadingIn(ctx context.Context, tx *sql.Tx, account string, at, id int64, claim Claim) error {
+	fields := readingFields(claim)
+	if fields.Utilization == nil && fields.Reset == nil && fields.Status == "" {
+		return nil
+	}
+	result, err := tx.ExecContext(
+		ctx,
+		insertReadingSQL,
+		account,
+		fields.Name,
+		fields.Utilization,
+		fields.Reset,
+		fields.Status,
+		at,
+		id,
+		at,
+	)
+	if err != nil {
+		return fmt.Errorf("insert reading: %w", err)
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read inserted count: %w", err)
+	}
+	if inserted != 0 {
+		return nil
+	}
+	var old readingState
+	err = tx.QueryRowContext(ctx, priorReadingSQL, account, fields.Name).Scan(&old.Utilization, &old.Reset, &old.Status,
+		&old.observed, &old.requestID, &old.updated, &old.dropped)
+	if err != nil {
+		return fmt.Errorf("read prior reading: %w", err)
+	}
+	next, accept := old.merge(fields, at, id)
+	if !accept {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, updateReadingSQL, next.Utilization, next.Reset, next.Status,
+		next.observed, next.requestID, next.updated, account, fields.Name)
+	if err != nil {
+		return fmt.Errorf("update reading: %w", err)
+	}
+	return nil
 }
 
 // A new boundary starts empty. A bare reset cannot date an unbounded observation, and a stale period cannot
@@ -113,48 +172,26 @@ func (old readingState) complete(fields Claim, id int64) (readingState, bool) {
 	return old, changed
 }
 
-// upsertReadingSQL stores one claim's reading of an account. It replaces the stored reading only when that reading is
-// not newer than the answer, and a reading it replaces is no longer dropped, since the answer carries the claim.
-const upsertReadingSQL = `INSERT INTO limit_readings
-	(account, claim, utilization, reset_at, status, observed_at, request_id, dropped)
-	VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-	ON CONFLICT (account, claim) DO UPDATE SET
-	utilization = excluded.utilization, reset_at = excluded.reset_at, status = excluded.status,
-	observed_at = excluded.observed_at, request_id = excluded.request_id, dropped = 0
-	WHERE limit_readings.observed_at <= excluded.observed_at`
-
 // recordClaimModelSQL records that a model has carried a claim for an account.
 const recordClaimModelSQL = `INSERT OR IGNORE INTO limit_claim_models (account, claim, model) VALUES (?, ?, ?)`
 
-// dropOmittedSQL marks dropped each stored reading of the account that the request omits, when the request's model has
-// carried the claim before and the request is not older than the reading. The claims the request carries are the rows
-// finishIn stored for it in request_claims, so a reading they name is left alone.
-const dropOmittedSQL = `UPDATE limit_readings SET dropped = 1
-	WHERE account = ? AND observed_at <= ?
-	AND NOT EXISTS (SELECT 1 FROM request_claims c WHERE c.request_id = ? AND c.claim = limit_readings.claim)
-	AND EXISTS (SELECT 1 FROM limit_claim_models m
-		WHERE m.account = limit_readings.account AND m.claim = limit_readings.claim AND m.model = ?)`
-
-// writeReadingsIn writes the usage limit readings of the request id, finalized as finish, within tx. The request's
-// stored account owns them. It upserts each claim the request carries and records the request's model as having
-// carried it, then marks dropped each stored reading the request omits that its model has carried.
+// writeReadingsIn records only claims the answer carries, under the request's stored account. The model history is
+// provenance, not a promise that every answer from that model will report the same claims.
 func writeReadingsIn(ctx context.Context, tx *sql.Tx, id int64, finish Finish) error {
+	if len(finish.Claims) == 0 {
+		return nil
+	}
 	var account string
 	if err := tx.QueryRowContext(ctx, `SELECT account FROM requests WHERE id = ?`, id).Scan(&account); err != nil {
 		return fmt.Errorf("read account of request %d: %w", id, err)
 	}
 	for _, claim := range finish.Claims {
-		if _, err := tx.ExecContext(ctx, upsertReadingSQL, account, claim.Name, claim.Utilization, claim.Reset,
-			claim.Status, finish.CompletedAt, id); err != nil {
+		if err := mergeReadingIn(ctx, tx, account, finish.CompletedAt, id, claim); err != nil {
 			return fmt.Errorf("upsert reading %q for request %d: %w", claim.Name, id, err)
 		}
 		if _, err := tx.ExecContext(ctx, recordClaimModelSQL, account, claim.Name, finish.ResolvedModel); err != nil {
 			return fmt.Errorf("record model of claim %q for request %d: %w", claim.Name, id, err)
 		}
-	}
-	if _, err := tx.ExecContext(ctx, dropOmittedSQL,
-		account, finish.CompletedAt, id, finish.ResolvedModel); err != nil {
-		return fmt.Errorf("drop readings omitted by request %d: %w", id, err)
 	}
 	return nil
 }

@@ -72,7 +72,7 @@ func (s *poolService) Acquire(
 	if err != nil {
 		return errors.Join(connect.NewError(connect.CodeInvalidArgument, err))
 	}
-	err = s.pools.Acquire(ctx, grant, func(event grants.Event) error {
+	send := func(event grants.Event) error {
 		resp, respErr := acquireResponse(event)
 		if respErr != nil {
 			return respErr
@@ -81,7 +81,13 @@ func (s *poolService) Acquire(
 			return fmt.Errorf("send acquire event: %w", sendErr)
 		}
 		return nil
-	})
+	}
+	if FleetRuled(s.pools) {
+		stream.ResponseHeader().Set("Orrery-Ruled", "1")
+		err = s.acquireShell(ctx, grant, req.Header().Get("Orrery-After-Stop") == "1", send)
+	} else {
+		err = s.pools.Acquire(ctx, grant, send)
+	}
 	if err != nil {
 		return poolError(err)
 	}
@@ -155,6 +161,7 @@ func grantRequest(msg *v1.AcquireRequest, host string) (grants.Request, error) {
 		needs = append(needs, grants.Need{Pool: need.GetPool(), Count: int(need.GetCount())})
 	}
 	return grants.Request{
+		Submitted:  msg.GetEstimate(),
 		Project:    msg.GetProject(),
 		Pools:      defs,
 		Needs:      needs,
@@ -310,10 +317,18 @@ func hostSampleOf(sample grants.HostSample) (*v1.HostSample, error) {
 		return nil, err
 	}
 	return &v1.HostSample{
-		Host: sample.Host, SampledAt: unixSeconds(sample.At), Read: sample.Read, Unread: sample.Unread,
-		UnreadSince: unixSeconds(sample.UnreadSince), PressureSomeAvg10: sample.State.PressureSomeAvg10,
-		MemAvailableBytes: memAvailable, MemTotalBytes: memTotal, Cpus: cpus,
-		GateSliceCpuPercent: sample.GateSliceCPUPercent, GateSliceMemoryBytes: gateMemory,
+		Sample:               sample.State.Sample,
+		Host:                 sample.Host,
+		SampledAt:            unixSeconds(sample.At),
+		Read:                 sample.Read,
+		Unread:               sample.Unread,
+		UnreadSince:          unixSeconds(sample.UnreadSince),
+		PressureSomeAvg10:    sample.State.PressureSomeAvg10,
+		MemAvailableBytes:    memAvailable,
+		MemTotalBytes:        memTotal,
+		Cpus:                 cpus,
+		GateSliceCpuPercent:  sample.GateSliceCPUPercent,
+		GateSliceMemoryBytes: gateMemory,
 	}, nil
 }
 

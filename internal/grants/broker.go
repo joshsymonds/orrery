@@ -19,7 +19,11 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -94,6 +98,7 @@ type HostProcesses interface {
 // each request with a Kind: the largest longest stall among the newest passing runs of its command that recorded one, and
 // how many runs that is (see Expectation.StallPointUsec). A nil StallPoint gives no point.
 type Config struct {
+	Rulings     *RulingConfig // nil preserves the unselected broker
 	Host        string
 	Hosts       map[string]HostProcesses
 	Store       *store.Store
@@ -108,6 +113,7 @@ type Config struct {
 	Clock       clock.Clock
 	Expect      func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
+	Remote      RemoteSignals
 	Wake        func(WardenWake)
 	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
 
@@ -123,8 +129,7 @@ const storeRetry = 5 * time.Second
 // the member's pool.
 const statusDeadline = 60 * time.Second
 
-// sampleInterval is how long the broker waits between samples of the host states while a request with a Kind waits or a
-// granted run with a Kind settles.
+// sampleInterval is the interval between polls while a destination is in demand.
 const sampleInterval = 5 * time.Second
 
 // holdScopePrefix starts the unit name of the scope a holder's run lives in. holder.scopeUnit names it with the base name
@@ -149,6 +154,12 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	RemoteOnly bool
+	SignalID   string                   `json:"signalId,omitempty"`
+	Prior      []*fleetv1.FleetFeedback `json:"prior,omitempty"`
+	Submitted  *fleetv1.FleetDimensions `json:"submitted,omitempty"`
+	Provenance *fleetv1.FleetProvenance `json:"provenance,omitempty"`
+	Fleet      *Occurrence              `json:"-"`
 	Project    string
 	Pools      []pools.Pool
 	Needs      []Need
@@ -174,12 +185,14 @@ type Request struct {
 // in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited. Placed is the
 // candidate the grant runs on, zero when the request has no routes.
 type Grant struct {
-	ID        string
-	Members   []Member
-	Expected  Expectation
-	QueuedAt  time.Time
-	GrantedAt time.Time
-	Placed    Candidate
+	Fleet      *Reservation `json:"-"`
+	Provenance *fleetv1.FleetProvenance
+	ID         string
+	Members    []Member
+	Expected   Expectation
+	QueuedAt   time.Time
+	GrantedAt  time.Time
+	Placed     Candidate
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
@@ -199,13 +212,15 @@ type Event struct {
 // so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
 // share a name and member names.
 type Broker struct {
-	host    string
-	hosts   map[string]HostProcesses
-	store   *store.Store
-	environ []string
-	now     func() time.Time
-	logger  *slog.Logger
-	alive   func(pid int, start int64) bool
+	rulings    *RulingConfig
+	ruledReady bool
+	host       string
+	hosts      map[string]HostProcesses
+	store      *store.Store
+	environ    []string
+	now        func() time.Time
+	logger     *slog.Logger
+	alive      func(pid int, start int64) bool
 	// holderAlive reports whether a grant's holder directory lives, and is never nil.
 	holderAlive func(dir string) bool
 	// watchClient and watchHolder start the exit watches of detached grants and requeued requests, and are never nil.
@@ -260,8 +275,12 @@ type Broker struct {
 	cancels map[uint64]context.CancelFunc
 	// samples holds the latest sample of each host, by host name, whether its state was read or not. sampling holds the
 	// hosts a sample is in flight for.
-	samples  map[string]hostSample
-	sampling map[string]bool
+	samples map[string]hostSample
+	// Extra polls feed presentation only, not admission or wake decisions.
+	telemetry map[string]hostSample
+	remote    RemoteSignals
+	stopReads map[string]context.CancelFunc
+	sampling  map[string]bool
 	// sampleTimer is the armed sample of the host states, nil when none is armed.
 	sampleTimer *sampleArm
 	// machines holds the size of each machine the store's fleet_machines keeps, as Restore and CommandRecorded last read
@@ -279,6 +298,7 @@ type Broker struct {
 	// fleetWake holds the function the fleet wakes are delivered to, and the state each fleet fact fires by (see
 	// fleetwake.go).
 	fleetWake fleetWakeState
+	looks     fleetLooks
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
@@ -366,6 +386,8 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
+	stopClaim *fleet.AttemptClaim // this stream won the durable process-stop fence
+	withdrawn <-chan struct{}     // ruled stream cancellation, including during probes
 	id        string
 	seq       uint64
 	req       Request
@@ -381,6 +403,10 @@ type waiter struct {
 	// placed is the candidate the grant runs on, zero when the request was granted with no candidates. A granted run
 	// counts on its machine (see countedOnLocked). The store keeps no place, so a grant Restore kept has none.
 	placed Candidate
+	// A restored grant has no authoritative placement, even after adoption.
+	restored bool
+	// A ruling cannot be carried across a drain or into a replacement.
+	permits []*capacityPermit
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait, and reasonOn is the machine that decision judged the reason on, empty for a reason no one machine holds
 	// (see recordReasonsLocked and Wait).
@@ -466,6 +492,7 @@ func NewBroker(cfg Config) *Broker {
 	broker := &Broker{
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
+		rulings:    cfg.Rulings,
 		afterFunc:  cfg.AfterFunc,
 		clock:      cfg.Clock,
 		expect:     cfg.Expect,
@@ -481,13 +508,22 @@ func NewBroker(cfg Config) *Broker {
 		holds:      make(map[memberKey]time.Time),
 		cancels:    make(map[uint64]context.CancelFunc),
 		samples:    make(map[string]hostSample),
+		telemetry:  make(map[string]hostSample),
+		remote:     cfg.Remote,
+		stopReads:  make(map[string]context.CancelFunc),
 		sampling:   make(map[string]bool),
 		wake:       cfg.Wake,
 		warden:     newWardenState(),
 		fleetWake:  newFleetWakeState(),
 	}
+	if broker.Ruled() && cfg.Clock != nil && cfg.Now == nil {
+		broker.now = cfg.Clock.Now
+	}
 	if broker.now == nil {
 		broker.now = time.Now
+		if broker.Ruled() && cfg.Clock != nil {
+			broker.now = cfg.Clock.Now
+		}
 	}
 	if broker.logger == nil {
 		broker.logger = slog.New(slog.DiscardHandler)
@@ -792,6 +828,15 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // Restore also reads the machine sizes the store keeps (see readMachines), which Plan judges sized requests by on a
 // machine no node agent reads.
 func (b *Broker) Restore(ctx context.Context) error {
+	b.mu.Lock()
+	b.fleet.restored = false
+	for _, l := range b.fleet.capacity {
+		l.permit = nil
+	}
+	b.mu.Unlock()
+	if b.Ruled() {
+		return b.restoreRuled(ctx)
+	}
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
 		return fmt.Errorf("read stored holds: %w", err)
@@ -829,6 +874,8 @@ func (b *Broker) Restore(ctx context.Context) error {
 			return err
 		}
 	}
+	b.armSampleLocked(storeCtx)
+	b.fleet.restored = true
 	return nil
 }
 
@@ -911,6 +958,7 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		poolsJSON:    row.Pools,
 		expected:     expected,
 		kindUnstored: !row.KindStored,
+		restored:     true,
 		grant:        kept,
 		queuedAt:     row.Granted,
 		grantedAt:    row.Granted,
@@ -919,8 +967,10 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		requeued:     make(chan struct{}),
 	}
 	b.detached[row.ID] = restored
-	b.watchLocked(ctx, restored)
-	if len(b.heldLocked(kept.Members)) > 0 {
+	if !b.Ruled() {
+		b.watchLocked(ctx, restored)
+	}
+	if !b.Ruled() && len(b.heldLocked(kept.Members)) > 0 {
 		b.stopLocked(restored)
 	}
 	return nil
@@ -1018,6 +1068,17 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
 // stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
+	if !fleet.ValidSubmission(req.Submitted) || !fleet.ValidSubmission(req.Provenance.GetSizing()) {
+		return fmt.Errorf("%w: invalid requester estimate", ErrRefused)
+	}
+	req.Provenance = proto.CloneOf(req.Provenance)
+	req.Submitted = proto.CloneOf(req.Submitted)
+	if b.Ruled() {
+		return b.acquireRuled(ctx, req, send)
+	}
+	if req.Fleet != nil {
+		return fleet.ErrRulingsUnavailable
+	}
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
 	// and the broker's own work must not be cut short by the caller leaving.
 	storeCtx := context.WithoutCancel(ctx)
@@ -1082,6 +1143,11 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 // machine it is judged on, at its size, as a grant granted with a Kind does. Either way it reads its normal run time
 // too (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
 func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
+	if held.req.Provenance == nil {
+		held.req.Submitted, held.req.Provenance, held.req.Prior = req.Submitted, req.Provenance, req.Prior
+		held.req.Starting = req.Starting
+	}
+	held.req.SignalID = req.SignalID
 	held.req.Epic = req.Epic
 	held.req.Ref = req.Ref
 	held.req.Task = req.Task
@@ -1172,8 +1238,12 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 			member, host, strings.Join(b.grantHosts(), ", "), ErrBadHost)
 	}
 	storeCtx := context.WithoutCancel(ctx)
+	var changed string
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer func() {
+		b.mu.Unlock()
+		b.holdChanged(storeCtx, host, member, changed)
+	}()
 	if b.closed {
 		return ErrClosed
 	}
@@ -1186,8 +1256,15 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 		return fmt.Errorf("hold member %q of host %q: %w", member, host, err)
 	}
 	b.holds[key] = since
-	b.stopHolderLocked(key)
-	return nil
+	for _, latch := range b.fleet.capacity {
+		if latch.names[key.host] || latch.names[key.name] {
+			latch.permit = nil
+		}
+	}
+	changed = "operator hold"
+	err := b.stopHolderLocked(storeCtx, key)
+	b.sampleLocked(storeCtx)
+	return err
 }
 
 // hostOr returns host, or this broker's own host when host is empty.
@@ -1210,7 +1287,7 @@ func (b *Broker) grantHosts() []string {
 
 // stopHolderLocked stops the grant that holds the member key names, if one does. Only the pools of the member's host
 // hold it.
-func (b *Broker) stopHolderLocked(key memberKey) {
+func (b *Broker) stopHolderLocked(ctx context.Context, key memberKey) error {
 	for pool, use := range b.pools {
 		if pool.host != key.host {
 			continue
@@ -1221,11 +1298,15 @@ func (b *Broker) stopHolderLocked(key memberKey) {
 		}
 		if mr.grant != "" {
 			if w := b.holderLocked(mr.grant); w != nil {
+				if err := b.claimStopLocked(ctx, w); err != nil {
+					return err
+				}
 				b.stopLocked(w)
 			}
 		}
-		return
+		return nil
 	}
+	return nil
 }
 
 // holderLocked returns the grant with id, whether a call holds it or Restore kept it, or nil.
@@ -1282,8 +1363,12 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 		return fmt.Errorf("free member %q of host %q: %w", member, host, ErrBadMember)
 	}
 	storeCtx := context.WithoutCancel(ctx)
+	var changed string
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer func() {
+		b.mu.Unlock()
+		b.holdChanged(storeCtx, host, member, changed)
+	}()
 	if b.closed {
 		return ErrClosed
 	}
@@ -1295,6 +1380,7 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 		return fmt.Errorf("free member %q of host %q: %w", member, host, err)
 	}
 	delete(b.holds, key)
+	changed = "operator hold lifted"
 	b.settleLocked(storeCtx)
 	return nil
 }
@@ -1306,6 +1392,11 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 // members are freed when the call ends. A grant that is stopping already is left as it is. It returns ErrNotRunning,
 // wrapped with the grant id, when no granted run has the grant id, and ErrClosed after Close.
 func (b *Broker) StopRun(ruling RunStop) error {
+	return b.StopRunContext(context.Background(), ruling)
+}
+
+// StopRunContext lets a competing controller cancel before it owns the stop.
+func (b *Broker) StopRunContext(ctx context.Context, ruling RunStop) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -1317,6 +1408,9 @@ func (b *Broker) StopRun(ruling RunStop) error {
 	}
 	if granted.stopping {
 		return nil
+	}
+	if err := b.claimStopLocked(ctx, granted); err != nil {
+		return err
 	}
 	granted.ruling = &ruling
 	b.stopLocked(granted)
@@ -1361,6 +1455,12 @@ func (b *Broker) ReportMachine(grant, machine string) {
 		return
 	}
 	run.watch.machine = machine
+	b.sampleLocked(context.Background())
+	for _, latch := range b.fleet.capacity {
+		if _, possible := latch.legacyOwner(run); possible && run.placed.permit == nil {
+			latch.permit = nil
+		}
+	}
 	if b.normal != nil && run.req.Kind != "" {
 		b.readNormalLocked(context.Background(), run)
 	}
@@ -1383,6 +1483,9 @@ func (b *Broker) Close() {
 		b.retryArmed = false
 	}
 	b.stopSampleLocked()
+	for _, cancel := range b.stopReads {
+		cancel()
+	}
 	b.stopWardenLocked()
 	for _, use := range b.pools {
 		for _, member := range use.members {
@@ -1399,6 +1502,7 @@ func (b *Broker) Close() {
 		b.unwatchLocked(entry)
 	}
 	b.mu.Unlock()
+	b.looks.close()
 	b.commands.Wait()
 }
 
@@ -1476,7 +1580,7 @@ func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
 			"kind", req.Kind, "err", err)
 		expected = Expectation{}
 	}
-	return startingOf(req.Starting, expected)
+	return requestSize(req, expected)
 }
 
 // startingWorkUsec is the work, in microseconds, a starting requirement's cores are read over: one second of work, so the
@@ -1562,7 +1666,7 @@ func (b *Broker) CommandRecorded(project string, argv []string) {
 				"kind", entry.req.Kind, "err", err)
 			continue
 		}
-		entry.expected = startingOf(entry.req.Starting, expected)
+		entry.expected = requestSize(entry.req, expected)
 	}
 	machines, err := b.readMachines(ctx)
 	if err != nil {
@@ -1685,7 +1789,7 @@ func (b *Broker) useLocked(def pools.Pool) {
 // at their exceptional points (see judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does
 // nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
-	if b.closed {
+	if b.closed || b.Ruled() {
 		return
 	}
 	b.endPendingLocked(ctx)
@@ -1826,34 +1930,36 @@ func (b *Broker) admitKind(req Request) Kind {
 	return req.Kind
 }
 
-// sampleLocked runs after each settle. It starts a sample of each host that a waiting request with a Kind needs and that
-// no sample has yet, at once, then arms the next sample, or stops the armed one when nothing with a Kind waits or settles.
-func (b *Broker) sampleLocked(ctx context.Context) {
-	b.startSamplesLocked(ctx, b.unsampledHostsLocked())
-	b.armSampleLocked(ctx)
+// Observe consumes injected destination samples independently of waiter-driven
+// Sample. A ruled observation can wake the fleet even on an empty broker. It
+// never calls settleLocked or changes a process watchdog's deadlines.
+func (b *Broker) Observe(ctx context.Context, signal fleet.Signal) error {
+	b.looks.mu.Lock()
+	lanes, err := b.observeLocked(ctx, signal)
+	b.looks.mu.Unlock()
+	b.notifyLooks(ctx, lanes)
+	return err
 }
 
-// unsampledHostsLocked returns the hosts that the waiting requests with a Kind are read on (see readHostsLocked) and
-// that have no sample yet, in queue order.
-func (b *Broker) unsampledHostsLocked() []string {
-	var hosts []string
-	for _, entry := range b.waiting {
-		if b.admitKind(entry.req) == "" {
-			continue
-		}
-		for _, host := range b.readHostsLocked(entry) {
-			if _, ok := b.samples[host]; !ok {
-				hosts = append(hosts, host)
-			}
+// sampleLocked starts first reads without waiting for the next tick. Only
+// admission reads are allowed to satisfy an admission wait.
+func (b *Broker) sampleLocked(ctx context.Context) {
+	var first []string
+	for _, host := range b.sampledHostsLocked() {
+		_, seen := b.samples[host]
+		_, extra := b.telemetry[host]
+		if !seen && (!extra || b.admissionReadLocked(host)) {
+			first = append(first, host)
 		}
 	}
-	return hosts
+	b.startSamplesLocked(ctx, first)
+	b.armSampleLocked(ctx)
 }
 
 // readHostsLocked returns the hosts whose state the broker reads for the waiting request entry: each host its needs
 // name, and the machine it is judged on when that machine is this broker's own host or one Config.Hosts names. Only such
 // a machine has a node agent to read, and a sized request judged on it waits until its state is read. A machine with no
-// agent, such as a gate box, is never sampled: a failed sample would read it as unread, and it is judged by its stored
+// agent, such as a gate box, is never sampled for admission: it is judged by its stored
 // size (see Plan). A request with routes also reads its candidate hosts (see routedHostsLocked), so a fixed host is
 // heard before it is a candidate.
 func (b *Broker) readHostsLocked(entry *waiter) []string {
@@ -1879,28 +1985,64 @@ func (b *Broker) unsampledOfLocked(entry *waiter) []string {
 	return hosts
 }
 
-// sampledHostsLocked returns the hosts the armed sample reads, sorted and each once: the hosts the waiting requests
-// with a Kind are read on (see readHostsLocked), and the hosts of the settling runs. Every request with a Kind needs a
-// host, so the list is empty only when nothing with a Kind waits or settles.
-func (b *Broker) sampledHostsLocked() []string {
-	var hosts []string
+// admissionReadLocked is intentionally narrower than telemetry demand. A
+// settled grant or owner hold is not a reason to rerun Plan or wake a judge.
+func (b *Broker) admissionReadLocked(host string) bool {
 	for _, entry := range b.waiting {
-		if b.admitKind(entry.req) != "" {
-			hosts = append(hosts, b.readHostsLocked(entry)...)
+		if b.admitKind(entry.req) != "" && slices.Contains(b.readHostsLocked(entry), host) {
+			return true
 		}
 	}
 	for _, run := range b.settlingLocked() {
-		hosts = append(hosts, run.Host)
+		if run.Host == host {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Broker) sampledHostsLocked() []string {
+	var hosts []string
+	for _, entry := range b.waiting {
+		if b.sampleHost != nil {
+			hosts = append(hosts, b.readHostsLocked(entry)...)
+		}
+		if b.remote.enabled(entry.expected.Machine) {
+			hosts = append(hosts, entry.expected.Machine)
+		}
+	}
+	live := b.liveLocked()
+	for _, run := range b.countedLocked() {
+		machine := b.countedOnLocked(run, live)
+		if run.watch.machine != "" {
+			machine, _, _ = strings.Cut(run.watch.machine, "/")
+		}
+		_, followed := b.hosts[machine]
+		if b.remote.enabled(machine) || (b.sampleHost != nil && (machine == b.host || followed)) {
+			hosts = append(hosts, machine)
+		}
+	}
+	if b.sampleHost != nil {
+		for _, run := range b.settlingLocked() {
+			hosts = append(hosts, run.Host)
+		}
+		for key := range b.holds {
+			hosts = append(hosts, b.hostOr(key.host))
+		}
 	}
 	slices.Sort(hosts)
 	return slices.Compact(hosts)
 }
 
-// armSampleLocked arms the next sample sampleInterval from now, unless one is armed, while the sampled hosts list is
-// not empty. It stops the armed sample when the list is empty, so no sample is armed once nothing with a Kind waits or
-// settles.
+// armSampleLocked leaves exactly one timer while any destination is in demand.
 func (b *Broker) armSampleLocked(ctx context.Context) {
-	if len(b.sampledHostsLocked()) == 0 {
+	hosts := b.sampledHostsLocked()
+	for name, cancel := range b.stopReads {
+		if !slices.Contains(hosts, name) {
+			cancel()
+		}
+	}
+	if len(hosts) == 0 {
 		b.stopSampleLocked()
 		return
 	}
@@ -1945,9 +2087,14 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 		}
 		b.sampling[host] = true
 		began := b.now()
+		sampleCtx, cancel := context.WithCancel(ctx)
+		b.stopReads[host] = cancel
+		admission := b.admissionReadLocked(host)
+		previous := b.lastSampleLocked(host).state.Sample
 		b.commands.Go(func() {
-			state, err := b.sampleHost(ctx, host)
-			b.finishSample(ctx, host, began, state, err)
+			defer cancel()
+			state, err := b.readDestination(sampleCtx, host, previous)
+			b.finishSample(ctx, sampleCtx, host, began, state, err, admission)
 		})
 	}
 }
@@ -1957,30 +2104,54 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 // that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
 // keeps that one's unreadSince and names its time as unreadBefore. Then the broker settles, so Plan runs on the new state
 // and the warden is woken for the requests that wait on an unread host (see unreadWaitsLocked), and the ended hook runs.
-func (b *Broker) finishSample(ctx context.Context, host string, began time.Time, state HostState, err error) {
+func (b *Broker) finishSample(
+	ctx, sampleCtx context.Context,
+	host string,
+	began time.Time,
+	state HostState,
+	err error,
+	admission bool,
+) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sampling, host)
-	if !b.closed {
-		prev, sampled := b.samples[host]
-		sample := hostSample{at: b.now(), began: began}
-		if err != nil {
-			sample.unread = err.Error()
-			sample.unreadSince = sample.at
-			if sampled && !prev.read {
-				sample.unreadSince, sample.unreadBefore = prev.unreadSince, prev.at
-			}
-			b.logger.WarnContext(ctx, "host state unread; requests that need it wait", "host", host,
-				"since", sample.unreadSince, "err", err)
-		} else {
-			sample.read, sample.state = true, state
-			sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
+	delete(b.stopReads, host)
+	if b.ended != nil {
+		defer b.ended()
+	}
+	if b.closed {
+		return
+	}
+	if sampleCtx.Err() != nil {
+		b.sampleLocked(ctx)
+		return
+	}
+	admission = admission || b.admissionReadLocked(host)
+	prev := b.lastSampleLocked(host)
+	if admission {
+		// Display-only polls must not contribute failed reads to an unread wake.
+		prev = b.samples[host]
+	}
+	sampled := !prev.at.IsZero()
+	sample := hostSample{at: b.now(), began: began, state: HostState{Sample: state.Sample}}
+	if err != nil {
+		sample.unread = err.Error()
+		sample.unreadSince = sample.at
+		if sampled && !prev.read {
+			sample.unreadSince, sample.unreadBefore = prev.unreadSince, prev.at
 		}
+		b.logger.WarnContext(ctx, "host state unread; requests that need it wait", "host", host,
+			"since", sample.unreadSince, "err", err)
+	} else {
+		sample.read, sample.state = true, state
+		sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
+	}
+	if admission {
+		delete(b.telemetry, host)
 		b.samples[host] = sample
 		b.settleLocked(ctx)
-	}
-	if b.ended != nil {
-		b.ended()
+	} else {
+		b.telemetry[host] = sample
 	}
 }
 
@@ -1992,8 +2163,17 @@ func gateSliceCPUPercent(prev, cur hostSample) float64 {
 	if !prev.read || !cur.read {
 		return 0
 	}
+	// Only two legacy reports use broker time. Never splice a destination
+	// counter interval onto a legacy baseline, or vice versa.
 	elapsed := cur.at.Sub(prev.at)
-	if elapsed <= 0 || cur.state.CPUs <= 0 || cur.state.GateSliceCPUUsec < prev.state.GateSliceCPUUsec {
+	current, old := cur.state.Sample, prev.state.Sample
+	if !legacyGateReport(current) || !legacyGateReport(old) {
+		if !sameCounters(current, old) {
+			return 0
+		}
+		elapsed = current.Observed.AsTime().Sub(old.Observed.AsTime())
+	}
+	if elapsed.Microseconds() <= 0 || cur.state.CPUs <= 0 || cur.state.GateSliceCPUUsec < prev.state.GateSliceCPUUsec {
 		return 0
 	}
 	used := cur.state.GateSliceCPUUsec - prev.state.GateSliceCPUUsec
@@ -2051,7 +2231,7 @@ func (b *Broker) runningLocked() []Running {
 	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
-		if b.admitKind(run.req) == "" {
+		if b.admitKind(run.req) == "" || b.replacedLocked(run) {
 			continue
 		}
 		machine := b.countedOnLocked(run, live)
@@ -2151,7 +2331,9 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		if kind != "" {
 			unsampled = b.unsampledOfLocked(entry)
 		}
+		candidates, pending := b.capacityDemandLocked(entry, candidates)
 		views = append(views, Waiting{
+			capacityPending: pending, RemoteOnly: entry.req.RemoteOnly,
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
@@ -2201,6 +2383,14 @@ func (b *Broker) prepareLocked(ctx context.Context, reserved Member) {
 // that grants it again, and any other store error fails the request and leaves its members free.
 func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	queued := b.queuedLocked(assignment.Request)
+	// Revalidate before the first durable change, still under the placement lock.
+	if queued == nil || b.closed {
+		return
+	}
+	if !b.capacityAssignmentLocked(queued, assignment.Placed) {
+		queued.reason = WaitCapacity
+		return
+	}
 	id := rand.Text()
 	stored := make([]store.GrantMember, 0, len(assignment.Members))
 	for _, m := range assignment.Members {
@@ -2236,8 +2426,13 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		member.project = queued.req.Project
 	}
 	queued.grant = &Grant{
-		ID: id, Members: assignment.Members, Expected: queued.expected, QueuedAt: queued.queuedAt, GrantedAt: granted,
-		Placed: assignment.Placed,
+		Provenance: proto.CloneOf(queued.req.Provenance),
+		ID:         id,
+		Members:    assignment.Members,
+		Expected:   queued.expected,
+		QueuedAt:   queued.queuedAt,
+		GrantedAt:  granted,
+		Placed:     assignment.Placed,
 	}
 	queued.placed = assignment.Placed
 	queued.grantedAt = granted
@@ -2273,9 +2468,14 @@ func (b *Broker) clientStartOf(ctx context.Context, req Request) int64 {
 	return start
 }
 
-// queuedLocked returns the queued request with id, which Plan named.
+// queuedLocked returns the queued request Plan named, or nil if it has already left.
 func (b *Broker) queuedLocked(id string) *waiter {
-	return b.waiting[slices.IndexFunc(b.waiting, func(entry *waiter) bool { return entry.id == id })]
+	for _, entry := range b.waiting {
+		if entry.id == id {
+			return entry
+		}
+	}
+	return nil
 }
 
 // failLocked ends the queued request queued with err, which its Acquire returns.
@@ -2292,7 +2492,7 @@ func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
 	queuedNow := slices.Contains(b.waiting, queued)
 	b.waiting = slices.DeleteFunc(b.waiting, func(entry *waiter) bool { return entry == queued })
 	b.unwatchLocked(queued)
-	if !queuedNow || queued.req.Kind == "" {
+	if b.Ruled() || !queuedNow || queued.req.Kind == "" {
 		return
 	}
 	if err := b.store.RemoveFleetWait(ctx, fleetWaitKey(queued.req)); err != nil {
@@ -2307,10 +2507,21 @@ func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
 // is then reconsidered. After Close it changes nothing and returns ErrClosed, so stored grants stay for the next broker.
 func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.closed {
+		b.mu.Unlock()
 		return ErrClosed
 	}
+	// End the stream under the protocol that owns it. A reattached grant
+	// carries its reservation even when its original request predates rulings.
+	if queued.req.Fleet != nil || (queued.grant != nil && queued.grant.Fleet != nil) {
+		reasons, err := b.endStreamLocked(ctx, queued)
+		b.mu.Unlock()
+		if err == nil {
+			b.notify(ctx, reasons)
+		}
+		return errors.Join(cause, err)
+	}
+	defer b.mu.Unlock()
 	var endErr error
 	switch {
 	case queued.grant != nil:
@@ -2381,6 +2592,8 @@ func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
 	queued.afterLoss = b.takeLossLocked(queued.grant.ID, queued.waitedFor)
 	queued.req.GrantID = queued.grant.ID
 	queued.grant = nil
+	queued.restored = false
+	queued.permits = nil
 	queued.stopping = false
 	queued.stopMembers = nil
 	queued.ruling = nil
@@ -2483,4 +2696,85 @@ func settledState(op operation, prior MemberState, outcome Outcome) MemberState 
 	default:
 		return Unavailable
 	}
+}
+
+// requestSize keeps measured costs and machine placement, and fills only missing dimensions.
+// A utilization measurement is not a count of physical devices.
+func requestSize(req Request, expected Expectation) Expectation {
+	provenance := req.Provenance
+	if provenance == nil && req.Submitted == nil {
+		return startingOf(req.Starting, expected)
+	}
+	if provenance == nil {
+		provenance = new(fleetv1.FleetProvenance)
+	}
+	if provenance.Sizing == nil {
+		fleet.Size(&fleetv1.FleetRequest{Provenance: provenance, Submitted: req.Submitted, Prior: req.Prior})
+	}
+	dimensions := provenance.Sizing
+	applyHistoryAndFloors(provenance, expected, req.Starting)
+	expected.PeakBytes = dimensions.GetRamBytes()
+	expected.VRAMBytes = dimensions.GetVramBytes()
+	expected.GPU = max(expected.GPU, req.Starting.GPU, float64(dimensions.GetGpuCount()))
+	if dimensions.CpuCores != nil && (!expected.Measured || expected.Cores() != dimensions.GetCpuCores()) {
+		expected.CPUUsec = int64(math.Round(dimensions.GetCpuCores() * startingWorkUsec))
+		expected.WorkUsec = startingWorkUsec
+	}
+	expected.Measured = expected.Measured || !req.Starting.IsZero() || proto.Size(dimensions) > 0
+	return expected
+}
+
+func applyHistoryAndFloors(provenance *fleetv1.FleetProvenance, expected Expectation, floor Requirement) {
+	const cpuKey, ramKey, vramKey = "cpu_cores", "ram_bytes", "vram_bytes"
+	const history, minimum, processHistory = "history", "minimum", "process_history"
+	dimensions := provenance.Sizing
+	if provenance.SizingSources == nil {
+		provenance.SizingSources = map[string]string{}
+	}
+	if expected.Measured {
+		// The older process ledger is not an execution sample from the same
+		// environment. Keep its admission sizing where no comparable figure
+		// or pinned floor is available; never present it as a prior pair.
+		canFill := func(name string) bool {
+			source := provenance.SizingSources[name]
+			return source != history && source != minimum
+		}
+		if canFill(cpuKey) {
+			dimensions.CpuCores = proto.Float64(expected.Cores())
+			provenance.SizingSources[cpuKey] = processHistory
+		}
+		if canFill(ramKey) {
+			dimensions.RamBytes = proto.Int64(expected.PeakBytes)
+			provenance.SizingSources[ramKey] = processHistory
+		}
+		if expected.VRAMBytes > 0 && canFill(vramKey) {
+			dimensions.VramBytes = proto.Int64(expected.VRAMBytes)
+			provenance.SizingSources[vramKey] = processHistory
+		}
+	}
+
+	if floor.Cores > dimensions.GetCpuCores() {
+		dimensions.CpuCores = &floor.Cores
+		provenance.SizingSources[cpuKey] = minimum
+	}
+	if floor.MemBytes > dimensions.GetRamBytes() {
+		dimensions.RamBytes = &floor.MemBytes
+		provenance.SizingSources[ramKey] = minimum
+	}
+	if floor.VRAMBytes > dimensions.GetVramBytes() {
+		dimensions.VramBytes = &floor.VRAMBytes
+		provenance.SizingSources[vramKey] = minimum
+	}
+}
+
+// comparisonText is a bounded projection for the host and fleet judges, with no raw telemetry.
+func (req Request) comparisonText() string {
+	if req.Provenance == nil {
+		return ""
+	}
+	text := fmt.Sprintf("Submitted %s; sizing sources %v.", req.Submitted, req.Provenance.SizingSources)
+	if len(req.Prior) > 0 {
+		text += " Prior " + fleet.PairText(req.Prior[0])
+	}
+	return text + "\n"
 }

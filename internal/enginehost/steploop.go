@@ -1299,18 +1299,18 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 // A run that cannot be read is an error, with the holder directory it left for the caller to clear.
 func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (store.StepCheck, string, string, error) {
 	r.roundCommit = commit
+	result, err := r.runDoneGate(ctx, round)
 	for {
 		// A failed run returns the zero gateResult, so there is no holder to clear.
-		result, err := r.runDoneGate(ctx, round)
 		if err != nil {
 			return store.StepCheck{}, result.Holder, "", fmt.Errorf("run gate of step %s: %w", r.id, err)
 		}
 		// The gate has ended, so the return's checks are what runs next, and the stage moves back to checks.
 		r.setStage(store.StepStageChecks)
 		check := stepLoopGateCheck(round, result, r.gateLimit)
-		record, err := stepGateRecord(r.gateName, r.gateSource, r.gate, result.Members)
-		if err != nil {
-			return store.StepCheck{}, result.Holder, "", fmt.Errorf("record gate of step %s: %w", r.id, err)
+		record, recordErr := stepGateRecord(r.gateName, r.gateSource, r.gate, result.Members)
+		if recordErr != nil {
+			return store.StepCheck{}, result.Holder, "", fmt.Errorf("record gate of step %s: %w", r.id, recordErr)
 		}
 		check.Detail = record + check.Detail
 		rerun, note := r.triageGate(ctx, round, commit, check, result)
@@ -1322,6 +1322,7 @@ func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (s
 					err,
 				)
 			}
+			result, err = r.rerunDoneGate(ctx, round, result)
 			continue
 		}
 		if !check.OK {
@@ -1455,6 +1456,23 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, v
 	return checks, gateDir, note, true
 }
 
+// A triaged failure is still the same step round. Keep its original pins,
+// arrival and attempt rather than reconstructing a new request from HEAD.
+func (r *stepRun) rerunDoneGate(ctx context.Context, round int, last gateResult) (gateResult, error) {
+	if !FleetRuled(r.pools) {
+		return r.runDoneGate(ctx, round)
+	}
+	course := last.course
+	if course == nil {
+		return gateResult{}, errGateLost
+	}
+	if err := course.reoffer(ctx, last.grant, "triage rerun", ""); err != nil {
+		return gateResult{}, err
+	}
+	result, err := runGrantedGateAttempts(ctx, course.pools, course)
+	return course.end(ctx, result, err)
+}
+
 // runDoneGate runs the gate of round once, under the step's gate session (stepGateSession). A gate the restored row
 // stores as running in round is re-adopted from its grant and the holder the row names, and its exit is the result, so
 // that gate is not run again. A gate that exits store.EnvironmentExit is not run again here: its check fails as a
@@ -1465,17 +1483,21 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, v
 // the step's host load is read through hostLoad. A re-adopted gate is entered the same way.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := r.doneGateRun(round)
+	run.Started = func(ctx context.Context, grantID, dir string) error {
+		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
+		return r.commitGateStart(ctx, gate)
+	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
 		run.Name = filepath.Base(restored.Holder)
+		run.work.stepHolder = restored.Holder
+		if !FleetRuled(r.pools) {
+			run.Started = nil
+		}
 		// A holder an older orreryd launched keeps the default tail, and its exit record does not say which it kept, so
 		// a re-adopted gate's tails are redacted as cut from the default size: at worst a long tail loses its first line.
 		run.Tail = gateTailDefault
 		return readoptGrantedGate(ctx, r.pools, r.grant, run, restored.Grant)
-	}
-	run.Started = func(ctx context.Context, grantID, dir string) error {
-		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
-		return r.commitGateStart(ctx, gate)
 	}
 	return runGrantedGate(ctx, r.pools, r.grant, run)
 }
@@ -1485,7 +1507,8 @@ func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error
 // gateMoveOf).
 func (r *stepRun) doneGateRun(round int) gateRun {
 	return gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
+		placement: r.store,
+		Argv:      r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
 		Tail:   stepGateLogTail,
 		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},

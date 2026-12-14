@@ -223,7 +223,7 @@ func TestLimitQuestionChoicesOfferAccountsFailoverMayNotTake(t *testing.T) {
 
 	f := newLQFixture(t)
 	f.limitGroup()
-	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", 0, 0.3))
+	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", lqReset, 0.3))
 	state, err := f.questions.state(t.Context())
 	if err != nil {
 		t.Fatalf("state: %v", err)
@@ -249,7 +249,7 @@ func TestLimitQuestionChoicesOfferUngroupedAccountWithHeadroom(t *testing.T) {
 
 	f := newLQFixture(t)
 	f.limitGroup()
-	f.readings.rows = append(f.readings.rows, lqReading("lq-solo", "allowed", 0, 0.3))
+	f.readings.rows = append(f.readings.rows, lqReading("lq-solo", "allowed", lqReset, 0.3))
 	state, err := f.questions.state(t.Context())
 	if err != nil {
 		t.Fatalf("state: %v", err)
@@ -265,6 +265,20 @@ func TestLimitQuestionChoicesOfferUngroupedAccountWithHeadroom(t *testing.T) {
 	}
 	if got := questions[0].Choices; !slices.Equal(got, want) {
 		t.Fatalf("choices = %+v, want %+v", got, want)
+	}
+}
+
+func TestLimitQuestionUnknownResetNotOffered(t *testing.T) {
+	t.Parallel()
+
+	f := newLQFixture(t)
+	f.limitGroup()
+	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", 0, 0.3))
+	f.questions.check(t.Context())
+	err := f.questions.Answer(t.Context(), "lq-limited", lqReset, "lq-other")
+	t.Logf("unknown reset: lq-other answer=%v, stored=%v, closed=%v", err, f.answers.stored, f.route.seen)
+	if !errors.Is(err, accountroute.ErrChoiceNotOffered) || len(f.answers.stored) != 0 || len(f.route.seen) != 0 {
+		t.Fatal("an unknown reset must not offer lq-other, store an answer or close the notice")
 	}
 }
 
@@ -344,7 +358,7 @@ func TestLimitQuestionAnswerStoresChoiceAndClosesNotice(t *testing.T) {
 
 	f := newLQFixture(t)
 	f.limitGroup()
-	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", 0, 0.3))
+	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", lqReset, 0.3))
 	f.questions.check(t.Context())
 	if err := f.questions.Answer(t.Context(), "lq-limited", lqReset, "lq-other"); err != nil {
 		t.Fatalf("Answer: %v", err)
@@ -396,7 +410,7 @@ func TestLimitQuestionAnswerRefusedWhenWithdrawn(t *testing.T) {
 
 	f := newLQFixture(t)
 	f.limitGroup()
-	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", 0, 0.3))
+	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", lqReset, 0.3))
 	f.questions.check(t.Context())
 	f.clock.now = time.Unix(lqReset, 0)
 	err := f.questions.Answer(t.Context(), "lq-limited", lqReset, "lq-other")
@@ -435,7 +449,7 @@ func TestLimitQuestionAnswerThroughAccountsService(t *testing.T) {
 
 	f := newLQFixture(t)
 	f.limitGroup()
-	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", 0, 0.3))
+	f.readings.rows = append(f.readings.rows, lqReading("lq-other", "allowed", lqReset, 0.3))
 	f.questions.check(t.Context())
 	client := accountTestServe(t, &Accounts{Questions: f.questions})
 

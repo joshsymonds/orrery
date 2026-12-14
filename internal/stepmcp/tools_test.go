@@ -425,10 +425,12 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"failure_get",
 		"failure_list",
 		"failure_set",
+		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"run_estimates",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -436,6 +438,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"step_start",
 		"step_status",
 		"step_stop",
+		"warden_board",
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, want) {

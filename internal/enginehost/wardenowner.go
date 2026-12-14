@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
@@ -101,9 +102,22 @@ occurrence to that record. The ledger alerts no one. So when a fault you have al
 stops work, tell the owner under that fault's cause in place of reporting it again.
 `
 
+const noticeWordsBytes = 240
+
 // wardenNoticeText returns the text of a warden's notice: its words, then the board they are told with.
 func wardenNoticeText(words, board string) string {
-	return words + "\n" + board
+	return JudgeText(words, noticeWordsBytes) + "\n" + JudgeText(board, judgeBoardBytes)
+}
+
+// Keep distinct long causes distinct without exposing their secret or truncated suffix.
+func noticeCause(cause string) string {
+	shown := JudgeText(cause, judgeLabelBytes)
+	if shown == cause {
+		return cause
+	}
+	// A judge can repeat the displayed cause verbatim. Keep the fingerprint inside the same bound.
+	const suffixBytes = 2 + sha256.Size*2
+	return fmt.Sprintf("%s #%x", JudgeText(cause, judgeLabelBytes-suffixBytes), sha256.Sum256([]byte(cause)))
 }
 
 // wardenToldWords returns the words of the notice text, which ends with a board whose head is head: the text before the
@@ -140,7 +154,7 @@ func wardenToldText(told WardenTold, standing bool, head string) string {
 // wardenReports returns the faults the warden named name reported under repository that the failure ledger holds open
 // or fixing, the most recently reported first. A ledger that cannot be read is kept as its error.
 func wardenReports(ctx context.Context, ledger WardenLedger, repository, name string) WardenReports {
-	head := name + ": "
+	head := JudgeText(name, judgeLabelBytes) + ": "
 	items, err := ledger.FailureItems(ctx, store.FailureFilter{Repository: repository, Search: head})
 	if err != nil {
 		return WardenReports{Err: err.Error()}
@@ -199,9 +213,11 @@ func wardenReportsText(repository, name string, reports WardenReports) string {
 func wardenFault(name string, row store.StepRow, cause, words, board string) store.FailureRecord {
 	return store.FailureRecord{
 		Repository: row.Workspace, Source: row.ID, Commit: row.Revision, Ruling: store.FailureRulingWarden,
-		KeyLines: strings.TrimSpace(board),
+		KeyLines: strings.TrimSpace(JudgeText(board, judgeBoardBytes)),
 		Identity: store.FailureIdentity{
-			Sign: name + ": " + cause, Kind: store.FailureKindOther, Description: words,
+			Sign:        JudgeText(name, judgeLabelBytes) + ": " + noticeCause(cause),
+			Kind:        store.FailureKindOther,
+			Description: JudgeText(words, noticeWordsBytes),
 		},
 	}
 }

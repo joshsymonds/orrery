@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -28,6 +31,7 @@ var ErrCommandRunNotFound = errors.New("command run not found")
 // CommandRun is one command run as the store keeps it: what `orrery command run` asked orreryd to run, for whom and
 // where, and the grant and machine it was launched on. ID is the run's row id; the run's command id is "c" and ID.
 type CommandRun struct {
+	Signal *fleetv1.FleetRequest // submission, inserted atomically with a new run
 	// ID is the run's row id, set by AddCommandRun.
 	ID int64
 	// Caller is the orrery name of the caller that asked for the run, and Host is the engine host it was asked of.
@@ -99,6 +103,18 @@ func (s *Store) AddCommandRun(ctx context.Context, run CommandRun) (int64, error
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert command run in %s: %w", run.Repository, insertErr)
+		}
+		if request := run.Signal; request != nil {
+			work := strconv.FormatInt(id, 10)
+			request.RequestId = "c" + work
+			request.Keys = []*fleetv1.FleetWorkKey{
+				{
+					Repository: request.Provenance.Project,
+					Kind:       fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND,
+					WorkId:     work,
+				},
+			}
+			return submitSignal(ctx, queries, request)
 		}
 		return nil
 	})
