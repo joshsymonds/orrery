@@ -54,6 +54,8 @@ func normalizeArgv(t *testing.T, line string) string {
 	if err != nil {
 		t.Fatalf("find the holder binary: %v", err)
 	}
+	// Compare the historical launch apart from the separately asserted edit hook.
+	line = strings.Replace(line, ","+postEdit(bin), "", 1)
 	return strings.ReplaceAll(line, bin, holderPlaceholder)
 }
 

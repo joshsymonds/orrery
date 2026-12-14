@@ -65,7 +65,7 @@ func Defaults() []Entry {
 					"that another task's change relies on.",
 			},
 			Prompt: new(integrationRole),
-			Model:  new("chatgpt/astra"),
+			Model:  new("gpt-6.3-astra"), Harness: new("codex"),
 			Effort: new("medium"),
 			Tools:  readOnlyTools(),
 			Verify: new(true),

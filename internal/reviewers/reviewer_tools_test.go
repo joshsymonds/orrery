@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestDefaultReviewerToolsCompiled asserts each default reviewer's compiled agent runs under exactly Read, Bash and
+// TestDefaultReviewerToolsCompiled asserts each Claude reviewer's compiled agent runs under exactly Read, Bash and
 // StructuredOutput: the tools the defaults name, with StructuredOutput added because a review step returns its verdict
 // through it. Grep and Glob are absent from the list.
 func TestDefaultReviewerToolsCompiled(t *testing.T) {
@@ -33,6 +33,12 @@ func TestDefaultReviewerToolsCompiled(t *testing.T) {
 		}
 		if def.Model != r.Model || def.Effort != r.Effort || def.Prompt != r.Prompt {
 			t.Errorf("%s: gate definition does not match the reviewer's model, effort and prompt: %s", r.Name, agents)
+		}
+		if r.Harness == "codex" {
+			if def.Tools != nil {
+				t.Errorf("%s: unexpected Claude tools", r.Name)
+			}
+			continue
 		}
 		if !slices.Equal(def.Tools, want) {
 			t.Errorf("%s: compiled tools = %q, want %q", r.Name, def.Tools, want)

@@ -165,7 +165,7 @@
           withRoles = homeFor {
             package = orrery;
             roles = {
-              director.harness = "claude";
+              director.harness = "codex";
               writer = {
                 harness = "claude";
                 model = "chatgpt/astra";

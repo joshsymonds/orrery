@@ -320,10 +320,10 @@ in
         lib.types.submodule {
           options = {
             harness = lib.mkOption {
-              type = lib.types.enum [ "claude" ];
+              type = lib.types.enum [ "claude" "codex" ];
               example = "claude";
               description = ''
-                Harness the role's sessions run through. `claude` is the only harness orrery runs. Required.
+                Harness the role's sessions run through. Required.
               '';
             };
 

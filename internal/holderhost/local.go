@@ -93,8 +93,19 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		return nil, fmt.Errorf("find claude: %w", err)
 	}
 	settings, err := l.settings(ctx, spec)
+	if err == nil {
+		var binary string
+		binary, err = holder.Binary("")
+		if err == nil {
+			home, homeErr := StampHome(l.cfg.Environ)
+			if homeErr != nil {
+				return nil, fmt.Errorf("language settings home: %w", homeErr)
+			}
+			settings, err = stamp.LanguageSettings(settings, binary, home, spec.Dir, spec.ReadOnly)
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Claude settings: %w", err)
 	}
 	var mcp string
 	if spec.Step {
@@ -121,7 +132,10 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		Name:               spec.Session,
 		HolderScope:        l.cfg.Scope,
 		StateDir:           l.cfg.StateDir,
-		Environ:            l.cfg.Environ,
+		Environ: append(
+			l.cfg.Environ[:len(l.cfg.Environ):len(l.cfg.Environ)],
+			"ORRERY_LANGUAGE_ROOT="+spec.Dir,
+		),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)

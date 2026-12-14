@@ -3067,6 +3067,12 @@ func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model str
 	if err != nil {
 		m.tellDirectorCause(ctx, id, dir, err)
 	}
+	if harness == "" || model != "" {
+		harness, model, err = roles.RouteLaunch(m.getenv, harness, cmp.Or(model, role.Model))
+		if err != nil {
+			return spawnSpec{}, fmt.Errorf("director routing: %w", err)
+		}
+	}
 	harness = cmp.Or(harness, role.Harness, roles.HarnessClaude)
 	if checkErr := roles.CheckHarness(harness); checkErr != nil {
 		return spawnSpec{}, fmt.Errorf("director: %w", checkErr)

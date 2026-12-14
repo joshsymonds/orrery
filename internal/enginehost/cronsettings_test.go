@@ -60,9 +60,17 @@ func cronSettingsArg(t *testing.T, args string) string {
 
 // cronSettingsWant returns the --settings JSON of a headless session: the env object text env, which is omitted when
 // it is "", and the cron hook that runs orrery.
+func postEdit(orrery string) string {
+	return `"PostToolUse":[{"hooks":[{"command":"'` + orrery + `' language-hook","type":"command"}],"matcher":"Edit|Write|MultiEdit"}]`
+}
+
+func editSettings(base, orrery string) string {
+	return strings.TrimSuffix(base, "}") + `,"hooks":{` + postEdit(orrery) + "}}"
+}
+
 func cronSettingsWant(env, orrery string) string {
 	hooks := `"hooks":{"PreToolUse":[{"matcher":"CronCreate|CronDelete|CronList","hooks":[{"type":"command",` +
-		`"command":"'` + orrery + `' hook cron","timeout":10,"onFailure":"block"}]}]}`
+		`"command":"'` + orrery + `' hook cron","timeout":10,"onFailure":"block"}]}],` + postEdit(orrery) + "}"
 	if env == "" {
 		return "{" + hooks + "}"
 	}
@@ -182,7 +190,7 @@ func TestCronTakeoverStepGetsNoHook(t *testing.T) {
 	if err := json.Unmarshal([]byte(cronSettingsArg(t, line)), &settings); err != nil {
 		t.Fatalf("decode step --settings: %v", err)
 	}
-	if hooks, ok := settings["hooks"]; ok {
-		t.Fatalf("step --settings carries hooks %s, want none", hooks)
+	if hooks := settings["hooks"]; string(hooks) != "{"+postEdit(testOrrery(t))+"}" {
+		t.Fatalf("step --settings carries hooks %s, want only edit diagnostics", hooks)
 	}
 }

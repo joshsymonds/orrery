@@ -149,8 +149,8 @@ func TestStepInLinkedWorktreeOfStampedCheckoutPassesStampSettings(t *testing.T) 
 	if len(args) != 1 {
 		t.Fatalf("fake claude starts = %q, want one", args)
 	}
-	want := stampStepSettings(home)
-	if !hasFlagValue(args[0], "--settings", want) {
+	want := editSettings(stampStepSettings(home), testOrrery(t))
+	if cronSettingsArg(t, args[0]) != want {
 		t.Fatalf("step args = %q, want --settings %s", args[0], want)
 	}
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
+	"github.com/joshsymonds/orrery/internal/language"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/picker"
@@ -373,6 +374,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	getenv func(string) string) error {
 	name, args := rest[0], rest[1:]
 	switch name {
+	case "language-hook":
+		return errors.Join(language.Hook(ctx, getenv("ORRERY_LANGUAGE_ROOT"), stdin, stdout))
 	case "hook":
 		runHook(opts, args, stdin, stdout, stderr, getenv)
 		return nil

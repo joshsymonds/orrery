@@ -198,6 +198,19 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 			return spawnSpec{}, err
 		}
 	}
+	current := role.Harness
+	role.Harness, role.Model, err = roles.RouteLaunch(m.getenv, current, role.Model)
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
+	}
+	if role.Harness != current && step.Agents != "" {
+		var defs map[string]roles.Inline
+		if err = json.Unmarshal([]byte(step.Agents), &defs); err != nil {
+			return spawnSpec{}, fmt.Errorf("native step definition: %w", err)
+		}
+		original := defs[step.Agent]
+		role.Prompt, role.Tools, role.DisallowedTools = original.Prompt, original.Tools, original.DisallowedTools
+	}
 	sp := spawnSpec{
 		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
 		harness: role.Harness, model: role.Model, effort: role.Effort,
