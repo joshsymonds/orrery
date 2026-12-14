@@ -65,7 +65,8 @@ func TestFleetR9_GuardedLauncher(t *testing.T) {
 		view := applyBinding(s, initial, fleet.CapacityLaunch)
 		p.change = func(obs *fleet.CapacityObservation) { obs.Target.ProviderID = "different" }
 		view = applyBinding(s, view, fleet.CapacityRetire)
-		if !view.Snapshot.Draining || view.Snapshot.Pending == nil || p.checked != 2 || s.purchases != 1 || s.retired != 0 {
+		if !view.Snapshot.Draining || view.Snapshot.Pending == nil || p.checked != 2 || s.purchases != 1 ||
+			s.retired != 0 {
 			t.Fatal("changed provider identity accepted")
 		}
 	})

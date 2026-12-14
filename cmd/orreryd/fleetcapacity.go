@@ -56,7 +56,12 @@ func (h *sessionHost) startFleet(ctx context.Context, controller string, st *sto
 	}
 	launcher := provider.Launcher
 	if launcher == nil {
-		logger.InfoContext(ctx, "fleet observation only: no authorized adapter after restore", "provider", inputs.unavailable)
+		logger.InfoContext(
+			ctx,
+			"fleet observation only: no authorized adapter after restore",
+			"provider",
+			inputs.unavailable,
+		)
 		return
 	}
 	pin := launcher.Authority
@@ -98,8 +103,11 @@ func restoreBinding(
 		head = history.Entries[len(history.Entries)-1].After
 		if pin.Slot == "" {
 			class, _ := classNamed(classes, head.Class)
-			*inputs = capacityInputs{unavailable: inputs.unavailable, authority: enginehost.CapacityAuthority{Slot: head.Slot,
-				Class: fleet.Class{Name: head.Class, Launcher: head.Launcher, Reach: class.Reach}}}
+			*inputs = capacityInputs{
+				unavailable: inputs.unavailable,
+				authority: enginehost.CapacityAuthority{Slot: head.Slot,
+					Class: fleet.Class{Name: head.Class, Launcher: head.Launcher, Reach: class.Reach}},
+			}
 		}
 		if pin.Slot != head.Slot || pin.Class.Name != head.Class || pin.Class.Launcher != head.Launcher {
 			return head, false
