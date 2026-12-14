@@ -74,7 +74,10 @@ func (f *exportRig) buildFixture(_ context.Context, dir string, _ Runtime, i Bui
 	if err := os.Chmod(path, 0555); err != nil {
 		return err
 	}
-	return evaluate(dir, i, func(_ io.Reader, argv ...string) ([]byte, error) {
+	if err := os.Chmod(filepath.Dir(path), 0555); err != nil {
+		return err
+	}
+	if err := evaluate(dir, i, func(_ io.Reader, argv ...string) ([]byte, error) {
 		switch strings.Join(argv, " ") {
 		case "/bin/devenv --offline --no-eval-cache print-dev-env":
 			return []byte("export PATH\nPATH='/nix/store/bash/bin'\nout='/nix/store/bash'\n"), nil
@@ -83,7 +86,17 @@ func (f *exportRig) buildFixture(_ context.Context, dir string, _ Runtime, i Bui
 		default:
 			return nil, errors.New("unexpected evaluation")
 		}
-	})
+	}); err != nil {
+		return err
+	}
+	info, err := os.Stat(filepath.Join(dir, "export", i.Bash))
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm() != 0555 {
+		return errors.New("requisite mode changed during isolation")
+	}
+	return nil
 }
 
 func (f *exportRig) exchange(

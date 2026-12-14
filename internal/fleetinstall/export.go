@@ -891,6 +891,30 @@ func privateNix(
 	return out, nil
 }
 
+// Moving a directory between parents updates its ".." entry. Give the
+// private builder write access only for the move, before measuring the tree.
+func moveRequisite(src, dst string) (retErr error) {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return fmt.Errorf("inspect requisite: %w", err)
+	}
+	if info.IsDir() && info.Mode().Perm()&0200 == 0 {
+		dir, err := os.Open(src)
+		if err != nil {
+			return fmt.Errorf("open requisite: %w", err)
+		}
+		defer func() { retErr = errors.Join(retErr, dir.Close()) }()
+		if err := dir.Chmod(info.Mode().Perm() | 0200); err != nil {
+			return fmt.Errorf("allow requisite move: %w", err)
+		}
+		defer func() { retErr = errors.Join(retErr, dir.Chmod(info.Mode().Perm())) }()
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("move requisite: %w", err)
+	}
+	return nil
+}
+
 func restrictStore(dir string, seed BuildInputs, snapshot []byte, paths []string) error {
 	root := filepath.Join(dir, "export")
 	bin := filepath.Join(root, "bin")
@@ -911,7 +935,7 @@ func restrictStore(dir string, seed BuildInputs, snapshot []byte, paths []string
 			return errExport
 		}
 		name := filepath.Base(path)
-		if err = os.Rename(filepath.Join(src, name), filepath.Join(store, name)); err != nil {
+		if err = moveRequisite(filepath.Join(src, name), filepath.Join(store, name)); err != nil {
 			return fmt.Errorf("isolate requisite: %w", err)
 		}
 	}
