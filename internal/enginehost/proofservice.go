@@ -58,7 +58,7 @@ func (s *proofService) Get(
 	if err != nil {
 		return nil, proofError(err)
 	}
-	if page == nil {
+	if page == nil || !proof.ContextAnswered(req.Msg, page) {
 		return nil, proofError(proof.ErrUnavailable)
 	}
 	if err = proof.CheckVersion(page.GetVersion()); err != nil {
@@ -80,7 +80,15 @@ func checkProofQuery(msg *v1.ProofsGetRequest) error {
 	if msg.GetContinuation() != "" && msg.GetSnapshot() == "" {
 		return proof.ErrStale
 	}
+	return checkProofSelector(msg)
+}
+
+func checkProofSelector(msg *v1.ProofsGetRequest) error {
 	switch msg.GetSelector().(type) {
+	case *v1.ProofsGetRequest_Context:
+		if msg.GetContext().GetSection() == "" {
+			return proof.ErrInvalid
+		}
 	case *v1.ProofsGetRequest_RecordId:
 		if msg.GetRecordId() == "" {
 			return proof.ErrInvalid

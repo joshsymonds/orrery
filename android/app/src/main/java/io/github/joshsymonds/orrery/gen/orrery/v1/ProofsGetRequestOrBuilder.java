@@ -159,6 +159,17 @@ public interface ProofsGetRequestOrBuilder extends
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector getArtifact();
 
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   * @return Whether the context field is set.
+   */
+  boolean hasContext();
+  /**
+   * <code>.orrery.v1.ProofsGetRequest.ContextSelector context = 13 [json_name = "context"];</code>
+   * @return The context.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ContextSelector getContext();
+
   public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.RootCase getRootCase();
 
   public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.SelectorCase getSelectorCase();

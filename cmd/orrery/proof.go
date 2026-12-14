@@ -31,6 +31,8 @@ func proofTrace(ctx context.Context, client orreryv1connect.ProofsClient, args [
 		query.PageSize = uint32(n)
 		return nil
 	})
+	flags.StringVar(&query.Context, "context", "", "proof context section")
+	flags.StringVar(&query.Focus, "focus", "", "opaque context entry key")
 	flags.StringVar(&query.RecordID, "record-id", "", "exact record")
 	flags.StringVar(&query.LinkID, "link-id", "", "exact edge")
 	flags.StringVar(&query.Links, "links", "", "neighbors of record")

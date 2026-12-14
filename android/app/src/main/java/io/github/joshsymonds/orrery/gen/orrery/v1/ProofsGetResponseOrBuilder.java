@@ -87,4 +87,15 @@ public interface ProofsGetResponseOrBuilder extends
    * @return The artifact.
    */
   com.google.protobuf.ByteString getArtifact();
+
+  /**
+   * <code>.orrery.v1.ProofsGetResponse.ContextPage context = 8 [json_name = "context"];</code>
+   * @return Whether the context field is set.
+   */
+  boolean hasContext();
+  /**
+   * <code>.orrery.v1.ProofsGetResponse.ContextPage context = 8 [json_name = "context"];</code>
+   * @return The context.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse.ContextPage getContext();
 }

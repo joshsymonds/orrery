@@ -237,3 +237,55 @@ receipt or an explicit contract version and Plan for history. A `legacy_run` sum
 read-only projection of the original run and any filing-time delivery link. Runs without such
 a link appear only under their Change. The summary is not an observation or another charge;
 it assigns no task slot, measurement, independent judgment or missing agreement provenance.
+
+## Scoped judgment context
+
+Use the same v1 reader and authenticated Access. For example, the tool arguments
+`{"change":"web","requirement":"R1","context":"claims","focus":"k"}` select
+`context: {section: "claims", focus: "k"}` on Proofs.Get. The equivalent plan trace flags
+are `--context claims --focus k`. Omit focus for a section page. Start with section
+`index` for compact role context. Follow opaque entry keys and related keys within the
+same root, requirement and snapshot. Keep the entire selector when continuing a page.
+Context excludes record, link, neighborhood and artifact selectors. An omitted selector
+still reads the ordinary proof index.
+
+A context page and each entry report availability and a reason. Success here means the
+fact was available. Unknown, unavailable, missing, partial and unspecified facts cannot
+establish coverage. A reader must reauthorize every referenced scope and keep output
+bytes behind the existing artifact selector. Keys and model claims confer no authority.
+An unsupported section or absent implementation must fail explicitly. The staged store
+returns unavailable. Even a successful v1 reply without the requested context page is
+unavailable, since an older server may ignore the selector.
+
+Each entry binds its fact to the resolved consumer and scope. Read exact claim text
+with its source and agreement in `claims`. In `comparisons`, distinguish the original
+base from the stored base and identify the candidate, resolution and tree on each side
+of the review. An omitted diff is unknown, while a present empty diff is measured.
+Use `dependencies` for input identities and provenance, `gates` for versioned definitions
+and obligations, and `coverage` for basis, members and gaps. Use `observations` and
+`applicability` for exact records, `invalidation` for changed inputs and reasons, and
+`history` for failures and costs keyed to the observation, manifest and gate version.
+An absent measurement stays unknown even when another dimension has a measured zero.
+
+## Internal judgments
+
+A ContextBuilder receives the reader, current access, role and pinned query. Give the
+role the owner's dated priorities and a compact index. Fetch exact claims and evidence
+before deciding. Selector and WitnessReviewer are independent calls. A controlled
+implementation may supply structured returns using the same inputs as a model.
+RecordedObservation joins the immutable observation, attempt, manifest and any receiving
+applicability result. Keep requested overlays separate from actual operations, modes
+and content digests. Never infer application from a request.
+
+Selection returns reasoned dispositions by obligation, proposed execution batches and
+any recovery requests. Review identifies each assertion by expectation record and full
+receiver, including present primary slot zero or a distinct positive additional slot.
+Preservation and already-satisfied cases still cite observations. Return separate
+execution and assertion verdicts with their own reasons, uncertainties and evidence
+for every receiver. Neither an exit status nor another receiver's verdict settles a claim.
+
+Treat returns as proposals. The trusted caller verifies identities and authority, binds
+the actor, and uses Appender with the existing request, decision and result records.
+Recovery starts a separate request with the affected consumers, attempt, generation
+and observations. An unavailable judge returns ErrUnavailable and no proposal. Missing
+or invalid answers grant no credit. These interfaces activate no workflow or remote write.

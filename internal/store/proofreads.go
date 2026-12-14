@@ -95,6 +95,8 @@ func proofSelector(req *v1.ProofsGetRequest) error {
 	switch req.Selector.(type) {
 	case nil:
 		return nil
+	case *v1.ProofsGetRequest_Context:
+		return proof.ErrUnavailable
 	case *v1.ProofsGetRequest_Links:
 		if req.GetLinks().GetRecordId() != "" {
 			return nil

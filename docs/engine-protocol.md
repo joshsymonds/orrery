@@ -420,6 +420,8 @@ Both MCP tables and `orrery tool proof_get` read one [Proofs.Get](proof-records.
 {"contract":"archive","version":3,"plan":4,"requirement":"R1","pageSize":10}
 ```
 
+For [scoped judgment context](proof-records.md#scoped-judgment-context), use a single selector such as `{"change":"archive/web","context":"claims","focus":"k"}`. The section goes in `context` and the optional opaque entry key in `focus`. Check page and entry availability. A reply missing its requested context page means the reader is unavailable.
+
 No selector returns the index. To continue, repeat the query with the returned `snapshot` and `continuation`. For detail retain the scope and snapshot, drop the cursor and add `recordId` or `linkId`. Use `links` with a record id for outgoing edges, `reverse: true` for incoming. Follow `supersedesIds` to older records. A new query without the snapshot can see newer work; never silently restart a refused page.
 
 ```json

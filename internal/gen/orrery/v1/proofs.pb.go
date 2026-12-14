@@ -118,6 +118,7 @@ type ProofsGetRequest struct {
 	//	*ProofsGetRequest_LinkId
 	//	*ProofsGetRequest_Links
 	//	*ProofsGetRequest_Artifact
+	//	*ProofsGetRequest_Context
 	Selector      isProofsGetRequest_Selector `protobuf_oneof:"selector"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -265,6 +266,15 @@ func (x *ProofsGetRequest) GetArtifact() *ProofsGetRequest_ArtifactSelector {
 	return nil
 }
 
+func (x *ProofsGetRequest) GetContext() *ProofsGetRequest_ContextSelector {
+	if x != nil {
+		if x, ok := x.Selector.(*ProofsGetRequest_Context); ok {
+			return x.Context
+		}
+	}
+	return nil
+}
+
 type isProofsGetRequest_Root interface {
 	isProofsGetRequest_Root()
 }
@@ -307,6 +317,10 @@ type ProofsGetRequest_Artifact struct {
 	Artifact *ProofsGetRequest_ArtifactSelector `protobuf:"bytes,12,opt,name=artifact,proto3,oneof"`
 }
 
+type ProofsGetRequest_Context struct {
+	Context *ProofsGetRequest_ContextSelector `protobuf:"bytes,13,opt,name=context,proto3,oneof"`
+}
+
 func (*ProofsGetRequest_RecordId) isProofsGetRequest_Selector() {}
 
 func (*ProofsGetRequest_LinkId) isProofsGetRequest_Selector() {}
@@ -315,15 +329,18 @@ func (*ProofsGetRequest_Links) isProofsGetRequest_Selector() {}
 
 func (*ProofsGetRequest_Artifact) isProofsGetRequest_Selector() {}
 
+func (*ProofsGetRequest_Context) isProofsGetRequest_Selector() {}
+
 type ProofsGetResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	Snapshot      string                 `protobuf:"bytes,2,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
-	Continuation  string                 `protobuf:"bytes,3,opt,name=continuation,proto3" json:"continuation,omitempty"`
-	Records       []*ProofRecord         `protobuf:"bytes,4,rep,name=records,proto3" json:"records,omitempty"`
-	State         ProofRecord_Outcome    `protobuf:"varint,5,opt,name=state,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"state,omitempty"`
-	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
-	Artifact      []byte                 `protobuf:"bytes,7,opt,name=artifact,proto3,oneof" json:"artifact,omitempty"`
+	state         protoimpl.MessageState         `protogen:"open.v1"`
+	Version       uint32                         `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Snapshot      string                         `protobuf:"bytes,2,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Continuation  string                         `protobuf:"bytes,3,opt,name=continuation,proto3" json:"continuation,omitempty"`
+	Records       []*ProofRecord                 `protobuf:"bytes,4,rep,name=records,proto3" json:"records,omitempty"`
+	State         ProofRecord_Outcome            `protobuf:"varint,5,opt,name=state,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"state,omitempty"`
+	Reason        string                         `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Artifact      []byte                         `protobuf:"bytes,7,opt,name=artifact,proto3,oneof" json:"artifact,omitempty"`
+	Context       *ProofsGetResponse_ContextPage `protobuf:"bytes,8,opt,name=context,proto3" json:"context,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -403,6 +420,13 @@ func (x *ProofsGetResponse) GetReason() string {
 func (x *ProofsGetResponse) GetArtifact() []byte {
 	if x != nil {
 		return x.Artifact
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse) GetContext() *ProofsGetResponse_ContextPage {
+	if x != nil {
+		return x.Context
 	}
 	return nil
 }
@@ -715,6 +739,58 @@ func (*ProofRecord_Result_) isProofRecord_Payload() {}
 
 func (*ProofRecord_Declaration_) isProofRecord_Payload() {}
 
+type ProofsGetRequest_ContextSelector struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Section       string                 `protobuf:"bytes,1,opt,name=section,proto3" json:"section,omitempty"`
+	Focus         string                 `protobuf:"bytes,2,opt,name=focus,proto3" json:"focus,omitempty"` // Opaque detail key from a context entry.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetRequest_ContextSelector) Reset() {
+	*x = ProofsGetRequest_ContextSelector{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetRequest_ContextSelector) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetRequest_ContextSelector) ProtoMessage() {}
+
+func (x *ProofsGetRequest_ContextSelector) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetRequest_ContextSelector.ProtoReflect.Descriptor instead.
+func (*ProofsGetRequest_ContextSelector) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{0, 0}
+}
+
+func (x *ProofsGetRequest_ContextSelector) GetSection() string {
+	if x != nil {
+		return x.Section
+	}
+	return ""
+}
+
+func (x *ProofsGetRequest_ContextSelector) GetFocus() string {
+	if x != nil {
+		return x.Focus
+	}
+	return ""
+}
+
 type ProofsGetRequest_Neighborhood struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RecordId      string                 `protobuf:"bytes,1,opt,name=record_id,json=recordId,proto3" json:"record_id,omitempty"`
@@ -725,7 +801,7 @@ type ProofsGetRequest_Neighborhood struct {
 
 func (x *ProofsGetRequest_Neighborhood) Reset() {
 	*x = ProofsGetRequest_Neighborhood{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[3]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +813,7 @@ func (x *ProofsGetRequest_Neighborhood) String() string {
 func (*ProofsGetRequest_Neighborhood) ProtoMessage() {}
 
 func (x *ProofsGetRequest_Neighborhood) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[3]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +826,7 @@ func (x *ProofsGetRequest_Neighborhood) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProofsGetRequest_Neighborhood.ProtoReflect.Descriptor instead.
 func (*ProofsGetRequest_Neighborhood) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{0, 0}
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{0, 1}
 }
 
 func (x *ProofsGetRequest_Neighborhood) GetRecordId() string {
@@ -777,7 +853,7 @@ type ProofsGetRequest_ArtifactSelector struct {
 
 func (x *ProofsGetRequest_ArtifactSelector) Reset() {
 	*x = ProofsGetRequest_ArtifactSelector{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[4]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -789,7 +865,7 @@ func (x *ProofsGetRequest_ArtifactSelector) String() string {
 func (*ProofsGetRequest_ArtifactSelector) ProtoMessage() {}
 
 func (x *ProofsGetRequest_ArtifactSelector) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[4]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -802,7 +878,7 @@ func (x *ProofsGetRequest_ArtifactSelector) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ProofsGetRequest_ArtifactSelector.ProtoReflect.Descriptor instead.
 func (*ProofsGetRequest_ArtifactSelector) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{0, 1}
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{0, 2}
 }
 
 func (x *ProofsGetRequest_ArtifactSelector) GetObservationId() string {
@@ -819,6 +895,725 @@ func (x *ProofsGetRequest_ArtifactSelector) GetOutput() *ProofRecord_Output {
 	return nil
 }
 
+// Snapshot and continuation live on the enclosing response.
+type ProofsGetResponse_ContextPage struct {
+	state         protoimpl.MessageState     `protogen:"open.v1"`
+	Availability  ProofRecord_Outcome        `protobuf:"varint,1,opt,name=availability,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"availability,omitempty"`
+	Reason        string                     `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Entries       []*ProofsGetResponse_Entry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_ContextPage) Reset() {
+	*x = ProofsGetResponse_ContextPage{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_ContextPage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_ContextPage) ProtoMessage() {}
+
+func (x *ProofsGetResponse_ContextPage) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_ContextPage.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_ContextPage) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 0}
+}
+
+func (x *ProofsGetResponse_ContextPage) GetAvailability() ProofRecord_Outcome {
+	if x != nil {
+		return x.Availability
+	}
+	return ProofRecord_OUTCOME_UNSPECIFIED
+}
+
+func (x *ProofsGetResponse_ContextPage) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_ContextPage) GetEntries() []*ProofsGetResponse_Entry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type ProofsGetResponse_Entry struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Key          string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Consumer     *ProofRecord_Consumer  `protobuf:"bytes,2,opt,name=consumer,proto3" json:"consumer,omitempty"`
+	Availability ProofRecord_Outcome    `protobuf:"varint,3,opt,name=availability,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"availability,omitempty"`
+	Reason       string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	RelatedKeys  []string               `protobuf:"bytes,5,rep,name=related_keys,json=relatedKeys,proto3" json:"related_keys,omitempty"`
+	// Types that are valid to be assigned to Fact:
+	//
+	//	*ProofsGetResponse_Entry_Claim
+	//	*ProofsGetResponse_Entry_OriginalBase
+	//	*ProofsGetResponse_Entry_StoredBase
+	//	*ProofsGetResponse_Entry_Dependency
+	//	*ProofsGetResponse_Entry_Gate
+	//	*ProofsGetResponse_Entry_Coverage
+	//	*ProofsGetResponse_Entry_Record
+	//	*ProofsGetResponse_Entry_History
+	//	*ProofsGetResponse_Entry_Invalidation
+	//	*ProofsGetResponse_Entry_Identity
+	Fact          isProofsGetResponse_Entry_Fact `protobuf_oneof:"fact"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Entry) Reset() {
+	*x = ProofsGetResponse_Entry{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Entry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Entry) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Entry) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Entry.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Entry) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 1}
+}
+
+func (x *ProofsGetResponse_Entry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Entry) GetConsumer() *ProofRecord_Consumer {
+	if x != nil {
+		return x.Consumer
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetAvailability() ProofRecord_Outcome {
+	if x != nil {
+		return x.Availability
+	}
+	return ProofRecord_OUTCOME_UNSPECIFIED
+}
+
+func (x *ProofsGetResponse_Entry) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Entry) GetRelatedKeys() []string {
+	if x != nil {
+		return x.RelatedKeys
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetFact() isProofsGetResponse_Entry_Fact {
+	if x != nil {
+		return x.Fact
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetClaim() *ProofsGetResponse_Claim {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Claim); ok {
+			return x.Claim
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetOriginalBase() *ProofsGetResponse_Comparison {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_OriginalBase); ok {
+			return x.OriginalBase
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetStoredBase() *ProofsGetResponse_Comparison {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_StoredBase); ok {
+			return x.StoredBase
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetDependency() *ProofRecord_Input {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Dependency); ok {
+			return x.Dependency
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetGate() *ProofsGetResponse_Gate {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Gate); ok {
+			return x.Gate
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetCoverage() *ProofRecord_Coverage {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Coverage); ok {
+			return x.Coverage
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetRecord() *ProofRecord {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Record); ok {
+			return x.Record
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetHistory() *ProofsGetResponse_History {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_History); ok {
+			return x.History
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetInvalidation() *ProofsGetResponse_Invalidation {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Invalidation); ok {
+			return x.Invalidation
+		}
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Entry) GetIdentity() *ProofsGetResponse_Identity {
+	if x != nil {
+		if x, ok := x.Fact.(*ProofsGetResponse_Entry_Identity); ok {
+			return x.Identity
+		}
+	}
+	return nil
+}
+
+type isProofsGetResponse_Entry_Fact interface {
+	isProofsGetResponse_Entry_Fact()
+}
+
+type ProofsGetResponse_Entry_Claim struct {
+	Claim *ProofsGetResponse_Claim `protobuf:"bytes,6,opt,name=claim,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_OriginalBase struct {
+	OriginalBase *ProofsGetResponse_Comparison `protobuf:"bytes,7,opt,name=original_base,json=originalBase,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_StoredBase struct {
+	StoredBase *ProofsGetResponse_Comparison `protobuf:"bytes,8,opt,name=stored_base,json=storedBase,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Dependency struct {
+	Dependency *ProofRecord_Input `protobuf:"bytes,9,opt,name=dependency,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Gate struct {
+	Gate *ProofsGetResponse_Gate `protobuf:"bytes,10,opt,name=gate,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Coverage struct {
+	Coverage *ProofRecord_Coverage `protobuf:"bytes,11,opt,name=coverage,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Record struct {
+	Record *ProofRecord `protobuf:"bytes,12,opt,name=record,proto3,oneof"` // Including observations and applicability decisions.
+}
+
+type ProofsGetResponse_Entry_History struct {
+	History *ProofsGetResponse_History `protobuf:"bytes,13,opt,name=history,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Invalidation struct {
+	Invalidation *ProofsGetResponse_Invalidation `protobuf:"bytes,14,opt,name=invalidation,proto3,oneof"`
+}
+
+type ProofsGetResponse_Entry_Identity struct {
+	Identity *ProofsGetResponse_Identity `protobuf:"bytes,15,opt,name=identity,proto3,oneof"`
+}
+
+func (*ProofsGetResponse_Entry_Claim) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_OriginalBase) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_StoredBase) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Dependency) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Gate) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Coverage) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Record) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_History) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Invalidation) isProofsGetResponse_Entry_Fact() {}
+
+func (*ProofsGetResponse_Entry_Identity) isProofsGetResponse_Entry_Fact() {}
+
+type ProofsGetResponse_Claim struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Agreement     *ProofRecord_Agreement `protobuf:"bytes,3,opt,name=agreement,proto3" json:"agreement,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Claim) Reset() {
+	*x = ProofsGetResponse_Claim{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Claim) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Claim) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Claim) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Claim.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Claim) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 2}
+}
+
+func (x *ProofsGetResponse_Claim) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Claim) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Claim) GetAgreement() *ProofRecord_Agreement {
+	if x != nil {
+		return x.Agreement
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Claim) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type ProofsGetResponse_Identity struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Candidate     string                 `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	Resolution    string                 `protobuf:"bytes,2,opt,name=resolution,proto3" json:"resolution,omitempty"`
+	Tree          string                 `protobuf:"bytes,3,opt,name=tree,proto3" json:"tree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Identity) Reset() {
+	*x = ProofsGetResponse_Identity{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Identity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Identity) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Identity) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Identity.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Identity) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 3}
+}
+
+func (x *ProofsGetResponse_Identity) GetCandidate() string {
+	if x != nil {
+		return x.Candidate
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Identity) GetResolution() string {
+	if x != nil {
+		return x.Resolution
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Identity) GetTree() string {
+	if x != nil {
+		return x.Tree
+	}
+	return ""
+}
+
+type ProofsGetResponse_Comparison struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	Base          string                      `protobuf:"bytes,1,opt,name=base,proto3" json:"base,omitempty"`
+	Head          *ProofsGetResponse_Identity `protobuf:"bytes,2,opt,name=head,proto3" json:"head,omitempty"`
+	Paths         []string                    `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`
+	Diff          *string                     `protobuf:"bytes,4,opt,name=diff,proto3,oneof" json:"diff,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Comparison) Reset() {
+	*x = ProofsGetResponse_Comparison{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Comparison) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Comparison) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Comparison) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Comparison.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Comparison) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 4}
+}
+
+func (x *ProofsGetResponse_Comparison) GetBase() string {
+	if x != nil {
+		return x.Base
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Comparison) GetHead() *ProofsGetResponse_Identity {
+	if x != nil {
+		return x.Head
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Comparison) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Comparison) GetDiff() string {
+	if x != nil && x.Diff != nil {
+		return *x.Diff
+	}
+	return ""
+}
+
+type ProofsGetResponse_Gate struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Name          string                    `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version       string                    `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Declaration   *ProofRecord_Declaration  `protobuf:"bytes,3,opt,name=declaration,proto3" json:"declaration,omitempty"`
+	Obligations   []*ProofRecord_Obligation `protobuf:"bytes,4,rep,name=obligations,proto3" json:"obligations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Gate) Reset() {
+	*x = ProofsGetResponse_Gate{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Gate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Gate) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Gate) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Gate.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Gate) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 5}
+}
+
+func (x *ProofsGetResponse_Gate) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Gate) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Gate) GetDeclaration() *ProofRecord_Declaration {
+	if x != nil {
+		return x.Declaration
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Gate) GetObligations() []*ProofRecord_Obligation {
+	if x != nil {
+		return x.Obligations
+	}
+	return nil
+}
+
+type ProofsGetResponse_History struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ObservationId string                 `protobuf:"bytes,1,opt,name=observation_id,json=observationId,proto3" json:"observation_id,omitempty"`
+	ManifestId    string                 `protobuf:"bytes,2,opt,name=manifest_id,json=manifestId,proto3" json:"manifest_id,omitempty"`
+	Outcome       ProofRecord_Outcome    `protobuf:"varint,3,opt,name=outcome,proto3,enum=orrery.v1.ProofRecord_Outcome" json:"outcome,omitempty"`
+	Failure       string                 `protobuf:"bytes,4,opt,name=failure,proto3" json:"failure,omitempty"`
+	Cost          *ProofRecord_Cost      `protobuf:"bytes,5,opt,name=cost,proto3" json:"cost,omitempty"`
+	GateVersion   string                 `protobuf:"bytes,6,opt,name=gate_version,json=gateVersion,proto3" json:"gate_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_History) Reset() {
+	*x = ProofsGetResponse_History{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_History) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_History) ProtoMessage() {}
+
+func (x *ProofsGetResponse_History) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_History.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_History) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 6}
+}
+
+func (x *ProofsGetResponse_History) GetObservationId() string {
+	if x != nil {
+		return x.ObservationId
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_History) GetManifestId() string {
+	if x != nil {
+		return x.ManifestId
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_History) GetOutcome() ProofRecord_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return ProofRecord_OUTCOME_UNSPECIFIED
+}
+
+func (x *ProofsGetResponse_History) GetFailure() string {
+	if x != nil {
+		return x.Failure
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_History) GetCost() *ProofRecord_Cost {
+	if x != nil {
+		return x.Cost
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_History) GetGateVersion() string {
+	if x != nil {
+		return x.GateVersion
+	}
+	return ""
+}
+
+type ProofsGetResponse_Invalidation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RecordId      string                 `protobuf:"bytes,1,opt,name=record_id,json=recordId,proto3" json:"record_id,omitempty"`
+	Differences   []*ProofRecord_Input   `protobuf:"bytes,2,rep,name=differences,proto3" json:"differences,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProofsGetResponse_Invalidation) Reset() {
+	*x = ProofsGetResponse_Invalidation{}
+	mi := &file_orrery_v1_proofs_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProofsGetResponse_Invalidation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProofsGetResponse_Invalidation) ProtoMessage() {}
+
+func (x *ProofsGetResponse_Invalidation) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_proofs_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProofsGetResponse_Invalidation.ProtoReflect.Descriptor instead.
+func (*ProofsGetResponse_Invalidation) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_proofs_proto_rawDescGZIP(), []int{1, 7}
+}
+
+func (x *ProofsGetResponse_Invalidation) GetRecordId() string {
+	if x != nil {
+		return x.RecordId
+	}
+	return ""
+}
+
+func (x *ProofsGetResponse_Invalidation) GetDifferences() []*ProofRecord_Input {
+	if x != nil {
+		return x.Differences
+	}
+	return nil
+}
+
+func (x *ProofsGetResponse_Invalidation) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type ProofRecord_Summary struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
@@ -829,7 +1624,7 @@ type ProofRecord_Summary struct {
 
 func (x *ProofRecord_Summary) Reset() {
 	*x = ProofRecord_Summary{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[5]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -841,7 +1636,7 @@ func (x *ProofRecord_Summary) String() string {
 func (*ProofRecord_Summary) ProtoMessage() {}
 
 func (x *ProofRecord_Summary) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[5]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +1677,7 @@ type ProofRecord_Agreement struct {
 
 func (x *ProofRecord_Agreement) Reset() {
 	*x = ProofRecord_Agreement{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[6]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -894,7 +1689,7 @@ func (x *ProofRecord_Agreement) String() string {
 func (*ProofRecord_Agreement) ProtoMessage() {}
 
 func (x *ProofRecord_Agreement) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[6]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,7 +1744,7 @@ type ProofRecord_Scope struct {
 
 func (x *ProofRecord_Scope) Reset() {
 	*x = ProofRecord_Scope{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[7]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -961,7 +1756,7 @@ func (x *ProofRecord_Scope) String() string {
 func (*ProofRecord_Scope) ProtoMessage() {}
 
 func (x *ProofRecord_Scope) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[7]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1861,7 @@ type ProofRecord_Consumer struct {
 
 func (x *ProofRecord_Consumer) Reset() {
 	*x = ProofRecord_Consumer{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[8]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1078,7 +1873,7 @@ func (x *ProofRecord_Consumer) String() string {
 func (*ProofRecord_Consumer) ProtoMessage() {}
 
 func (x *ProofRecord_Consumer) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[8]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1179,7 +1974,7 @@ type ProofRecord_Declaration struct {
 
 func (x *ProofRecord_Declaration) Reset() {
 	*x = ProofRecord_Declaration{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[9]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1986,7 @@ func (x *ProofRecord_Declaration) String() string {
 func (*ProofRecord_Declaration) ProtoMessage() {}
 
 func (x *ProofRecord_Declaration) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[9]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1273,7 +2068,7 @@ type ProofRecord_Obligation struct {
 
 func (x *ProofRecord_Obligation) Reset() {
 	*x = ProofRecord_Obligation{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[10]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1285,7 +2080,7 @@ func (x *ProofRecord_Obligation) String() string {
 func (*ProofRecord_Obligation) ProtoMessage() {}
 
 func (x *ProofRecord_Obligation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[10]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1377,7 +2172,7 @@ type ProofRecord_Expectation struct {
 
 func (x *ProofRecord_Expectation) Reset() {
 	*x = ProofRecord_Expectation{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[11]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1389,7 +2184,7 @@ func (x *ProofRecord_Expectation) String() string {
 func (*ProofRecord_Expectation) ProtoMessage() {}
 
 func (x *ProofRecord_Expectation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[11]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1453,7 +2248,7 @@ type ProofRecord_Input struct {
 
 func (x *ProofRecord_Input) Reset() {
 	*x = ProofRecord_Input{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[12]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1465,7 +2260,7 @@ func (x *ProofRecord_Input) String() string {
 func (*ProofRecord_Input) ProtoMessage() {}
 
 func (x *ProofRecord_Input) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[12]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1528,7 +2323,7 @@ type ProofRecord_Overlay struct {
 
 func (x *ProofRecord_Overlay) Reset() {
 	*x = ProofRecord_Overlay{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[13]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1540,7 +2335,7 @@ func (x *ProofRecord_Overlay) String() string {
 func (*ProofRecord_Overlay) ProtoMessage() {}
 
 func (x *ProofRecord_Overlay) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[13]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1596,7 +2391,7 @@ type ProofRecord_Coverage struct {
 
 func (x *ProofRecord_Coverage) Reset() {
 	*x = ProofRecord_Coverage{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[14]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1608,7 +2403,7 @@ func (x *ProofRecord_Coverage) String() string {
 func (*ProofRecord_Coverage) ProtoMessage() {}
 
 func (x *ProofRecord_Coverage) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[14]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1676,7 +2471,7 @@ type ProofRecord_Manifest struct {
 
 func (x *ProofRecord_Manifest) Reset() {
 	*x = ProofRecord_Manifest{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[15]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +2483,7 @@ func (x *ProofRecord_Manifest) String() string {
 func (*ProofRecord_Manifest) ProtoMessage() {}
 
 func (x *ProofRecord_Manifest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[15]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1835,7 +2630,7 @@ type ProofRecord_Attempt struct {
 
 func (x *ProofRecord_Attempt) Reset() {
 	*x = ProofRecord_Attempt{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[16]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1847,7 +2642,7 @@ func (x *ProofRecord_Attempt) String() string {
 func (*ProofRecord_Attempt) ProtoMessage() {}
 
 func (x *ProofRecord_Attempt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[16]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1952,7 +2747,7 @@ type ProofRecord_Cost struct {
 
 func (x *ProofRecord_Cost) Reset() {
 	*x = ProofRecord_Cost{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[17]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1964,7 +2759,7 @@ func (x *ProofRecord_Cost) String() string {
 func (*ProofRecord_Cost) ProtoMessage() {}
 
 func (x *ProofRecord_Cost) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[17]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2023,7 +2818,7 @@ type ProofRecord_Output struct {
 
 func (x *ProofRecord_Output) Reset() {
 	*x = ProofRecord_Output{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[18]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2035,7 +2830,7 @@ func (x *ProofRecord_Output) String() string {
 func (*ProofRecord_Output) ProtoMessage() {}
 
 func (x *ProofRecord_Output) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[18]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +2908,7 @@ type ProofRecord_Member struct {
 
 func (x *ProofRecord_Member) Reset() {
 	*x = ProofRecord_Member{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[19]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2125,7 +2920,7 @@ func (x *ProofRecord_Member) String() string {
 func (*ProofRecord_Member) ProtoMessage() {}
 
 func (x *ProofRecord_Member) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[19]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2194,7 +2989,7 @@ type ProofRecord_Observation struct {
 
 func (x *ProofRecord_Observation) Reset() {
 	*x = ProofRecord_Observation{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[20]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2206,7 +3001,7 @@ func (x *ProofRecord_Observation) String() string {
 func (*ProofRecord_Observation) ProtoMessage() {}
 
 func (x *ProofRecord_Observation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[20]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2304,7 +3099,7 @@ type ProofRecord_Link struct {
 
 func (x *ProofRecord_Link) Reset() {
 	*x = ProofRecord_Link{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[21]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2316,7 +3111,7 @@ func (x *ProofRecord_Link) String() string {
 func (*ProofRecord_Link) ProtoMessage() {}
 
 func (x *ProofRecord_Link) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[21]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2379,7 +3174,7 @@ type ProofRecord_Request struct {
 
 func (x *ProofRecord_Request) Reset() {
 	*x = ProofRecord_Request{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[22]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2391,7 +3186,7 @@ func (x *ProofRecord_Request) String() string {
 func (*ProofRecord_Request) ProtoMessage() {}
 
 func (x *ProofRecord_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[22]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2512,7 +3307,7 @@ type ProofRecord_Selection struct {
 
 func (x *ProofRecord_Selection) Reset() {
 	*x = ProofRecord_Selection{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[23]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2524,7 +3319,7 @@ func (x *ProofRecord_Selection) String() string {
 func (*ProofRecord_Selection) ProtoMessage() {}
 
 func (x *ProofRecord_Selection) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[23]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2581,7 +3376,7 @@ type ProofRecord_Applicability struct {
 
 func (x *ProofRecord_Applicability) Reset() {
 	*x = ProofRecord_Applicability{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[24]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2593,7 +3388,7 @@ func (x *ProofRecord_Applicability) String() string {
 func (*ProofRecord_Applicability) ProtoMessage() {}
 
 func (x *ProofRecord_Applicability) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[24]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2656,7 +3451,7 @@ type ProofRecord_Execution struct {
 
 func (x *ProofRecord_Execution) Reset() {
 	*x = ProofRecord_Execution{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[25]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2668,7 +3463,7 @@ func (x *ProofRecord_Execution) String() string {
 func (*ProofRecord_Execution) ProtoMessage() {}
 
 func (x *ProofRecord_Execution) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[25]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2725,7 +3520,7 @@ type ProofRecord_Recovery struct {
 
 func (x *ProofRecord_Recovery) Reset() {
 	*x = ProofRecord_Recovery{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[26]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2737,7 +3532,7 @@ func (x *ProofRecord_Recovery) String() string {
 func (*ProofRecord_Recovery) ProtoMessage() {}
 
 func (x *ProofRecord_Recovery) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[26]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2800,7 +3595,7 @@ type ProofRecord_Review struct {
 
 func (x *ProofRecord_Review) Reset() {
 	*x = ProofRecord_Review{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[27]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2812,7 +3607,7 @@ func (x *ProofRecord_Review) String() string {
 func (*ProofRecord_Review) ProtoMessage() {}
 
 func (x *ProofRecord_Review) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[27]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2873,7 +3668,7 @@ type ProofRecord_Decision struct {
 
 func (x *ProofRecord_Decision) Reset() {
 	*x = ProofRecord_Decision{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[28]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2885,7 +3680,7 @@ func (x *ProofRecord_Decision) String() string {
 func (*ProofRecord_Decision) ProtoMessage() {}
 
 func (x *ProofRecord_Decision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[28]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3008,7 +3803,7 @@ type ProofRecord_Disposition struct {
 
 func (x *ProofRecord_Disposition) Reset() {
 	*x = ProofRecord_Disposition{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[29]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3020,7 +3815,7 @@ func (x *ProofRecord_Disposition) String() string {
 func (*ProofRecord_Disposition) ProtoMessage() {}
 
 func (x *ProofRecord_Disposition) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[29]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3087,7 +3882,7 @@ type ProofRecord_SelectionDecision struct {
 
 func (x *ProofRecord_SelectionDecision) Reset() {
 	*x = ProofRecord_SelectionDecision{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[30]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3099,7 +3894,7 @@ func (x *ProofRecord_SelectionDecision) String() string {
 func (*ProofRecord_SelectionDecision) ProtoMessage() {}
 
 func (x *ProofRecord_SelectionDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[30]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3135,7 +3930,7 @@ type ProofRecord_ApplicabilityDecision struct {
 
 func (x *ProofRecord_ApplicabilityDecision) Reset() {
 	*x = ProofRecord_ApplicabilityDecision{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[31]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3147,7 +3942,7 @@ func (x *ProofRecord_ApplicabilityDecision) String() string {
 func (*ProofRecord_ApplicabilityDecision) ProtoMessage() {}
 
 func (x *ProofRecord_ApplicabilityDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[31]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3209,7 +4004,7 @@ type ProofRecord_ExecutionDecision struct {
 
 func (x *ProofRecord_ExecutionDecision) Reset() {
 	*x = ProofRecord_ExecutionDecision{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[32]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3221,7 +4016,7 @@ func (x *ProofRecord_ExecutionDecision) String() string {
 func (*ProofRecord_ExecutionDecision) ProtoMessage() {}
 
 func (x *ProofRecord_ExecutionDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[32]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3271,7 +4066,7 @@ type ProofRecord_RecoveryDecision struct {
 
 func (x *ProofRecord_RecoveryDecision) Reset() {
 	*x = ProofRecord_RecoveryDecision{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[33]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3283,7 +4078,7 @@ func (x *ProofRecord_RecoveryDecision) String() string {
 func (*ProofRecord_RecoveryDecision) ProtoMessage() {}
 
 func (x *ProofRecord_RecoveryDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[33]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3349,7 +4144,7 @@ type ProofRecord_Verdict struct {
 
 func (x *ProofRecord_Verdict) Reset() {
 	*x = ProofRecord_Verdict{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[34]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3361,7 +4156,7 @@ func (x *ProofRecord_Verdict) String() string {
 func (*ProofRecord_Verdict) ProtoMessage() {}
 
 func (x *ProofRecord_Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[34]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3437,7 +4232,7 @@ type ProofRecord_Verdicts struct {
 
 func (x *ProofRecord_Verdicts) Reset() {
 	*x = ProofRecord_Verdicts{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[35]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3449,7 +4244,7 @@ func (x *ProofRecord_Verdicts) String() string {
 func (*ProofRecord_Verdicts) ProtoMessage() {}
 
 func (x *ProofRecord_Verdicts) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[35]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3503,7 +4298,7 @@ type ProofRecord_Result struct {
 
 func (x *ProofRecord_Result) Reset() {
 	*x = ProofRecord_Result{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[36]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3515,7 +4310,7 @@ func (x *ProofRecord_Result) String() string {
 func (*ProofRecord_Result) ProtoMessage() {}
 
 func (x *ProofRecord_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[36]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3634,7 +4429,7 @@ type ProofRecord_Selected struct {
 
 func (x *ProofRecord_Selected) Reset() {
 	*x = ProofRecord_Selected{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[37]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3646,7 +4441,7 @@ func (x *ProofRecord_Selected) String() string {
 func (*ProofRecord_Selected) ProtoMessage() {}
 
 func (x *ProofRecord_Selected) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[37]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3688,7 +4483,7 @@ type ProofRecord_Applied struct {
 
 func (x *ProofRecord_Applied) Reset() {
 	*x = ProofRecord_Applied{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[38]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3700,7 +4495,7 @@ func (x *ProofRecord_Applied) String() string {
 func (*ProofRecord_Applied) ProtoMessage() {}
 
 func (x *ProofRecord_Applied) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[38]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3754,7 +4549,7 @@ type ProofRecord_Executed struct {
 
 func (x *ProofRecord_Executed) Reset() {
 	*x = ProofRecord_Executed{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[39]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3766,7 +4561,7 @@ func (x *ProofRecord_Executed) String() string {
 func (*ProofRecord_Executed) ProtoMessage() {}
 
 func (x *ProofRecord_Executed) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[39]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3808,7 +4603,7 @@ type ProofRecord_Recovered struct {
 
 func (x *ProofRecord_Recovered) Reset() {
 	*x = ProofRecord_Recovered{}
-	mi := &file_orrery_v1_proofs_proto_msgTypes[40]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3820,7 +4615,7 @@ func (x *ProofRecord_Recovered) String() string {
 func (*ProofRecord_Recovered) ProtoMessage() {}
 
 func (x *ProofRecord_Recovered) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_proofs_proto_msgTypes[40]
+	mi := &file_orrery_v1_proofs_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3868,7 +4663,7 @@ var File_orrery_v1_proofs_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/proofs.proto\x12\torrery.v1\"\xb4\x05\n" +
+	"\x16orrery/v1/proofs.proto\x12\torrery.v1\"\xc0\x06\n" +
 	"\x10ProofsGetRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x18\n" +
 	"\x06design\x18\x02 \x01(\tH\x00R\x06design\x12>\n" +
@@ -3882,7 +4677,11 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\alink_id\x18\n" +
 	" \x01(\tH\x01R\x06linkId\x12@\n" +
 	"\x05links\x18\v \x01(\v2(.orrery.v1.ProofsGetRequest.NeighborhoodH\x01R\x05links\x12J\n" +
-	"\bartifact\x18\f \x01(\v2,.orrery.v1.ProofsGetRequest.ArtifactSelectorH\x01R\bartifact\x1aE\n" +
+	"\bartifact\x18\f \x01(\v2,.orrery.v1.ProofsGetRequest.ArtifactSelectorH\x01R\bartifact\x12G\n" +
+	"\acontext\x18\r \x01(\v2+.orrery.v1.ProofsGetRequest.ContextSelectorH\x01R\acontext\x1aA\n" +
+	"\x0fContextSelector\x12\x18\n" +
+	"\asection\x18\x01 \x01(\tR\asection\x12\x14\n" +
+	"\x05focus\x18\x02 \x01(\tR\x05focus\x1aE\n" +
 	"\fNeighborhood\x12\x1b\n" +
 	"\trecord_id\x18\x01 \x01(\tR\brecordId\x12\x18\n" +
 	"\areverse\x18\x02 \x01(\bR\areverse\x1ap\n" +
@@ -3891,7 +4690,7 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\x06output\x18\x02 \x01(\v2\x1d.orrery.v1.ProofRecord.OutputR\x06outputB\x06\n" +
 	"\x04rootB\n" +
 	"\n" +
-	"\bselector\"\x9b\x02\n" +
+	"\bselector\"\xc1\x12\n" +
 	"\x11ProofsGetResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1a\n" +
 	"\bsnapshot\x18\x02 \x01(\tR\bsnapshot\x12\"\n" +
@@ -3899,7 +4698,68 @@ const file_orrery_v1_proofs_proto_rawDesc = "" +
 	"\arecords\x18\x04 \x03(\v2\x16.orrery.v1.ProofRecordR\arecords\x124\n" +
 	"\x05state\x18\x05 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\x05state\x12\x16\n" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1f\n" +
-	"\bartifact\x18\a \x01(\fH\x00R\bartifact\x88\x01\x01B\v\n" +
+	"\bartifact\x18\a \x01(\fH\x00R\bartifact\x88\x01\x01\x12B\n" +
+	"\acontext\x18\b \x01(\v2(.orrery.v1.ProofsGetResponse.ContextPageR\acontext\x1a\xa7\x01\n" +
+	"\vContextPage\x12B\n" +
+	"\favailability\x18\x01 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\favailability\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12<\n" +
+	"\aentries\x18\x03 \x03(\v2\".orrery.v1.ProofsGetResponse.EntryR\aentries\x1a\xf7\x06\n" +
+	"\x05Entry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12;\n" +
+	"\bconsumer\x18\x02 \x01(\v2\x1f.orrery.v1.ProofRecord.ConsumerR\bconsumer\x12B\n" +
+	"\favailability\x18\x03 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\favailability\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12!\n" +
+	"\frelated_keys\x18\x05 \x03(\tR\vrelatedKeys\x12:\n" +
+	"\x05claim\x18\x06 \x01(\v2\".orrery.v1.ProofsGetResponse.ClaimH\x00R\x05claim\x12N\n" +
+	"\roriginal_base\x18\a \x01(\v2'.orrery.v1.ProofsGetResponse.ComparisonH\x00R\foriginalBase\x12J\n" +
+	"\vstored_base\x18\b \x01(\v2'.orrery.v1.ProofsGetResponse.ComparisonH\x00R\n" +
+	"storedBase\x12>\n" +
+	"\n" +
+	"dependency\x18\t \x01(\v2\x1c.orrery.v1.ProofRecord.InputH\x00R\n" +
+	"dependency\x127\n" +
+	"\x04gate\x18\n" +
+	" \x01(\v2!.orrery.v1.ProofsGetResponse.GateH\x00R\x04gate\x12=\n" +
+	"\bcoverage\x18\v \x01(\v2\x1f.orrery.v1.ProofRecord.CoverageH\x00R\bcoverage\x120\n" +
+	"\x06record\x18\f \x01(\v2\x16.orrery.v1.ProofRecordH\x00R\x06record\x12@\n" +
+	"\ahistory\x18\r \x01(\v2$.orrery.v1.ProofsGetResponse.HistoryH\x00R\ahistory\x12O\n" +
+	"\finvalidation\x18\x0e \x01(\v2).orrery.v1.ProofsGetResponse.InvalidationH\x00R\finvalidation\x12C\n" +
+	"\bidentity\x18\x0f \x01(\v2%.orrery.v1.ProofsGetResponse.IdentityH\x00R\bidentityB\x06\n" +
+	"\x04fact\x1a\x83\x01\n" +
+	"\x05Claim\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12>\n" +
+	"\tagreement\x18\x03 \x01(\v2 .orrery.v1.ProofRecord.AgreementR\tagreement\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x1a\\\n" +
+	"\bIdentity\x12\x1c\n" +
+	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x1e\n" +
+	"\n" +
+	"resolution\x18\x02 \x01(\tR\n" +
+	"resolution\x12\x12\n" +
+	"\x04tree\x18\x03 \x01(\tR\x04tree\x1a\x93\x01\n" +
+	"\n" +
+	"Comparison\x12\x12\n" +
+	"\x04base\x18\x01 \x01(\tR\x04base\x129\n" +
+	"\x04head\x18\x02 \x01(\v2%.orrery.v1.ProofsGetResponse.IdentityR\x04head\x12\x14\n" +
+	"\x05paths\x18\x03 \x03(\tR\x05paths\x12\x17\n" +
+	"\x04diff\x18\x04 \x01(\tH\x00R\x04diff\x88\x01\x01B\a\n" +
+	"\x05_diff\x1a\xbf\x01\n" +
+	"\x04Gate\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12D\n" +
+	"\vdeclaration\x18\x03 \x01(\v2\".orrery.v1.ProofRecord.DeclarationR\vdeclaration\x12C\n" +
+	"\vobligations\x18\x04 \x03(\v2!.orrery.v1.ProofRecord.ObligationR\vobligations\x1a\xf9\x01\n" +
+	"\aHistory\x12%\n" +
+	"\x0eobservation_id\x18\x01 \x01(\tR\robservationId\x12\x1f\n" +
+	"\vmanifest_id\x18\x02 \x01(\tR\n" +
+	"manifestId\x128\n" +
+	"\aoutcome\x18\x03 \x01(\x0e2\x1e.orrery.v1.ProofRecord.OutcomeR\aoutcome\x12\x18\n" +
+	"\afailure\x18\x04 \x01(\tR\afailure\x12/\n" +
+	"\x04cost\x18\x05 \x01(\v2\x1b.orrery.v1.ProofRecord.CostR\x04cost\x12!\n" +
+	"\fgate_version\x18\x06 \x01(\tR\vgateVersion\x1a\x83\x01\n" +
+	"\fInvalidation\x12\x1b\n" +
+	"\trecord_id\x18\x01 \x01(\tR\brecordId\x12>\n" +
+	"\vdifferences\x18\x02 \x03(\v2\x1c.orrery.v1.ProofRecord.InputR\vdifferences\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reasonB\v\n" +
 	"\t_artifact\"\xd9O\n" +
 	"\vProofRecord\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x0e\n" +
@@ -4240,146 +5100,178 @@ func file_orrery_v1_proofs_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_v1_proofs_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_orrery_v1_proofs_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_orrery_v1_proofs_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_orrery_v1_proofs_proto_goTypes = []any{
 	(ProofRecord_Outcome)(0),                  // 0: orrery.v1.ProofRecord.Outcome
 	(*ProofsGetRequest)(nil),                  // 1: orrery.v1.ProofsGetRequest
 	(*ProofsGetResponse)(nil),                 // 2: orrery.v1.ProofsGetResponse
 	(*ProofRecord)(nil),                       // 3: orrery.v1.ProofRecord
-	(*ProofsGetRequest_Neighborhood)(nil),     // 4: orrery.v1.ProofsGetRequest.Neighborhood
-	(*ProofsGetRequest_ArtifactSelector)(nil), // 5: orrery.v1.ProofsGetRequest.ArtifactSelector
-	(*ProofRecord_Summary)(nil),               // 6: orrery.v1.ProofRecord.Summary
-	(*ProofRecord_Agreement)(nil),             // 7: orrery.v1.ProofRecord.Agreement
-	(*ProofRecord_Scope)(nil),                 // 8: orrery.v1.ProofRecord.Scope
-	(*ProofRecord_Consumer)(nil),              // 9: orrery.v1.ProofRecord.Consumer
-	(*ProofRecord_Declaration)(nil),           // 10: orrery.v1.ProofRecord.Declaration
-	(*ProofRecord_Obligation)(nil),            // 11: orrery.v1.ProofRecord.Obligation
-	(*ProofRecord_Expectation)(nil),           // 12: orrery.v1.ProofRecord.Expectation
-	(*ProofRecord_Input)(nil),                 // 13: orrery.v1.ProofRecord.Input
-	(*ProofRecord_Overlay)(nil),               // 14: orrery.v1.ProofRecord.Overlay
-	(*ProofRecord_Coverage)(nil),              // 15: orrery.v1.ProofRecord.Coverage
-	(*ProofRecord_Manifest)(nil),              // 16: orrery.v1.ProofRecord.Manifest
-	(*ProofRecord_Attempt)(nil),               // 17: orrery.v1.ProofRecord.Attempt
-	(*ProofRecord_Cost)(nil),                  // 18: orrery.v1.ProofRecord.Cost
-	(*ProofRecord_Output)(nil),                // 19: orrery.v1.ProofRecord.Output
-	(*ProofRecord_Member)(nil),                // 20: orrery.v1.ProofRecord.Member
-	(*ProofRecord_Observation)(nil),           // 21: orrery.v1.ProofRecord.Observation
-	(*ProofRecord_Link)(nil),                  // 22: orrery.v1.ProofRecord.Link
-	(*ProofRecord_Request)(nil),               // 23: orrery.v1.ProofRecord.Request
-	(*ProofRecord_Selection)(nil),             // 24: orrery.v1.ProofRecord.Selection
-	(*ProofRecord_Applicability)(nil),         // 25: orrery.v1.ProofRecord.Applicability
-	(*ProofRecord_Execution)(nil),             // 26: orrery.v1.ProofRecord.Execution
-	(*ProofRecord_Recovery)(nil),              // 27: orrery.v1.ProofRecord.Recovery
-	(*ProofRecord_Review)(nil),                // 28: orrery.v1.ProofRecord.Review
-	(*ProofRecord_Decision)(nil),              // 29: orrery.v1.ProofRecord.Decision
-	(*ProofRecord_Disposition)(nil),           // 30: orrery.v1.ProofRecord.Disposition
-	(*ProofRecord_SelectionDecision)(nil),     // 31: orrery.v1.ProofRecord.SelectionDecision
-	(*ProofRecord_ApplicabilityDecision)(nil), // 32: orrery.v1.ProofRecord.ApplicabilityDecision
-	(*ProofRecord_ExecutionDecision)(nil),     // 33: orrery.v1.ProofRecord.ExecutionDecision
-	(*ProofRecord_RecoveryDecision)(nil),      // 34: orrery.v1.ProofRecord.RecoveryDecision
-	(*ProofRecord_Verdict)(nil),               // 35: orrery.v1.ProofRecord.Verdict
-	(*ProofRecord_Verdicts)(nil),              // 36: orrery.v1.ProofRecord.Verdicts
-	(*ProofRecord_Result)(nil),                // 37: orrery.v1.ProofRecord.Result
-	(*ProofRecord_Selected)(nil),              // 38: orrery.v1.ProofRecord.Selected
-	(*ProofRecord_Applied)(nil),               // 39: orrery.v1.ProofRecord.Applied
-	(*ProofRecord_Executed)(nil),              // 40: orrery.v1.ProofRecord.Executed
-	(*ProofRecord_Recovered)(nil),             // 41: orrery.v1.ProofRecord.Recovered
+	(*ProofsGetRequest_ContextSelector)(nil),  // 4: orrery.v1.ProofsGetRequest.ContextSelector
+	(*ProofsGetRequest_Neighborhood)(nil),     // 5: orrery.v1.ProofsGetRequest.Neighborhood
+	(*ProofsGetRequest_ArtifactSelector)(nil), // 6: orrery.v1.ProofsGetRequest.ArtifactSelector
+	(*ProofsGetResponse_ContextPage)(nil),     // 7: orrery.v1.ProofsGetResponse.ContextPage
+	(*ProofsGetResponse_Entry)(nil),           // 8: orrery.v1.ProofsGetResponse.Entry
+	(*ProofsGetResponse_Claim)(nil),           // 9: orrery.v1.ProofsGetResponse.Claim
+	(*ProofsGetResponse_Identity)(nil),        // 10: orrery.v1.ProofsGetResponse.Identity
+	(*ProofsGetResponse_Comparison)(nil),      // 11: orrery.v1.ProofsGetResponse.Comparison
+	(*ProofsGetResponse_Gate)(nil),            // 12: orrery.v1.ProofsGetResponse.Gate
+	(*ProofsGetResponse_History)(nil),         // 13: orrery.v1.ProofsGetResponse.History
+	(*ProofsGetResponse_Invalidation)(nil),    // 14: orrery.v1.ProofsGetResponse.Invalidation
+	(*ProofRecord_Summary)(nil),               // 15: orrery.v1.ProofRecord.Summary
+	(*ProofRecord_Agreement)(nil),             // 16: orrery.v1.ProofRecord.Agreement
+	(*ProofRecord_Scope)(nil),                 // 17: orrery.v1.ProofRecord.Scope
+	(*ProofRecord_Consumer)(nil),              // 18: orrery.v1.ProofRecord.Consumer
+	(*ProofRecord_Declaration)(nil),           // 19: orrery.v1.ProofRecord.Declaration
+	(*ProofRecord_Obligation)(nil),            // 20: orrery.v1.ProofRecord.Obligation
+	(*ProofRecord_Expectation)(nil),           // 21: orrery.v1.ProofRecord.Expectation
+	(*ProofRecord_Input)(nil),                 // 22: orrery.v1.ProofRecord.Input
+	(*ProofRecord_Overlay)(nil),               // 23: orrery.v1.ProofRecord.Overlay
+	(*ProofRecord_Coverage)(nil),              // 24: orrery.v1.ProofRecord.Coverage
+	(*ProofRecord_Manifest)(nil),              // 25: orrery.v1.ProofRecord.Manifest
+	(*ProofRecord_Attempt)(nil),               // 26: orrery.v1.ProofRecord.Attempt
+	(*ProofRecord_Cost)(nil),                  // 27: orrery.v1.ProofRecord.Cost
+	(*ProofRecord_Output)(nil),                // 28: orrery.v1.ProofRecord.Output
+	(*ProofRecord_Member)(nil),                // 29: orrery.v1.ProofRecord.Member
+	(*ProofRecord_Observation)(nil),           // 30: orrery.v1.ProofRecord.Observation
+	(*ProofRecord_Link)(nil),                  // 31: orrery.v1.ProofRecord.Link
+	(*ProofRecord_Request)(nil),               // 32: orrery.v1.ProofRecord.Request
+	(*ProofRecord_Selection)(nil),             // 33: orrery.v1.ProofRecord.Selection
+	(*ProofRecord_Applicability)(nil),         // 34: orrery.v1.ProofRecord.Applicability
+	(*ProofRecord_Execution)(nil),             // 35: orrery.v1.ProofRecord.Execution
+	(*ProofRecord_Recovery)(nil),              // 36: orrery.v1.ProofRecord.Recovery
+	(*ProofRecord_Review)(nil),                // 37: orrery.v1.ProofRecord.Review
+	(*ProofRecord_Decision)(nil),              // 38: orrery.v1.ProofRecord.Decision
+	(*ProofRecord_Disposition)(nil),           // 39: orrery.v1.ProofRecord.Disposition
+	(*ProofRecord_SelectionDecision)(nil),     // 40: orrery.v1.ProofRecord.SelectionDecision
+	(*ProofRecord_ApplicabilityDecision)(nil), // 41: orrery.v1.ProofRecord.ApplicabilityDecision
+	(*ProofRecord_ExecutionDecision)(nil),     // 42: orrery.v1.ProofRecord.ExecutionDecision
+	(*ProofRecord_RecoveryDecision)(nil),      // 43: orrery.v1.ProofRecord.RecoveryDecision
+	(*ProofRecord_Verdict)(nil),               // 44: orrery.v1.ProofRecord.Verdict
+	(*ProofRecord_Verdicts)(nil),              // 45: orrery.v1.ProofRecord.Verdicts
+	(*ProofRecord_Result)(nil),                // 46: orrery.v1.ProofRecord.Result
+	(*ProofRecord_Selected)(nil),              // 47: orrery.v1.ProofRecord.Selected
+	(*ProofRecord_Applied)(nil),               // 48: orrery.v1.ProofRecord.Applied
+	(*ProofRecord_Executed)(nil),              // 49: orrery.v1.ProofRecord.Executed
+	(*ProofRecord_Recovered)(nil),             // 50: orrery.v1.ProofRecord.Recovered
 }
 var file_orrery_v1_proofs_proto_depIdxs = []int32{
-	7,  // 0: orrery.v1.ProofsGetRequest.contract:type_name -> orrery.v1.ProofRecord.Agreement
-	4,  // 1: orrery.v1.ProofsGetRequest.links:type_name -> orrery.v1.ProofsGetRequest.Neighborhood
-	5,  // 2: orrery.v1.ProofsGetRequest.artifact:type_name -> orrery.v1.ProofsGetRequest.ArtifactSelector
-	3,  // 3: orrery.v1.ProofsGetResponse.records:type_name -> orrery.v1.ProofRecord
-	0,  // 4: orrery.v1.ProofsGetResponse.state:type_name -> orrery.v1.ProofRecord.Outcome
-	8,  // 5: orrery.v1.ProofRecord.scope:type_name -> orrery.v1.ProofRecord.Scope
-	0,  // 6: orrery.v1.ProofRecord.state:type_name -> orrery.v1.ProofRecord.Outcome
-	6,  // 7: orrery.v1.ProofRecord.summary:type_name -> orrery.v1.ProofRecord.Summary
-	11, // 8: orrery.v1.ProofRecord.obligation:type_name -> orrery.v1.ProofRecord.Obligation
-	12, // 9: orrery.v1.ProofRecord.expectation:type_name -> orrery.v1.ProofRecord.Expectation
-	16, // 10: orrery.v1.ProofRecord.manifest:type_name -> orrery.v1.ProofRecord.Manifest
-	17, // 11: orrery.v1.ProofRecord.attempt:type_name -> orrery.v1.ProofRecord.Attempt
-	21, // 12: orrery.v1.ProofRecord.observation:type_name -> orrery.v1.ProofRecord.Observation
-	22, // 13: orrery.v1.ProofRecord.link:type_name -> orrery.v1.ProofRecord.Link
-	23, // 14: orrery.v1.ProofRecord.request:type_name -> orrery.v1.ProofRecord.Request
-	29, // 15: orrery.v1.ProofRecord.decision:type_name -> orrery.v1.ProofRecord.Decision
-	37, // 16: orrery.v1.ProofRecord.result:type_name -> orrery.v1.ProofRecord.Result
-	10, // 17: orrery.v1.ProofRecord.declaration:type_name -> orrery.v1.ProofRecord.Declaration
-	19, // 18: orrery.v1.ProofsGetRequest.ArtifactSelector.output:type_name -> orrery.v1.ProofRecord.Output
-	7,  // 19: orrery.v1.ProofRecord.Scope.original:type_name -> orrery.v1.ProofRecord.Agreement
-	7,  // 20: orrery.v1.ProofRecord.Scope.effective:type_name -> orrery.v1.ProofRecord.Agreement
-	7,  // 21: orrery.v1.ProofRecord.Scope.authorized:type_name -> orrery.v1.ProofRecord.Agreement
-	8,  // 22: orrery.v1.ProofRecord.Consumer.scope:type_name -> orrery.v1.ProofRecord.Scope
-	9,  // 23: orrery.v1.ProofRecord.Obligation.consumer:type_name -> orrery.v1.ProofRecord.Consumer
-	9,  // 24: orrery.v1.ProofRecord.Expectation.consumer:type_name -> orrery.v1.ProofRecord.Consumer
-	0,  // 25: orrery.v1.ProofRecord.Input.state:type_name -> orrery.v1.ProofRecord.Outcome
-	13, // 26: orrery.v1.ProofRecord.Manifest.selection_bases:type_name -> orrery.v1.ProofRecord.Input
-	13, // 27: orrery.v1.ProofRecord.Manifest.dependencies:type_name -> orrery.v1.ProofRecord.Input
-	13, // 28: orrery.v1.ProofRecord.Manifest.toolchain:type_name -> orrery.v1.ProofRecord.Input
-	13, // 29: orrery.v1.ProofRecord.Manifest.config:type_name -> orrery.v1.ProofRecord.Input
-	13, // 30: orrery.v1.ProofRecord.Manifest.external:type_name -> orrery.v1.ProofRecord.Input
-	13, // 31: orrery.v1.ProofRecord.Manifest.environment:type_name -> orrery.v1.ProofRecord.Input
-	14, // 32: orrery.v1.ProofRecord.Manifest.requested_overlays:type_name -> orrery.v1.ProofRecord.Overlay
-	14, // 33: orrery.v1.ProofRecord.Manifest.actual_overlays:type_name -> orrery.v1.ProofRecord.Overlay
-	15, // 34: orrery.v1.ProofRecord.Manifest.coverage:type_name -> orrery.v1.ProofRecord.Coverage
-	13, // 35: orrery.v1.ProofRecord.Manifest.sources:type_name -> orrery.v1.ProofRecord.Input
-	9,  // 36: orrery.v1.ProofRecord.Attempt.consumers:type_name -> orrery.v1.ProofRecord.Consumer
-	0,  // 37: orrery.v1.ProofRecord.Output.integrity:type_name -> orrery.v1.ProofRecord.Outcome
-	0,  // 38: orrery.v1.ProofRecord.Member.state:type_name -> orrery.v1.ProofRecord.Outcome
-	19, // 39: orrery.v1.ProofRecord.Member.outputs:type_name -> orrery.v1.ProofRecord.Output
-	0,  // 40: orrery.v1.ProofRecord.Observation.integrity:type_name -> orrery.v1.ProofRecord.Outcome
-	20, // 41: orrery.v1.ProofRecord.Observation.members:type_name -> orrery.v1.ProofRecord.Member
-	19, // 42: orrery.v1.ProofRecord.Observation.outputs:type_name -> orrery.v1.ProofRecord.Output
-	15, // 43: orrery.v1.ProofRecord.Observation.coverage:type_name -> orrery.v1.ProofRecord.Coverage
-	18, // 44: orrery.v1.ProofRecord.Observation.cost:type_name -> orrery.v1.ProofRecord.Cost
-	9,  // 45: orrery.v1.ProofRecord.Link.receiver:type_name -> orrery.v1.ProofRecord.Consumer
-	9,  // 46: orrery.v1.ProofRecord.Request.receiver:type_name -> orrery.v1.ProofRecord.Consumer
-	24, // 47: orrery.v1.ProofRecord.Request.selection:type_name -> orrery.v1.ProofRecord.Selection
-	25, // 48: orrery.v1.ProofRecord.Request.applicability:type_name -> orrery.v1.ProofRecord.Applicability
-	26, // 49: orrery.v1.ProofRecord.Request.execution:type_name -> orrery.v1.ProofRecord.Execution
-	27, // 50: orrery.v1.ProofRecord.Request.recovery:type_name -> orrery.v1.ProofRecord.Recovery
-	28, // 51: orrery.v1.ProofRecord.Request.review:type_name -> orrery.v1.ProofRecord.Review
-	15, // 52: orrery.v1.ProofRecord.Selection.requested:type_name -> orrery.v1.ProofRecord.Coverage
-	9,  // 53: orrery.v1.ProofRecord.Applicability.source:type_name -> orrery.v1.ProofRecord.Consumer
-	15, // 54: orrery.v1.ProofRecord.Applicability.required:type_name -> orrery.v1.ProofRecord.Coverage
-	9,  // 55: orrery.v1.ProofRecord.Execution.consumers:type_name -> orrery.v1.ProofRecord.Consumer
-	9,  // 56: orrery.v1.ProofRecord.Recovery.consumers:type_name -> orrery.v1.ProofRecord.Consumer
-	31, // 57: orrery.v1.ProofRecord.Decision.selection:type_name -> orrery.v1.ProofRecord.SelectionDecision
-	32, // 58: orrery.v1.ProofRecord.Decision.applicability:type_name -> orrery.v1.ProofRecord.ApplicabilityDecision
-	33, // 59: orrery.v1.ProofRecord.Decision.execution:type_name -> orrery.v1.ProofRecord.ExecutionDecision
-	34, // 60: orrery.v1.ProofRecord.Decision.recovery:type_name -> orrery.v1.ProofRecord.RecoveryDecision
-	36, // 61: orrery.v1.ProofRecord.Decision.review:type_name -> orrery.v1.ProofRecord.Verdicts
-	0,  // 62: orrery.v1.ProofRecord.Disposition.state:type_name -> orrery.v1.ProofRecord.Outcome
-	15, // 63: orrery.v1.ProofRecord.Disposition.coverage:type_name -> orrery.v1.ProofRecord.Coverage
-	30, // 64: orrery.v1.ProofRecord.SelectionDecision.dispositions:type_name -> orrery.v1.ProofRecord.Disposition
-	9,  // 65: orrery.v1.ProofRecord.ApplicabilityDecision.receiver:type_name -> orrery.v1.ProofRecord.Consumer
-	0,  // 66: orrery.v1.ProofRecord.ApplicabilityDecision.applicable:type_name -> orrery.v1.ProofRecord.Outcome
-	15, // 67: orrery.v1.ProofRecord.ApplicabilityDecision.coverage:type_name -> orrery.v1.ProofRecord.Coverage
-	13, // 68: orrery.v1.ProofRecord.ApplicabilityDecision.differences:type_name -> orrery.v1.ProofRecord.Input
-	17, // 69: orrery.v1.ProofRecord.ExecutionDecision.attempt:type_name -> orrery.v1.ProofRecord.Attempt
-	9,  // 70: orrery.v1.ProofRecord.RecoveryDecision.consumers:type_name -> orrery.v1.ProofRecord.Consumer
-	0,  // 71: orrery.v1.ProofRecord.Verdict.outcome:type_name -> orrery.v1.ProofRecord.Outcome
-	9,  // 72: orrery.v1.ProofRecord.Verdicts.receiver:type_name -> orrery.v1.ProofRecord.Consumer
-	35, // 73: orrery.v1.ProofRecord.Verdicts.execution:type_name -> orrery.v1.ProofRecord.Verdict
-	35, // 74: orrery.v1.ProofRecord.Verdicts.assertion:type_name -> orrery.v1.ProofRecord.Verdict
-	38, // 75: orrery.v1.ProofRecord.Result.selection:type_name -> orrery.v1.ProofRecord.Selected
-	39, // 76: orrery.v1.ProofRecord.Result.applicability:type_name -> orrery.v1.ProofRecord.Applied
-	40, // 77: orrery.v1.ProofRecord.Result.execution:type_name -> orrery.v1.ProofRecord.Executed
-	41, // 78: orrery.v1.ProofRecord.Result.recovery:type_name -> orrery.v1.ProofRecord.Recovered
-	36, // 79: orrery.v1.ProofRecord.Result.review:type_name -> orrery.v1.ProofRecord.Verdicts
-	26, // 80: orrery.v1.ProofRecord.Selected.batches:type_name -> orrery.v1.ProofRecord.Execution
-	30, // 81: orrery.v1.ProofRecord.Selected.dispositions:type_name -> orrery.v1.ProofRecord.Disposition
-	9,  // 82: orrery.v1.ProofRecord.Applied.receiver:type_name -> orrery.v1.ProofRecord.Consumer
-	15, // 83: orrery.v1.ProofRecord.Applied.coverage:type_name -> orrery.v1.ProofRecord.Coverage
-	17, // 84: orrery.v1.ProofRecord.Executed.attempt:type_name -> orrery.v1.ProofRecord.Attempt
-	17, // 85: orrery.v1.ProofRecord.Recovered.current:type_name -> orrery.v1.ProofRecord.Attempt
-	9,  // 86: orrery.v1.ProofRecord.Recovered.detached:type_name -> orrery.v1.ProofRecord.Consumer
-	1,  // 87: orrery.v1.Proofs.Get:input_type -> orrery.v1.ProofsGetRequest
-	2,  // 88: orrery.v1.Proofs.Get:output_type -> orrery.v1.ProofsGetResponse
-	88, // [88:89] is the sub-list for method output_type
-	87, // [87:88] is the sub-list for method input_type
-	87, // [87:87] is the sub-list for extension type_name
-	87, // [87:87] is the sub-list for extension extendee
-	0,  // [0:87] is the sub-list for field type_name
+	16,  // 0: orrery.v1.ProofsGetRequest.contract:type_name -> orrery.v1.ProofRecord.Agreement
+	5,   // 1: orrery.v1.ProofsGetRequest.links:type_name -> orrery.v1.ProofsGetRequest.Neighborhood
+	6,   // 2: orrery.v1.ProofsGetRequest.artifact:type_name -> orrery.v1.ProofsGetRequest.ArtifactSelector
+	4,   // 3: orrery.v1.ProofsGetRequest.context:type_name -> orrery.v1.ProofsGetRequest.ContextSelector
+	3,   // 4: orrery.v1.ProofsGetResponse.records:type_name -> orrery.v1.ProofRecord
+	0,   // 5: orrery.v1.ProofsGetResponse.state:type_name -> orrery.v1.ProofRecord.Outcome
+	7,   // 6: orrery.v1.ProofsGetResponse.context:type_name -> orrery.v1.ProofsGetResponse.ContextPage
+	17,  // 7: orrery.v1.ProofRecord.scope:type_name -> orrery.v1.ProofRecord.Scope
+	0,   // 8: orrery.v1.ProofRecord.state:type_name -> orrery.v1.ProofRecord.Outcome
+	15,  // 9: orrery.v1.ProofRecord.summary:type_name -> orrery.v1.ProofRecord.Summary
+	20,  // 10: orrery.v1.ProofRecord.obligation:type_name -> orrery.v1.ProofRecord.Obligation
+	21,  // 11: orrery.v1.ProofRecord.expectation:type_name -> orrery.v1.ProofRecord.Expectation
+	25,  // 12: orrery.v1.ProofRecord.manifest:type_name -> orrery.v1.ProofRecord.Manifest
+	26,  // 13: orrery.v1.ProofRecord.attempt:type_name -> orrery.v1.ProofRecord.Attempt
+	30,  // 14: orrery.v1.ProofRecord.observation:type_name -> orrery.v1.ProofRecord.Observation
+	31,  // 15: orrery.v1.ProofRecord.link:type_name -> orrery.v1.ProofRecord.Link
+	32,  // 16: orrery.v1.ProofRecord.request:type_name -> orrery.v1.ProofRecord.Request
+	38,  // 17: orrery.v1.ProofRecord.decision:type_name -> orrery.v1.ProofRecord.Decision
+	46,  // 18: orrery.v1.ProofRecord.result:type_name -> orrery.v1.ProofRecord.Result
+	19,  // 19: orrery.v1.ProofRecord.declaration:type_name -> orrery.v1.ProofRecord.Declaration
+	28,  // 20: orrery.v1.ProofsGetRequest.ArtifactSelector.output:type_name -> orrery.v1.ProofRecord.Output
+	0,   // 21: orrery.v1.ProofsGetResponse.ContextPage.availability:type_name -> orrery.v1.ProofRecord.Outcome
+	8,   // 22: orrery.v1.ProofsGetResponse.ContextPage.entries:type_name -> orrery.v1.ProofsGetResponse.Entry
+	18,  // 23: orrery.v1.ProofsGetResponse.Entry.consumer:type_name -> orrery.v1.ProofRecord.Consumer
+	0,   // 24: orrery.v1.ProofsGetResponse.Entry.availability:type_name -> orrery.v1.ProofRecord.Outcome
+	9,   // 25: orrery.v1.ProofsGetResponse.Entry.claim:type_name -> orrery.v1.ProofsGetResponse.Claim
+	11,  // 26: orrery.v1.ProofsGetResponse.Entry.original_base:type_name -> orrery.v1.ProofsGetResponse.Comparison
+	11,  // 27: orrery.v1.ProofsGetResponse.Entry.stored_base:type_name -> orrery.v1.ProofsGetResponse.Comparison
+	22,  // 28: orrery.v1.ProofsGetResponse.Entry.dependency:type_name -> orrery.v1.ProofRecord.Input
+	12,  // 29: orrery.v1.ProofsGetResponse.Entry.gate:type_name -> orrery.v1.ProofsGetResponse.Gate
+	24,  // 30: orrery.v1.ProofsGetResponse.Entry.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	3,   // 31: orrery.v1.ProofsGetResponse.Entry.record:type_name -> orrery.v1.ProofRecord
+	13,  // 32: orrery.v1.ProofsGetResponse.Entry.history:type_name -> orrery.v1.ProofsGetResponse.History
+	14,  // 33: orrery.v1.ProofsGetResponse.Entry.invalidation:type_name -> orrery.v1.ProofsGetResponse.Invalidation
+	10,  // 34: orrery.v1.ProofsGetResponse.Entry.identity:type_name -> orrery.v1.ProofsGetResponse.Identity
+	16,  // 35: orrery.v1.ProofsGetResponse.Claim.agreement:type_name -> orrery.v1.ProofRecord.Agreement
+	10,  // 36: orrery.v1.ProofsGetResponse.Comparison.head:type_name -> orrery.v1.ProofsGetResponse.Identity
+	19,  // 37: orrery.v1.ProofsGetResponse.Gate.declaration:type_name -> orrery.v1.ProofRecord.Declaration
+	20,  // 38: orrery.v1.ProofsGetResponse.Gate.obligations:type_name -> orrery.v1.ProofRecord.Obligation
+	0,   // 39: orrery.v1.ProofsGetResponse.History.outcome:type_name -> orrery.v1.ProofRecord.Outcome
+	27,  // 40: orrery.v1.ProofsGetResponse.History.cost:type_name -> orrery.v1.ProofRecord.Cost
+	22,  // 41: orrery.v1.ProofsGetResponse.Invalidation.differences:type_name -> orrery.v1.ProofRecord.Input
+	16,  // 42: orrery.v1.ProofRecord.Scope.original:type_name -> orrery.v1.ProofRecord.Agreement
+	16,  // 43: orrery.v1.ProofRecord.Scope.effective:type_name -> orrery.v1.ProofRecord.Agreement
+	16,  // 44: orrery.v1.ProofRecord.Scope.authorized:type_name -> orrery.v1.ProofRecord.Agreement
+	17,  // 45: orrery.v1.ProofRecord.Consumer.scope:type_name -> orrery.v1.ProofRecord.Scope
+	18,  // 46: orrery.v1.ProofRecord.Obligation.consumer:type_name -> orrery.v1.ProofRecord.Consumer
+	18,  // 47: orrery.v1.ProofRecord.Expectation.consumer:type_name -> orrery.v1.ProofRecord.Consumer
+	0,   // 48: orrery.v1.ProofRecord.Input.state:type_name -> orrery.v1.ProofRecord.Outcome
+	22,  // 49: orrery.v1.ProofRecord.Manifest.selection_bases:type_name -> orrery.v1.ProofRecord.Input
+	22,  // 50: orrery.v1.ProofRecord.Manifest.dependencies:type_name -> orrery.v1.ProofRecord.Input
+	22,  // 51: orrery.v1.ProofRecord.Manifest.toolchain:type_name -> orrery.v1.ProofRecord.Input
+	22,  // 52: orrery.v1.ProofRecord.Manifest.config:type_name -> orrery.v1.ProofRecord.Input
+	22,  // 53: orrery.v1.ProofRecord.Manifest.external:type_name -> orrery.v1.ProofRecord.Input
+	22,  // 54: orrery.v1.ProofRecord.Manifest.environment:type_name -> orrery.v1.ProofRecord.Input
+	23,  // 55: orrery.v1.ProofRecord.Manifest.requested_overlays:type_name -> orrery.v1.ProofRecord.Overlay
+	23,  // 56: orrery.v1.ProofRecord.Manifest.actual_overlays:type_name -> orrery.v1.ProofRecord.Overlay
+	24,  // 57: orrery.v1.ProofRecord.Manifest.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	22,  // 58: orrery.v1.ProofRecord.Manifest.sources:type_name -> orrery.v1.ProofRecord.Input
+	18,  // 59: orrery.v1.ProofRecord.Attempt.consumers:type_name -> orrery.v1.ProofRecord.Consumer
+	0,   // 60: orrery.v1.ProofRecord.Output.integrity:type_name -> orrery.v1.ProofRecord.Outcome
+	0,   // 61: orrery.v1.ProofRecord.Member.state:type_name -> orrery.v1.ProofRecord.Outcome
+	28,  // 62: orrery.v1.ProofRecord.Member.outputs:type_name -> orrery.v1.ProofRecord.Output
+	0,   // 63: orrery.v1.ProofRecord.Observation.integrity:type_name -> orrery.v1.ProofRecord.Outcome
+	29,  // 64: orrery.v1.ProofRecord.Observation.members:type_name -> orrery.v1.ProofRecord.Member
+	28,  // 65: orrery.v1.ProofRecord.Observation.outputs:type_name -> orrery.v1.ProofRecord.Output
+	24,  // 66: orrery.v1.ProofRecord.Observation.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	27,  // 67: orrery.v1.ProofRecord.Observation.cost:type_name -> orrery.v1.ProofRecord.Cost
+	18,  // 68: orrery.v1.ProofRecord.Link.receiver:type_name -> orrery.v1.ProofRecord.Consumer
+	18,  // 69: orrery.v1.ProofRecord.Request.receiver:type_name -> orrery.v1.ProofRecord.Consumer
+	33,  // 70: orrery.v1.ProofRecord.Request.selection:type_name -> orrery.v1.ProofRecord.Selection
+	34,  // 71: orrery.v1.ProofRecord.Request.applicability:type_name -> orrery.v1.ProofRecord.Applicability
+	35,  // 72: orrery.v1.ProofRecord.Request.execution:type_name -> orrery.v1.ProofRecord.Execution
+	36,  // 73: orrery.v1.ProofRecord.Request.recovery:type_name -> orrery.v1.ProofRecord.Recovery
+	37,  // 74: orrery.v1.ProofRecord.Request.review:type_name -> orrery.v1.ProofRecord.Review
+	24,  // 75: orrery.v1.ProofRecord.Selection.requested:type_name -> orrery.v1.ProofRecord.Coverage
+	18,  // 76: orrery.v1.ProofRecord.Applicability.source:type_name -> orrery.v1.ProofRecord.Consumer
+	24,  // 77: orrery.v1.ProofRecord.Applicability.required:type_name -> orrery.v1.ProofRecord.Coverage
+	18,  // 78: orrery.v1.ProofRecord.Execution.consumers:type_name -> orrery.v1.ProofRecord.Consumer
+	18,  // 79: orrery.v1.ProofRecord.Recovery.consumers:type_name -> orrery.v1.ProofRecord.Consumer
+	40,  // 80: orrery.v1.ProofRecord.Decision.selection:type_name -> orrery.v1.ProofRecord.SelectionDecision
+	41,  // 81: orrery.v1.ProofRecord.Decision.applicability:type_name -> orrery.v1.ProofRecord.ApplicabilityDecision
+	42,  // 82: orrery.v1.ProofRecord.Decision.execution:type_name -> orrery.v1.ProofRecord.ExecutionDecision
+	43,  // 83: orrery.v1.ProofRecord.Decision.recovery:type_name -> orrery.v1.ProofRecord.RecoveryDecision
+	45,  // 84: orrery.v1.ProofRecord.Decision.review:type_name -> orrery.v1.ProofRecord.Verdicts
+	0,   // 85: orrery.v1.ProofRecord.Disposition.state:type_name -> orrery.v1.ProofRecord.Outcome
+	24,  // 86: orrery.v1.ProofRecord.Disposition.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	39,  // 87: orrery.v1.ProofRecord.SelectionDecision.dispositions:type_name -> orrery.v1.ProofRecord.Disposition
+	18,  // 88: orrery.v1.ProofRecord.ApplicabilityDecision.receiver:type_name -> orrery.v1.ProofRecord.Consumer
+	0,   // 89: orrery.v1.ProofRecord.ApplicabilityDecision.applicable:type_name -> orrery.v1.ProofRecord.Outcome
+	24,  // 90: orrery.v1.ProofRecord.ApplicabilityDecision.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	22,  // 91: orrery.v1.ProofRecord.ApplicabilityDecision.differences:type_name -> orrery.v1.ProofRecord.Input
+	26,  // 92: orrery.v1.ProofRecord.ExecutionDecision.attempt:type_name -> orrery.v1.ProofRecord.Attempt
+	18,  // 93: orrery.v1.ProofRecord.RecoveryDecision.consumers:type_name -> orrery.v1.ProofRecord.Consumer
+	0,   // 94: orrery.v1.ProofRecord.Verdict.outcome:type_name -> orrery.v1.ProofRecord.Outcome
+	18,  // 95: orrery.v1.ProofRecord.Verdicts.receiver:type_name -> orrery.v1.ProofRecord.Consumer
+	44,  // 96: orrery.v1.ProofRecord.Verdicts.execution:type_name -> orrery.v1.ProofRecord.Verdict
+	44,  // 97: orrery.v1.ProofRecord.Verdicts.assertion:type_name -> orrery.v1.ProofRecord.Verdict
+	47,  // 98: orrery.v1.ProofRecord.Result.selection:type_name -> orrery.v1.ProofRecord.Selected
+	48,  // 99: orrery.v1.ProofRecord.Result.applicability:type_name -> orrery.v1.ProofRecord.Applied
+	49,  // 100: orrery.v1.ProofRecord.Result.execution:type_name -> orrery.v1.ProofRecord.Executed
+	50,  // 101: orrery.v1.ProofRecord.Result.recovery:type_name -> orrery.v1.ProofRecord.Recovered
+	45,  // 102: orrery.v1.ProofRecord.Result.review:type_name -> orrery.v1.ProofRecord.Verdicts
+	35,  // 103: orrery.v1.ProofRecord.Selected.batches:type_name -> orrery.v1.ProofRecord.Execution
+	39,  // 104: orrery.v1.ProofRecord.Selected.dispositions:type_name -> orrery.v1.ProofRecord.Disposition
+	18,  // 105: orrery.v1.ProofRecord.Applied.receiver:type_name -> orrery.v1.ProofRecord.Consumer
+	24,  // 106: orrery.v1.ProofRecord.Applied.coverage:type_name -> orrery.v1.ProofRecord.Coverage
+	26,  // 107: orrery.v1.ProofRecord.Executed.attempt:type_name -> orrery.v1.ProofRecord.Attempt
+	26,  // 108: orrery.v1.ProofRecord.Recovered.current:type_name -> orrery.v1.ProofRecord.Attempt
+	18,  // 109: orrery.v1.ProofRecord.Recovered.detached:type_name -> orrery.v1.ProofRecord.Consumer
+	1,   // 110: orrery.v1.Proofs.Get:input_type -> orrery.v1.ProofsGetRequest
+	2,   // 111: orrery.v1.Proofs.Get:output_type -> orrery.v1.ProofsGetResponse
+	111, // [111:112] is the sub-list for method output_type
+	110, // [110:111] is the sub-list for method input_type
+	110, // [110:110] is the sub-list for extension type_name
+	110, // [110:110] is the sub-list for extension extendee
+	0,   // [0:110] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_proofs_proto_init() }
@@ -4395,6 +5287,7 @@ func file_orrery_v1_proofs_proto_init() {
 		(*ProofsGetRequest_LinkId)(nil),
 		(*ProofsGetRequest_Links)(nil),
 		(*ProofsGetRequest_Artifact)(nil),
+		(*ProofsGetRequest_Context)(nil),
 	}
 	file_orrery_v1_proofs_proto_msgTypes[1].OneofWrappers = []any{}
 	file_orrery_v1_proofs_proto_msgTypes[2].OneofWrappers = []any{
@@ -4410,25 +5303,38 @@ func file_orrery_v1_proofs_proto_init() {
 		(*ProofRecord_Result_)(nil),
 		(*ProofRecord_Declaration_)(nil),
 	}
-	file_orrery_v1_proofs_proto_msgTypes[8].OneofWrappers = []any{}
+	file_orrery_v1_proofs_proto_msgTypes[7].OneofWrappers = []any{
+		(*ProofsGetResponse_Entry_Claim)(nil),
+		(*ProofsGetResponse_Entry_OriginalBase)(nil),
+		(*ProofsGetResponse_Entry_StoredBase)(nil),
+		(*ProofsGetResponse_Entry_Dependency)(nil),
+		(*ProofsGetResponse_Entry_Gate)(nil),
+		(*ProofsGetResponse_Entry_Coverage)(nil),
+		(*ProofsGetResponse_Entry_Record)(nil),
+		(*ProofsGetResponse_Entry_History)(nil),
+		(*ProofsGetResponse_Entry_Invalidation)(nil),
+		(*ProofsGetResponse_Entry_Identity)(nil),
+	}
+	file_orrery_v1_proofs_proto_msgTypes[10].OneofWrappers = []any{}
 	file_orrery_v1_proofs_proto_msgTypes[17].OneofWrappers = []any{}
-	file_orrery_v1_proofs_proto_msgTypes[18].OneofWrappers = []any{}
-	file_orrery_v1_proofs_proto_msgTypes[20].OneofWrappers = []any{}
-	file_orrery_v1_proofs_proto_msgTypes[22].OneofWrappers = []any{
+	file_orrery_v1_proofs_proto_msgTypes[26].OneofWrappers = []any{}
+	file_orrery_v1_proofs_proto_msgTypes[27].OneofWrappers = []any{}
+	file_orrery_v1_proofs_proto_msgTypes[29].OneofWrappers = []any{}
+	file_orrery_v1_proofs_proto_msgTypes[31].OneofWrappers = []any{
 		(*ProofRecord_Request_Selection)(nil),
 		(*ProofRecord_Request_Applicability)(nil),
 		(*ProofRecord_Request_Execution)(nil),
 		(*ProofRecord_Request_Recovery)(nil),
 		(*ProofRecord_Request_Review)(nil),
 	}
-	file_orrery_v1_proofs_proto_msgTypes[28].OneofWrappers = []any{
+	file_orrery_v1_proofs_proto_msgTypes[37].OneofWrappers = []any{
 		(*ProofRecord_Decision_Selection)(nil),
 		(*ProofRecord_Decision_Applicability)(nil),
 		(*ProofRecord_Decision_Execution)(nil),
 		(*ProofRecord_Decision_Recovery)(nil),
 		(*ProofRecord_Decision_Review)(nil),
 	}
-	file_orrery_v1_proofs_proto_msgTypes[36].OneofWrappers = []any{
+	file_orrery_v1_proofs_proto_msgTypes[45].OneofWrappers = []any{
 		(*ProofRecord_Result_Selection)(nil),
 		(*ProofRecord_Result_Applicability)(nil),
 		(*ProofRecord_Result_Execution)(nil),
@@ -4441,7 +5347,7 @@ func file_orrery_v1_proofs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_proofs_proto_rawDesc), len(file_orrery_v1_proofs_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   41,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
