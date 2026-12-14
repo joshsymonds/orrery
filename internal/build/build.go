@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -403,6 +404,8 @@ func (packageGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 // the next pass the flow makes for any other reason. Runs is the run control that the rulings on exceptional runs are
 // carried out through.
 type Config struct {
+	ProofStages proof.StageService
+
 	Store    Store
 	Steps    Steps
 	Evidence Evidence
@@ -423,6 +426,8 @@ type Config struct {
 // waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run. rulingMu guards rulings, the
 // rulings on exceptional runs under way, keyed by grant.
 type Runner struct {
+	proofStages enginehost.ProofStages
+
 	store     Store
 	steps     Steps
 	evidence  Evidence
@@ -449,6 +454,8 @@ type Runner struct {
 // New returns a Runner for cfg, with the defaults Config documents filled in.
 func New(cfg Config) *Runner {
 	runner := &Runner{
+		proofStages: enginehost.NewProofStages(cfg.ProofStages),
+
 		store: cfg.Store, steps: cfg.Steps, evidence: cfg.Evidence, checks: cfg.Checks, getenv: cfg.Getenv,
 		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,
 		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
