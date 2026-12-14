@@ -10,7 +10,8 @@ import (
 )
 
 func sameTarget(a, b fleet.CapacityIdentity) bool {
-	return a.Generation == b.Generation && a.LaunchID == b.LaunchID && a.ProviderID == b.ProviderID &&
+	return a.Generation == b.Generation && a.LaunchID == b.LaunchID && a.Region == b.Region &&
+		a.ProviderID == b.ProviderID &&
 		proto.Equal(a.Machine, b.Machine)
 }
 

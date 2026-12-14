@@ -283,7 +283,10 @@ func (s *capacityScript) Command(_ context.Context, call hostexec.CommandCall) (
 		}
 	}
 	if !s.inGuard || !sameCapacity(s.head().Pending.Target, s.box) || s.box.Machine == nil ||
-		!slices.Equal(call.Argv, []string{"retire-gate", "--now", s.box.Name}) {
+		!slices.Equal(
+			call.Argv,
+			[]string{"retire-gate", "--now", s.box.Name, s.head().Pending.OperationID, "us-west-2", s.box.ProviderID},
+		) {
 		s.t.Fatal("unguarded, foreign or wrong retire command")
 	}
 	if !s.owners.Closed || len(s.owners.Occupancy.Uses) != 0 ||
@@ -314,13 +317,13 @@ func (s *capacityScript) SessionDir(root, session string) (string, error) {
 func (s *capacityScript) Launch(_ context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	op := s.head().Pending
 	if !s.inGuard || s.external || s.box.Machine != nil || cfg.Path != "launch-gate" || cfg.Session != op.SessionID ||
-		cfg.StateDir != fleetTestLaunchDir || !slices.Equal(cfg.Args, []string{"--spot-only", privateCanary}) || cfg.Limit != s.adapter.Class.Limit {
+		cfg.StateDir != fleetTestLaunchDir || !slices.Equal(cfg.Args, []string{"--spot-only", privateCanary, op.OperationID}) || cfg.Limit != s.adapter.Class.Limit {
 		s.t.Fatal("wrong launch argv, limit, authority or session")
 	}
 	s.launches++
 	s.calls = append(s.calls, "launch-spot")
 	s.box = op.Target
-	s.box.Name = "box"
+	s.box.Name, s.box.Region = "box", "us-west-2"
 	s.box.ProviderID = fmt.Sprintf("spot-%d", s.launches)
 	s.box.Machine = &fleetv1.FleetMachine{MachineId: "worker", Incarnation: fmt.Sprintf("boot-%d", s.launches)}
 	s.charge()

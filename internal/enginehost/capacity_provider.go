@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,30 +15,39 @@ import (
 	"github.com/joshsymonds/orrery/internal/hosts"
 )
 
-// CapacityGuard is the existing provider's serialization boundary, NOT a
-// controller mutex. It must exclude competing external effects, revalidate the
-// exact operation (including spot, budget, shutdown and retire identity), invoke
-// issue synchronously once or refuse, and cover outstanding asynchronous effects
-// even on disconnect. Without that guarantee leave it nil.
+// CapacityGuard serializes Orrery effects against the durable slot intent.
+// Invoke issue synchronously once or refuse. The reservation covers detached
+// and disconnected effects until reconciliation. Manual callers do not take
+// this guard. Check for foreign occupancy again on every observation.
 type CapacityGuard func(ctx context.Context, operation fleet.CapacityOperation, issue func() error) error
 
 // CapacityLauncher is assembled only from controller dependencies. Class is
 // the existing private hosts.LoadClasses result; no argv comes from a ruling,
 // observation, request or journal. Facts is independent of the names-only list.
 type CapacityLauncher struct {
-	Authority CapacityAuthority
-	Class     hosts.Class
-	Hosts     hostexec.Hosts
-	LaunchDir string
-	Facts     CapacityObserver
-	Guard     CapacityGuard
-	Now       func() time.Time
+	Authority   CapacityAuthority
+	Class       hosts.Class
+	Hosts       hostexec.Hosts
+	LaunchDir   string
+	Facts       CapacityObserver
+	Guard       CapacityGuard
+	BeforeIssue func(context.Context, fleet.CapacityOperation) bool
+	Now         func() time.Time
 }
 
 var (
 	_ CapacityProvider = (*CapacityLauncher)(nil)
 	_ CapacityObserver = (*CapacityLauncher)(nil)
 )
+
+// OperationLauncher recognizes the private class command protocol. Its
+// shape prevents an unsafe downgrade, and never grants permission by itself.
+func OperationLauncher(class hosts.Class) bool {
+	return len(class.Launch) == 3 && class.Launch[0] != "" &&
+		slices.Equal(class.Launch[1:], []string{"launch", class.Name}) &&
+		slices.Equal(class.Retire, []string{class.Launch[0], "retire"}) &&
+		slices.Equal(class.List, []string{class.Launch[0], "list", class.Name})
+}
 
 // CanBind checks private installation inputs only, not current permission.
 // A saved identity can require a barrier without supplying any of these.
@@ -73,7 +83,17 @@ func (launcher *CapacityLauncher) ObserveCapacity(
 		return fleet.CapacityObservation{}, fleet.ErrCapacityUnavailable
 	}
 	obs, err := launcher.Facts.ObserveCapacity(ctx, head)
-	if err != nil || len(names) != len(obs.Provider.Instances) {
+	if err != nil {
+		return fleet.CapacityObservation{}, fleet.ErrCapacityUnavailable
+	}
+	if len(names) != len(obs.Provider.Instances) {
+		// A stale list cannot erase independently observed occupants. Keep
+		// their coordinates charged but disallow every provider action.
+		if len(obs.Occupants) != 0 {
+			obs.Provider.ListFailed = true
+			obs.SerializedGuard = false
+			return obs, nil
+		}
 		return fleet.CapacityObservation{}, fleet.ErrCapacityUnavailable
 	}
 	for _, name := range names {
@@ -88,9 +108,13 @@ func (launcher *CapacityLauncher) ObserveCapacity(
 	return obs, nil
 }
 
+var operationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 func (launcher *CapacityLauncher) accepts(op fleet.CapacityOperation) bool {
-	return launcher.bound(op.Slot, op.Class, op.Launcher) && op.OperationID != "" && op.Revision > 0 &&
-		op.HolderID == "holder-"+op.OperationID && op.SessionID == "capacity-"+op.OperationID
+	return launcher.bound(op.Slot, op.Class, op.Launcher) && operationID.MatchString(op.OperationID) &&
+		op.Revision > 0 &&
+		op.HolderID == "holder-"+op.OperationID &&
+		op.SessionID == "capacity-"+op.OperationID
 }
 
 // Dispatch runs only for a newly inserted reservation. Re-list and re-check
@@ -150,7 +174,8 @@ func (launcher *CapacityLauncher) current(
 	obs, fault := launcher.Authority.observe(ctx, launcher, head, launcher.Now)
 	return fault == "" && permitted(launcher.Authority.Class, obs, op.Action) &&
 		((op.Action == fleet.CapacityRetire && obs.Presence == fleet.CapacityPresent) ||
-			(op.Action != fleet.CapacityRetire && obs.Presence == fleet.CapacityAbsent && sameCost(before, obs)))
+			(op.Action != fleet.CapacityRetire && obs.Presence == fleet.CapacityAbsent && sameCost(before, obs))) &&
+		(launcher.BeforeIssue == nil || launcher.BeforeIssue(ctx, op)) && currentFacts(obs, head, launcher.Now())
 }
 
 func (launcher *CapacityLauncher) issue(
@@ -163,7 +188,10 @@ func (launcher *CapacityLauncher) issue(
 	}
 	cfg := launcher.Class
 	if op.Action == fleet.CapacityRetire {
-		argv := append(slices.Clone(cfg.Retire), op.Target.Name)
+		if op.Target.Region == "" || op.Target.ProviderID == "" {
+			return nil, fleet.ErrCapacityUnavailable
+		}
+		argv := append(slices.Clone(cfg.Retire), op.Target.Name, op.OperationID, op.Target.Region, op.Target.ProviderID)
 		_, commandErr := host.Command(ctx, hostexec.CommandCall{Argv: argv})
 		if commandErr != nil {
 			var exit *hostexec.CommandError
@@ -179,8 +207,12 @@ func (launcher *CapacityLauncher) issue(
 		return nil, fleet.ErrCapacityUnavailable
 	}
 	held, err := host.Launch(ctx, hostexec.Launch{
-		StateDir: launcher.LaunchDir, Session: op.SessionID, Path: cfg.Launch[0], Args: cfg.Launch[1:],
-		Limit: cfg.Limit, Tail: gateTailDefault,
+		StateDir: launcher.LaunchDir,
+		Session:  op.SessionID,
+		Path:     cfg.Launch[0],
+		Args:     append(slices.Clone(cfg.Launch[1:]), op.OperationID),
+		Limit:    cfg.Limit,
+		Tail:     gateTailDefault,
 	})
 	if err != nil || held.Detach() != nil {
 		return nil, fleet.ErrCapacityUnavailable
@@ -273,7 +305,7 @@ func (launcher *CapacityLauncher) Forget(
 
 func sameCapacity(left, right fleet.CapacityIdentity) bool {
 	return left.Generation == right.Generation && left.LaunchID == right.LaunchID &&
-		left.ProviderID == right.ProviderID &&
+		left.Region == right.Region && left.ProviderID == right.ProviderID &&
 		left.Name == right.Name &&
 		left.Machine.GetMachineId() == right.Machine.GetMachineId() &&
 		left.Machine.GetIncarnation() == right.Machine.GetIncarnation()
@@ -332,6 +364,9 @@ func (authority CapacityAuthority) observe(
 		return obs, "provider facts stale, incomplete or not causally covered"
 	}
 	if !corroborated(obs, head, inventory) {
+		if len(obs.Provider.Instances) > 1 || (len(obs.Provider.Instances) > 0 && !obs.OwnershipVerified) {
+			return obs, "occupancy or incarnation unresolved: external or overlapping capacity"
+		}
 		return obs, "occupancy or incarnation unresolved"
 	}
 	return obs, ""

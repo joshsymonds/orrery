@@ -71,8 +71,10 @@ func copyTarget(id fleet.CapacityIdentity) fleet.CapacityIdentity {
 }
 
 func sameTarget(a, b fleet.CapacityIdentity) bool {
-	return a.Generation == b.Generation && a.ProviderID == b.ProviderID && a.LaunchID == b.LaunchID &&
-		a.Name == b.Name && proto.Equal(a.Machine, b.Machine)
+	return a.Generation == b.Generation && a.Region == b.Region && a.ProviderID == b.ProviderID &&
+		a.LaunchID == b.LaunchID &&
+		a.Name == b.Name &&
+		proto.Equal(a.Machine, b.Machine)
 }
 
 func (b *Broker) capacityClassLocked(class string) *capacityLatch {
@@ -396,5 +398,7 @@ func (latch *capacityLatch) successor(old, id fleet.CapacityIdentity) bool {
 		return old.Generation == 0 || (old.Generation < id.Generation && fenced)
 	}
 	return (old.LaunchID == "" || old.LaunchID == id.LaunchID) &&
-		(old.ProviderID == "" || old.ProviderID == id.ProviderID) && (old.Machine == nil || proto.Equal(old.Machine, id.Machine))
+		(old.Region == "" || old.Region == id.Region) &&
+		(old.ProviderID == "" || old.ProviderID == id.ProviderID) &&
+		(old.Machine == nil || proto.Equal(old.Machine, id.Machine))
 }

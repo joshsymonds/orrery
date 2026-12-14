@@ -590,18 +590,22 @@ Read-only inspection on 2026-12-14 traced the controller declaration in Home Man
 (`home-manager/ec2-fleet/default.nix`) and the Nix-store `ec2` script pinned in its PATH.
 The controller declares one `orrery-gate` slot on vermissian, reach from vermissian and gnomon,
 and a 1,800-second launch limit. The launcher node does not need a second controller class file.
-The installed wrapper accepts only these operations.
+Orrery uses these calls on the installed wrapper.
 
-- `list orrery-gate` filters `ec2 ls` to names. It supplies no authenticated worker boot or operation coverage.
-- `launch orrery-gate` runs `ec2 up orrery-gate --spot-only` and extracts a ready name. The regional
-  base-image lock ends before launch. It cannot serialize purchases, detached effects or competing retirements.
-- `retire NAME` runs `ec2 down NAME`. Its unique-name lookup and termination request provide no
-  conditional comparison with the reserved boot and no authenticated destruction receipt.
+- `list orrery-gate` filters `ec2 ls` to pending and running names. A list cannot prove ownership or destruction.
+- `launch orrery-gate OP` runs the spot-only adapter under a holder. The launcher claims OP once, writes each
+  regional issuing token before CreateFleet and waits for affirmative termination before replacing a failed boot.
+- `retire NAME OP REGION INSTANCE` compares the unique matching name against both reserved coordinates on
+  vermissian and terminates only that ID. The old name-only command is outside protected operation.
+- `operation OP` reads the durable action and ordered events. A replay refusal gives no occupancy information.
 
-Neither script exposes a protected slot key, independent worker mapping, current spending ceiling and quote,
-causal observation, shutdown authorization or external operation guard. Preserve provider-side shutdown and
-spending controls. No live operation was used to check them. The command-only daemon therefore reports
-`fleet observation only` unless restoring a saved slot, which remains closed.
+The private service supplies `fleetinstall.Provider` with its existing journal slot, class, inventory, budget ceiling
+and freshness interval. The controller checks these against the current private files and independent worker
+mapping. The EC2 incarnation is `REGION/INSTANCE`. The launcher host uses its local `EC2_FLEET_AWS_ENV_FILE` or the same
+`$XDG_RUNTIME_DIR/agenix/ec2-fleet-aws` file under the node's user manager. It uses the existing read permissions for both regions, the ec2-fleet monthly USD budget and spot history.
+No credentials leave the launcher. Budget data is the provider's reported spend and can lag billing. AWS denial,
+the external fleet Warden and the guest idle and lifetime guards remain independent. No live operation was used.
+The command-only daemon stays in observation mode without the private service and retains any saved barrier.
 
 `bindInstallation` reads the private `fleetInstallation.capacity` through `productionFleetInputs` before
 publishing the service. It rejects incomplete wiring. For recovery the same reader retains a complete slot
@@ -611,13 +615,13 @@ Fixed routes remain independent. Restore the authorized service ports and restar
 intent against fresh evidence before any new ruling. If only the wrapper is available, leave effects disabled.
 A positive balance, list result or permission to retire cannot substitute for the missing service.
 
-The installation must supply these independent private inputs, not a second launcher:
+The service binds the following private ports together. It refuses mixed or incomplete installations.
 
 - `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
   existing budget and `InventoryReader` with independent worker and incarnation bindings;
 - `facts`: the authorized `CapacityObserver` with the coverage, identity, freshness, occupants, billing, permission
   and shutdown evidence below;
-- `guard`: the existing serialized provider `CapacityGuard` covering the actual effect, not just a preflight;
+- `guard`: the private `CapacityGuard` backed by journal reservation and the launcher’s one-use claim;
 - `destruction`: for transport disposal after interruption, independent authenticated evidence for that exact
   machine and incarnation. The adapter checks a durable fence in this slot and fresh proof; transport checks the
   evidence reference. Without both, keep residue unresolved. A fence by itself is not a disposal receipt.
@@ -674,8 +678,8 @@ the request's result and lease separately; only a fresh work ruling may authoriz
 `CapacityObserver` supplies authenticated facts, not Warden or a project. Match the private class, launcher, provider
 ID, owning operation and exact `FleetMachine` incarnation. Apply the freshness interval above. `Provider` retains all
 instances and billing unknowns. Guard permission must explicitly cover the action. Price is not permission. Denial and
-independent safety shutdown stand even against a ruling. `Dispatch` must serialize the existing external occupancy,
-identity and spending checks with the provider effect; a prior observation is insufficient. If unavailable, refuse.
+independent safety shutdown stand even against a ruling. `Dispatch` serializes Orrery-controlled operations
+and rechecks occupancy, ownership and spending before issue. Missing authority closes the route.
 
 `CapacityAbsent` requires affirmative causal coverage: the trusted source resolves all possible in-flight effects through
 `ThroughRevision`, including `CoveredOperation` for a reservation, for the exact target. For an initial vacancy it must
@@ -709,15 +713,27 @@ can proceed on an exhausted balance; a shutdown or denial never authorizes a com
 The existing argv alone **cannot** prove safe dispatch. `Facts` must attest to the queried head (`ThroughRevision`),
 the pending operation or otherwise the owning launch (`CoveredOperation`), all occupants and exact identity. An initial
 covered absence is an affirmative statement about the whole slot. Coverage must exclude a delayed effect even from a
-controller paused between reservation and dispatch. `Guard` must serialize with the provider, including external actors,
-reject obsolete operations and enforce the same spot, budget, shutdown and identity bounds through the effect. Its
-callback checks the exact latest intent, closed broker revision and both sets of owners, then rechecks the list,
-private class (including argv and limit) and authenticated facts under that protection. A changed balance or hourly
+controller paused between reservation and dispatch. A missing operation record leaves that reservation charged.
+The guard excludes competing Orrery dispatches. Independent manual callers share neither the journal nor its
+reservation. They can still arrive after the last observation, even during a held launch. A subsequent overlap
+closes placement and returns the conflict to Warden. It cannot undo or prevent that independent purchase.
+The journal retains observed region and instance pairs across restart. A missing row leaves the conflict
+unresolved. Wait for independent termination of foreign capacity, then reconcile the owned launch against its
+operation and worker incarnation. Recheck owners and collection before retiring it. Never adopt or retire
+a manual instance.
+
+The guard's callback checks the exact latest intent, closed broker revision and both sets of owners, then rechecks the list,
+private class (including argv and limit) and authenticated facts under that protection. Before purchase it checks
+the name list again. Both effects recheck the current intent and owners after observation. A changed balance or hourly
 quote needs fresh judgment before purchase or reuse. A controller lock, a successful command or a recent list is
 no substitute. Leave these dependencies unset where unavailable; do not invent proof from the existing list.
 
-The adapter uses only the class list, held launch with its configured limit, and retire with the verified name appended.
-It detaches rather than waiting under a controller lock. On the next check it can reattach the reserved session; a live
+The adapter appends the journal operation ID to the configured launch and binds retirement to the recorded
+region and provider ID as well as the route. Recovery joins each regional token and instance to DescribeInstances,
+including the first terminated attempt after fallback. A ready record alone cannot prove a running worker.
+Partial, mismatched or unavailable history keeps the reservation charged. If terminated instances age out
+before their destruction can be corroborated, restore independent evidence and keep the slot closed meanwhile.
+The launcher detaches the holder after issue. On the next check it can reattach the reserved session; a live
 or unreachable holder stays unresolved. A recorded exit supplies only status, operation, target and receipt time, never
 output, argv or a provider error. Commit before clearing; a restart can finish that cleanup. Retire has no holder exit
 to recover. A lost reply on either side of dispatch calls for corroboration, **not** another command. A retire still
@@ -1122,7 +1138,7 @@ Disconnecting a subscriber leaves custody with the owner. Missing or changed aut
 no usable binding.
 
 Heartbeats, inventory samples, measured components and provider observations describe current conditions.
-They cannot grant access. Provider effects require external protected slot authority, facts and the private guard,
+They cannot grant access. Provider effects require the private slot journal, verified observations and a single-use launcher claim,
 with independent verification of destruction. Exercise approval and proof inputs are separately installed and
 optional for ordinary commands. These contracts install no credentials, owners or provider access. Managed
 executor construction refuses until the binder and authenticated source resolver are wired through.
@@ -1191,7 +1207,7 @@ exports, entering a provider guard or starting an owner. A missing reader confer
 | Release adapter supplies `VerifyRuntime` from the durable release commit and immutable installed package descriptor. | Check helper, isolation runner, runtime dependencies and component digests against approved artifacts at installation and on revalidation. A received image cannot establish its own expected digest. |
 | Controller work adapter supplies `deriveWork` in orreryd. It joins the authenticated origin, immutable job, repository, commits, accepted release and exact selection. | Rebuild private snapshots for `FleetOrigins`, inventory `Lookup`, source builder and `ResolveRoute` from the same provenance. Pin the actual policy and catalog. Recheck disclosure per material, limiting base, edits, outputs, redaction and local-only data to the intersection of approvals. Exclude history, secrets and game material. |
 | Locked build adapter supplies `Exports.Prepare` under existing isolated build authority. | Pin entry, lock, expected closure and revision outside the checkout. `Deliver` checks the current grant, endpoint and disclosure before transfer. Destination verifies the closure again and supplies local `ToolConfig` paths and private attempt cache. |
-| Protected spot adapter in orreryd supplies `capacityInputs` to `deriveInstallation`. | The existing provider rechecks observations, exact destruction evidence, inventory and class bounds under the external guard on vermissian. Explicit `unavailable` carries the diagnostic and strips operational ports while retaining slot identity for `Protect`. Missing inputs alone still fail strict binding. |
+| Protected spot adapter in orreryd supplies `capacityInputs` to `deriveInstallation`. | The private installation binds the configured vermissian launcher, independent inventory and EC2 evidence to the same journal slot. Only the winning intent may issue. Explicit `unavailable` carries the diagnostic and strips operational ports while retaining slot identity for `Protect`. Missing inputs alone still fail strict binding. |
 
 #### Restricted fixed relay exchange
 

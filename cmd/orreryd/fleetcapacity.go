@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -18,6 +19,8 @@ import (
 // capacityInputs is the private cutover boundary, not configuration a project,
 // route, command line or model can supply. Its zero value grants no effects.
 type capacityInputs struct {
+	provider    *fleetinstall.Provider
+	source      *spotSource
 	authority   enginehost.CapacityAuthority
 	facts       enginehost.CapacityObserver
 	guard       enginehost.CapacityGuard

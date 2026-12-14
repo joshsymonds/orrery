@@ -16,6 +16,22 @@ func productionFleetInputs(services ...*fleetInstallation) capacityInputs {
 		return capacityInputs{unavailable: "no unique private provider installation or external guard"}
 	}
 	inputs := services[0].capacity
+	if installed := inputs.provider; installed != nil {
+		if inputs.authority.Slot != "" || inputs.source != nil || inputs.guard != nil || inputs.facts != nil ||
+			inputs.destruction != nil ||
+			inputs.unavailable != "" {
+			return capacityInputs{unavailable: "conflicting provider installations"}
+		}
+		inputs = capacityInputs{
+			authority: enginehost.CapacityAuthority{
+				Slot:      installed.Slot,
+				Class:     installed.Bounds(),
+				Inventory: installed.Inventory,
+			},
+			guard:  installed.Guard,
+			source: &spotSource{Class: installed.Class, MaxAge: installed.MaxAge},
+		}
+	}
 	pin := inputs.authority
 	class := pin.Class
 	if pin.Slot == "" || class.Name == "" || class.Launcher == "" {
@@ -30,23 +46,38 @@ func productionFleetInputs(services ...*fleetInstallation) capacityInputs {
 		closed.unavailable = "external provider guard unavailable"
 	case fleetinstall.Missing(pin.Inventory):
 		closed.unavailable = "private worker inventory unavailable"
+	case inputs.source != nil:
+		source := *inputs.source
+		cfg := source.Class
+		if !fleetinstall.Missing(inputs.facts) || !fleetinstall.Missing(inputs.destruction) ||
+			cfg.Name != class.Name || cfg.Launcher != class.Launcher || class.BudgetUSD == nil ||
+			source.MaxAge <= 0 || !enginehost.OperationLauncher(cfg) {
+			closed.unavailable = "invalid protected launcher installation"
+			return closed
+		}
+		source.Class.Launch = slices.Clone(cfg.Launch)
+		source.Class.List = slices.Clone(cfg.List)
+		source.Class.Retire = slices.Clone(cfg.Retire)
+		source.Class.Reach = slices.Clone(cfg.Reach)
+		inputs.source = &source
 	case fleetinstall.Missing(inputs.facts):
 		closed.unavailable = "private provider observations unavailable"
 	case fleetinstall.Missing(inputs.destruction):
 		closed.unavailable = "exact destruction verifier unavailable"
-	default:
-		// Freeze supplied bounds at service read. CanBind checks their
-		// values against the class before publication. Inventory continues
-		// to read current policy, including inside the external guard.
-		if class.Most != nil {
-			class.Most = new(*class.Most)
-		}
-		if class.BudgetUSD != nil {
-			class.BudgetUSD = new(*class.BudgetUSD)
-		}
-		class.Reach = slices.Clone(class.Reach)
-		inputs.authority.Class = class
-		return inputs
 	}
-	return closed
+	if closed.unavailable != "" {
+		return closed
+	}
+	// Freeze supplied bounds at service read. CanBind checks their
+	// values against the class before publication. Inventory continues
+	// to read current policy, including inside the external guard.
+	if class.Most != nil {
+		class.Most = new(*class.Most)
+	}
+	if class.BudgetUSD != nil {
+		class.BudgetUSD = new(*class.BudgetUSD)
+	}
+	class.Reach = slices.Clone(class.Reach)
+	inputs.authority.Class = class
+	return inputs
 }
