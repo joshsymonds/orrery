@@ -6,8 +6,8 @@
 package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 @com.google.protobuf.Generated
-public interface ProofGetResponseOrBuilder extends
-    // @@protoc_insertion_point(interface_extends:orrery.v1.ProofGetResponse)
+public interface ProofsGetResponseOrBuilder extends
+    // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetResponse)
     com.google.protobuf.MessageLiteOrBuilder {
 
   /**

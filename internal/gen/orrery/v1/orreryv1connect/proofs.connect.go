@@ -39,7 +39,7 @@ const (
 
 // ProofsClient is a client for the orrery.v1.Proofs service.
 type ProofsClient interface {
-	Get(context.Context, *connect.Request[v1.ProofGetRequest]) (*connect.Response[v1.ProofGetResponse], error)
+	Get(context.Context, *connect.Request[v1.ProofsGetRequest]) (*connect.Response[v1.ProofsGetResponse], error)
 }
 
 // NewProofsClient constructs a client for the orrery.v1.Proofs service. By default, it uses the
@@ -53,7 +53,7 @@ func NewProofsClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 	baseURL = strings.TrimRight(baseURL, "/")
 	proofsMethods := v1.File_orrery_v1_proofs_proto.Services().ByName("Proofs").Methods()
 	return &proofsClient{
-		get: connect.NewClient[v1.ProofGetRequest, v1.ProofGetResponse](
+		get: connect.NewClient[v1.ProofsGetRequest, v1.ProofsGetResponse](
 			httpClient,
 			baseURL+ProofsGetProcedure,
 			connect.WithSchema(proofsMethods.ByName("Get")),
@@ -64,17 +64,17 @@ func NewProofsClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 
 // proofsClient implements ProofsClient.
 type proofsClient struct {
-	get *connect.Client[v1.ProofGetRequest, v1.ProofGetResponse]
+	get *connect.Client[v1.ProofsGetRequest, v1.ProofsGetResponse]
 }
 
 // Get calls orrery.v1.Proofs.Get.
-func (c *proofsClient) Get(ctx context.Context, req *connect.Request[v1.ProofGetRequest]) (*connect.Response[v1.ProofGetResponse], error) {
+func (c *proofsClient) Get(ctx context.Context, req *connect.Request[v1.ProofsGetRequest]) (*connect.Response[v1.ProofsGetResponse], error) {
 	return c.get.CallUnary(ctx, req)
 }
 
 // ProofsHandler is an implementation of the orrery.v1.Proofs service.
 type ProofsHandler interface {
-	Get(context.Context, *connect.Request[v1.ProofGetRequest]) (*connect.Response[v1.ProofGetResponse], error)
+	Get(context.Context, *connect.Request[v1.ProofsGetRequest]) (*connect.Response[v1.ProofsGetResponse], error)
 }
 
 // NewProofsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -103,6 +103,6 @@ func NewProofsHandler(svc ProofsHandler, opts ...connect.HandlerOption) (string,
 // UnimplementedProofsHandler returns CodeUnimplemented from all methods.
 type UnimplementedProofsHandler struct{}
 
-func (UnimplementedProofsHandler) Get(context.Context, *connect.Request[v1.ProofGetRequest]) (*connect.Response[v1.ProofGetResponse], error) {
+func (UnimplementedProofsHandler) Get(context.Context, *connect.Request[v1.ProofsGetRequest]) (*connect.Response[v1.ProofsGetResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Proofs.Get is not implemented"))
 }

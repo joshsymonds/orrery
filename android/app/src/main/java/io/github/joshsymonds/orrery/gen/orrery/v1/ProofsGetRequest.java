@@ -6,21 +6,21 @@
 package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
- * Protobuf type {@code orrery.v1.ProofGetRequest}
+ * Protobuf type {@code orrery.v1.ProofsGetRequest}
  */
 @com.google.protobuf.Generated
-public  final class ProofGetRequest extends
+public  final class ProofsGetRequest extends
     com.google.protobuf.GeneratedMessageLite<
-        ProofGetRequest, ProofGetRequest.Builder> implements
-    // @@protoc_insertion_point(message_implements:orrery.v1.ProofGetRequest)
-    ProofGetRequestOrBuilder {
-  private ProofGetRequest() {
+        ProofsGetRequest, ProofsGetRequest.Builder> implements
+    // @@protoc_insertion_point(message_implements:orrery.v1.ProofsGetRequest)
+    ProofsGetRequestOrBuilder {
+  private ProofsGetRequest() {
     requirement_ = "";
     snapshot_ = "";
     continuation_ = "";
   }
   public interface NeighborhoodOrBuilder extends
-      // @@protoc_insertion_point(interface_extends:orrery.v1.ProofGetRequest.Neighborhood)
+      // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetRequest.Neighborhood)
       com.google.protobuf.MessageLiteOrBuilder {
 
     /**
@@ -42,12 +42,12 @@ public  final class ProofGetRequest extends
     boolean getReverse();
   }
   /**
-   * Protobuf type {@code orrery.v1.ProofGetRequest.Neighborhood}
+   * Protobuf type {@code orrery.v1.ProofsGetRequest.Neighborhood}
    */
   public  static final class Neighborhood extends
       com.google.protobuf.GeneratedMessageLite<
           Neighborhood, Neighborhood.Builder> implements
-      // @@protoc_insertion_point(message_implements:orrery.v1.ProofGetRequest.Neighborhood)
+      // @@protoc_insertion_point(message_implements:orrery.v1.ProofsGetRequest.Neighborhood)
       NeighborhoodOrBuilder {
     private Neighborhood() {
       recordId_ = "";
@@ -125,50 +125,50 @@ public  final class ProofGetRequest extends
       reverse_ = false;
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         java.nio.ByteBuffer data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         java.nio.ByteBuffer data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         com.google.protobuf.ByteString data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         com.google.protobuf.ByteString data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(byte[] data)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(byte[] data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         byte[] data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(java.io.InputStream input)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(java.io.InputStream input)
         throws java.io.IOException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, input);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         java.io.InputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
@@ -176,24 +176,24 @@ public  final class ProofGetRequest extends
           DEFAULT_INSTANCE, input, extensionRegistry);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseDelimitedFrom(java.io.InputStream input)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseDelimitedFrom(java.io.InputStream input)
         throws java.io.IOException {
       return parseDelimitedFrom(DEFAULT_INSTANCE, input);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseDelimitedFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseDelimitedFrom(
         java.io.InputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
       return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         com.google.protobuf.CodedInputStream input)
         throws java.io.IOException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, input);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood parseFrom(
         com.google.protobuf.CodedInputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
@@ -204,19 +204,19 @@ public  final class ProofGetRequest extends
     public static Builder newBuilder() {
       return (Builder) DEFAULT_INSTANCE.createBuilder();
     }
-    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood prototype) {
+    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood prototype) {
       return DEFAULT_INSTANCE.createBuilder(prototype);
     }
 
     /**
-     * Protobuf type {@code orrery.v1.ProofGetRequest.Neighborhood}
+     * Protobuf type {@code orrery.v1.ProofsGetRequest.Neighborhood}
      */
     public static final class Builder extends
         com.google.protobuf.GeneratedMessageLite.Builder<
-          io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood, Builder> implements
-        // @@protoc_insertion_point(builder_implements:orrery.v1.ProofGetRequest.Neighborhood)
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.NeighborhoodOrBuilder {
-      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.newBuilder()
+          io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood, Builder> implements
+        // @@protoc_insertion_point(builder_implements:orrery.v1.ProofsGetRequest.Neighborhood)
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.NeighborhoodOrBuilder {
+      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.newBuilder()
       private Builder() {
         super(DEFAULT_INSTANCE);
       }
@@ -299,7 +299,7 @@ public  final class ProofGetRequest extends
         return this;
       }
 
-      // @@protoc_insertion_point(builder_scope:orrery.v1.ProofGetRequest.Neighborhood)
+      // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetRequest.Neighborhood)
     }
     @java.lang.Override
     @java.lang.SuppressWarnings({"ThrowNull"})
@@ -308,7 +308,7 @@ public  final class ProofGetRequest extends
         java.lang.Object arg0, java.lang.Object arg1) {
       switch (method) {
         case NEW_MUTABLE_INSTANCE: {
-          return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood();
+          return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood();
         }
         case NEW_BUILDER: {
           return new Builder();
@@ -327,13 +327,13 @@ public  final class ProofGetRequest extends
           return DEFAULT_INSTANCE;
         }
         case GET_PARSER: {
-          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood> parser = PARSER;
+          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood> parser = PARSER;
           if (parser == null) {
-            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.class) {
+            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.class) {
               parser = PARSER;
               if (parser == null) {
                 parser =
-                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood>(
+                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood>(
                         DEFAULT_INSTANCE);
                 PARSER = parser;
               }
@@ -353,8 +353,8 @@ public  final class ProofGetRequest extends
     }
 
 
-    // @@protoc_insertion_point(class_scope:orrery.v1.ProofGetRequest.Neighborhood)
-    private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood DEFAULT_INSTANCE;
+    // @@protoc_insertion_point(class_scope:orrery.v1.ProofsGetRequest.Neighborhood)
+    private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood DEFAULT_INSTANCE;
     static {
       Neighborhood defaultInstance = new Neighborhood();
       // New instances are implicitly immutable so no need to make
@@ -364,7 +364,7 @@ public  final class ProofGetRequest extends
         Neighborhood.class, defaultInstance);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood getDefaultInstance() {
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood getDefaultInstance() {
       return DEFAULT_INSTANCE;
     }
 
@@ -376,7 +376,7 @@ public  final class ProofGetRequest extends
   }
 
   public interface ArtifactSelectorOrBuilder extends
-      // @@protoc_insertion_point(interface_extends:orrery.v1.ProofGetRequest.ArtifactSelector)
+      // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetRequest.ArtifactSelector)
       com.google.protobuf.MessageLiteOrBuilder {
 
     /**
@@ -403,12 +403,12 @@ public  final class ProofGetRequest extends
     io.github.joshsymonds.orrery.gen.orrery.v1.ProofRecord.Output getOutput();
   }
   /**
-   * Protobuf type {@code orrery.v1.ProofGetRequest.ArtifactSelector}
+   * Protobuf type {@code orrery.v1.ProofsGetRequest.ArtifactSelector}
    */
   public  static final class ArtifactSelector extends
       com.google.protobuf.GeneratedMessageLite<
           ArtifactSelector, ArtifactSelector.Builder> implements
-      // @@protoc_insertion_point(message_implements:orrery.v1.ProofGetRequest.ArtifactSelector)
+      // @@protoc_insertion_point(message_implements:orrery.v1.ProofsGetRequest.ArtifactSelector)
       ArtifactSelectorOrBuilder {
     private ArtifactSelector() {
       observationId_ = "";
@@ -508,50 +508,50 @@ public  final class ProofGetRequest extends
       bitField0_ = (bitField0_ & ~0x00000001);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         java.nio.ByteBuffer data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         java.nio.ByteBuffer data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         com.google.protobuf.ByteString data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         com.google.protobuf.ByteString data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(byte[] data)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(byte[] data)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         byte[] data,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws com.google.protobuf.InvalidProtocolBufferException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, data, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(java.io.InputStream input)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(java.io.InputStream input)
         throws java.io.IOException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, input);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         java.io.InputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
@@ -559,24 +559,24 @@ public  final class ProofGetRequest extends
           DEFAULT_INSTANCE, input, extensionRegistry);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseDelimitedFrom(java.io.InputStream input)
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseDelimitedFrom(java.io.InputStream input)
         throws java.io.IOException {
       return parseDelimitedFrom(DEFAULT_INSTANCE, input);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseDelimitedFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseDelimitedFrom(
         java.io.InputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
       return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         com.google.protobuf.CodedInputStream input)
         throws java.io.IOException {
       return com.google.protobuf.GeneratedMessageLite.parseFrom(
           DEFAULT_INSTANCE, input);
     }
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector parseFrom(
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector parseFrom(
         com.google.protobuf.CodedInputStream input,
         com.google.protobuf.ExtensionRegistryLite extensionRegistry)
         throws java.io.IOException {
@@ -587,19 +587,19 @@ public  final class ProofGetRequest extends
     public static Builder newBuilder() {
       return (Builder) DEFAULT_INSTANCE.createBuilder();
     }
-    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector prototype) {
+    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector prototype) {
       return DEFAULT_INSTANCE.createBuilder(prototype);
     }
 
     /**
-     * Protobuf type {@code orrery.v1.ProofGetRequest.ArtifactSelector}
+     * Protobuf type {@code orrery.v1.ProofsGetRequest.ArtifactSelector}
      */
     public static final class Builder extends
         com.google.protobuf.GeneratedMessageLite.Builder<
-          io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector, Builder> implements
-        // @@protoc_insertion_point(builder_implements:orrery.v1.ProofGetRequest.ArtifactSelector)
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelectorOrBuilder {
-      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.newBuilder()
+          io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector, Builder> implements
+        // @@protoc_insertion_point(builder_implements:orrery.v1.ProofsGetRequest.ArtifactSelector)
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelectorOrBuilder {
+      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.newBuilder()
       private Builder() {
         super(DEFAULT_INSTANCE);
       }
@@ -701,7 +701,7 @@ public  final class ProofGetRequest extends
         return this;
       }
 
-      // @@protoc_insertion_point(builder_scope:orrery.v1.ProofGetRequest.ArtifactSelector)
+      // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetRequest.ArtifactSelector)
     }
     @java.lang.Override
     @java.lang.SuppressWarnings({"ThrowNull"})
@@ -710,7 +710,7 @@ public  final class ProofGetRequest extends
         java.lang.Object arg0, java.lang.Object arg1) {
       switch (method) {
         case NEW_MUTABLE_INSTANCE: {
-          return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector();
+          return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector();
         }
         case NEW_BUILDER: {
           return new Builder();
@@ -730,13 +730,13 @@ public  final class ProofGetRequest extends
           return DEFAULT_INSTANCE;
         }
         case GET_PARSER: {
-          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector> parser = PARSER;
+          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector> parser = PARSER;
           if (parser == null) {
-            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.class) {
+            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.class) {
               parser = PARSER;
               if (parser == null) {
                 parser =
-                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector>(
+                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector>(
                         DEFAULT_INSTANCE);
                 PARSER = parser;
               }
@@ -756,8 +756,8 @@ public  final class ProofGetRequest extends
     }
 
 
-    // @@protoc_insertion_point(class_scope:orrery.v1.ProofGetRequest.ArtifactSelector)
-    private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector DEFAULT_INSTANCE;
+    // @@protoc_insertion_point(class_scope:orrery.v1.ProofsGetRequest.ArtifactSelector)
+    private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector DEFAULT_INSTANCE;
     static {
       ArtifactSelector defaultInstance = new ArtifactSelector();
       // New instances are implicitly immutable so no need to make
@@ -767,7 +767,7 @@ public  final class ProofGetRequest extends
         ArtifactSelector.class, defaultInstance);
     }
 
-    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector getDefaultInstance() {
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector getDefaultInstance() {
       return DEFAULT_INSTANCE;
     }
 
@@ -1373,38 +1373,38 @@ public  final class ProofGetRequest extends
 
   public static final int LINKS_FIELD_NUMBER = 11;
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    */
   @java.lang.Override
   public boolean hasLinks() {
     return selectorCase_ == 11;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    */
   @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood getLinks() {
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood getLinks() {
     if (selectorCase_ == 11) {
-       return (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood) selector_;
+       return (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood) selector_;
     }
-    return io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.getDefaultInstance();
+    return io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.getDefaultInstance();
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    */
-  private void setLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood value) {
+  private void setLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood value) {
     java.util.Objects.requireNonNull(value);
     selector_ = value;
     selectorCase_ = 11;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    */
-  private void mergeLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood value) {
+  private void mergeLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood value) {
     java.util.Objects.requireNonNull(value);
     if (selectorCase_ == 11 &&
-        selector_ != io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.getDefaultInstance()) {
-      selector_ = io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood) selector_)
+        selector_ != io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.getDefaultInstance()) {
+      selector_ = io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood) selector_)
           .mergeFrom(value).buildPartial();
     } else {
       selector_ = value;
@@ -1412,7 +1412,7 @@ public  final class ProofGetRequest extends
     selectorCase_ = 11;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    */
   private void clearLinks() {
     if (selectorCase_ == 11) {
@@ -1423,38 +1423,38 @@ public  final class ProofGetRequest extends
 
   public static final int ARTIFACT_FIELD_NUMBER = 12;
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    */
   @java.lang.Override
   public boolean hasArtifact() {
     return selectorCase_ == 12;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    */
   @java.lang.Override
-  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector getArtifact() {
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector getArtifact() {
     if (selectorCase_ == 12) {
-       return (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector) selector_;
+       return (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector) selector_;
     }
-    return io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.getDefaultInstance();
+    return io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.getDefaultInstance();
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    */
-  private void setArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector value) {
+  private void setArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector value) {
     java.util.Objects.requireNonNull(value);
     selector_ = value;
     selectorCase_ = 12;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    */
-  private void mergeArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector value) {
+  private void mergeArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector value) {
     java.util.Objects.requireNonNull(value);
     if (selectorCase_ == 12 &&
-        selector_ != io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.getDefaultInstance()) {
-      selector_ = io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector) selector_)
+        selector_ != io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.getDefaultInstance()) {
+      selector_ = io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector) selector_)
           .mergeFrom(value).buildPartial();
     } else {
       selector_ = value;
@@ -1462,7 +1462,7 @@ public  final class ProofGetRequest extends
     selectorCase_ = 12;
   }
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    */
   private void clearArtifact() {
     if (selectorCase_ == 12) {
@@ -1471,50 +1471,50 @@ public  final class ProofGetRequest extends
     }
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       java.nio.ByteBuffer data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       com.google.protobuf.ByteString data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       com.google.protobuf.ByteString data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(byte[] data)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(byte[] data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       byte[] data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(java.io.InputStream input)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(java.io.InputStream input)
       throws java.io.IOException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, input);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       java.io.InputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
@@ -1522,24 +1522,24 @@ public  final class ProofGetRequest extends
         DEFAULT_INSTANCE, input, extensionRegistry);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseDelimitedFrom(java.io.InputStream input)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseDelimitedFrom(java.io.InputStream input)
       throws java.io.IOException {
     return parseDelimitedFrom(DEFAULT_INSTANCE, input);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseDelimitedFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseDelimitedFrom(
       java.io.InputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
     return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       com.google.protobuf.CodedInputStream input)
       throws java.io.IOException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, input);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest parseFrom(
       com.google.protobuf.CodedInputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
@@ -1550,19 +1550,19 @@ public  final class ProofGetRequest extends
   public static Builder newBuilder() {
     return (Builder) DEFAULT_INSTANCE.createBuilder();
   }
-  public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest prototype) {
+  public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest prototype) {
     return DEFAULT_INSTANCE.createBuilder(prototype);
   }
 
   /**
-   * Protobuf type {@code orrery.v1.ProofGetRequest}
+   * Protobuf type {@code orrery.v1.ProofsGetRequest}
    */
   public static final class Builder extends
       com.google.protobuf.GeneratedMessageLite.Builder<
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest, Builder> implements
-      // @@protoc_insertion_point(builder_implements:orrery.v1.ProofGetRequest)
-      io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequestOrBuilder {
-    // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.newBuilder()
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest, Builder> implements
+      // @@protoc_insertion_point(builder_implements:orrery.v1.ProofsGetRequest)
+      io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequestOrBuilder {
+    // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.newBuilder()
     private Builder() {
       super(DEFAULT_INSTANCE);
     }
@@ -2072,46 +2072,46 @@ public  final class ProofGetRequest extends
     }
 
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
     @java.lang.Override
     public boolean hasLinks() {
       return instance.hasLinks();
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
     @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood getLinks() {
+    public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood getLinks() {
       return instance.getLinks();
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
-    public Builder setLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood value) {
+    public Builder setLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood value) {
       copyOnWrite();
       instance.setLinks(value);
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
     public Builder setLinks(
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.Builder builderForValue) {
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.Builder builderForValue) {
       copyOnWrite();
       instance.setLinks(builderForValue.build());
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
-    public Builder mergeLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood value) {
+    public Builder mergeLinks(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood value) {
       copyOnWrite();
       instance.mergeLinks(value);
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
      */
     public Builder clearLinks() {
       copyOnWrite();
@@ -2120,46 +2120,46 @@ public  final class ProofGetRequest extends
     }
 
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
     @java.lang.Override
     public boolean hasArtifact() {
       return instance.hasArtifact();
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
     @java.lang.Override
-    public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector getArtifact() {
+    public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector getArtifact() {
       return instance.getArtifact();
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
-    public Builder setArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector value) {
+    public Builder setArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector value) {
       copyOnWrite();
       instance.setArtifact(value);
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
     public Builder setArtifact(
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.Builder builderForValue) {
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.Builder builderForValue) {
       copyOnWrite();
       instance.setArtifact(builderForValue.build());
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
-    public Builder mergeArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector value) {
+    public Builder mergeArtifact(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector value) {
       copyOnWrite();
       instance.mergeArtifact(value);
       return this;
     }
     /**
-     * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+     * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
      */
     public Builder clearArtifact() {
       copyOnWrite();
@@ -2167,7 +2167,7 @@ public  final class ProofGetRequest extends
       return this;
     }
 
-    // @@protoc_insertion_point(builder_scope:orrery.v1.ProofGetRequest)
+    // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetRequest)
   }
   @java.lang.Override
   @java.lang.SuppressWarnings({"ThrowNull"})
@@ -2176,7 +2176,7 @@ public  final class ProofGetRequest extends
       java.lang.Object arg0, java.lang.Object arg1) {
     switch (method) {
       case NEW_MUTABLE_INSTANCE: {
-        return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest();
+        return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest();
       }
       case NEW_BUILDER: {
         return new Builder();
@@ -2193,8 +2193,8 @@ public  final class ProofGetRequest extends
             "snapshot_",
             "continuation_",
             "pageSize_",
-            io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood.class,
-            io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector.class,
+            io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood.class,
+            io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector.class,
           };
           java.lang.String info =
               "\u0000\f\u0002\u0000\u0001\f\f\u0000\u0000\u0000\u0001\u000b\u0002\u023b\u0000\u0003" +
@@ -2206,13 +2206,13 @@ public  final class ProofGetRequest extends
         return DEFAULT_INSTANCE;
       }
       case GET_PARSER: {
-        com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest> parser = PARSER;
+        com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest> parser = PARSER;
         if (parser == null) {
-          synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.class) {
+          synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.class) {
             parser = PARSER;
             if (parser == null) {
               parser =
-                  new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest>(
+                  new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest>(
                       DEFAULT_INSTANCE);
               PARSER = parser;
             }
@@ -2232,24 +2232,24 @@ public  final class ProofGetRequest extends
   }
 
 
-  // @@protoc_insertion_point(class_scope:orrery.v1.ProofGetRequest)
-  private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest DEFAULT_INSTANCE;
+  // @@protoc_insertion_point(class_scope:orrery.v1.ProofsGetRequest)
+  private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest DEFAULT_INSTANCE;
   static {
-    ProofGetRequest defaultInstance = new ProofGetRequest();
+    ProofsGetRequest defaultInstance = new ProofsGetRequest();
     // New instances are implicitly immutable so no need to make
     // immutable.
     DEFAULT_INSTANCE = defaultInstance;
     com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
-      ProofGetRequest.class, defaultInstance);
+      ProofsGetRequest.class, defaultInstance);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest getDefaultInstance() {
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest getDefaultInstance() {
     return DEFAULT_INSTANCE;
   }
 
-  private static volatile com.google.protobuf.Parser<ProofGetRequest> PARSER;
+  private static volatile com.google.protobuf.Parser<ProofsGetRequest> PARSER;
 
-  public static com.google.protobuf.Parser<ProofGetRequest> parser() {
+  public static com.google.protobuf.Parser<ProofsGetRequest> parser() {
     return DEFAULT_INSTANCE.getParserForType();
   }
 }

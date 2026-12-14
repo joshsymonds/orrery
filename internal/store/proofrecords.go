@@ -19,7 +19,7 @@ func (*Store) AppendProofs(context.Context, proof.Append) (proof.Receipt, error)
 }
 
 // ReadProofs refuses a read rather than returning an apparently empty graph.
-func (*Store) ReadProofs(context.Context, proof.Access, *v1.ProofGetRequest) (*v1.ProofGetResponse, error) {
+func (*Store) ReadProofs(context.Context, proof.Access, *v1.ProofsGetRequest) (*v1.ProofsGetResponse, error) {
 	return nil, proof.ErrUnavailable
 }
 

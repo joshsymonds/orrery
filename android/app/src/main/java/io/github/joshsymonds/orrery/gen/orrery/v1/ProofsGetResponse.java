@@ -6,15 +6,15 @@
 package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
- * Protobuf type {@code orrery.v1.ProofGetResponse}
+ * Protobuf type {@code orrery.v1.ProofsGetResponse}
  */
 @com.google.protobuf.Generated
-public  final class ProofGetResponse extends
+public  final class ProofsGetResponse extends
     com.google.protobuf.GeneratedMessageLite<
-        ProofGetResponse, ProofGetResponse.Builder> implements
-    // @@protoc_insertion_point(message_implements:orrery.v1.ProofGetResponse)
-    ProofGetResponseOrBuilder {
-  private ProofGetResponse() {
+        ProofsGetResponse, ProofsGetResponse.Builder> implements
+    // @@protoc_insertion_point(message_implements:orrery.v1.ProofsGetResponse)
+    ProofsGetResponseOrBuilder {
+  private ProofsGetResponse() {
     snapshot_ = "";
     continuation_ = "";
     records_ = emptyProtobufList();
@@ -361,50 +361,50 @@ public  final class ProofGetResponse extends
     artifact_ = getDefaultInstance().getArtifact();
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       java.nio.ByteBuffer data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       com.google.protobuf.ByteString data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       com.google.protobuf.ByteString data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(byte[] data)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(byte[] data)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       byte[] data,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws com.google.protobuf.InvalidProtocolBufferException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, data, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(java.io.InputStream input)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(java.io.InputStream input)
       throws java.io.IOException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, input);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       java.io.InputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
@@ -412,24 +412,24 @@ public  final class ProofGetResponse extends
         DEFAULT_INSTANCE, input, extensionRegistry);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseDelimitedFrom(java.io.InputStream input)
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseDelimitedFrom(java.io.InputStream input)
       throws java.io.IOException {
     return parseDelimitedFrom(DEFAULT_INSTANCE, input);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseDelimitedFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseDelimitedFrom(
       java.io.InputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
     return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       com.google.protobuf.CodedInputStream input)
       throws java.io.IOException {
     return com.google.protobuf.GeneratedMessageLite.parseFrom(
         DEFAULT_INSTANCE, input);
   }
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse parseFrom(
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse parseFrom(
       com.google.protobuf.CodedInputStream input,
       com.google.protobuf.ExtensionRegistryLite extensionRegistry)
       throws java.io.IOException {
@@ -440,19 +440,19 @@ public  final class ProofGetResponse extends
   public static Builder newBuilder() {
     return (Builder) DEFAULT_INSTANCE.createBuilder();
   }
-  public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse prototype) {
+  public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse prototype) {
     return DEFAULT_INSTANCE.createBuilder(prototype);
   }
 
   /**
-   * Protobuf type {@code orrery.v1.ProofGetResponse}
+   * Protobuf type {@code orrery.v1.ProofsGetResponse}
    */
   public static final class Builder extends
       com.google.protobuf.GeneratedMessageLite.Builder<
-        io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse, Builder> implements
-      // @@protoc_insertion_point(builder_implements:orrery.v1.ProofGetResponse)
-      io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponseOrBuilder {
-    // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse.newBuilder()
+        io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse, Builder> implements
+      // @@protoc_insertion_point(builder_implements:orrery.v1.ProofsGetResponse)
+      io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponseOrBuilder {
+    // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse.newBuilder()
     private Builder() {
       super(DEFAULT_INSTANCE);
     }
@@ -818,7 +818,7 @@ public  final class ProofGetResponse extends
       return this;
     }
 
-    // @@protoc_insertion_point(builder_scope:orrery.v1.ProofGetResponse)
+    // @@protoc_insertion_point(builder_scope:orrery.v1.ProofsGetResponse)
   }
   @java.lang.Override
   @java.lang.SuppressWarnings({"ThrowNull"})
@@ -827,7 +827,7 @@ public  final class ProofGetResponse extends
       java.lang.Object arg0, java.lang.Object arg1) {
     switch (method) {
       case NEW_MUTABLE_INSTANCE: {
-        return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse();
+        return new io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse();
       }
       case NEW_BUILDER: {
         return new Builder();
@@ -853,13 +853,13 @@ public  final class ProofGetResponse extends
         return DEFAULT_INSTANCE;
       }
       case GET_PARSER: {
-        com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse> parser = PARSER;
+        com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse> parser = PARSER;
         if (parser == null) {
-          synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse.class) {
+          synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse.class) {
             parser = PARSER;
             if (parser == null) {
               parser =
-                  new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse>(
+                  new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse>(
                       DEFAULT_INSTANCE);
               PARSER = parser;
             }
@@ -879,24 +879,24 @@ public  final class ProofGetResponse extends
   }
 
 
-  // @@protoc_insertion_point(class_scope:orrery.v1.ProofGetResponse)
-  private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse DEFAULT_INSTANCE;
+  // @@protoc_insertion_point(class_scope:orrery.v1.ProofsGetResponse)
+  private static final io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse DEFAULT_INSTANCE;
   static {
-    ProofGetResponse defaultInstance = new ProofGetResponse();
+    ProofsGetResponse defaultInstance = new ProofsGetResponse();
     // New instances are implicitly immutable so no need to make
     // immutable.
     DEFAULT_INSTANCE = defaultInstance;
     com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
-      ProofGetResponse.class, defaultInstance);
+      ProofsGetResponse.class, defaultInstance);
   }
 
-  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse getDefaultInstance() {
+  public static io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse getDefaultInstance() {
     return DEFAULT_INSTANCE;
   }
 
-  private static volatile com.google.protobuf.Parser<ProofGetResponse> PARSER;
+  private static volatile com.google.protobuf.Parser<ProofsGetResponse> PARSER;
 
-  public static com.google.protobuf.Parser<ProofGetResponse> parser() {
+  public static com.google.protobuf.Parser<ProofsGetResponse> parser() {
     return DEFAULT_INSTANCE.getParserForType();
   }
 }

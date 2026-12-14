@@ -11,5 +11,5 @@ import com.connectrpc.ResponseMessage
  *  Inspection only. The transport authenticates the reader separately.
  */
 public interface ProofsClientInterface {
-  public suspend fun `get`(request: ProofGetRequest, headers: Headers = emptyMap()): ResponseMessage<ProofGetResponse>
+  public suspend fun `get`(request: ProofsGetRequest, headers: Headers = emptyMap()): ResponseMessage<ProofsGetResponse>
 }

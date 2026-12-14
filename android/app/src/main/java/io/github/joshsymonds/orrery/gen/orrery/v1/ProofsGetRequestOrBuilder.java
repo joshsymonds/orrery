@@ -6,8 +6,8 @@
 package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 @com.google.protobuf.Generated
-public interface ProofGetRequestOrBuilder extends
-    // @@protoc_insertion_point(interface_extends:orrery.v1.ProofGetRequest)
+public interface ProofsGetRequestOrBuilder extends
+    // @@protoc_insertion_point(interface_extends:orrery.v1.ProofsGetRequest)
     com.google.protobuf.MessageLiteOrBuilder {
 
   /**
@@ -138,28 +138,28 @@ public interface ProofGetRequestOrBuilder extends
       getLinkIdBytes();
 
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    * @return Whether the links field is set.
    */
   boolean hasLinks();
   /**
-   * <code>.orrery.v1.ProofGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.Neighborhood links = 11 [json_name = "links"];</code>
    * @return The links.
    */
-  io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.Neighborhood getLinks();
+  io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.Neighborhood getLinks();
 
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    * @return Whether the artifact field is set.
    */
   boolean hasArtifact();
   /**
-   * <code>.orrery.v1.ProofGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
+   * <code>.orrery.v1.ProofsGetRequest.ArtifactSelector artifact = 12 [json_name = "artifact"];</code>
    * @return The artifact.
    */
-  io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.ArtifactSelector getArtifact();
+  io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.ArtifactSelector getArtifact();
 
-  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.RootCase getRootCase();
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.RootCase getRootCase();
 
-  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest.SelectorCase getSelectorCase();
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest.SelectorCase getSelectorCase();
 }

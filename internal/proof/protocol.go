@@ -139,7 +139,7 @@ type Access struct {
 
 // Reader serves a scoped page, detail, link or verified artifact.
 type Reader interface {
-	ReadProofs(context.Context, Access, *v1.ProofGetRequest) (*v1.ProofGetResponse, error)
+	ReadProofs(context.Context, Access, *v1.ProofsGetRequest) (*v1.ProofsGetResponse, error)
 }
 
 // ArtifactGuard protects alternate paths to linked run bytes. Only a verified

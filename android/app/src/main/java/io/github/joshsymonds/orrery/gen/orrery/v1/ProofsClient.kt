@@ -16,13 +16,13 @@ import com.connectrpc.StreamType
 public class ProofsClient(
   private val client: ProtocolClientInterface,
 ) : ProofsClientInterface {
-  override suspend fun `get`(request: ProofGetRequest, headers: Headers): ResponseMessage<ProofGetResponse> = client.unary(
+  override suspend fun `get`(request: ProofsGetRequest, headers: Headers): ResponseMessage<ProofsGetResponse> = client.unary(
     request,
     headers,
     MethodSpec(
     "orrery.v1.Proofs/Get",
-      io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.ProofGetResponse::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse::class,
       StreamType.UNARY,
     ),
   )

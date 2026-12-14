@@ -4,10 +4,10 @@ package orrery.v1;
 
 // Inspection only. The transport authenticates the reader separately.
 service Proofs {
-  rpc Get(ProofGetRequest) returns (ProofGetResponse);
+  rpc Get(ProofsGetRequest) returns (ProofsGetResponse);
 }
 
-message ProofGetRequest {
+message ProofsGetRequest {
   uint32 version = 1;
   oneof root {
     string design = 2;
@@ -35,7 +35,7 @@ message ProofGetRequest {
   }
 }
 
-message ProofGetResponse {
+message ProofsGetResponse {
   uint32 version = 1;
   string snapshot = 2;
   string continuation = 3;
