@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -533,9 +534,15 @@ func TestHolderContextEndStopsChildWithReasonStopped(t *testing.T) {
 	t.Parallel()
 
 	cfg := newHolderConfig(t)
+	grace := newFakeClock()
+	rec := &signalRecorder{}
+	cfg.Child.Clock = grace
+	cfg.Child.kill = rec.kill
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	run := startHolder(ctx, t, cfg)
+	// On early failure, allow escalation before startHolder's cleanup waits for Run.
+	t.Cleanup(func() { passGraces(grace, run.done) })
 	sock := socketOf(t, cfg.Dir)
 	dialHolder(t, run, sock).hello(WireVersion)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
@@ -551,6 +558,13 @@ func TestHolderContextEndStopsChildWithReasonStopped(t *testing.T) {
 	}
 	requireChildGroupGone(t, pid)
 	requireNoSocket(t, sock)
+	grace.waitArmed(t, 1)
+	signals := rec.signals()
+	if !slices.Equal(signals, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Errorf("signals = %v, want SIGQUIT only", signals)
+	}
+	t.Logf("controlled grace held through reaping; signals = %v; exit reason = %s, code = %d, signal = %q",
+		signals, exit.Reason, exit.Code, exit.Signal)
 }
 
 func TestHolderAnswersAnUnknownFrameWithErrorThenCloses(t *testing.T) {
