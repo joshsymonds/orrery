@@ -1849,9 +1849,24 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
 .detail .quota-window { flex: 1 1 calc(4 * var(--o-space-32)); gap: var(--o-space-4); }
 .detail .quota-window .v { font: var(--o-type-body); }
 .sheet .quota-windows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-12); }
-@media (width < 760px) {
-  .quota-trigger .quota-windows { display: grid; grid-template-columns: minmax(0, 1fr); }
-}
+/* The band uses the original meter widths and a shared header per provider. */
+.quota-trigger { font: inherit; }
+.quota-group { --gap: var(--o-space-4); --columns: repeat(4, var(--wcol)); display: grid; row-gap: var(--o-space-4); }
+.quota-group[data-columns="0"] { --columns: var(--wcol); }
+.quota-group[data-columns="1"] { --columns: calc(var(--wcol) * 3) var(--wcol); }
+.quota-group[data-columns="2"] { --columns: repeat(2, calc(var(--wcol) + var(--wcol) / 2)) var(--wcol); }
+.quota-head, .quota-group .quota-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--columns); gap: var(--gap); align-items: center; text-align: right; padding: 0; border: none; }
+.quota-head { color: var(--o-ink-3); font: var(--o-type-label); }
+.quota-head :first-child { text-align: left; }
+.quota-head .d5 { color: var(--o-series-1); }
+.quota-head .d7 { color: var(--o-series-2); }
+.quota-head .fb { color: var(--o-series-3); }
+.quota-group strong { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--o-font-weight-regular); }
+.quota-group strong.active { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.quota-group small { display: block; color: var(--o-ink-3); font: var(--o-type-label); }
+.quota-group .uv { justify-items: end; }
+.quota-reset, .quota-empty { color: var(--o-ink-3); }
+.quota-sources summary { cursor: pointer; padding-block: var(--o-space-8); color: var(--o-ink-2); }
 .utile.quota-tile { height: auto; min-height: var(--o-size-control-desk); width: calc(var(--o-layout-rail-width) - var(--o-space-4)); padding: var(--o-space-4) 0; color: var(--o-ink-1); font: var(--o-type-small); overflow-wrap: anywhere; }
 .upop.quota-pop { max-height: calc(100dvh - var(--o-space-32)); overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
 .uband > .upop.quota-pop { position: fixed; top: var(--o-space-16); left: var(--inbox-track, var(--o-layout-inbox-width)); max-width: calc(100vw - var(--inbox-track, var(--o-layout-inbox-width)) - var(--o-space-24)); }

@@ -121,13 +121,18 @@ func TestCodexLocalLaunch(t *testing.T) {
 			}
 			mcp, _ := json.Marshal(args)
 			sandbox := `sandbox_mode="read-only"`
+			hooks := "features.hooks=false"
 			if name != "step" {
 				sandbox = `sandbox_mode="danger-full-access"`
+				hooks = "features.hooks=true"
+				if !strings.Contains(strings.Join(got.Argv, " "), "language-hook") {
+					t.Error("missing language hook")
+				}
 			}
 			for _, want := range []string{
 				`model_reasoning_effort="high"`,
 				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`,
-				`features.plugins=false`, `features.hooks=false`, `approval_policy="never"`, sandbox,
+				`features.plugins=false`, hooks, `approval_policy="never"`, sandbox,
 				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + orrery + `"`,
 				`mcp_servers.orrery.env_vars=["ORRERY_SESSION"]`, `mcp_servers.orrery.required=true`,
 				`mcp_servers.orrery.default_tools_approval_mode="approve"`,

@@ -31,6 +31,7 @@ in
     pkgs.jq
     pkgs.just
     pkgs.nodejs
+    pkgs.nixd
     pkgs.procps
     pkgs.prometheus.cli
     pkgs.protobuf
@@ -39,11 +40,13 @@ in
     pkgs.protoc-gen-go
     # scripts/role-parity.sh reads the registry and the store with tomllib and sqlite3.
     pkgs.python3
+    pkgs.pyright
     pkgs.ripgrep
     pkgs.rsync
     pkgs.sqlc
     pkgs.tmux
     pkgs.typescript
+    pkgs.typescript-language-server
     pkgs.util-linux
     protoc-gen-connect-kotlin
   ];

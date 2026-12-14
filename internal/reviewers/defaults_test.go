@@ -83,9 +83,9 @@ func TestDefaultsMerge(t *testing.T) {
 				"A task's change breaks an interface, ordering, lifecycle, configuration or data format " +
 					"that another task's change relies on.",
 			},
-			Model:   "chatgpt/astra",
-			Effort:  "medium",
-			Tools:   readOnly,
+			Model: "gpt-6.3-astra", Harness: "codex",
+			Effort: "medium",
+
 			Limit:   1800,
 			Verify:  true,
 			Enabled: true,

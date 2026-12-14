@@ -73,6 +73,8 @@
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
             nativeCheckInputs = [
+              # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
+              pkgs.python3
               pkgs.git
               pkgs.tmux
               pkgs.util-linux
@@ -164,6 +166,10 @@
             package = orrery;
             roles = {
               director.harness = "claude";
+              native = {
+                harness = "codex";
+                model = "gpt-6.3-astra";
+              };
               writer = {
                 harness = "claude";
                 model = "chatgpt/astra";
@@ -258,6 +264,8 @@
               grep -qxF "  $1: $2" roles.out || fail "orrery roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
             }
             roleField harness claude
+            roleField harness codex
+            grep -qF "  director: codex app-server config:" roles.out || fail "missing native Director launch"
             roleField model opus
             roleField effort high
             roleField tools.allow Read,Grep

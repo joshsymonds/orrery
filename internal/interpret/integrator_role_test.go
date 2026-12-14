@@ -100,16 +100,21 @@ func TestIntegratorRoleMergesCleanOrConflicting(t *testing.T) {
 // repository's clients.
 func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 	t.Parallel()
+	if !strings.Contains(IntegratorSchema, "covering gate") {
+		t.Error("gate reasons must allow a covering gate on the merged tree")
+	}
 	for _, want := range []string{
 		"by default you run every one of them on the merged tree",
-		"You may skip a Done gate only when you can show from what the two sides changed that nothing it checks " +
-			"could have changed in the merge.",
+		"Choose the least costly set of gates",
+		"Name the covering gate",
+		"Matching test names alone",
+		"Run both when coverage is uncertain",
 		"Read the epic's whole change since the merge base and origin's change since it",
 		"`git diff <merge base> HEAD` and `git diff <merge base> MERGE_HEAD` show each side's change",
 		"The merge needs checking where the two sides meet",
 		"a migration or schema and the code that reads it, generated code and the sources it is made from, each " +
 			"client, app or module the repository builds from code either side changed, and the documents that cite " +
-			"code either side moved. A gate that checks any such place runs.",
+			"code either side moved.",
 		"such as a gate that checks only one client or module when neither side changed it or anything it is built " +
 			"from.",
 		"A skip needs a reason grounded in what the two sides changed",

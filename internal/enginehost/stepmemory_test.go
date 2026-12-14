@@ -55,7 +55,8 @@ func TestStepMemoryExcluded(t *testing.T) {
 		environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(home, ".claude", "CLAUDE.md") + `"]}`
-		if !hasFlagValue(line, "--settings", want) {
+		want = editSettings(want, testOrrery(t))
+		if cronSettingsArg(t, line) != want {
 			t.Fatalf("step args = %q, want --settings %s", line, want)
 		}
 	})
@@ -70,7 +71,8 @@ func TestStepMemoryExcluded(t *testing.T) {
 		}
 		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(configDir, "CLAUDE.md") + `"]}`
-		if !hasFlagValue(line, "--settings", want) {
+		want = editSettings(want, testOrrery(t))
+		if cronSettingsArg(t, line) != want {
 			t.Fatalf("step args = %q, want --settings %s", line, want)
 		}
 	})

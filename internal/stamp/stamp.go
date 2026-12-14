@@ -154,7 +154,7 @@ func HeadlessSettings(env map[string]string, orrery string) string {
 	}{env, map[string][]matcher{"PreToolUse": {{
 		Matcher: "CronCreate|CronDelete|CronList",
 		Hooks: []command{{
-			Type:      "command",
+			Type:      hookCommand,
 			Command:   shellQuote(orrery) + " hook cron",
 			Timeout:   10,
 			OnFailure: "block",
@@ -419,4 +419,67 @@ func requireDir(ctx context.Context, files Files, path string) error {
 		return fmt.Errorf("stamp: %s is not a directory", path)
 	}
 	return nil
+}
+
+const hookCommand = "command"
+
+// LanguageSettings preserves the stamp and cron hook while replacing ambient LSP plugins.
+func LanguageSettings(settings, binary, home, dir string, readOnly bool) (string, error) {
+	var doc struct {
+		Env    json.RawMessage `json:"env,omitempty"`
+		Memory json.RawMessage `json:"claudeMdExcludes,omitempty"`
+		Hooks  struct {
+			Pre  json.RawMessage `json:"PreToolUse,omitempty"`  //nolint:tagliatelle // Claude hook event.
+			Post any             `json:"PostToolUse,omitempty"` //nolint:tagliatelle // Claude hook event.
+		} `json:"hooks,omitzero"`
+		Disabled map[string]bool `json:"enabledPlugins,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(settings), &doc); err != nil {
+		return "", fmt.Errorf("read launch settings: %w", err)
+	}
+	disabled, err := disabledPlugins(home, dir)
+	if err != nil {
+		return "", err
+	}
+	doc.Disabled = disabled
+	if !readOnly {
+		cmd := shellQuote(binary) + " language-hook"
+		doc.Hooks.Post = []any{
+			map[string]any{
+				"matcher": "Edit|Write|MultiEdit",
+				"hooks":   []any{map[string]any{"type": hookCommand, hookCommand: cmd}},
+			},
+		}
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("encode language settings: %w", err)
+	}
+	return string(data), nil
+}
+
+func disabledPlugins(home, dir string) (map[string]bool, error) {
+	disabled := map[string]bool{}
+	for _, base := range []string{home, dir} {
+		for _, file := range []string{"settings.json", "settings.local.json"} {
+			data, err := os.ReadFile(
+				filepath.Join(base, ".claude", file),
+			) // #nosec G304 -- launch settings under this user or project.
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			var plugins struct {
+				Enabled map[string]any `json:"enabledPlugins"`
+			}
+			if err != nil || json.Unmarshal(data, &plugins) != nil {
+				return nil, fmt.Errorf("cannot isolate language plugins in %s", file)
+			}
+			for name := range plugins.Enabled {
+				if strings.Contains(strings.ToLower(name), "lsp") {
+					disabled[name] = false
+				}
+			}
+		}
+	}
+	return disabled, nil
 }

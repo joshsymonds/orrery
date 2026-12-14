@@ -38,8 +38,8 @@ export function UsageRailTile({ row, quota, legacyUnavailable, onOpen }: UsageRa
   const view = snapshotView(quota);
   if (!view && !row) return <></>;
   const tip = view ? quotaSummary(view) : row ? usageTip(row) + (legacyUnavailable ? " · Unavailable" : "") : "";
-  const providers = new Set(view?.rows.map((item) => providerName(item.provider)));
-  const claude = view?.rows.filter((item) => item.provider === "claude");
+  const providers = new Set(view?.rows.filter(item => item.kind === "account").map((item) => providerName(item.provider)));
+  const claude = view?.rows.filter((item) => item.kind === "account" && item.provider === "claude");
   const rings = claude?.find((item) => item.kind === "account" && item.isDefault) ??
     claude?.find((item) => item.kind === "account" && item.current) ?? (claude?.length === 1 ? claude[0] : undefined);
   return (

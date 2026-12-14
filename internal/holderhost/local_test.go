@@ -243,6 +243,9 @@ func TestLocalHostHeadlessSettingsCarryCronHookOnlyWhenSet(t *testing.T) {
 			awaitFirstLine(t, sess)
 
 			settings := argAfter(t, readArgs(t, dir), "--settings")
+			if !strings.Contains(settings, "language-hook") {
+				t.Fatal("missing language hook")
+			}
 			if got := strings.Contains(settings, "hook cron"); got != tc.cronHook {
 				t.Fatalf("settings %s carry the cron hook = %v, want %v", settings, got, tc.cronHook)
 			}

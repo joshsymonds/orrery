@@ -91,11 +91,16 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
+	policy, err := roles.ReadRouting(profiles.Path)
+	if err != nil {
+		return enginehost.StepStart{}, RoleError{Err: err}
+	}
+	writer := policy.Implementation(task.Writer)
 	var role roles.Role
-	if task.Writer == "" {
+	if writer == "" {
 		role, err = profiles.Get(roleImplementer)
 	} else {
-		role, err = profiles.Writer(task.Writer)
+		role, err = profiles.Writer(writer)
 	}
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}

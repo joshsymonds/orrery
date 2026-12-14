@@ -556,3 +556,30 @@ func TestInlineRoleRequiresTextEffort(t *testing.T) {
 		t.Fatalf("inline effort %q, agents %s, error %v", spec.effort, spec.agents, err)
 	}
 }
+
+func TestControllerChatGPTRouting(t *testing.T) {
+	t.Parallel()
+	rig := newStepRoleRig(t, nil)
+	rig.writeRoles(t, fullDirectorRole())
+	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
+	if err := os.WriteFile(route, []byte("[models]\n\"chatgpt/test\"=\"gpt-native\""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	step := StepSession{
+		Agent:    "reviewer",
+		ReadOnly: true,
+		Agents:   `{"reviewer":{"model":"chatgpt/test","effort":"low","prompt":"Inspect","disallowedTools":["Bash"]}}`,
+	}
+	sp, err := rig.m.stepSpawn(step)
+	if err != nil || sp.harness != "codex" || sp.model != "gpt-native" || sp.effort != "low" ||
+		sp.appendSystemPrompt != "Inspect" ||
+		!slices.Equal(sp.disallowedTools, []string{"Bash"}) ||
+		!sp.readOnly ||
+		sp.agents != "" {
+		t.Fatalf("inline policy lost: %+v %v", sp, err)
+	}
+	sp, err = rig.m.directorSpawn(t.Context(), "id", rig.dir, "claude", "chatgpt/test")
+	if err != nil || sp.harness != "codex" || sp.model != "gpt-native" {
+		t.Fatalf("director route: %+v %v", sp, err)
+	}
+}
