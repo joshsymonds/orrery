@@ -577,6 +577,34 @@ path. The old service constructor supplies no provider facts: it can recover hol
 name. No option, environment variable, role or project selects a mode. Missing authority leaves unrelated fixed
 routes intact. A private class file alone establishes neither a slot key nor permission.
 
+#### Installed provider on vermissian
+
+Read-only inspection on 2026-12-14 traced the controller declaration in Home Manager
+`home-manager/orrery/default.nix` to the installed user-profile `orrery-fleet-class`
+(`home-manager/ec2-fleet/default.nix`) and the Nix-store `ec2` script pinned in its PATH.
+The controller declares one `orrery-gate` slot on vermissian, reach from vermissian and gnomon,
+and a 1,800-second launch limit. The launcher node does not need a second controller class file.
+The installed wrapper accepts only these operations.
+
+- `list orrery-gate` filters `ec2 ls` to names. It supplies no authenticated worker boot or operation coverage.
+- `launch orrery-gate` runs `ec2 up orrery-gate --spot-only` and extracts a ready name. The regional
+  base-image lock ends before launch. It cannot serialize purchases, detached effects or competing retirements.
+- `retire NAME` runs `ec2 down NAME`. Its unique-name lookup and termination request provide no
+  conditional comparison with the reserved boot and no authenticated destruction receipt.
+
+Neither script exposes a protected slot key, independent worker mapping, current spending ceiling and quote,
+causal observation, shutdown authorization or external operation guard. Preserve provider-side shutdown and
+spending controls. No live operation was used to check them. The command-only daemon therefore reports
+`fleet observation only` unless restoring a saved slot, which remains closed.
+
+`bindInstallation` reads the private `fleetInstallation.capacity` through `productionFleetInputs` before
+publishing the service. It rejects incomplete wiring. For recovery the same reader retains a complete slot
+identity even when ports are missing. Check the daemon's provider diagnostic and the affected class's list
+error (for example, `external provider guard unavailable`). An unresolved holder stays on the board.
+Fixed routes remain independent. Restore the authorized service ports and restart to reconcile the saved
+intent against fresh evidence before any new ruling. If only the wrapper is available, leave effects disabled.
+A positive balance, list result or permission to retire cannot substitute for the missing service.
+
 The installation must supply these independent private inputs, not a second launcher:
 
 - `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
