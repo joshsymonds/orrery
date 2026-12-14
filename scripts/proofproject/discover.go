@@ -102,7 +102,9 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 	}
 	expected := make([]Expected, 0, len(req.Expected))
 	for _, item := range req.Expected {
-		if req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
+		required := len(item.Tests) > 0 &&
+			(recipe.ID == selectedRecipe || recipe.ID == goWhole || recipe.ID == scanRecipe)
+		if !required && req.Phase != "check" && len(req.Claims) == 0 && !scope.unknown &&
 			!scope.applies(recipe.ID, item.Member, packages) {
 			result.SelectionBases = append(
 				result.SelectionBases,
@@ -116,9 +118,8 @@ func (scope *impact) selectMembers(req Request, recipe proof.Recipe, imports imp
 		}
 		if recipe.ID == scanRecipe {
 			scope.scan(recipe, &item, imports)
-		} else if len(packages) > 0 {
+		} else if len(packages) > 0 || required {
 			item.Packages = packages
-			item.Tests = nil
 		}
 		result.Coverage.Members = append(result.Coverage.Members, item.Member)
 		expected = append(expected, item)
@@ -136,7 +137,13 @@ func (scope *impact) scan(recipe proof.Recipe, item *Expected, imports importGra
 			return
 		}
 		item.Packages = []string{pkg}
+		names := item.Tests
 		item.Tests = []string{pattern}
+		for _, name := range names {
+			if name != pattern {
+				item.Tests = append(item.Tests, name)
+			}
+		}
 		if !imports.packages[pkg] {
 			scope.gaps = append(scope.gaps, "missing scan reader: "+pkg+" "+pattern)
 		}
