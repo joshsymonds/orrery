@@ -6,10 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
-	"google.golang.org/protobuf/proto"
 )
 
 // clearDeadlineLog is the text a clear of a holder carries when it ends on its bound, clearTimeout.
