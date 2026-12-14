@@ -370,3 +370,52 @@ and prior results and submit a fresh review with a new write ID at the current f
    consumer and attempt generation. They can call for more observation or repair under existing
    authority. Planned proof changes remain with the Director or Orchestrator and older work
    keeps its amendment authority.
+
+## Candidate stages (inactive)
+
+The reviewed tree can describe lifecycle bindings in `.orrery/proof-stages.toml`.
+Its version is independent of declaration v1. A binding selects declaration phases
+for a lifecycle stage and optionally a named project gate. Scope keeps required,
+always, fresh and after-release timing independent. For example, this binding is
+due only after publication.
+
+```toml
+version = 1
+
+[[bindings]]
+gate = "published-check"
+stage = "release"
+[bindings.scope]
+phases = ["published"]
+required = true
+after_release = true
+```
+
+Bindings do not replace configured checks, weaken declaration obligations or supply
+commands. Trusted preparation must pin both reviewed identities. Discovery reports
+unknown inputs and uncovered risks to the model for judgment. Only the host
+materializes recipes from reviewed inputs.
+
+Freeze the actual actor and authority, original, effective and authorized Contract
+and Plan revisions, Change, delivery snapshot and ordered delivery vector, task
+version, try and present slot or node attempt and round, generation, agreement and
+execution bases, target ref, candidate, resolution and input digests. Stage and gate
+further distinguish progress. A key identifies a receiver. It grants no authority.
+
+Only a private lifecycle transaction may register a provisional composition, after
+checking the live owner, revisions, pin and generation. Recheck these and the exact
+live activation on each use. On replacement, abandonment or adoption retire the
+registration in the same transaction as the lifecycle transition. Adoption uses
+ordinary candidate authority going forward. Public v1 writes still check the current
+candidate or open task. Registration never changes the epic candidate.
+
+Migration 249 starts empty. Requested and outstanding work remains due. Inapplicability
+needs a recorded decision and explanation. Superseded history cannot discharge a new
+receiver. Settlement links a request, application and v1 review with independent
+execution and assertion verdicts, which may be negative. Reuse requires explicit
+revalidation for the receiving key with a link to its decision. Neither a matching
+digest nor a prior settlement confers credit.
+
+The build and interpreter constructors default to unavailable ports. No lifecycle
+calls them yet. The shared release and comparison fixture contracts compile only
+with the proofreplay tag.
