@@ -446,9 +446,17 @@ func (s *guardedSpool) Finish(
 	if err != nil {
 		return nil, err
 	}
-	receipt := &wire.Receipt{Result: result, Readings: proto.CloneOf(observation.Readings),
-		Base: proto.CloneOf(s.Manifest.Comparison.GetBase()), InstalledTreeSha256: installed.TreeSHA256,
-		ClosureSha256: s.Manifest.Tool.ClosureSha256, Stdout: blobs[0], Stderr: blobs[1], Diagnostic: blobs[2]}
+	receipt := &wire.Receipt{
+		TimedOut:            observation.TimedOut,
+		Result:              result,
+		Readings:            proto.CloneOf(observation.Readings),
+		Base:                proto.CloneOf(s.Manifest.Comparison.GetBase()),
+		InstalledTreeSha256: installed.TreeSHA256,
+		ClosureSha256:       s.Manifest.Tool.ClosureSha256,
+		Stdout:              blobs[0],
+		Stderr:              blobs[1],
+		Diagnostic:          blobs[2],
+	}
 	files, err := s.inspect(ctx, installed.Reports)
 	if err != nil {
 		return nil, err

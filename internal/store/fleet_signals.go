@@ -546,6 +546,18 @@ func linkExecution(ctx context.Context, queries *sqlcgen.Queries, id int64, run 
 		) {
 		return fmt.Errorf("execution does not own attempt %q", readings.AttemptId)
 	}
+	// Managed transport has already committed its observations and released
+	// the lease. Check the original link, never append after settlement.
+	if run.CommittedResult != "" {
+		for i, record := range history.Records {
+			if i > 0 && record.RecordId == run.CommittedResult &&
+				record.GetResult().GetAttemptId() == readings.AttemptId &&
+				history.Records[i-1].GetReadings().GetAttemptId() == readings.AttemptId {
+				return nil
+			}
+		}
+		return errors.New("execution lacks matching committed transport result")
+	}
 	at := timestamppb.New(run.Ended)
 	reading := &fleetv1.FleetRecord{
 		RecordId:  fmt.Sprintf("run:%d:readings", id),

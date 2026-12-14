@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/releasestep"
@@ -215,6 +216,10 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	}
 	course.ingress = ingressOf(pools)
 	inv := course.invocation(grant)
+	if course.ingress != nil && course.ingress.Transport != nil {
+		course.declaration = gateDeclared(ctx, run)
+		inv.Material.Report = course.declaration.Path
+	}
 	course.req.Routes = nil
 	source, err := course.provenance(ctx, inv)
 	course.run.work.verified = &source.Verified
@@ -243,6 +248,7 @@ func newGateCourse(ctx context.Context, pools PoolCommands, req grants.Request, 
 	}
 	if err == nil {
 		// Bind project work, not the release/sandbox launch envelope retained in run.
+		course.invocationPin, course.material = inv, source.Verified
 		course.req.Command = binding.Argv
 		course.req.Routes = source.Routes
 		course.req.Fleet = &grants.Occurrence{Binding: &binding, Restartable: source.Restartable}
@@ -407,6 +413,12 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 	if c.originOnly && !proto.Equal(dest, c.req.Fleet.Binding.Origin) {
 		return gateRun{}, ErrFleetRoute
 	}
+	if c.managedTransport() {
+		if !supportsManagedRoute(route, place.Class) {
+			return gateRun{}, ErrFleetRoute
+		}
+		return c.run, nil
+	}
 	if route.Runner == "" {
 		if len(route.Argv) != 0 || !proto.Equal(dest, c.req.Fleet.Binding.Origin) {
 			return gateRun{}, ErrFleetRoute
@@ -415,6 +427,11 @@ func (c *gateCourse) place(held grants.Grant) (gateRun, error) {
 		return gateRun{}, ErrFleetRoute
 	}
 	return placedGateRun(c.run, []grants.Route{route}, place)
+}
+
+// A managed route names an adapter, never a launch prefix or environment override.
+func supportsManagedRoute(route grants.Route, class string) bool {
+	return len(route.Argv) == 0 && route.MachineEnv == "" && route.Runner != "" && slices.Contains(route.Classes, class)
 }
 
 func supportsPlacement(route grants.Route, place grants.Candidate) bool {
@@ -435,4 +452,101 @@ func failedFleetStart(call *gateCall, cause error) error {
 
 func (inv FleetInvocation) requestID() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(string(inv.Kind)+"\x00"+inv.Repository+"\x00"+inv.ID)))
+}
+
+func (c *gateCourse) managedTransport() bool {
+	return c.ingress != nil && !c.background && !c.historical && c.ingress.Transport != nil
+}
+
+// Dispatch consumes the checked reservation, never a project route. Ending a
+// subscription does not signal a worker. Only an explicit stop asks the
+// completion authority to fence a cancellation.
+func (c *gateCourse) dispatch(
+	ctx context.Context,
+	held grants.Grant,
+	plan gatePlan,
+	call *gateCall,
+) (gateResult, error) {
+	transport := c.ingress.Transport
+	use := held.Fleet.Use
+	owner := use.Attempt
+	run := c.run
+	run.Run.Host = c.req.Host
+	observer := observeFleet(run, owner, plan.tail)
+	defer observer.close()
+	if signals := run.signals; signals != nil {
+		signals.transportAttempt, signals.transportGrant = owner.AttemptID, owner.GrantID
+	}
+	watch, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stop <-chan *grants.RunStop
+	if call != nil {
+		stop = call.stop
+	}
+	var committed ft.Committed
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if held.Fleet.Reattached {
+			committed, err = transport.Readopt(watch, use, observer)
+			return
+		}
+		inv := c.invocationPin
+		inv.GrantID = held.ID
+		committed, err = transport.Run(
+			watch,
+			FleetRun{
+				Invocation:  inv,
+				Reservation: *held.Fleet,
+				Binding:     *c.req.Fleet.Binding,
+				Verified:    c.material,
+				Observer:    observer,
+			},
+		)
+	}()
+	stopped := false
+	select {
+	case <-done:
+	case <-stop:
+		stopped = true
+		cancel()
+		<-done
+	}
+	settle := context.WithoutCancel(ctx)
+	commandStop := commandStopOf(ctx)
+	if err != nil && (stopped || commandStop != nil) {
+		key := transportKey(owner)
+		// Losing the stop claim may mean the exit already won. Only an
+		// exact committed reread resolves that race, not a successful RPC.
+		stopErr := stopManaged(settle, transport, owner, stopped)
+		outcome, readErr := transport.ReadResult(settle, key)
+		if readErr != nil {
+			return gateResult{}, errors.Join(errGateDetach, err, stopErr, readErr)
+		}
+		committed, err = outcome, nil
+	}
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(context.Cause(ctx), errGateDetach) {
+			return gateResult{}, errors.Join(errGateDetach, err)
+		}
+		return gateResult{}, fmt.Errorf("observe managed gate: %w", err)
+	}
+	result, err := observer.importResult(settle, transport, committed, held, plan)
+	if result.Reason != "" && commandStop != nil {
+		result.Reason, result.stopReason = commandStop.reason, commandStop.reason
+	}
+	return result, err
+}
+
+func stopManaged(ctx context.Context, transport FleetTransport, owner fleet.AttemptFence, claimed bool) error {
+	if peer, ok := transport.(interface {
+		stopGranted(context.Context, fleet.AttemptFence) error
+	}); claimed && ok {
+		return peer.stopGranted(ctx, owner)
+	}
+	if _, err := transport.Cancel(ctx, transportKey(owner)); err != nil {
+		return fmt.Errorf("cancel managed execution: %w", err)
+	}
+	return nil
 }

@@ -117,7 +117,10 @@ type gateRun struct {
 // stopped it, the reason the ruling gave, and whether its holder left an exit record, so its output was kept. outputKept
 // is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult).
 type gateResult struct {
-	execution *fleetv1.FleetReadings
+	committedResult string
+	fleetFiles      map[string][]byte // non-nil: only the matching committed return may supply files
+	fleetOutcome    fleetv1.FleetOutcome
+	execution       *fleetv1.FleetReadings
 	// Only a ruled step round can continue after model triage.
 	course *gateCourse
 	// The process ledger and command client keep the actual exit. A check or
@@ -230,6 +233,10 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 		entry.Kind = store.ProcessRunReleaseStep
 	}
 	entry.Repository = req.Project
+	if result.committedResult != "" {
+		entry.CommittedResult = result.committedResult
+		entry.Repository = req.Repository
+	}
 	if entry.Epic == "" {
 		entry.Epic = req.Epic
 	}
@@ -340,6 +347,9 @@ func (l gateLedger) reportedMachine(
 }
 
 func attemptOutcome(result gateResult) fleetv1.FleetOutcome {
+	if result.fleetFiles != nil {
+		return result.fleetOutcome
+	}
 	switch {
 	case result.stopChoice != "":
 		return fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
@@ -484,14 +494,18 @@ func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request,
 // and the places the gate was moved to, which the gate's end removes. run.Host and run.Dir are the place the gate last
 // ran or runs.
 type gateCourse struct {
-	pools       PoolCommands
-	ingress     *FleetIngress
-	reservation *grants.Reservation
-	background  bool
-	originOnly  bool
-	req         grants.Request
-	run         gateRun
-	moved       []gateMovedPlace
+	invocationPin FleetInvocation
+	material      FleetMaterial
+	declaration   testreport.Declaration
+	pools         PoolCommands
+	ingress       *FleetIngress
+	reservation   *grants.Reservation
+	historical    bool
+	background    bool
+	originOnly    bool
+	req           grants.Request
+	run           gateRun
+	moved         []gateMovedPlace
 
 	// ruledEnd is set once a ruling ended the gate: the run it ended is entered already, as its stopped attempt (see rule).
 	ruledEnd bool
@@ -554,7 +568,7 @@ func (c *gateCourse) end(ctx context.Context, result gateResult, err error) (gat
 		recordGateReport(ctx, c.run, result)
 	}
 	if !errors.Is(err, errGateDetach) {
-		if err != nil && c.run.signals != nil {
+		if err != nil && c.run.signals != nil && !c.managedTransport() {
 			outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_LOST
 			if ctx.Err() != nil {
 				outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_CANCELLED
@@ -584,7 +598,8 @@ const capacityExitHandoff = "runner exit 75; returned to Warden for capacity rec
 // result is not judged: its holder's directory is cleared, and the course's next attempt is a first run, which the broker
 // places afresh. It reports whether the run was queued again, which happens only for such an end.
 func (c *gateCourse) requeueLost(ctx context.Context, result *gateResult) (bool, error) {
-	if c.background || c.run.Lost == nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
+	if c.managedTransport() || c.historical || c.background || c.run.Lost == nil ||
+		!store.EnvironmentExited(result.Exit, result.TimedOut) {
 		return false, nil
 	}
 	if c.run.Lost.incident(ctx, result.placed, result.grant, "capacity exit 75") {
@@ -936,6 +951,9 @@ func (c *gateCall) closedDetach() bool {
 // stop ends the grant first, the stop and no result. Unless the attempt detaches, the gate's processes have ended, and
 // the grant's Acquire call has returned, before gateAttempt does.
 func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateResult, *gateStop, error) {
+	if c.historical {
+		return gateResult{}, nil, errGateLost
+	}
 	req, run := c.req, c.run
 	plan, err := planGate(run)
 	if err != nil {
@@ -971,6 +989,11 @@ func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateR
 		if err = run.signals.begin(ctx, held, run.Ledger.clock()); err != nil {
 			return gateResult{}, nil, errors.Join(err, call.release())
 		}
+	}
+	if c.managedTransport() {
+		plan.started, plan.report = run.Ledger.clock(), c.declaration
+		result, runErr := c.dispatch(ctx, held, plan, call)
+		return result, nil, errors.Join(runErr, call.release())
 	}
 	defer run.watchLive(ctx, held.ID, req.Host, plan.host, plan.dir)()
 	plan.report = prepareGateReport(ctx, run)
@@ -1184,7 +1207,7 @@ func readoptGrantedGate(
 	pools = course.pools
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
 	if err != nil && !errors.Is(err, errGateDetach) &&
-		course.restoredIncident(ctx, result.placed, grantID, "capacity link or holder failure") &&
+		(course.managedTransport() || course.restoredIncident(ctx, result.placed, grantID, "capacity link or holder failure")) &&
 		(req.Kind == grants.KindCapture || req.Kind == grants.KindNodeCheck) {
 		// Do not invent a process run. Deliver the interruption instead of
 		// LostAtRestart, which tells the check and evidence chains to replay.
@@ -1246,6 +1269,27 @@ func readoptGrantedGateEnd(
 	// also the granted time: a re-adopted gate has no queued time.
 	granted := readoptStarted(ctx, course.run.Ledger, grantID)
 	plan.started, plan.granted = granted, granted
+	if course.managedTransport() {
+		transport := course.ingress.Transport
+		active, lookupErr := transport.Current(ctx, grantID)
+		if lookupErr == nil {
+			return course.readoptManaged(ctx, grantID, active.Use, plan)
+		}
+		if !errors.Is(lookupErr, grants.ErrNoGrant) {
+			return gateResult{}, fmt.Errorf("recover managed reservation: %w", lookupErr)
+		}
+		// No fleet attempt. An already pinned historical holder may drain
+		// under its original grant; never turn its stop into a new launch.
+		course.req.Fleet = nil
+		course.historical = true
+	}
+	return readoptHolder(ctx, pools, course, plan, grantID)
+}
+
+// readoptHolder follows the original host protocol only for holder-backed work.
+func readoptHolder(
+	ctx context.Context, pools PoolCommands, course *gateCourse, plan gatePlan, grantID string,
+) (gateResult, error) {
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
@@ -1257,7 +1301,7 @@ func readoptGrantedGateEnd(
 	}
 	// A holder of another wire writes records this build cannot read, so it is judged before any record is read.
 	var versionErr *hostexec.VersionError
-	if course.req.Fleet == nil && !course.background && errors.As(err, &versionErr) &&
+	if course.req.Fleet == nil && !course.background && !course.historical && errors.As(err, &versionErr) &&
 		releaseStepArgv(course.run.Argv) {
 		return readoptOlderWire(ctx, pools, course, plan, grantID)
 	}
@@ -1267,6 +1311,22 @@ func readoptGrantedGateEnd(
 		return readoptEnded(ctx, pools, course, plan, grantID)
 	}
 	return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
+}
+
+// readoptManaged observes the original reservation without consuming a new start.
+func (c *gateCourse) readoptManaged(
+	ctx context.Context, grantID string, use fleet.Use, plan gatePlan,
+) (gateResult, error) {
+	if c.req.Fleet.Binding == nil || !matchesUse(use, c.req.Fleet.Binding.RequestID, grantID) {
+		return gateResult{}, fleet.ErrStaleRuling
+	}
+	plan.report = c.declaration
+	held := grants.Grant{ID: grantID, Fleet: &grants.Reservation{Use: use, Reattached: true}}
+	for _, member := range use.Placement.Members {
+		held.Members = append(held.Members, grants.Member(member))
+	}
+	c.reservation = held.Fleet
+	return c.dispatch(ctx, held, plan, nil)
 }
 
 // readoptOlderWire takes over a release step's gate whose holder is live at another wire version. That holder cannot be
@@ -1346,7 +1406,7 @@ func readoptServed(
 }
 
 func (c *gateCourse) resumeStopped(ctx context.Context, grant string) error {
-	if c.background {
+	if c.background || c.historical {
 		return errGateLost
 	}
 	if c.req.Fleet != nil {
@@ -1892,8 +1952,16 @@ func (l gateLedger) destination(
 	entry.HeldUsec = result.heldUsec
 	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
-	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
+	if result.fleetFiles != nil {
+		applyExecution(entry, result.execution)
+		entry.Machine, entry.MachineInstance = result.placed.Machine, result.placed.Instance
+		entry.Runner = result.placed.Runner
+		entry.HostLoadStart, entry.HostLoadEnd = nil, nil
+		l.bindDestination(ctx, entry, result.execution)
+		return
+	}
+	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	forwarded := result.placed.Runner != ""
 	if forwarded {
 		clearExecutionCost(entry)

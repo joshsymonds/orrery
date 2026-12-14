@@ -87,7 +87,18 @@ func recordGateReport(ctx context.Context, run gateRun, result gateResult) {
 	ctx = context.WithoutCancel(ctx)
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
-	tests, err := readGateReport(readCtx, run.Host, run.Dir, result.report)
+	var tests []testreport.Test
+	var err error
+	if result.fleetFiles != nil {
+		data, ok := result.fleetFiles[result.report.Path]
+		if !ok {
+			err = fs.ErrNotExist
+		} else {
+			tests, err = testreport.Read(result.report.Format, data)
+		}
+	} else {
+		tests, err = readGateReport(readCtx, run.Host, run.Dir, result.report)
+	}
 	if err != nil {
 		run.Ledger.log().WarnContext(ctx, "gate report not read",
 			"gate", run.Gate, "run", result.Run, "err", err)

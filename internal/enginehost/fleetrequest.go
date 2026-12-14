@@ -229,10 +229,11 @@ func (c *Captures) captureSignal(
 
 // gateSignals follows one occurrence, not a reusable grant. A detached holder leaves its attempt open.
 type gateSignals struct {
-	ledger  estimateLedger
-	request *fleetv1.FleetRequest
-	key     fleet.AttemptKey
-	closed  bool
+	transportAttempt, transportGrant string
+	ledger                           estimateLedger
+	request                          *fleetv1.FleetRequest
+	key                              fleet.AttemptKey
+	closed                           bool
 }
 
 func signalID(req grants.Request, run gateRun) string {
@@ -396,6 +397,13 @@ func (s *gateSignals) finish(
 ) error {
 	if s == nil || s.closed || s.key.AttemptID == "" {
 		return nil
+	}
+	// The estimates ledger keys attempts by occurrence ordinal, not the R1
+	// record ID. Copy the verified sample; never rewrite the source receipt.
+	if readings != nil && s.transportAttempt != "" && readings.AttemptId == s.transportAttempt &&
+		s.key.GrantID == s.transportGrant {
+		readings = proto.CloneOf(readings)
+		readings.AttemptId = s.key.AttemptID
 	}
 	result := &fleetv1.FleetResult{AttemptId: s.key.AttemptID, Outcome: outcome}
 	pair, err := (fleet.Comparisons{}).Compare(

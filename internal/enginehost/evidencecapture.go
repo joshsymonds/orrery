@@ -367,7 +367,11 @@ func (c evidenceCapture) end(
 		var logErr, stderrErr, artifactErr error
 		capture.LogHash, capture.LogBytes, logErr = c.keepLog(result.Stdout)
 		capture.StderrHash, capture.StderrBytes, stderrErr = c.keepLog(result.Stderr)
-		capture.Artifacts, artifactErr = c.keepArtifacts(ctx, worktree, item.Artifacts)
+		if result.fleetFiles != nil {
+			capture.Artifacts, artifactErr = c.keepFleetFiles(item.Artifacts, result.fleetFiles)
+		} else {
+			capture.Artifacts, artifactErr = c.keepArtifacts(ctx, worktree, item.Artifacts)
+		}
 		keepErr = errors.Join(logErr, stderrErr, artifactErr)
 	}
 	clearErr := gateClear(ctx, c.hostOf(), holder)
@@ -407,6 +411,23 @@ func (c evidenceCapture) keepLog(tail string) (string, int64, error) {
 		return "", 0, err
 	}
 	return hash, int64(len(tail)), nil
+}
+
+func (c evidenceCapture) keepFleetFiles(paths []string, files map[string][]byte) ([]store.EvidenceArtifact, error) {
+	var kept []store.EvidenceArtifact
+	for _, path := range paths {
+		data, ok := files[path]
+		if !ok {
+			kept = append(kept, store.EvidenceArtifact{Path: path, State: artifactMissing})
+			continue
+		}
+		artifact, err := c.keepArtifactBytes(path, data)
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, artifact)
+	}
+	return kept, nil
 }
 
 // keepArtifacts returns what each path left in worktree, in the order paths gives, as keepArtifact keeps each one. The
@@ -455,6 +476,10 @@ func (c evidenceCapture) keepArtifact(
 	case err != nil:
 		return store.EvidenceArtifact{}, fmt.Errorf("read artifact %s: %w", path, err)
 	}
+	return c.keepArtifactBytes(path, data)
+}
+
+func (c evidenceCapture) keepArtifactBytes(path string, data []byte) (store.EvidenceArtifact, error) {
 	// The file may have grown since it was stat'ed, so its read is checked against the cap as well.
 	if int64(len(data)) > evidenceCaptureArtifactCap {
 		return store.EvidenceArtifact{Path: path, State: artifactOverCap, Size: int64(len(data))}, nil

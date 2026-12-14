@@ -195,6 +195,7 @@ type Plan struct {
 // SourceInputs contains only caller-supplied material. Deletions have no
 // bytes; edit order and identities come from Binding.Selection.Edits.
 type SourceInputs struct {
+	Gate            *wire.Gate // absent on historical executions
 	BaseCommit      string
 	Edits, Portable []FileData
 }
@@ -303,6 +304,7 @@ type Runtime interface {
 
 // Observation separates actual command exit from failure to inspect the scope.
 type Observation struct {
+	TimedOut bool
 	Scope    Scope
 	State    ScopeState
 	Empty    bool // includes descendants

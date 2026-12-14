@@ -104,6 +104,9 @@ func (b SourceBuilder[B]) prepare(ctx context.Context, exec Execution, access Ac
 	if checkErr := blobs.explicit(manifest, exec.Source, exec.Binding.Selection.Edits, snap.Profile); checkErr != nil {
 		return Plan{}, nil, checkErr
 	}
+	if _, envErr := sandboxVariables(access.Policy.Tool.Environment, manifest); envErr != nil {
+		return Plan{}, nil, errSource
+	}
 	files, err := sourceLayout(ctx, manifest, access.Policy, blobs)
 	if err != nil {
 		return Plan{}, nil, err
@@ -198,6 +201,7 @@ func sourceManifest(exec Execution, access Access) (*wire.Manifest, error) {
 		cache = wire.Cache_CACHE_PROJECT
 	}
 	manifest := &wire.Manifest{
+		Gate:         proto.CloneOf(exec.Source.Gate),
 		Pins:         proto.CloneOf(req.Pins),
 		Origin:       proto.CloneOf(req.Origin),
 		OriginOnly:   req.OriginOnly,

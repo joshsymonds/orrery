@@ -40,6 +40,8 @@ var ErrProcessRunNotFound = errors.New("process run not found")
 type ProcessRun struct {
 	// Execution preserves presence and process attribution independently of legacy paired cost columns.
 	Execution *fleetv1.FleetReadings
+	// CommittedResult is a write-only link to an already settled transport result.
+	CommittedResult string
 
 	// ID is the run's id, set by RecordProcessRun.
 	ID int64
