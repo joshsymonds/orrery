@@ -449,6 +449,9 @@ func (p *proofChecks) verifyCapture(ctx context.Context, saved ProofPlacement, f
 }
 
 func (p *proofChecks) verifyGrant(ctx context.Context, next ProofPlacement) error {
+	if next.Broker == nil {
+		return nil
+	}
 	rows, err := p.Ledger.Grants(ctx)
 	if err != nil {
 		return fmt.Errorf("read proof grant: %w", err)
@@ -458,7 +461,7 @@ func (p *proofChecks) verifyGrant(ctx context.Context, next ProofPlacement) erro
 			continue
 		}
 		if row.Host != next.Origin || row.Holder != next.Holder || row.Kind != string(grants.KindCapture) ||
-			!slices.EqualFunc(row.Members, next.Broker.Members, func(a store.GrantMember, b grants.Member) bool {
+			!slices.EqualFunc(row.Members, next.Broker.Members, func(a store.GrantMember, b brokerMember) bool {
 				return a.Host == b.Host && a.Pool == b.Pool && a.Member == b.Name
 			}) || !slices.Equal(row.Command, next.command) {
 			return proof.ErrStale
@@ -497,10 +500,8 @@ func (p *proofChecks) BindProofCheck(ctx context.Context, fence proof.Fence, pre
 		attempt.Run == "" {
 		return proof.ErrForbidden
 	}
-	if next.Broker != nil {
-		if verifyErr := p.verifyGrant(ctx, next); verifyErr != nil {
-			return verifyErr
-		}
+	if verifyErr := p.verifyGrant(ctx, next); verifyErr != nil {
+		return verifyErr
 	}
 	owner := attempt.Consumers[0]
 	row := next.Row

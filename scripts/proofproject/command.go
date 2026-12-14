@@ -58,7 +58,7 @@ func local(root string) Execute {
 
 // execute is shared by discovery, the launch recheck and the batch. The
 // reviewed reporter retains the private exchange outside the child namespace.
-func (r Request) execute() Execute {
+func (r *Request) execute() Execute {
 	if r.Isolation == nil {
 		return local(r.Root)
 	}
@@ -98,7 +98,7 @@ func (r Request) execute() Execute {
 	}
 }
 
-func (r Request) childArgs(command Command) ([]string, error) {
+func (r *Request) childArgs(command Command) ([]string, error) {
 	if len(command.Argv) == 0 || !filepath.IsAbs(r.Isolation.Launcher) ||
 		filepath.Clean(r.Isolation.Launcher) != r.Isolation.Launcher ||
 		filepath.Base(r.Isolation.Launcher) != "bwrap" {
@@ -174,7 +174,7 @@ func (r Request) childArgs(command Command) ([]string, error) {
 	return append(append(args, "--"), command.Argv...), nil
 }
 
-func (r Request) gitCommon() (dir string, err error) {
+func (r *Request) gitCommon() (dir string, err error) {
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
 		return "", fmt.Errorf("worktree root: %w", err)
@@ -195,7 +195,7 @@ func (r Request) gitCommon() (dir string, err error) {
 	return common, nil
 }
 
-func (r Request) bindScratch(args []string) ([]string, error) {
+func (r *Request) bindScratch(args []string) ([]string, error) {
 	// Only the private scratch directories created by the Go and schema
 	// runners cross this boundary. Saved reports never enter a child mount.
 	scratch, readErr := os.ReadDir(r.Artifacts)

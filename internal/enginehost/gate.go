@@ -1293,20 +1293,8 @@ func readoptGrantedGateEnd(
 	plan.started, plan.granted = granted, granted
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
-	if check := course.run.work.proof; check != nil && check.saved.Broker != nil {
-		run := course.run
-		env := gateEnviron(
-			run.Environ,
-			run.Base,
-			filepath.Join(plan.dir, gateRunInfoName),
-			hostexec.PulseFilePath(plan.dir),
-		)
-		env = executionEnviron(gateReportEnviron(env, plan.report), run.Scope, check.saved.Broker.Placed)
-		if check.saved.grantID() != grantID ||
-			check.saved.Environment != signalIdentity(gateReportEnviron(env, check.spec.Report)...) ||
-			check.saved.Launch != signalIdentity(plan.program, signalIdentity(run.Argv[1:]...)) {
-			return gateResult{}, errGateLost
-		}
+	if !course.matchesProofLaunch(plan, grantID) {
+		return gateResult{}, errGateLost
 	}
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
 	switch {
@@ -1358,9 +1346,13 @@ func readoptOlderWire(
 
 func (c *gateCourse) acceptReclaimed(held grants.Grant, id string) error {
 	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
-		b := check.saved.Broker
-		if held.ID != id || id != b.Grant || held.Fleet != nil || held.Provenance != nil ||
-			!slices.Equal(held.Members, b.Members) || held.Placed != b.Placed {
+		broker := check.saved.Broker
+		if held.ID != id || id != broker.Grant || held.Fleet != nil || held.Provenance != nil ||
+			!slices.EqualFunc(
+				held.Members,
+				broker.Members,
+				func(member grants.Member, saved brokerMember) bool { return brokerMember(member) == saved },
+			) || held.Placed != broker.candidate() {
 			return errGateLost
 		}
 	}
@@ -2014,4 +2006,23 @@ func (l gateLedger) bindDestination(ctx context.Context, entry *store.ProcessRun
 		readings.DestinationMax = nil
 		l.log().WarnContext(ctx, "destination window unavailable", "grant", entry.Grant, "err", err)
 	}
+}
+
+func (c *gateCourse) matchesProofLaunch(plan gatePlan, grantID string) bool {
+	if check := c.run.work.proof; check != nil && check.saved.Broker != nil {
+		run := c.run
+		env := gateEnviron(
+			run.Environ,
+			run.Base,
+			filepath.Join(plan.dir, gateRunInfoName),
+			hostexec.PulseFilePath(plan.dir),
+		)
+		env = executionEnviron(gateReportEnviron(env, plan.report), run.Scope, check.saved.Broker.candidate())
+		if check.saved.grantID() != grantID ||
+			check.saved.Environment != signalIdentity(gateReportEnviron(env, check.spec.Report)...) ||
+			check.saved.Launch != signalIdentity(plan.program, signalIdentity(run.Argv[1:]...)) {
+			return false
+		}
+	}
+	return true
 }

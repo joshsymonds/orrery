@@ -44,9 +44,9 @@ type ProjectRecipes struct {
 	AfterRelease bool
 }
 
-var _ proof.StageDiscovery = ProjectRecipes{}
-var _ proof.RecipeMaterializer = ProjectRecipes{}
-var _ proof.InputResolver = ProjectRecipes{}
+var _ proof.StageDiscovery = &ProjectRecipes{}
+var _ proof.RecipeMaterializer = &ProjectRecipes{}
+var _ proof.InputResolver = &ProjectRecipes{}
 
 type projectExchange struct {
 	project ProjectRecipes
@@ -54,7 +54,7 @@ type projectExchange struct {
 	recipe  proof.Recipe
 }
 
-func (project ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, error) {
+func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, error) {
 	var exchange projectExchange
 	scope := in.Receiver.GetScope()
 	manifest := in.Requested
@@ -91,13 +91,13 @@ func (project ProjectRecipes) exchange(in proof.InputRequest) (projectExchange, 
 		if len(req.Expected) == 0 {
 			return exchange, proof.ErrInvalid
 		}
-		return projectExchange{project, req, recipe}, nil
+		return projectExchange{*project, req, recipe}, nil
 	}
 	return exchange, proof.ErrInvalid
 }
 
 // DiscoverStage resolves the configured receiving stage only.
-func (project ProjectRecipes) DiscoverStage(
+func (project *ProjectRecipes) DiscoverStage(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	key proof.StageKey,
@@ -121,7 +121,7 @@ func (project ProjectRecipes) DiscoverStage(
 }
 
 // Materialize rechecks selection before returning the reviewed recipe.
-func (project ProjectRecipes) Materialize(
+func (project *ProjectRecipes) Materialize(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	key proof.StageKey,
@@ -140,7 +140,7 @@ func (project ProjectRecipes) Materialize(
 }
 
 // Resolve inventories a fresh detached candidate on every call.
-func (project ProjectRecipes) Resolve(
+func (project *ProjectRecipes) Resolve(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	in proof.InputRequest,
@@ -149,7 +149,7 @@ func (project ProjectRecipes) Resolve(
 	return resolved, err
 }
 
-func (project ProjectRecipes) discover(
+func (project *ProjectRecipes) discover(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	in proof.InputRequest,
@@ -287,7 +287,13 @@ func (exchange *projectExchange) prefix(dir string) ([]string, error) {
 		return nil, errors.Join(proof.ErrForbidden, err)
 	}
 	return slices.Concat(
-		[]string{"/bin/sh", "-ec", `cd "$1/reviewed"; shift; exec "$@" <../request >../result`, "recipe", dir},
+		[]string{
+			testRunShellPath,
+			recipeShellFlags,
+			`cd "$1/reviewed"; shift; exec "$@" <../request >../result`,
+			"recipe",
+			dir,
+		},
 		sandbox,
 	), nil
 }
@@ -335,7 +341,7 @@ func (exchange *projectExchange) selection(result proof.RecipeResult, tree strin
 }
 
 // Check is the ProofRecipe passed to NewProofCoordinator alongside project as resolver.
-func (project ProjectRecipes) Check(
+func (project *ProjectRecipes) Check(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	work proof.RunWork,
@@ -411,12 +417,7 @@ func (check *physicalCheck) projectObservation(ctx context.Context, obs *v1.Proo
 	exchange.bindMembers(report, obs, check.saved.Current.Run)
 	// A failed pre-fix command is a measured negative observation. Retain
 	// its exact state and linked inner exit separately from transport integrity.
-	if len(exchange.req.Claims) == 1 && exchange.req.Claims[0].Task != "" && exchange.req.Phase == "red" &&
-		report.ExitCode != nil && *report.ExitCode != 0 && !report.Truncated && len(report.Members) == 1 &&
-		report.Members[0].State == v1.ProofRecord_OUTCOME_FAILED && report.Integrity == v1.ProofRecord_OUTCOME_FAILED &&
-		len(
-			report.Coverage.Gaps,
-		) == 1 && report.Coverage.Gaps[0] == report.Members[0].Name+": "+report.Members[0].Reason {
+	if exchange.measuredFailure(report) {
 		return nil
 	}
 	obs.Coverage.Gaps = append(obs.Coverage.Gaps, report.Coverage.Gaps...)
@@ -440,7 +441,7 @@ func (exchange *projectExchange) acceptedEvidence(out *v1.ProofRecord_Output) bo
 	return false
 }
 
-func (project ProjectRecipes) expectations(recipe, phase string) []proof.RecipeExpected {
+func (project *ProjectRecipes) expectations(recipe, phase string) []proof.RecipeExpected {
 	var expected []proof.RecipeExpected
 	for _, obligation := range project.Pin.Effective.Obligations {
 		if obligation.Recipe != recipe || !slices.Contains(obligation.Scope.Phases, phase) {
@@ -594,7 +595,7 @@ func removeExchange(ctx context.Context, host hostexec.Host, repo, dir string) e
 	return errors.Join(removeStepWorktree(ctx, host, repo, filepath.Join(dir, "reviewed")), host.RemoveAll(ctx, dir))
 }
 
-func (project ProjectRecipes) reviewedHost(ctx context.Context) (hostexec.Host, error) {
+func (project *ProjectRecipes) reviewedHost(ctx context.Context) (hostexec.Host, error) {
 	pin := project.Pin
 	object, data, found, err := (proofReader{project.Hosts}).ReadProofBlob(
 		ctx,
@@ -635,6 +636,9 @@ func (exchange *projectExchange) verifySelection(result proof.RecipeResult) erro
 		}
 		seen[item.Member] = true
 	}
+	return exchange.verifyExclusions(manifest, seen)
+}
+func (exchange *projectExchange) verifyExclusions(manifest *v1.ProofRecord_Manifest, seen map[string]bool) error {
 	for _, item := range exchange.req.Expected {
 		excluded := false
 		for _, basis := range manifest.SelectionBases {
@@ -669,8 +673,12 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 	raw, err := host.Command(
 		ctx,
 		hostexec.CommandCall{
-			Dir:  "/",
-			Argv: []string{"/bin/sh", "-ec", `printf '%s\n%s' "$ORRERY_PROOF_BWRAP" "$ORRERY_PROOF_BWRAP_SHA256"`},
+			Dir: "/",
+			Argv: []string{
+				testRunShellPath,
+				recipeShellFlags,
+				`printf '%s\n%s' "$ORRERY_PROOF_BWRAP" "$ORRERY_PROOF_BWRAP_SHA256"`,
+			},
 		},
 	)
 	if err != nil {
@@ -707,7 +715,7 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 				"/",
 				"/",
 				"--",
-				"/bin/sh",
+				testRunShellPath,
 				"-c",
 				"exit 0",
 			},
@@ -720,7 +728,7 @@ func (project *ProjectRecipes) Isolate(ctx context.Context) error {
 		if pin.Host != project.Pin.Host || !filepath.IsAbs(root) || !filepath.IsAbs(artifacts) {
 			return nil, proof.ErrForbidden
 		}
-		return []string{"/bin/sh", "-ec", `exec "$@"`, "reporter"}, nil
+		return []string{testRunShellPath, recipeShellFlags, `exec "$@"`, "reporter"}, nil
 	}
 	return nil
 }
@@ -831,4 +839,15 @@ func (project *ProjectRecipes) ApplyWitness(spec proof.ActivationSpec) {
 		}
 		return requested, nil
 	}
+}
+
+const recipeShellFlags = "-ec"
+
+func (exchange *projectExchange) measuredFailure(report *v1.ProofRecord_Observation) bool {
+	return len(exchange.req.Claims) == 1 && exchange.req.Claims[0].Task != "" && exchange.req.Phase == "red" &&
+		report.ExitCode != nil && *report.ExitCode != 0 && !report.Truncated && len(report.Members) == 1 &&
+		report.Members[0].State == v1.ProofRecord_OUTCOME_FAILED && report.Integrity == v1.ProofRecord_OUTCOME_FAILED &&
+		len(
+			report.Coverage.Gaps,
+		) == 1 && report.Coverage.Gaps[0] == report.Members[0].Name+": "+report.Members[0].Reason
 }

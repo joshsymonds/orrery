@@ -345,11 +345,7 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 			return proof.ErrStale
 		}
 		if consumer.Requirement == "" {
-			if !g.taskOnly(consumer) || run.Phase != consumer.Phase || run.Revision != consumer.Scope.Candidate ||
-				!evidence.Current(g.owner.item, run.Spec) {
-				return proof.ErrForbidden
-			}
-			return nil
+			return g.taskOnlyRun(consumer, run)
 		}
 		task = seq
 	}
@@ -398,32 +394,33 @@ func (g *proofGraph) physical(ctx context.Context, attempt *v1.ProofRecord_Attem
 }
 
 func (g *proofGraph) measuredRun(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
-	if attempt.Run != "" {
-		run, err := taskRunOf(ctx, g.q, attempt.Run)
-		if err != nil {
-			return proofLookupError(err)
-		}
-		if run.Epic != g.in.Scope.Change || run.Revision != g.in.Scope.Candidate || run.Capture != attempt.Capture {
-			return proof.ErrForbidden
-		}
-		if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
-			return proof.ErrIntegrity
-		}
-		for _, consumer := range attempt.Consumers {
-			if g.owner != nil && attempt.Capture != "" {
-				if ownerErr := g.stageRunOwner(ctx, attempt, consumer, run); ownerErr != nil {
-					return ownerErr
-				}
-				continue
-			}
-			if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
-				return runOwnerErr
-			}
-		}
-		physical.run = run
-		physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""
-		physical.exit = int64(run.Exit)
+	if attempt.Run == "" {
+		return nil
 	}
+	run, err := taskRunOf(ctx, g.q, attempt.Run)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	if run.Epic != g.in.Scope.Change || run.Revision != g.in.Scope.Candidate || run.Capture != attempt.Capture {
+		return proof.ErrForbidden
+	}
+	if attempt.Capture == "" && !slices.Equal(run.Spec.Capture, g.nodes[attempt.ManifestId].GetManifest().Argv) {
+		return proof.ErrIntegrity
+	}
+	for _, consumer := range attempt.Consumers {
+		if g.owner != nil && attempt.Capture != "" {
+			if ownerErr := g.stageRunOwner(ctx, attempt, consumer, run); ownerErr != nil {
+				return ownerErr
+			}
+			continue
+		}
+		if runOwnerErr := g.runOwner(ctx, consumer, run); runOwnerErr != nil {
+			return runOwnerErr
+		}
+	}
+	physical.run = run
+	physical.captured = (run.State == runEnded || run.State == runJudging) && run.NotCaptured == ""
+	physical.exit = int64(run.Exit)
 	return nil
 }
 
@@ -582,6 +579,14 @@ func (g *proofGraph) nodeCheck(ctx context.Context, attempt *v1.ProofRecord_Atte
 		}
 		physical.cpu, physical.exit, physical.captured = check.CpuUsec, check.Exit, check.State == runEnded &&
 			check.NotRun == ""
+	}
+	return nil
+}
+
+func (g *proofGraph) taskOnlyRun(consumer *proofConsumer, run EvidenceRun) error {
+	if !g.taskOnly(consumer) || run.Phase != consumer.Phase || run.Revision != consumer.Scope.Candidate ||
+		!evidence.Current(g.owner.item, run.Spec) {
+		return proof.ErrForbidden
 	}
 	return nil
 }

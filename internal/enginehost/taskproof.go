@@ -129,25 +129,8 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 	if plan == nil || plan.Unbound || req.Item.AfterRelease || s.StageService == nil {
 		return "", proof.ErrUnavailable
 	}
-	if req.Requirement == "" && len(plan.Links) > 0 {
-		var keys []string
-		for _, link := range plan.Links {
-			if link == "" {
-				return "", proof.ErrInvalid
-			}
-			linked := req
-			linked.Requirement = link
-			sub, err := s.TaskPlan(ctx, linked)
-			if err != nil {
-				return "", err
-			}
-			key, err := s.RequireTaskProof(ctx, linked, sub)
-			if err != nil {
-				return "", fmt.Errorf("%s: %w", link, err)
-			}
-			keys = append(keys, key)
-		}
-		return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q", keys)))), nil
+	if plan.needsLinks(req) {
+		return s.requireLinked(ctx, req, plan.Links)
 	}
 	spec, err := req.activation(plan.Spec)
 	if err != nil {
@@ -277,7 +260,7 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	if plan == nil {
 		return proof.ErrUnavailable
 	}
-	if req.Requirement == "" && len(plan.Links) > 0 {
+	if plan.needsLinks(req) {
 		for _, id := range plan.Links {
 			if id == "" {
 				return proof.ErrInvalid
@@ -316,4 +299,29 @@ func (req TaskProofRequest) WitnessInputs(spec proof.ActivationSpec) (proof.Acti
 		return spec, proof.ErrInvalid
 	}
 	return req.activation(spec)
+}
+
+func (s ProofStages) requireLinked(ctx context.Context, req TaskProofRequest, links []string) (string, error) {
+	var keys []string
+	for _, link := range links {
+		if link == "" {
+			return "", proof.ErrInvalid
+		}
+		linked := req
+		linked.Requirement = link
+		sub, err := s.TaskPlan(ctx, linked)
+		if err != nil {
+			return "", err
+		}
+		key, err := s.RequireTaskProof(ctx, linked, sub)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", link, err)
+		}
+		keys = append(keys, key)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q", keys)))), nil
+}
+
+func (plan *TaskProofPlan) needsLinks(req TaskProofRequest) bool {
+	return req.Requirement == "" && len(plan.Links) > 0
 }

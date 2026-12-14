@@ -206,14 +206,7 @@ func (graph *proofGraph) applicationEvidence(
 	if verifyErr := source.verifyObservation(ctx, app, chain); verifyErr != nil {
 		return chain, verifyErr
 	}
-	chain.OwnExecution = source == graph && graph.owner != nil && chain.Attempt.GetAttempt().Capture != "" &&
-		proto.Equal(req.Receiver, app.Source) &&
-		app.SourceManifestId == app.ReceiverManifestId
-	if chain.OwnExecution {
-		stage := graph.owner.key.Stage
-		chain.NegativeControl = stage == baselineStage ||
-			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
-	}
+	graph.measurementAuthority(&chain, source, req)
 	return chain, nil
 }
 
@@ -500,4 +493,20 @@ func (graph *proofGraph) readCommand(ctx context.Context, auth proof.RunAuthorit
 	run.Current, run.Complete = true, true
 	run.CommandExit = command.Exit
 	return nil
+}
+
+func (graph *proofGraph) measurementAuthority(
+	chain *proof.ApplicationEvidence,
+	source *proofGraph,
+	req *v1.ProofRecord_Request,
+) {
+	app := req.GetApplicability()
+	chain.OwnExecution = source == graph && graph.owner != nil && chain.Attempt.GetAttempt().Capture != "" &&
+		proto.Equal(req.Receiver, app.Source) &&
+		app.SourceManifestId == app.ReceiverManifestId
+	if chain.OwnExecution {
+		stage := graph.owner.key.Stage
+		chain.NegativeControl = stage == baselineStage ||
+			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
+	}
 }

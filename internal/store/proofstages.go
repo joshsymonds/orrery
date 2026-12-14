@@ -394,8 +394,7 @@ func (g *proofGraph) liveTask(ctx context.Context, spec proof.ActivationSpec) er
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if row.Status != "open" || row.Attempt != spec.Try || row.Generation != spec.Generation ||
-		row.Rerun != spec.Attempt || row.Base != "" && row.Base != spec.ExecutionBase {
+	if !liveTaskVersion(row, spec) {
 		return proof.ErrStale
 	}
 	if spec.WriterStep != "" {
@@ -1184,4 +1183,10 @@ func matchesSolutionRun(change string, task ChangeTask, item evidence.Item, run 
 	return run.Epic == change && run.Item == fmt.Sprintf("T%d", task.Seq) && run.Phase == evidence.PhaseGreen &&
 		evidence.Current(item, run.Spec) &&
 		run.Revision == task.Build.Revision
+}
+
+func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+	return row.Status == "open" && row.Attempt == spec.Try && row.Generation == spec.Generation &&
+		row.Rerun == spec.Attempt &&
+		(row.Base == "" || row.Base == spec.ExecutionBase)
 }

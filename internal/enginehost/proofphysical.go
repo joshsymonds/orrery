@@ -64,10 +64,45 @@ type ProofPlacement struct {
 	Actual      *v1.ProofRecord_Manifest `json:"actual"`
 }
 
+// Persist only the broker's public placement fields. Capacity permits stay private.
 type brokerPlacement struct {
-	Grant   string
-	Members []grants.Member
-	Placed  grants.Candidate
+	Grant   string          `json:"grant"`
+	Members []brokerMember  `json:"members"`
+	Placed  brokerCandidate `json:"placed"`
+}
+
+type brokerMember struct {
+	Host string `json:"host"`
+	Pool string `json:"pool"`
+	Name string `json:"name"`
+}
+
+type brokerCandidate struct {
+	Machine  string `json:"machine"`
+	Runner   string `json:"runner"`
+	Address  string `json:"address"`
+	Class    string `json:"class"`
+	Instance string `json:"instance"`
+}
+
+func brokerCheckpoint(held grants.Grant) *brokerPlacement {
+	placed := held.Placed
+	checkpoint := &brokerPlacement{Grant: held.ID, Members: make([]brokerMember, len(held.Members)),
+		Placed: brokerCandidate{placed.Machine, placed.Runner, placed.Address, placed.Class, placed.Instance}}
+	for i, member := range held.Members {
+		checkpoint.Members[i] = brokerMember(member)
+	}
+	return checkpoint
+}
+
+func (b brokerPlacement) candidate() grants.Candidate {
+	return grants.Candidate{
+		Machine:  b.Placed.Machine,
+		Runner:   b.Placed.Runner,
+		Address:  b.Placed.Address,
+		Class:    b.Placed.Class,
+		Instance: b.Placed.Instance,
+	}
 }
 
 func (p ProofPlacement) grantID() string {
@@ -434,7 +469,7 @@ func (check *physicalCheck) bind(
 			return fleet.ErrRulingsUnavailable
 		}
 		machine = check.capture.hostName
-		broker = &brokerPlacement{held.ID, slices.Clone(held.Members), held.Placed}
+		broker = brokerCheckpoint(held)
 		if !broker.valid(machine) || (check.saved.Initial != nil && check.saved.grantID() != held.ID) {
 			return proof.ErrStale
 		}
@@ -973,13 +1008,13 @@ func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
 	}
 }
 
-func (saved ProofPlacement) matchesSource(work proof.RunWork) bool {
-	if saved.Initial == nil {
-		return work.Attempt == nil && saved.Current == nil && saved.grantID() == ""
+func (p ProofPlacement) matchesSource(work proof.RunWork) bool {
+	if p.Initial == nil {
+		return work.Attempt == nil && p.Current == nil && p.grantID() == ""
 	}
-	return (work.Attempt == nil || proto.Equal(saved.Initial, work.Attempt)) &&
-		proto.Equal(saved.Actual, work.Source.Inputs.Actual) &&
-		proto.Equal(saved.Requested, work.Source.Inputs.Requested)
+	return (work.Attempt == nil || proto.Equal(p.Initial, work.Attempt)) &&
+		proto.Equal(p.Actual, work.Source.Inputs.Actual) &&
+		proto.Equal(p.Requested, work.Source.Inputs.Requested)
 }
 
 // A test named like an ID but different from its declared selector does not

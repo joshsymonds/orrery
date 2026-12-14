@@ -56,7 +56,10 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	if err != nil {
 		return err
 	}
-	if args[0] == runAction && req.Isolation != nil && len(req.Claims) > 1 {
+	return writeResult(out, args[0], req, result)
+}
+func writeResult(out io.Writer, action string, req Request, result Result) error {
+	if action == runAction && req.Isolation != nil && len(req.Claims) > 1 {
 		if aggregateErr := aggregateClaims(&result, len(req.Claims)); aggregateErr != nil {
 			return aggregateErr
 		}
@@ -64,7 +67,7 @@ func (s stages) dispatch(ctx context.Context, args []string, in io.Reader, out i
 	result.Version = proof.Version
 	result.DeclarationSHA256 = req.DeclarationSHA256
 	result.Phase = req.Phase
-	if err = json.NewEncoder(out).Encode(result); err != nil {
+	if err := json.NewEncoder(out).Encode(result); err != nil {
 		return fmt.Errorf("write result: %w", err)
 	}
 	return nil

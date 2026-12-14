@@ -2548,22 +2548,7 @@ func (h *sessionHost) startFlow(
 	})
 	// Install the release fence before any queued check can relaunch.
 	h.resumeNodeChecks(ctx, logger)
-	if owned != nil {
-		owned.set(flow.SettleOwned)
-	}
-	h.subscribeFlowWake(st, flow.Wake)
-	var recovery sync.WaitGroup
-	if h.proofStages != nil {
-		recovery.Go(func() { h.proofStages.recover(flowCtx, logger) })
-	}
-	go func() {
-		flow.Run(flowCtx)
-		// Run cancels the drives it leaves under way when the flow stops, and each ends once its work returns, so the flow is
-		// done only when its drives have ended: the store closes after flowDone.
-		flow.WaitDrives()
-		recovery.Wait()
-		close(h.flowDone)
-	}()
+	h.runFlow(flowCtx, flow, logger, st, owned)
 	if router == nil {
 		return
 	}
@@ -3776,4 +3761,29 @@ func (h *sessionHost) startSessionObservers(
 	h.startTitles(ctx, st, haiku, logger)
 	h.startTurnEnded(ctx, st, haiku, opts.models, logger)
 	h.startReports(ctx, st, haiku, logger)
+}
+
+func (h *sessionHost) runFlow(
+	flowCtx context.Context,
+	flow *interpret.Runner,
+	logger *slog.Logger,
+	st *store.Store,
+	owned *ownedRelay,
+) {
+	if owned != nil {
+		owned.set(flow.SettleOwned)
+	}
+	h.subscribeFlowWake(st, flow.Wake)
+	var recovery sync.WaitGroup
+	if h.proofStages != nil {
+		recovery.Go(func() { h.proofStages.recover(flowCtx, logger) })
+	}
+	go func() {
+		flow.Run(flowCtx)
+		// Run cancels the drives it leaves under way when the flow stops, and each ends once its work returns, so the flow is
+		// done only when its drives have ended: the store closes after flowDone.
+		flow.WaitDrives()
+		recovery.Wait()
+		close(h.flowDone)
+	}()
 }

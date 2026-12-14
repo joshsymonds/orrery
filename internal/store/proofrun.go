@@ -48,13 +48,8 @@ func (s *ProofRunStore) mutate(
 	apply func(*runMutation) error,
 ) (proof.Reservation, error) {
 	key := event.Authority.Access.Stage
-	if key != (proof.StageKey{}) {
-		if key.Key() == "" || event.Write.WriteID == "" {
-			return proof.Reservation{}, proof.ErrInvalid
-		}
-		event.Write.WriteID = stageWritePrefix + key.Key() + "/" + event.Write.WriteID
-	} else if strings.HasPrefix(event.Write.WriteID, stageWritePrefix) {
-		return proof.Reservation{}, proof.ErrForbidden
+	if scopeErr := scopeRunWrite(key, &event.Write); scopeErr != nil {
+		return proof.Reservation{}, scopeErr
 	}
 	digest, err := submissionDigest(&event.Write)
 	if err != nil {
@@ -326,4 +321,16 @@ func (mutation *runMutation) checkSet(set proof.MemberSet) error {
 		return proof.ErrIntegrity
 	}
 	return mutation.manifest(in.Requested)
+}
+
+func scopeRunWrite(key proof.StageKey, write *proof.Append) error {
+	if key != (proof.StageKey{}) {
+		if key.Key() == "" || write.WriteID == "" {
+			return proof.ErrInvalid
+		}
+		write.WriteID = stageWritePrefix + key.Key() + "/" + write.WriteID
+	} else if strings.HasPrefix(write.WriteID, stageWritePrefix) {
+		return proof.ErrForbidden
+	}
+	return nil
 }

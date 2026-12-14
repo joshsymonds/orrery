@@ -193,7 +193,7 @@ func (slot *WitnessSlot) validate(scope *v1.ProofRecord_Scope, path string) erro
 	if !proto.Equal(consumer.GetScope(), red) || consumer.GetPhase() != redPhase || consumer.Slot == nil ||
 		consumer.Obligation == "" ||
 		consumer.Expectation == "" ||
-		consumer.Requirement == "" && (path != taskWitnessPath || slot.Claim == nil) {
+		!slot.claimAuthority(path, consumer) {
 		return ErrInvalid
 	}
 	if (path == taskWitnessPath || consumer.Task != "") &&
@@ -964,4 +964,8 @@ func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
 // multiple command outputs. The assertion still requires a separate review.
 func (c *ClaimExpectation) SolutionReport(report string) bool {
 	return c.matches(report, false) && (c.Literal == "" || hasValue(report, c.Literal))
+}
+
+func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {
+	return consumer.Requirement != "" || path == taskWitnessPath && slot.Claim != nil
 }

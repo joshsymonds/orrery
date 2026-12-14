@@ -114,24 +114,7 @@ func (s *Store) BindProofPlacement(
 			return err
 		}
 		if len(prior) == 0 {
-			var reservation string
-			if err := db.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation).
-				Scan(&reservation); err != nil {
-				return proofLookupError(err)
-			}
-			var id reservationIdentity
-			if json.Unmarshal([]byte(reservation), &id) != nil {
-				return proof.ErrIntegrity
-			}
-			if id.Stage != "" {
-				// Project controls run against the candidate. Their semantic phase and
-				// ownership live in the proof ledger, outside the gatherer namespace.
-				run.Item = stageWritePrefix + id.Stage + "/" + capture.ID
-				if run.Phase != "red" {
-					run.Phase = "green"
-				}
-			}
-			if err := insertProofCapture(ctx, db, capture, run); err != nil {
+			if err := insertReservedCapture(ctx, db, fence, capture, run); err != nil {
 				return err
 			}
 		}
@@ -280,4 +263,31 @@ func (s *Store) KeepProofCapture(
 		}
 		return nil
 	})
+}
+
+func insertReservedCapture(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	fence proof.Fence,
+	capture Capture,
+	run EvidenceRun,
+) error {
+	var reservation string
+	if err := db.QueryRowContext(ctx, "SELECT reservation FROM proof_runs WHERE work_id=? AND generation=?", fence.WorkID, fence.Generation).
+		Scan(&reservation); err != nil {
+		return proofLookupError(err)
+	}
+	var id reservationIdentity
+	if json.Unmarshal([]byte(reservation), &id) != nil {
+		return proof.ErrIntegrity
+	}
+	if id.Stage != "" {
+		// Project controls run against the candidate. Their semantic phase and
+		// ownership live in the proof ledger, outside the gatherer namespace.
+		run.Item = stageWritePrefix + id.Stage + "/" + capture.ID
+		if run.Phase != "red" {
+			run.Phase = "green"
+		}
+	}
+	return insertProofCapture(ctx, db, capture, run)
 }
