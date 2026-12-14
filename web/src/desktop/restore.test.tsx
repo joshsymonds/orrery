@@ -14,6 +14,7 @@ import { watchInbox, type InboxClient } from "../inboxtake";
 import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/orrery/v1/inbox_pb";
 import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/orrery/v1/orrery_pb";
 import type { Row } from "../rows";
+import { mockTimers } from "../testclock";
 import { installTestDom, removeTestDom } from "../testdom";
 import { DesktopContext, type ViewContext } from "./context";
 import { appId, rowTarget, type Tab, type Workspace } from "./contracts";
@@ -65,7 +66,7 @@ test("DesktopRestore atomic state", async t => {
 });
 
 function fixture(t: TestContext) {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
+  mockTimers(t, ["Date", "setTimeout", "setInterval"]);
   const win = installTestDom();
   win.innerWidth = 1200;
   const root = document.createElement("div");
@@ -212,7 +213,7 @@ test("DesktopRestore resource cleanup", async t => {
 });
 
 test("DesktopRestore one device reader forwards receipts and hands off on close", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t, ["setTimeout"]);
   let pending = Promise.resolve();
   const locks = {
     request(_key: string, _options: LockOptions, run: () => Promise<void>) {
