@@ -22,6 +22,10 @@ type Diagnostic struct {
 
 // Candidate tests one route, not a ranking or a placement decision.
 type Candidate struct {
+	// Private selectors, never authority. Active adapters reconstruct the
+	// request and route from their current installation before every use.
+	RequestID, RouteID string
+
 	Profile     Profile
 	Inventory   Inventory
 	Origin      *fleetv1.FleetMachine

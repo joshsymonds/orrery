@@ -60,6 +60,8 @@ const reportTimeout = 10 * time.Second
 // nodeConfig is the command line of orrery node, as parseNode reads it, with the seams that tests set. Production
 // leaves every seam zero.
 type nodeConfig struct {
+	// Provided only by a local installation with a recovered destination owner.
+	executor   fleetagent.Executor
 	server     tmuxctl.Server
 	controller string
 	relay      string
@@ -326,6 +328,7 @@ func nodeReports(
 		Now:        now,
 		HostStatus: hostStatus,
 		Readings:   nodeReadings(cfg, name, now),
+		Executor:   cfg.executor,
 	}, nil
 }
 

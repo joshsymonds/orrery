@@ -54,6 +54,16 @@ func (r Reader) ReadInventory(ctx context.Context, facts fleet.Facts) (fleet.Inv
 	if err != nil {
 		return fleet.Inventory{}, errors.New("cannot read private classes.toml")
 	}
+	return r.snapshot(ctx, getenv, file, classes, facts)
+}
+
+func (r Reader) snapshot(
+	ctx context.Context,
+	getenv func(string) string,
+	file hosts.File,
+	classes []hosts.Class,
+	facts fleet.Facts,
+) (fleet.Inventory, error) {
 	machine, err := machinePools(getenv)
 	if err != nil {
 		return fleet.Inventory{}, err

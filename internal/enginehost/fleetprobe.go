@@ -72,6 +72,10 @@ func (p FleetProbe) route(ctx context.Context, previous *probeRoute) (probeRoute
 	}
 	inv, err := p.Current(ctx)
 	if err != nil {
+		var refusal observationError
+		if errors.As(err, &refusal) {
+			return probeRoute{}, refusal
+		}
 		return probeRoute{}, errors.New("private inventory unavailable")
 	}
 	inv.Facts.AsOf = p.Now()
@@ -147,3 +151,6 @@ func (p FleetProbe) ReadSample(ctx context.Context, host fleet.Authority) (fleet
 	}
 	return sample, nil
 }
+
+// Only fixed, controller-authored diagnostics may cross the board boundary.
+type observationError struct{ error }

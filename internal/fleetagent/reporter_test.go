@@ -5,14 +5,17 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -354,5 +357,60 @@ func TestHostReportsPaneReportOnChange(t *testing.T) {
 		if !proto.Equal(got[i], want[i]) {
 			t.Errorf("report %d = %v, want %v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestFleetR9_ActivePeer(t *testing.T) {
+	panes, client, clock := newFakePanes(nil, fullListing()), newFakeFleet(), newFakeClock()
+	cfg := testConfig(panes, client, clock)
+	now := time.Unix(1800000020, 0)
+	cfg.Now = func() time.Time { return now }
+	pin := &fleetv1.FleetComponent{Version: "fixture", Sha256: strings.Repeat("a", 64)}
+	pins := fleet.ExecutionPins{Helper: pin, Runner: pin, Capabilities: pin, Policy: pin}
+	host := fleet.Authority{
+		Name:    testHost,
+		Machine: &fleetv1.FleetMachine{MachineId: "desk", Incarnation: "install"},
+		BootID:  "boot",
+		Mapping: "private",
+		Worker:  true,
+	}
+	owner := fleet.OwnerStatus{
+		WorkerProtocol: fleettransport.ProtocolVersion,
+		Authority:      host,
+		Installed:      pins,
+		Peer: fleet.Peer{
+			Transport: fleetctl.ProtocolVersion,
+			Features:  fleet.Active{}.Advertise(),
+			Freshness: fleet.Freshness{Authenticated: true, ObservedAt: now, ValidUntil: now.Add(time.Minute)},
+		},
+	}
+	cfg.Executor = func(context.Context) (fleet.Authority, fleet.ExecutionPins, fleet.OwnerStatus, error) {
+		return host, pins, owner, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Report(ctx, cfg) }()
+	<-panes.delivered
+	beat := func(label string, want *fleetv1.FleetFeatures) {
+		next := <-clock.waits
+		next.ch <- now
+		got := (<-client.reports).GetHeartbeat().GetFleetFeatures()
+		if !proto.Equal(got, want) {
+			t.Errorf("%s: %v", label, got)
+		}
+		if (<-client.reports).GetHealth() == nil {
+			t.Fatal("missing health")
+		}
+		t.Logf("%s: %v", label, got)
+	}
+	beat("missing owner: read-only", fleet.ReadOnly{}.Advertise())
+	owner.Recovered = true
+	beat("installed and recovered", fleet.Active{}.Advertise())
+	owner.Installed.Helper = nil
+	beat("revoked helper: read-only", fleet.ReadOnly{}.Advertise())
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

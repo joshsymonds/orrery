@@ -17,7 +17,6 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -265,7 +264,7 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 		Roots:         roots,
 		Build:         r.cfg.Build,
 		Protocol:      fleetctl.ProtocolVersion,
-		FleetFeatures: fleet.ReadOnly{}.Advertise(),
+		FleetFeatures: r.cfg.features(ctx),
 	}, nil
 }
 

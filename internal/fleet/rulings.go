@@ -90,6 +90,7 @@ type FreshInventory func(context.Context, Binding, time.Time) (InventoryVersion,
 
 // InventoryVersion binds candidate routes to the same observed private facts.
 type InventoryVersion struct {
+	Findings  []Diagnostic
 	Version   string
 	Inventory Inventory
 	Routes    map[string]Candidate

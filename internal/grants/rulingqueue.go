@@ -238,6 +238,7 @@ func (b *Broker) candidates(ctx context.Context, view rulingView, item *fleet.Wa
 		item.Findings = append(item.Findings, failure)
 		return ""
 	}
+	item.Findings = append(item.Findings, inventory.Findings...)
 	for _, key := range slices.Sorted(maps.Keys(inventory.Routes)) {
 		candidate := inventory.Routes[key]
 		item.Exclusive = candidate.Profile.Exclusive
