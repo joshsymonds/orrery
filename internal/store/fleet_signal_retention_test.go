@@ -63,7 +63,8 @@ func TestFleetR3_NodeSampleRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM host_health WHERE host = ?`, "alpha").Scan(&n); err != nil {
+		const countHealth = `SELECT count(*) FROM host_health WHERE host = ?`
+		if err := s.read.QueryRowContext(ctx, countHealth, "alpha").Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("%s: physical sample IDs = [%s], alpha health rows = %d", stage, ids, n)
