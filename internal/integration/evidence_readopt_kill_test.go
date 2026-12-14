@@ -295,7 +295,8 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	first := daemon
 	defer func() {
 		if t.Failed() {
-			t.Logf("Director %s initial daemon: %s\ncurrent daemon: %s", director, first.stderr.String(), daemon.stderr.String())
+			t.Logf("Director %s initial daemon: %s\ncurrent daemon: %s",
+				director, first.stderr.String(), daemon.stderr.String())
 		}
 	}()
 	check := func(stage string) {
