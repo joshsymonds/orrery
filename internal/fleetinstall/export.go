@@ -898,18 +898,19 @@ func moveRequisite(src, dst string) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("inspect requisite: %w", err)
 	}
-	if info.IsDir() && info.Mode().Perm()&0200 == 0 {
-		dir, err := os.Open(src)
-		if err != nil {
-			return fmt.Errorf("open requisite: %w", err)
+	const ownerWrite = 0200
+	if info.IsDir() && info.Mode().Perm()&ownerWrite == 0 {
+		dir, openErr := os.Open(filepath.Clean(src))
+		if openErr != nil {
+			return fmt.Errorf("open requisite: %w", openErr)
 		}
 		defer func() { retErr = errors.Join(retErr, dir.Close()) }()
-		if err := dir.Chmod(info.Mode().Perm() | 0200); err != nil {
+		if err = dir.Chmod(info.Mode().Perm() | ownerWrite); err != nil {
 			return fmt.Errorf("allow requisite move: %w", err)
 		}
 		defer func() { retErr = errors.Join(retErr, dir.Chmod(info.Mode().Perm())) }()
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err = os.Rename(src, dst); err != nil {
 		return fmt.Errorf("move requisite: %w", err)
 	}
 	return nil
