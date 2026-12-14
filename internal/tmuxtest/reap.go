@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // serverComm is the command name a tmux server process has: tmux names its server process so.
@@ -36,21 +38,21 @@ type Orphan struct {
 // Reaper stops the tmux servers that tests started and that outlived their test binaries: a binary killed, timed out
 // or ended by a panic runs no cleanup, and a tmux server runs on as a daemon. A server is an orphan only when its
 // command name is a tmux server's, its -L name is a test server's (orrery-<word>(-<word>)*-<pid>-<hex>, such as
-// orrery-test-<pid>-<hex> or orrery-test-send-<pid>-<hex>), and that pid is no longer in the process table. A live
-// owner's server never matches, so no other tmux is touched.
+// orrery-test-<pid>-<hex> or orrery-test-send-<pid>-<hex>), and that pid is gone. Both processes must
+// belong to the invoking user and the PID namespace of the proc mount.
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
 	ProcRoot string
-	// Signal sends sig to pid, syscall.Kill in production.
+	// Signal sends sig to pid, using a pidfd in production.
 	Signal func(pid int, sig syscall.Signal) error
 	// Exited reports whether process pid has left ProcRoot after a SIGTERM, waiting as long as the reaper allows.
 	Exited func(pid int) bool
 }
 
-// DefaultReaper returns the Reaper over /proc that signals with syscall.Kill and gives each orphan reapGrace to exit
+// DefaultReaper returns the Reaper over /proc that signals by pidfd and gives each orphan reapGrace to exit
 // on SIGTERM.
 func DefaultReaper() Reaper {
-	reaper := Reaper{ProcRoot: "/proc", Signal: syscall.Kill}
+	reaper := Reaper{ProcRoot: "/proc", Signal: signalServer}
 	reaper.Exited = func(pid int) bool {
 		grace := time.After(reapGrace)
 		poll := time.NewTicker(reapPoll)
@@ -67,45 +69,88 @@ func DefaultReaper() Reaper {
 	return reaper
 }
 
-// Reap sends SIGTERM to each orphan, and SIGKILL to one that is still the same server once Exited gives up on it. It
-// returns the orphans it signaled. A process that is gone by the time it is signaled is skipped; any other failure is
-// returned, joined, after every orphan has been tried.
-func (r Reaper) Reap() ([]Orphan, error) {
-	orphans, err := r.Orphans()
+// signalServer pins the target and verifies its eligibility again so a PID recycled during
+// the final check cannot direct the signal to an unrelated process.
+func signalServer(pid int, sig syscall.Signal) error {
+	fd, err := unix.PidfdOpen(pid, 0)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("open pidfd: %w", err)
 	}
+	handle := os.NewFile(uintptr(fd), "pidfd")
+	defer handle.Close()
+	if _, ok := (Reaper{ProcRoot: "/proc"}).orphanAt(pid); !ok {
+		return errChanged
+	}
+	if sendErr := unix.PidfdSendSignal(fd, sig, nil, 0); sendErr != nil {
+		return fmt.Errorf("signal pidfd: %w", sendErr)
+	}
+	return nil
+}
+
+var errChanged = errors.New("orphan identity changed")
+
+type candidate struct {
+	Orphan
+	dir fs.FileInfo
+}
+
+// Reap returns servers that exited, were already gone at signal time or were sent SIGKILL.
+// It joins signal failures after trying every candidate.
+func (r Reaper) Reap() ([]Orphan, error) {
+	candidates, scanErr := r.candidates()
+	if scanErr != nil {
+		return nil, scanErr
+	}
+	var reaped []Orphan
 	var errs []error
-	for _, orphan := range orphans {
-		if termErr := r.Signal(orphan.PID, syscall.SIGTERM); termErr != nil {
-			if !errors.Is(termErr, syscall.ESRCH) {
-				errs = append(errs, fmt.Errorf("tmuxtest: SIGTERM tmux server %d (%s): %w", orphan.PID, orphan.Name,
-					termErr))
-			}
-			continue
+	for _, server := range candidates {
+		err := r.send(server, syscall.SIGTERM)
+		if err == nil && !r.Exited(server.PID) {
+			err = r.send(server, syscall.SIGKILL)
 		}
-		if r.Exited(orphan.PID) {
+		switch {
+		case err == nil || errors.Is(err, syscall.ESRCH):
+			reaped = append(reaped, server.Orphan)
+		case errors.Is(err, errChanged):
 			continue
-		}
-		// The pid may have been reused while the server exited: kill only the same orphan server.
-		if still, ok := r.orphanAt(orphan.PID); !ok || still != orphan {
-			continue
-		}
-		if killErr := r.Signal(orphan.PID, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
-			errs = append(errs, fmt.Errorf("tmuxtest: SIGKILL tmux server %d (%s): %w", orphan.PID, orphan.Name,
-				killErr))
+		default:
+			errs = append(errs, err)
 		}
 	}
-	return orphans, errors.Join(errs...)
+	return reaped, errors.Join(errs...)
+}
+
+func (r Reaper) send(server candidate, sig syscall.Signal) error {
+	current, ok := r.orphanAt(server.PID)
+	if !ok || current.Orphan != server.Orphan || !os.SameFile(current.dir, server.dir) {
+		return errChanged
+	}
+	if err := r.Signal(server.PID, sig); err != nil {
+		return fmt.Errorf("tmuxtest: %s tmux server %d (%s): %w",
+			unix.SignalName(sig), server.PID, server.Name, err)
+	}
+	return nil
 }
 
 // Orphans returns the orphan test servers in ProcRoot, in pid order.
 func (r Reaper) Orphans() ([]Orphan, error) {
+	servers, err := r.candidates()
+	if err != nil {
+		return nil, err
+	}
+	var result []Orphan
+	for _, server := range servers {
+		result = append(result, server.Orphan)
+	}
+	return result, nil
+}
+
+func (r Reaper) candidates() ([]candidate, error) {
 	entries, err := fs.ReadDir(os.DirFS(r.ProcRoot), ".")
 	if err != nil {
 		return nil, fmt.Errorf("tmuxtest: read process table %s: %w", r.ProcRoot, err)
 	}
-	var orphans []Orphan
+	var orphans []candidate
 	for _, entry := range entries {
 		pid, convErr := strconv.Atoi(entry.Name())
 		if convErr != nil || pid <= 0 {
@@ -115,32 +160,61 @@ func (r Reaper) Orphans() ([]Orphan, error) {
 			orphans = append(orphans, orphan)
 		}
 	}
-	slices.SortFunc(orphans, func(a, b Orphan) int { return a.PID - b.PID })
+	slices.SortFunc(orphans, func(a, b candidate) int { return a.PID - b.PID })
 	return orphans, nil
 }
 
 // orphanAt reports the orphan at pid, if the process there is one. A process that leaves the table while it is read is
 // none.
-func (r Reaper) orphanAt(pid int) (Orphan, bool) {
+func (r Reaper) orphanAt(pid int) (candidate, bool) {
 	proc := os.DirFS(r.ProcRoot)
 	dir := strconv.Itoa(pid)
+	info, err := fs.Stat(proc, dir)
+	if err != nil {
+		return candidate{}, false
+	}
 	comm, err := fs.ReadFile(proc, path.Join(dir, "comm"))
 	if err != nil || strings.TrimSuffix(string(comm), "\n") != serverComm {
-		return Orphan{}, false
+		return candidate{}, false
 	}
 	cmdline, err := fs.ReadFile(proc, path.Join(dir, "cmdline"))
 	if err != nil {
-		return Orphan{}, false
+		return candidate{}, false
 	}
 	name, ok := serverName(strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00"))
 	if !ok {
-		return Orphan{}, false
+		return candidate{}, false
 	}
 	owner, ok := testOwner(name)
 	if !ok || owner == pid || r.present(owner) {
-		return Orphan{}, false
+		return candidate{}, false
 	}
-	return Orphan{PID: pid, Name: name, Owner: owner}, true
+	if !localProcess(proc, "self", os.Getpid()) || !localProcess(proc, dir, pid) {
+		return candidate{}, false
+	}
+	return candidate{Orphan: Orphan{PID: pid, Name: name, Owner: owner}, dir: info}, true
+}
+
+// NSpid lists IDs from the proc mount's PID namespace down to the process's own.
+// A single matching ID for both self and server makes the embedded test PID local.
+// Require all credentials to match, including the saved and filesystem UIDs.
+func localProcess(proc fs.FS, dir string, pid int) bool {
+	status, err := fs.ReadFile(proc, path.Join(dir, "status"))
+	if err != nil {
+		return false
+	}
+	uid := strconv.Itoa(os.Getuid())
+	var owned, local bool
+	for line := range strings.Lines(string(status)) {
+		key, value, _ := strings.Cut(line, ":")
+		switch key {
+		case "Uid":
+			owned = slices.Equal(strings.Fields(value), []string{uid, uid, uid, uid})
+		case "NSpid":
+			local = strings.TrimSpace(value) == strconv.Itoa(pid)
+		}
+	}
+	return owned && local
 }
 
 // present reports whether pid is in the process table.

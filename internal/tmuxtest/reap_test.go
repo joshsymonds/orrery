@@ -2,6 +2,7 @@ package tmuxtest
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,7 +12,7 @@ import (
 	"testing"
 )
 
-// fakeProc is a synthetic process table: one directory per pid, holding comm and cmdline.
+// fakeProc is a synthetic process table: one directory per pid, holding comm, cmdline and status.
 type fakeProc struct {
 	t    *testing.T
 	root string
@@ -19,16 +20,28 @@ type fakeProc struct {
 
 func newFakeProc(t *testing.T) *fakeProc {
 	t.Helper()
-	return &fakeProc{t: t, root: t.TempDir()}
+	p := &fakeProc{t: t, root: t.TempDir()}
+	p.identity("self", os.Getuid(), strconv.Itoa(os.Getpid()))
+	return p
+}
+
+func (p *fakeProc) identity(dir string, uid int, pids string) {
+	p.t.Helper()
+	base := filepath.Join(p.root, dir)
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		p.t.Fatal(err)
+	}
+	status := fmt.Sprintf("Uid:\t%d\t%d\t%d\t%d\nNSpid:\t%s\n", uid, uid, uid, uid, pids)
+	if err := os.WriteFile(filepath.Join(base, "status"), []byte(status), 0o600); err != nil {
+		p.t.Fatal(err)
+	}
 }
 
 // add puts a process with comm and argv at pid into the table.
 func (p *fakeProc) add(pid int, comm string, argv ...string) {
 	p.t.Helper()
+	p.identity(strconv.Itoa(pid), os.Getuid(), strconv.Itoa(pid))
 	dir := filepath.Join(p.root, strconv.Itoa(pid))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		p.t.Fatalf("make %s: %v", dir, err)
-	}
 	if err := os.WriteFile(filepath.Join(dir, "comm"), []byte(comm+"\n"), 0o600); err != nil {
 		p.t.Fatalf("write comm: %v", err)
 	}
@@ -206,5 +219,91 @@ func TestReapOfAMissingProcessTableFails(t *testing.T) {
 	r := Reaper{ProcRoot: filepath.Join(t.TempDir(), "missing")}
 	if _, err := r.Reap(); err == nil {
 		t.Fatal("Reap of a missing process table = nil, want an error")
+	}
+}
+
+func TestReapTestServerScope(t *testing.T) {
+	t.Parallel()
+	const name = "orrery-test-300-abc"
+	term := signal{202, syscall.SIGTERM}
+	first := signal{201, syscall.SIGTERM}
+	for _, tc := range []struct {
+		label   string
+		want    []signal
+		stopped int
+		refused int
+		failure error
+	}{
+		{"same-user", []signal{term}, 202, 0, nil},
+		{"foreign-user", nil, 0, 1, nil},
+		{"foreign-namespace", nil, 0, 1, nil},
+		{"foreign-proc-mount", nil, 0, 1, nil},
+		{"unknown-identity", nil, 0, 1, nil},
+		{"changed-before-term", []signal{first}, 201, 1, nil},
+		{"changed-before-kill", []signal{term}, 0, 1, nil},
+		{"owned-permission-denied", []signal{term}, 0, 1, syscall.EPERM},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
+			proc := newFakeProc(t)
+			proc.add(202, serverComm, "tmux", "-L", name)
+			var sent []signal
+			r := proc.reaper(&sent)
+			switch tc.label {
+			case "foreign-user":
+				proc.identity("202", os.Getuid()+1, "202")
+			case "foreign-namespace":
+				proc.identity("202", os.Getuid(), "202\t2")
+			case "foreign-proc-mount":
+				proc.identity("self", os.Getuid(), fmt.Sprintf("9000\t%d", os.Getpid()))
+			case "unknown-identity":
+				if err := os.Remove(filepath.Join(proc.root, "202", "status")); err != nil {
+					t.Fatal(err)
+				}
+			case "changed-before-term":
+				proc.add(201, serverComm, "tmux", "-L", "orrery-test-300-def")
+				send := r.Signal
+				r.Signal = func(pid int, sig syscall.Signal) error {
+					proc.identity("202", os.Getuid()+1, "202")
+					return send(pid, sig)
+				}
+			case "changed-before-kill":
+				r = proc.reaper(&sent, 202)
+				r.Exited = func(int) bool {
+					proc.identity("202", os.Getuid(), "202\t2")
+					return false
+				}
+			case "owned-permission-denied":
+				r.Signal = func(pid int, sig syscall.Signal) error {
+					sent = append(sent, signal{pid, sig})
+					return syscall.EPERM
+				}
+			}
+			reaped, err := r.Reap()
+			if !errors.Is(err, tc.failure) {
+				t.Fatalf("Reap error %v, want %v", err, tc.failure)
+			}
+			if !reflect.DeepEqual(sent, tc.want) {
+				t.Fatalf("signals %+v, want %+v", sent, tc.want)
+			}
+			var stopped int
+			if len(reaped) > 1 {
+				t.Fatalf("unexpected stops %+v", reaped)
+			}
+			if len(reaped) == 1 {
+				stopped = reaped[0].PID
+			}
+			if stopped != tc.stopped {
+				t.Fatalf("stopped %d, want %d", stopped, tc.stopped)
+			}
+			refused := 0
+			if r.present(202) {
+				refused++
+			}
+			if refused != tc.refused {
+				t.Fatalf("refusals %d, want %d", refused, tc.refused)
+			}
+			t.Logf("checked signals=%d targets=%+v refusals=%d error=%v", len(sent), sent, refused, err)
+		})
 	}
 }
