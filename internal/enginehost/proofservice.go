@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -23,10 +24,11 @@ type ProofReads interface {
 type proofService struct {
 	store *store.Store
 	reads ProofReads
+	hosts hostexec.Hosts
 }
 
 func newProofService(cfg ServeConfig) *proofService {
-	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs}
+	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs, hosts: cfg.Hosts}
 	// Serve can also be used with just the evidence runner, without Delivery mounted.
 	if runner, ok := cfg.Evidence.(*Evidence); ok && service.store == nil && runner != nil {
 		if backing, found := runner.store.(*store.Store); found {

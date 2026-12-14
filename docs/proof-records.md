@@ -244,8 +244,7 @@ Use the same v1 reader and authenticated Access. For example, the tool arguments
 `{"change":"web","requirement":"R1","context":"claims","focus":"k"}` select
 `context: {section: "claims", focus: "k"}` on Proofs.Get. The equivalent plan trace flags
 are `--context claims --focus k`. Omit focus for a section page. Start with section
-`index` for compact role context. Follow opaque entry keys and related keys within the
-same root, requirement and snapshot. Keep the entire selector when continuing a page.
+`index` for compact role context. Use an entry key as focus in that section. Follow related record IDs with recordId within the same root and snapshot. For a manifest shared by multiple Requirements omit the Requirement filter on that detail read. Keep the entire selector when continuing a page.
 Context excludes record, link, neighborhood and artifact selectors. An omitted selector
 still reads the ordinary proof index.
 
@@ -253,8 +252,7 @@ A context page and each entry report availability and a reason. Success here mea
 fact was available. Unknown, unavailable, missing, partial and unspecified facts cannot
 establish coverage. A reader must reauthorize every referenced scope and keep output
 bytes behind the existing artifact selector. Keys and model claims confer no authority.
-An unsupported section or absent implementation must fail explicitly. The staged store
-returns unavailable. Even a successful v1 reply without the requested context page is
+An unsupported section or absent implementation must fail explicitly. The store projects recorded attempts. The service resolves Git comparisons on the execution host. Even a successful v1 reply without the requested context page is
 unavailable, since an older server may ignore the selector.
 
 Each entry binds its fact to the resolved consumer and scope. Read exact claim text
@@ -289,6 +287,30 @@ the actor, and uses Appender with the existing request, decision and result reco
 Recovery starts a separate request with the affected consumers, attempt, generation
 and observations. An unavailable judge returns ErrUnavailable and no proposal. Missing
 or invalid answers grant no credit. These interfaces activate no workflow or remote write.
+
+## Staged selection replay
+
+The verification selector can be exercised independently on recorded attempts.
+The normal scheduler still uses its pinned workflow. Test items due after release
+stay out of batch reproduction, including fallback and judging. The existing
+release check remains responsible for them.
+
+Read the original and stored base comparisons separately. Follow each gate to its
+declaration, manifest inputs and exact coverage. Compare applicable members and
+gaps across the selected set, including unique controls and required reports.
+Count a physical attempt once across all consumers. Failed attempts and retries
+each cost work. An omitted measurement gives no basis to claim savings.
+
+A selection request names the available manifests and obligations. Its decision
+and result preserve reasons, outstanding work and execution groups. A reasoned
+skip creates no check or verdict. A missing choice keeps due work pending.
+Recovery uses another request and a fresh write fence. No selection grants proof.
+
+Run the isolated replay on demand with the following command.
+
+```sh
+scripts/in-devenv -c 'go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run "^TestProofJudgment$" ./internal/integration'
+```
 
 ## Staged witness review
 

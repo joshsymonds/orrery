@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/taskspec"
 )
@@ -124,6 +125,7 @@ func Prompt(
 // readingLines names the step tools for the epic and a failure's full check output.
 func readingLines(id string) []string {
 	return []string{
+		proof.Guide(id),
 		`This prompt is a summary of the Change. Use change_get with {"id":"` + id + `","part":"<part>"}.`,
 		`Parent agreement: plan_get with {"change":"` + id + `","part":"requirement","key":"<id>"}.`,
 		"The planner may run `orrery tool change_get` or `orrery tool plan_get` with the corresponding JSON on stdin; the read changes nothing.",

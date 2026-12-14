@@ -1,0 +1,429 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+const (
+	contextGates   = "gates"
+	contextHistory = "history"
+)
+
+type contextEntry = v1.ProofsGetResponse_Entry
+type projectReader interface {
+	ProofProject(context.Context, ChangeRow, *v1.ProofsGetResponse_Identity, string) ([]*contextEntry, error)
+}
+
+type contextFacts struct {
+	graph   proofGraph
+	entries []*contextEntry
+	charged map[string]bool
+}
+
+func (view *proofView) contextPage(ctx context.Context, page *v1.ProofsGetResponse) (*v1.ProofsGetResponse, error) {
+	selector := view.req.GetContext()
+	switch selector.Section {
+	case "index",
+		"claims",
+		"comparisons",
+		"dependencies",
+		contextGates,
+		"coverage",
+		"observations",
+		contextHistory,
+		"applicability",
+		"invalidation":
+	default:
+		return nil, proof.ErrUnavailable
+	}
+	all := *view
+	all.offset = 0
+	all.req = proto.CloneOf(view.req)
+	all.req.Requirement = ""
+	rows, err := all.entries(ctx, -1)
+	if err != nil {
+		return nil, err
+	}
+	facts := contextFacts{
+		graph:   proofGraph{tx: view.tx, q: view.q, nodes: map[string]*proof.Record{}},
+		charged: map[string]bool{},
+	}
+	for _, row := range rows {
+		record, readErr := view.entry(ctx, row)
+		if readErr != nil {
+			return nil, readErr
+		}
+		facts.graph.nodes[row.id] = record
+	}
+	for _, row := range rows {
+		if projectErr := facts.projectRecord(ctx, view, row); projectErr != nil {
+			return nil, projectErr
+		}
+	}
+	return view.contextSlice(page, facts.entries)
+}
+
+func (f *contextFacts) projectRecord(ctx context.Context, view *proofView, row proofEntry) error {
+	record := f.graph.nodes[row.id]
+	consumer := f.graph.receiver(record)
+	section := view.req.GetContext().Section
+	attempt := record.GetAttempt()
+	if obs := record.GetObservation(); obs != nil {
+		attempt = f.graph.nodes[obs.AttemptId].GetAttempt()
+	}
+	if attempt != nil {
+		consumer = attemptConsumer(attempt, view.req.Requirement)
+		if consumer == nil {
+			return nil
+		}
+	}
+	if consumer == nil {
+		consumer = &proofConsumer{Scope: record.Scope, Requirement: row.requirement}
+	}
+	if view.req.Requirement != "" && consumer.Requirement != "" && consumer.Requirement != view.req.Requirement {
+		return nil
+	}
+	if record.GetObligation() != nil && slices.Contains([]string{"comparisons", contextGates}, section) {
+		if err := f.project(ctx, view, consumer, section); err != nil {
+			return err
+		}
+	}
+	if section == contextHistory && record.GetObservation() != nil {
+		if err := f.measure(ctx, view, record, attempt); err != nil {
+			return err
+		}
+	}
+	f.add(section, record, consumer)
+	return nil
+}
+
+func (f *contextFacts) measure(
+	ctx context.Context,
+	view *proofView,
+	record *proof.Record,
+	attempt *v1.ProofRecord_Attempt,
+) error {
+	if len(attempt.GetConsumers()) == 0 {
+		return proof.ErrIntegrity
+	}
+	for _, consumer := range attempt.Consumers {
+		if !proto.Equal(consumer.Scope, record.Scope) {
+			return proof.ErrForbidden
+		}
+		if err := f.project(ctx, view, consumer, contextHistory); err != nil {
+			return err
+		}
+	}
+	physical, err := f.graph.physical(ctx, attempt)
+	if err != nil {
+		return err
+	}
+	obs := record.GetObservation()
+	if measurementErr := physical.measurement(obs); measurementErr != nil {
+		return measurementErr
+	}
+	if obs.Cost == nil && physical.cpu.Valid {
+		obs.Cost = &v1.ProofRecord_Cost{
+			MeasuredBy: "physical attempt " + attempt.AttemptId,
+			CpuMicros:  proto.Int64(physical.cpu.Int64),
+		}
+	}
+	return nil
+}
+
+// Bind changing project facts (including the stored base and conflict rounds) in addition
+// to the immutable record and run watermarks in the snapshot.
+func (view *proofView) contextKeys(entries []*contextEntry) (string, error) {
+	query := *view
+	query.req = proto.CloneOf(view.req)
+	query.req.GetContext().Focus = ""
+	query.req.PageSize = 0
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&v1.ProofsGetResponse_ContextPage{Entries: entries})
+	if err != nil {
+		return "", fmt.Errorf("encode context: %w", err)
+	}
+	digest := proofHash(data)
+	if view.offset != 0 && view.contextDigest != digest {
+		return "", proof.ErrStale
+	}
+	for i, entry := range entries {
+		key, keyErr := query.token(fmt.Sprintf("%d:%s", i, digest), true)
+		if keyErr != nil {
+			return "", keyErr
+		}
+		entry.Key = key
+		if entry.Availability == 0 {
+			entry.Availability = v1.ProofRecord_OUTCOME_SUCCEEDED
+		}
+	}
+	return digest, nil
+}
+
+func (view *proofView) contextSlice(
+	page *v1.ProofsGetResponse,
+	selected []*contextEntry,
+) (*v1.ProofsGetResponse, error) {
+	digest, err := view.contextKeys(selected)
+	if err != nil {
+		return nil, err
+	}
+	if focus := view.req.GetContext().Focus; focus != "" {
+		i := slices.IndexFunc(selected, func(entry *contextEntry) bool { return entry.Key == focus })
+		if i < 0 {
+			return nil, proof.ErrStale
+		}
+		selected = selected[i : i+1]
+	}
+	size := int64(view.req.PageSize)
+	if size == 0 {
+		size = 25
+	}
+	if view.offset > int64(len(selected)) {
+		return nil, proof.ErrStale
+	}
+	selected = selected[view.offset:]
+	if int64(len(selected)) > size {
+		next, tokenErr := view.token(strconv.FormatInt(view.offset+size, 10)+":"+digest, true)
+		if tokenErr != nil {
+			return nil, tokenErr
+		}
+		page.Continuation = next
+		selected = selected[:size]
+	}
+	page.Context = &v1.ProofsGetResponse_ContextPage{Availability: v1.ProofRecord_OUTCOME_SUCCEEDED, Entries: selected}
+	if len(selected) == 0 {
+		page.Context.Availability = v1.ProofRecord_OUTCOME_UNAVAILABLE
+		page.Context.Reason = "No recorded facts for this selection"
+	}
+	return page, nil
+}
+
+func (f *contextFacts) project(ctx context.Context, view *proofView, consumer *proofConsumer, section string) error {
+	graph := &f.graph
+	graph.in.Scope = consumer.Scope
+	delivery, err := readDelivery(ctx, view.tx, &v1.DeliveryGetRequest{Change: consumer.Scope.Change})
+	if err != nil {
+		return err
+	}
+	graph.delivery = delivery
+	if authorityErr := graph.authority(ctx); authorityErr != nil {
+		return authorityErr
+	}
+	if consumerErr := graph.consumer(ctx, consumer); consumerErr != nil {
+		return consumerErr
+	}
+	epic, err := readEpic(ctx, view.q, consumer.Scope.Change)
+	if err != nil {
+		return err
+	}
+	if epic.Repository != consumer.Scope.Repository || epic.Base != consumer.Scope.Base || epic.Host != graph.pin.Host {
+		return proof.ErrStale
+	}
+	if section == contextHistory {
+		return nil
+	}
+	reader, ok := view.access.Authorizer.(projectReader)
+	if !ok {
+		return nil
+	}
+	head := &v1.ProofsGetResponse_Identity{Candidate: consumer.Scope.Candidate}
+	rounds, err := readIntegrateRounds(ctx, view.q, epic.ID)
+	if err != nil {
+		return err
+	}
+	for _, round := range rounds {
+		if round.Head == head.Candidate {
+			head.Resolution += fmt.Sprintf(
+				"T%d round %d %s: %s\n",
+				round.Task,
+				round.Round,
+				round.Verdict,
+				round.Explanation,
+			)
+		}
+	}
+	entries, err := reader.ProofProject(ctx, epic, head, section)
+	if err != nil {
+		return fmt.Errorf("resolve context: %w", err)
+	}
+	for _, entry := range entries {
+		entry.Consumer = consumer
+		f.entries = append(f.entries, entry)
+	}
+	return nil
+}
+
+func (f *contextFacts) add(section string, record *proof.Record, consumer *proofConsumer) {
+	entry := &contextEntry{Consumer: consumer, RelatedKeys: []string{record.Id}}
+	ob, manifest, obs := record.GetObligation(), record.GetManifest(), record.GetObservation()
+	switch section {
+	case "index":
+		entry.Fact = &v1.ProofsGetResponse_Entry_Identity{
+			Identity: &v1.ProofsGetResponse_Identity{Candidate: record.Scope.Candidate, Tree: manifest.GetTree()},
+		}
+		entry.Reason = proofArm(record)
+	case "claims":
+		if ob == nil {
+			return
+		}
+		entry.Fact = &v1.ProofsGetResponse_Entry_Claim{
+			Claim: &v1.ProofsGetResponse_Claim{
+				Id:        consumer.Requirement,
+				Text:      ob.Claim,
+				Agreement: record.Scope.Effective,
+				Source:    record.Id,
+			},
+		}
+	case "dependencies":
+		f.inputs(entry, manifest)
+		return
+	case contextGates:
+		if ob == nil {
+			return
+		}
+		d := f.graph.nodes[ob.DeclarationId].GetDeclaration()
+		entry.Fact = &v1.ProofsGetResponse_Entry_Gate{
+			Gate: &v1.ProofsGetResponse_Gate{
+				Name:        ob.Recipe,
+				Version:     d.GetSha256(),
+				Declaration: d,
+				Obligations: []*v1.ProofRecord_Obligation{ob},
+			},
+		}
+	case "coverage":
+		coverage := manifest.GetCoverage()
+		if obs != nil {
+			coverage = obs.Coverage
+		}
+		if coverage == nil {
+			return
+		}
+		entry.Fact = &v1.ProofsGetResponse_Entry_Coverage{Coverage: coverage}
+	default:
+		f.evidence(section, record, entry)
+		return
+	}
+	f.entries = append(f.entries, entry)
+}
+
+func (f *contextFacts) inputs(entry *contextEntry, manifest *v1.ProofRecord_Manifest) {
+	for _, inputs := range [][]*v1.ProofRecord_Input{manifest.GetSelectionBases(), manifest.GetDependencies(), manifest.GetSources(), manifest.GetToolchain(), manifest.GetConfig(), manifest.GetEnvironment(), manifest.GetExternal()} {
+		for _, input := range inputs {
+			state := input.State
+			if state == 0 {
+				state = v1.ProofRecord_OUTCOME_UNKNOWN
+			}
+			f.entries = append(
+				f.entries,
+				&contextEntry{
+					Consumer:     entry.Consumer,
+					RelatedKeys:  entry.RelatedKeys,
+					Fact:         &v1.ProofsGetResponse_Entry_Dependency{Dependency: input},
+					Availability: state,
+					Reason:       input.Provenance,
+				},
+			)
+		}
+	}
+}
+
+func (f *contextFacts) evidence(section string, record *proof.Record, entry *contextEntry) {
+	switch section {
+	case "observations":
+		if !isObservationDetail(record) {
+			return
+		}
+		entry.Fact = &v1.ProofsGetResponse_Entry_Record{Record: record}
+	case contextHistory:
+		if record.GetObservation() == nil {
+			return
+		}
+		f.history(entry, record)
+	case "applicability":
+		if record.GetDecision().GetApplicability() == nil && record.GetResult().GetApplicability() == nil &&
+			record.GetRequest().GetApplicability() == nil {
+			return
+		}
+		entry.Fact = &v1.ProofsGetResponse_Entry_Record{Record: record}
+	case "invalidation":
+		applicable := record.GetDecision().GetApplicability()
+		if len(record.SupersedesIds) == 0 && len(applicable.GetDifferences()) == 0 &&
+			(applicable == nil || applicable.Applicable == v1.ProofRecord_OUTCOME_SUCCEEDED) {
+			return
+		}
+		entry.RelatedKeys = append(entry.RelatedKeys, record.SupersedesIds...)
+		entry.Fact = &v1.ProofsGetResponse_Entry_Invalidation{
+			Invalidation: &v1.ProofsGetResponse_Invalidation{
+				RecordId:    record.Id,
+				Differences: applicable.GetDifferences(),
+				Reason:      record.Reason,
+			},
+		}
+	default:
+		return
+	}
+	f.entries = append(f.entries, entry)
+}
+
+func (f *contextFacts) history(entry *contextEntry, record *proof.Record) {
+	obs := record.GetObservation()
+	attempt := f.graph.nodes[obs.AttemptId].GetAttempt()
+
+	entry.RelatedKeys = append(entry.RelatedKeys, obs.AttemptId, obs.ManifestId)
+	history := &v1.ProofsGetResponse_History{
+		ObservationId: record.Id,
+		ManifestId:    obs.ManifestId,
+		Outcome:       record.State,
+		GateVersion:   f.graph.nodes[obs.ManifestId].GetManifest().GetDeclarationSha256(),
+	}
+	var failures []string
+	if obs.GetExitCode() != 0 {
+		failures = append(failures, fmt.Sprintf("exit %d", obs.GetExitCode()))
+	}
+	for _, member := range obs.Members {
+		if member.State != v1.ProofRecord_OUTCOME_SUCCEEDED {
+			failures = append(failures, member.Name+" "+member.State.String()+" "+member.Reason)
+		}
+	}
+	history.Failure = strings.Join(failures, "\n")
+	entry.Reason = fmt.Sprintf(
+		"attempt %s run %s check %s host %s",
+		obs.AttemptId,
+		attempt.GetRun(),
+		attempt.GetCheck(),
+		attempt.GetHost(),
+	)
+	switch {
+	case obs.Cost == nil || obs.Cost.MeasuredBy == "":
+		entry.Reason += "; cost unavailable"
+	case f.charged[obs.AttemptId]:
+		entry.Reason += "; already counted"
+	default:
+		history.Cost = obs.Cost
+		f.charged[obs.AttemptId] = true
+	}
+	entry.Fact = &v1.ProofsGetResponse_Entry_History{History: history}
+}
+
+func attemptConsumer(attempt *v1.ProofRecord_Attempt, requirement string) *proofConsumer {
+	for _, receiver := range attempt.Consumers {
+		if requirement == "" || receiver.Requirement == requirement {
+			return receiver
+		}
+	}
+	return nil
+}
+
+func isObservationDetail(record *proof.Record) bool {
+	return record.GetObservation() != nil || record.GetAttempt() != nil || record.GetSummary() != nil ||
+		record.GetResult() != nil
+}

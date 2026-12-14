@@ -252,6 +252,7 @@ func doneGatesOf(resolved []resolvedGate) []kinds.DoneGate {
 // resolve them, the Done gates whose checks already passed at the commit under a task integrator round of the run, its
 // Requirements, and the scope its Requirements settle within.
 type verifyFacts struct {
+	change        string
 	what          string
 	base, head    string
 	stat          string
@@ -284,7 +285,7 @@ func (r *Runner) verifyFacts(
 	if err != nil {
 		return verifyFacts{}, fmt.Errorf("read epic %s: %w", epic.ID, err)
 	}
-	facts := verifyFacts{
+	facts := verifyFacts{change: epic.ID,
 		what: "the candidate of " + act.Path, base: batch.Base, head: act.Run.Revision,
 		requirements: epic.Requirements, scope: kinds.VerifyScopeOf(act.Run, kinds.Rows{Epic: epic}, target.seq),
 	}

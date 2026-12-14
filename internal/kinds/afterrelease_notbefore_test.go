@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -81,6 +82,22 @@ func TestAfterReleaseNotBeforeScope(t *testing.T) {
 	t.Parallel()
 	epic := notBeforeScopeEpic()
 	run := batchNode(testRev, unverifiedOne, false).Run
+	t.Run("only due tests enter reproduction", func(t *testing.T) {
+		e := notBeforeScopeEpic()
+		for i := range e.Requirements {
+			e.Requirements[i].Item.Kind = evidence.KindTest
+		}
+		rows := Rows{Epic: e}
+		scope := VerifyScopeOf(run, rows, 0)
+		if !reflect.DeepEqual(scope.Tests, []string{"R1", "R4"}) || len(ReproductionFacts(rows)) != 4 {
+			t.Fatal(scope, ReproductionFacts(rows))
+		}
+		for _, v := range []Verification{{}, FallbackVerification("v", "missing", verifyGates(), scope), {Reproductions: []ReproductionChoice{{Requirement: "R2", Run: true, Reason: "requested"}}}} {
+			if got := requirementIDs(v.reproductionTests(e.Requirements)); !reflect.DeepEqual(got, scope.Tests) {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("a batch's floor and fallback leave a marked claim out", func(t *testing.T) {
 		t.Parallel()
 		got := VerifyScopeOf(run, Rows{Epic: epic}, 0)
