@@ -330,19 +330,47 @@ func (p *paperRun) finishCommand(ctx context.Context) error {
 	return errors.Join(err, f.Close())
 }
 func (p *paperRun) teardownPaper() {
-	if !p.t.Failed() {
-		return
+	if p.t.Failed() {
+		if err := p.stopPaper(); err != nil {
+			p.t.Errorf("paper teardown: %v", err)
+		}
 	}
+}
+
+func (p *paperRun) stopPaper() (err error) {
+	// The last successfully opened worker retains the exact scope and
+	// fenced busy marker even if a replacement could not recover.
+	ctx := context.WithoutCancel(p.t.Context())
 	a := p.worker.destination.attempt(p.key)
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	o := a.owner
-	a.mu.Unlock()
+	if a.lock == nil && o.BusyID != "" && o.Cleanup == nil {
+		// After handoff, never retire another owner's marker. Recheck
+		// the checkpoint under the same directory fence as recovery.
+		if err := a.takeLock(); err != nil {
+			return err
+		}
+		defer func() {
+			err = errors.Join(err, a.lock.Close())
+			a.lock = nil
+		}()
+		_, rev, loadErr := a.State.Load(ctx, a.key)
+		if loadErr != nil || rev != a.revision || !a.matches() {
+			return errors.Join(errResidue, loadErr)
+		}
+	}
 	if o.Scope.ID != "" {
-		p.check(p.destination.Runtime.Stop(context.WithoutCancel(p.t.Context()), o.Scope))
+		if err := p.destination.Runtime.Stop(ctx, o.Scope); err != nil {
+			return fmt.Errorf("stop paper scope: %w", err)
+		}
 	}
 	if o.BusyID != "" {
-		p.check(p.worker.destination.Busy.Release(context.WithoutCancel(p.t.Context()), o.Plan.Fence, o.BusyID))
+		if err := a.Busy.Release(ctx, o.Plan.Fence, o.BusyID); err != nil {
+			return fmt.Errorf("release paper marker: %w", err)
+		}
 	}
+	return nil
 }
 
 func TestFleetR7_EndToEnd(t *testing.T) {

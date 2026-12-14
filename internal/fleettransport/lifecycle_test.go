@@ -89,7 +89,8 @@ func (p *paperRun) interrupt(t *testing.T, home, phase string, cancel bool) {
 	}
 	p.restartController(t)
 	if phase == "controller-commit" || phase == "controller-ack" || phase == "controller-cleanup" {
-		p.restartWorker(t)
+		p.relinquishWorker(t)
+		p.check(p.reopenWorker(t))
 	}
 	if phase == "execution" && !cancel {
 		p.check(p.finishCommand(t.Context()))
@@ -222,8 +223,10 @@ func (p *paperRun) restartController(t *testing.T) {
 		t.Fatal("lost intent on restart")
 	}
 }
-func (p *paperRun) restartWorker(t *testing.T) {
+func (p *paperRun) relinquishWorker(t *testing.T) {
 	t.Helper()
+	p.detach()
+	p.sessions.Wait()
 	a := p.worker.destination.attempt(p.key)
 	a.mu.Lock()
 	done := a.done
@@ -231,15 +234,157 @@ func (p *paperRun) restartWorker(t *testing.T) {
 	if done != nil {
 		<-done
 	}
-	if a.spool != nil {
-		p.check(a.spool.Close())
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.done != nil || a.readers != 0 || !a.matches() {
+		t.Fatal("attempt not quiescent or lost directory ownership")
 	}
-	p.check(a.lock.Close())
-	var err error
-	p.worker, err = NewWorker(t.Context(), p.destination)
-	p.check(err)
-	t.Log("destination restart: re-opened ownership, verified empty scope and disposition")
+	dir := paperSpoolDir(t, a.spool)
+	// Parallel process launches can inherit open file descriptions until
+	// exec, even with CLOEXEC. Close alone need not release either flock.
+	spoolErr := unix.Flock(int(dir.Fd()), unix.LOCK_UN)
+	closeErr := a.spool.Close()
+	a.spool = nil
+	lockErr := unix.Flock(int(a.lock.Fd()), unix.LOCK_UN)
+	dirErr := a.lock.Close()
+	a.lock = nil
+	p.check(errors.Join(spoolErr, closeErr, lockErr, dirErr))
 }
+
+func paperSpoolDir(t *testing.T, spool Spool) *os.File {
+	t.Helper()
+	wrapper, ok := spool.(notifyingSpool)
+	if !ok {
+		t.Fatal("missing notifying spool")
+	}
+	guard, ok := wrapper.Spool.(*guardedSpool)
+	if !ok {
+		t.Fatal("missing guarded spool")
+	}
+	return guard.dir.File
+}
+
+func (p *paperRun) reopenWorker(t *testing.T) error {
+	t.Helper()
+	next, err := NewWorker(t.Context(), p.destination)
+	if err != nil {
+		return err
+	}
+	p.worker = next
+	t.Log("destination restart: re-opened ownership, verified empty scope and disposition")
+	return nil
+}
+
+func TestFleetRestartCustody(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	for _, name := range []string{"collected-cut", "refused-reopen"} {
+		t.Run(name, func(t *testing.T) {
+			p := kit.start(t)
+			p.collectedHandoff(t)
+			if name == "refused-reopen" {
+				p.refuseReopen(t)
+				return
+			}
+			p.check(p.reopenWorker(t))
+			report, err := p.controller.Cancel(t.Context(), p.key)
+			p.check(err)
+			if report.Residue || report.Cleanup == nil {
+				t.Fatal("collected cancellation unresolved")
+			}
+			p.auditClean(t, true)
+			p.checkDuplicate(t, true)
+			p.settle(t)
+		})
+	}
+}
+
+func (p *paperRun) collectedHandoff(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done, proceed := p.runUntil(ctx, t, "controller-cleanup")
+	p.auditHeld(t, "controller-cleanup")
+	cancel()
+	close(proceed)
+	result := <-done
+	if result.err == nil || !result.report.Residue {
+		t.Fatal("missing collected interruption")
+	}
+	p.restartController(t)
+	a := p.worker.destination.attempt(p.key)
+	a.mu.Lock()
+	lock, spool := a.lock, a.spool
+	a.mu.Unlock()
+	// Model a fork paused before exec across the entire handoff.
+	for _, file := range []*os.File{lock, paperSpoolDir(t, spool)} {
+		fd, err := unix.FcntlInt(file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		p.check(err)
+		t.Cleanup(func() { p.check(unix.Close(fd)) })
+	}
+	p.relinquishWorker(t)
+	if lock.Fd() != ^uintptr(0) || paperSpoolDir(t, spool).Fd() != ^uintptr(0) {
+		t.Fatal("old ownership handle still open")
+	}
+	o := p.loadOwner()
+	if o.Status.Phase != wire.Phase_PHASE_COLLECTED || o.Cleanup != nil {
+		t.Fatal("lost collected ownership before replacement")
+	}
+	id, err := messageDigest(o.Plan.Fence)
+	p.check(err)
+	for _, path := range []string{filepath.Dir(o.Root), filepath.Join(o.SpoolRoot, id)} {
+		f, openErr := os.Open(path)
+		p.check(openErr)
+		probeErr := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		p.check(errors.Join(probeErr, unix.Flock(int(f.Fd()), unix.LOCK_UN), f.Close()))
+	}
+	t.Log("checked collected handoff: sessions detached, drive complete, no readers, " +
+		"directory and spool locks available before replacement")
+}
+
+func (p *paperRun) refuseReopen(t *testing.T) {
+	t.Helper()
+	old := p.worker
+	o := p.loadOwner()
+	other, err := os.Open(filepath.Dir(o.Root))
+	p.check(err)
+	p.check(unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB))
+	recoveryErr := p.reopenWorker(t)
+	teardownErr := p.stopPaper()
+	p.check(errors.Join(unix.Flock(int(other.Fd()), unix.LOCK_UN), other.Close()))
+	if !errors.Is(teardownErr, errResidue) {
+		t.Fatalf("teardown failed to respect competing custody: %v", teardownErr)
+	}
+	_, err = os.Stat(p.marker(o))
+	p.check(err)
+	if !errors.Is(recoveryErr, errResidue) || p.worker != old {
+		t.Fatalf("lost recovery error or old owner: %v", recoveryErr)
+	}
+	p.check(p.stopPaper())
+	after := p.loadOwner()
+	if after.Cleanup != nil || !proto.Equal(after.Status, o.Status) || !proto.Equal(after.Collection, o.Collection) {
+		t.Fatal("refusal changed collected disposition")
+	}
+	for _, path := range []string{o.Root, o.SpoolRoot} {
+		_, err = os.Stat(path)
+		p.check(err)
+	}
+	if _, err = os.Stat(p.marker(o)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("exact busy marker survived teardown")
+	}
+	p.auditLease(t, true)
+	p.manager.mu.Lock()
+	defer p.manager.mu.Unlock()
+	if len(p.manager.groups) != 1 {
+		t.Fatal("unexpected launch count")
+	}
+	t.Logf(
+		"refused reopen preserved recovery error %q, exact teardown completed without panic, "+
+			"one launch, no unverified disposal or lease release",
+		recoveryErr,
+	)
+}
+
 func (p *paperRun) checkDuplicate(t *testing.T, want bool) {
 	t.Helper()
 	ctx := t.Context()
