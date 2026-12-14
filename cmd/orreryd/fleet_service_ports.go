@@ -1,0 +1,157 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
+)
+
+// ControllerState comes from the ordinary daemon before managed publication.
+type ControllerState struct {
+	enginehost.FleetInstallation
+	Machines hosts.File
+	Relay    *hostrelay.Relay
+}
+
+// SpotInstallation owns a single protected slot. Current reopens custody
+// against live provider ownership for every use, including reconnect.
+type SpotInstallation struct {
+	Provider      fleetinstall.Provider
+	Current       func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error)
+	SSHExecutable string
+	Exchange      fleetinstall.ExportStream
+}
+
+// ControllerSources are construction seams for service-owned readers.
+// Register binds purpose-specific clients on the existing relay. Journal
+// reads remain under sessionHost.serveFixed after controller recovery.
+type ControllerSources struct {
+	Readers  func(context.Context, ControllerState) (InstalledServices, error)
+	Register func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools    func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot     func(context.Context, ControllerState) (SpotInstallation, error)
+}
+
+type ControllerServices struct {
+	InstalledServices
+	Tools        map[string]fleetinstall.DeploymentPorts
+	SpotExchange fleetinstall.ExportStream
+	Unavailable  map[string]error
+}
+
+// NewControllerServices constructs passive adapters only. Route-specific
+// failures stay visible without suppressing other routes or relay traffic.
+func NewControllerServices(
+	ctx context.Context,
+	state ControllerState,
+	sources ControllerSources,
+) (ControllerServices, error) {
+	if err := ctx.Err(); err != nil {
+		return ControllerServices{}, fmt.Errorf("construct services: %w", err)
+	}
+	if state.Store == nil || fleetinstall.Missing(state.Clock) || state.Controller == "" ||
+		state.Controller != state.Machines.Name || sources.Readers == nil {
+		return ControllerServices{}, errors.New("missing daemon installation readers")
+	}
+	base, err := sources.Readers(ctx, state)
+	if err != nil {
+		return ControllerServices{}, fmt.Errorf("read controller installation: %w", err)
+	}
+	if !base.complete() || base.Runtime.Deployment == nil || base.Evaluate != nil {
+		return ControllerServices{}, errors.New("incomplete release authority or controller evaluator")
+	}
+	out := ControllerServices{
+		InstalledServices: base,
+		Tools:             make(map[string]fleetinstall.DeploymentPorts),
+		Unavailable:       make(map[string]error),
+	}
+	out.Fixed = make(map[string]FixedService)
+	out.register(ctx, state, sources, base.Fixed)
+	spot, spotErr := sources.spot(ctx, state)
+	out.Provider, out.Spot, out.SSHExecutable, out.SpotExchange = spot.Provider, spot.Current, spot.SSHExecutable, spot.Exchange
+	if spotErr != nil {
+		out.Unavailable["spot"] = spotErr
+	}
+	if err := ctx.Err(); err != nil {
+		return ControllerServices{}, fmt.Errorf("construct services: %w", err)
+	}
+	return out, nil
+}
+
+func (sources ControllerSources) tools(
+	ctx context.Context,
+	state ControllerState,
+	fixed FixedService,
+) (fleetinstall.DeploymentPorts, error) {
+	if sources.Tools == nil {
+		return fleetinstall.DeploymentPorts{}, errors.New("missing fixed tool service")
+	}
+	ports, err := sources.Tools(ctx, state, fixed)
+	if err != nil {
+		return fleetinstall.DeploymentPorts{}, fmt.Errorf("open fixed tools: %w", err)
+	}
+	if !fixed.Peer.Binding.Matches(ports.Builder) {
+		return fleetinstall.DeploymentPorts{}, errors.New("changed fixed builder")
+	}
+	deployment, err := fleetinstall.NewDeployment(ports)
+	if err != nil {
+		return fleetinstall.DeploymentPorts{}, fmt.Errorf("bind fixed tools: %w", err)
+	}
+	return deployment, nil
+}
+
+func (sources ControllerSources) spot(ctx context.Context, state ControllerState) (SpotInstallation, error) {
+	if sources.Spot == nil {
+		return SpotInstallation{}, errors.New("missing protected spot adapter")
+	}
+	ports, err := sources.Spot(ctx, state)
+	if err != nil || ports.Current == nil || ports.Exchange == nil || ports.SSHExecutable == "" {
+		return SpotInstallation{
+			Provider: ports.Provider,
+		}, errors.Join(
+			errors.New("missing protected spot custody"),
+			err,
+		)
+	}
+	return ports, nil
+}
+
+func (state ControllerState) configured(name string, peer hostrelay.FixedPeer) bool {
+	return state.Relay != nil && peer.Binding.Valid() && peer.Current != nil &&
+		peer.Binding.Controller.Name == state.Controller && peer.Binding.Worker.Name == name &&
+		slices.ContainsFunc(state.Machines.Hosts, func(host hosts.Host) bool { return host.Name == name })
+}
+
+func (out ControllerServices) register(
+	ctx context.Context,
+	state ControllerState,
+	sources ControllerSources,
+	fixedServices map[string]FixedService,
+) {
+	for name, fixed := range fixedServices {
+		peer := fixed.Peer
+		if sources.Register == nil || !state.configured(name, peer) {
+			out.Unavailable["fixed/"+name] = errors.New("missing fixed service registration")
+			continue
+		}
+		service, registerErr := sources.Register(ctx, state.Relay, peer)
+		if registerErr != nil || service.Peer.Current == nil || !peer.Binding.Matches(service.Peer.Binding) {
+			out.Unavailable["fixed/"+name] = errors.Join(errors.New("fixed registration unavailable"), registerErr)
+			continue
+		}
+		out.Fixed[name] = service
+		ports, toolErr := sources.tools(ctx, state, service)
+		if toolErr != nil {
+			out.Unavailable["tools/"+name] = toolErr
+			continue
+		}
+		out.Tools[name] = ports
+	}
+}
