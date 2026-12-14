@@ -276,6 +276,15 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
         win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
       })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
       <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", menu); }}>Duplicate tab</button>
+      {menu.panes.length === 1 && view?.pane.target.kind === "session" &&
+        <button onClick={() => edit(win => {
+          const current = win.tabs.find(t => t.id === menu.id);
+          if (!current || current.panes.length !== 1) return;
+          const right = { ...current.panes[0], id: uid(), draft: "" };
+          current.panes.push(right);
+          current.selectedPane = right.id;
+          current.divider = .5;
+        })}>Split conversation</button>}
       {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
       {windows.filter(win => win.id !== w.id).map((win, i) =>
         <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}

@@ -19,3 +19,15 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .desktop-surface[data-exposed="pane"] > .desktop-field { left: 58%; }
 .desktop-surface .read.held { background: transparent; }
 .desktop-surface .reader .t > .body { background: var(--o-surface-page); }
+
+/* Narrow native windows still need a scroll owner per conversation so
+   each pane can record and restore its own reading anchor. */
+@media (max-width: 759px) {
+  .dt-workspace { height: 100dvh; }
+  .desktop-content .app { height: 100%; display: flex; flex-direction: column; }
+  .desktop-content .panes:has(.read > .reader) {
+    flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch;
+  }
+  .desktop-content .read { min-height: 0; }
+  .desktop-content .read > .reader { flex: 1; min-height: 0; overflow-y: auto; }
+}

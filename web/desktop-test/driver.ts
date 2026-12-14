@@ -1,4 +1,4 @@
-import {spawn} from "node:child_process";
+import {spawn,type ChildProcess} from "node:child_process";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {once} from "node:events";
@@ -10,15 +10,21 @@ import {app,compositor,input,ipc,until,windows} from "./compositor";
 export function driver(origin:string,trace:(name:string,data:unknown)=>void){
   let lastProfile:string;
   let browser:Browser|undefined;
+  let host:ChildProcess|undefined;
   let exited:Promise<unknown[]>|undefined;
   const mapped=new Map<Page,string>();
   async function close(){
-    if(browser?.isConnected()){
-      for(const context of browser.contexts()) for(const page of context.pages()) await page.close();
-      await browser.close();
+    // Pinned windows veto a normal window close. Terminate only our child
+    // when a scenario leaves windows open or explicitly requests restart.
+    const terminate=host?.exitCode===null && host.signalCode===null;
+    if(terminate && !host?.kill("SIGKILL")) throw Error("host shutdown");
+    if(exited){
+      const [code,signal]=await exited;
+      if(terminate ? signal!=="SIGKILL" : code!==0) throw Error("host exit");
     }
-    if(exited && (await exited)[0]!==0) throw Error("host exit");
     browser=undefined;
+    host=undefined;
+    exited=undefined;
     mapped.clear();
   }
   const api:InstalledDriver={
@@ -33,6 +39,7 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
         env:{...process.env,ORRERY_URL:origin,ORRERY_PROFILE:profile,XDG_CONFIG_HOME:home},
         stdio:["ignore","ignore","pipe"]
       });
+      host=child;
       exited=once(child,"close");
       const lines=createInterface({input:child.stderr});
       for await(const line of lines){
@@ -45,7 +52,7 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
       if(!browser?.isConnected()) throw Error("desktop launch");
       const context=browser.contexts()[0];
       const page=context.pages()[0]??await context.waitForEvent("page");
-      await page.waitForLoadState("domcontentloaded");
+      await page.waitForURL(url=>url.origin===origin||url.protocol==="data:",{waitUntil:"domcontentloaded"});
       await until(()=>windows().find(w=>w.app_id===app));
       trace("launch",{ok:true});
       return (await api.windows()).find(w=>w.page===page)!;
@@ -57,19 +64,28 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
         let id=mapped.get(page);
         if(!id){
           await page.bringToFront();
+          await page.waitForURL(url=>url.origin===origin||url.protocol==="data:",{waitUntil:"domcontentloaded"});
           const title=await page.title();
-          const matches=windows().filter(w=>w.app_id===app&&w.title===title&&![...mapped.values()].includes(String(w.id)));
-          const match=matches.length===1?matches[0]:matches.find(w=>w.is_focused);
+          const matches=windows().filter(w=>w.app_id===app&&![...mapped.values()].includes(String(w.id)));
+          const match=matches.length===1?matches[0]:matches.find(w=>w.title===title&&w.is_focused)??matches.find(w=>w.title===title);
           if(!match) throw Error("native window identity");
           id=String(match.id);
           mapped.set(page,id);
         }
         result.push({id,page,async activate(){ipc("action","focus-window","--id",id!)},
-          async close(){ipc("action","close-window","--id",id!);await until(()=>page.isClosed()||undefined);trace("close",{ok:true})}});
+          async close(){
+            ipc("action","close-window","--id",id!);
+            await until(()=>page.isClosed()||undefined);
+            if(!page.context().pages().length && exited && (await exited)[0]!==0) throw Error("host exit");
+            trace("close",{ok:true});
+          }});
       }
       return result;
     },
     async restart(){
+      // Closing individual pages deliberately removes windows from the workspace.
+      // Restart the isolated process with the last committed snapshot intact.
+      if(!browser?.isConnected()) throw Error("host unavailable");
       await close();
       await api.launch(lastProfile);
       return api.windows();
