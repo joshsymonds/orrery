@@ -99,7 +99,7 @@ const IntegratorSchema = `{
           "run": {"type": "boolean", "description": "true when you ran the gate on the merged tree, false when you skipped it."},
           "reason": {
             "type": "string",
-            "description": "Why it ran, or what in the two sides' changes shows that nothing it checks could have changed."
+            "description": "Why it ran or why it was safe to skip, naming any covering gate on this merged tree."
           }
         }
       }

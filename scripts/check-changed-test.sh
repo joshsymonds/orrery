@@ -45,10 +45,13 @@ EOF
 cat >"$fakes/golangci-lint" <<'EOF'
 #!/usr/bin/env bash
 echo "golangci-lint $*"
+if [[ -n "$fail_fast_checks" ]]; then exit 1; fi
 EOF
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = test ]; then
+    if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
+    if [[ -n "$fail_scan" && "$*" == *TestHostSeam* ]]; then exit 1; fi
     json=no
     for arg in "$@"; do
         if [ "$arg" = -json ]; then json=yes; fi
@@ -195,6 +198,15 @@ run_check() {
     fi
 }
 
+run_check "$c1" --preflight invalid-revision
+rc_invalid=$rc
+trace_tests=yes fail_scan=yes run_check "$c1"
+out_scan=$out rc_scan=$rc
+trace_tests=yes run_check "$c1" --preflight
+out_fast=$out rc_fast=$rc
+trace_tests=yes fail_fast_checks=yes fail_scan=yes run_check "$c1" --preflight
+out_errors=$out rc_errors=$rc
+
 run_check "$c1"
 out_gate=$out rc_gate=$rc
 run_check ""
@@ -303,6 +315,30 @@ contains() {
 contains_line() {
     grep -qxF -- "$2" <<<"$1"
 }
+
+if [ "$rc_invalid" -eq 0 ]; then
+    fail "preflight treated an invalid base as no changes"
+fi
+if [ "$rc_scan" -ne 0 ] && contains "$out_scan" "TestHostSeam" && ! contains "$out_scan" "ok  "; then
+    pass "a failing architectural scan stops the gate before broad tests"
+else
+    fail "the package suite ran before a failing scan" "$out_scan"
+fi
+if [ "$rc_fast" -eq 0 ] && contains_line "$out_fast" "golangci-lint run ./internal/base" \
+    && contains "$out_fast" "golangci-lint fmt --diff" && contains "$out_fast" "TestHostSeam" \
+    && contains "$out_fast" "just doc-cites" && ! contains "$out_fast" "./internal/mid" \
+    && ! contains "$out_fast" "-race" && ! contains "$out_fast" "test-budget"; then
+    pass "preflight checks direct edits and triggered scans without the importer suite"
+else
+    fail "preflight scope" "$out_fast"
+fi
+if [ "$rc_errors" -ne 0 ] && contains "$out_errors" "golangci-lint fmt" \
+    && contains "$out_errors" "golangci-lint run" && contains "$out_errors" "TestHostSeam" \
+    && contains "$out_errors" "just doc-cites"; then
+    pass "preflight reports independent failures together"
+else
+    fail "preflight missed diagnostics or reported success" "$out_errors"
+fi
 
 if contains_line "$out_gate" "check-changed: Go packages: ./internal/base ./internal/mid ./internal/top" \
     && [ "$rc_gate" -eq 0 ] && ! contains "$out_gate" "./..."; then

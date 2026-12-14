@@ -4,7 +4,7 @@
 # back, and a gate declared always on every run (see Batch integration in docs/contract.md); an epic whose Done gates
 # are the full `just check` and `just android-test` runs them when its choice says so.
 #
-#   scripts/check-changed.sh [BASE]
+#   scripts/check-changed.sh [--preflight] [BASE]
 #
 # check-changed diffs from its argument, else ORRERY_GATE_BASE (which orreryd sets to a step's start commit for a step's
 # gate), else the merge base with origin/main. An empty argument counts as none. An ORRERY_GATE_BASE that is not an
@@ -57,6 +57,11 @@
 set -euo pipefail
 
 start=$(date +%s)
+preflight=no
+if [[ ${1:-} == --preflight ]]; then
+    preflight=yes
+    shift
+fi
 if [ -n "${1:-}" ]; then
     base=$1
     base_from=argument
@@ -71,8 +76,9 @@ else
     base=$(git merge-base HEAD origin/main)
     base_from="merge base"
 fi
-echo "check-changed: base $(git rev-parse --short "$base") from $base_from"
-changed=$( { git diff --name-only "$base" -- . ; git ls-files --others --exclude-standard; } | sort -u )
+short_base=$(git rev-parse --verify --short --end-of-options "$base^{commit}")
+echo "check-changed: base $short_base from $base_from"
+changed=$( { git diff --name-only "$base" -- . && git ls-files --others --exclude-standard; } | sort -u )
 
 if [ -z "$changed" ]; then
     echo "check-changed: nothing changed since $base"
@@ -82,6 +88,52 @@ fi
 echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
 has() { printf '%s\n' "$changed" | grep -qE "$1"; }
+
+# The repo-wide scans: Go tests that read files the import graph does not lead them to, so the selection above does not
+# pick them for a change to what they read. Each line is a package, the -run pattern of its tests that read those
+# files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
+# is not selected, since a selected package runs every test it has.
+scans='
+./internal/hostexec ^TestHostSeam$ \.go$
+./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
+./internal/guard ^TestKotlinTestsReadAndroidSuite$ ^android/app/src/test/
+./internal/guard ^TestNodeTestsReadWebSuite$ ^web/src/
+./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$ ^(web/src/|android/app/src/(main|test)/kotlin/)
+./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
+./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
+./internal/enginehost ^(TestProjectRelease_RepoStepsAllNameKinds|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
+./cmd/orreryd ^TestMetrics ^observability/
+./internal/holder . ^internal/enginehost/testdata/
+./internal/engine/session . ^internal/engine/capture/testdata/
+'
+
+# Writer diagnostics only. Check directly edited Go packages without expanding to their importers.
+# Run each independent check even after a failure. Never touch the gate's artifacts or report.
+if [[ $preflight == yes ]]; then
+    failed=0
+    just pin-check || failed=1
+    files=()
+    declare -A dirs=()
+    while IFS= read -r file; do
+        [[ $file == *.go ]] || continue
+        if [[ -f $file ]]; then files+=("./$file"); fi
+        dir=$(dirname "./$file")
+        if compgen -G "$dir/*.go" >/dev/null; then dirs["$dir"]=1; fi
+    done <<< "$changed"
+    if (( ${#files[@]} )); then
+        golangci-lint fmt --diff "${files[@]}" || failed=1
+    fi
+    if (( ${#dirs[@]} )); then
+        scripts/lint.sh "${!dirs[@]}" || failed=1
+    fi
+    while read -r pkg pattern paths; do
+        if [[ -n $pkg ]] && has "$paths"; then
+            go test -count=1 -run "$pattern" "$pkg" || failed=1
+        fi
+    done <<< "$scans"
+    if has '^docs/' || has '\.go$'; then just doc-cites || failed=1; fi
+    exit "$failed"
+fi
 
 # The test-budget lines of the Go tests, once they ran; budget_lines prints them again.
 lines_file=""
@@ -158,23 +210,6 @@ else
     pkgs=${pkgs% }
 fi
 
-# The repo-wide scans: Go tests that read files the import graph does not lead them to, so the selection above does not
-# pick them for a change to what they read. Each line is a package, the -run pattern of its tests that read those
-# files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
-# is not selected, since a selected package runs every test it has.
-scans='
-./internal/hostexec ^TestHostSeam$ \.go$
-./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
-./internal/guard ^TestKotlinTestsReadAndroidSuite$ ^android/app/src/test/
-./internal/guard ^TestNodeTestsReadWebSuite$ ^web/src/
-./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$ ^(web/src/|android/app/src/(main|test)/kotlin/)
-./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
-./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
-./internal/enginehost ^(TestProjectRelease_RepoStepsAllNameKinds|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
-./cmd/orreryd ^TestMetrics ^observability/
-./internal/holder . ^internal/enginehost/testdata/
-./internal/engine/session . ^internal/engine/capture/testdata/
-'
 scan_runs=""
 if [ "$all_go" = no ]; then
     while read -r scan_pkg scan_pattern scan_paths; do
@@ -223,14 +258,15 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
                 -outputdir "$artifacts" "$@"
         fi
     }
-    if [ -n "$pkgs" ]; then
-        # shellcheck disable=SC2086
-        go_test $pkgs
-    fi
+    # Fail on independent architecture scans before spending time on the importer suite.
     for scan in $scan_runs; do
         echo "check-changed: repo-wide scan ${scan#*|} in ${scan%%|*}"
         go_test -run "${scan#*|}" "${scan%%|*}"
     done
+    if [ -n "$pkgs" ]; then
+        # shellcheck disable=SC2086
+        go_test $pkgs
+    fi
     sock_dir="$dir/tmux-$(id -u)"
     if [ -d "$sock_dir" ]; then
         leftover=$(find "$sock_dir" -mindepth 1 -maxdepth 1 -type s)

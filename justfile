@@ -303,6 +303,10 @@ reap-test-tmux:
 reap-test-holders:
     go run ./internal/holdertest/cmd/holderreap
 
+# Writer feedback only. Check changed Go files, their packages and relevant repository scans.
+preflight BASE="":
+    scripts/check-changed.sh --preflight {{quote(BASE)}}
+
 # The fast gate for a task in progress: run only the checks the changes since BASE can affect (BASE defaults to the
 # merge base of HEAD and origin/main), and the repo-wide scans when what they read changed. Integration and release run
 # the Done gates a verification choice picks, every Done gate when it falls back, and a gate declared always on every
