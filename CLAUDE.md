@@ -2,6 +2,8 @@
 
 How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md); the engine's behaviour is specified in
 [docs/contract.md](docs/contract.md). This file holds the principle every change to Orrery is judged against.
+Writers can use `just preflight [BASE]` before submitting edits to catch formatting, lint and architecture issues
+together. Pass the task start commit as BASE when available. The normal verification gates still apply.
 
 The owner's three directives, in his words (2026-12-11): "1. Intelligence over deterministic decision making, with my
 priorities explicitly provided. 2. Creating epics in parallel with interfaces and structures first, and then everything

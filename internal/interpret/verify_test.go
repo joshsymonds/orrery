@@ -107,6 +107,10 @@ func TestVerifyStartsUnderTheVerifyRoleAtTheCandidate(t *testing.T) {
 	for _, want := range []string{
 		"\n## Commit\nCommit: " + run.Revision + ", the candidate of " + integrateBatch +
 			"\nIts change runs from: " + batch.Base + "\n",
+		"Choose the least costly set of gates",
+		"Name the covering gate",
+		"Matching test names alone",
+		"Run both when coverage is uncertain",
 		"\n## Diff stat\n b.go",
 		"\n## Changed paths\nA\tb.go\nA\tinternal/a/x.go\n",
 		"\n## Conflict resolutions\nNone.\n",
@@ -146,7 +150,10 @@ func TestVerifyChoiceSkipsAGateAndKeepsTheFloors(t *testing.T) {
 	run := runAt(t, w.s, integrateBatch)
 	id := kinds.VerifyID(run, 0, 0)
 	endTaskStep(t, w.s, id, "done", "done", verifyReturn(
-		[][3]string{{"lint", "skip", "no Go file changed"}, {"check", "skip", "only docs changed"}},
+		[][3]string{
+			{"lint", "skip", "check runs the same lint on this candidate"},
+			{"check", "skip", "only docs changed"},
+		},
 		[][3]string{{"R1", "skip", "untouched"}},
 	))
 	w.pass()
@@ -169,7 +176,7 @@ func TestVerifyChoiceSkipsAGateAndKeepsTheFloors(t *testing.T) {
 		t.Fatalf("batch = %+v, want ended passed", ended)
 	}
 	for _, want := range []string{
-		"verification skipped Done gate lint: no Go file changed",
+		"verification skipped Done gate lint: check runs the same lint on this candidate",
 		"verification ran Done gate check: it is declared always; the step said: only docs changed",
 		"verification captured R1: a task it verifies claims or contributes to it; the step said: untouched",
 	} {
