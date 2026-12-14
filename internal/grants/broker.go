@@ -2236,8 +2236,8 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		candidates, pending := b.capacityDemandLocked(entry, candidates)
 		views = append(views, Waiting{
-			capacityPending: pending,
-			ID:              entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
+			capacityPending: pending, RemoteOnly: entry.req.RemoteOnly,
+			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, Admitted: entry.admit.Request != "", Candidates: candidates,
 			Unlisted: unlisted, Unsampled: unsampled,
 		})

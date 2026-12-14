@@ -244,6 +244,7 @@ const (
 	WaitGPU          WaitReason = "gpu"
 	WaitVRAM         WaitReason = "vram"
 	WaitListing      WaitReason = "listing"
+	WaitRemote       WaitReason = "awaiting a remote runner"
 	WaitCapacity     WaitReason = "awaiting Warden on managed capacity"
 	WaitFreshReading WaitReason = "awaiting a fresh reading"
 	WaitNoReading    WaitReason = "unsized with no reading"
@@ -333,6 +334,10 @@ func Plan(
 	for _, request := range waiting {
 		if request.capacityPending {
 			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCapacity})
+			continue
+		}
+		if request.RemoteOnly && len(request.Candidates) == 0 {
+			decision.waitFor(request, WaitRemote, "")
 			continue
 		}
 		if reason := ledgers.refusal(request); reason != "" {
