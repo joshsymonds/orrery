@@ -350,3 +350,93 @@ func (repo discoveryRepo) execute(ctx context.Context, cmd Command) error {
 	}
 	return nil
 }
+
+func TestProofInteractionManifest(t *testing.T) {
+	repo := fixtureRepo(t)
+	ctx := t.Context()
+	run := commands(ctx, local(repo.Root))
+	base, ok := revision(run, "HEAD")
+	if !ok {
+		t.Fatal("base")
+	}
+	repo.write(t, "a/a.go", "package a\nconst Peer=1\n")
+	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qam", "peer")
+	peer, ok := revision(run, "HEAD")
+	if !ok {
+		t.Fatal("peer")
+	}
+	repo.write(t, "a/local.go", "package a\nconst Local=Peer\n")
+	repo.git(t, "add", ".")
+	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qm", "local")
+	head, ok := revision(run, "HEAD")
+	if !ok {
+		t.Fatal("head")
+	}
+	req := repo.Request
+	req.Pin.Repository = repo.Root
+	req.Candidate = head
+	req.Base = base
+	req.LocalChange = "local"
+	req.Delivery = []proof.DeliveryMember{
+		{Change: "peer", Repository: repo.Root, Base: base, Candidate: peer},
+		{Change: "local", Repository: repo.Root, Candidate: head},
+	}
+	req.Phase = "check-changed"
+	req.Expected = []Expected{
+		{
+			Member:     "selected-race",
+			Obligation: "selected-race",
+			Witness:    "selected-race",
+			Tests:      []string{"TestRequired"},
+		},
+	}
+	recipe := req.Pin.Effective.Recipes[1]
+	result, err := discover(ctx, req, recipe, req.execute())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Manifest = result.Manifest
+	if err = proof.SealRecipe(req.Manifest); err != nil {
+		t.Fatal(err)
+	}
+	measured := req.Manifest.Sources[len(req.Manifest.Sources)-1]
+	if measured.Name != "peer" || measured.Identity != peer || measured.State != observed ||
+		measured.Sha256 == digest(peer) ||
+		len(measured.Sha256) != 64 ||
+		!strings.Contains(measured.Provenance, repo.Root) {
+		t.Fatal(measured)
+	}
+	t.Log("measured same-repository peer contribution", measured)
+	req.Recheck = req.Expected
+	req.Expected = result.Expected
+	if err = verifyRuntime(ctx, req, recipe); err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(req.Delivery)
+	if err = verifyRuntime(ctx, req, recipe); err == nil {
+		t.Fatal("reordered delivery accepted")
+	}
+	slices.Reverse(req.Delivery)
+	req.Delivery[1].Authorized.Plan++
+	if err = req.verifyDelivery(ctx, req.Manifest); err == nil {
+		t.Fatal("report accepted changed local authorization")
+	}
+	req.Delivery[1].Authorized.Plan--
+	repo.write(t, "a/a.go", "package a\nconst Peer=2\n")
+	if err = req.verifyDelivery(ctx, req.Manifest); err == nil {
+		t.Fatal("report accepted substituted contribution")
+	}
+	if err = verifyRuntime(ctx, req, recipe); err == nil {
+		t.Fatal("launch accepted substituted contribution")
+	}
+	req.Delivery[0].Change = "a/a.go"
+	if err = req.deliverySources(
+		ctx,
+		&manifest{Sources: []*input{{Name: "a/a.go"}}},
+		false,
+	); err == nil ||
+		!strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("source collision: %v", err)
+	}
+	t.Log("recheck rejected reordered vector, substituted peer bytes at launch and report, and spoofed source name")
+}

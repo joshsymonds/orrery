@@ -72,8 +72,7 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 		if recipe.ID != manifest.Recipe {
 			continue
 		}
-		if !slices.Equal(recipe.Argv, manifest.Argv) || recipe.Directory != manifest.Directory ||
-			len(recipe.Discovery) != 1 {
+		if !matchesReviewedRecipe(recipe, manifest) {
 			return exchange, proof.ErrIntegrity
 		}
 		req := proof.RecipeRequest{
@@ -87,6 +86,9 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 			Manifest:          manifest,
 			Claims:            project.Claims,
 		}
+		if err := project.bindDelivery(&req, scope); err != nil {
+			return exchange, err
+		}
 		req.Expected = project.expectations(recipe.ID, req.Phase)
 		if len(req.Expected) == 0 {
 			return exchange, proof.ErrInvalid
@@ -94,6 +96,32 @@ func (project *ProjectRecipes) exchange(in proof.InputRequest) (projectExchange,
 		return projectExchange{*project, req, recipe}, nil
 	}
 	return exchange, proof.ErrInvalid
+}
+
+func matchesReviewedRecipe(recipe proof.Recipe, manifest *v1.ProofRecord_Manifest) bool {
+	return slices.Equal(recipe.Argv, manifest.Argv) && recipe.Directory == manifest.Directory &&
+		len(recipe.Discovery) == 1
+}
+
+// Resolve and Check also enter through exchange, including applicability
+// rechecks that do not call DiscoverStage.
+func (project *ProjectRecipes) bindDelivery(req *proof.RecipeRequest, scope *v1.ProofRecord_Scope) error {
+	if project.Stage.Stage != "fulfillment" {
+		return nil
+	}
+	var stage proof.ActivationSpec
+	if err := json.Unmarshal([]byte(project.Stage.Activation.Identity()), &stage); err != nil {
+		return fmt.Errorf("delivery activation: %w", err)
+	}
+	if stage.Change != scope.Change || stage.Repository != scope.Repository || stage.Candidate != scope.Candidate ||
+		stage.Host != project.Pin.Host || stage.DeclarationDigest != project.Pin.SHA256 {
+		return proof.ErrStale
+	}
+	if len(stage.Delivery) > 0 {
+		req.Delivery = stage.Delivery
+		req.LocalChange = stage.Change
+	}
+	return nil
 }
 
 // DiscoverStage resolves the configured receiving stage only.

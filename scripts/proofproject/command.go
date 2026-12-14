@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -98,6 +99,8 @@ func (r *Request) execute() Execute {
 	}
 }
 
+const roBind = "--ro-bind"
+
 func (r *Request) childArgs(command Command) ([]string, error) {
 	if len(command.Argv) == 0 || !filepath.IsAbs(r.Isolation.Launcher) ||
 		filepath.Clean(r.Isolation.Launcher) != r.Isolation.Launcher ||
@@ -109,7 +112,6 @@ func (r *Request) childArgs(command Command) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	const roBind = "--ro-bind"
 	args := []string{
 		"--unshare-all",
 		"--disable-userns",
@@ -158,10 +160,23 @@ func (r *Request) childArgs(command Command) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.childEnvironment(args, command)
+}
+
+func (r *Request) childEnvironment(args []string, command Command) ([]string, error) {
 	for _, pair := range command.Env {
 		name, value, found := strings.Cut(pair, "=")
 		if !found {
 			return nil, fmt.Errorf("invalid command environment")
+		}
+		if strings.HasPrefix(name, deliveryEnv) {
+			index, parseErr := strconv.Atoi(strings.TrimPrefix(name, deliveryEnv))
+			if parseErr != nil || index < 0 || index >= len(r.Delivery) ||
+				r.Delivery[index].Repository == r.Pin.Repository ||
+				value != r.peerDir(index) {
+				return nil, fmt.Errorf("invalid peer mount")
+			}
+			args = append(args, roBind, value, value)
 		}
 		if name == "TMUX_TMPDIR" {
 			if filepath.Dir(value) != "/tmp" || !strings.HasPrefix(filepath.Base(value), "orrery-tmux.") {

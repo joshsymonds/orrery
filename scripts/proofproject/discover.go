@@ -22,6 +22,9 @@ func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Exe
 		RequestedOverlays: req.Manifest.GetRequestedOverlays(),
 	}
 	tree := inventory(run, req, result)
+	if err := req.deliverySources(ctx, result, true); err != nil {
+		return Result{}, err
+	}
 	if err := runtimeInputs(run, req, result); err != nil {
 		return Result{}, err
 	}
@@ -213,4 +216,30 @@ func verifyRuntime(ctx context.Context, req Request, recipe proof.Recipe) error 
 
 func requiresGoWitness(item Expected, recipe string) bool {
 	return len(item.Tests) > 0 && (recipe == selectedRecipe || recipe == goWhole || recipe == scanRecipe)
+}
+
+func (req *Request) verifyDelivery(ctx context.Context, result *manifest) error {
+	if len(req.Delivery) == 0 {
+		return nil
+	}
+	current := new(manifest)
+	if err := req.deliverySources(ctx, current, false); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(
+		result.GetConfig(),
+		func(config *input) bool { return proto.Equal(config, current.Config[0]) },
+	) {
+		return proof.ErrStale
+	}
+	start := len(result.Sources) - len(current.Sources)
+	if start < 0 ||
+		!slices.EqualFunc(
+			current.Sources,
+			result.Sources[start:],
+			func(a, b *input) bool { return proto.Equal(a, b) },
+		) {
+		return proof.ErrStale
+	}
+	return nil
 }

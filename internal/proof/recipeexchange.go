@@ -51,6 +51,8 @@ func (UnavailableStages) ScheduleStage(context.Context, RunAuthority, StageKey, 
 
 // RecipeRequest is supplied by the trusted caller, including the reviewed claim authority.
 type RecipeRequest struct {
+	Delivery    []DeliveryMember `json:"delivery,omitempty"`
+	LocalChange string           `json:"localChange,omitempty"`
 	// Older dispatchers reject this field before executing any command.
 	Isolation         *ChildIsolation          `json:"isolation,omitempty"`
 	Version           uint32                   `json:"version"`
