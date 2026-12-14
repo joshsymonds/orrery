@@ -437,6 +437,15 @@ revision as generation, the delivery snapshot and every released revision in
 Plan order, including peeled tags. Keep the agreement base distinct from the
 current execution base.
 
+For a release, recover the candidate recorded for the running node, including
+its branch tip, origin commit, target ref and selection generation. Follow passed
+steps in order to the head the next step will publish. An installed head uses
+ordinary authority. A distinct merge or integrator edit uses provisional authority
+only for this receiver. A resumed attempt may inherit the selected head, but must
+obtain its own authority. Re-preparing after origin moves or advancing to another
+step changes the receiver even when the commit stays the same. A queued launch
+rechecks the live selection and verdicts before using the push lease.
+
 Retry preparation with the same frozen inputs. Submit lifecycle records through
 `AppendStageProofs` with the original write ID on retry. The store rechecks
 ownership before returning a receipt. Inspect the latest progress with

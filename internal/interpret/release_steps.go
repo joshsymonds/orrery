@@ -648,7 +648,7 @@ func (r *Runner) originHeld(
 		if readErr != nil {
 			return false, readErr.Error()
 		}
-		_, origin, branch, selectionErr := releaseSelection(flow.Releases, attempt, "")
+		selection, selectionErr := store.ReleaseProofSelection(flow.Releases, attempt, start)
 		if selectionErr != nil {
 			return false, selectionErr.Error()
 		}
@@ -656,7 +656,7 @@ func (r *Runner) originHeld(
 		if fetchErr != nil {
 			return false, fetchErr.Error()
 		}
-		return branch == target && (current == origin || current == start), ""
+		return selection.Target == target && (current == selection.Origin || current == start), ""
 	}
 	contained, err := r.candidateContainsOrigin(ctx, host, epic, start)
 	if err != nil {

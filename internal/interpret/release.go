@@ -292,6 +292,12 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act 
 		target := result.Target
 		if target == "" {
 			target = result.Origin
+			// The integrator action overlays its commit on the in-memory run.
+			// Persist it before recording the selection so recovery and queued
+			// launches see the same node revision as the proof receiver.
+			if err = r.store.PrepareNode(ctx, epic.ID, act.Path, run.Attempt, run.Head, act.Run.Refs); err != nil {
+				return fmt.Errorf("prepare release integration: %w", err)
+			}
 		}
 		run.Evidence = target + " " + result.Branch
 	}

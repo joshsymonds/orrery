@@ -202,45 +202,53 @@ func (p *productionStages) ResolveTaskProof(
 	return &plan, nil
 }
 
+func matchesRelease(
+	request interpret.ReleaseRequest,
+	spec proof.ActivationSpec,
+	selection store.ReleaseSelection,
+) bool {
+	return selection.Head == request.Candidate && selection.Tip == request.Tip && selection.Origin == request.Origin &&
+		selection.Target == request.Branch && selection.Digest == request.SelectionDigest &&
+		request.Repository == spec.Repository && request.Host == spec.Host && request.PolicyDigest == spec.PolicyDigest &&
+		request.AgreementBase == spec.AgreementBase && request.ExecutionBase == spec.ExecutionBase &&
+		strings.TrimPrefix(request.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
+}
+
 func (p *productionStages) ResolveRelease(
 	ctx context.Context,
 	request interpret.ReleaseRequest,
 ) (interpret.ReleasePlan, error) {
 	var plan interpret.ReleasePlan
-	epic, err := p.st.Epic(ctx, request.Change)
+	flow, err := p.st.EpicFlow(ctx, request.Change)
 	if err != nil {
 		return plan, fmt.Errorf("proof release: %w", err)
 	}
+	epic := flow.Epic
 	spec, auth, err := p.agreement(ctx, epic)
 	if err != nil {
 		return plan, err
 	}
-	data, err := json.Marshal(
-		[]any{
-			request.Change,
-			request.Repository,
-			request.Host,
-			request.Node,
-			request.Attempt,
-			request.Round,
-			request.Generation,
-			request.NodeMark,
-			request.AgreementBase,
-			request.ExecutionBase,
-			request.Tip,
-			request.Origin,
-			request.Branch,
-			request.Candidate,
-			request.PolicyDigest,
-			request.AfterRelease,
-		},
-	)
+	selection, err := flow.ReleaseSelection(request.Node, request.Attempt, request.Round, request.NodeMark)
+	if err != nil {
+		return plan, fmt.Errorf("release selection: %w", err)
+	}
+	if !matchesRelease(request, spec, selection) ||
+		store.ReleaseGeneration(flow.Releases, request.Attempt) != request.Generation {
+		return plan, proof.ErrStale
+	}
+	data, err := json.Marshal([]any{
+		request.Change, request.Repository, request.Host, request.Node, request.Attempt, request.Round,
+		request.Generation, request.NodeMark, request.AgreementBase, request.ExecutionBase, request.Tip,
+		request.Origin, request.Branch, request.Candidate, request.PolicyDigest, request.AfterRelease,
+	})
 	if err != nil {
 		return plan, fmt.Errorf("release inputs: %w", err)
 	}
-	spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(data))
-	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(request.Tip+"\x00"+request.Origin)))
-	spec.Node, spec.Attempt, spec.Round, spec.Generation, spec.Candidate = request.Node, request.Attempt, request.Round, request.NodeMark, request.Candidate
+	spec.InputDigest = selection.Digest
+	spec.ResolutionDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	spec.Node, spec.Attempt, spec.Round, spec.Generation = request.Node, request.Attempt, request.Round, request.NodeMark
+	spec.Candidate = selection.Head
+	spec.Provisional = selection.Head != epic.Candidate && selection.Head != epic.StoredBase
 	if !request.AfterRelease {
 		for _, ob := range epic.ProofPin.Effective.Obligations {
 			if slices.Contains(ob.Scope.Phases, "claim") && !ob.Scope.AfterRelease {

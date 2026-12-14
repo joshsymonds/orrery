@@ -191,6 +191,12 @@ func TestProofReleaseBarrier(t *testing.T) {
 	t.Parallel()
 	t.Run("no merge and queued launch", proofFastForward)
 	t.Run("edited integration", proofEdited)
+	for _, name := range []string{"clean merge launch", "edited merge launch"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			proofMergeLaunch(t, name == "edited merge launch")
+		})
+	}
 	t.Run("reprepare still ancestor", proofReprepare)
 	t.Run("resumed attempt", proofResume)
 	for _, mode := range []string{"missing solution", "missing regression", "stale input", "unavailable"} {
@@ -329,5 +335,45 @@ func proofAfter(t *testing.T) {
 	if len(ending.calls) != 0 || w.flowOf(runEpic).Epic.Phase != store.PhaseStopped ||
 		!slices.ContainsFunc(l.requests, func(q ReleaseRequest) bool { return q.AfterRelease && q.Attempt == 1 }) {
 		t.Fatalf("fresh failure ignored: %+v", l.requests)
+	}
+}
+
+func proofMergeLaunch(t *testing.T, edited bool) {
+	t.Helper()
+	world := newReleaseWorld(t, &recordingEnding{})
+	world.createEpic(runEpic, store.PhaseClean, pushMainStep())
+	remote := mergeRemote(t, world.repo)
+	file, other := "change", "target"
+	if edited {
+		file, other = "README", "README"
+	}
+	w := conflictWorld{
+		releaseWorld: world,
+		tip:          nodeEpicBranch(t, world.repo, file),
+		origin:       mergeOriginCommit(t, remote, other),
+	}
+	activateRelease(world)
+	w.pass()
+	var head string
+	if edited {
+		head = w.commitMerge()
+		w.endIntegrator(head)
+	} else {
+		head = w.integrateClean(w.integratorID())
+	}
+	if len(w.fakes.checks.calls) != 1 {
+		t.Fatalf("missing push: %s", w.logs)
+	}
+	check := w.fakes.checks.calls[0]
+	if lease, err := w.runner.releaseLaunch(
+		t.Context(),
+		check,
+	); err != nil || lease != w.origin ||
+		check.Revision != head {
+		t.Fatalf("launch %s with lease %s: %v", check.Revision, lease, err)
+	}
+	execStoreFile(t, w.path, "UPDATE epic_node_runs SET revision=? WHERE epic=? AND path=?", w.tip, runEpic, check.Path)
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("launched after the node revision was substituted")
 	}
 }
