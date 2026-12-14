@@ -44,6 +44,9 @@ func (l *Ledger) RecordCodex(ctx context.Context, start Start, usage session.Usa
 	if err != nil {
 		return errors.Join(fmt.Errorf("record Codex usage: %w", err), tx.Rollback())
 	}
+	if err = requestUsageIn(ctx, tx, id, finish); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit Codex usage: %w", err)
 	}
