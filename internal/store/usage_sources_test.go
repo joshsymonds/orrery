@@ -101,7 +101,7 @@ func TestUsageSourcesAccountRevision(t *testing.T) {
 		if err := old.SetDefault(t.Context(), a.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := provider.UpTo(t.Context(), 240); err != nil {
+		if _, err := provider.UpTo(t.Context(), 245); err != nil {
 			t.Fatal(err)
 		}
 		reader := &Reader{pool: old.read.DB}
