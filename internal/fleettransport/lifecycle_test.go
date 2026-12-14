@@ -20,7 +20,13 @@ import (
 
 func TestFleetR7_PhaseRecovery(t *testing.T) {
 	home := t.TempDir()
+	// Only the children can run in parallel: the parent owns process-wide HOME.
 	t.Setenv("HOME", home)
+	t.Run("cuts", func(t *testing.T) { runPhaseRecoveryCases(t, home) })
+}
+
+func runPhaseRecoveryCases(t *testing.T, home string) {
+	t.Helper()
 	kit := makePaper(t)
 	phases := []string{
 		"controller-launch",
