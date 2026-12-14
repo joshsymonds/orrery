@@ -333,7 +333,7 @@ else
     fail "preflight scope" "$out_fast"
 fi
 if [[ $out_fast == *TestHostSeam*"just doc-cites"*"golangci-lint run"* ]]; then
-    pass "preflight reports scans and doc checks before waiting for the machine-wide lint lock"
+    pass "preflight reports scans and doc checks before package lint"
 else
     fail "preflight puts fast checks behind lint" "$out_fast"
 fi
