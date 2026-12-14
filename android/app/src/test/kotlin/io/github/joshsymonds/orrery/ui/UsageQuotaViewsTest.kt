@@ -72,6 +72,20 @@ class UsageQuotaViewsTest {
         inside(tag, hasText(text)).performScrollTo().assertIsDisplayed()
 
     @Test
+    fun unreportedColumnsFollowTheIdentifiedGroup() {
+        val weekly = max.copy(windows = max.windows.drop(1))
+        val primary = work.copy(windows = work.windows.take(1))
+        val rows = mutableStateOf(listOf(weekly, primary, unknown.copy(windows = work.windows)))
+        rule.setContent {
+            SnapshotQuotaViews.Band(QuotaPresentation(QuotaMode.Complete, rows = rows.value), null, {})
+        }
+        for (head in listOf("5h", "Secondary")) rule.onAllNodesWithText(head, useUnmergedTree = true).assertCountEquals(0)
+        for (head in listOf("7d", "Fable", "Primary")) rule.onNodeWithText(head, useUnmergedTree = true).assertIsDisplayed()
+        rows.value = listOf(max, work)
+        for (head in listOf("5h", "Secondary")) rule.onNodeWithText(head, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun quotaCardsStackAndKeepEachWindowReadable() {
         val other = work.copy(identity = work.identity.copy(key = "k2"), isDefault = null)
         val rows = listOf(max, work, other, unknown)
@@ -92,6 +106,23 @@ class UsageQuotaViewsTest {
             fun rowTag(row: QuotaRow) = quotaRowTag(surface, row.identity)
             fun bounds(tag: String) = rule.onNodeWithTag(tag, true).getBoundsInRoot()
             assertTrue(bounds(rowTag(max)).bottom <= bounds(rowTag(work)).top)
+            rule.onAllNodesWithText("Account unknown", substring = true, useUnmergedTree = true).assertCountEquals(0)
+            if (!sheet.value) {
+                visible(rowTag(max), "Max")
+                visible(rowTag(max), "Current")
+                visible(rowTag(work), "Work · k1")
+                visible(rowTag(other), "Work · k2")
+                visible(rowTag(work), "Default")
+                val cells = max.windows.map { bounds(quotaWindowTag(surface, max.identity, it.key.claim)) }
+                assertTrue(cells.zipWithNext().all { (a, b) -> a.right <= b.left && a.top == b.top })
+                visible(quotaWindowTag(surface, work.identity, "primary"), "7d 36%")
+                visible(quotaWindowTag(surface, work.identity, "secondary"), "5h 12%")
+                rule.onNodeWithText("Billed 7d $0.00 list $0.00", useUnmergedTree = true)
+                    .performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag(USAGE_BAND_TAG).performClick()
+                continue
+            }
+            rule.onNodeWithTag("usage-sources").performScrollTo().performClick()
             visible(rowTag(max), "Claude Max")
             visible(rowTag(max), "Current")
             visible(rowTag(work), "Codex Work · host A · k1")
@@ -112,11 +143,7 @@ class UsageQuotaViewsTest {
             visible(quotaWindowTag(surface, work.identity, "primary"), "3s ago · Fresh · Resets in 50s")
             visible(quotaWindowTag(surface, work.identity, "secondary"), "5s ago · Fresh · Resets in 30s")
             visible(quotaWindowTag(surface, unknown.identity, "primary"), "8s ago · Fresh · Reset unknown")
-            if (!sheet.value) {
-                rule.onNodeWithText("Billed 7d $0.00 list $0.00", useUnmergedTree = true)
-                    .performScrollTo().assertIsDisplayed()
-                rule.onNodeWithTag(USAGE_BAND_TAG).performClick()
-            }
+
         }
     }
 
@@ -148,10 +175,15 @@ class UsageQuotaViewsTest {
             visible(quotaRowTag(surface, row.identity), "Unavailable")
             fun tag(claim: String) = quotaWindowTag(surface, row.identity, claim)
             visible(tag("5h"), "0%")
-            visible(tag("5h"), "5s ago · Fresh · Resets in 45s · Not limited")
-            visible(tag("7d"), "No reading yet · Reset unknown")
-            visible(tag("7d_oi"), "2m ago · Expired")
-            visible(tag("status"), "40s ago · Stale · Resets in 10s · rejected · Limited")
+            if (sheet.value) {
+                visible(tag("5h"), "5s ago · Fresh · Resets in 45s · Not limited")
+                visible(tag("7d"), "No reading yet · Reset unknown")
+                visible(tag("7d_oi"), "2m ago · Expired")
+                visible(tag("status"), "40s ago · Stale · Resets in 10s · rejected · Limited")
+            } else {
+                visible(tag("7d"), "—")
+                visible(tag("7d_oi"), "Expired")
+            }
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), true)
                 .assertCountEquals(1)
             quota.value = QuotaPresentation(QuotaMode.Unavailable, readFailed = true)

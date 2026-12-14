@@ -15,6 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,7 +65,7 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
         // Bound the scroll area independently of the number of accounts, leaving room for projects.
         val height = LocalConfiguration.current.screenHeightDp.dp / 3
         UsageBandFrame(spend, onOpen, modifier.heightIn(max = height).verticalScroll(rememberScrollState())) {
-            QuotaRows(quota, "band")
+            AccountBand(quota)
         }
     }
 
@@ -76,7 +80,7 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
     ) {
         UsageAccountsFrame("Account usage", onClose, onOpenAccounts) {
             val links = quota.storedLinks()
-            QuotaRows(quota, "sheet") { row ->
+            QuotaRows(quota) { row ->
                 links[row.identity]?.let { id ->
                     StoredControl(id, quotaRowTag("sheet", row.identity), eligibleUse, stored?.defaultAccount, onUse)
                 }
@@ -119,27 +123,117 @@ private fun StoredControl(
     }
 }
 
+private val codexColumns = listOf(
+    UsageColumn("primary", "Primary", OrreryTokens.Series.one),
+    UsageColumn("secondary", "Secondary", OrreryTokens.Series.two),
+)
+
+@Composable
+private fun AccountBand(quota: QuotaPresentation) {
+    val accounts = quota.rows.filter { it.identity.kind == QuotaKeyKind.Account }
+    if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
+        Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+    }
+    if (accounts.isEmpty()) {
+        when {
+            quota.rows.isNotEmpty() -> QuotaNote("Unattributed readings (${quota.rows.size})")
+            quota.mode == QuotaMode.Complete -> QuotaNote("No quota accounts")
+            !quota.readFailed && quota.mode != QuotaMode.Unavailable -> QuotaNote("Quota incomplete")
+        }
+    }
+    for ((provider, group) in accounts.groupBy { it.identity.provider }) {
+        val codex = provider == "codex"
+        val columns = (if (codex) codexColumns else USAGE_COLUMNS).filter { column ->
+            group.any { row -> row.windows.any { it.key.claim == column.claim } }
+        }
+        val weight = USAGE_COLUMNS.size.toFloat() / columns.size.coerceAtLeast(1)
+        val gap = Arrangement.spacedBy(OrreryTokens.Space.four)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+            Text(provider.replaceFirstChar { it.titlecase() }, Modifier.weight(2f), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+            for (column in columns) {
+                Text(column.head, Modifier.weight(weight), textAlign = TextAlign.End, style = OrreryTokens.Type.label, color = column.hue)
+            }
+            Text("Resets", Modifier.weight(1f), textAlign = TextAlign.End, style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+        }
+        for (row in group) {
+            val active = row.current == true || row.isDefault == true
+            val duplicate = group.count { it.label == row.label } > 1
+            val name = if (duplicate) "${row.label} · ${row.identity.key.takeLast(6)}" else row.label
+            Row(
+                Modifier.fillMaxWidth().testTag(quotaRowTag("band", row.identity)),
+                horizontalArrangement = gap,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(2f)) {
+                    Text(
+                        name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = if (active) OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold) else OrreryTokens.Type.small,
+                        color = if (active) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                    )
+                    if (active) QuotaNote(listOfNotNull("Current".takeIf { row.current == true }, "Default".takeIf { row.isDefault == true }).joinToString(" · "))
+                    if (row.unavailable) QuotaNote("Unavailable")
+                }
+                for (column in columns) {
+                    val window = row.windows.find { it.key.claim == column.claim }
+                    val percent = window?.percent
+                    val level = if (window?.limited == true) UsageLevel.CRIT else percent?.let(::levelOf)
+                    val color = levelColorOf(level)
+                    val cell = Modifier.weight(weight)
+                    Column(
+                        if (window == null) cell else cell.testTag(quotaWindowTag("band", row.identity, column.claim)),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+                    ) {
+                        val reading = when {
+                            percent != null -> "$percent%"
+                            window?.freshness == QuotaFreshness.Expired -> "Expired"
+                            else -> window?.status ?: "—"
+                        }
+                        val duration = if (codex) window?.label?.substringAfter(' ', "").orEmpty() else ""
+                        Text(
+                            if (duration.isEmpty()) reading else "$duration $reading",
+                            style = OrreryTokens.Type.small, color = color ?: OrreryTokens.Ink.one,
+                        )
+                        if (percent != null) {
+                            val fraction = (percent / 100f).coerceIn(0f, 1f)
+                            MeterBar(fraction, color ?: column.hue, Modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) })
+                        }
+                        if (window?.limited == true) LimitedMark()
+                        if (window?.freshness == QuotaFreshness.Stale) QuotaNote("Stale")
+                    }
+                }
+                val reset = row.windows.find { it.key.claim == if (codex) "primary" else "7d" }?.reset
+                val time = when (reset) {
+                    is QuotaReset.Remaining -> interval(reset.seconds)
+                    QuotaReset.Expired -> "Expired"
+                    else -> "—"
+                }
+                Text(time, Modifier.weight(1f), textAlign = TextAlign.End, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            }
+        }
+    }
+}
+
 private fun QuotaRow.heading(duplicate: Boolean): String {
     val name = if (identity.kind == QuotaKeyKind.Source) "Account unknown" else label
     val origins = sources.flatMap { source ->
         listOfNotNull(source.host?.let { "host $it" }, source.seat?.let { "seat $it" })
-            .ifEmpty { listOf(source.key) }
+            .ifEmpty { if (identity.kind == QuotaKeyKind.Source) listOf(source.key.takeLast(8)) else emptyList() }
     }
     return buildList {
         add("${identity.provider.replaceFirstChar { it.titlecase() }} $name")
         addAll(origins.distinct())
-        if (duplicate && identity.key !in origins) add(identity.key)
+        if (duplicate && identity.key !in origins) add(identity.key.takeLast(8))
     }.joinToString(" · ")
 }
 
 @Composable
 private fun QuotaRows(
     quota: QuotaPresentation,
-    surface: String,
-    control: (@Composable (QuotaRow) -> Unit)? = null,
+    control: @Composable (QuotaRow) -> Unit,
 ) {
-    val sheet = control != null
-    val inset = if (sheet) Modifier.padding(horizontal = OrreryTokens.Space.sixteen) else Modifier
+    val surface = "sheet"
+    val inset = Modifier.padding(horizontal = OrreryTokens.Space.sixteen)
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
         Text("Unavailable", modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Level.warn)
     } else if (quota.rows.isEmpty()) {
@@ -147,45 +241,53 @@ private fun QuotaRows(
         Text(message, modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
     }
     val counts = quota.rows.groupingBy { it.heading(false) }.eachCount()
-    quota.rows.forEach { row ->
-        key(row.identity) {
-            val card = if (sheet) {
-                inset.padding(vertical = OrreryTokens.Space.four)
+    val (accounts, sources) = quota.rows.partition { it.identity.kind == QuotaKeyKind.Account }
+    @Composable
+    fun cards(rows: List<QuotaRow>) {
+        rows.forEach { row ->
+            key(row.identity) {
+                val card = inset.padding(vertical = OrreryTokens.Space.four)
                     .background(OrreryTokens.Surface.well, RoundedCornerShape(OrreryTokens.Radius.three))
                     .padding(OrreryTokens.Space.twelve)
-            } else {
-                Modifier.padding(vertical = OrreryTokens.Space.four)
-            }
-            Column(
-                modifier = card.fillMaxWidth().testTag(quotaRowTag(surface, row.identity)),
-                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        row.heading(counts.getValue(row.heading(false)) > 1),
-                        modifier = Modifier.weight(1f),
-                        style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                        color = OrreryTokens.Ink.one,
-                    )
-                    control?.invoke(row)
-                }
-                if (row.identity.kind == QuotaKeyKind.Account) {
-                    val markers = listOfNotNull(
-                        "Current".takeIf { row.current == true },
-                        "Default".takeIf { row.isDefault == true },
-                    )
-                    if (markers.isNotEmpty()) QuotaNote(markers.joinToString(" · "))
-                }
-                if (row.unavailable) {
-                    Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
-                }
-                row.windows.forEach { window ->
-                    key(window.key) {
-                        WindowReading(window, quotaWindowTag(surface, row.identity, window.key.claim))
+                Column(
+                    modifier = card.fillMaxWidth().testTag(quotaRowTag(surface, row.identity)),
+                    verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            row.heading(counts.getValue(row.heading(false)) > 1),
+                            modifier = Modifier.weight(1f),
+                            style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                            color = OrreryTokens.Ink.one,
+                        )
+                        control(row)
+                    }
+                    if (row.identity.kind == QuotaKeyKind.Account) {
+                        val markers = listOfNotNull(
+                            "Current".takeIf { row.current == true },
+                            "Default".takeIf { row.isDefault == true },
+                        )
+                        if (markers.isNotEmpty()) QuotaNote(markers.joinToString(" · "))
+                    }
+                    if (row.unavailable) {
+                        Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+                    }
+                    row.windows.forEach { window ->
+                        key(window.key) {
+                            WindowReading(window, quotaWindowTag(surface, row.identity, window.key.claim))
+                        }
                     }
                 }
             }
         }
+    }
+    cards(accounts)
+    if (sources.isNotEmpty()) {
+        val expanded = remember { mutableStateOf(false) }
+        TextButton(onClick = { expanded.value = !expanded.value }, modifier = inset.testTag("usage-sources")) {
+            Text(if (expanded.value) "Hide unattributed readings" else "Unattributed readings (${sources.size})")
+        }
+        if (expanded.value) cards(sources)
     }
 }
 

@@ -47,6 +47,7 @@ import io.github.joshsymonds.orrery.ui.HandLifecycleOwner
 import io.github.joshsymonds.orrery.ui.LocalUsageReadEnvironment
 import io.github.joshsymonds.orrery.ui.PaneListScreen
 import io.github.joshsymonds.orrery.ui.QuotaFreshness
+import io.github.joshsymonds.orrery.ui.QuotaKeyKind
 import io.github.joshsymonds.orrery.ui.QuotaMode
 import io.github.joshsymonds.orrery.ui.QuotaPresentation
 import io.github.joshsymonds.orrery.ui.QuotaReset
@@ -266,6 +267,30 @@ class UsageAccountsTest {
     // cards. Count all rows, window labels, percentages, meters and click targets, not just matches.
     private fun assertSurfaces(step: UsageReplayStep, quota: QuotaPresentation) {
         for ((surface, tag) in listOf("band" to USAGE_BAND_TAG, "sheet" to USAGE_SHEET_TAG)) {
+            val collapsed = node(tag).fetchSemanticsNode()
+            assertFalse(collapsed.tree().any { it.tag?.contains("/Source/") == true })
+            val sources = quota.rows.filter { it.identity.kind == QuotaKeyKind.Source }
+            if (surface == "band") {
+                val accounts = quota.rows - sources.toSet()
+                val rowTags = accounts.map { quotaRowTag(surface, it.identity) }
+                assertEquals(step.name, rowTags.sorted(), collapsed.tree().mapNotNull { it.tag }
+                    .filter { it.startsWith("quota-band/") && "/window/" !in it }.sorted())
+                for (account in accounts) {
+                    val card = collapsed.tree().single { it.tag == quotaRowTag(surface, account.identity) }
+                    assertTrue(card.texts.any { it.startsWith(account.label) })
+                    for (w in account.windows.filterNot { it.key.claim == "overage" }) {
+                        val cell = card.tree().single { it.tag == quotaWindowTag(surface, account.identity, w.key.claim) }
+                        assertEquals(listOfNotNull(w.percent?.div(100f)), cell.tree().mapNotNull {
+                            it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+                        })
+                        if (w.freshness == QuotaFreshness.Expired) assertTrue("Expired" in cell.texts)
+                    }
+                }
+                assertTrue((if (step.name == "before-traffic") "Billed 7d $0.00 list $0.00" else SPEND_LINE) in collapsed.texts)
+                if (accounts.isEmpty() && sources.isNotEmpty()) assertTrue("Unattributed readings (${sources.size})" in collapsed.texts)
+                continue
+            }
+            if (surface == "sheet" && sources.isNotEmpty()) node("usage-sources").performClick()
             val root = node(tag).fetchSemanticsNode()
             val all = root.tree()
             val here = "${step.name} $surface"
@@ -302,10 +327,10 @@ class UsageAccountsTest {
                 words += cardWords
             }
             assertEquals(here, expectedTags.sorted(), all.mapNotNull { it.tag }.filter { it.startsWith("quota-$surface/") }.sorted())
-            if (surface == "sheet") {
-                words += listOf("Account usage", "Close", "Accounts and routes")
-            } else {
-                words += if (step.name == "before-traffic") "Billed 7d $0.00 list $0.00" else SPEND_LINE
+            words += listOf("Account usage", "Close", "Accounts and routes")
+            if (sources.isNotEmpty()) {
+                words += "Hide unattributed readings"
+                node("usage-sources").performClick()
             }
             assertEquals(here, words.sorted(), root.texts.sorted())
         }
@@ -408,12 +433,22 @@ class UsageAccountsTest {
             val band = node(USAGE_BAND_TAG).getBoundsInRoot()
             assertTrue(band.top > 0.dp && band.bottom < 320.dp)
             for (surface in listOf("band", "sheet")) {
-                if (surface == "sheet") open()
+                if (surface == "sheet") {
+                    open()
+                    node("usage-sources").performScrollTo().performClick()
+                }
                 for (row in state.rows) {
+                    if (surface == "band" && row.identity.kind == QuotaKeyKind.Source) continue
                     for (window in row.windows) {
                         val tag = quotaWindowTag(surface, row.identity, window.key.claim)
                         fun visible(text: String) = rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), true)
                             .performScrollTo().assertIsDisplayed().getBoundsInRoot()
+                        if (surface == "band") {
+                            val duration = window.label.substringAfter(" ", "").takeIf { row.identity.provider == "codex" && it.isNotEmpty() }
+                            val value = visible(listOfNotNull(duration, "${window.percent}%").joinToString(" "))
+                            assertTrue(tag, value.left >= 0.dp && value.right <= 320.dp)
+                            continue
+                        }
                         val label = visible(window.label)
                         val percent = visible("${window.percent}%")
                         assertTrue(tag, label.left >= 0.dp && label.right <= percent.left && percent.right <= 320.dp)
