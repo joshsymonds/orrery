@@ -409,7 +409,7 @@ registration in the same transaction as the lifecycle transition. Adoption uses
 ordinary candidate authority going forward. Public v1 writes still check the current
 candidate or open task. Registration never changes the epic candidate.
 
-Migration 249 starts empty. Requested and outstanding work remains due. Inapplicability
+Migration 250 starts empty. Requested and outstanding work remains due. Inapplicability
 needs a recorded decision and explanation. Superseded history cannot discharge a new
 receiver. Settlement links a request, application and v1 review with independent
 execution and assertion verdicts, which may be negative. Reuse requires explicit

@@ -87,10 +87,10 @@ func prepareStageUpgrade(t *testing.T, path string) {
  INSERT INTO proof_pins VALUES ('one',1,'git','sha',X'0102');`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 249); err != nil {
+	if _, err := provider.UpTo(ctx, 250); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := provider.GetDBVersion(ctx); err != nil || version != 249 {
+	if version, err := provider.GetDBVersion(ctx); err != nil || version != 250 {
 		t.Fatal(version, err)
 	}
 	const counts = "SELECT (SELECT count(*) FROM proof_activations)+(SELECT count(*) FROM proof_stage_progress)"

@@ -35,8 +35,9 @@ type CommandRun struct {
 	// ID is the run's row id, set by AddCommandRun.
 	ID int64
 	// Caller is the orrery name of the caller that asked for the run, and Host is the engine host it was asked of.
-	Caller string
-	Host   string
+	Caller      string
+	SourceStamp string // advisory source worktree observation when launched, empty when unavailable
+	Host        string
 	// Dir is the absolute directory on the caller's host the command runs from, and Repository is the repository it is in.
 	Dir        string
 	Repository string
@@ -129,9 +130,20 @@ func (s *Store) AddCommandRun(ctx context.Context, run CommandRun) (int64, error
 func (s *Store) RecordCommandLaunch(
 	ctx context.Context, id int64, machine, grant, holder string, at time.Time,
 ) error {
+	return s.RecordCommandSourceLaunch(ctx, id, machine, grant, holder, at, "")
+}
+
+// RecordCommandSourceLaunch replaces the observation atomically with each placement, including retries.
+func (s *Store) RecordCommandSourceLaunch(
+	ctx context.Context,
+	id int64,
+	machine, grant, holder string,
+	at time.Time,
+	stamp string,
+) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		rows, err := queries.RecordCommandLaunch(ctx, sqlcgen.RecordCommandLaunchParams{
-			Machine: machine, GrantID: grant, Holder: holder, Launched: unixMilli(at), ID: id,
+			Machine: machine, GrantID: grant, Holder: holder, Launched: unixMilli(at), ID: id, SourceStamp: stamp,
 		})
 		if err != nil {
 			return fmt.Errorf("record launch of command run %d: %w", id, err)
@@ -205,10 +217,21 @@ func commandRunOf(row sqlcgen.CommandRun) (CommandRun, error) {
 		return CommandRun{}, fmt.Errorf("run of command run %d: %w", row.ID, err)
 	}
 	return CommandRun{
-		ID: row.ID, Caller: row.Caller, Host: row.Host, Dir: row.Dir, Repository: row.Repository,
-		Argv: argv, Run: run, Limit: time.Duration(row.LimitSeconds) * time.Second,
-		State: row.State, Grant: row.GrantID, Holder: row.Holder, Machine: row.Machine,
-		Launched: timeOfMilli(row.Launched), Created: timeOfMilli(row.Created),
+		ID:          row.ID,
+		SourceStamp: row.SourceStamp,
+		Caller:      row.Caller,
+		Host:        row.Host,
+		Dir:         row.Dir,
+		Repository:  row.Repository,
+		Argv:        argv,
+		Run:         run,
+		Limit:       time.Duration(row.LimitSeconds) * time.Second,
+		State:       row.State,
+		Grant:       row.GrantID,
+		Holder:      row.Holder,
+		Machine:     row.Machine,
+		Launched:    timeOfMilli(row.Launched),
+		Created:     timeOfMilli(row.Created),
 		End: CommandEnd{
 			State: row.EndState, Exit: int(row.Exit), Reason: row.Reason,
 			Stdout: tailOf(row.Stdout), Stderr: tailOf(row.Stderr),
@@ -232,4 +255,28 @@ func tailOf(column []byte) []byte {
 		return nil
 	}
 	return column
+}
+
+// WriterCommands returns only summaries for a verified session. The query
+// limits a writer to itself and an orchestrator to writers on its task.
+func (s *Store) WriterCommands(ctx context.Context, session string, limit int) ([]CommandRun, error) {
+	rows, err := sqlcgen.New(s.read).
+		WriterCommands(ctx, sqlcgen.WriterCommandsParams{Session: session, MaxRows: int64(limit)})
+	if err != nil {
+		return nil, fmt.Errorf("read writer commands: %w", err)
+	}
+	out := make([]CommandRun, 0, len(rows))
+	for _, row := range rows {
+		argv, decodeErr := decodeList[string](row.Argv)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode writer argv: %w", decodeErr)
+		}
+		out = append(
+			out,
+			CommandRun{ID: row.ID, Argv: argv, State: row.State, Machine: row.Machine, SourceStamp: row.SourceStamp,
+				Created: timeOfMilli(row.Created), Launched: timeOfMilli(row.Launched),
+				End: CommandEnd{State: row.EndState, Exit: int(row.Exit), Ended: timeOfMilli(row.Ended)}},
+		)
+	}
+	return out, nil
 }

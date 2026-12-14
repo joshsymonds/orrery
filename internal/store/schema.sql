@@ -1792,7 +1792,7 @@ CREATE TABLE command_runs (
     stdout_from INTEGER NOT NULL DEFAULT 0,
     stderr_from INTEGER NOT NULL DEFAULT 0,
     ended INTEGER
-);
+, source_stamp TEXT NOT NULL DEFAULT '');
 CREATE TABLE "process_runs" (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command', 'command')),
@@ -2390,6 +2390,7 @@ CREATE TABLE proof_placements (
     PRIMARY KEY (work_id, generation),
     FOREIGN KEY (work_id, generation) REFERENCES proof_runs(work_id, generation)
 ) WITHOUT ROWID;
+CREATE INDEX command_runs_caller ON command_runs(caller, id);
 CREATE TABLE proof_activations (
     activation_key TEXT PRIMARY KEY NOT NULL CHECK (activation_key <> ''),
     change_id TEXT NOT NULL REFERENCES proof_pins(change_id),
@@ -2571,6 +2572,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (232,24
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (233,247,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (234,248,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (235,249,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (236,250,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (25,24,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (26,25,1);

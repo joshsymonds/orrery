@@ -209,13 +209,15 @@ func (c *CommandRuns) startOf(
 		if placed := queue.placedOf(grant); placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
 		}
-		if launchErr := c.cfg.Store.RecordCommandLaunch(
+		stamp := c.writerSource(ctx, run)
+		if launchErr := c.cfg.Store.RecordCommandSourceLaunch(
 			ctx,
 			run.ID,
 			machine,
 			grant,
 			holder,
 			c.now(),
+			stamp,
 		); launchErr != nil {
 			return fmt.Errorf("record launch of %s: %w", commandRunID(run.ID), launchErr)
 		}

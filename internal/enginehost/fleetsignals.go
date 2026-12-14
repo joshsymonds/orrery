@@ -137,7 +137,12 @@ func (r *MachineReads) SignalAccess(st *store.Store) SignalAccess {
 		Board:   reader.wardenBoard,
 		Now:     reader.signalNow,
 		History: reader.signalHistory,
-		Metrics: reader.signalMetrics,
+		Metrics: func(ctx context.Context, scope SignalScope, q *v1.CommandMetricsRequest) (*v1.CommandMetricsResponse, error) {
+			if q.GetPart() == "writer" {
+				return writerMetrics(ctx, st, scope, q)
+			}
+			return reader.signalMetrics(ctx, scope, q)
+		},
 		Estimates: func(ctx context.Context, scope SignalScope, query *v1.RunEstimatesRequest) (*v1.RunEstimatesResponse, error) {
 			// Board links and fleet-wide reads share the board generation. Explicit
 			// requester and comparison pages use the completed-attempt index.
