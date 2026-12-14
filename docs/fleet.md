@@ -1166,3 +1166,33 @@ After a disconnect restore the same roots, service identity and private link. Re
 journal and intent store, then reconcile the pending key against the recovered owner. Observe an existing
 scope or recover its receipt. Keep unresolved ownership and busy protection when authentication or the link
 fails. A restart, heartbeat or failed read never authorizes a second launch or a release.
+
+### Private service derivation
+
+These Go ports describe assembly only. No flag selects them. Each producer supplies a constructor to
+the service that owns its lifetime. Construction binds readers without dialing, measuring, preparing
+exports, entering a provider guard or starting an owner. A missing reader confers no authority.
+
+| Producer and handoff | Verification at use |
+| --- | --- |
+| Controller deployment reader supplies `fleetinstall.EndpointSource` from deployed hosts, pools, class reach and service pins. | The route resolver compares the permitted endpoint with the authenticated connection. `Routes` compares principal, protected process and revision, machine incarnation, mapping, boot, devices and resources around each owner read. |
+| Fixed relay supplies `ServeExchanges` in orreryd and `OpenController` in the remote node. The agentless service supplies the same pair over authorized SSH reach. | Both ends verify the actual connection and service boundary on reconnect. Fixed admission retains WhoIs, login, untagged device, configured address and secret checks. SSH requires independent provider incarnation and host authentication. Each read pairs `ServeOwnerRead` with `ControllerSource`. |
+| Destination measurement adapter supplies `Measurement` to `LocalServices.Worker`. The controller reader independently pins equipment before project contact. | `WorkerInstallation.Recover` binds the protected root and rechecks installation and probe against fresh local samples. The destination's own `Site.Current` applies local restrictions and device mapping on every authorization. Controller policy cannot supply this port. |
+| Release adapter supplies `VerifyRuntime` from the durable release commit and immutable installed package descriptor. | Check helper, isolation runner, runtime dependencies and component digests against approved artifacts at installation and on revalidation. A received image cannot establish its own expected digest. |
+| Controller work adapter supplies `deriveWork` in orreryd. It joins the authenticated origin, immutable job, repository, commits, accepted release and exact selection. | Rebuild private snapshots for `FleetOrigins`, inventory `Lookup`, source builder and `ResolveRoute` from the same provenance. Pin the actual policy and catalog. Recheck disclosure per material, limiting base, edits, outputs, redaction and local-only data to the intersection of approvals. Exclude history, secrets and game material. |
+| Locked build adapter supplies `Exports.Prepare` under existing isolated build authority. | Pin entry, lock, expected closure and revision outside the checkout. `Deliver` checks the current grant, endpoint and disclosure before transfer. Destination verifies the closure again and supplies local `ToolConfig` paths and private attempt cache. |
+| Protected spot adapter in orreryd supplies `capacityInputs` to `deriveInstallation`. | The existing provider rechecks observations, exact destruction evidence, inventory and class bounds under the external guard on vermissian. Explicit `unavailable` carries the diagnostic and strips operational ports while retaining slot identity for `Protect`. Missing inputs alone still fail strict binding. |
+
+Pass the same `*fleetinstall.Routes` from the derived owner to cutover as `Owner` and to
+`FleetTransportFactory` as `ExecutorConfig.BootstrapBusy`. Resolve every full fence against the
+current journal, intent, grant and permitted path, including on release. Use the channel from
+`Destination.BindOwner` for local custody or `BindSSH` for remote custody. SSH handoff stays in the
+sealed helper. The owner verifies the marker and cleanup receipt. Never route by the last selected host.
+
+The service context owns exchanges and recovery. Cancellation interrupts pending reads and closes
+streams. Session cancellation detaches only that subscriber. Reauthenticate on each reconnect and
+invalidate outstanding bindings on process, deployment, component, policy or endpoint rotation.
+Rebuild from fresh independent sources before reuse. Publish only recovered owners with matching pins.
+On the controller, restore the single broker, protect the slot and reconcile private intents before
+resuming drivers. Keep ambiguous effects fenced through recovery. A closed spot route leaves fixed
+services available and grants no permission to launch.
