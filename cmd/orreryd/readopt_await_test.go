@@ -392,7 +392,12 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 			t.Fatalf("session %s no longer waiting when free session %s became live", id, free)
 		}
 	}
-	t.Logf("free session %s is live after restart with both holders still withheld and sessions %s and %s still waiting", free, waiting, stopped)
+	t.Logf(
+		"free session %s is live after restart with both holders still withheld and sessions %s and %s still waiting",
+		free,
+		waiting,
+		stopped,
+	)
 
 	// An owner's message, a caller event and a cron fire to the waiting session start no holder, and record no failure.
 	launches := f.fleet.Deliveries(t, routingHostB, "launch")
