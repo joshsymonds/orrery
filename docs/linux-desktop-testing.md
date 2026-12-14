@@ -63,3 +63,19 @@ and bundle location in the output. Setup can fail before a report exists.
 The harness also saves synthetic movement frames as `before.png` and
 `after.png`. Keep assertion names static. Never export client profiles,
 credentials, device IDs, drafts, raw requests or personal imagery.
+
+## Combined installed journey
+
+Run `scripts/in-devenv -c 'scripts/test-linux-desktop combined'` on Gnomon.
+The capture moves a pinned split tab, restarts the isolated process without
+closing its windows, then checks restoration against reordered sessions and
+a held list response. It exercises delivery, Escape, compositor pixels and
+normal window closure while a separate browser stays connected. Expect five
+DesktopCombined PASS lines and exit zero after cleanup. The revision and
+installed executable path accompany the compositor revision and sanitized
+report summary. Run the six individual modes separately for their matrices.
+
+The live client uses the conversation reader. Magnum's field, conversation
+and work indexes still render placeholders. Its blueprint sheets have an
+adapter but no live timeline shell. They remain unavailable as desktop
+destinations until the corresponding production providers exist.

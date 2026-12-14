@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import {chromium} from "playwright-core";
 import {once} from "node:events";
 import type {Capture,Scenario} from "./api";
@@ -44,6 +45,7 @@ async function main(){
       assert:results.assert,trace,redact
     };
     stage="assertions";
+    if(mode==="combined") console.log("Revision",process.env.REVISION,"package",realpathSync(process.env.HOME+"/profile/bin/orrery-desktop"));
     await scenario.run(capture);
     results.finish();
     stage="controls";
