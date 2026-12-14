@@ -24,6 +24,7 @@ import (
 // returns the authenticated host connection together with its measured identity.
 // Topology is passive and must return privately owned data on each read.
 type ReleasePolicy struct {
+	Receipt    func(context.Context, *fleetv1.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 	Store      *store.Store
 	Deployment func(context.Context) (fleetinstall.PolicyDeployment, string, error)
 	Origin     func(context.Context, string) (fleet.Authority, hostexec.Host, error)
@@ -198,6 +199,14 @@ func (r releaseReader) authorizeEndpoint(
 	}
 	if work.ClosureSHA256 != "" && policy.Tool.ClosureSHA256 != work.ClosureSHA256 {
 		return errors.New("destination build pin differs")
+	}
+	if r.Receipt != nil {
+		evidence, readErr := r.Receipt(ctx, work.Request, origin.runtime, work.Binding)
+		if readErr != nil || evidence.Verify(work.Request, origin.runtime, work.Binding, work.BuildDigest) != nil ||
+			evidence.ClosureSHA256 != policy.Tool.ClosureSHA256 {
+			return errors.Join(errors.New("unverified fixed tools"), readErr)
+		}
+		return nil
 	}
 	export, err := r.exports.Prepare(ctx, work.Binding, origin.runtime, policy)
 	if err != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||

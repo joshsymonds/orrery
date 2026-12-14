@@ -822,3 +822,28 @@ func (inv FleetInvocation) hasWork() bool {
 func (origin FleetOrigin) deployment(step *store.EpicReleaseStep, proof *store.ReleaseProof) bool {
 	return proof != nil && step != nil && origin.Privileged != nil && origin.Privileged(*step)
 }
+
+// FleetOccurrenceSource reopens the authorized workspace on the same origin
+// that resolved the declaration. Never take file bytes from an approval.
+func FleetOccurrenceSource(
+	ctx context.Context,
+	host hostexec.Host,
+	binding fleet.Binding,
+	profile fleet.Profile,
+) (fleettransport.SourceInputs, error) {
+	var fresh FleetMaterial
+	if err := readWorkspace(ctx, host, binding.Checkout, binding.Selection, profile, &fresh); err != nil {
+		return fleettransport.SourceInputs{}, err
+	}
+	if !slices.Equal(fresh.Delta, binding.Selection.Edits) ||
+		(binding.Checkout.Material != "" || len(fresh.Source.Edits)+len(fresh.Source.Portable) > 0) &&
+			binding.Checkout.Material != materialHash(fresh.Source) {
+		return fleettransport.SourceInputs{}, fleet.ErrStaleRuling
+	}
+	base, err := comparison(ctx, host, binding.Checkout.Directory, binding.Checkout.StepBase, binding.Selection)
+	if err != nil || base != binding.Checkout.Comparison {
+		return fleettransport.SourceInputs{}, fleet.ErrStaleRuling
+	}
+	fresh.Source.BaseCommit = base
+	return fresh.Source, nil
+}

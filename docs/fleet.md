@@ -1540,3 +1540,43 @@ and ordinary forwarding have independent lifetimes.
    Preserve uncertain intent and custody pending reconciliation or verified destruction.
    Recovery loads the original attempt and may inspect or clean it up. It cannot create
    staging authority or repeat a build, delivery or launch.
+
+### Controller authority and recovery
+
+`NewProductionController` takes the ordinary controller state and `ProductionConnections`.
+Pass the existing keeper, authenticated channels, restricted relay registration, fixed tool
+ports and protected spot constructor. Supply proof only from the independent proof installation.
+Keep relay and journal service running when managed construction fails. Inspect `Unavailable`
+for fixed registration, tool and protected slot failures separately. The constructor does
+no provisioning, evaluation or transfer.
+
+Under the daemon state directory, reserve `fleet-authority` for the existing service identity
+(mode 0700, regular records mode 0600). Keep it outside workspaces, caches and repository
+settings. Publish complete JSON records by atomic replacement under that identity. The private
+record types in `cmd/orreryd/fleet_production_readers.go` define the fields.
+
+* The release service publishes `release.json` (`acceptedRelease`) last. Use the verified
+  whole Nix output path, build commit and SHA-256 of the final descriptor from accepted
+  build evidence. Include the lowercase SHA-256 of the exact bytes of `policy.json`.
+  Never derive approval from the running unit. The independent deployment read resolves
+  the output of the running `bin/orreryd`. A changed approval requires reopening the service.
+* `policy.json` (`servicePolicy`) contains approved projects, command vectors, capabilities,
+  site restrictions, endpoint and measurement expectations, peer identities and permitted
+  paths. Supply installed project shipment keys from the accepted delivery journal. Verify
+  that the origin's installed ref still names that shipment even for older checkouts.
+  A project declaration needs its own approved blob and command. An undeclared diagnostic
+  requires explicit legacy origin-only authorization. No repository supplies a host mapping.
+* The work authority publishes `work-<digest>.json` (`approvedOccurrence`) for the exact
+  durable request. Repeat the lowercase SHA-256 of deterministic FleetRequest protobuf bytes
+  and the policy file digest inside it. Include the authorized checkout and comparison,
+  edits, minimum, requested files, disclosure and output limits. Supply only source selectors
+  and gate metadata. The reader reopens the authenticated workspace for actual bytes.
+  For reuse include the builder, original production fence and route. The fixed service
+  must independently confirm the matching receipt. A cold result confers no build permission.
+
+On refusal compare the active unit to the accepted release, restore the approved records from
+their respective authorities and verify their ownership. Check the shipped change, installed
+ref, authenticated machine and boot, service principal and current capabilities before reopening.
+Reconcile a torn private measurement with the owner before a fresh deployment. Restore missing
+work approval from the original occurrence only. Never generate one from a pending request alone,
+replay a build or launch to fill a gap, or edit hosts, classes or pools to bypass a refusal.
