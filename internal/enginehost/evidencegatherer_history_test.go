@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,14 +155,57 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 	}
 }
 
+// Finish attaching captures and recording verdicts before the gatherer's first delivery pass can see waiting runs.
+func gathererTestSettledHistory(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	repo, base := captureTestRepo(t)
+	st := epicTestStore(t)
+	gathererTestEpicIn(t, st, repo, base)
+	gathererTestHistory(t, st, repo, base)
+	return st, base
+}
+
+func TestGathererSettledHistory(t *testing.T) {
+	t.Parallel()
+	st, _ := gathererTestSettledHistory(t)
+	ctx := t.Context()
+	open, err := st.OpenBriefs(ctx, gathererTestEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openIDs []string
+	for _, brief := range open {
+		openIDs = append(openIDs, brief.ID)
+	}
+	g := gathererTestRunner(t, st, &gathererTestSteps{}, &captureTestDeliveries{}, gathererTestRoles)
+	judged, err := g.judgedRuns(ctx, gathererTestEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := g.earlierJudged(ctx, judged, "R1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settled []string
+	for _, prior := range earlier {
+		settled = append(settled, prior.run.ID)
+	}
+	t.Logf("%d settled R1 judgments %v, open historical briefs %v", len(settled), settled, openIDs)
+	if len(openIDs) != 0 {
+		t.Errorf("want no historical waiting brief, got open briefs %v", openIDs)
+	}
+	want := []string{"judged-1", "judged-2", "judged-3", "judged-4", "judged-5"}
+	if !slices.Equal(settled, want) {
+		t.Errorf("R1 history = %v, want %v without judged-other or unjudged", settled, want)
+	}
+}
+
 // TestGathererDeliversTheEarlierJudgedRunsWithABrief files a brief of R1 while the gatherer runs, over an epic that
 // holds judged runs of R1. The text delivered for it holds its block under its commit, then the same earlier judged
 // runs a prompt lists, and the runners follow them.
 func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	t.Parallel()
-	repo, base := captureTestRepo(t)
-	st := epicTestStore(t)
-	gathererTestEpicIn(t, st, repo, base)
+	st, base := gathererTestSettledHistory(t)
 	gathererTestAddBrief(t, st, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
 	steps := &gathererTestSteps{}
 	deliveries := &captureTestDeliveries{}
@@ -169,7 +213,6 @@ func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 
 	g.Wake(t.Context(), gathererTestEpic)
 	waittest.UntilIdle(t, g.idle, "the gatherer watches its step", func() bool { return steps.subscriptions() == 1 })
-	gathererTestHistory(t, st, repo, base)
 	gathererTestAddBrief(t, st, "brief-2", base, []string{"/bin/sh", "-c", "cat marker"})
 	g.Wake(t.Context(), gathererTestEpic)
 	waittest.UntilIdle(
