@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -562,39 +561,11 @@ func originFile(ctx context.Context, host hostexec.Host, root, name, rel string)
 }
 
 func shellProcess(ctx context.Context, host hostexec.Host, pid int) (string, int64, error) {
-	if pid <= 0 {
-		return "", 0, ErrFleetRoute
-	}
-	dir := fmt.Sprintf("/proc/%d", pid)
-	start := func() (int64, error) {
-		data, err := host.ReadFile(ctx, dir+"/stat")
-		if err != nil {
-			return 0, ErrFleetRoute
-		}
-		end := bytes.LastIndexByte(data, ')')
-		fields := strings.Fields(string(data[end+1:]))
-		if end < 0 || len(fields) <= 19 || fields[0] == "Z" {
-			return 0, ErrFleetRoute
-		}
-		ticks, err := strconv.ParseInt(fields[19], 10, 64)
-		if err != nil || ticks <= 0 {
-			return 0, ErrFleetRoute
-		}
-		return ticks, nil
-	}
-	before, err := start()
-	if err != nil {
-		return "", 0, err
-	}
-	cwd, err := host.EvalSymlinks(ctx, dir+"/cwd")
+	cwd, start, err := hostexec.ProcessDirectory(ctx, host, pid)
 	if err != nil {
 		return "", 0, ErrFleetRoute
 	}
-	after, err := start()
-	if err != nil || before != after {
-		return "", 0, ErrFleetRoute
-	}
-	return cwd, before, nil
+	return cwd, start, nil
 }
 
 func (w *workAuthority) host(name string) string {
