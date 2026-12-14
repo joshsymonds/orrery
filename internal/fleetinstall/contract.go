@@ -47,7 +47,8 @@ type Destination struct {
 // and each advertisement. A failed check exposes no partial identity.
 func (d Destination) Status(ctx context.Context) (fleet.Authority, fleet.ExecutionPins, fleet.OwnerStatus, error) {
 	refuse := func(err error) (fleet.Authority, fleet.ExecutionPins, fleet.OwnerStatus, error) {
-		return fleet.Authority{}, fleet.ExecutionPins{}, fleet.OwnerStatus{}, fmt.Errorf("destination unavailable: %w", err)
+		failure := fmt.Errorf("destination unavailable: %w", err)
+		return fleet.Authority{}, fleet.ExecutionPins{}, fleet.OwnerStatus{}, failure
 	}
 	if !d.complete() {
 		return refuse(errors.New("incomplete local installation"))
@@ -64,10 +65,10 @@ func (d Destination) Status(ctx context.Context) (fleet.Authority, fleet.Executi
 	if err != nil || !fleetinventory.SameBinding(host, status.Authority) {
 		return refuse(errors.New("owner identity unavailable or changed"))
 	}
-	if err := pins.Check(status, d.Authority.Clock.Now(), fleettransport.ProtocolVersion); err != nil {
+	if err = pins.Check(status, d.Authority.Clock.Now(), fleettransport.ProtocolVersion); err != nil {
 		return refuse(err)
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return refuse(err)
 	}
 	return host, pins, status, nil
