@@ -909,7 +909,8 @@ func hwlNoExitRecord(t *testing.T) {
 	}
 	const session = "hwl-orphan"
 	held, err := host.Launch(t.Context(), hostexec.Launch{
-		Session: session, StateDir: stateDir, Path: "/bin/sh", Args: []string{"-c", "sleep 60"}, Dir: dir,
+		Session: session, StateDir: stateDir, Path: "/bin/sh", Dir: dir,
+		Args: []string{"-c", "echo $$ > ready && exec sleep 60"},
 	})
 	if err != nil {
 		t.Fatalf("Launch on %s: %v", hwlHost, err)
@@ -918,16 +919,41 @@ func hwlNoExitRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("holder dir of %s: %v", session, err)
 	}
-	hwlKillWithoutRecord(t, holderPath)
+	ended := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = held.Wait()
+		close(ended)
+	}()
+	finished := func() bool { return isClosed(ended) }
+	hwlKillWithoutRecord(t, holderPath, finished, func(child int) bool {
+		follow := rig.fleet.LastDelivered(t, hwlHost, "follow").GetFollow()
+		if !follow.GetGate() || follow.GetHolderDir() != holderPath || rig.fleet.CarryOuts(t, hwlHost, "follow") == 0 {
+			return false
+		}
+		if got := gateWaitFile(t, filepath.Join(dir, "ready"), ended); got != strconv.Itoa(child) {
+			t.Fatalf("direct child reported pid %q, want %d", got, child)
+		}
+		t.Logf("direct gate follow delivered and started before loss on %s, child %d ready", hwlHost, child)
+		return true
+	})
+	<-ended
 	var noRecord *holder.NoExitRecordError
-	if err := held.Wait(); !errors.As(err, &noRecord) || noRecord.Host != hwlHost {
-		t.Fatalf("Wait of the launched holder = %v, want a NoExitRecordError naming %s", err, hwlHost)
+	if !errors.As(waitErr, &noRecord) || noRecord.Host != hwlHost {
+		t.Fatalf("Wait of the launched holder = %v, want a NoExitRecordError naming %s", waitErr, hwlHost)
 	}
+	t.Logf("direct Wait returned NoExitRecordError on %s: %v", noRecord.Host, waitErr)
 
-	id, _ := rig.hwlStep(t, "STALL")
-	hwlKillWithoutRecord(t, rig.hwlHolder(t, id))
+	id, stepDir := rig.hwlStep(t, "STALL")
+	hwlKillWithoutRecord(t, rig.hwlHolder(t, id), engineOf(rig.m).finished, func(child int) bool {
+		if rig.fleet.FollowDeliveries(t, hwlHost, id) == 0 || stdinLinesWith(t, stepDir, "STALL") == 0 {
+			return false
+		}
+		t.Logf("managed follow for %s delivered before loss on %s, child %d read STALL", id, hwlHost, child)
+		return true
+	})
 	const reason = "its holder ended with no exit record on " + hwlHost
-	waitHistory(
+	history := waitHistory(
 		t,
 		engineOf(rig.m),
 		rig.path,
@@ -937,18 +963,37 @@ func hwlNoExitRecord(t *testing.T) {
 			return h.State == "lost" && h.Reason == reason
 		},
 	)
+	t.Logf("managed state %s, reason %q", history.State, history.Reason)
 	rig.hwlDialed(t)
 }
 
-// hwlKillWithoutRecord kills the holder whose directory is dir, then its child, once the holder has recorded the child. The
-// holder is killed first, so it cannot write an exit record when its child ends.
-func hwlKillWithoutRecord(t *testing.T, dir string) {
+// hwlKillWithoutRecord waits for the live follow and its child. Kill the holder first so it cannot record the child's exit.
+func hwlKillWithoutRecord(t *testing.T, dir string, finished func() bool, ready func(int) bool) {
 	t.Helper()
+	// A failed readiness check must not leave either process behind.
+	defer func() {
+		if t.Failed() {
+			if err := holder.Kill(t.Context(), dir); err != nil {
+				t.Errorf("clean up holder in %s: %v", dir, err)
+			}
+			if err := holder.StopOrphan(t.Context(), dir); err != nil {
+				t.Errorf("clean up child in %s: %v", dir, err)
+			}
+		}
+	}()
 	var pids holder.Pids
-	waittest.Until(t, nil, "the holder in "+dir+" records its child", func() bool {
+	waittest.UntilIdle(t, finished, "the holder in "+dir+" records its child", func() bool {
 		var err error
 		pids, err = holder.ReadPids(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("read holder pids in %s: %v", dir, err)
+		}
 		return err == nil
+	})
+	waittest.UntilIdle(t, finished, "live follow and child in "+dir, func() bool {
+		requireProcessRunning(t, pids.Holder)
+		requireProcessRunning(t, pids.Child)
+		return ready(pids.Child)
 	})
 	if err := syscall.Kill(pids.Holder, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill holder %d: %v", pids.Holder, err)
@@ -958,4 +1003,5 @@ func hwlKillWithoutRecord(t *testing.T, dir string) {
 	}
 	requireGone(t, pids.Holder)
 	requireGone(t, pids.Child)
+	t.Logf("holder %d and child %d gone", pids.Holder, pids.Child)
 }
