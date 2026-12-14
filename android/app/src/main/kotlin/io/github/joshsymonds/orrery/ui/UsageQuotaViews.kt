@@ -143,8 +143,10 @@ private fun AccountBand(quota: QuotaPresentation) {
     }
     for ((provider, group) in accounts.groupBy { it.identity.provider }) {
         val codex = provider == "codex"
-        val columns = if (codex) codexColumns else USAGE_COLUMNS
-        val weight = USAGE_COLUMNS.size.toFloat() / columns.size
+        val columns = (if (codex) codexColumns else USAGE_COLUMNS).filter { column ->
+            group.any { row -> row.windows.any { it.key.claim == column.claim } }
+        }
+        val weight = USAGE_COLUMNS.size.toFloat() / columns.size.coerceAtLeast(1)
         val gap = Arrangement.spacedBy(OrreryTokens.Space.four)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
             Text(provider.replaceFirstChar { it.titlecase() }, Modifier.weight(2f), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)

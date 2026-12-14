@@ -151,6 +151,18 @@ function accountName(row: Extract<QuotaRowView, { kind: "account" }>, view: Quot
   return [row.label, (duplicate || !row.label) && row.accountKey.slice(-8)].filter(Boolean).join(" · ");
 }
 
+const quotaColumns = {
+  claude: [
+    { claim: "5h", label: "5h", hue: "d5" },
+    { claim: "7d", label: "7d", hue: "d7" },
+    { claim: "7d_oi", label: "Fable", hue: "fb" },
+  ],
+  codex: [
+    { claim: "primary", label: "Primary", hue: "d5" },
+    { claim: "secondary", label: "Secondary", hue: "d7" },
+  ],
+};
+
 function AccountBand({ view }: { view: QuotaView }): JSX.Element {
   const accounts = view.rows.filter(row => row.kind === "account");
   return (
@@ -159,34 +171,35 @@ function AccountBand({ view }: { view: QuotaView }): JSX.Element {
       {Array.from(new Set(accounts.map(row => row.provider)), provider => {
         const group = accounts.filter(row => row.provider === provider);
         const claude = provider === "claude";
-        const claims = claude ? ["5h", "7d", "7d_oi"] : ["primary", "secondary"];
+        const columns = (claude ? quotaColumns.claude : quotaColumns.codex).filter(column =>
+          group.some(row => row.windows.some(w => w.claim === column.claim)));
         return (
-          <span key={provider} class={claude ? "quota-group" : "quota-group codex"}>
+          <span key={provider} class={`quota-group ${provider}`} data-columns={columns.length}>
             <span class="quota-head">
               <span>{providerName(provider)}</span>
-              {claims.map((claim, i) => (
-                <span key={claim} class={windowHues[i]}>{claude ? ["5h", "7d", "Fable"][i] : ["Primary", "Secondary"][i]}</span>
+              {columns.map(({ claim, label, hue }) => (
+                <span key={claim} class={hue}>{label}</span>
               ))}
               <span>Resets</span>
             </span>
             {group.map(row => {
-              const windows = claims.map(claim => row.windows.find(w => w.claim === claim));
-              const reset = windows[claude ? 1 : 0]?.reset;
+              const reset = row.windows.find(w => w.claim === (claude ? "7d" : "primary"))?.reset;
               return (
                 <span class="quota-row" key={row.key}>
                   <strong class={row.isDefault || row.current ? "active" : ""} title={quotaName(row, view)}>
                     {accountName(row, view)}
                     {markers(row) && <small>{markers(row)}</small>}
                   </strong>
-                  {windows.map((w, i) => {
-                    if (!w) return <span key={claims[i]} class="quota-empty">—</span>;
+                  {columns.map(({ claim, hue }) => {
+                    const w = row.windows.find(window => window.claim === claim);
+                    if (!w) return <span key={claim} class="quota-empty">—</span>;
                     const percent = quotaPercent(w);
                     const level = w.limited ? "crit" : percent === null ? "" : levelOf(percent);
                     const duration = claude ? "" : w.label.split(" ")[1];
                     const reading = percent !== null ? percent + "%" : w.freshness === "Expired" ? "Expired" :
                       w.freshness === "No reading yet" ? "—" : w.status ?? "—";
                     return (
-                      <span key={w.claim} class={`quota-window uv ${windowHues[i]} ${level}`} title={value(w, false)}>
+                      <span key={w.claim} class={`quota-window uv ${hue} ${level}`} title={value(w, false)}>
                         <span class="v">{duration && duration + " "}{reading}</span>
                         {percent !== null && <span class="bar"><i style={{ width: `${percent}%` }} /></span>}
                         {w.freshness === "Stale" && <small>Stale</small>}

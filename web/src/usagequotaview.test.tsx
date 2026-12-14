@@ -62,6 +62,21 @@ function page(t: TestContext) {
   return { root, get };
 }
 
+test("QuotaView: unreported columns follow the identified group", async (t) => {
+  const { root, get } = page(t);
+  const show = (rows: QuotaRowView[]) => act(() => {
+    render(<UsageBand quota={{ mode: "Complete", rows }} now={now} spend={null} onOpen={noop} onAccounts={noop} />, root);
+  });
+  await show([{ ...max, windows: max.windows.slice(1) }, { ...work, windows: work.windows.slice(0, 1) },
+    { ...source, windows: work.windows }]);
+  assert.equal(get(".quota-head").textContent, "Claude7dFableResets");
+  assert.equal(get(".codex .quota-head").textContent, "CodexPrimaryResets");
+  assert.deepEqual(Array.from(root.querySelectorAll<HTMLElement>(".bar i"), bar => bar.style.width), ["30%", "21%", "36%"]);
+  await show([max, work]);
+  assert.equal(get(".quota-head").textContent, "Claude5h7dFableResets");
+  assert.equal(get(".codex .quota-head").textContent, "CodexPrimarySecondaryResets");
+});
+
 test("QuotaView: five accounts stay five when eleven paths lack identity", async (t) => {
   const { root, get } = page(t);
   const accounts = ["Max", "Studio", "Personal", "Team"].map(label => ({

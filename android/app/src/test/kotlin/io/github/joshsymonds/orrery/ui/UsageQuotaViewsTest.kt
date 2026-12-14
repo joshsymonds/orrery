@@ -72,6 +72,20 @@ class UsageQuotaViewsTest {
         inside(tag, hasText(text)).performScrollTo().assertIsDisplayed()
 
     @Test
+    fun unreportedColumnsFollowTheIdentifiedGroup() {
+        val weekly = max.copy(windows = max.windows.drop(1))
+        val primary = work.copy(windows = work.windows.take(1))
+        val rows = mutableStateOf(listOf(weekly, primary, unknown.copy(windows = work.windows)))
+        rule.setContent {
+            SnapshotQuotaViews.Band(QuotaPresentation(QuotaMode.Complete, rows = rows.value), null, {})
+        }
+        for (head in listOf("5h", "Secondary")) rule.onAllNodesWithText(head, useUnmergedTree = true).assertCountEquals(0)
+        for (head in listOf("7d", "Fable", "Primary")) rule.onNodeWithText(head, useUnmergedTree = true).assertIsDisplayed()
+        rows.value = listOf(max, work)
+        for (head in listOf("5h", "Secondary")) rule.onNodeWithText(head, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun quotaCardsStackAndKeepEachWindowReadable() {
         val other = work.copy(identity = work.identity.copy(key = "k2"), isDefault = null)
         val rows = listOf(max, work, other, unknown)
