@@ -89,12 +89,9 @@ func (a *DestinationAuthority) Authorize(ctx context.Context, frame *wire.Frame)
 	return access.Policy, err
 }
 
-func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (Access, Grant, error) {
-	id, err := identifyWorker(ctx, a)
-	if err != nil || !completeFence(frame.Fence) {
-		return Access{}, Grant{}, errWorkerAuthority
-	}
-	key := ownerKey(frame.Fence)
+func (a *DestinationAuthority) readEvidence(ctx context.Context, fence *wire.Fence) (OwnerEvidence, error) {
+	key := ownerKey(fence)
+	var err error
 	var evidence OwnerEvidence
 	if a.Evidence != nil {
 		evidence, err = a.Evidence(ctx, key)
@@ -102,10 +99,24 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		evidence.Intent, err = a.Lookup(ctx, key)
 	}
 	intent := evidence.Intent
-	if err != nil || !proto.Equal(intent.Plan.Fence, frame.Fence) || !linkedSourceGrant(intent.Grant) ||
-		!supportedRequest(intent.Grant.Request) || !matchesGrant(intent.Grant, frame.Fence) {
+	if err != nil || !proto.Equal(intent.Plan.Fence, fence) || !linkedSourceGrant(intent.Grant) ||
+		!supportedRequest(intent.Grant.Request) || !matchesGrant(intent.Grant, fence) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	return evidence, nil
+}
+
+func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (Access, Grant, error) {
+	id, err := identifyWorker(ctx, a)
+	if err != nil || !completeFence(frame.Fence) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
+	key := ownerKey(frame.Fence)
+	evidence, err := a.readEvidence(ctx, frame.Fence)
+	if err != nil {
+		return Access{}, Grant{}, err
+	}
+	intent := evidence.Intent
 	access, err := a.Site.Current(ctx, intent.Grant, intent.Route)
 	if err != nil || !localBinding(id, access, intent) || !freshRoute(access, a.Clock.Now()) ||
 		!localPolicy(intent, access) {
@@ -372,27 +383,35 @@ func (o *destinationOwner) serve(ctx context.Context, file *os.File, fence *wire
 	o.handshake(ctx, file, fence, digest, local)
 }
 
+// A control request ends here. Only a fenced Inspect can begin a work session.
+func (o *destinationOwner) remoteSession(ctx context.Context, file *os.File) (*wire.Fence, string) {
+	var prefix [4]byte
+	if _, err := io.ReadFull(file, prefix[:]); err != nil {
+		return nil, ""
+	}
+	if string(prefix[:]) == ownerPrefix {
+		if o.auth.service != nil {
+			o.auth.service.control(ctx, file)
+		}
+		return nil, ""
+	}
+	request, err := ReadFrame(io.MultiReader(bytes.NewReader(prefix[:]), file))
+	var pin [64]byte
+	if err != nil || request.GetInspect() == nil {
+		return nil, ""
+	}
+	if _, err = io.ReadFull(file, pin[:]); err != nil {
+		return nil, ""
+	}
+	return request.Fence, string(pin[:])
+}
+
 func (o *destinationOwner) handshake(ctx context.Context, file *os.File, fence *wire.Fence, digest string, local bool) {
 	if !local {
-		var prefix [4]byte
-		if _, err := io.ReadFull(file, prefix[:]); err != nil {
+		fence, digest = o.remoteSession(ctx, file)
+		if fence == nil {
 			return
 		}
-		if string(prefix[:]) == ownerPrefix {
-			if o.auth.service != nil {
-				o.auth.service.control(ctx, file)
-			}
-			return
-		}
-		request, err := ReadFrame(io.MultiReader(bytes.NewReader(prefix[:]), file))
-		var pin [64]byte
-		if err != nil || request.GetInspect() == nil {
-			return
-		}
-		if _, err = io.ReadFull(file, pin[:]); err != nil {
-			return
-		}
-		fence, digest = request.Fence, string(pin[:])
 	}
 	hello, err := ReadFrame(file)
 	if err != nil || hello.GetHello() == nil || o.check(ctx, fence, digest, local) != nil {
