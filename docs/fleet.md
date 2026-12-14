@@ -543,23 +543,22 @@ visible stop, not an empty list, permission to spend, or a reason to fall throug
 
 ### Daemon boundary and recovery
 
-Until R9, `orreryd` explicitly selects the shipped private class adapter in `productionFleetInputs`. After a
-successful restore with no protected slot and no managed inputs, the one fleet Warden can list, launch under a
-holder and retire a named instance through the configured class. A fresh list and outstanding launches count
-against `most`. The private launcher, reach, time limit, spot-only and budget guards are unchanged. Fixed hosts
-keep their ordinary loss path. Startup logs which adapter is in use.
+`capacityInputs.Provider` is the daemon's `FleetFactories.Provider` factory. It prepares the protected slot without
+creating a broker or contacting the provider. Only the historical coexistence fixture enables the old class launch
+path. The old service constructor supplies no provider facts: it can recover holders but cannot buy or retire by
+name. No option, environment variable, role or project selects a mode. Missing authority leaves unrelated fixed
+routes intact. A private class file alone establishes neither a slot key nor permission.
 
-A missing controller does **not** select that adapter. Empty `capacityInputs` or partial managed inputs without
-a slot leave Warden in observation only: list and recover holders, but only wait, tell and report are offered.
-Even a forged result cannot launch or retire. No option, environment variable, role or project selects a mode.
-
-Cutover replaces the pre-cutover selection with all three private inputs to `sessionHost.startFleet`, not a second launcher:
+The installation must supply these independent private inputs, not a second launcher:
 
 - `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
   existing budget and `InventoryReader` with independent worker and incarnation bindings;
 - `facts`: the authorized `CapacityObserver` with the coverage, identity, freshness, occupants, billing, permission
   and shutdown evidence below;
-- `guard`: the existing serialized provider `CapacityGuard` covering the actual effect, not just a preflight.
+- `guard`: the existing serialized provider `CapacityGuard` covering the actual effect, not just a preflight;
+- `destruction`: for transport disposal after interruption, independent authenticated evidence for that exact
+  machine and incarnation. The adapter checks a durable fence in this slot and fresh proof; transport checks the
+  evidence reference. Without both, keep residue unresolved. A fence by itself is not a disposal receipt.
 
 The daemon supplies its store, grants broker, time and wake relay. It takes list, held launch, limit and retire only
 from the private class loaded against the hosts file. The resolver is the existing one on vermissian; holder state
@@ -567,13 +566,12 @@ is under the daemon state directory's `fleet-launches/holders`. The adapter matc
 after verification the journal and barrier index the occupant by provider ID and keep the route in `Target.Name`.
 No new executor, worker, provider access or credential is installed here.
 
-At startup restore stored hosts and grants, reclaim the capacity journal and close the broker barrier on the saved
-identity and fences before giving out pools. A saved binding overrides the pre-cutover selection even if private
-inputs disappear: it protects the slot but cannot supply authority. A conflicting or unreadable binding closes
-launched classes and reports the error in broker status; control stays available. Before relaying pending wakes,
-take up legacy holders and, for a managed slot, recover reserved sessions, resample ownership including outstanding
-attempts, leases and collection holds, and restore Warden's due look. Failed instance or grant restoration disables
-legacy effects; failed pre-cutover holder recovery closes launched classes. Repair the fault and restart.
+After grant restore, `Protect` restores stored instances and closes the barrier on the saved identity and fences
+on that same broker before attempt recovery. A saved binding still protects the slot if private inputs disappear;
+it cannot supply authority. A conflicting or unreadable binding closes launched classes and reports the error in
+broker status. Before driving even a queued ruling, take up legacy holders and, for a managed slot, recover reserved
+sessions, resample ownership including outstanding attempts, leases and collection holds, and restore Warden's due
+look. Do not publish a partially restored controller. Repair the fault and restart.
 
 On a protected class an unverified legacy end keeps its placeholder and evidence: reconcile that reservation
 against private records before releasing it. Do not delete a reservation or slot to recover availability. Restore
@@ -651,8 +649,10 @@ the pending operation or otherwise the owning launch (`CoveredOperation`), all o
 covered absence is an affirmative statement about the whole slot. Coverage must exclude a delayed effect even from a
 controller paused between reservation and dispatch. `Guard` must serialize with the provider, including external actors,
 reject obsolete operations and enforce the same spot, budget, shutdown and identity bounds through the effect. Its
-callback rechecks the list and private facts under that protection. A controller lock, a successful command or a recent
-list is no substitute. Leave these dependencies unset where unavailable; do not invent proof from the existing list.
+callback checks the exact latest intent, closed broker revision and both sets of owners, then rechecks the list,
+private class (including argv and limit) and authenticated facts under that protection. A changed balance or hourly
+quote needs fresh judgment before purchase or reuse. A controller lock, a successful command or a recent list is
+no substitute. Leave these dependencies unset where unavailable; do not invent proof from the existing list.
 
 The adapter uses only the class list, held launch with its configured limit, and retire with the verified name appended.
 It detaches rather than waiting under a controller lock. On the next check it can reattach the reserved session; a live

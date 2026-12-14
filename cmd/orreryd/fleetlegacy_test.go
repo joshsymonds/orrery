@@ -100,6 +100,11 @@ func startLegacyFleet(s *spotTest, routing hostexec.Map) {
 	ctx, dir := s.t.Context(), filepath.Dir(s.path)
 	s.h = &sessionHost{controllerHosts: routing, intervals: s.clock}
 	s.h.startFleet(ctx, classesWiringHost, s.st, dir, getenv, productionFleetInputs(), s.logger)
+	if s.h.legacyFleet || s.h.capacity != nil || s.h.pools == nil || s.h.broker.Status().ClassesErr != "" {
+		s.t.Fatal("expected an unbound, observation-only production start")
+	}
+	// Explicit historical fixture, not a fallback selectable by private inputs.
+	s.h.legacyFleet = true
 	s.h.startFleetWarden(ctx, s.st, s.steps, wardenOwner{logger: s.logger}, classesWiringHost, dir,
 		func(context.Context) (string, error) { return fleetWiringHome, nil }, getenv, s.clock.After, s.logger)
 }

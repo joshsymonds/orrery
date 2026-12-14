@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"reflect"
 
 	"github.com/joshsymonds/orrery/internal/clock"
@@ -243,13 +244,20 @@ func (c *fleetCutover) restore(ctx context.Context, controller *RuledController,
 		return fmt.Errorf("restore fleet slot: %w", err)
 	}
 	cfg.Driver.ObserveOnly, cfg.Driver.Capacity, cfg.Driver.CapacitySlot = true, nil, ""
-	if launcher := provider.Launcher; launcher != nil && launcher.Authority.Slot != "" &&
-		!missingFleetPort(launcher.Authority.Inventory) && !missingFleetPort(launcher.Facts) && launcher.Guard != nil {
+	if c.ports.StateDir != "" {
+		cfg.Driver.LaunchDir = filepath.Join(c.ports.StateDir, "fleet-launches")
+	}
+	if launcher := provider.Launcher; launcher != nil && launcher.Authority.Slot != "" {
+		// Even with no permission, reconcile reserved sessions and retain
+		// legacy placeholders. Neither a missing guard nor an absent worker
+		// binding can delegate this class to the names-only reconciler.
+		cfg.Driver.ManagedClass, cfg.Driver.LaunchDir = launcher.Authority.Class.Name, launcher.LaunchDir
 		cfg.Driver.Capacity = &CapacityController{
 			Authority: launcher.Authority, Observer: launcher, Provider: launcher, Signals: provider.Signals,
 			Barrier: controller.Broker, Journal: c.ports.Store,
 		}
-		cfg.Driver.ObserveOnly, cfg.Driver.CapacitySlot = false, launcher.Authority.Slot
+		cfg.Driver.CapacitySlot = launcher.Authority.Slot
+		cfg.Driver.ObserveOnly = !launcher.CanBind()
 	}
 	managed := controller.Managed
 	if err := c.recovery.Restore(ctx, managed.Transport); err != nil {
