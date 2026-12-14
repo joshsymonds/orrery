@@ -1,0 +1,21 @@
+html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent; }
+.desktop-surface, .desktop-panel {
+  position: relative; isolation: isolate; min-width: 0; min-height: 0; height: 100%; overflow: hidden;
+}
+.desktop-surface { flex: 1; }
+.desktop-panel { display: flex; flex-direction: column; }
+.desktop-surface[data-exposed] .desktop-panel { width: 58%; }
+.desktop-surface[data-exposed="conv"] .desktop-panel { margin-left: auto; }
+.desktop-field, .desktop-tint { position: absolute; inset: 0; overflow: hidden; }
+.desktop-tint { background: var(--o-surface-page); pointer-events: none; }
+.desktop-options, .desktop-content { position: relative; min-height: 0; }
+.desktop-options {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--o-space-8);
+  padding: var(--o-space-4) var(--o-space-8);
+}
+.desktop-options input { appearance: auto; width: min(22%, 14ch); }
+.desktop-content { flex: 1; overflow: auto; }
+.desktop-surface[data-exposed="conv"] > .desktop-field { right: 58%; }
+.desktop-surface[data-exposed="pane"] > .desktop-field { left: 58%; }
+.desktop-surface .read.held { background: transparent; }
+.desktop-surface .reader .t > .body { background: var(--o-surface-page); }
