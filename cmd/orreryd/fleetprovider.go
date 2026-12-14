@@ -85,6 +85,7 @@ func (inputs capacityInputs) prepare(ctx context.Context, install enginehost.Fle
 		head = fleet.CapacitySnapshot{}
 	}
 	class, _ := classNamed(classes, head.Class)
+	bindSpotReader(&inputs, install, class)
 	binding := &privateCapacity{install: install, inputs: inputs, class: class}
 	provider := enginehost.FleetProvider{
 		Signals: enginehost.CapacitySignals{Now: install.Clock.Now, Publish: binding.publish},
@@ -113,6 +114,9 @@ func (inputs capacityInputs) prepare(ctx context.Context, install enginehost.Fle
 	launcher.Authority.Class.BudgetUSD, launcher.Authority.Class.Most = &budget, &most
 	launcher.Authority.Class.Reach = slices.Clone(class.Reach)
 	launcher.Facts, launcher.Guard = binding, binding.guard
+	if inputs.source != nil {
+		launcher.BeforeIssue = binding.beforeIssue
+	}
 	if inputs.destruction != nil {
 		provider.Destruction = binding
 	}
@@ -146,8 +150,8 @@ func (p *privateCapacity) ObserveCapacity(
 	return obs, nil
 }
 
-// Never substitute a daemon mutex for this call. The provider owns exclusion
-// through the actual effect (including a detached launch or lost reply).
+// The journal reserves this slot across disconnects. Manual users of the
+// launcher do not participate in the controller barrier.
 func (p *privateCapacity) guard(ctx context.Context, op fleet.CapacityOperation, issue func() error) error {
 	if p.broker == nil || ctx.Err() != nil {
 		return fleet.ErrCapacityUnavailable
@@ -158,6 +162,19 @@ func (p *privateCapacity) guard(ctx context.Context, op fleet.CapacityOperation,
 		}
 		return issue()
 	})
+}
+
+// The inventory read may itself have taken time. Recheck the journal and
+// broker after it, and veto a purchase if an independent caller has already
+// occupied the slot. The remote launcher compares retirement coordinates.
+func (p *privateCapacity) beforeIssue(ctx context.Context, op fleet.CapacityOperation) bool {
+	if op.Action != fleet.CapacityRetire {
+		names, err := (enginehost.LauncherLister{Hosts: p.install.Hosts}).List(ctx, p.class)
+		if err != nil || len(names) != 0 {
+			return false
+		}
+	}
+	return enginehost.CurrentCapacityIntent(ctx, p.install.Store, p.broker, op)
 }
 
 // A transport failure is not a destruction receipt. Require both a controller
@@ -190,4 +207,23 @@ func (p *privateCapacity) fenced(ctx context.Context, machine *fleetv1.FleetMach
 	head := history.Entries[len(history.Entries)-1].After
 	return head.Class == p.class.Name && head.Launcher == p.class.Launcher && slices.ContainsFunc(head.Fenced,
 		func(id fleet.CapacityIdentity) bool { return id.ProviderID != "" && proto.Equal(id.Machine, machine) })
+}
+
+func bindSpotReader(inputs *capacityInputs, install enginehost.FleetInstallation, class hosts.Class) {
+	if source := inputs.source; source != nil && inputs.guard != nil && inputs.authority.Class.BudgetUSD != nil &&
+		reflect.DeepEqual(source.Class, class) && install.Hosts != nil {
+		host, hostErr := install.Hosts.Host(class.Launcher)
+		if hostErr == nil && host != nil {
+			reader := &spotAuthority{
+				spotSource: *source,
+				Host:       host,
+				Now:        install.Clock.Now,
+				Journal:    install.Store,
+				inventory:  inputs.authority.Inventory,
+				slot:       inputs.authority.Slot,
+				budget:     *inputs.authority.Class.BudgetUSD,
+			}
+			inputs.facts, inputs.destruction = reader, reader
+		}
+	}
 }

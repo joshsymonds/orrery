@@ -614,6 +614,9 @@ func (f *FleetWarden) launch(ctx context.Context, name string) string {
 	if !ok {
 		return fmt.Sprintf("launch refused: class %s is not a launched class", name)
 	}
+	if OperationLauncher(class) {
+		return "launch refused: protected launcher requires a private capacity ruling"
+	}
 	host, err := f.cfg.Hosts.Host(class.Launcher)
 	if err != nil {
 		return fmt.Sprintf("launch refused: launcher %s: %v", class.Launcher, err)
@@ -677,6 +680,9 @@ func (f *FleetWarden) retire(ctx context.Context, instance string) string {
 	class, ok := classNamed(f.cfg.Broker.Status().Classes, board.Machines[i].Class)
 	if !ok {
 		return fmt.Sprintf("retire refused: class %s is not a launched class", board.Machines[i].Class)
+	}
+	if OperationLauncher(class) {
+		return "retire refused: protected launcher requires a private capacity ruling"
 	}
 	host, err := f.cfg.Hosts.Host(class.Launcher)
 	if err != nil {

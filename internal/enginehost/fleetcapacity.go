@@ -28,10 +28,10 @@ type CapacityObserver interface {
 	ObserveCapacity(context.Context, fleet.CapacitySnapshot) (fleet.CapacityObservation, error)
 }
 
-// CapacityProvider is the private launcher boundary. Dispatch must atomically
-// recheck the existing spot, external occupancy, identity and budget guards
-// with the effect. If that is impossible, refuse. Recover only reattaches;
-// a nil receipt means unresolved. Forget may clean up the exact holder only
+// CapacityProvider is the private launcher boundary. Dispatch must
+// recheck spot, observed occupancy, identity and budget before issue.
+// Refuse when those checks are unavailable. Recover only reattaches.
+// A nil receipt means unresolved. Forget may clean up the exact holder only
 // after its redacted receipt commits. No method receives project commands.
 type CapacityProvider interface {
 	Dispatch(context.Context, fleet.CapacityOperation, fleet.CapacityObservation) (*fleet.CapacityReceipt, error)
@@ -489,6 +489,9 @@ func (turn *capacityTurn) sample(ctx context.Context, restore bool, ruling *flee
 	turn.verified = fault == ""
 	if !turn.verified {
 		obs.Slot, obs.Presence = turn.head.Slot, fleet.CapacityUnknown
+		if obs.Occupants == nil && turn.head.Observation != nil {
+			obs.Occupants = turn.head.Observation.Occupants
+		}
 	} else if obs.Presence == fleet.CapacityPresent {
 		// The adapter checks the private route name against the list. The
 		// journal and placement barrier index an authenticated occupant by
@@ -568,7 +571,7 @@ func (turn *capacityTurn) wake(operation, reason string) {
 }
 
 // CurrentCapacityIntent rechecks the insertion and both sets of owners after
-// entering the external provider guard. The latch is still on the revision
+// entering the guard for Orrery-controlled effects. The latch is still on the revision
 // closed to reserve the operation; neither a successor nor a recovered pending
 // operation grants permission to issue. The winner alone calls Dispatch.
 func CurrentCapacityIntent(ctx context.Context, journal fleet.CapacityJournal, barrier grants.CapacityBarrier,

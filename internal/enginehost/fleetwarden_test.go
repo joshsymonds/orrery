@@ -681,3 +681,19 @@ func TestFleetWardenResumeEndsLaunchWhoseHolderIsGone(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetR9_NoLegacyOperationDowngrade(t *testing.T) {
+	f := newFleetWardenTest(t, "")
+	class := f.class
+	class.Launch = []string{"adapter", "launch", class.Name}
+	class.Retire = []string{"adapter", "retire"}
+	class.List = []string{"adapter", "list", class.Name}
+	f.broker.SetClasses([]hosts.Class{class}, "")
+	f.broker.SetInstances(class.Name, []grants.FleetInstance{{Name: "gate-1", State: string(store.FleetHostLive)}}, "")
+	launch := f.warden.launch(t.Context(), class.Name)
+	retire := f.warden.retire(t.Context(), "gate-1")
+	if !strings.Contains(launch, "private capacity ruling") || !strings.Contains(retire, "private capacity ruling") ||
+		len(f.launcher.eventLog()) != 0 {
+		t.Fatalf("legacy dispatch reached protected adapter: %q %q %v", launch, retire, f.launcher.eventLog())
+	}
+}

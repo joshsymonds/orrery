@@ -35,6 +35,7 @@ type CapacityIdentity struct {
 	Generation int64
 	LaunchID   string // owning launch operation
 	ProviderID string
+	Region     string `yaml:"region,omitempty"`
 	Machine    *fleetv1.FleetMachine
 	Name       string
 }
@@ -109,6 +110,9 @@ const (
 // budget and optional billable facts. Coverage identifies the operation and
 // revision whose possible in-flight effects have been resolved, not list time.
 type CapacityObservation struct {
+	// Occupants holds independently observed provider coordinates until
+	// affirmative destruction, including external occupants across restart.
+	Occupants         []string `yaml:"occupants,omitempty"`
 	Slot              CapacitySlot
 	Provider          Provider
 	Target            CapacityIdentity

@@ -608,7 +608,9 @@ func validIntent(prev, next fleet.CapacitySnapshot, op *fleet.CapacityOperation)
 
 func extendsTarget(prior, next fleet.CapacityIdentity) bool {
 	return prior.Generation == next.Generation && prior.LaunchID == next.LaunchID &&
-		(prior.ProviderID == "" || prior.ProviderID == next.ProviderID) && (prior.Machine == nil || proto.Equal(prior.Machine, next.Machine))
+		(prior.Region == "" || prior.Region == next.Region) &&
+		(prior.ProviderID == "" || prior.ProviderID == next.ProviderID) &&
+		(prior.Machine == nil || proto.Equal(prior.Machine, next.Machine))
 }
 
 func corroborated(entry fleet.CapacityEntry) bool {

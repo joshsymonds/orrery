@@ -172,7 +172,10 @@ func (p *spotProvider) Command(_ context.Context, call hostexec.CommandCall) ([]
 	}
 	if p.guarded == nil || p.guarded.Action != fleet.CapacityRetire || p.box.Machine == nil || p.foreign ||
 		p.guarded.Target.ProviderID != p.box.ProviderID || !proto.Equal(p.guarded.Target.Machine, p.box.Machine) ||
-		!slices.Equal(call.Argv, []string{"retire-gate", p.box.Name}) {
+		!slices.Equal(
+			call.Argv,
+			[]string{"retire-gate", p.box.Name, p.guarded.OperationID, "us-west-2", p.box.ProviderID},
+		) {
 		p.t.Error("foreign or unguarded retirement")
 		return nil, fleet.ErrCapacityUnavailable
 	}
@@ -187,7 +190,10 @@ func (p *spotProvider) Command(_ context.Context, call hostexec.CommandCall) ([]
 
 func (p *spotProvider) Launch(_ context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	if p.guarded == nil || cfg.Session != p.guarded.SessionID || cfg.Path != "launch-gate" ||
-		!slices.Equal(cfg.Args, []string{"--spot-only"}) || cfg.Limit != 900*time.Second || p.occupancy() != 0 {
+		!slices.Equal(
+			cfg.Args,
+			[]string{"--spot-only", p.guarded.OperationID},
+		) || cfg.Limit != 900*time.Second || p.occupancy() != 0 {
 		p.t.Error("overlap or wrong private launch")
 		return nil, fleet.ErrCapacityUnavailable
 	}
@@ -198,6 +204,7 @@ func (p *spotProvider) Launch(_ context.Context, cfg hostexec.Launch) (hostexec.
 	}
 	p.purchases++
 	p.box = p.guarded.Target
+	p.box.Region = "us-west-2"
 	p.box.Name, p.box.ProviderID = "route", fmt.Sprintf("spot-%d", p.purchases)
 	p.box.Machine = &fleetv1.FleetMachine{MachineId: "worker", Incarnation: fmt.Sprintf("boot-%d", p.purchases)}
 	p.occupancy()
