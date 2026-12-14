@@ -92,6 +92,7 @@ type GathererStore interface {
 // path of the worktree of an epic's repository at a commit, and the func that releases it, as Captures.WorktreeAt does; the
 // state argvs of the runners run in it.
 type GatherersConfig struct {
+	Pools      PoolCommands // the same admission path as evidence captures
 	Store      GathererStore
 	Steps      EvidenceSteps
 	Deliver    func(context.Context, DeliverRequest) error
@@ -758,6 +759,9 @@ func (g *Gatherers) briefText(
 	if err != nil {
 		return "", err
 	}
+	if FleetRuled(g.cfg.Pools) {
+		return strings.Join(lines, "\n") + "\n\n" + fleetPlacement, nil
+	}
 	field, err := recordHost(run.Spec.AfterRelease, g.cfg.Controller)
 	if err != nil {
 		return "", err
@@ -954,10 +958,6 @@ func (g *Gatherers) earlierJudged(
 func (g *Gatherers) prompt(
 	ctx context.Context, row store.ChangeRow, open []store.EvidenceRun, asks []gathererAsk,
 ) (string, error) {
-	runners, states, err := g.runnersAt(ctx, row, "")
-	if err != nil {
-		return "", err
-	}
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
 		return "", err
@@ -969,6 +969,13 @@ func (g *Gatherers) prompt(
 	texts := make([]string, 0, len(asks))
 	for _, ask := range asks {
 		texts = append(texts, ask.text)
+	}
+	if FleetRuled(g.cfg.Pools) {
+		return capturePrompt(row.ID, nil, briefs, texts...), nil
+	}
+	runners, states, err := g.runnersAt(ctx, row, "")
+	if err != nil {
+		return "", err
 	}
 	return gathererPrompt(row.ID, runners, states, briefs, texts...), nil
 }
@@ -1027,7 +1034,13 @@ func briefHistoryLines(history store.BriefHistory) []string {
 func gathererPrompt(
 	epic string, runners []ProjectRunner, states map[string]string, briefs []string, asks ...string,
 ) string {
-	lines := make([]string, 0, 4+len(briefs)+2*len(asks)+len(runners)+13)
+	return capturePrompt(epic, runnerLines(runners, states), briefs, asks...)
+}
+
+const fleetPlacement = "Warden alone places work. Choose the evidence and estimate its cost; do not select a runner or machine."
+
+func capturePrompt(epic string, legacy, briefs []string, asks ...string) string {
+	lines := make([]string, 0, 4+len(briefs)+2*len(asks)+len(legacy)+13)
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
 			"at one commit, in one phase. Evidence reaches a brief only as a capture: a command orrery runs at a commit, "+
@@ -1050,13 +1063,19 @@ func gathererPrompt(
 			lines = append(lines, ask, "")
 		}
 	}
-	lines = append(lines, runnerLines(runners, states)...)
+	placement := fleetPlacement
+	runnerArg, runnerNote := "", ""
+	if legacy != nil {
+		placement = strings.Join(legacy, "\n")
+		runnerArg, runnerNote = `"runner":"NAME",`, " under the runner (local when runner is left out)"
+	}
 	lines = append(
 		lines,
+		placement,
 		"",
 		"Tools, each reached as the MCP tool of its name or as `orrery tool NAME` with its JSON arguments on stdin:",
-		"  evidence_capture {\"commit\":\"SHA\",\"argv\":[\"ARG\",...],\"briefs\":[\"RUN\",...],\"runner\":\"NAME\","+
-			"\"files\":[\"PATH\",...]}: runs argv at SHA under the runner (local when runner is left out), as a capture "+
+		"  evidence_capture {\"commit\":\"SHA\",\"argv\":[\"ARG\",...],\"briefs\":[\"RUN\",...],"+runnerArg+
+			"\"files\":[\"PATH\",...]}: runs argv at SHA"+runnerNote+", as a capture "+
 			"of each brief RUN it answers, and keeps each file listed. It prints the capture's id. When the capture ends, "+
 			"orrery attaches it to each of those briefs still open, so do not wait for it or attach it yourself.",
 		"  evidence_captures {\"commit\":\"SHA\"}: lists every capture at SHA, from every epic, with its state (queued, "+
@@ -1084,8 +1103,16 @@ func gathererPrompt(
 			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, "+
 			"listed in its \"files\".",
 		"  Run the narrowest command that shows each conclusion.",
-		"  Run a heavy command on the runner whose note favors it.",
-		"  Choose a runner by its state as well as its note, since captures already queued or running on it start later.",
+	)
+	if legacy != nil {
+		lines = append(
+			lines,
+			"  Run a heavy command on the runner whose note favors it.",
+			"  Choose a runner by its state as well as its note, since captures already queued or running on it start later.",
+		)
+	}
+	lines = append(
+		lines,
 		"  An earlier capture at a brief's commit may be attached to that brief when it shows the conclusion; "+
 			"judge that yourself.",
 		"  When an earlier judged run of a brief's item was judged not to show its conclusion because its command "+

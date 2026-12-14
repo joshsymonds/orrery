@@ -110,6 +110,16 @@ func decodeFleetRequest(row sqlcgen.FleetRequest) (*fleetv1.FleetRequest, error)
 // ReadFleetPins looks up the original request by repository, kind and occurrence,
 // never by argv, a mutable ref or a newer reproduction of that work.
 func (s *Store) ReadFleetPins(ctx context.Context, key *fleetv1.FleetWorkKey) (*fleetv1.FleetPins, error) {
+	request, err := s.ReadFleetWork(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return request.Pins, nil
+}
+
+// ReadFleetWork resolves the original immutable request, including its ID,
+// age and all associated keys, from any one durable work key.
+func (s *Store) ReadFleetWork(ctx context.Context, key *fleetv1.FleetWorkKey) (*fleetv1.FleetRequest, error) {
 	row, err := sqlcgen.New(s.read).GetFleetPinnedRequest(ctx, sqlcgen.GetFleetPinnedRequestParams{
 		Repository: key.GetRepository(), WorkKind: int64(key.GetKind()), WorkID: key.GetWorkId(),
 	})
@@ -122,7 +132,7 @@ func (s *Store) ReadFleetPins(ctx context.Context, key *fleetv1.FleetWorkKey) (*
 	}
 	for _, k := range request.Keys {
 		if k.Repository == key.Repository && k.Kind == key.Kind && k.WorkId == key.WorkId {
-			return request.Pins, nil
+			return request, nil
 		}
 	}
 	return nil, fmt.Errorf("fleet work %s does not match request %q", key, row.RequestID)

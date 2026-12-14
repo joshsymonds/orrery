@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -73,6 +75,7 @@ func (n *NodeChecks) prepareCheck(ctx context.Context, gate *gateRun, check stor
 			gate.work.invalid = true
 		} else {
 			gate.Argv = testRunSandboxArgv(sandbox)
+			gate.work.sandbox = &sandbox
 		}
 	}
 	if !ruled {
@@ -185,4 +188,70 @@ func (w *managedWork) matchesWork(checks []store.NodeCheck, id func(int) string)
 			return false
 		}
 	}
+}
+
+// verifyRelease accepts only the running generation and the stored step,
+// including the postcondition and target encoded in its launch wrapper.
+func (w *managedWork) verifyRelease(flow store.EpicFlow, inv FleetInvocation, out *FleetProvenance) error {
+	step := w.release
+	if !sameRelease(inv.Release, step) ||
+		flow.Epic.Phase != store.PhaseReleasing ||
+		!passedCandidate(flow.Releases, inv.Revision) ||
+		!slices.Equal(inv.Launch, w.check.Argv) {
+		return ErrFleetRoute
+	}
+	if step.Source != store.ReleaseSourceContract && step.Source != store.ReleaseSourceProject {
+		return ErrFleetRoute
+	}
+	argv := w.check.Argv
+	if step.Kind == releasestep.KindCommand {
+		argv = step.Params.Run
+	}
+	if !slices.Equal(argv, inv.Argv) {
+		return ErrFleetRoute
+	}
+	proof := w.runningRelease(flow)
+	if proof == nil || inv.Material.Release != nil && *inv.Material.Release != *proof {
+		return ErrFleetRoute
+	}
+	out.Verified.Release = proof
+	out.Privileged = step.Kind == releasestep.KindPushMain || step.Kind == releasestep.KindTag ||
+		releasestep.OnController(step.Kind, step.Params)
+	return nil
+}
+
+func (w *managedWork) runningRelease(flow store.EpicFlow) *store.ReleaseProof {
+	for _, run := range flow.Runs {
+		if run.Kind != "release" || run.Path != w.check.Path || run.State != store.NodeRunning {
+			continue
+		}
+		for i, proof := range store.ReleaseProofs(flow) {
+			if proof.State != store.ReleaseRunning ||
+				!w.matchesWork(
+					flow.Checks,
+					func(k int) string { return store.ReleaseStepRunID(run, flow.Releases, int64(i+1), k) },
+				) {
+				continue
+			}
+			return &proof
+		}
+	}
+	return nil
+}
+
+func sameRelease(offered, stored *store.EpicReleaseStep) bool {
+	return offered != nil && offered.Source == stored.Source &&
+		proto.Equal(releaseStepMessage(*offered), releaseStepMessage(*stored))
+}
+
+// Use the same candidate history as the release interpreter. The epic's
+// earlier integration candidate need not be the head that passed release.
+func passedCandidate(runs []store.ReleaseRun, revision string) bool {
+	replanned := store.LastReplan(runs)
+	for _, run := range slices.Backward(runs) {
+		if run.Part == store.ReleasePartCandidate && run.Passed && run.Attempt > replanned {
+			return revision != "" && run.Head == revision
+		}
+	}
+	return false
 }

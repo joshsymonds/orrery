@@ -14,6 +14,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ShellPools adds trusted controller lookup to the session listener's broker.
@@ -71,6 +72,18 @@ func (s *poolService) shellOffer(ctx context.Context, req grants.Request, afterS
 	arrived := offer.now()
 	in := source.Inputs
 	in.RequestID = id
+	in.Submitted = req.Submitted
+	if in.Checkout.Start > 0 {
+		in.Provenance = signalSubmission(
+			"",
+			"shell",
+			in.Selection.Repository,
+			shellIdentity(req, in.Checkout),
+			req.Command,
+			arrived,
+			req.Submitted,
+		).Provenance
+	}
 	binding := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND, id, arrived, slices.Clone(req.Command))
 	valid := err == nil && source.identifies(req, afterStop)
 	occurrence := &grants.Occurrence{Binding: &binding}
@@ -128,16 +141,21 @@ func (s ShellSource) matches(req grants.Request) bool {
 	old := s.Original
 	if old == nil || old.Fleet == nil || old.Fleet.Binding == nil || old.ClientPID != req.ClientPID ||
 		old.ClientHost != req.ClientHost ||
-		old.Project != req.Project ||
-		!slices.Equal(old.Needs, req.Needs) ||
-		!slices.EqualFunc(
-			old.Pools,
-			req.Pools,
-			pools.Pool.Equal,
-		) {
+		old.Project != req.Project {
 		return false
 	}
-	return s.matchesAttempt(req, old.Fleet.Binding)
+	binding := old.Fleet.Binding
+	if binding.Checkout.Start > 0 {
+		// The broker stores only definitions needed for its reservations.
+		// Check the full original shell request, including unused definitions,
+		// rather than mistaking that projection for what the caller sent.
+		if shellIdentity(req, binding.Checkout) != binding.Provenance.GetEnvironment() {
+			return false
+		}
+	} else if !slices.Equal(old.Needs, req.Needs) || !slices.EqualFunc(old.Pools, req.Pools, pools.Pool.Equal) {
+		return false
+	}
+	return s.matchesAttempt(req, binding) && proto.Equal(req.Submitted, binding.Submitted)
 }
 
 func (s ShellSource) matchesAttempt(req grants.Request, binding *fleet.Binding) bool {
@@ -265,7 +283,8 @@ func shellUse(id string, use fleet.Use, binding *fleet.Binding) bool {
 
 func sameShellUse(use, prior fleet.Use) bool {
 	attempt, previous := use.Attempt, prior.Attempt
-	return attempt.GrantID == previous.GrantID && attempt.AttemptID == previous.AttemptID &&
+	return use.Version == prior.Version && use.Snapshot == prior.Snapshot && attempt.GrantID == previous.GrantID &&
+		attempt.AttemptID == previous.AttemptID &&
 		attempt.LeaseID == previous.LeaseID &&
 		attempt.HolderID == previous.HolderID &&
 		proto.Equal(attempt.Machine, previous.Machine) &&
@@ -273,4 +292,76 @@ func sameShellUse(use, prior fleet.Use) bool {
 		use.Placement.RouteID == prior.Placement.RouteID &&
 		slices.Equal(use.Placement.Members, prior.Placement.Members) &&
 		slices.Equal(use.Placement.DeviceIDs, prior.Placement.DeviceIDs)
+}
+
+func shellIdentity(req grants.Request, c fleet.Checkout) string {
+	return signalIdentity(
+		c.Host,
+		c.Directory,
+		fmt.Sprint(c.PID),
+		fmt.Sprint(c.Start),
+		req.Project,
+		fmt.Sprintf("%#v", req.Pools),
+		fmt.Sprintf("%#v", req.Needs),
+	)
+}
+
+func (w *workAuthority) Lookup(ctx context.Context, listener string, pid int, grant string) (ShellSource, error) {
+	name := w.host(listener)
+	if name == w.Controller && proofPID(ctx) != pid {
+		return ShellSource{}, ErrFleetRoute
+	}
+	host, err := w.Hosts.Host(name)
+	if err != nil {
+		return ShellSource{}, ErrFleetRoute
+	}
+	cwd, start, err := shellProcess(ctx, host, pid)
+	if err != nil {
+		return ShellSource{}, err
+	}
+	repo, err := fleetGit(ctx, host, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ShellSource{}, err
+	}
+	origin, host, err := w.origin(ctx, name, repo)
+	if err != nil {
+		return ShellSource{}, err
+	}
+	rev, err := fleetRevision(ctx, host, cwd, "HEAD")
+	if err != nil {
+		return ShellSource{}, err
+	}
+	in := origin.inputs(repo, rev, fleet.Checkout{Host: name, Directory: cwd, PID: pid, Start: start})
+	if checkErr := verifyCheckout(ctx, host, in.Checkout, in.Selection); checkErr != nil {
+		return ShellSource{}, checkErr
+	}
+	if grant == "" {
+		return ShellSource{Inputs: in}, nil
+	}
+	state, err := w.Store.RestoreFleet(ctx)
+	if err != nil {
+		return ShellSource{}, fmt.Errorf("read shell grant: %w", err)
+	}
+	return w.reclaim(ctx, state, listener, grant, in)
+}
+
+func (w *workAuthority) reclaim(
+	ctx context.Context,
+	state store.FleetRestore,
+	listener, grant string,
+	in FleetInputs,
+) (ShellSource, error) {
+	c := in.Checkout
+	req, use, saved, err := grants.RestoreShell(state, grant, c.Host, c.PID, c.Start)
+	if err != nil {
+		return ShellSource{}, fmt.Errorf("recover shell: %w", err)
+	}
+	req.ClientHost = listener
+	in.RequestID, in.Provenance, in.Prior, in.Submitted = saved.RequestId, saved.Provenance, saved.Prior, saved.Submitted
+	b := in.binding(fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND, saved.RequestId, saved.Arrived.AsTime(), req.Command)
+	if !shellUse(grant, use, &b) || w.Revalidate(ctx, b, saved) != nil {
+		return ShellSource{}, fleet.ErrStaleRuling
+	}
+	req.Fleet = &grants.Occurrence{Binding: &b}
+	return ShellSource{Inputs: in, Original: &req, Prior: use}, nil
 }
