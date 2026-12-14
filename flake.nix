@@ -73,6 +73,8 @@
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
             nativeCheckInputs = [
+              # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
+              pkgs.python3
               pkgs.git
               pkgs.tmux
               pkgs.util-linux
