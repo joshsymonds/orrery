@@ -206,3 +206,46 @@ when no process ran or an exit was unavailable. Inspect member states even on
 zero. Drift or command failure is failed, absent output or test is missing,
 a skipped test or blocked dependency is skipped, and interruption or inability
 to launch is unavailable. Different sibling outcomes produce mixed integrity.
+
+## Replaying the historical comparison
+
+Run the on-demand comparison from the reviewed checkout with the development
+shell. It needs the Git object for HEAD and its tracked declaration.
+
+```sh
+scripts/in-devenv -c 'set -o pipefail; go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run '\''^TestProofCoverage$'\'' ./internal/integration | awk '\''{print} /^--- PASS: TestProofCoverage \(/ {ok=1} END{exit !ok}'\'''
+```
+
+The replay resolves the declaration from Git, builds the dispatcher once and
+invokes discovery and run in separate processes. Compare each bb66c9011
+expected list with the observed IDs and the attempt lines. The latter show
+the manifest digest prefix, batch exit, integrity, artifact count and
+member outcomes. The replay reads the temporary artifacts before cleanup
+and verifies their run, size and SHA256. State 4 means success, 5 failure
+and 7 a missing witness. A mixed batch must preserve its successful siblings.
+
+The historical inventory in `internal/integration/testdata/proofcoverage`
+supplies the old full and changed scopes. A whole run measures filtered
+atomic coverage. A changed run over every Go package still supplies only
+selected race, lint, sockets and budget. Budget lines replace the repeated
+console tail. The project scan exercises the current release test name
+with ordered push-main, tag and three command kinds. The changed script
+cases exercise the two readers absent from full check.
+
+All candidate trees are temporary local modules with local tags. Go
+compilation, lint, race, CPU reporting, coverage, sqlc, Buf lint and
+compatibility, Node, TypeScript, esbuild and promtool run on small inputs.
+Reduced helpers check orphan markers, documentation, script behavior,
+migration output and deterministic client regeneration. A local Android
+adapter packages sources, checks a Kotlin fixture and emits JUnit after
+reading the inputs. The invented shared JSON occupies the epic payload
+path only inside the reduction. Compare its digest and the proto and flake
+digests with the reader output. This proves selection and evidence handling
+without a device, a Nix build, a live gate or any Magnum data. The explicit
+claims use separate accepted commands. Uncovered Nix changes remain gaps.
+
+Four controls must pass by observing the intended problem. An untested
+statement drops coverage below 80% while race succeeds. Removing the
+release reader leaves the other project scans green. A broken lint script
+exits 23 while sibling scripts pass. A claimed test name absent from
+successful output stays missing even though the batch exits zero.
