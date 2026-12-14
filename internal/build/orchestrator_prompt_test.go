@@ -58,11 +58,12 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 	got := peerLines(
 		context.Background(),
 		hostexec.NewLocal(),
-		repo,
+		store.ChangeRow{Repository: repo, StoredBase: later},
 		task,
 		[]Peer{{Task: task}, waiter, pending, old, recent, failed},
 	)
 	want := []string{
+		"Refresh target " + later + " (candidate if present, otherwise stored base). Compare git diff " + earlier + " " + later + ".",
 		"- T2 [open, implement, waiting] Wait",
 		"  deliverable: waits",
 		"  files: 1; change_get part task, task T2",
@@ -70,7 +71,7 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 		"- T3 [accepted, not yet integrated] Pending",
 		"  deliverable: ",
 		"  changed: 1; change_get part task, task T3",
-		"Integrated since this task's base:",
+		"Composed in the target since this task's base:",
 		"- T5 Recent, composed as " + later,
 		"Failed:",
 		"- T6 Broke",

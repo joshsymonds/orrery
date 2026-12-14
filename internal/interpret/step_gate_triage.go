@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -137,6 +138,22 @@ func (t *StepGateTriage) facts(
 			failure.Step, epic.ID, err)
 	}
 	facts.diffStat, facts.changed, facts.diffErr = changeOf(ctx, host, epic.Repository, facts.base, failure.Commit)
+	if target := cmp.Or(epic.Candidate, epic.StoredBase); target != "" && target != facts.base {
+		stat, diffErr := gitOutput(ctx, host, epic.Repository, "diff", "--stat=120,80,5", facts.base, target)
+		if diffErr != nil {
+			stat = "Diff unavailable"
+		}
+		facts.refresh = fmt.Sprintf(
+			`Task base %s differs from current target %s. Check change_get {"id":%q,"part":"tasks"} and inspect the diff for a sibling fix to the failing fixture or dependency. A composed commit need not have passed. If the failure requires that fix, use change and tell the writer why to request needs_context with the sibling ID. A same-tree retry cannot incorporate it.
+%s
+
+`,
+			facts.base,
+			target,
+			epic.ID,
+			stat,
+		)
+	}
 	return facts, nil
 }
 

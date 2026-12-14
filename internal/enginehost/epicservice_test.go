@@ -777,3 +777,11 @@ func TestEpicServiceWithoutStoreIsUnavailable(t *testing.T) {
 	))
 	wantConnectError(t, err, connect.CodeUnavailable, "epic store unavailable")
 }
+
+func TestSiblingRefreshBaseIdentity(t *testing.T) {
+	t.Parallel()
+	msg, err := storedEpicMessage(store.ChangeRow{Candidate: "tip", StoredBase: "base"})
+	if err != nil || msg.GetTaskCandidate() != "tip" || msg.GetStoredBase() != "base" {
+		t.Fatalf("got %v, %v", msg, err)
+	}
+}

@@ -475,6 +475,8 @@ The write tools acknowledge the Change id, phase and action in compact text. Use
 
 #### change_get
 
+The step tool’s `tasks` page includes the live candidate and stored base when available. A task’s `composed` commit identifies the claiming batch’s output, even for a failed batch. Check its ancestry against the current target before relying on it. Only a passed batch that included the task earns `integrated`.
+
 Arguments (`stepmcp.epicGetArgs`): `id`, required. Optional: `part`, one of the parts below; `task`, with part `task`; `question`, with part `question`; `decision`, with part `decision`; `turn`, with part `turn`; and `offset` and `limit`, integers that page a part and need a part too. The schema is an object with the keys `id`, `part`, `task`, `question`, `decision`, `turn`, `offset` and `limit`, of which `id` alone is required (`stepmcp.epicGetArgs`, `stepmcp.epicToolInputs`). The arguments decode with unknown fields refused, so a call that names another key is a tool error naming that key, and no change is read (`stepmcp.decodeArguments`, `stepmcp.epicGetHandler`; see [Protocol](#protocol)).
 
 The call reads the change with `GetEpic` once, with `id` and `history` set, which fills its triggers and tells, so the summary can count them and the `history` part can list them (`proto/orrery/engine/v1/epic.proto: GetEpicRequest.history`; `stepmcp.epicGetHandler`). The arguments are checked before that read, so a refused call makes no `GetEpic` call (`stepmcp.checkEpicGetArgs`).

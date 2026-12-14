@@ -563,6 +563,11 @@ func TestOrchestratePassGrantOfAHeldFileIsStoredWhenItsHolderReopens(t *testing.
 // commit, which becomes the epic's stored base.
 func (f *passFixture) integrateTask(seq int64, commit string) {
 	f.t.Helper()
+	f.composeSibling(seq, commit, store.BatchEnd{Outcome: "passed", Over: commit})
+}
+
+func (f *passFixture) composeSibling(seq int64, commit string, end store.BatchEnd) {
+	f.t.Helper()
 	var from store.TaskBuild
 	for _, task := range f.epic().Tasks {
 		if task.Seq == seq {
@@ -588,9 +593,8 @@ func (f *passFixture) integrateTask(seq int64, commit string) {
 	if err := f.store.ClaimBatch(f.ctx, passEpic, path, attempt, commit, "", result, []int64{seq}); err != nil {
 		f.t.Fatalf("ClaimBatch: %v", err)
 	}
-	if err := f.store.EndBatch(f.ctx, passEpic, store.BatchEnd{
-		Path: path, Attempt: attempt, Outcome: "passed", Over: commit,
-	}, nil, passClock()); err != nil {
+	end.Path, end.Attempt = path, attempt
+	if err := f.store.EndBatch(f.ctx, passEpic, end, nil, passClock()); err != nil {
 		f.t.Fatalf("EndBatch: %v", err)
 	}
 }

@@ -43,6 +43,7 @@ var (
 type triageFacts struct {
 	nodeKind, gate, path, host, base string
 	step                             bool
+	refresh                          string
 	detail                           string
 	check                            store.NodeCheck
 	earlier                          []triageEarlier
@@ -210,6 +211,7 @@ func triagePrompt(facts triageFacts) string {
 	var prompt strings.Builder
 	if facts.step {
 		prompt.WriteString(triageStepIntro)
+		prompt.WriteString(facts.refresh)
 	} else {
 		prompt.WriteString(triageNodeIntro)
 	}
