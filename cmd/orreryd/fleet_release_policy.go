@@ -78,6 +78,7 @@ func (r releaseReader) read(ctx context.Context, name, repo string) (releasedOri
 		return releasedOrigin{}, errors.New("changed policy or capability catalog")
 	}
 	origin := authorizedOrigin(authority, project, policy, catalog, runtime.Pins.Runner)
+	origin.Host = host
 	return releasedOrigin{origin, deployment, runtime, fleet.OnOrigin(host)}, nil
 }
 
@@ -120,7 +121,10 @@ func authorizedOrigin(
 func (r releaseReader) work(ctx context.Context, id string) (releasedOrigin, fleetinstall.Work, error) {
 	job, err := r.Job(ctx, id)
 	binding := job.Binding
-	if err != nil || id == "" || binding.RequestID != id {
+	if err != nil {
+		return releasedOrigin{}, fleetinstall.Work{}, fmt.Errorf("read work authority: %w", err)
+	}
+	if id == "" || binding.RequestID != id {
 		return releasedOrigin{}, fleetinstall.Work{}, errors.New("missing authorized work")
 	}
 	originData, err := r.read(ctx, binding.Checkout.Host, binding.Selection.Repository)
@@ -161,26 +165,46 @@ func (r releaseReader) inventory(
 	for i := range sites {
 		site := &sites[i]
 		ep := &site.Route.Endpoint
-		if !reflect.DeepEqual(site.Route.Pins, in.Pins) {
+		if !sameExecutionPins(site.Route.Pins, in.Pins) {
 			return fleetinventory.Installation{}, nil, errors.New("changed endpoint pins")
 		}
 		if eligiblePolicyEndpoint(ep.Host, paths, work) {
-			ep.Policy, err = work.Policy(ep.Host, site.Local)
-			if err != nil {
-				return fleetinventory.Installation{}, nil, fmt.Errorf("derive endpoint policy: %w", err)
-			}
-			if err := work.CheckSource(ctx, originData.git, ep.Policy); err != nil {
-				return fleetinventory.Installation{}, nil, fmt.Errorf("verify source: %w", err)
-			}
-			export, prepErr := r.exports.Prepare(ctx, work.Binding, originData.runtime, ep.Policy)
-			if prepErr != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||
-				export.Tool.ClosureSHA256 != ep.Policy.Tool.ClosureSHA256 {
-				return fleetinventory.Installation{}, nil, errors.New("unverified locked export")
+			if err := r.authorizeEndpoint(ctx, originData, work, site); err != nil {
+				return fleetinventory.Installation{}, nil, err
 			}
 		}
 		in.Endpoints = append(in.Endpoints, *ep)
 	}
 	return in, sites, nil
+}
+
+func (r releaseReader) authorizeEndpoint(
+	ctx context.Context,
+	origin releasedOrigin,
+	work fleetinstall.Work,
+	site *PolicyEndpoint,
+) error {
+	ep := &site.Route.Endpoint
+	policy, err := work.Policy(ep.Host, site.Local)
+	if err != nil {
+		return fmt.Errorf("derive endpoint policy: %w", err)
+	}
+	if err := work.CheckSource(ctx, origin.git, policy); err != nil {
+		return fmt.Errorf("verify source: %w", err)
+	}
+	ep.Policy = policy
+	if work.Rule.Profile == "" {
+		return nil
+	}
+	if work.ClosureSHA256 != "" && policy.Tool.ClosureSHA256 != work.ClosureSHA256 {
+		return errors.New("destination build pin differs")
+	}
+	export, err := r.exports.Prepare(ctx, work.Binding, origin.runtime, policy)
+	if err != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||
+		export.Tool.ClosureSHA256 != policy.Tool.ClosureSHA256 {
+		return errors.Join(errors.New("unverified locked export"), err)
+	}
+	return nil
 }
 
 func (r releaseReader) route(ctx context.Context, fence *wire.Fence) (fleetinstall.RouteBinding, error) {
@@ -245,7 +269,7 @@ func (p ReleasePolicy) Derive(runtime fleetinstall.VerifyRuntime, exports fleeti
 			if binding.Selection.RequiredProfile == "" {
 				binding.Selection.RequiredProfile = originData.Required(binding.Argv)
 			}
-			if !reflect.DeepEqual(binding, work.Binding) {
+			if !sameInstalledBinding(binding, work.Binding) {
 				return nil, fleet.ErrStaleRuling
 			}
 			return fleettransport.NewBuilder(
@@ -264,4 +288,25 @@ func eligiblePolicyEndpoint(host fleet.Authority, paths []fleetinventory.Path, w
 		return proto.Equal(p.Reach.Origin, work.Request.Origin) && proto.Equal(p.Reach.Destination, host.Machine) &&
 			slices.Contains(work.Profile.Routes, p.Reach.Route)
 	})
+}
+
+func sameInstalledBinding(left, right fleet.Binding) bool {
+	return left.RequestID == right.RequestID && left.Arrived.Equal(right.Arrived) && left.Checkout == right.Checkout &&
+		reflect.DeepEqual(
+			left.Selection,
+			right.Selection,
+		) && slices.Equal(left.Files, right.Files) && slices.Equal(left.Argv, right.Argv) &&
+		proto.Equal(
+			left.Minimum.Wire(),
+			right.Minimum.Wire(),
+		) && proto.Equal(left.Origin, right.Origin) && sameBindingPins(left, right) &&
+		proto.Equal(left.Submitted, right.Submitted) &&
+		proto.Equal(left.Provenance, right.Provenance) && proto.Equal(left.Reproduces, right.Reproduces) &&
+		slices.EqualFunc(left.Keys, right.Keys, func(x, y *fleetv1.FleetWorkKey) bool { return proto.Equal(x, y) }) &&
+		slices.EqualFunc(left.Prior, right.Prior, func(x, y *fleetv1.FleetFeedback) bool { return proto.Equal(x, y) })
+}
+
+func sameBindingPins(left, right fleet.Binding) bool {
+	return proto.Equal(left.Policy, right.Policy) && proto.Equal(left.Runner, right.Runner) &&
+		proto.Equal(left.Capabilities, right.Capabilities)
 }

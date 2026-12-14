@@ -36,6 +36,8 @@ func PinMaterial(m fleettransport.Material) ObjectPin {
 // Limits is private service policy for a single exact command. Comparison
 // includes commit and tree metadata separately from regular base files.
 type Limits struct {
+	// Tools contains paths in the independently approved offline export.
+	Tools                                            []string `json:"tools,omitempty"`
 	Code, Comparison, Edits, Portable, Site, Devices []string
 	Metadata                                         []string // explicitly approved Git object IDs
 	Outputs                                          fleet.Outputs
@@ -95,6 +97,8 @@ func withinOutputs(out, limit fleet.Outputs) bool {
 
 func (l Limits) permits(pin ObjectPin) bool {
 	switch pin.Use {
+	case ToolMaterial:
+		return pin.Kind == string(ToolMaterial) && slices.Contains(l.Tools, pin.Path)
 	case fleettransport.Code:
 		return pin.Kind == blobKind && slices.Contains(l.Code, pin.Path)
 	case fleettransport.Comparison:
@@ -114,12 +118,12 @@ func (l Limits) permits(pin ObjectPin) bool {
 func (w Work) includes(pin ObjectPin) bool {
 	binding, profile := w.Binding, w.Profile
 	switch pin.Use {
+	case ToolMaterial:
+		return pin.Commit == binding.Selection.CodeCommit && pin.OID == "" && fleet.ValidSnapshotPath(pin.Path)
 	case fleettransport.Code:
 		return pin.Commit == binding.Selection.CodeCommit
 	case fleettransport.Comparison:
-		return binding.Checkout.Comparison != "" &&
-			(pin.Kind == "commit" || pin.Commit == binding.Checkout.Comparison ||
-				pin.Kind == "tree" && pin.Commit == binding.Selection.CodeCommit)
+		return w.includesComparison(pin)
 	case fleettransport.WorkingEdit:
 		return w.includesEdit(pin)
 	case fleettransport.Portable:
@@ -130,6 +134,13 @@ func (w Work) includes(pin ObjectPin) bool {
 		}
 	}
 	return false
+}
+
+func (w Work) includesComparison(pin ObjectPin) bool {
+	binding := w.Binding
+	return binding.Checkout.Comparison != "" &&
+		(pin.Kind == "commit" || pin.Commit == binding.Checkout.Comparison ||
+			pin.Kind == "tree" && pin.Commit == binding.Selection.CodeCommit)
 }
 
 func (w Work) disclosure(local Limits, policy *fleettransport.Policy) error {
