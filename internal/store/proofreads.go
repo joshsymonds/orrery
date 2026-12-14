@@ -32,13 +32,13 @@ func newProofReadConfig(dir string) proofReadConfig {
 
 type proofView struct {
 	proofReadConfig
-	tx                 *sql.Tx
-	q                  *sqlcgen.Queries
-	access             proof.Access
-	req                *v1.ProofsGetRequest
-	root               *proofScope
-	high, runs, offset int64
-	snapshot           string
+	tx                      *sql.Tx
+	q                       *sqlcgen.Queries
+	access                  proof.Access
+	req                     *v1.ProofsGetRequest
+	root                    *proofScope
+	high, runs, offset      int64
+	snapshot, contextDigest string
 }
 
 func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
@@ -96,7 +96,9 @@ func proofSelector(req *v1.ProofsGetRequest) error {
 	case nil:
 		return nil
 	case *v1.ProofsGetRequest_Context:
-		return proof.ErrUnavailable
+		if req.GetContext().GetSection() != "" {
+			return nil
+		}
 	case *v1.ProofsGetRequest_Links:
 		if req.GetLinks().GetRecordId() != "" {
 			return nil
@@ -128,6 +130,9 @@ func (v *proofView) read(ctx context.Context) (*v1.ProofsGetResponse, error) {
 		return nil, err
 	}
 	page := &v1.ProofsGetResponse{Version: proof.Version, Snapshot: v.snapshot, State: v1.ProofRecord_OUTCOME_SUCCEEDED}
+	if v.req.GetContext() != nil {
+		return v.contextPage(ctx, page)
+	}
 	if selector := v.req.GetArtifact(); selector != nil {
 		data, err := v.artifact(ctx, selector)
 		if err != nil {
@@ -295,10 +300,18 @@ func (v *proofView) fence(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return v.resumeProofPage()
+}
+
+func (v *proofView) resumeProofPage() error {
+	var err error
 	if v.req.Continuation != "" {
 		cursor, verifyErr := v.verify(v.req.Continuation, true)
 		if verifyErr != nil {
 			return verifyErr
+		}
+		if v.req.GetContext() != nil {
+			cursor, v.contextDigest, _ = strings.Cut(cursor, ":")
 		}
 		v.offset, err = strconv.ParseInt(cursor, 10, 64)
 		if err != nil || v.offset <= 0 {

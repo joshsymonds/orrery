@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -89,6 +90,7 @@ func verifyPrompt(facts verifyFacts) (string, error) {
 	}
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(verifyRole, "\n"))
+	fmt.Fprintln(&out, proof.Guide(facts.change))
 	planner.WriteSection(&out, "Commit", []string{
 		"Commit: " + facts.head + ", " + facts.what,
 		"Its change runs from: " + facts.base,

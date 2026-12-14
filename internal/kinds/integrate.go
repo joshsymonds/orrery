@@ -1274,7 +1274,7 @@ func isTestItem(requirement store.ChangeRequirement) bool {
 func testRequirements(requirements []store.ChangeRequirement) []store.ChangeRequirement {
 	var tests []store.ChangeRequirement
 	for _, requirement := range requirements {
-		if isTestItem(requirement) {
+		if isTestItem(requirement) && !requirement.Item.AfterRelease {
 			tests = append(tests, requirement)
 		}
 	}

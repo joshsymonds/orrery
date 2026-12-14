@@ -52,6 +52,9 @@ func notBeforeTask(title, file string, requirement store.ChangeRequirement) stor
 func newHostedWalkWorld(t *testing.T) (*integrateWorld, *hostexectest.Recorder, *hostexectest.Recorder) {
 	t.Helper()
 	s, path := openNodeStore(t)
+	marked := notBeforeRequirement("R2", "the release lands", true)
+	marked.Item.Kind = evidence.KindTest
+	marked.Item.Tests = []string{"release_test.go"}
 	repo, base := nodeRepo(t)
 	nodeGit(t, repo, "update-ref", integrateBranch, base)
 	if err := s.CreateEpic(context.Background(), store.ChangeRow{
@@ -59,7 +62,7 @@ func newHostedWalkWorld(t *testing.T) (*integrateWorld, *hostexectest.Recorder, 
 		Phase: runPhase, Created: runClock(), Changed: runClock(), Gates: nodeGates(),
 		DoneGates: []string{integrateDoneGate}, Requirements: []store.ChangeRequirement{
 			notBeforeRequirement("R1", "the runner runs", false),
-			notBeforeRequirement("R2", "the release lands", true),
+			marked,
 		},
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
@@ -166,6 +169,15 @@ func TestAfterReleaseNotBeforeOffControllerBatch(t *testing.T) {
 		t.Parallel()
 		w, _, _ := newHostedWalkWorld(t)
 		walkHostedBatch(t, w)
+		checks, err := w.s.NodeChecks(t.Context(), runEpic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, check := range checks {
+			if check.ID == workID(t, w.s, integrateBatch, "repro R2") {
+				t.Fatal(check)
+			}
+		}
 		for _, call := range w.fakes.evidence.calls {
 			if call.item == "R2" {
 				t.Errorf("evidence run %+v of R2 started before the epic landed", call)

@@ -19,6 +19,7 @@ type RoleContext struct {
 	Priorities string
 	Query      *v1.ProofsGetRequest
 	Index      *v1.ProofsGetResponse
+	read       func(context.Context, string, string, string) (*v1.ProofsGetResponse, error)
 }
 
 // ContextBuilder projects a scoped read for the named role.
