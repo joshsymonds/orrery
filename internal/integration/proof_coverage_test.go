@@ -35,10 +35,9 @@ type replayCatalog struct {
 	inv         coverageInventory
 }
 
-func TestProofCoverage(t *testing.T) {
-	inv := readCoverageInventory(t)
-	checkCoverageScans(t, inv)
-	head := stepReadoptGit(t, "../..", "rev-parse", "HEAD")
+func reviewedReplayPin(t *testing.T, revision string) (*proof.Pin, string) {
+	t.Helper()
+	head := stepReadoptGit(t, "../..", "rev-parse", revision)
 	oid := stepReadoptGit(t, "../..", "rev-parse", head+":"+proof.DeclarationPath)
 	blob, err := exec.CommandContext(t.Context(), "git", "cat-file", "blob", oid).Output()
 	if err != nil {
@@ -52,6 +51,13 @@ func TestProofCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pin, oid
+}
+
+func TestProofCoverage(t *testing.T) {
+	inv := readCoverageInventory(t)
+	checkCoverageScans(t, inv)
+	pin, oid := reviewedReplayPin(t, "HEAD")
 	bin := filepath.Join(t.TempDir(), "proofproject")
 	coverageGo(t, "../..", "build", "-o", bin, "./scripts/proofproject")
 	buf, err := exec.LookPath("buf")
@@ -219,16 +225,21 @@ type replayResult struct {
 
 func (c replayCatalog) call(t *testing.T, root, action, id string, req map[string]any) replayResult {
 	t.Helper()
+	return replayExchange(t, root, root, c.buf, []string{c.binary, action, id}, req)
+}
+
+func replayExchange(t *testing.T, source, root, buf string, argv []string, req map[string]any) replayResult {
+	t.Helper()
 	data, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), c.binary, action, id)
-	cmd.Dir = root
+	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+	cmd.Dir = source
 	cmd.Env = append(
 		cmd.Environ(),
 		"PATH="+root+"/tools:"+os.Getenv("PATH"),
-		"REPLAY_BUF="+c.buf,
+		"REPLAY_BUF="+buf,
 		"GOWORK=off",
 		"GOPROXY=off",
 		"GOTOOLCHAIN=local",
@@ -241,7 +252,7 @@ func (c replayCatalog) call(t *testing.T, root, action, id string, req map[strin
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("%s %s: %v %s", action, id, err, stderr.String())
+		t.Fatalf("%v: %v %s", argv, err, stderr.String())
 	}
 	var r replayResult
 	if err = json.Unmarshal(out, &r); err != nil {
@@ -631,13 +642,7 @@ func replayArtifacts(
 	var profiles []string
 	var evidence string
 	for _, out := range o.Outputs {
-		if !filepath.IsLocal(out.Name) || out.Run != attempt || out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
-			t.Fatal(out)
-		}
-		data := replayRead(t, filepath.Join(dir, out.Name))
-		if fmt.Sprintf("%x", sha256.Sum256([]byte(data))) != out.Sha256 || int64(len(data)) != out.GetSize() {
-			t.Fatal(out)
-		}
+		data := replayOutput(t, out, attempt, dir)
 		files[out.Name] = data
 		if data != "" &&
 			(evidence == "" || out.Kind == "profile" || out.Kind == "generated" || strings.HasSuffix(out.Name, ".jsonl")) {
@@ -688,4 +693,16 @@ func replayArtifacts(
 		t.Error("unexpected coverage", profiles)
 	}
 	return files, details, commands, evidence
+}
+
+func replayOutput(t *testing.T, out *v1.ProofRecord_Output, attempt, dir string) string {
+	t.Helper()
+	if !filepath.IsLocal(out.Name) || out.Run != attempt || out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		t.Fatal(out)
+	}
+	data := replayRead(t, filepath.Join(dir, out.Name))
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(data))) != out.Sha256 || int64(len(data)) != out.GetSize() {
+		t.Fatal(out)
+	}
+	return data
 }

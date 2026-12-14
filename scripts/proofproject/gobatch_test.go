@@ -321,3 +321,79 @@ func testGoBudget(t *testing.T) {
 	fx.emptyBudget = true
 	wantGo(t, fx.run(t), "selected-budget", goMissing)
 }
+
+func TestRequiredGoWitness(t *testing.T) {
+	graph := importGraph{packages: map[string]bool{hostPkg: true}}
+	for _, tc := range []struct{ name, recipe, id, pkg string }{
+		{"selected", selectedRecipe, "selected-race", hostPkg},
+		{"whole", goWhole, "whole-race", allPackages},
+		{"scan", goScans, hostScan, hostPkg},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, test := range []string{"TestRequired", "TestHostSeam", "TestHost.*"} {
+				fx := newBatchFixture(t, tc.recipe, tc.id)
+				fx.req.Expected[0].Tests = []string{test}
+				if tc.name == "selected" && test == "TestRequired" {
+					direct := wantGo(t, fx.run(t), tc.id, goMissing)
+					t.Logf("direct %s %s", direct.State, direct.Reason)
+					fx.req.Artifacts = t.TempDir()
+					fx.calls = nil
+				}
+				fx.req.Expected[0].Packages = []string{"./stale"}
+				want := []string{test}
+				if tc.recipe == goScans {
+					want = append([]string{"^TestHostSeam$"}, test)
+					fx.req.Expected[0].Tests = append(fx.req.Expected[0].Tests, "^TestHostSeam$")
+				}
+				scope := impact{seeds: map[string]bool{hostPkg: true}, hits: map[string]bool{tc.id: true}}
+				result := &manifest{Coverage: &v1.ProofRecord_Coverage{}}
+				fx.req.Expected = scope.selectMembers(fx.req, fx.recipe, graph, result)
+				obs := fx.run(t)
+				got := fx.req.Expected[0]
+				if !slices.Equal(got.Packages, []string{tc.pkg}) || !slices.Equal(got.Tests, want) {
+					t.Errorf("resolved %+v want %v %v", got, tc.pkg, want)
+				}
+				wantGo(t, obs, "test:"+hostPath+"/TestHostSeam", goOK)
+				args := fx.calls[2]
+				if tc.recipe == goScans {
+					if !strings.HasSuffix(strings.Join(args, " "), "-run ^TestHostSeam$ "+hostPkg) {
+						t.Fatal(args)
+					}
+				} else {
+					wantGo(t, obs, hostScan, goOK)
+					if slices.Contains(args, "-run") || args[len(args)-1] != tc.pkg {
+						t.Fatal(args)
+					}
+				}
+				state := goMissing
+				if test == "TestHostSeam" {
+					state = goOK
+				}
+				wantGo(t, obs, tc.id, state)
+			}
+		})
+	}
+	t.Run("selected_scope", testRequiredSelectedScope)
+}
+
+func testRequiredSelectedScope(t *testing.T) {
+	for _, broad := range []bool{false, true} {
+		fx := newBatchFixture(t, selectedRecipe, "selected-race")
+		fx.req.Expected[0].Tests = []string{"TestRequired"}
+		scope := impact{all: broad}
+		result := &manifest{Coverage: &v1.ProofRecord_Coverage{}}
+		fx.req.Expected = scope.selectMembers(fx.req, fx.recipe, importGraph{}, result)
+		if len(fx.req.Expected) != 1 {
+			t.Fatal("required witness filtered", result)
+		}
+		got := wantGo(t, fx.run(t), "selected-race", goMissing)
+		if broad {
+			if !slices.Equal(fx.req.Expected[0].Packages, []string{allPackages}) ||
+				!strings.Contains(got.Reason, "TestRequired") {
+				t.Fatal(got)
+			}
+		} else if got.Reason != "unresolved race packages" {
+			t.Fatal(got)
+		}
+	}
+}

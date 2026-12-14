@@ -87,6 +87,13 @@ from the reviewed selector. The project release scan runs
 `TestOrreryReleaseStepsProjectFileAccepted`. A package run may supply that
 witness. Its presence and outcome still need checking.
 
+Include required Go names in the initial discovery request. Discovery
+resolves the package operands and seals the retained names with them.
+Pass the returned `expected` and `manifest` together to run. A selected
+race with required names and no resolved packages reports missing, even
+if the request supplied a package. Ordinary empty selections still record
+why the member was inapplicable.
+
 Pass the selection base explicitly. To reproduce check-changed, use the
 argument if supplied, otherwise the ancestor from `ORRERY_GATE_BASE`, otherwise
 the merge base of HEAD and origin/main. Use a private, stable checkout at
@@ -130,8 +137,12 @@ A digest identifies the inventory even when some inputs are unavailable.
 Run `go-whole`, `go-selected` or `go-scans` with the resolved request above.
 Use checkout-relative package names such as `./internal/hostexec` on each
 selected lint and race member. For a whole-module selection use `./...`.
-Give race members any required top-level test names in `tests`. Named scans
-use their reviewed package and Go `-run` expression. Request sockets and
+Give race members any required top-level test names in `tests`. Each name
+must match exactly and pass in the computed scope. The race still runs
+the entire package set. Named scans retain their reviewed package and
+Go `-run` expression once. Additional names are literal requirements on
+that scan's output and cannot widen the expression. A passing test or scan
+can coexist with a missing race witness in the same report. Request sockets and
 budget alongside the tests they inspect. Each invocation records the two
 `just` reapers before running the checks. Use an isolated runner where
 these test-process cleanup commands are appropriate.
@@ -213,10 +224,20 @@ Run the on-demand comparison from the reviewed checkout with the development
 shell. It needs the Git object for HEAD and its tracked declaration.
 
 ```sh
+scripts/in-devenv -c 'set -o pipefail; go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run '\''^TestProofRequiredGoWitness$'\'' ./internal/integration | awk '\''{print} /^--- PASS: TestProofRequiredGoWitness \(/ {ok=1} END{exit !ok}'\'''
 scripts/in-devenv -c 'set -o pipefail; go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run '\''^TestProofCoverage$'\'' ./internal/integration | awk '\''{print} /^--- PASS: TestProofCoverage \(/ {ok=1} END{exit !ok}'\'''
 ```
 
-The replay resolves the declaration from Git, builds the dispatcher once and
+The required-name replay also needs Git object
+`f1bd88f48863218543bf0b92bc3880edb88207ef`. It runs the reviewed discovery
+and batch commands from temporary released sources and the current checkout
+against isolated reductions. Compare requested and resolved names, package
+events, attempt and manifest IDs, and sibling verdicts. The released
+dispatcher must lose the name and falsely succeed. The candidate must
+report missing for absent, mixed and zero-test cases, distinguish skips
+and failures, and accept an exact pass.
+
+The historical replay resolves the declaration from Git, builds the dispatcher once and
 invokes discovery and run in separate processes. Compare each bb66c9011
 expected list with the observed IDs and the attempt lines. The latter show
 the manifest digest prefix, batch exit, integrity, artifact count and
