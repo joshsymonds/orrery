@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -54,8 +55,20 @@ func (s *commandService) RunCommand(
 	if seconds > 0 {
 		limit = time.Duration(seconds) * time.Second
 	}
-	id, err := s.runs.Start(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetArgv(), limit, req.Msg.GetDir())
+	caller := req.Header().Get(protocol.HeaderSession)
+	var err error
+	result := new(v1.RunCommandResponse)
+	estimate := req.Msg.GetEstimate()
+	if runner, ok := s.runs.(EstimatedStarter); ok {
+		result, err = runner.StartEstimated(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir(), estimate)
+	} else if estimate != nil {
+		return nil, commandRPCError(connect.CodeUnavailable, fleet.ErrSignalsUnavailable)
+	} else {
+		result.Id, err = s.runs.Start(ctx, caller, req.Msg.GetArgv(), limit, req.Msg.GetDir())
+	}
 	switch {
+	case errors.Is(err, fleet.ErrSignalsUnavailable):
+		return nil, commandRPCError(connect.CodeUnavailable, err)
 	case errors.Is(err, errCommandHostSide):
 		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, ErrCommandRefused):
@@ -63,7 +76,7 @@ func (s *commandService) RunCommand(
 	case err != nil:
 		return nil, commandRPCError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&v1.RunCommandResponse{Id: id}), nil
+	return connect.NewResponse(result), nil
 }
 
 // StopCommand stops the command run the request names, recording its reason. A run that is not found is NotFound, and
@@ -99,6 +112,10 @@ func (s *commandService) WatchCommand(
 	}
 	from := CommandOffsets{Stdout: req.Msg.GetStdoutOffset(), Stderr: req.Msg.GetStderrOffset()}
 	err := s.runs.Watch(ctx, req.Msg.GetId(), from, func(ev CommandEvent) error {
+		if pair := ev.Ended; pair != nil && pair.Feedback != nil &&
+			pair.Feedback.GetProvenance().GetSession() != req.Header().Get(protocol.HeaderSession) {
+			pair.Feedback = nil
+		}
 		msg, msgErr := watchResponse(ev)
 		if msgErr != nil {
 			return msgErr
@@ -136,7 +153,7 @@ func watchResponse(ev CommandEvent) (*v1.WatchCommandResponse, error) {
 			return nil, err
 		}
 		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Ended{Ended: &v1.CommandEnded{
-			State: commandEndStateOf(ev.Ended.State), Exit: exit, Reason: ev.Ended.Reason,
+			State: commandEndStateOf(ev.Ended.State), Exit: exit, Reason: ev.Ended.Reason, Feedback: ev.Ended.Feedback,
 		}}}, nil
 	}
 	return nil, fmt.Errorf("command run event of no kind")

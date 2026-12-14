@@ -69,11 +69,11 @@ VALUES ('aa','one','T1','base','red','captured','ended','{"capture":["first"]}',
        ('bb','one','T1','base','red','captured','ended','{"capture":["second"]}',2);`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = provider.UpTo(ctx, 241); err != nil {
+	if _, err = provider.UpTo(ctx, 245); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("legacy_down_up", func(t *testing.T) {
-		if version, err := provider.GetDBVersion(ctx); err != nil || version != 241 {
+		if version, err := provider.GetDBVersion(ctx); err != nil || version != 245 {
 			t.Fatalf("Up version = %d, %v", version, err)
 		}
 		queries := sqlcgen.New(db)

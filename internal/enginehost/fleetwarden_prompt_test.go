@@ -171,6 +171,9 @@ func TestFleetWardenPromptNamesWhatTheEngineRefusedOrCarriedOut(t *testing.T) {
 
 // TestFleetWardenPromptSchemaIsTheReturn checks the closed shape and the positive integer look across both checks.
 func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
+	if err := checkStepSchema(FleetWardenSchema()); err != nil {
+		t.Fatal(err)
+	}
 	var schema struct {
 		Type                 string `json:"type"`
 		AdditionalProperties *bool  `json:"additionalProperties"`
@@ -193,6 +196,9 @@ func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 	gotFields := make(map[string]string)
 	for name, field := range schema.Properties {
 		gotFields[name] = field.Type
+		if name != "status" && name != "choice" && len(field.Enum) != 0 {
+			t.Errorf("unexpected enum for %s: %v", name, field.Enum)
+		}
 	}
 	if !reflect.DeepEqual(gotFields, wantFields) {
 		t.Fatalf("schema fields = %v, want %v", gotFields, wantFields)
@@ -207,6 +213,12 @@ func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 	wantChoices := []string{"launch", "retire", "wait", "tell", "report"}
 	if got := schema.Properties["choice"].Enum; !slices.Equal(got, wantChoices) {
 		t.Fatalf("choice enum = %v, want %v", got, wantChoices)
+	}
+	for _, look := range []int{0, -1} {
+		ret := FleetWardenReturn{Status: "done", Choice: FleetWait, Reason: "moving", NextLook: look}
+		if err := CheckFleetWardenReturn(fleetPromptBoard(), ret); !errors.Is(err, ErrFleetNextLook) {
+			t.Errorf("nextLook %d: got %v, want ErrFleetNextLook", look, err)
+		}
 	}
 	check := fleetReturnCheck(grants.FleetBoard{})
 	for _, look := range []string{"0", "-1", "1.5"} {

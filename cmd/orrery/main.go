@@ -199,6 +199,7 @@ subcommands:
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
   command run --limit S [--] COMMAND ARGS...    run COMMAND from this directory through orreryd, on a machine with
                                                 room; print its output, and exit with its status
+                                                optional before --: --cores N --memory BYTES --gpus N --vram BYTES
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
   runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only

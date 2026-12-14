@@ -374,6 +374,11 @@ func (s capacityState) storeCapacity(
 	data []byte,
 ) error {
 	entry := commit.Entry
+	if len(commit.Requests) != 0 {
+		if err := bumpFleet(ctx, queries); err != nil {
+			return err
+		}
+	}
 	for _, batch := range commit.Requests {
 		if err := appendFleetRecords(ctx, queries, batch, s.heads); err != nil {
 			return err

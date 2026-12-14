@@ -109,7 +109,9 @@ func briefClose(base string) string {
 		"-- COMMAND ARGS...` from this worktree, with the command written as it is in a shell there and S its limit in " +
 		"seconds, for example `orrery command run --limit 1800 -- scripts/in-devenv -c 'go test ./internal/build/'`. " +
 		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's " +
-		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell.\n" +
+		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell. " +
+		"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
+		"omit unknowns and revise from prior pairs, completion errors (actual minus submitted) and `run_estimates`.\n" +
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. " +
 		"Ending your turn is your return.\n"
 }

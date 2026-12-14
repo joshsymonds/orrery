@@ -168,7 +168,7 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	case !errors.Is(err, store.ErrNoNodeCheck):
 		return store.NodeCheck{}, fmt.Errorf("read node check %s: %w", check.ID, err)
 	}
-	if check.Step != "" && check.NotRun == "" && n.sandbox == "" {
+	if check.Step != "" && check.NotRun == "" && n.sandbox == "" && !FleetRuled(n.pools) {
 		check.NotRun = errNoTestRunSandbox.Error()
 	}
 	if check.NotRun != "" {
@@ -364,6 +364,11 @@ func (n *NodeChecks) commitResult(
 // record retries the end write until it lands or Close interrupts recovery.
 func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckEnd) bool {
 	at := n.now()
+	if end.NotRun != "" || end.Stopped != "" {
+		if feedbackErr := finishAbandoned(ctx, n.store, "check:"+id, at, end.Stopped != ""); feedbackErr != nil {
+			n.logger.ErrorContext(ctx, "close check attempt", "check", id, "err", feedbackErr)
+		}
+	}
 	err := n.retry(ctx, "node check end", id,
 		func(storeCtx context.Context) error { return n.store.EndNodeCheck(storeCtx, id, end, at) })
 	if err != nil {
@@ -392,14 +397,6 @@ func (n *NodeChecks) run(
 	if err := addStartWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
-	runArgv := check.Argv
-	if check.Step != "" {
-		sandbox, err := n.sandboxOf(ctx, host, worktree, *check)
-		if err != nil {
-			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
-		}
-		runArgv = testRunSandboxArgv(sandbox)
-	}
 	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, *check)
 	if err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
@@ -418,7 +415,9 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
-	gate.Argv = runArgv
+	if err = n.prepareCheck(ctx, &gate, *check); err != nil {
+		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+	}
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.
@@ -479,7 +478,7 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	task, err := n.checkTask(ctx, check)
+	task, err := n.checkTask(ctx, &check)
 	if err != nil {
 		return grants.Request{}, err
 	}
@@ -504,7 +503,7 @@ func (n *NodeChecks) checkRoutes(
 	host hostexec.Host,
 	check store.NodeCheck,
 ) ([]grants.Route, error) {
-	if check.Gate == "" {
+	if FleetRuled(n.pools) || check.Gate == "" {
 		return nil, nil
 	}
 	epic, err := n.store.Epic(ctx, check.Epic)
@@ -574,11 +573,15 @@ func (n *NodeChecks) checkRequest(
 // checkTask returns the label T<n> of the task check runs for: the task of its step's row when it names a step, and
 // otherwise the task of the node run at its path, read from the node runs of its epic. It is "" when that names no
 // task, which a check of a node run that names none, or of no stored node run, does.
-func (n *NodeChecks) checkTask(ctx context.Context, check store.NodeCheck) (string, error) {
+func (n *NodeChecks) checkTask(ctx context.Context, check *store.NodeCheck) (string, error) {
 	if check.Step != "" {
 		row, err := n.store.Step(ctx, check.Step)
 		if err != nil {
 			return "", fmt.Errorf("task of node check %s: step %s: %w", check.ID, check.Step, err)
+		}
+		// Test runner checks may name only the step. Inherit its Change for placement.
+		if check.Epic == "" {
+			check.Epic = row.Epic
 		}
 		return row.Task, nil
 	}
@@ -605,19 +608,20 @@ func (n *NodeChecks) gate(
 	worktree string, check store.NodeCheck, started func(ctx context.Context, grant, holder string) error,
 ) gateRun {
 	return gateRun{
-		Argv:     check.Argv,
-		Dir:      worktree,
-		Limit:    time.Duration(check.Limit) * time.Second,
-		Environ:  n.environ,
-		Name:     "node-check-" + check.ID,
-		Gate:     check.Gate,
-		StateDir: n.gateStateDir,
-		Scope:    n.gateScope,
-		Started:  started,
-		Tail:     store.NodeOutputMax,
-		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
-		Live:     n.live,
-		Lost:     n.lost,
+		placement: n.store,
+		Argv:      check.Argv,
+		Dir:       worktree,
+		Limit:     time.Duration(check.Limit) * time.Second,
+		Environ:   n.environ,
+		Name:      "node-check-" + check.ID,
+		Gate:      check.Gate,
+		StateDir:  n.gateStateDir,
+		Scope:     n.gateScope,
+		Started:   started,
+		Tail:      store.NodeOutputMax,
+		Ledger:    gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
+		Live:      n.live,
+		Lost:      n.lost,
 		Run: store.ProcessRun{
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
 // AdmitRuling is the ruling that admits the waiting request Request on the machines it is judged on, whatever room they
@@ -44,6 +46,9 @@ func AdmitWaives(reason WaitReason) bool {
 // replaces the earlier one. It returns ErrNotWaiting, naming each request that does not wait, and admits none when
 // there is one, and it returns ErrClosed after Close.
 func (b *Broker) Admit(rulings []AdmitRuling) error {
+	if b.Ruled() {
+		return fleet.ErrRulingsUnavailable
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {

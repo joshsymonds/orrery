@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // LiveFileName is the file a holder writes a running gate child's output to, in its directory, while the child runs.
@@ -35,6 +37,7 @@ type PulseProcess struct {
 // Pulse is a running gate's pulse as its holder publishes it in LiveFileName: how long the run has stalled, the longest
 // stall that ended before it, what the run waits for, and what its scope has used and printed.
 type Pulse struct {
+	Signal *fleetv1.FleetPulse `json:"signal,omitempty"`
 	// StallUsec is the current stall in microseconds.
 	StallUsec int64 `json:"stallUsec"`
 	// LongestEarlierStallUsec is the longest stall in microseconds that ended before the current one.

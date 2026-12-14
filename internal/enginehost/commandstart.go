@@ -9,6 +9,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/pools"
@@ -27,42 +31,65 @@ var errCommandHostSide = errors.New("command run refused by its host")
 func (c *CommandRuns) Start(
 	ctx context.Context, caller string, argv []string, limit time.Duration, dir string,
 ) (string, error) {
+	response, err := c.StartEstimated(ctx, caller, argv, limit, dir, nil)
+	return response.GetId(), err
+}
+
+// StartEstimated persists the submission before launching, including on a cold or omitted request.
+func (c *CommandRuns) StartEstimated(
+	ctx context.Context,
+	caller string,
+	argv []string,
+	limit time.Duration,
+	dir string,
+	estimate *fleetv1.FleetDimensions,
+) (*v1.RunCommandResponse, error) {
+	if c.cfg.Store == nil {
+		return nil, fleet.ErrSignalsUnavailable
+	}
+	if !fleet.ValidSubmission(estimate) {
+		return nil, fmt.Errorf("%w: invalid estimate", ErrCommandRefused)
+	}
 	if caller == "" {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%w: orrery command run must run from a session orrery started, whose environment names it",
 			ErrCommandRefused,
 		)
 	}
 	if len(argv) == 0 {
-		return "", fmt.Errorf("%w: the command names no program: argv is empty", ErrCommandRefused)
+		return nil, fmt.Errorf("%w: the command names no program: argv is empty", ErrCommandRefused)
 	}
 	if limit <= 0 {
-		return "", fmt.Errorf("%w: --limit S is required and there is no default", ErrCommandRefused)
+		return nil, fmt.Errorf("%w: --limit S is required and there is no default", ErrCommandRefused)
 	}
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("%w: dir %q is not absolute", ErrCommandRefused, dir)
+		return nil, fmt.Errorf("%w: dir %q is not absolute", ErrCommandRefused, dir)
 	}
 	hostName, host, err := c.callerHost(ctx, caller)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if dirRefusal := requireDirOn(ctx, hostName, host, dir); dirRefusal != nil {
-		return "", dirRefusal
+		return nil, dirRefusal
 	}
 	if poolRefusal := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); poolRefusal != nil {
-		return "", poolRefusal
+		return nil, poolRefusal
 	}
 	run, repository, err := commandArgv(ctx, host, dir, argv)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	stored := store.CommandRun{
 		Caller: caller, Host: hostName, Dir: dir, Repository: repository, Argv: slices.Clone(argv), Run: run,
 		Limit: limit, State: store.CommandQueued, Created: c.cfg.Now(),
 	}
+	stored.Signal, err = c.commandSignal(ctx, stored, estimate)
+	if err != nil {
+		return nil, err
+	}
 	id, err := c.cfg.Store.AddCommandRun(ctx, stored)
 	if err != nil {
-		return "", fmt.Errorf("record command run: %w", err)
+		return nil, fmt.Errorf("record command run: %w", err)
 	}
 	stored.ID = id
 	launchCtx := context.WithoutCancel(ctx)
@@ -71,7 +98,11 @@ func (c *CommandRuns) Start(
 			c.cfg.Logger.ErrorContext(launchCtx, "launch command run", "id", stored.ID, "err", launchErr)
 		}
 	}()
-	return fmt.Sprintf("c%d", id), nil
+	return &v1.RunCommandResponse{
+		Id:        commandRunID(id),
+		RequestId: stored.Signal.RequestId,
+		Prior:     stored.Signal.Prior,
+	}, nil
 }
 
 // callerHost returns the orrery name and the Host of the host the session caller names runs on: the host its step row

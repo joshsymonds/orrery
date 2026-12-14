@@ -9,6 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // nvidiaSMI is the name of the NVIDIA driver's command, which is looked up on PATH.
@@ -17,7 +21,7 @@ const nvidiaSMI = "nvidia-smi"
 // gpuQuery and gpuFormat are nvidia-smi's arguments: a query of each GPU's utilization in percent and its total and
 // used memory in MiB, printed as one CSV line per GPU with no header and no units.
 const (
-	gpuQuery  = "--query-gpu=utilization.gpu,memory.total,memory.used"
+	gpuQuery  = "--query-gpu=uuid,utilization.gpu,memory.total,memory.used"
 	gpuFormat = "--format=csv,noheader,nounits"
 )
 
@@ -38,6 +42,7 @@ const percentPerGPU = 100
 // GPUs is a host's GPUs as the NVIDIA driver reports them, summed over the host's GPUs. Count is the number of GPUs,
 // Busy is how many GPUs' worth of work they do, and VRAMTotal and VRAMUsed are their memory in bytes.
 type GPUs struct {
+	Report    string // identity-bearing CSV, not inferred from the totals
 	Count     int
 	Busy      float64
 	VRAMTotal uint64
@@ -46,7 +51,27 @@ type GPUs struct {
 
 // LocalGPUs reads the GPUs of the running host through its nvidia-smi. See ReadGPUs.
 func LocalGPUs(ctx context.Context) (GPUs, error) {
-	return ReadGPUs(ctx, runNvidiaSMI)
+	report, err := runNvidiaSMI(ctx)
+	if errors.Is(err, exec.ErrNotFound) {
+		return GPUs{}, nil
+	}
+	if err != nil {
+		return GPUs{}, err
+	}
+	var totals strings.Builder
+	for line := range strings.Lines(string(report)) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		_, values, ok := strings.Cut(line, ",")
+		if !ok {
+			return GPUs{Report: string(report)}, errors.New("malformed NVIDIA device report")
+		}
+		totals.WriteString(values)
+	}
+	gpus, err := parseGPUs([]byte(totals.String()))
+	gpus.Report = string(report)
+	return gpus, err
 }
 
 // runNvidiaSMI runs nvidia-smi with the gpuQuery and gpuFormat arguments under gpuCommandLimit, and returns its standard
@@ -109,4 +134,66 @@ func parseGPUs(data []byte) (GPUs, error) {
 		gpus.VRAMUsed += used * bytesPerMiB
 	}
 	return gpus, nil
+}
+
+// devices joins UUID readings with any topology supplied by the trusted probe.
+// A heap may alias RAM: never add device totals to RAM or infer private VRAM.
+func devices(sample *fleetv1.FleetSample, report []byte) {
+	byID := make(map[string]*fleetv1.FleetDeviceUsage)
+	for _, device := range sample.Devices {
+		byID[device.DeviceId] = device
+	}
+	for line := range strings.Lines(string(report)) {
+		fields := strings.Split(line, ",")
+		id := strings.TrimSpace(fields[0])
+		if id == "" || id == "N/A" || len(fields) != gpuFields+1 {
+			sample.Missing["devices.report"] = unavailable
+			continue
+		}
+		device := byID[id]
+		if device == nil {
+			device = &fleetv1.FleetDeviceUsage{DeviceId: id, HeapId: id}
+			byID[id] = device
+			sample.Devices = append(sample.Devices, device)
+		}
+		if n := percent(fields[1]); n != nil {
+			device.Utilization = proto.Float64(*n / percentPerGPU)
+		}
+		if v := mibBytes(fields[2]); v != nil {
+			device.VramTotalBytes = v
+		}
+		if v := mibBytes(fields[3]); v != nil {
+			device.VramBytes = v
+		}
+	}
+	describeDevices(sample)
+}
+
+func describeDevices(sample *fleetv1.FleetSample) {
+	if len(sample.Devices) == 0 {
+		sample.Missing["devices"] = "no device readings"
+	}
+	for _, device := range sample.Devices {
+		key := "devices." + device.DeviceId + "."
+		if device.Utilization == nil {
+			sample.Missing[key+"utilization"] = unavailable
+		}
+		if device.VramBytes == nil {
+			sample.Missing[key+"vram_bytes"] = unavailable
+		}
+		if device.VramTotalBytes == nil {
+			sample.Missing[key+"vram_total_bytes"] = unavailable
+		}
+		if device.SharedRam == nil {
+			sample.Missing[key+"shared_ram"] = "unknown heap topology"
+		}
+	}
+}
+
+func mibBytes(text string) *int64 {
+	n := number(text)
+	if n == nil || *n > math.MaxInt64/bytesPerMiB {
+		return nil
+	}
+	return proto.Int64(int64(*n) * bytesPerMiB)
 }

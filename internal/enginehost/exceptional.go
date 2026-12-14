@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -27,10 +28,12 @@ type ExceptionalChoice string
 
 // The choices made on an exceptional run.
 const (
-	ExceptionalLetRun ExceptionalChoice = "let_run"
-	ExceptionalRerun  ExceptionalChoice = "rerun"
-	ExceptionalMove   ExceptionalChoice = "move"
-	ExceptionalStop   ExceptionalChoice = "stop"
+	ExceptionalLetRun   ExceptionalChoice = "let_run"
+	ExceptionalRerun    ExceptionalChoice = "rerun"
+	ExceptionalMove     ExceptionalChoice = "move"
+	ExceptionalStop     ExceptionalChoice = "stop"
+	ExceptionalHandoff  ExceptionalChoice = "handoff"
+	ExceptionalRecovery ExceptionalChoice = "fleet_recovery"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -44,6 +47,8 @@ const (
 // as the prompt shows, RulingsMore how many more rulings the grant has, and RulingsErr says why they were not read. Hangs
 // are the open hang items of the run's repository, and HangsErr says why they were not read.
 type ExceptionalRun struct {
+	Preview     *JudgePreview `json:"preview,omitempty"`
+	Process     *fleet.ProcessEvidence
 	Host        string
 	Run         grants.BoardRun
 	Purpose     string
@@ -243,6 +248,7 @@ func (w *Warden) liveRun(ctx context.Context, grant string) LiveRun {
 // handExceptional hands each run of wake that names a task to the task's orchestrator, which rules on it before the
 // drive goes on (see taskRuns). A run with a task and no Tasks to hand it to is logged, and is ruled by no one.
 func (w *Warden) handExceptional(ctx context.Context, host string, in WardenPromptInput, wake grants.WardenWake) {
+	cut := snapshotOf(ctx, w.cfg.Broker)
 	for _, run := range taskRuns(in.Board, wake) {
 		if w.cfg.Tasks == nil {
 			w.logFailure(ctx, errNoExceptionalTasks, "hand exceptional run to its task",
@@ -250,7 +256,12 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 			continue
 		}
 		ex := w.exceptionalRun(ctx, host, in, run, wake)
-		if err := w.cfg.Tasks.Exceptional(ctx, ex); err != nil {
+		machine := run.Machine
+		if machine == "" {
+			machine = host
+		}
+		ex.Preview = WatchdogPreview(ctx, cut, machine, run.Grant)
+		if err := w.taskRuling(ctx, ex); err != nil {
 			w.logFailure(ctx, err, "hand exceptional run to its task",
 				"host", host, "grant", run.Grant, "task", run.Task)
 		}
@@ -264,7 +275,19 @@ func (w *Warden) ruledExceptional(
 	ruled := ruledRuns(in.Board, wake)
 	runs := make([]ExceptionalRun, 0, len(ruled))
 	for _, run := range ruled {
-		runs = append(runs, w.exceptionalRun(ctx, host, in, run, wake))
+		ex := w.exceptionalRun(ctx, host, in, run, wake)
+		ex.OfferFleet(ctx, w.cfg.Fleet, in.Board.At)
+		runs = append(runs, ex)
 	}
 	return runs
+}
+
+func (w *Warden) taskRuling(ctx context.Context, run ExceptionalRun) error {
+	if live, ok := w.cfg.Live.(*LiveRuns); ok && live != nil {
+		defer live.handoff(run.Run.Grant)()
+	}
+	if err := w.cfg.Tasks.Exceptional(ctx, run); err != nil {
+		return fmt.Errorf("task ruling: %w", err)
+	}
+	return nil
 }

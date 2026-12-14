@@ -61,13 +61,8 @@ func wardenGuidancePrompt(t *testing.T, f *guidanceFixture, w *Warden) string {
 	return f.started(t, id).Prompt
 }
 
-func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
-	t.Helper()
-	return startFleetGuidanceStep(t, f, home, first).Prompt
-}
-
-// startFleetGuidanceStep starts the fleet warden on the fixture's real Steps with synthetic waits.
-func startFleetGuidanceStep(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) StepSession {
+// startGuidanceFleet starts a real fleet step with synthetic sessions and the given first waits.
+func startGuidanceFleet(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
 	t.Helper()
 	fleet := NewFleetWarden(FleetWardenConfig{
 		Broker:     guidanceFleetBroker{board: grants.FleetBoard{First: first}},
@@ -87,7 +82,20 @@ func startFleetGuidanceStep(t *testing.T, f *guidanceFixture, home string, first
 	if err != nil {
 		t.Fatalf("fleet warden start: %v", err)
 	}
-	return f.started(t, id)
+	if id == "" {
+		t.Fatal("fleet warden started no step, want one")
+	}
+	return id
+}
+
+func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
+	t.Helper()
+	return startFleetGuidanceStep(t, f, home, first).Prompt
+}
+
+func startFleetGuidanceStep(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) StepSession {
+	t.Helper()
+	return f.started(t, startGuidanceFleet(t, f, home, first))
 }
 
 func TestWardenGuidance_WardenPromptEndsWithEachRepositorysGuidance(t *testing.T) {

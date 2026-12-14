@@ -1,11 +1,14 @@
 package grants
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
@@ -425,11 +428,15 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 // which match(RepositoryHost, Repository) holds. match is called outside the broker's lock, once for each distinct pair
 // of a waiting request, and the wake does not join the fired facts, so every call that matches wakes again. A host with
 // only granted runs of the repository, or nothing of it, is not woken. Nothing happens once the broker is closed, or
-// when Config.Wake is nil.
+// when neither a host nor a fleet wake is registered. The fleet receives one wake across all matching hosts.
+// The ruled judge also revisits holds and observations without waiters.
 func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why string) {
+	if b.Ruled() {
+		b.signalFleet(context.Background(), fleet.Reason{Lane: fleet.Distress, Cause: "owner guidance changed"})
+	}
 	type repositoryOf struct{ host, repository string }
 	b.mu.Lock()
-	if b.closed || b.wake == nil {
+	if b.closed || (b.wake == nil && b.fleetWake.wake == nil) {
 		b.mu.Unlock()
 		return
 	}
@@ -461,10 +468,22 @@ func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why
 	if b.closed {
 		return
 	}
+	b.wakeMatchingFleetLocked(len(matched), why)
+	if b.wake == nil {
+		return
+	}
 	for _, host := range hosts {
 		if slices.ContainsFunc(waitsOf[host], func(pair repositoryOf) bool { return matched[pair] }) {
 			b.wakeLocked(WardenWake{Host: host, At: b.now(), Reasons: []WakeReason{WakeGuidance}, Why: []string{why}})
 		}
+	}
+}
+
+func (b *Broker) wakeMatchingFleetLocked(matches int, why string) {
+	if matches > 0 && b.fleetWake.wake != nil {
+		var facts fleetFacts
+		facts.add(FleetWakeReason(WakeGuidance), why)
+		b.wakeFleetLocked(facts)
 	}
 }
 

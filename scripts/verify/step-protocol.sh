@@ -167,7 +167,8 @@ wait "$MCP_PID" || status=$?
 ((status == 0)) || die "orrery mcp --step exits $status"
 
 r4=(step_start step_status step_result step_check step_list step_stop step_resume change_get plan_get proof_get plan_decide evidence_capture
-	evidence_attach evidence_captures evidence_leave evidence_get evidence_list failure_get failure_list fleet_receipt_get machine_now machine_history command_metrics)
+	evidence_attach evidence_captures evidence_leave evidence_get evidence_list failure_get failure_list fleet_receipt_get machine_now machine_history command_metrics
+	warden_board run_estimates)
 mapfile -t served < <(jq -r '.result.tools[].name' <<<"$answer")
 missing=()
 for want in "${r4[@]}"; do

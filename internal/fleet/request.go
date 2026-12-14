@@ -3,6 +3,8 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -52,6 +54,9 @@ type Resolver interface {
 // Binding carries the real occurrence keys and independent controller pins.
 // A reproduction has its own key and a reference to the original work.
 type Binding struct {
+	Submitted    *fleetv1.FleetDimensions
+	Provenance   *fleetv1.FleetProvenance
+	Prior        []*fleetv1.FleetFeedback
 	Selection    Selection
 	RequestID    string
 	Arrived      time.Time
@@ -97,6 +102,7 @@ func (LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetReq
 		RequestId: binding.RequestID, Arrived: timestamppb.New(binding.Arrived), Keys: binding.Keys,
 		Argv: binding.Argv, Origin: binding.Origin, Pins: pins, Reproduces: binding.Reproduces,
 		Minimum: binding.Minimum.Wire(), OriginOnly: true,
+		Submitted: binding.Submitted, Provenance: binding.Provenance, Prior: binding.Prior,
 	}
 	if name != "" {
 		pins.Source = resolved.Source
@@ -113,7 +119,11 @@ func (LocalBinder) Bind(ctx context.Context, binding Binding) (*fleetv1.FleetReq
 		request.Minimum = binding.Minimum.withFloor(profile.Minimum).Wire()
 		request.Estimate = profile.Estimate.Wire()
 	}
-	return proto.CloneOf(request), nil
+	request = proto.CloneOf(request)
+	if request.Provenance != nil {
+		Size(request)
+	}
+	return request, nil
 }
 
 func (d Dimensions) withFloor(floor Dimensions) Dimensions {
@@ -181,6 +191,9 @@ func allowsFiles(profile Profile, files []string) bool {
 }
 
 func (b Binding) validate() error {
+	if !ValidSubmission(b.Submitted) {
+		return errors.New("invalid submitted estimate")
+	}
 	if strings.TrimSpace(b.RequestID) == "" || b.Arrived.IsZero() || !timestamppb.New(b.Arrived).IsValid() ||
 		!literal(b.Argv) ||
 		!b.Minimum.valid() {
@@ -239,4 +252,268 @@ func (binder LocalBinder) Revalidate(ctx context.Context, binding Binding, previ
 		return errors.New("fleet request or pins changed; blocked pending fresh binding")
 	}
 	return nil
+}
+
+// ValidSubmission also checks the broker's microseconds per second representation.
+func ValidSubmission(d *fleetv1.FleetDimensions) bool {
+	return ValidEstimate(d) && d.GetCpuCores()*1e6 < math.MaxInt64
+}
+
+// Size keeps measured, submitted, default and minimum dimensions independent. Prior is newest first.
+func Size(request *fleetv1.FleetRequest) {
+	provenance := request.Provenance
+	provenance.SizingSources = map[string]string{}
+	measured := new(fleetv1.FleetDimensions)
+	for _, pair := range request.Prior {
+		if !Comparable(provenance, pair) {
+			continue
+		}
+		actual := pair.Actual
+		if measured.CpuCores == nil {
+			measured.CpuCores = actual.CpuCores
+		}
+		if measured.RamBytes == nil {
+			measured.RamBytes = actual.RamBytes
+		}
+		if measured.GpuCount == nil {
+			measured.GpuCount = actual.GpuCount
+		}
+		if measured.VramBytes == nil {
+			measured.VramBytes = actual.VramBytes
+		}
+	}
+	submitted, profile, minimum := amounts(request.Submitted), amounts(request.Estimate), amounts(request.Minimum)
+	sources := provenance.SizingSources
+	provenance.Sizing = &fleetv1.FleetDimensions{
+		CpuCores: sizeAmount(
+			sources,
+			"cpu_cores",
+			measured.CpuCores,
+			submitted.CpuCores,
+			profile.CpuCores,
+			minimum.CpuCores,
+		),
+		RamBytes: sizeAmount(
+			sources,
+			"ram_bytes",
+			measured.RamBytes,
+			submitted.RamBytes,
+			profile.RamBytes,
+			minimum.RamBytes,
+		),
+		GpuCount: sizeAmount(
+			sources,
+			"gpu_count",
+			measured.GpuCount,
+			submitted.GpuCount,
+			profile.GpuCount,
+			minimum.GpuCount,
+		),
+		VramBytes: sizeAmount(
+			sources,
+			"vram_bytes",
+			measured.VramBytes,
+			submitted.VramBytes,
+			profile.VramBytes,
+			minimum.VramBytes,
+		),
+	}
+}
+
+func amounts(d *fleetv1.FleetDimensions) *fleetv1.FleetDimensions {
+	if d == nil {
+		return new(fleetv1.FleetDimensions)
+	}
+	return d
+}
+
+func sizeAmount[T int64 | float64](sources map[string]string, name string, history, submitted, profile, floor *T) *T {
+	value, source := profile, "profile"
+	if submitted != nil {
+		value, source = submitted, "requester"
+	}
+	if history != nil {
+		value, source = history, "history"
+	}
+	if floor != nil && (value == nil || *floor > *value) {
+		value, source = floor, "minimum"
+	}
+	if value == nil {
+		source = "fallback"
+	}
+	sources[name] = source
+	return copyAmount(value)
+}
+
+// Comparable excludes unsuccessful attempts and unknown or different environments.
+func Comparable(p *fleetv1.FleetProvenance, pair *fleetv1.FleetFeedback) bool {
+	other := pair.GetProvenance()
+	return p != nil && other != nil && p.Project != "" && p.Project == other.Project && p.Workload != "" &&
+		p.Workload == other.Workload &&
+		p.Environment != "" &&
+		p.Environment == other.Environment &&
+		pair.Outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED &&
+		pair.Actual != nil &&
+		proto.Size(pair.Actual) > 0
+}
+
+// Comparisons turns attributable execution counters into like-for-like feedback.
+type Comparisons struct{}
+
+// Compare computes actual minus submitted for each known pair.
+func (Comparisons) Compare(comparison Comparison) (*fleetv1.FleetFeedback, error) {
+	key := comparison.Key
+	if key.AttemptID == "" || key.RequestID == "" || comparison.Request.GetRequestId() != key.RequestID ||
+		comparison.Result.GetAttemptId() != key.AttemptID ||
+		comparison.Result.LeaseId != key.LeaseID ||
+		!ValidSubmission(comparison.Request.Submitted) {
+		return nil, errors.New("invalid attempt comparison")
+	}
+	readings := proto.CloneOf(comparison.Readings)
+	if readings == nil {
+		readings = new(fleetv1.FleetReadings)
+	}
+	if readings.AttemptId != "" && readings.AttemptId != key.AttemptID {
+		return nil, errors.New("readings from another attempt")
+	}
+	readings.AttemptId = key.AttemptID
+	actual := executionAmounts(readings)
+	if !ValidEstimate(actual) {
+		return nil, errors.New("invalid actual")
+	}
+	outcome := comparison.Result.Outcome
+	if comparison.Result.EffectUncertain {
+		outcome = fleetv1.FleetOutcome_FLEET_OUTCOME_UNCERTAIN
+	}
+	pair := &fleetv1.FleetFeedback{
+		RequestId:   key.RequestID,
+		AttemptId:   key.AttemptID,
+		GrantId:     key.GrantID,
+		Provenance:  comparison.Request.Provenance,
+		Submitted:   comparison.Request.Submitted,
+		Actual:      actual,
+		Readings:    readings,
+		SignedError: estimateError(actual, comparison.Request.Submitted),
+		Outcome:     outcome,
+	}
+	if outcome == fleetv1.FleetOutcome_FLEET_OUTCOME_SUCCEEDED {
+		pair.Estimate = actual
+	}
+	return proto.CloneOf(pair), nil
+}
+
+func executionAmounts(readings *fleetv1.FleetReadings) *fleetv1.FleetDimensions {
+	actual := amounts(readings.Actual)
+	if readings.CpuUsec != nil || readings.WallUsec != nil {
+		actual.CpuCores = nil
+		if readings.CpuUsec != nil && readings.GetWallUsec() > 0 && readings.GetCpuUsec() >= 0 {
+			actual.CpuCores = proto.Float64(float64(readings.GetCpuUsec()) / float64(readings.GetWallUsec()))
+		}
+	}
+	ids := map[string]bool{}
+	for _, id := range readings.DeviceIds {
+		if id != "" {
+			ids[id] = true
+		}
+	}
+	for _, device := range readings.Devices {
+		if id := device.GetDeviceId(); id != "" {
+			ids[id] = true
+		}
+	}
+	if len(ids) > 0 {
+		actual.GpuCount = proto.Int64(int64(len(ids)))
+	}
+	if proto.Size(actual) == 0 {
+		return nil
+	}
+	readings.Actual = actual
+	return actual
+}
+
+func estimateError(actual, submitted *fleetv1.FleetDimensions) *fleetv1.FleetDimensions {
+	if actual == nil || submitted == nil {
+		return nil
+	}
+	delta := &fleetv1.FleetDimensions{
+		CpuCores:  difference(actual.CpuCores, submitted.CpuCores),
+		RamBytes:  difference(actual.RamBytes, submitted.RamBytes),
+		GpuCount:  difference(actual.GpuCount, submitted.GpuCount),
+		VramBytes: difference(actual.VramBytes, submitted.VramBytes),
+	}
+	if proto.Size(delta) == 0 {
+		return nil
+	}
+	return delta
+}
+
+func difference[T int64 | float64](actual, submitted *T) *T {
+	if actual == nil || submitted == nil {
+		return nil
+	}
+	delta := *actual - *submitted
+	return &delta
+}
+
+// PairText intentionally excludes command, requester and raw machine data.
+func PairText(pair *fleetv1.FleetFeedback) string {
+	return fmt.Sprintf(
+		"%s submitted [%s] actual [%s] error (actual-submitted) [%s] sizing %v",
+		pair.GetOutcome(),
+		amountText(pair.GetSubmitted()),
+		amountText(pair.GetActual()),
+		amountText(pair.GetSignedError()),
+		pair.GetProvenance().GetSizingSources(),
+	)
+}
+
+func amountText(dimensions *fleetv1.FleetDimensions) string {
+	if dimensions == nil {
+		return "unknown"
+	}
+	var fields []string
+	if dimensions.CpuCores != nil {
+		fields = append(fields, fmt.Sprintf("%g cores", *dimensions.CpuCores))
+	}
+	if dimensions.RamBytes != nil {
+		fields = append(fields, fmt.Sprintf("%d RAM bytes", *dimensions.RamBytes))
+	}
+	if dimensions.GpuCount != nil {
+		fields = append(fields, fmt.Sprintf("%d GPUs", *dimensions.GpuCount))
+	}
+	if dimensions.VramBytes != nil {
+		fields = append(fields, fmt.Sprintf("%d VRAM bytes", *dimensions.VramBytes))
+	}
+	return strings.Join(fields, ", ")
+}
+
+// PublicPair allows only dimensions and execution counters across the presentation boundary.
+func PublicPair(pair *fleetv1.FleetFeedback, self bool) *fleetv1.FleetFeedback {
+	if pair == nil {
+		return nil
+	}
+	safe := &fleetv1.FleetFeedback{
+		Submitted:   pair.Submitted,
+		Actual:      pair.Actual,
+		SignedError: pair.SignedError,
+		Estimate:    pair.Estimate,
+		Outcome:     pair.Outcome,
+		Completed:   pair.Completed,
+		Provenance:  proto.CloneOf(pair.Provenance),
+	}
+	if self {
+		safe.RequestId, safe.AttemptId, safe.GrantId = pair.RequestId, pair.AttemptId, pair.GrantId
+		safe.ReadingsId, safe.ResultId = pair.ReadingsId, pair.ResultId
+	} else if safe.Provenance != nil {
+		safe.Provenance.Session = ""
+		safe.Provenance.Role = ""
+	}
+	if r := pair.Readings; r != nil {
+		safe.Readings = &fleetv1.FleetReadings{
+			CpuUsec:        r.CpuUsec,
+			WallUsec:       r.WallUsec,
+			GpuUtilization: r.GpuUtilization,
+		}
+	}
+	return safe
 }

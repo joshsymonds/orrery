@@ -104,8 +104,12 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 // system property; an input, so a changed fixture reruns the tests.
 val magnumBinpb = file("../../testdata/magnum/binpb")
 
+val usageReplay = file("../../testdata/usage/replay.json")
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     jvmArgs("--add-modules", "jdk.httpserver")
+    inputs.file(usageReplay)
+    systemProperty("orrery.usageReplay", usageReplay.absolutePath)
     inputs.dir(magnumBinpb)
     systemProperty("orrery.magnumBinpb", magnumBinpb.absolutePath)
     // Test classes run in parallel JVMs, half the cores and at most four; each JVM starts its own

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/fleet/v1/fleet.proto";
+
 // Epics stores and reads accepted epic contracts. orreryd serves it on the same private socket as Steps.
 service Epics {
   // CreateEpic stores an accepted contract with its seed decisions and returns the stored epic.
@@ -486,6 +488,7 @@ message EvidenceRun {
 
   // The size of the run's stderr log in bytes.
   int64 stderr_bytes = 21;
+  repeated orrery.fleet.v1.FleetFeedback feedback = 22;
 }
 
 // EpicPremise is one assumption the contract makes.
@@ -1943,11 +1946,14 @@ message CaptureEvidenceRequest {
 
   // The repository-relative files the capture keeps.
   repeated string files = 5;
+  orrery.fleet.v1.FleetDimensions estimate = 6;
 }
 
 message CaptureEvidenceResponse {
   // The id of the capture.
   string capture = 1;
+  repeated orrery.fleet.v1.FleetFeedback prior = 2;
+  string request_id = 3;
 }
 
 message AttachEvidenceRequest {

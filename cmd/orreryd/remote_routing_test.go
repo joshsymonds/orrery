@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -338,10 +339,11 @@ type relayAgentConfig struct {
 // with fleetagent's Take and Report running through the controller's relay. It holds no listener, so the controller reaches
 // its host only through the relay, as a host's agent does in production.
 type relayAgent struct {
-	cfg    relayAgentConfig
-	cancel context.CancelFunc
-	done   chan struct{}
-	errs   chan error
+	cfg     relayAgentConfig
+	routing *routingTransport // only startRoutingAgent has a stable relay for the life of the agent
+	cancel  context.CancelFunc
+	done    chan struct{}
+	errs    chan error
 }
 
 // start runs the agent's Take and Report until stop. It fails the test when the agent cannot be made.
@@ -358,7 +360,7 @@ func (a *relayAgent) start(t *testing.T) {
 	roots := a.cfg.roots
 	cfg := fleetagent.Config{
 		Host:     a.cfg.name,
-		Fleet:    relayFleetClient(a.cfg.relay, a.cfg.secret, a.cfg.bind),
+		Fleet:    a.fleetClient(),
 		Panes:    idlePanes{},
 		Folders:  func() ([]string, []string) { return node.FoldersUnder(roots), roots },
 		StateDir: a.cfg.stateDir,
@@ -400,6 +402,9 @@ func (a *relayAgent) stop(t *testing.T) {
 	}
 	a.cancel()
 	<-a.done
+	if a.routing != nil {
+		a.routing.CloseIdleConnections()
+	}
 	for range 2 {
 		if err := <-a.errs; err != nil {
 			t.Errorf("agent %s: %v", a.cfg.name, err)
@@ -408,12 +413,58 @@ func (a *relayAgent) stop(t *testing.T) {
 	a.cancel, a.done, a.errs = nil, nil, nil
 }
 
+func (a *relayAgent) fleetClient() fleetv1connect.FleetClient {
+	if a.routing != nil {
+		return relayClientWithTransport(a.cfg.relay, a.cfg.secret, a.routing)
+	}
+	return relayFleetClient(a.cfg.relay, a.cfg.secret, a.cfg.bind)
+}
+
+// routingTransport pools connections for one agent. Count requests separately from connection acquisitions:
+// Take and Report run concurrently, and a request can already be in flight when the epic ends.
+type routingTransport struct {
+	*http.Transport
+	mu                         sync.Mutex
+	requests, newConns, reused int
+}
+
+func (rt *routingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.mu.Lock()
+	rt.requests++
+	rt.mu.Unlock()
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		if info.Reused {
+			rt.reused++
+		} else {
+			rt.newConns++
+		}
+	}}
+	return rt.Transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+}
+
+func (rt *routingTransport) checkReuse(t *testing.T) {
+	t.Helper()
+	rt.mu.Lock()
+	requests, newConns, reused := rt.requests, rt.newConns, rt.reused
+	rt.mu.Unlock()
+	t.Logf("host b through release: requests=%d new connections=%d reused=%d", requests, newConns, reused)
+	if newConns == 0 || requests <= newConns || reused == 0 {
+		t.Error("want host b to open connections and reuse them across relay requests")
+	}
+}
+
 // relayFleetClient returns the client of the controller's Fleet service that an agent makes its calls through. Each call
 // goes to the relay at addr with the fleet secret in protocol.HeaderSecret, over a connection that dials from bind when bind
 // is set, so the relay admits the call as the host bind is listed as. Each call uses a connection of its own, so a relay
 // that restarts is dialed afresh.
 func relayFleetClient(addr, secret, bind string) fleetv1connect.FleetClient {
 	transport := &http.Transport{DialContext: relayDialer(bind).DialContext, DisableKeepAlives: true}
+	return relayClientWithTransport(addr, secret, transport)
+}
+
+func relayClientWithTransport(addr, secret string, transport http.RoundTripper) fleetv1connect.FleetClient {
 	return fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport, secret: secret}}, "http://"+addr,
 	)
@@ -589,6 +640,7 @@ func startRoutingAgent(
 		clock:     idleClock{},
 		environ:   env.environ,
 	}}
+	agent.routing = &routingTransport{Transport: &http.Transport{DialContext: relayDialer(bind).DialContext}}
 	agent.start(t)
 	return agent
 }
@@ -614,7 +666,7 @@ type routingFixture struct {
 	ended chan struct{}
 	// cancel ends the controller's context, which serve's signal context ends before sessions.stop() runs.
 	cancel context.CancelFunc
-	agents []*relayAgent
+	agentB *relayAgent
 }
 
 // routingNow is the clock of the controller's Keeper in these tests. It does not move, so no host goes silent in them.
@@ -800,16 +852,23 @@ writer_guide = "Write a bounded change."
 	}
 
 	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
-	f.agents = []*relayAgent{
-		startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil),
-		startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned),
-	}
+	agentA := startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil)
+	f.agentB = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned)
 	t.Cleanup(func() {
 		f.cancel()
 		f.stopHost(t, host)
-		for _, agent := range f.agents {
-			agent.stop(t)
+		agentA.stop(t)
+		f.agentB.stop(t)
+		// OnEpicEnded also fires for unsuccessful endings. Verify the phase only after shutdown so the
+		// stop-while-steps-end test never waits for a store read between the signal and cancellation.
+		row, err := f.store.Epic(context.WithoutCancel(t.Context()), routingEpic)
+		if err != nil {
+			t.Fatalf("read release of %s: %v", routingEpic, err)
 		}
+		if row.Phase != "done" && row.Phase != "released" {
+			t.Fatalf("host b epic ended in phase %q without releasing", row.Phase)
+		}
+		t.Logf("host b release completed (phase %s)", row.Phase)
 	})
 	// startSessions wraps the controller's Local and host b's remote host by name, so each one's calls are recorded.
 	for _, name := range []string{routingController, routingHostB} {
@@ -847,7 +906,9 @@ func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 	case err := <-stopped:
 		if err != nil {
 			t.Errorf("stop sessions: %v", err)
+			return
 		}
+		t.Log("orreryd shutdown completed")
 	case <-guard:
 		t.Errorf(
 			"orreryd's shutdown had not returned with the test binary's timeout %s away: a shutdown phase waits on "+
@@ -1110,6 +1171,7 @@ func (f *routingFixture) awaitRelease(t *testing.T) {
 	defer stopGuard()
 	select {
 	case <-f.ended:
+		f.agentB.routing.checkReuse(t)
 	case <-f.host.flowDone:
 		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
 	case <-guard:

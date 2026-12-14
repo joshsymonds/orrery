@@ -100,6 +100,7 @@ type FleetLoss interface {
 // receives the warden's messages. A nil Getenv is os.Getenv, a nil Now is time.Now, a nil After is time.After, and a nil
 // Logger discards.
 type FleetWardenConfig struct {
+	Rulings *FleetRulingConfig // nil leaves the capacity driver alone
 	// Capacity and CapacitySlot select reconciled control for one protected slot.
 	// Only an entirely unconfigured Warden uses the legacy launcher path.
 	Capacity     CapacityControl
@@ -135,6 +136,7 @@ type FleetWarden struct {
 	closed  bool
 	running bool
 	pending []grants.FleetWake
+	resume  *store.StepRow
 	last    FleetOutcome
 	managed capacityWakes
 	// cancel ends the drive that runs now, and look is the generation of the wait that asked the newest look.
@@ -161,6 +163,7 @@ type fleetLaunch struct {
 type fleetWork struct {
 	wake   grants.FleetWake
 	last   FleetOutcome
+	resume *store.StepRow
 	lookID string
 	fault  string
 }
@@ -215,7 +218,11 @@ func (f *FleetWarden) drive(ctx context.Context) {
 		if !ok {
 			return
 		}
-		f.runWake(ctx, work)
+		if f.cfg.Rulings != nil {
+			f.driveRuling(ctx, work)
+		} else {
+			f.runWake(ctx, work)
+		}
 	}
 }
 
@@ -224,6 +231,11 @@ func (f *FleetWarden) drive(ctx context.Context) {
 func (f *FleetWarden) nextWork() (fleetWork, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !f.closed && f.resume != nil {
+		row := f.resume
+		f.resume = nil
+		return fleetWork{resume: row}, true
+	}
 	if !f.closed && (len(f.pending) > 0 || f.managed.due != "") {
 		work := fleetWork{last: f.last, lookID: f.managed.due}
 		f.managed.due = ""
@@ -305,8 +317,15 @@ func (f *FleetWarden) runWake(ctx context.Context, work fleetWork) {
 // notice of the warden that stands with the owner and the faults it reported that the failure ledger still holds, and
 // its return is checked against that board.
 func (f *FleetWarden) start(ctx context.Context, wake grants.FleetWake, last FleetOutcome) (string, error) {
-	in := FleetWardenPromptInput{Board: f.cfg.Broker.FleetBoard(), Wake: wake, Last: last}
-	return f.startStep(ctx, in, nil)
+	return f.startOn(ctx, fleetWork{wake: wake, last: last}, nil)
+}
+
+func (f *FleetWarden) startOn(ctx context.Context, work fleetWork, view *fleetView) (string, error) {
+	in := FleetWardenPromptInput{Wake: work.wake, Last: work.last}
+	if f.cfg.Broker != nil {
+		in.Board = f.cfg.Broker.FleetBoard()
+	}
+	return f.startBoundStep(ctx, in, nil, view)
 }
 
 func (f *FleetWarden) startStep(
@@ -314,6 +333,18 @@ func (f *FleetWarden) startStep(
 	in FleetWardenPromptInput,
 	decision *capacityStep,
 ) (string, error) {
+	return f.startBoundStep(ctx, in, decision, nil)
+}
+
+func (f *FleetWarden) startBoundStep(
+	ctx context.Context,
+	in FleetWardenPromptInput,
+	decision *capacityStep,
+	view *fleetView,
+) (string, error) {
+	if f.cfg.Steps == nil {
+		return "", errors.New("fleet warden steps unavailable")
+	}
 	if f.cfg.Home == nil {
 		return "", errors.New("the fleet warden has no home to run its steps in")
 	}
@@ -326,23 +357,37 @@ func (f *FleetWarden) startStep(
 		return "", fmt.Errorf("role of the fleet warden: %w", err)
 	}
 	in.Home, in.Name = home, f.name()
-	in.Told, in.Standing = f.cfg.Owner.Told(ctx, in.Name)
-	in.Reports = wardenReports(ctx, f.cfg.Store, home, in.Name)
+	if f.cfg.Owner != nil {
+		in.Told, in.Standing = f.cfg.Owner.Told(ctx, in.Name)
+	}
+	if f.cfg.Store != nil {
+		in.Reports = wardenReports(ctx, f.cfg.Store, home, in.Name)
+	}
 	start := StepStart{
 		Agent: role.Name, Workspace: home, ReadOnly: true, Task: fleetWardenTask, Host: f.cfg.Controller,
 		Unjudged: true, Role: fleetWardenStepRole, Guidance: fleetGuidance(in.Board),
+	}
+	if cut := snapshotOf(ctx, f.cfg.Broker); cut != nil {
+		in.Preview = judgeCut(ctx, cut, "", "", f.cfg.Store)
+		start.Guidance = boardGuidance(grants.Board{Waiting: cut.Waiting, Running: cut.Running})
 	}
 	if decision == nil && f.cfg.ObserveOnly {
 		decision = &capacityStep{choices: []FleetChoice{FleetWait, FleetTell, FleetReport},
 			facts: "Observation only: private capacity authority and serialized provider guard not confirmed.\n"}
 	}
-	if decision != nil {
+	switch {
+	case view != nil:
+		if promptErr := f.rulingPrompt(&start, in, view); promptErr != nil {
+			return "", promptErr
+		}
+	case decision != nil:
 		start.Prompt = decision.prompt(in)
 		start.Schema, start.ReturnCheck = decision.schema(), decision.check
-	} else {
+	default:
 		start.Prompt = FleetWardenPrompt(in)
 		start.Schema, start.ReturnCheck = fleetWardenSchema, fleetReturnCheck(in.Board)
 	}
+	start.Guidance.Wake = in.Wake.Why
 	step, err := f.cfg.Steps.Start(ctx, start)
 	if err != nil {
 		if step == "" {
@@ -380,8 +425,12 @@ func (f *FleetWarden) await(ctx context.Context, step string) (store.StepRow, er
 		case <-ctx.Done():
 			return store.StepRow{}, fmt.Errorf("wait for fleet warden step %s: %w", step, ctx.Err())
 		case <-sub.Ready():
-			if row, ok := judgeEndRow(sub.Take()); ok {
+			rows := sub.Take()
+			if row, ok := judgeEndRow(rows); ok {
 				return row, nil
+			}
+			if f.cfg.Rulings != nil && len(rows) != 0 {
+				f.recoverRuling(ctx, errors.New("fleet judge unavailable: step limited"))
 			}
 		}
 	}
@@ -449,6 +498,20 @@ func (f *FleetWarden) finish(ctx context.Context, row store.StepRow, decision *c
 		note, refusal = f.carryOut(ctx, row, ret)
 		refused += refusal
 	}
+	f.keepChoice(ctx, ret, note, refused)
+	if decision == nil {
+		f.lookAfter(ctx, ret.NextLook)
+	}
+	return true
+}
+
+func (f *FleetWarden) finishChoice(ctx context.Context, row store.StepRow, ret FleetWardenReturn) string {
+	note, refused := f.carryOut(ctx, row, ret)
+	f.keepChoice(ctx, ret, note, refused)
+	return refused
+}
+
+func (f *FleetWarden) keepChoice(ctx context.Context, ret FleetWardenReturn, note, refused string) {
 	if ret.Cleared && ret.Choice != FleetTell {
 		text := wardenClearText(ret.Reason, f.noticeBoard())
 		note = strings.TrimPrefix(note+"; "+wardenClearOutcome(f.cfg.Owner.Clear(ctx, f.name(), text)), "; ")
@@ -456,10 +519,6 @@ func (f *FleetWarden) finish(ctx context.Context, row store.StepRow, decision *c
 	f.cfg.Logger.InfoContext(ctx, "fleet warden choice carried out",
 		"choice", ret.Choice, "refused", refused, "note", note)
 	f.keep(FleetOutcome{Return: ret, Refused: refused, Note: note})
-	if decision == nil {
-		f.lookAfter(ctx, ret.NextLook)
-	}
-	return true
 }
 
 func (f *FleetWarden) noticeBoard() string {
@@ -510,12 +569,16 @@ func (f *FleetWarden) keep(outcome FleetOutcome) {
 	f.last = outcome
 }
 
+func (f *FleetWarden) legacyEffectsDisabled() bool {
+	return f.cfg.ObserveOnly || f.controlsCapacity()
+}
+
 // carryOut carries out the choice ret, which the step that ended as row says returned. It returns the engine's note of
 // a choice it carried out, which says whether a tell alerted the owner and whether a report was recorded, and why the
 // engine refused the choice, or "" when it carried it out.
 func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret FleetWardenReturn) (note, refused string) {
 	// Check even a returned row that bypassed the step schema.
-	if (f.cfg.ObserveOnly || f.controlsCapacity()) && (ret.Choice == FleetLaunch || ret.Choice == FleetRetire) {
+	if f.legacyEffectsDisabled() && (ret.Choice == FleetLaunch || ret.Choice == FleetRetire) {
 		return "", "legacy fleet effects disabled; private capacity ruling required"
 	}
 	switch ret.Choice {
@@ -527,9 +590,13 @@ func (f *FleetWarden) carryOut(ctx context.Context, row store.StepRow, ret Fleet
 		return "", ""
 	case FleetTell:
 		text := wardenNoticeText(ret.Tell, f.noticeBoard())
-		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), ret.Cause, text), ret.Cause), ""
+		return wardenTellOutcome(f.cfg.Owner.Tell(ctx, f.name(), noticeCause(ret.Cause), text), ret.Cause), ""
 	case FleetReport:
-		return wardenReportOutcome(ret.Cause, f.record(ctx, row, ret.Cause, ret.Tell)), ""
+		err := f.record(ctx, row, ret.Cause, ret.Tell)
+		if err != nil && f.cfg.Rulings != nil {
+			return "", err.Error()
+		}
+		return wardenReportOutcome(ret.Cause, err), ""
 	}
 	return "", fmt.Sprintf("choice %q is not one of launch, retire, wait, tell, report", ret.Choice)
 }
@@ -722,6 +789,14 @@ func (f *FleetWarden) markGone(ctx context.Context, launch fleetLaunch) {
 // to its holder, and its end is judged as launchEnded judges it. A launch whose holder is gone is judged at once, from the
 // record its holder left, if any. Each launch that cannot be attached is reported, and the rest are taken up.
 func (f *FleetWarden) Resume(ctx context.Context) error {
+	if f.cfg.Rulings != nil {
+		if err := f.resumeRuling(ctx); err != nil {
+			return err
+		}
+		if f.cfg.Store == nil || f.cfg.Broker == nil || f.cfg.Hosts == nil {
+			return nil
+		}
+	}
 	if f.controlsCapacity() {
 		var legacyErr error
 		if f.cfg.ManagedClass != "" {

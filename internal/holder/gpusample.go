@@ -6,12 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // gpuSampleEvery is the interval between the holder's samples of a gate's GPU use. A sample covers one interval.
@@ -201,4 +208,335 @@ func scopeGPUUsec(report []byte, pids map[int]bool, interval time.Duration) (int
 		total += sm * interval.Microseconds() / 100
 	}
 	return total, nil
+}
+
+// A DRM client may be visible through many descriptors and inherited by
+// several processes. Deduplicate within a tick, but difference only a client
+// that retained its device, owner generation and engine across both ticks.
+type drmClient struct {
+	device, driver, id string
+	pid                int
+	birth              int64
+}
+
+type deviceCounters struct {
+	root     string // optional fdinfo mount; process identities still come from procfs
+	at       time.Time
+	previous map[drmClient]map[string]int64
+}
+
+const bytesPerKiB = 1024
+
+func memoryBytes(text string) (int64, bool) {
+	const valueAndUnit = 2
+	fields := strings.Fields(text)
+	if len(fields) < 1 || len(fields) > valueAndUnit {
+		return 0, false
+	}
+	multiplier := int64(1)
+	if len(fields) == valueAndUnit {
+		switch fields[1] {
+		case "kB", "KiB":
+			multiplier = bytesPerKiB
+		case "MiB":
+			multiplier = bytesPerMiB
+		case "bytes", "B":
+		default:
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || n < 0 || n > math.MaxInt64/multiplier {
+		return 0, false
+	}
+	return n * multiplier, true
+}
+
+type drmReading struct {
+	client  drmClient
+	engines map[string]int64
+	memory  map[string]int64
+}
+
+func parseDRM(data []byte, p sampledProc) drmReading {
+	reading := drmReading{
+		client:  drmClient{pid: p.pid, birth: p.start},
+		engines: map[string]int64{},
+		memory:  map[string]int64{},
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch key {
+		case "drm-pdev":
+			reading.client.device = value
+		case "drm-driver":
+			reading.client.driver = value
+		case "drm-client-id":
+			reading.client.id = value
+		default:
+			reading.counter(key, value)
+		}
+	}
+	return reading
+}
+
+func (d *deviceCounters) clients(procfs string, procs []sampledProc) []drmReading {
+	root := d.root
+	if root == "" {
+		root = procfs
+	}
+	var out []drmReading
+	for _, process := range procs {
+		dir := filepath.Join(root, strconv.Itoa(process.pid), "fdinfo")
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		var clients []drmReading
+		for _, file := range files {
+			b, e := os.ReadFile(filepath.Clean(filepath.Join(dir, file.Name())))
+			if e != nil || !bytes.Contains(b, []byte("drm-client-id:")) {
+				continue
+			}
+			r := parseDRM(b, process)
+			if r.client.device != "" && r.client.id != "" {
+				clients = append(clients, r)
+			}
+		}
+		if sameBirth(procfs, process.pid, process.start) {
+			out = append(out, clients...)
+		}
+	}
+	return out
+}
+
+func (d *deviceCounters) observe(scope *fleetv1.FleetSample, procfs string, procs []sampledProc, at time.Time) {
+	interval := at.Sub(d.at).Nanoseconds()
+	current := map[drmClient]map[string]int64{}
+	seen := map[[2]string]bool{}
+	busy := map[string]int64{}
+	devices := map[string]*fleetv1.FleetDeviceUsage{}
+	for _, reading := range d.clients(procfs, procs) {
+		client := reading.client
+		id := client.device
+		key := [2]string{id, client.id}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		current[client] = reading.engines
+		if devices[id] == nil {
+			devices[id] = &fleetv1.FleetDeviceUsage{DeviceId: id}
+		}
+		usage := devices[id]
+		reading.addMemory(usage)
+		for engine, elapsed := range reading.engines {
+			previous, ok := d.previous[client][engine]
+			if !ok || interval <= 0 {
+				continue
+			}
+			if elapsed < previous {
+				scope.Reset_ = append(scope.Reset_, "devices."+id+"."+engine)
+				continue
+			}
+			busy[id] += min(elapsed-previous, interval)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(devices)) {
+		usage := devices[id]
+		if elapsed, ok := busy[id]; ok {
+			elapsed = min(elapsed, interval)
+			usage.GpuUsec = proto.Int64(elapsed / 1000)
+			usage.Utilization = proto.Float64(float64(elapsed) / float64(interval))
+		}
+		scope.Devices = append(scope.Devices, usage)
+	}
+	d.previous, d.at = current, at
+}
+
+// Run the blocking NVIDIA probe off the live publisher. pmon's numeric
+// index is local to this observation: match it to PCI identity each tick.
+func (h *holder) watchDevices(ctx context.Context, tracker *pulseTracker) {
+	sampler := pulseSampler{tree: true, procfs: h.cfg.procfs, self: os.Getpid(), child: h.child.Pid()}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.cfg.Clock.After(gpuSampleEvery):
+		}
+		tree, err := sampler.readTree()
+		if err != nil {
+			continue
+		}
+		devices, err := h.nvidiaDevices(ctx, tree.procs)
+		if errors.Is(err, exec.ErrNotFound) {
+			return
+		}
+		if err != nil {
+			h.cfg.Logger.DebugContext(ctx, "holder: device observation", "err", err)
+			continue
+		}
+		if len(devices) != 0 {
+			tracker.mu.Lock()
+			tracker.flushDevices()
+			tracker.nvidia = devices
+			tracker.mu.Unlock()
+		}
+	}
+}
+
+func (h *holder) nvidiaDevices(ctx context.Context, procs []sampledProc) ([]*fleetv1.FleetDeviceUsage, error) {
+	const csv = "--format=csv,noheader,nounits"
+	ids, err := h.cfg.gpu(ctx, nvidiaSMI, "--query-gpu=index,pci.bus_id", csv)
+	if err != nil {
+		return nil, err
+	}
+	index := map[string]string{}
+	for _, line := range strings.Split(string(ids), "\n") {
+		if i, id, ok := strings.Cut(line, ","); ok {
+			index[strings.TrimSpace(i)] = pciDevice(id)
+		}
+	}
+	apps, appErr := h.cfg.gpu(ctx, nvidiaSMI, "--query-compute-apps=pid,gpu_bus_id,used_memory", csv)
+	pmon, smErr := h.cfg.gpu(ctx, nvidiaSMI, "pmon", "-s", "um", "-c", "1")
+	if appErr != nil && smErr != nil {
+		return nil, errors.Join(appErr, smErr)
+	}
+	owned := map[int]bool{}
+	for _, p := range procs {
+		owned[p.pid] = sameBirth(h.cfg.procfs, p.pid, p.start)
+	}
+	if appErr != nil {
+		apps = nil
+	}
+	if smErr != nil {
+		pmon = nil
+	}
+	return nvidiaUsage(index, owned, apps, pmon), nil
+}
+
+func nvidiaUsage(index map[string]string, owned map[int]bool, apps, pmon []byte) []*fleetv1.FleetDeviceUsage {
+	byID := map[string]*fleetv1.FleetDeviceUsage{}
+	device := func(id string) *fleetv1.FleetDeviceUsage {
+		if byID[id] == nil {
+			byID[id] = &fleetv1.FleetDeviceUsage{DeviceId: id, HeapId: "local", SharedRam: proto.Bool(false)}
+		}
+		return byID[id]
+	}
+	addComputeMemory(apps, owned, device)
+	for _, line := range strings.Split(string(pmon), "\n") {
+		cols := strings.Fields(line)
+		if len(cols) <= pmonSMColumn {
+			continue
+		}
+		pid, e := strconv.Atoi(cols[pmonPidColumn])
+		id := index[cols[0]]
+		n, err := strconv.Atoi(cols[pmonSMColumn])
+		if e == nil && owned[pid] && id != "" && err == nil && n >= 0 && n <= 100 {
+			d := device(id)
+			d.GpuUsec = proto.Int64(min(usecPerSecond, d.GetGpuUsec()+int64(n)*usecPerSecond/100))
+			d.Utilization = proto.Float64(float64(*d.GpuUsec) / usecPerSecond)
+		}
+	}
+	devices := make([]*fleetv1.FleetDeviceUsage, 0, len(byID))
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		devices = append(devices, byID[id])
+	}
+	return devices
+}
+
+func pciDevice(id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if len(id) == len("00000000:00:00.0") {
+		id = strings.TrimPrefix(id, "0000")
+	}
+	return id
+}
+
+func (r *drmReading) counter(key, value string) {
+	if name, ok := strings.CutPrefix(key, "drm-engine-"); ok && strings.HasSuffix(value, " ns") {
+		n, err := strconv.ParseInt(strings.TrimSuffix(value, " ns"), 10, 64)
+		if err == nil && n >= 0 {
+			r.engines[name] = n
+		}
+	}
+	for _, prefix := range []string{"drm-memory-", "drm-resident-"} {
+		if heap, ok := strings.CutPrefix(key, prefix); ok {
+			if n, valid := memoryBytes(value); valid {
+				r.memory[heap] = n
+			}
+		}
+	}
+}
+
+func (r *drmReading) addMemory(usage *fleetv1.FleetDeviceUsage) {
+	for heap, n := range r.memory {
+		switch {
+		case strings.HasPrefix(heap, "vram"), strings.HasPrefix(heap, "local"), strings.HasPrefix(heap, "lmem"):
+			usage.VramBytes = proto.Int64(usage.GetVramBytes() + n)
+			usage.HeapId = "local"
+			usage.SharedRam = proto.Bool(false)
+		case heap == "system" || heap == "gtt" || heap == "shared":
+			if usage.VramBytes == nil {
+				usage.HeapId = "system"
+				usage.SharedRam = proto.Bool(true)
+			}
+		}
+	}
+}
+
+func addComputeMemory(apps []byte, owned map[int]bool, device func(string) *fleetv1.FleetDeviceUsage) {
+	const columns = 3
+	for _, line := range strings.Split(string(apps), "\n") {
+		cols := strings.Split(line, ",")
+		if len(cols) != columns {
+			continue
+		}
+		pid, e := strconv.Atoi(strings.TrimSpace(cols[0]))
+		id := pciDevice(cols[1])
+		n, ok := memoryBytes(strings.TrimSpace(cols[2]) + " MiB")
+		if e == nil && owned[pid] && id != "" && ok {
+			d := device(id)
+			d.VramBytes = proto.Int64(d.GetVramBytes() + n)
+		}
+	}
+}
+
+// Different APIs can report the same client's work. Prefer DRM's measured
+// interval and use the process monitor only for missing device dimensions.
+func mergeDeviceSources(drm, nvidia []*fleetv1.FleetDeviceUsage) []*fleetv1.FleetDeviceUsage {
+	for _, gpu := range nvidia {
+		i := slices.IndexFunc(drm, func(d *fleetv1.FleetDeviceUsage) bool { return d.DeviceId == gpu.DeviceId })
+		if i < 0 {
+			drm = append(drm, gpu)
+			continue
+		}
+		usage := drm[i]
+		if usage.GpuUsec == nil {
+			usage.GpuUsec, usage.Utilization = gpu.GpuUsec, gpu.Utilization
+		}
+		if usage.VramBytes == nil && !usage.GetSharedRam() {
+			usage.VramBytes = gpu.VramBytes
+			usage.HeapId = gpu.HeapId
+		}
+	}
+	return drm
+}
+
+// flushDevices retains a completed interval when there is no live tick
+// to consume it (for instance, the command ended during the probe).
+func (t *pulseTracker) flushDevices() {
+	if len(t.nvidia) == 0 {
+		return
+	}
+	// A device-only observation cannot replace the last scope's timestamp or missing counters.
+	if t.window.readings == nil {
+		t.window.add(&fleetv1.FleetPulse{})
+	}
+	t.window.addDevices(t.nvidia)
+	t.nvidia = nil
 }

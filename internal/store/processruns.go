@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -37,6 +38,9 @@ var ErrProcessRunNotFound = errors.New("process run not found")
 // ProcessRun is one finite process run as the store keeps it. A nil pointer means the run's kind lacks the value or it
 // was not measured. Started and Ended are zero when not known.
 type ProcessRun struct {
+	// Execution preserves presence and process attribution independently of legacy paired cost columns.
+	Execution *fleetv1.FleetReadings
+
 	// ID is the run's id, set by RecordProcessRun.
 	ID int64
 	// Kind is one of the ProcessRun kinds.
@@ -206,6 +210,11 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
 		}
+		if run.Execution != nil {
+			if saveErr := saveExecution(ctx, queries, id, run); saveErr != nil {
+				return saveErr
+			}
+		}
 		if machineErr := recordFleetMachine(ctx, queries, run); machineErr != nil {
 			return machineErr
 		}
@@ -247,13 +256,14 @@ func (s *Store) RecordProcessRunTests(ctx context.Context, run int64, tests []Pr
 // ProcessRuns returns the process runs of a repository, newest first, or of every repository's when repository is
 // empty.
 func (s *Store) ProcessRuns(ctx context.Context, repository string) ([]ProcessRun, error) {
-	rows, err := sqlcgen.New(s.read).ListProcessRuns(ctx, repository)
+	queries := sqlcgen.New(s.read)
+	rows, err := queries.ListProcessRuns(ctx, repository)
 	if err != nil {
 		return nil, fmt.Errorf("list process runs of %q: %w", repository, err)
 	}
 	runs := make([]ProcessRun, 0, len(rows))
 	for _, row := range rows {
-		run, readErr := processRunOf(row)
+		run, readErr := processRunOf(ctx, queries, row)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -273,7 +283,7 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 	if err != nil {
 		return ProcessRun{}, nil, fmt.Errorf("read process run %d: %w", id, err)
 	}
-	run, err := processRunOf(row)
+	run, err := processRunOf(ctx, queries, row)
 	if err != nil {
 		return ProcessRun{}, nil, err
 	}
@@ -302,7 +312,7 @@ func processRunTests(ctx context.Context, queries *sqlcgen.Queries, id int64) ([
 
 // recordedRunOf reads a process_runs row with the tests it ran, as queries read them.
 func recordedRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ProcessRun) (RecordedRun, error) {
-	run, err := processRunOf(row)
+	run, err := processRunOf(ctx, queries, row)
 	if err != nil {
 		return RecordedRun{}, err
 	}
@@ -391,14 +401,15 @@ func (s *Store) NormalRunTime(
 // is the latest ended, or started when it has not ended, with the higher id first when those are equal. It returns
 // false, and no error, when no such run is recorded under grant.
 func (s *Store) StoppedRun(ctx context.Context, grant string) (ProcessRun, bool, error) {
-	row, err := sqlcgen.New(s.read).GetStoppedRun(ctx, grant)
+	queries := sqlcgen.New(s.read)
+	row, err := queries.GetStoppedRun(ctx, grant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProcessRun{}, false, nil
 	}
 	if err != nil {
 		return ProcessRun{}, false, fmt.Errorf("read stopped process run of grant %s: %w", grant, err)
 	}
-	run, err := processRunOf(row)
+	run, err := processRunOf(ctx, queries, row)
 	if err != nil {
 		return ProcessRun{}, false, err
 	}
@@ -421,7 +432,7 @@ func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, 
 	}
 	runs := make([]ProcessRun, 0, len(rows))
 	for _, row := range rows {
-		run, readErr := processRunOf(row)
+		run, readErr := processRunOf(ctx, queries, row)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -439,7 +450,7 @@ func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, 
 
 // processRunOf reads a process_runs row as a ProcessRun. An argv stored as [] reads as nil, and a NULL column as nil or
 // the zero value, never as an invented one.
-func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
+func processRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ProcessRun) (ProcessRun, error) {
 	argv, err := decodeList[string](row.Argv)
 	if err != nil {
 		return ProcessRun{}, fmt.Errorf("argv of process run %d: %w", row.ID, err)
@@ -448,8 +459,14 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 	if err != nil {
 		return ProcessRun{}, fmt.Errorf("key lines of process run %d: %w", row.ID, err)
 	}
+	var execution *fleetv1.FleetReadings
+	err = loadExecution(ctx, queries, row.ID, &execution)
+	if err != nil {
+		return ProcessRun{}, err
+	}
 	return ProcessRun{
-		ID: row.ID, Kind: row.Kind, Repository: row.Repository, Epic: row.Epic, Task: row.Task, Step: row.Step,
+		Execution: execution,
+		ID:        row.ID, Kind: row.Kind, Repository: row.Repository, Epic: row.Epic, Task: row.Task, Step: row.Step,
 		Gate: row.Gate, Round: int(row.Round), Host: row.Host, Argv: argv, Command: row.Command,
 		CommandKey: row.CommandKey, Workspace: row.Workspace, Revision: row.Revision,
 		Started: timeOfMilli(row.Started), Ended: timeOfMilli(row.Ended),

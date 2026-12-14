@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -94,6 +97,7 @@ const fleetFirstWaits = 5
 // memory. GPUs, GPUBusy, VRAMBytes and VRAMUsed are its GPUs, the GPUs in use, its video memory and the video memory in
 // use, in bytes. Runs is the number of granted runs on it, each counted on the machine it is judged on.
 type FleetBoardMachine struct {
+	Sample    *fleetv1.FleetSample `json:"sample,omitempty"`
 	Name      string
 	Class     string
 	CPUs      int
@@ -237,12 +241,7 @@ func (b *Broker) FleetBoard() FleetBoard {
 	for _, entry := range b.waiting {
 		board.Waiting[entry.req.Kind]++
 		if len(board.First) < fleetFirstWaits {
-			board.First = append(board.First, BoardWait{
-				Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
-				Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
-				Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
-				Reason: entry.reason, ReasonOn: entry.reasonOn, Admit: entry.admit,
-			})
+			board.First = append(board.First, b.boardWaitLocked(entry))
 		}
 	}
 	return board
@@ -255,6 +254,9 @@ func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
 	names := make(map[string]bool, len(b.samples)+len(listed))
 	for host := range b.samples {
 		names[host] = true
+	}
+	for name := range b.telemetry {
+		names[name] = true
 	}
 	for name := range listed {
 		names[name] = true
@@ -270,7 +272,9 @@ func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
 			machine.CPUs, machine.MemBytes = size.CPUs, size.MemBytes
 			machine.GPUs, machine.VRAMBytes = size.GPUs, size.VRAMBytes
 		}
-		if sample, ok := b.samples[name]; ok && sample.read {
+		sample := b.lastSampleLocked(name)
+		machine.Sample = proto.CloneOf(sample.state.Sample)
+		if sample.read && !b.remote.enabled(name) {
 			state := sample.state
 			machine.BusyRead = true
 			machine.CPUs, machine.BusyCPUs = state.CPUs, state.BusyCPUs
@@ -474,7 +478,7 @@ func (b *Broker) routedHostsLocked(req Request) []string {
 	return names
 }
 
-// candidatesLocked returns the places a request may run, in the order its routes give them. The first is the requesting
+// candidatesLocked returns the places a request may run, in route order. Unless RemoteOnly, first is the requesting
 // host. Then, for each route in order and each class it names whose reach holds the requesting host, come the class's
 // members (see classCandidatesLocked), each with the route's runner. A request with no routes has none.
 func (b *Broker) candidatesLocked(req Request) []Candidate {
@@ -482,7 +486,10 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 		return nil
 	}
 	requesting := b.hostOr(req.Host)
-	candidates := []Candidate{{Machine: requesting}}
+	var candidates []Candidate
+	if !req.RemoteOnly {
+		candidates = append(candidates, Candidate{Machine: requesting})
+	}
 	for _, route := range req.Routes {
 		for _, name := range route.Classes {
 			class, ok := b.classLocked(name)
@@ -490,12 +497,20 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 				continue
 			}
 			for _, candidate := range b.classCandidatesLocked(class) {
+				if req.RemoteOnly && !candidate.remoteFrom(requesting, route) {
+					continue
+				}
 				candidate.Runner = route.Runner
 				candidates = append(candidates, candidate)
 			}
 		}
 	}
 	return candidates
+}
+
+func (c Candidate) remoteFrom(origin string, route Route) bool {
+	return c.Machine != "" && c.Machine != origin && c.Address != "" &&
+		route.Runner != "" && route.MachineEnv != "" && len(route.Argv) > 0
 }
 
 // classCandidatesLocked returns the members of class as candidates, without their runner. A launched class gives each
@@ -646,6 +661,10 @@ func (b *Broker) MachineGone(machine string) []string {
 		b.fleet.instances[class] = list
 	}
 	delete(b.samples, machine)
+	delete(b.telemetry, machine)
+	if cancel := b.stopReads[machine]; cancel != nil {
+		cancel()
+	}
 	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
 	b.settleLocked(context.Background())
 	return runs

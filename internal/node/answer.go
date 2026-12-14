@@ -237,6 +237,7 @@ func exitOf(exit *holder.Exit) *fleetv1.Exit {
 	}
 	if exit.Cost != nil {
 		out.Cost = &fleetv1.GateCost{
+			Execution:        exit.Cost.Execution,
 			CpuUsec:          exit.Cost.CPUUsec,
 			PeakBytes:        exit.Cost.PeakBytes,
 			LongestStallUsec: exit.Cost.LongestStallUsec,

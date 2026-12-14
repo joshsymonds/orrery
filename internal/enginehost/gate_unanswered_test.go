@@ -209,6 +209,8 @@ func (p *unansweredPlanner) Exceptional(_ context.Context, run ExceptionalRun) e
 		return p.control.StopRun(grants.RunStop{Grant: grant, End: true, Reason: "the run is stopped"})
 	case ExceptionalLetRun:
 		return p.control.LookAgain(grant, time.Minute)
+	case ExceptionalHandoff, ExceptionalRecovery:
+		return fmt.Errorf("the test planner has no fleet control for %s", grant)
 	case ExceptionalMove:
 		return fmt.Errorf("the test planner rules no move on %s", grant)
 	}
@@ -507,7 +509,7 @@ func unansweredRuling(
 		if got.err != nil || got.result.Exit != 3 || !strings.Contains(got.result.Stdout, "done") {
 			t.Fatalf("let_run outcome = %+v, %v, want the gate's exit 3 and its output", got.result, got.err)
 		}
-	case ExceptionalMove:
+	case ExceptionalMove, ExceptionalHandoff, ExceptionalRecovery:
 		t.Fatalf("%s is not a ruling on a run that waits on its holder in this test", choice)
 	}
 }

@@ -99,7 +99,10 @@ func pulseProcessesLine(pulse hostexec.Pulse) string {
 	for _, proc := range procs {
 		age := pulseDuration(time.Duration(proc.AgeUsec) * time.Microsecond)
 		cpu := time.Duration(proc.CPUUsec) * time.Microsecond
-		entries = append(entries, fmt.Sprintf("%s %s old, %.1f CPU-seconds", proc.Name, age, cpu.Seconds()))
+		entries = append(
+			entries,
+			fmt.Sprintf("%s %s old, %.1f CPU-seconds", JudgeText(proc.Name, judgeNameBytes), age, cpu.Seconds()),
+		)
 	}
 	return fmt.Sprintf("Processes (%d of %d, most CPU first): %s", len(procs), total, strings.Join(entries, " | "))
 }

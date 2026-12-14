@@ -324,3 +324,30 @@ func TestBrokerPlaceGrantCarriesRunnerAndAddress(t *testing.T) {
 		t.Fatalf("placed = %+v, want %+v", grant.Placed, want)
 	}
 }
+
+func TestRemoteOnlyPlacement(t *testing.T) {
+	s := openStore(t)
+	states := newAdmitHosts()
+	states.set(testHost, placeState(32, 0))
+	states.set(placeFixed, placeState(8, 0))
+	sizes := newFitSizes()
+	sizes.set("check", placeCores(1))
+	b, _ := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{placeFixed: nil}, nil)
+	b.SetClasses([]hosts.Class{placeFixedClass(testHost, placeFixed)}, "")
+	route := Route{Runner: "box", Classes: []string{"fixed"}, MachineEnv: "DEST", Argv: []string{"route"}}
+	req := placeRun(awakePool(t, "fleet", 1, "m1"), testHost, "a", "check", route)
+	req.RemoteOnly = true
+	grant, _ := grantOf(t, b, req)
+	if grant.Placed.Machine != placeFixed || grant.Placed.Runner != "box" {
+		t.Fatalf("remote-only chose %+v; want box on %s", grant.Placed, placeFixed)
+	}
+}
+
+func TestRemoteOnlyNoDestination(t *testing.T) {
+	t.Parallel()
+	waiting := []Waiting{{ID: "check", RemoteOnly: true}}
+	got := Plan(nil, waiting, nil, nil, nil, nil)
+	if len(got.Waits) != 1 || len(got.Grants) != 0 {
+		t.Fatalf("want a wait without local fallback, got %+v", got)
+	}
+}
