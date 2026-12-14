@@ -255,7 +255,7 @@ func (s *step) freshSchema(ctx context.Context) {
 		ctx,
 		[]string{"ORRERY_WRITE_FRESH_SCHEMA=1"},
 		"go",
-		"test",
+		goTestCmd,
 		"-v",
 		"-count=1",
 		"-run",

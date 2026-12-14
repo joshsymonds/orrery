@@ -1,0 +1,323 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+const (
+	hostPkg    = "./internal/hostexec"
+	hostPath   = goModule + "/internal/hostexec"
+	hostScan   = "scan-TestHostSeam"
+	passedHost = `{"Action":"run","Package":"` + hostPath + `","Test":"TestHostSeam"}
+{"Action":"pass","Package":"` + hostPath + `","Test":"TestHostSeam"}
+{"Action":"pass","Package":"` + hostPath + `"}
+`
+	atomicSample = "mode: atomic\nmod/cmd/a.go:1.1,1.2 1 0\nmod/internal/gen/b.go:1.1,1.2 1 0\nmod/x.go:1.1,1.2 5 1\n"
+)
+
+type batchFixture struct {
+	req                     Request
+	recipe                  proof.Recipe
+	events, profile, total  string
+	calls                   [][]string
+	dir, sockets            string
+	fail, leak, emptyBudget bool
+}
+
+func newBatchFixture(t *testing.T, id string, ids ...string) *batchFixture {
+	t.Helper()
+	scan := proof.Recipe{ID: goScans, Members: []proof.Member{{ID: hostScan, Selector: hostPkg + " ^TestHostSeam$"}}}
+	req := Request{
+		Root:      t.TempDir(),
+		Artifacts: t.TempDir(),
+		AttemptID: "attempt",
+		Manifest:  &v1.ProofRecord_Manifest{Digest: "manifest"},
+	}
+	req.Pin.Effective.Recipes = []proof.Recipe{scan}
+	for _, name := range ids {
+		req.Expected = append(
+			req.Expected,
+			Expected{Member: name, Witness: name, Obligation: name, Packages: []string{hostPkg}},
+		)
+	}
+	return &batchFixture{
+		req:     req,
+		recipe:  proof.Recipe{ID: id, Members: scan.Members},
+		events:  passedHost,
+		profile: atomicSample,
+		total:   "total: (statements) 80.0%\n",
+	}
+}
+
+func (fx *batchFixture) execute(_ context.Context, cmd Command) error {
+	args := cmd.Argv
+	fx.calls = append(fx.calls, args)
+	switch args[0] {
+	case "just", "scripts/lint.sh":
+		return nil
+	case "scripts/test-budget.sh":
+		if fx.emptyBudget {
+			return os.WriteFile(args[3], nil, 0600)
+		}
+		return os.WriteFile(args[3], []byte("test-budget: over twice its baseline\n"), 0600)
+	case "go":
+		if args[1] == "tool" {
+			if args[3] != "-func="+filepath.Join(fx.dir, filteredProfile) {
+				return fmt.Errorf("wrong coverage input")
+			}
+			_, err := io.WriteString(cmd.Stdout, fx.total)
+			return err
+		}
+		fx.dir = args[slices.Index(args, "-outputdir")+1]
+		for _, item := range cmd.Env {
+			if path, ok := strings.CutPrefix(item, "TMUX_TMPDIR="); ok {
+				fx.sockets = path
+			}
+		}
+		if err := fx.outputs(cmd); err != nil {
+			return err
+		}
+		_, err := io.WriteString(cmd.Stdout, fx.events)
+		if fx.fail {
+			return errors.Join(err, errors.New("test failure"))
+		}
+		return err
+	default:
+		return fmt.Errorf("unexpected argv %v", args)
+	}
+}
+
+func (fx *batchFixture) outputs(cmd Command) error {
+	if fx.sockets == "" || !slices.Contains(cmd.Env, "TMPDIR=/tmp") ||
+		!slices.Contains(cmd.Env, "ORRERY_TEST_CPU_FILE="+filepath.Join(fx.dir, cpuRecord)) {
+		return fmt.Errorf("missing environment")
+	}
+	sockDir := filepath.Join(fx.sockets, fmt.Sprintf("tmux-%d", os.Getuid()))
+	if err := os.MkdirAll(sockDir, 0700); err != nil {
+		return err
+	}
+	if fx.leak {
+		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(sockDir, "left"), Net: "unix"})
+		if err != nil {
+			return err
+		}
+		listener.SetUnlinkOnClose(false)
+		if err := listener.Close(); err != nil {
+			return err
+		}
+	}
+	for _, arg := range cmd.Argv {
+		if name, ok := strings.CutPrefix(arg, "-coverprofile="); ok && fx.profile != "" {
+			if err := os.WriteFile(name, []byte(fx.profile), 0600); err != nil {
+				return err
+			}
+		}
+	}
+	return os.WriteFile(filepath.Join(fx.dir, cpuRecord), []byte("internal/hostexec 10.0\n"), 0600)
+}
+
+func (fx *batchFixture) run(t *testing.T) *v1.ProofRecord_Observation {
+	t.Helper()
+	result, err := goBatch(t.Context(), fx.req, fx.recipe, fx.execute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.Observation
+}
+
+func wantGo(
+	t *testing.T,
+	obs *v1.ProofRecord_Observation,
+	id string,
+	state v1.ProofRecord_Outcome,
+) *v1.ProofRecord_Member {
+	t.Helper()
+	for _, member := range obs.Members {
+		if member.Name == id {
+			if member.State != state {
+				t.Fatalf("%s got %s (%s), want %s", id, member.State, member.Reason, state)
+			}
+			return member
+		}
+	}
+	t.Fatalf("missing %s", id)
+	return nil
+}
+
+func TestCoverageGoBatch(t *testing.T) {
+	t.Run("whole_profile", func(t *testing.T) {
+		fx := newBatchFixture(t, goWhole, "whole-lint", "whole-race", profileID, floorID, "whole-sockets")
+		fx.events += `{"Package":"other","Action":"output","Output":"\tother\t\tcoverage: 0.0% of statements\n"}
+{"Package":"other","Action":"pass"}
+`
+		obs := fx.run(t)
+		wantGo(t, obs, "whole-lint", goOK)
+		wantGo(t, obs, "whole-race", goOK)
+		wantGo(t, obs, profileID, goOK)
+		wantGo(t, obs, floorID, goOK)
+		wantGo(t, obs, "whole-sockets", goOK)
+		got, err := os.ReadFile(filepath.Join(fx.dir, filteredProfile))
+		if err != nil || string(got) != "mode: atomic\nmod/x.go:1.1,1.2 5 1\n" {
+			t.Fatalf("filtered %q %v", got, err)
+		}
+		if !slices.Equal(fx.calls[2], []string{"scripts/lint.sh"}) ||
+			!slices.Contains(fx.calls[3], "-covermode=atomic") ||
+			!slices.Contains(fx.calls[3], "-coverpkg=./...") ||
+			!slices.Contains(fx.calls[3], allGo) {
+			t.Fatal(fx.calls)
+		}
+	})
+	t.Run("changed_race", func(t *testing.T) {
+		for _, pkg := range []string{hostPkg, allGo} {
+			fx := newBatchFixture(t, "go-selected", "selected-lint", "selected-race")
+			for i := range fx.req.Expected {
+				fx.req.Expected[i].Packages = []string{pkg}
+			}
+			obs := fx.run(t)
+			wantGo(t, obs, "selected-race", goOK)
+			wantGo(t, obs, hostScan, goOK)
+			lint := []string{"scripts/lint.sh"}
+			if pkg != allGo {
+				lint = append(lint, pkg)
+			}
+			want := []string{
+				"go",
+				"test",
+				"-json",
+				"-exec",
+				filepath.Join(fx.req.Root, "scripts/test-deadline.sh"),
+				"-timeout=8m",
+				"-count=1",
+				"-race",
+				"-artifacts",
+				"-outputdir",
+				fx.dir,
+				pkg,
+			}
+			if !slices.Equal(fx.calls[2], lint) || !slices.Equal(fx.calls[3], want) ||
+				slices.Contains(obs.Coverage.Members, floorID) ||
+				slices.Contains(obs.Coverage.Members, profileID) {
+				t.Fatalf("changed %v %v", fx.calls, obs.Coverage)
+			}
+		}
+	})
+	t.Run("missing_scan", func(t *testing.T) {
+		for _, events := range []string{"", strings.ReplaceAll(passedHost, "TestHostSeam", "TestHostSeamExtra"), strings.ReplaceAll(passedHost, hostPath, goModule+"/other")} {
+			fx := newBatchFixture(t, goScans, hostScan)
+			fx.events = events
+			wantGo(t, fx.run(t), hostScan, goMissing)
+			if !strings.HasSuffix(strings.Join(fx.calls[2], " "), "-run ^TestHostSeam$ "+hostPkg) {
+				t.Fatal(fx.calls)
+			}
+		}
+		fx := newBatchFixture(t, goScans, hostScan)
+		fx.req.Expected[0].Tests = []string{"^TestHostSeam$"}
+		wantGo(t, fx.run(t), hostScan, goOK)
+		fx.events = strings.Replace(passedHost, "pass", "skip", 1)
+		wantGo(t, fx.run(t), hostScan, goSkipped)
+	})
+	t.Run("coverage_drop", func(t *testing.T) {
+		fx := newBatchFixture(t, goWhole, floorID)
+		fx.total = "total: (statements) 79.9%\n"
+		obs := fx.run(t)
+		wantGo(t, obs, profileID, goOK)
+		if !strings.Contains(wantGo(t, obs, floorID, goFailed).Reason, "79.9%") {
+			t.Fatal("lost measured total")
+		}
+		fx.total = "function 100.0%\n"
+		wantGo(t, fx.run(t), floorID, goMissing)
+		fx.profile = ""
+		obs = fx.run(t)
+		wantGo(t, obs, profileID, goMissing)
+		wantGo(t, obs, floorID, goMissing)
+	})
+	t.Run("mixed_results", testGoMixed)
+	t.Run("budget_and_cleanup", testGoBudget)
+	t.Run("isolated_outputs", func(t *testing.T) {
+		fx := newBatchFixture(t, "go-selected", "selected-race")
+		first := fx.run(t)
+		dir, sockets := fx.dir, fx.sockets
+		fx.events = ""
+		wantGo(t, fx.run(t), "selected-race", goMissing)
+		ref := wantGo(t, first, "selected-race", goOK).Outputs[0]
+		data, err := os.ReadFile(filepath.Join(fx.req.Artifacts, ref.Name))
+		if err != nil || dir == fx.dir || sockets == fx.sockets || string(data) != passedHost ||
+			ref.Sha256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			t.Fatalf("sibling %v %v", ref, err)
+		}
+	})
+}
+
+func testGoMixed(t *testing.T) {
+	fx := newBatchFixture(t, "go-selected", "selected-race")
+	fx.events += `{"Package":"bad","Test":"TestBad","Action":"fail"}
+{"Package":"bad","Action":"fail"}
+`
+	fx.fail = true
+	obs := fx.run(t)
+	wantGo(t, obs, "test:"+hostPath+"/TestHostSeam", goOK)
+	wantGo(t, obs, "package:bad", goFailed)
+	wantGo(t, obs, "selected-race", goFailed)
+	if obs.Integrity != goMixed || obs.GetExitCode() == 0 {
+		t.Fatal(obs)
+	}
+	fx.fail = false
+	wantGo(t, fx.run(t), "selected-race", goConflict)
+	fx.events = passedHost + "{"
+	obs = fx.run(t)
+	wantGo(t, obs, "selected-race", goMissing)
+	wantGo(t, obs, "package:"+hostPath, goOK)
+	if !obs.Truncated {
+		t.Fatal("lost truncated report")
+	}
+	fx.events = strings.TrimSuffix(passedHost, `{"Action":"pass","Package":"`+hostPath+`"}`+"\n")
+	obs = fx.run(t)
+	wantGo(t, obs, "selected-race", goMissing)
+	if !obs.Truncated {
+		t.Fatal("missing package terminator")
+	}
+	fx.events = passedHost + passedHost
+	wantGo(t, fx.run(t), "selected-race", goConflict)
+	fx.events = `{"Package":"` + hostPath + `","Action":"output","Output":"?   \t` + hostPath + `\t[no test files]\n"}
+{"Package":"` + hostPath + `","Action":"skip"}
+`
+	obs = fx.run(t)
+	wantGo(t, obs, "selected-race", goOK)
+	wantGo(t, obs, hostScan, goMissing)
+	fx.req.Expected[0].Tests = []string{"TestRequired"}
+	wantGo(t, fx.run(t), "selected-race", goMissing)
+}
+
+func testGoBudget(t *testing.T) {
+	fx := newBatchFixture(t, "go-selected", "selected-race", "selected-budget", "selected-sockets")
+	fx.leak = true
+	obs := fx.run(t)
+	if !slices.Equal(fx.calls[0], []string{"just", "reap-test-tmux"}) ||
+		!slices.Equal(fx.calls[1], []string{"just", "reap-test-holders"}) {
+		t.Fatal(fx.calls)
+	}
+	wantGo(t, obs, "reap-test-holders", goOK)
+	wantGo(t, obs, "selected-sockets", goFailed)
+	member := wantGo(t, obs, "selected-budget", goOK)
+	if len(member.Outputs) != 4 || member.Outputs[3].Kind != "budget" || member.Outputs[2].GetSize() == 0 {
+		t.Fatal(member)
+	}
+	if _, err := os.Stat(fx.sockets); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private directory left: %v", err)
+	}
+	fx.emptyBudget = true
+	wantGo(t, fx.run(t), "selected-budget", goMissing)
+}

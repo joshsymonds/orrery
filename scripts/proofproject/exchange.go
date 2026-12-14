@@ -46,17 +46,3 @@ type Result struct {
 	Manifest          *v1.ProofRecord_Manifest    `json:"manifest"`
 	Observation       *v1.ProofRecord_Observation `json:"observation"`
 }
-
-func unavailable(req Request, reason string) Result {
-	obs := &v1.ProofRecord_Observation{
-		AttemptId: req.AttemptID, ManifestId: req.Manifest.Digest, Integrity: v1.ProofRecord_OUTCOME_UNAVAILABLE,
-		Coverage: &v1.ProofRecord_Coverage{Kind: req.Phase, Basis: req.Base, Gaps: []string{reason}},
-	}
-	for _, e := range req.Expected {
-		obs.Members = append(
-			obs.Members,
-			&v1.ProofRecord_Member{Name: e.Member, Witness: e.Witness, State: obs.Integrity, Reason: reason},
-		)
-	}
-	return Result{Manifest: req.Manifest, Expected: req.Expected, Observation: obs}
-}
