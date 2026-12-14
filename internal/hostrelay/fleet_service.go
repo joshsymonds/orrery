@@ -1,0 +1,508 @@
+package hostrelay
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"slices"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
+)
+
+const servicePurpose = "services"
+
+// WorkerService serves only on the worker-initiated authenticated control
+// socket. Each HTTP/2 stream is independent of journal reads and other calls.
+type WorkerService struct {
+	binding      fleetinstall.FixedBinding
+	Installation func(context.Context, hostexec.CommandCall) ([]byte, error)
+	Destination  func() *fleetinstall.Destination
+	Receive      fleetinstall.ReceiveTools
+	Build        fleetinstall.ProduceTools
+}
+
+// Open opens a new authenticated control link and independent journal streams.
+func (s WorkerService) Open(cfg ForwardConfig, who node.WhoIs, pin FixedPeer) fleetinstall.OpenController {
+	s.binding = pin.snapshot().Binding
+	return openController(cfg, who, pin, &s)
+}
+
+type serviceSocket struct {
+	net.Conn
+	reader *bufio.Reader
+	stop   context.CancelFunc
+}
+
+func (c serviceSocket) Close() error {
+	c.stop()
+	if err := c.Conn.Close(); err != nil {
+		return fmt.Errorf("close control socket: %w", err)
+	}
+	return nil
+}
+
+func (c serviceSocket) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	if err != nil {
+		c.stop()
+		if errors.Is(err, io.EOF) {
+			return n, io.EOF
+		}
+		return n, fmt.Errorf("read control socket: %w", err)
+	}
+	return n, nil
+}
+
+func serviceProtocols() *http.Protocols {
+	p := new(http.Protocols)
+	p.SetUnencryptedHTTP2(true)
+	return p
+}
+
+// Adapt the one already authenticated outbound socket to net/http. No
+// network address is bound and no other connection can enter this server.
+type controlSocket struct {
+	serviceSocket
+	done  <-chan struct{}
+	taken bool
+}
+
+func (c *controlSocket) Accept() (net.Conn, error) {
+	if c.taken {
+		<-c.done
+		return nil, net.ErrClosed
+	}
+	c.taken = true
+	return c.serviceSocket, nil
+}
+
+func (c *controlSocket) Addr() net.Addr { return c.LocalAddr() }
+
+type workerSession struct {
+	client  *http.ClientConn
+	binding fleetinstall.FixedBinding
+	check   func(context.Context) bool
+}
+
+func (r *Relay) acceptWorker(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	pin FixedPeer,
+	conn net.Conn,
+	reader *bufio.Reader,
+	check func(context.Context) bool,
+) {
+	defer closeFixed(conn)
+	transport := &http.Transport{
+		Protocols: serviceProtocols(),
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return serviceSocket{conn, reader, cancel}, nil
+		},
+	}
+	client, err := transport.NewClientConn(ctx, "http", "worker:80")
+	if err != nil {
+		return
+	}
+	defer func() {
+		if closeErr := client.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			r.logger.WarnContext(ctx, "close worker session", "err", closeErr)
+		}
+	}()
+	session := &workerSession{client, pin.Binding, check}
+	name := pin.Binding.Worker.Name
+	r.workers.Store(name, session)
+	defer r.workers.CompareAndDelete(name, session)
+	<-ctx.Done()
+}
+
+type workerRequest struct {
+	Probe         string           `json:"probe,omitempty"`
+	Fence         *wire.Fence      `json:"fence,omitempty"`
+	Marker        string           `json:"marker,omitempty"`
+	Request       *fv.FleetRequest `json:"request,omitempty"`
+	Commit        string           `json:"commit,omitempty"`
+	BindingSHA256 string           `json:"bindingSha256,omitempty"`
+	Class         string           `json:"class,omitempty"`
+	Route         string           `json:"route,omitempty"`
+}
+
+// Restrictions omits private paths, credentials, redactions and source data.
+type Restrictions struct {
+	Entry, LockSHA256, ClosureSHA256, Project, TrustDomain string
+	Outputs                                                fleet.Outputs
+}
+
+func (s WorkerService) serve(lifetime context.Context, control *fixedStream, reader *bufio.Reader) {
+	defer control.abort()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if !control.check(ctx) || r.Method != http.MethodPost || s.Destination == nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		destination := s.Destination()
+		var call workerRequest
+		decoder := json.NewDecoder(io.LimitReader(r.Body, ft.MaxFrameBytes))
+		decoder.DisallowUnknownFields()
+		if destination == nil || decoder.Decode(&call) != nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Trailer", "Orrery-Accepted")
+		body := io.MultiReader(decoder.Buffered(), r.Body)
+		stream := &serviceBody{Reader: body, out: w}
+		result, err := s.dispatch(ctx, destination, r.URL.Path, call, stream)
+		if err != nil || !control.check(ctx) {
+			if !stream.started {
+				w.WriteHeader(http.StatusForbidden)
+			}
+			return
+		}
+		if r.URL.Path != "/export" && json.NewEncoder(w).Encode(result) != nil {
+			return
+		}
+		w.Header().Set("Orrery-Accepted", "yes")
+	})
+	server := http.Server{
+		ReadHeaderTimeout: headerTimeout,
+		Protocols:         serviceProtocols(),
+		Handler:           handler,
+		BaseContext:       func(net.Listener) context.Context { return lifetime },
+	}
+	socket := serviceSocket{control.conn, reader, control.abort}
+	if err := server.Serve(
+		&controlSocket{serviceSocket: socket, done: control.done},
+	); err != nil &&
+		!errors.Is(err, net.ErrClosed) {
+		slog.Default().WarnContext(lifetime, "serve worker stream", "err", err)
+	}
+}
+
+type serviceBody struct {
+	io.Reader
+	out     http.ResponseWriter
+	started bool
+}
+
+func (b *serviceBody) Write(p []byte) (int, error) {
+	b.started = true
+	n, err := b.out.Write(p)
+	if err == nil {
+		err = http.NewResponseController(b.out).Flush()
+	}
+	if err != nil {
+		return n, fmt.Errorf("send export: %w", err)
+	}
+	return n, nil
+}
+
+func (s WorkerService) dispatch(
+	ctx context.Context,
+	destination *fleetinstall.Destination,
+	path string,
+	call workerRequest,
+	body io.ReadWriter,
+) (any, error) {
+	_, _, status, err := destination.Status(ctx)
+	if err != nil {
+		return nil, errFixed
+	}
+	switch path {
+	case "/owner":
+		return status, nil
+	case "/measure":
+		return s.measure(ctx, destination, call.Probe)
+	case "/acquire", "/release":
+		cfg, bindErr := destination.BindOwner(ctx, ft.ExecutorConfig{})
+		if bindErr != nil || call.Fence == nil {
+			return nil, errFixed
+		}
+		if path == "/acquire" {
+			err = cfg.BootstrapBusy.Acquire(ctx, call.Fence, call.Marker)
+		} else {
+			err = cfg.BootstrapBusy.Release(ctx, call.Fence, call.Marker)
+		}
+		if err == nil {
+			return true, nil
+		}
+	case "/site", "/export":
+		return s.stage(ctx, destination, path, call.Fence, body)
+	case "/build":
+		if s.Build != nil && call.Request != nil && call.Fence != nil {
+			return s.Build(ctx, fleetinstall.BuildRequest{
+				Scope: fleetinstall.BuildScope{
+					Builder:       s.binding,
+					Request:       call.Request,
+					Commit:        call.Commit,
+					BindingSHA256: call.BindingSHA256,
+					Pins:          status.Installed,
+				},
+				Fence: call.Fence,
+				Route: fleet.Route{Class: call.Class, Name: call.Route},
+			})
+		}
+	}
+	return nil, errFixed
+}
+
+func (s WorkerService) measure(
+	ctx context.Context,
+	destination *fleetinstall.Destination,
+	mode string,
+) ([]byte, error) {
+	probe, ok := fleetinventory.FixedProbe(mode)
+	if !ok {
+		return nil, errFixed
+	}
+	run := destination.Owner.Command
+	if mode == "installation" {
+		run = s.Installation
+	}
+	if run == nil {
+		return nil, errFixed
+	}
+	data, err := run(ctx, probe)
+	if err != nil {
+		return nil, errFixed
+	}
+	return data, nil
+}
+
+func (s WorkerService) stage(
+	ctx context.Context,
+	destination *fleetinstall.Destination,
+	path string,
+	fence *wire.Fence,
+	body io.ReadWriter,
+) (any, error) {
+	execution, access, stageErr := destination.StageExecution(ctx, fence)
+	if stageErr != nil {
+		return nil, errFixed
+	}
+	if path == "/site" {
+		tool := access.Policy.Tool
+		return Restrictions{
+			tool.Entry,
+			tool.LockSHA256,
+			tool.ClosureSHA256,
+			tool.Project,
+			tool.TrustDomain,
+			access.Policy.Outputs,
+		}, nil
+	}
+	if s.Receive != nil {
+		if receiveErr := s.Receive(ctx, execution, body); receiveErr != nil {
+			return nil, errFixed
+		}
+		_, _, err := destination.StageExecution(ctx, fence)
+		if err == nil {
+			return true, nil
+		}
+	}
+	return nil, errFixed
+}
+
+// WorkerClient follows authenticated reconnects for one configured peer.
+// Never retry a request, even if the connection ends without a reply.
+type WorkerClient struct {
+	relay *Relay
+	peer  FixedPeer
+}
+
+// Worker selects a configured peer without dialing or granting reach.
+func (r *Relay) Worker(pin FixedPeer) WorkerClient { return WorkerClient{r, pin.snapshot()} }
+
+func (c WorkerClient) session(ctx context.Context) *workerSession {
+	value, _ := c.relay.workers.Load(c.peer.Binding.Worker.Name)
+	s, ok := value.(*workerSession)
+	if !ok || !c.peer.valid(ctx) || !c.peer.Binding.Matches(s.binding) || !s.check(ctx) || s.client.Err() != nil {
+		return nil
+	}
+	return s
+}
+
+// Peer reports the live binding of the configured worker.
+func (c WorkerClient) Peer() (fleet.Authority, bool) {
+	if c.session(context.Background()) == nil {
+		return fleet.Authority{}, false
+	}
+	return c.peer.Binding.Worker.Snapshot(), true
+}
+
+// Owner reads status from the exclusively recovered worker.
+func (c WorkerClient) Owner(ctx context.Context) (fleet.OwnerStatus, error) {
+	var result fleet.OwnerStatus
+	if err := c.call(
+		ctx,
+		"/owner",
+		workerRequest{},
+		&result,
+		nil,
+	); err != nil ||
+		!fleetinventory.SameBinding(c.peer.Binding.Worker, result.Authority) {
+		return fleet.OwnerStatus{}, errFixed
+	}
+	return result, nil
+}
+
+// Command accepts only literal inventory probes.
+func (c WorkerClient) Command(ctx context.Context, probe hostexec.CommandCall) ([]byte, error) {
+	var data []byte
+	if !fleetinventory.ProbeRequest(probe) {
+		return nil, errFixed
+	}
+	if err := c.call(ctx, "/measure", workerRequest{Probe: probe.Argv[len(probe.Argv)-1]}, &data, nil); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// ServiceRead checks the private installation probe independently of live observation.
+func (c WorkerClient) ServiceRead(ctx context.Context, probe hostexec.CommandCall) ([]byte, error) {
+	want, ok := fleetinventory.FixedProbe("installation")
+	if !ok || probe.Dir != want.Dir || !slices.Equal(probe.Argv, want.Argv) {
+		return nil, errFixed
+	}
+	var data []byte
+	if err := c.call(ctx, "/measure", workerRequest{Probe: "installation"}, &data, nil); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// Acquire protects a single bootstrap before transfer.
+func (c WorkerClient) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
+	return c.call(ctx, "/acquire", workerRequest{Fence: fence, Marker: id}, nil, nil)
+}
+
+// Release retires the marker after verified cleanup.
+func (c WorkerClient) Release(ctx context.Context, fence *wire.Fence, id string) error {
+	return c.call(ctx, "/release", workerRequest{Fence: fence, Marker: id}, nil, nil)
+}
+
+// Restrictions reads the selected destination limits for an active grant.
+func (c WorkerClient) Restrictions(ctx context.Context, fence *wire.Fence) (Restrictions, error) {
+	var result Restrictions
+	if err := c.call(ctx, "/site", workerRequest{Fence: fence}, &result, nil); err != nil {
+		return Restrictions{}, err
+	}
+	return result, nil
+}
+
+// Export pairs one transfer with the selected owner.
+func (c WorkerClient) Export(ctx context.Context, fence *wire.Fence, transfer func(io.ReadWriter) error) error {
+	if transfer == nil {
+		return errFixed
+	}
+	return c.call(ctx, "/export", workerRequest{Fence: fence}, nil, transfer)
+}
+
+// Build calls the installed build handler, if available.
+func (c WorkerClient) Build(ctx context.Context, req fleetinstall.BuildRequest) (fleetinstall.BuildReceipt, error) {
+	scope := req.Scope
+	if !c.peer.Binding.Matches(scope.Builder) || req.Fence == nil ||
+		!proto.Equal(req.Fence.Machine, scope.Builder.Worker.Machine) ||
+		req.Fence.RequestId != scope.Request.GetRequestId() {
+		return fleetinstall.BuildReceipt{}, errFixed
+	}
+	call := workerRequest{
+		Request:       scope.Request,
+		Fence:         req.Fence,
+		Commit:        scope.Commit,
+		BindingSHA256: scope.BindingSHA256,
+		Class:         req.Route.Class,
+		Route:         req.Route.Name,
+	}
+	var receipt fleetinstall.BuildReceipt
+	if err := c.call(ctx, "/build", call, &receipt, nil); err != nil {
+		return fleetinstall.BuildReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func (c WorkerClient) call(
+	ctx context.Context,
+	path string,
+	call workerRequest,
+	result any,
+	transfer func(io.ReadWriter) error,
+) (retErr error) {
+	session := c.session(ctx)
+	data, err := json.Marshal(call)
+	if session == nil || err != nil || len(data) > ft.MaxFrameBytes {
+		return errFixed
+	}
+	reader, writer := io.Pipe()
+	defer func() { retErr = errors.Join(retErr, reader.Close(), writer.Close()) }()
+	if transfer == nil {
+		if err = writer.Close(); err != nil {
+			return errFixed
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://worker"+path, struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), reader), reader})
+	if err != nil {
+		return errFixed
+	}
+	stop := context.AfterFunc(ctx, func() {
+		if closeErr := reader.CloseWithError(ctx.Err()); closeErr != nil {
+			c.relay.logger.WarnContext(ctx, "interrupt service", "err", closeErr)
+		}
+	})
+	defer stop()
+	resp, err := session.client.RoundTrip(req)
+	if err != nil {
+		return fmt.Errorf("worker service: %w", err)
+	}
+	defer func() { retErr = errors.Join(retErr, resp.Body.Close()) }()
+	if resp.StatusCode != http.StatusOK || c.session(ctx) != session {
+		return errFixed
+	}
+	if replyErr := readWorkerReply(resp, writer, result, transfer); replyErr != nil {
+		return replyErr
+	}
+	if _, err = io.Copy(
+		io.Discard,
+		resp.Body,
+	); err != nil || resp.Trailer.Get("Orrery-Accepted") != "yes" ||
+		c.session(ctx) != session {
+		return errFixed
+	}
+	return nil
+}
+
+func readWorkerReply(resp *http.Response, writer *io.PipeWriter, result any, transfer func(io.ReadWriter) error) error {
+	if transfer != nil {
+		if err := transfer(struct {
+			io.Reader
+			io.Writer
+		}{resp.Body, writer}); err != nil {
+			return fmt.Errorf("transfer export: %w", err)
+		}
+		if err := writer.Close(); err != nil {
+			return errFixed
+		}
+	}
+	if result != nil && json.NewDecoder(io.LimitReader(resp.Body, ft.MaxFrameBytes)).Decode(result) != nil {
+		return errFixed
+	}
+	return nil
+}

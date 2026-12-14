@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 )
 
 // The remote node can advertise only a fixed local service. Neither form
@@ -43,5 +45,14 @@ func (cfg nodeConfig) nodeOwner(ctx context.Context, name string, logger *slog.L
 		logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
 		return nil
 	}
-	return (&fixedRecovery{worker: pinned}).start(ctx, logger)
+	return (&fixedRecovery{worker: pinned, ready: cfg.ownerPublication()}).start(ctx, logger)
+}
+
+// The relay and heartbeat must observe the same recovered destination.
+// Standalone installations have no relay publication slot.
+func (cfg nodeConfig) ownerPublication() *atomic.Pointer[fleetinstall.Destination] {
+	if f := cfg.fixed; f != nil && f.ready != nil {
+		return f.ready
+	}
+	return new(atomic.Pointer[fleetinstall.Destination])
 }

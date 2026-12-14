@@ -1,0 +1,256 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/node"
+)
+
+// These are service-owned records. No address or selector in them can
+// redirect the node away from its configured controller.
+type workerRecord struct {
+	Binding    fleetinstall.FixedBinding
+	Deployment fleetinstall.Deployment
+	Policy     fleetinstall.PolicyDeployment
+}
+
+type workerHost struct {
+	getenv     func(string) string
+	ready      *atomic.Pointer[fleetinstall.Destination]
+	who        node.WhoIs
+	clock      clock.Clock
+	executable func() (string, error)
+	command    func(context.Context, hostexec.CommandCall) ([]byte, error)
+	build      fleetinstall.ProduceTools
+}
+
+var errWorkerRecord = errors.New("unavailable private worker authority")
+
+func readWorkerRecord(root, name string, out any) error {
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil || physical != root || !filepath.IsAbs(root) {
+		return errWorkerRecord
+	}
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+		return errWorkerRecord
+	}
+	path := filepath.Join(root, name)
+	info, err = os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return errWorkerRecord
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil || json.Unmarshal(data, out) != nil {
+		return errWorkerRecord
+	}
+	return nil
+}
+
+func (h workerHost) runtime(ctx context.Context, root, commit string) (fleetinstall.Runtime, error) {
+	reader := fleetinstall.RuntimeReader{
+		Deployment: func(context.Context) (string, error) {
+			path, err := h.executable()
+			if err != nil {
+				return "", errWorkerRecord
+			}
+			return filepath.Dir(filepath.Dir(path)), nil
+		},
+		Release: func(context.Context) (fleetinstall.RuntimeRelease, error) {
+			var release fleetinstall.RuntimeRelease
+			err := readWorkerRecord(root, "release.json", &release)
+			return release, err
+		},
+	}
+	installed, err := reader.Verify(ctx, commit)
+	if err != nil {
+		return fleetinstall.Runtime{}, fmt.Errorf("verify installed runtime: %w", err)
+	}
+	return installed, nil
+}
+
+func (state WorkerState) record() (workerRecord, error) {
+	root := state.StateDir
+	var current workerRecord
+	if err := readWorkerRecord(root, "fixed.json", &current); err != nil {
+		return workerRecord{}, err
+	}
+	expected := current.Deployment.Expected
+	pins := current.Deployment.Pins
+	policy, catalog, err := current.Policy.Pins()
+	if err != nil || !current.Binding.Valid() || expected.ServiceIdentity != current.Binding.Owner ||
+		!expected.Node || !expected.Local || expected.Name != state.Name || current.Binding.Controller.Name != state.Controller ||
+		!proto.Equal(policy, pins.Policy) || !proto.Equal(catalog, pins.Capabilities) {
+		return workerRecord{}, errWorkerRecord
+	}
+	return current, nil
+}
+
+func (h workerHost) sources(
+	ctx context.Context,
+	state WorkerState,
+) (hostrelay.FixedPeer, fleetinstall.ServiceReader, fleetinstall.Site, error) {
+	root := state.StateDir
+	record, err := state.record()
+	read := func() (workerRecord, error) {
+		current, readErr := state.record()
+		if readErr != nil || !record.Binding.Matches(current.Binding) {
+			return workerRecord{}, errWorkerRecord
+		}
+		return current, nil
+	}
+	if err != nil {
+		return hostrelay.FixedPeer{}, fleetinstall.ServiceReader{}, fleetinstall.Site{}, err
+	}
+	peer := hostrelay.FixedPeer{
+		Binding: record.Binding,
+		Current: func(context.Context) (fleetinstall.FixedBinding, error) {
+			current, readErr := read()
+			return current.Binding, readErr
+		},
+	}
+	reader := fleetinstall.ServiceReader{Root: root, Controller: state.Controller, Now: state.Clock.Now,
+		Deployment: func(name string) (fleetinstall.Deployment, error) {
+			current, readErr := read()
+			if name != state.Name || readErr != nil {
+				return fleetinstall.Deployment{}, errWorkerRecord
+			}
+			return current.Deployment, nil
+		},
+		Authenticate: func() (fleetinstall.ServicePeer, bool) {
+			current, readErr := read()
+			return current.Deployment.Expected, readErr == nil
+		},
+		ServiceRead: h.command, Observe: h.command,
+		Runtime: func(call context.Context) (fleet.ExecutionPins, error) {
+			current, readErr := read()
+			if readErr != nil {
+				return fleet.ExecutionPins{}, readErr
+			}
+			pins := current.Deployment.Pins
+			runtime, readErr := h.runtime(call, root, pins.Helper.GetVersion())
+			if readErr != nil {
+				return fleet.ExecutionPins{}, readErr
+			}
+			pins.Helper, pins.Runner = runtime.Pins.Helper, runtime.Pins.Runner
+			return pins, nil
+		},
+	}
+	if _, err = reader.Runtime(ctx); err != nil {
+		return hostrelay.FixedPeer{}, fleetinstall.ServiceReader{}, fleetinstall.Site{}, fmt.Errorf(
+			"installed runtime: %w",
+			err,
+		)
+	}
+	return peer, reader, h.site(root, read), nil
+}
+
+func (h workerHost) site(root string, read func() (workerRecord, error)) fleetinstall.Site {
+	return fleetinstall.Site{
+		Read: func(call context.Context, id string, route fleet.Route) (fleetinstall.SiteWork, error) {
+			var work fleetinstall.SiteWork
+			current, readErr := read()
+			name := fmt.Sprintf("site-%x.json", sha256.Sum256([]byte(id)))
+			if readErr != nil || readWorkerRecord(root, name, &work) != nil || work.Job.Binding.RequestID != id ||
+				work.Candidate.Route != route ||
+				!fleetinventory.SameBinding(current.Binding.Worker, work.Endpoint.Worker) {
+				return fleetinstall.SiteWork{}, errWorkerRecord
+			}
+			installed, readErr := h.runtime(call, root, current.Deployment.Pins.Helper.GetVersion())
+			if readErr != nil || !proto.Equal(installed.Pins.Runner, work.Local.Tool.Runner) ||
+				!proto.Equal(installed.Pins.Helper, work.Endpoint.Helper) {
+				return fleetinstall.SiteWork{}, errWorkerRecord
+			}
+			work.Deployment = current.Policy
+			work.Local.Tool.Provisioner = installed.Provisioner
+			return work, nil
+		},
+	}
+}
+
+func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, logger *slog.Logger) {
+	if cfg.controllerForm() || cfg.installation != nil || cfg.fixed != nil || name == cfg.controller {
+		return
+	}
+	host := cfg.worker.defaults()
+	if host.clock == nil {
+		current, err := clock.FromEnv(host.getenv)
+		if err != nil {
+			logger.WarnContext(ctx, "worker clock unavailable", "error", err)
+			return
+		}
+		host.clock = current
+	}
+	state := WorkerState{
+		Name:       name,
+		Controller: cfg.controller,
+		Relay:      cfg.relay,
+		StateDir:   filepath.Join(dir, "fleet-worker"),
+		Getenv:     host.getenv,
+		Clock:      host.clock,
+	}
+
+	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
+	sources := WorkerSources{
+		Read:  host.sources,
+		Build: host.build,
+		Open: func(peer hostrelay.FixedPeer) fleetinstall.OpenController {
+			return func(live context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {
+				secret, readErr := node.ReadSecret(cfg.secretFile)
+				if readErr != nil {
+					return nil, errWorkerRecord
+				}
+				fwd := hostrelay.ForwardConfig{Address: state.Relay, Secret: secret}
+				return service.Open(fwd, host.who, peer)(live, id)
+			}
+		},
+	}
+	services, err := NewWorkerServices(ctx, state, sources)
+	if err != nil {
+		logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
+		return
+	}
+	service.Receive, service.Build = services.Receive, services.Build
+	services.Fixed.ready = host.ready
+	cfg.fixed = services.Fixed
+}
+
+func (h workerHost) defaults() workerHost {
+	if h.getenv == nil {
+		h.getenv = os.Getenv
+	}
+	if h.who == nil {
+		h.who = node.Tailnet()
+	}
+	if h.ready == nil {
+		h.ready = new(atomic.Pointer[fleetinstall.Destination])
+	}
+	if h.command == nil {
+		local := hostexec.NewLocal()
+		h.command = func(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+			probe, cancel := context.WithTimeout(ctx, reportTimeout)
+			defer cancel()
+			return local.Command(probe, call)
+		}
+	}
+	if h.executable == nil {
+		h.executable = os.Executable
+	}
+	return h
+}

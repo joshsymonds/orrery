@@ -63,6 +63,7 @@ type Config struct {
 // Relay is the controller's relay listener. Listen returns it, and Serve runs it.
 type Relay struct {
 	fixed    sync.Map
+	workers  sync.Map
 	listener net.Listener
 	login    string
 	agents   []hosts.Host

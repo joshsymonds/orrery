@@ -160,9 +160,9 @@ func (r Remote) read(ctx context.Context, host fleet.Authority, mode string) (re
 // ReadSample reads destination counters with the source's clock and boot.
 func (r Remote) ReadSample(ctx context.Context, host fleet.Authority) (fleet.RawSample, error) {
 	host = host.Snapshot()
-	mode := "counters"
+	mode := countersMode
 	if len(host.DeviceIDs) != 0 {
-		mode = "devices"
+		mode = devicesMode
 	}
 	data, raw, readErr := r.read(ctx, host, mode)
 	if readErr != nil {
@@ -190,7 +190,7 @@ func (r Remote) ReadSample(ctx context.Context, host fleet.Authority) (fleet.Raw
 // Observe collects a new inventory; asOf is the start of the validation, not the source time.
 func (r Remote) Observe(ctx context.Context, host fleet.Authority, asOf time.Time) (fleet.Observation, error) {
 	host = host.Snapshot()
-	data, raw, readErr := r.read(ctx, host, "inventory")
+	data, raw, readErr := r.read(ctx, host, inventoryMode)
 	if readErr != nil {
 		return fleet.Observation{}, readErr
 	}
@@ -487,9 +487,26 @@ func (data report) renderID(node string) (string, renderIdentity) {
 	return id, hardware
 }
 
+const (
+	inventoryMode = "inventory"
+	devicesMode   = "devices"
+	countersMode  = "counters"
+)
+
+// FixedProbe reconstructs an installed service read from its mode alone.
+// No command, directory or environment crosses the private relay.
+func FixedProbe(mode string) (hostexec.CommandCall, bool) {
+	switch mode {
+	case "installation", inventoryMode, devicesMode, countersMode:
+		return probeCall(mode), true
+	default:
+		return hostexec.CommandCall{}, false
+	}
+}
+
 // ProbeRequest recognizes only observation requests made by Remote.
 func ProbeRequest(call hostexec.CommandCall) bool {
-	for _, mode := range []string{"inventory", "devices", "counters"} {
+	for _, mode := range []string{inventoryMode, devicesMode, countersMode} {
 		want := probeCall(mode)
 		if call.Dir == want.Dir && slices.Equal(call.Argv, want.Argv) {
 			return true

@@ -1225,11 +1225,30 @@ The controller registers each authorized worker on its existing relay against th
 executor. Without the installed peer bindings, local services and managed executor, the node stays
 read-only. The SSH bootstrap in `internal/fleettransport/ssh.go` retains independent authentication.
 
-The managed assembly point is `OpenFleetRuntime` with the deployed fixed peers. The node needs
-`fixedServices` with the corresponding peer and measured local services before `serveNode`.
-The current default startup still selects the legacy broker and supplies no private node installation.
-The relay flags and hosts file alone cannot supply the service revision, stable device pins, machine
-mapping or local execution policy.
+The managed controller assembly point is `OpenFleetRuntime` with the deployed fixed peers.
+On the remote node, `serveNode` calls `NewWorkerServices` before constructing the executor.
+The controller form bypasses this step. The hostname, controller, relay and secret file come from
+the running service. Private installation records live in `fleet-worker` under the node state
+directory. Use a physical mode-0700 directory outside project mounts and private regular files.
+
+* `fixed.json` contains the independently deployed `Binding` (both authorities and stable service
+  identities), `Deployment` (the local machine, equipment and approved component pins) and
+  `Policy` (projects, rules and capabilities). Policy and capability digests must match. The
+  node measures the service and live inventory locally and checks the resulting machine, boot
+  and mapping against the binding. Discovery never writes an approval.
+* `release.json` is the verified `RuntimeRelease` for this installation. Its output must be
+  the immutable output containing the running node. The node verifies the descriptor, commit,
+  helper and isolation runner against the release and installed pins.
+* `site-<sha256>.json`, keyed by the lowercase SHA-256 of the request ID, holds the locally
+  approved `SiteWork` for that occurrence and route. The node supplies the current deployment
+  policy and verified provisioner. It rebuilds the site restrictions from that approval on use.
+  Neither a grant nor an incoming export can supply a missing approval.
+
+Missing deployment or release authority leaves ordinary reports, updates and forwarding available.
+After installing or rotating the private records, restart the service to pin the new deployment.
+The owner reopens its existing state under the same private directory before publishing readiness.
+On link loss it keeps custody and withdraws readiness. Reconnection rechecks the secret file,
+socket identities, protocols and pinned deployment without replaying work.
 
 For agentless workers, `fleetinstall.SpotExchanges` opens a separate SSH session from the authorized
 origin for each read. The literal command runs `~/.local/libexec/orrery-fleet-owner-read`. Its only
@@ -1277,7 +1296,7 @@ exports, entering a provider guard or starting an owner. A missing reader confer
 service lifetime. The sessions forwarder refuses the reserved method and path before dialing.
 A direct request still needs socket WhoIs admission and the fleet secret. Host and session
 headers cannot select a worker. `hostrelay.OpenController` checks the controller before
-sending the secret and holds a live connection for peer checks. Each owner read opens a
+proving possession of the secret and holds a live connection for peer checks. Each owner read opens a
 fresh connection to that same configured relay and carries one JSON request and reply
 between `ControllerSource` and `ServeOwnerRead`.
 
@@ -1289,6 +1308,14 @@ acceptance cover those challenges, both TCP endpoints, the link or read purpose,
 and both private machine and service bindings. Each side compares its own expectations, including
 the service revisions. A different socket, replay or changed deployment cannot reuse an exchange.
 Cancellation interrupts the stream. Each reconnect repeats admission and the proofs.
+
+The node uses the distinct authenticated `services` purpose on its outbound control socket.
+`WorkerService.Open` serves independent HTTP/2 streams on that socket. `Relay.Worker` selects
+the authenticated session by configured binding. Only fixed probe modes, recovered owner status,
+fenced bootstrap controls, site restrictions, export receipt and the installed build handler are
+available. The worker reconstructs probe arguments locally. Staging requires the existing busy
+marker and current journal authorization. It checks authorization again before accepting the
+exchange as complete. A missing build handler refuses production. No service opens a network port.
 
 This authenticates a service within the machine boundary. It makes no claim to distinguish processes
 with access to the same credentials on that machine. Keep the owner root, service configuration and
@@ -1490,7 +1517,7 @@ receivers have drained. Delivery never starts or replays the workload.
 
 ## Private deployment and staging ports
 
-These constructors are unselected. T15 owns startup selection. Constructing the adapters gives
+T15 owns controller startup selection. Constructing the adapters gives
 no permission to evaluate, transfer, launch or provision capacity. A missing dependency leaves
 the operation unavailable with a diagnostic. Reports, cancellation, journal reads, owner recovery
 and ordinary forwarding have independent lifetimes.
@@ -1501,7 +1528,7 @@ and ordinary forwarding have independent lifetimes.
   passes the registered peers to `OpenFleetRuntime` and `serveFixed` owns journal registrations
   for the recovered controller. Keep each unavailable service visible in `Unavailable`.
 * Remote node startup supplies `WorkerState` and local readers to `NewWorkerServices`. Bind
-  `Open` to the measured peer through `hostrelay.OpenController`. Only the recovered fixed owner
+  `Open` to the measured peer through `hostrelay.WorkerService.Open`. Only the recovered fixed owner
   publishes status. Recheck the configured machine, login, protocol and authenticated connection
   on each exchange. Neither a project session nor a forwarded command can invoke these handlers.
   An absent build handler refuses production while leaving the owner usable.

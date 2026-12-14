@@ -64,6 +64,7 @@ type nodeConfig struct {
 	// Private installation ports, independent of node credentials.
 	fixed        *fixedServices
 	installation *fleetinstall.WorkerInstallation
+	worker       workerHost
 	server       tmuxctl.Server
 	controller   string
 	relay        string
@@ -256,6 +257,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return errors.Join(err, local.close())
 	}
+	cfg.worker.getenv = getenv
 	reports, err := nodeReports(ctx, cfg, host, local.fleet, stateDir, logger)
 	if err != nil {
 		return errors.Join(err, local.close())
@@ -321,6 +323,7 @@ func nodeReports(
 	if cfg.hostStatusCmd != "" {
 		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
 	}
+	initializeWorker(ctx, &cfg, name, stateDir, logger)
 	return fleetagent.Config{
 		Host:  name,
 		Fleet: fleet,
