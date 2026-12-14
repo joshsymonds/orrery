@@ -97,6 +97,7 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 			return writeErr
 		}
 	}
+	b.fleet.restored = true
 	b.ruledReady = true
 	return nil
 }

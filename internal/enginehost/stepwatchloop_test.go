@@ -836,3 +836,15 @@ func TestWatchLoopFailedInterruptRetryIsPaced(t *testing.T) {
 	f.waitVerdicts(t, 1)
 	stepDeadlineWantArmed(t, f.run, f.timers, stepCheckRetry)
 }
+
+func TestMissingSessionEscalation(t *testing.T) {
+	t.Parallel()
+	sessions := &stepLoopSessions{interruptErr: fmt.Errorf("interrupt: %w", ErrNoSession)}
+	r := newStepRun(stepRunConfig{id: stepLoopID, sessions: sessions, logger: slog.Default()})
+	r.watch.restore(false, true, false)
+	got := r.watchEscalate(t.Context(), "stalled")
+	if got != watchActHold || !r.held.Load() || !r.heldEnded || r.watch.turnRunning() ||
+		!strings.Contains(r.escalated, ErrNoSession.Error()) {
+		t.Fatalf("action %v, held %v, running %v, evidence %q", got, r.held.Load(), r.watch.turnRunning(), r.escalated)
+	}
+}

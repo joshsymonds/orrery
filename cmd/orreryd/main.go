@@ -1187,6 +1187,8 @@ type sessionHost struct {
 	// (see startFleetWarden). fleetWake hands the broker's fleet wakes to it.
 	fleetWarden *enginehost.FleetWarden
 	fleetWake   fleetWakeRelay
+	capacity    *enginehost.CapacityController
+	legacyFleet bool // enabled only by startFleet after an unbound pre-cutover restore
 	// wardenSteps is the test seam of options.wardenSteps, which startWarden wraps its steps with. Production leaves it
 	// nil.
 	wardenSteps func(enginehost.EvidenceSteps) enginehost.EvidenceSteps
@@ -1435,8 +1437,7 @@ func startSessions(
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
-		host.startBroker(ctx, hostName, st, logger)
-		host.setClasses(getenv)
+		host.startFleet(ctx, hostName, st, stateDir, getenv, productionFleetInputs(), logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
@@ -1582,6 +1583,7 @@ func (h *sessionHost) startSessionSocket(
 		h.shutdown()
 		return errors.Join(err, ln.Close())
 	}
+	installFleetProof(&cfg, st, getenv)
 	// Once shutdown drains, the session socket serves the Fleet service alone (see drainingSessions), so the desks' streams
 	// stay open through the sessions' shutdown and the notices it posts reach them.
 	cfg.Options = append(slices.Clone(cfg.Options), connect.WithInterceptors(drainingSessions{draining: &h.draining}))
@@ -1853,8 +1855,10 @@ func (h *sessionHost) reconcile(
 // The restore asks no host, and so waits on none: it runs before the session socket and the relay serve (see
 // listenSessions), and a host of h.grantHosts answers only through those. Each stored grant of such a host is kept, and
 // its watch asks the host once it can answer (see grants.Broker.Restore).
-func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
+// The result says whether both stored instances and grants were restored.
+func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) bool {
 	h.broker = grants.NewBroker(grants.Config{
+		Now:       h.fleetNow,
 		Host:      hostName,
 		AfterFunc: h.grantAfter,
 		Hosts:     h.grantHosts,
@@ -1893,11 +1897,12 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	// The fleet wakes go to h.fleetWake, which holds them until startFleetWarden sets the warden they reach.
 	h.broker.OnFleetWake(func(wake grants.FleetWake) { h.fleetWake.Wake(ctx, wake) })
 	context.AfterFunc(ctx, h.broker.Close)
-	if err := h.broker.Restore(ctx); err != nil {
-		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
-		return
+	if restoreErr := h.broker.Restore(ctx); restoreErr != nil {
+		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", restoreErr)
+		return false
 	}
 	h.pools = h.broker
+	return err == nil
 }
 
 // wireListing sets the broker's OnList to list the launched class it names: the class's machines are listed on its
@@ -1910,6 +1915,10 @@ func (h *sessionHost) wireListing(ctx context.Context, routing hostexec.Hosts, s
 		Lister: enginehost.LauncherLister{Hosts: routing}, Store: st, Broker: h.broker, Now: time.Now,
 	}
 	h.broker.OnList(func(name string) {
+		if h.capacity != nil && name == h.capacity.Authority.Class.Name {
+			h.listCapacity(ctx, logger)
+			return
+		}
 		class, ok := classNamed(h.broker.Status().Classes, name)
 		if !ok {
 			h.broker.SetInstances(name, nil, fmt.Sprintf("no launched class %s in the classes file", name))
@@ -2263,7 +2272,11 @@ func (h *sessionHost) startWarden(
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
-	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, time.After, logger)
+	after := time.After
+	if h.intervals != nil {
+		after = h.intervals.After
+	}
+	h.startFleetWarden(ctx, st, steps, owner, controller, stateDir, home, getenv, after, logger)
 }
 
 // wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and

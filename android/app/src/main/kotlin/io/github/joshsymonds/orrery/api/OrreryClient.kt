@@ -189,6 +189,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicSession as UsageEpicSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsRequest
@@ -669,6 +670,12 @@ data class UsageReadingRow(
     val status: String,
     val observed: Long,
     val dropped: Boolean,
+)
+
+/** Both representations from one RPC. An absent snapshot is not a complete empty inventory. */
+internal data class UsageReadings(
+    val readings: List<UsageReadingRow>,
+    val snapshot: UsageAccountSnapshot?,
 )
 
 /** What [seat] spent over a span of time, in nano US dollars, and how many of its requests had no known cost. */
@@ -1373,6 +1380,7 @@ class OrreryClient(
     internal val device: ClientDevice? = null,
 ) {
     private val root = baseUrl.removeSuffix("/")
+    internal val controllerKey: String get() = root
 
     /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
     val receipts: Receipts = Receipts(this)
@@ -2032,9 +2040,12 @@ class OrreryClient(
     }
 
     /** The usage limit readings, one for each account and claim. A failed read throws, as [llmRoutes] does. */
-    fun usageReadings(): List<UsageReadingRow> {
+    internal fun usageReadings(): UsageReadings {
         val response = call(write = false) { standard.usage.readings(UsageReadingsRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return response.readingsList.map { it.toUsageReadingRow() }
+        return UsageReadings(
+            readings = response.readingsList.map { it.toUsageReadingRow() },
+            snapshot = if (response.hasAccountSnapshot()) response.accountSnapshot else null,
+        )
     }
 
     /**

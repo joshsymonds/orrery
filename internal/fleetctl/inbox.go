@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -222,13 +223,7 @@ func (k *Keeper) claimQueued(
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
-	for _, item := range items {
-		if handled[item.ID] || named[item.ID] || !mayTakeLocked(open, item.Kind) {
-			continue
-		}
-		ids = append(ids, item.ID)
-	}
+	ids := readyInboxIDs(items, handled, named, open)
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -248,8 +243,41 @@ func (k *Keeper) claimQueued(
 	return claimed, nil
 }
 
+// readyInboxIDs admits only the oldest unsettled cursor per follow, including
+// on reconnect. Keep its successor untaken so PutCursor can replace it. Count
+// already sent items too, even though this Take must not resend them.
+func readyInboxIDs(items []store.InboxItem, handled, named map[int64]bool, open *take) []int64 {
+	var ids []int64
+	pending := make(map[string]bool)
+	for _, item := range items {
+		if item.Kind == fleetv1.WorkKind_WORK_KIND_CURSOR {
+			if pending[item.Follow] {
+				continue
+			}
+			pending[item.Follow] = true
+		}
+		if !handled[item.ID] && !named[item.ID] && mayTakeLocked(open, item.Kind) {
+			ids = append(ids, item.ID)
+		}
+	}
+	return ids
+}
+
+// Operational work keeps its order, ahead of progress acknowledgements.
+func cursorLast(a, b store.InboxItem) int {
+	const cursor = fleetv1.WorkKind_WORK_KIND_CURSOR
+	switch {
+	case a.Kind == cursor && b.Kind != cursor:
+		return 1
+	case b.Kind == cursor && a.Kind != cursor:
+		return -1
+	default:
+		return 0
+	}
+}
+
 // sendQueued claims the unsettled items of host that open may send now, in one write (see claimQueued), and sends them in
-// id order, adding each to handled after sending it. If open ends or falls behind, unsent claims stay unsettled for a later
+// id order within each class, adding each to handled after sending it. If open ends or falls behind, unsent claims stay unsettled for a later
 // pass or Take.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
@@ -262,6 +290,7 @@ func (k *Keeper) sendQueued(
 	if err != nil {
 		return err
 	}
+	slices.SortStableFunc(claimed, cursorLast)
 	for _, item := range claimed {
 		// A heartbeat can arrive during a send. If the next item must wait, noteProtocol has already woken the Take
 		// to reconsider the rest in order, including any updates it can still send.
@@ -462,6 +491,9 @@ func (k *Keeper) finishSettleLocked(ctx context.Context, req *settleReq, settled
 		return nil, nil
 	}
 	item := settled.Item
+	if item.Kind == fleetv1.WorkKind_WORK_KIND_CURSOR {
+		k.signalTakeLocked(req.host)
+	}
 	message, err := k.isMessageWork(ctx, item)
 	if err != nil {
 		return nil, err

@@ -160,7 +160,7 @@ export function start(
   let alertsFailed = false;
   let alertsRetry: ReturnType<typeof setTimeout> | undefined;
   let host: HostStatusResponse | null = null;
-  let now = 0;
+  let quotaTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   // The held epic details, each with the Epics.List message it was fetched against, kept across epics loads.
   let held: ReadonlyMap<string, HeldEpic> = new Map();
@@ -210,7 +210,17 @@ export function start(
   const onInput = () => build.check();
   const isStopped = () => stopped;
 
+  // Sample on every draw (including the first answer). While a snapshot is
+  // visible its ages and reset boundaries also move between polls, even if a
+  // read hangs. Align to Unix seconds rather than one second after an answer.
   const draw = () => {
+    const ms = Date.now();
+    if (usage.quota?.rows.size && !hidden() && quotaTimer === undefined) {
+      quotaTimer = setTimeout(() => {
+        quotaTimer = undefined;
+        if (!stopped && !hidden() && usage.quota?.rows.size) draw();
+      }, 1000 - ms % 1000);
+    }
     render(
       <App
         rows={loaded.rows}
@@ -220,7 +230,7 @@ export function start(
         epics={loaded.epics}
         contracts={loaded.contracts}
         designs={loaded.designs}
-        now={now}
+        now={Math.floor(ms / 1000)}
         clients={clients}
         alerts={book}
         alertsFailed={alertsFailed}
@@ -321,7 +331,6 @@ export function start(
         return;
       }
       host = status;
-      now = Math.floor(Date.now() / 1000);
       draw();
       if (status !== null) {
         build.served(status.pageBuild);
@@ -350,7 +359,6 @@ export function start(
     };
     epicsAnswered = true;
     settleAddress();
-    now = Math.floor(Date.now() / 1000);
     draw();
   }, isStopped);
 
@@ -371,7 +379,6 @@ export function start(
     lastPanes = next.panes;
     rowsAnswered = true;
     settleAddress();
-    now = Math.floor(Date.now() / 1000);
     draw();
     // A seq of 0 is a failed Sessions.List or an empty store; a stream from 0 would replay every stored event, so
     // the poll carries on until a load reports a seq. A hidden page holds no stream; showing it reloads the rows.
@@ -392,7 +399,6 @@ export function start(
       return;
     }
     loaded = { ...loaded, rows };
-    now = Math.floor(Date.now() / 1000);
     draw();
   }, isStopped);
   // pollConversations asks for a conversations load that is dropped while one is in flight, as a tick's is.
@@ -556,11 +562,14 @@ export function start(
       return;
     }
     if (hidden()) {
+      clearTimeout(quotaTimer);
+      quotaTimer = undefined;
       closeStreams();
       stale = true;
       build.check();
       return;
     }
+    draw();
     usageReads.tick();
     if (!stale) {
       return;
@@ -604,7 +613,6 @@ export function start(
     } else {
       pollConversations();
     }
-    now = Math.floor(Date.now() / 1000);
     draw();
   }, intervalMs);
 
@@ -615,6 +623,7 @@ export function start(
     root.removeEventListener("input", onInput);
     presence.stop();
     clearInterval(timer);
+    clearTimeout(quotaTimer);
     clearTimeout(eventTimer);
     clearTimeout(alertsRetry);
     closeStreams();

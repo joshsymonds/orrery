@@ -49,6 +49,10 @@ type Ledger struct {
 // file in WAL mode with a busy timeout, on one connection, and applies the embedded migrations. It returns ErrTooNew,
 // without migrating and leaving the file as it was, when the ledger records a newer migration than this binary embeds.
 func Open(ctx context.Context, path string) (*Ledger, error) {
+	return openWithMigrations(ctx, path, MigrationFS)
+}
+
+func openWithMigrations(ctx context.Context, path string, migrations fs.FS) (*Ledger, error) {
 	clean := filepath.Clean(path)
 	if err := os.MkdirAll(filepath.Dir(clean), 0o700); err != nil {
 		return nil, fmt.Errorf("create ledger directory: %w", err)
@@ -68,7 +72,7 @@ func Open(ctx context.Context, path string) (*Ledger, error) {
 		return nil, fmt.Errorf("open ledger: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	if err = migrate(ctx, db); err != nil {
+	if err = migrate(ctx, db, migrations); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &Ledger{db: db}, nil
@@ -76,13 +80,14 @@ func Open(ctx context.Context, path string) (*Ledger, error) {
 
 // migrate checks the version the ledger records, then switches the file to WAL mode and applies the embedded
 // migrations. The check comes first, so a ledger that ErrTooNew refuses keeps its journal mode and its bytes.
-func migrate(ctx context.Context, db *sql.DB) error {
-	migrationsFS, err := fs.Sub(MigrationFS, "migrations")
+func migrate(ctx context.Context, db *sql.DB, migrations fs.FS) error {
+	migrationsFS, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return fmt.Errorf("sub migrations fs: %w", err)
 	}
 	// The provider does not own db: Provider.Close would close the ledger, so it is never called.
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationsFS)
+	// Independent migrations can land in either order. Fill gaps only after the newest-version check below.
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationsFS, goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("create goose provider: %w", err)
 	}

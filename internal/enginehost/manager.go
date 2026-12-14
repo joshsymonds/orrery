@@ -392,12 +392,9 @@ type Manager struct {
 	// two deadlines.
 	idleChecks int
 
-	// resumeMu serializes the calls that start or stop a process on the controller's own host, and every step's respawn,
-	// so concurrent Says to one id start one process. A session on a remote host takes that host's lock instead (see
-	// hostLock), which only that host's calls hold, so a call that waits on a hung host never waits on another host.
-	resumeMu sync.Mutex
-	// hostLocks holds the lock of each remote host, by name (see hostLock). The controller's own host has none here.
-	hostLocks map[string]*sync.Mutex
+	// processLocks serializes lifecycle changes for one session across local
+	// and remote calls. The map and reference counts are guarded by mu.
+	processLocks map[string]*processLock
 	// watching holds the cancel of each remote host's watcher, by name (see watchHostAdopting). Close cancels each, so
 	// each watcher and the reconciles it runs end. It is guarded by mu.
 	watching map[string]context.CancelFunc
@@ -438,7 +435,7 @@ type Manager struct {
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
 		nativeUsage:   cfg.NativeUsage,
-		hostLocks:     remoteLocks(cfg.Hosts),
+		processLocks:  make(map[string]*processLock),
 		watching:      map[string]context.CancelFunc{},
 		environ:       cfg.Environ,
 		holderScope:   cfg.HolderScope,
@@ -520,36 +517,34 @@ func (m *Manager) consumerOf(id string) *session.Attached {
 	return nil
 }
 
-// remoteLocks returns a new lock for each host of hosts, by name, that does not keep its holders' spools here (see
-// spoolHost). A host that does has none (see hostLock).
-func remoteLocks(hosts map[string]holderhost.Host) map[string]*sync.Mutex {
-	locks := make(map[string]*sync.Mutex, len(hosts))
-	for name, host := range hosts {
-		if name != "" && !readsSpools(host) {
-			locks[name] = &sync.Mutex{}
-		}
-	}
-	return locks
+type processLock struct {
+	sync.Mutex
+	refs int
 }
 
-// hostLock returns the lock that serializes the process calls of the sessions on the host named name. A host that does not
-// keep its holders' spools here has a lock of its own, which its calls hold across that host's network I/O. A host that
-// does, such as the controller's own, and any name no host has, take resumeMu, since their calls are local.
-func (m *Manager) hostLock(name string) *sync.Mutex {
-	if lock, ok := m.hostLocks[name]; ok {
-		return lock
+// lockSession pins the lock before waiting. No network call or mutex wait
+// holds m.mu. Stop may temporarily drop the lock while awaiting adoption.
+func (m *Manager) lockSession(id string) *processLock {
+	m.mu.Lock()
+	lock := m.processLocks[id]
+	if lock == nil {
+		lock = &processLock{}
+		m.processLocks[id] = lock
 	}
-	return &m.resumeMu
+	lock.refs++
+	m.mu.Unlock()
+	lock.Lock()
+	return lock
 }
 
-// lockOf returns the lock of the host that session id's row names (see hostLock). A row that cannot be read takes the
-// controller's own lock, so the call that reads it fails the same way it does without the lock.
-func (m *Manager) lockOf(ctx context.Context, id string) *sync.Mutex {
-	row, err := m.store.EngineSession(ctx, id)
-	if err != nil {
-		return &m.resumeMu
+func (m *Manager) unlockSession(id string, lock *processLock) {
+	lock.Unlock()
+	m.mu.Lock()
+	lock.refs--
+	if lock.refs == 0 {
+		delete(m.processLocks, id)
 	}
-	return m.hostLock(row.Host)
+	m.mu.Unlock()
 }
 
 // hostReachable reports whether host reads reachable now. It only reads the host's reach, so nothing waits on the host.
@@ -716,18 +711,17 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return "", err
 	}
 	sp.host, sp.hostName = place.host, place.name
-	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
+	// The session lock is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
-	lock := m.hostLock(place.name)
-	lock.Lock()
+	lock := m.lockSession(id)
 	add := store.EngineAdd{ID: id, Dir: req.Dir, State: string(protocol.StateWorking), Host: place.name,
 		Harness: sp.harness, Model: sp.model, Effort: sp.effort}
 	if err = m.writer.Commit(ctx, id, add); err != nil {
-		lock.Unlock()
+		m.unlockSession(id, lock)
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
 	live, err := m.spawnLive(ctx, id, req.Dir, sp)
-	lock.Unlock()
+	m.unlockSession(id, lock)
 	if err != nil {
 		return id, m.recordFailed(ctx, id, req.Dir, err)
 	}
@@ -755,14 +749,13 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 // session is recorded stopped the same way, and leaves the drained set (see stopDrained). It returns ErrNoSession when id
 // is neither. Unless id is a step, which keeps its own cron, Stop first deletes the cron jobs of id, so none fires into
 // the stopped session, whether id is live or idle-stopped. A deletion error is joined into the error Stop returns, and
-// the stop goes on. The lock of id's host is held (see lockOf), as resumeSession holds it, and as Release holds resumeMu for
+// the stop goes on. The session lock is held (see lockSession), as resumeSession holds it, and as Release holds the session lock for
 // a step, so a respawn cannot take the drained step between the lookup and the stop. A session whose re-adoption waits for its holder's
 // answer is stopped too: its holder is killed and the session is recorded stopped (see stopWaiting).
 func (m *Manager) Stop(ctx context.Context, id string) error {
 	defer m.calls.enter()()
-	lock := m.lockOf(ctx, id)
-	lock.Lock()
-	defer lock.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	m.mu.Lock()
 	live := m.sessions[id]
 	drained := m.kept[id]
@@ -780,7 +773,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	case drained != nil:
 		return m.stopDrained(ctx, drained)
 	case waiting != nil:
-		return errors.Join(cronErr, m.stopWaiting(ctx, id, waiting, lock))
+		return errors.Join(cronErr, m.stopWaiting(ctx, id, waiting, &lock.Mutex))
 	}
 	return errors.Join(cronErr, fmt.Errorf("stop session %s: %w", id, ErrNoSession))
 }
@@ -803,7 +796,7 @@ func (m *Manager) stopLive(ctx context.Context, live *liveSession) error {
 }
 
 // stopDrained records the drained step stopped once its pump has ended, then drops it from the drained set. The caller
-// holds resumeMu. It is dropped even when the record fails, since the step is stopped either way.
+// holds the session lock. It is dropped even when the record fails, since the step is stopped either way.
 func (m *Manager) stopDrained(ctx context.Context, drained *liveSession) error {
 	recordErr := m.recordStopped(ctx, drained)
 	m.mu.Lock()
@@ -1579,11 +1572,11 @@ func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepP
 // old holder's record or directory. Then it takes id out of the drained set, refusing when the manager is closed (see
 // claimRespawn), before it reads the rows. A directory that is gone, a role that no longer exists or a failed spawn records the step
 // failed without a notice and returns the error. It returns the step claimed with its turn running, as claimStep does.
-// The directory is checked on the step's host (see continueWithFiles). resumeMu makes concurrent
+// The directory is checked on the step's host (see continueWithFiles). The session lock makes concurrent
 // calls for one id start a single process. It returns an error wrapping ErrNoSession when id is not a step row.
 func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Files) (*liveSession, error) {
-	m.resumeMu.Lock()
-	defer m.resumeMu.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	if live, err := m.claimStep(id); err == nil {
 		return live, nil
 	}
@@ -1630,25 +1623,12 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	sp.observer = m.stepObservers[id]
 	m.mu.Unlock()
 	sp.threadID, sp.host, sp.hostName = savedThread(row), place.host, place.name
-	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, sp)
+	live, err := m.spawnLive(ctx, id, row.Dir, sp)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	m.markSending(live)
 	return live, nil
-}
-
-// spawnStepUnderHost starts the respawned process of step id on host, and registers it, under host's lock (see hostLock).
-// A reconcile pass of the host holds that lock while it settles the host's holders (see reconcileSessionOnReach), so the
-// pass never clears the step's holder between the launch and the registration of the process that replaces it. The
-// caller holds resumeMu, which is the host's lock for a host that keeps its spools here, so that lock is not taken twice.
-func (m *Manager) spawnStepUnderHost(ctx context.Context, host, id, dir string, sp spawnSpec) (*liveSession, error) {
-	lock := m.hostLock(host)
-	if lock != &m.resumeMu {
-		lock.Lock()
-		defer lock.Unlock()
-	}
-	return m.spawnLive(ctx, id, dir, sp)
 }
 
 // stepLaunch returns the engine row and the steps row of the step id that a respawn starts from. It returns an error
@@ -1923,7 +1903,7 @@ func (m *Manager) interruptLive(ctx context.Context, live *liveSession, send fun
 // A session that is not live has no Claude to cancel the prompt. When the prompt is owed (its write id is among the
 // owner messages the session is owed, see Store.OwedPrompts), Withdraw records it canceled, so the next launch does not
 // carry it, and returns its text. Otherwise it returns no texts and no error. The check and the record run under the
-// lock of the session's host (see lockOf), which a launch also holds, so a launch that carries the prompt either carries
+// session lock (see lockSession), which a launch also holds, so a launch that carries the prompt either carries
 // it first, and Withdraw then takes the live path, or never sees it owed. A session whose re-adoption waits for its
 // holder's answer has its holder as its process, which may still write the prompt, so it returns no texts too.
 func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, error) {
@@ -1962,7 +1942,7 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 	return []string{prompt.Text}, nil
 }
 
-// withdrawOwed is Withdraw's path for an owner prompt of session id that is not live. It holds the lock of id's host, as
+// withdrawOwed is Withdraw's path for an owner prompt of session id that is not live. It holds the session lock, as
 // resumeSession does, while it checks that no process runs the session and records the cancel. A launch holds that lock
 // too, so the launch either carries the prompt before this check, and the session is then live, or never sees it owed.
 // When the session is live by the time the lock is held, it returns that session, and the caller cancels the prompt on
@@ -1972,9 +1952,8 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 func (m *Manager) withdrawOwed(
 	ctx context.Context, id string, prompt store.PromptWrite,
 ) ([]string, *liveSession, error) {
-	lock := m.lockOf(ctx, id)
-	lock.Lock()
-	defer lock.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	if live, err := m.live(id); err == nil {
 		return nil, live, nil
 	}
@@ -2022,16 +2001,14 @@ func (m *Manager) Live() []string {
 // end (see awaitStopping), then checks that the manager is open before it reads the directory, so a closed manager refuses
 // the resume before anything is recorded. A session whose re-adoption waits for its holder's answer is refused with errAwaitingAttach,
 // since its holder is its process. A directory that is missing or not a directory records the session failed and
-// returns an error wrapping ErrBadDir. The lock of id's host (see lockOf) makes concurrent calls for one id start a single
-// process: each call after the first finds the session live. A remote host's lock is held across that host's I/O, and no
-// other host's call waits on it. A non-nil admit sees the row under the lock before the process starts, and an error it
+// returns an error wrapping ErrBadDir. The session lock (see lockSession) makes concurrent calls for one id start a single
+// process: each call after the first finds the session live. Other sessions can proceed during remote I/O. A non-nil admit sees the row under the lock before the process starts, and an error it
 // returns refuses the resume.
 func (m *Manager) resumeSession(
 	ctx context.Context, id string, admit func(store.EngineRow) error,
 ) (*liveSession, error) {
-	lock := m.lockOf(ctx, id)
-	lock.Lock()
-	defer lock.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	if live, err := m.live(id); err == nil {
 		return live, nil
 	}
@@ -2139,6 +2116,17 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	}
 	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
+	}
+	// A failed clear still settles the interrupted turn. Do not let a fresh
+	// launch look like a redelivery to the old holder and handshake twice.
+	if row.Tracked && row.State == stateInterrupted {
+		ids, err := place.host.Sessions(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check previous holder of session %s: %w", row.ID, err)
+		}
+		if slices.Contains(ids, row.ID) {
+			return nil, fmt.Errorf("cannot resume session %s until its previous holder is cleared", row.ID)
+		}
 	}
 	owed, err := m.store.OwedPrompts(ctx, row.ID)
 	if err != nil {
@@ -2695,7 +2683,7 @@ func (m *Manager) idleDeadline() {
 // end. A session is busy while a turn runs, a request is open, or a background task runs. The stop records
 // nothing, so the session's row and events stay as they were, except for a session still held working, which is
 // recorded done (see settleIdleHeld). The session is taken out of the live set under the lock before it is stopped, and
-// the lock of its host is held through the stop (see stopIdle), so a Say that finds no live session waits, then resumes
+// the session lock is held through the stop (see stopIdle), so a Say that finds no live session waits, then resumes
 // it from its row. A session whose deadline timer fires before it is due, or fires after it turned busy, is not stopped,
 // and neither is a session whose holder waits for its answer (see keepWaiting).
 func (m *Manager) checkIdle(ctx context.Context) {
@@ -2715,15 +2703,14 @@ func (m *Manager) checkIdle(ctx context.Context) {
 	}
 }
 
-// stopIdle stops session id if it is still due at now, as checkIdle found it. The lock of id's host is held through the
-// stop (see lockOf), so a Say that finds no live session waits for it, then resumes the session from its row. The session is
+// stopIdle stops session id if it is still due at now, as checkIdle found it. The session lock is held through the
+// stop (see lockSession), so a Say that finds no live session waits for it, then resumes the session from its row. The session is
 // taken out of the live set under the lock before it is stopped, and the stop records nothing, except that a session still
 // held working is recorded done (see settleIdleHeld). A session whose holder waits for its answer is not stopped (see
 // keepWaiting).
 func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
-	lock := m.lockOf(ctx, id)
-	lock.Lock()
-	defer lock.Unlock()
+	lock := m.lockSession(id)
+	defer m.unlockSession(id, lock)
 	m.mu.Lock()
 	live := m.sessions[id]
 	if !m.idleDueLocked(live, now) {

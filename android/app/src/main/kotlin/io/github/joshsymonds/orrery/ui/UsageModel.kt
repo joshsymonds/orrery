@@ -153,7 +153,7 @@ private fun windowOf(reading: UsageReadingRow, limited: Boolean): UsageWindow {
     return UsageWindow(reading.claim, percent, level, reading.reset)
 }
 
-private fun levelOf(percent: Int): UsageLevel = when {
+internal fun levelOf(percent: Int): UsageLevel = when {
     percent >= CRIT_FROM -> UsageLevel.CRIT
     percent >= WARN_FROM -> UsageLevel.WARN
     else -> UsageLevel.OK

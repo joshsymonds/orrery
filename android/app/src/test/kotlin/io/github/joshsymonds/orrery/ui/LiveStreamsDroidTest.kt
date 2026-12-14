@@ -345,20 +345,35 @@ class LiveStreamsDroidTest {
         }
     }
 
+    private fun reopenAndAwaitLists(phone: Phone, before: Map<String, Int>, silenceAt: Long) {
+        val clock = composeRule.mainClock
+        phone.inbox.take.end()
+        // The server consumes the end asynchronously. Drive the reconnect delay only until Take returns,
+        // never accepting a restart caused by the original stream's silence timeout.
+        clock.autoAdvance = true
+        try {
+            composeRule.awaitUntil("the server takes the end and Inbox.Take opens again") {
+                check(clock.currentTime < silenceAt) { "Inbox.Take did not reopen before silence" }
+                phone.inbox.take.outbound.isEmpty() && phone.server.callsSince(before, TAKE_PATH) > 0
+            }
+        } finally {
+            clock.autoAdvance = false
+        }
+        composeRule.awaitUntil("every row list is requested after the drop") {
+            ROW_LISTS.all { phone.server.callsSince(before, it) > 0 }
+        }
+        settle()
+    }
+
     @Test
     fun aStreamOpenedAgainReadsTheRowListsOnce() {
         FakeOrreryServer().use { server ->
             val phone = Phone(server)
+            val silenceAt = composeRule.mainClock.currentTime + SILENCE_MILLIS
             showInbox(phone)
             val before = server.calls()
 
-            // The stream's pause before it is opened again is a second of the clock, so the clock moves for this wait.
-            phone.inbox.take.end()
-            composeRule.mainClock.autoAdvance = true
-            composeRule.awaitUntil("Inbox.Take is opened again and the row lists are read") {
-                server.callsSince(before, SESSIONS_LIST) > 0
-            }
-            settle()
+            reopenAndAwaitLists(phone, before, silenceAt)
 
             assertEquals(1, server.callsSince(before, TAKE_PATH))
             assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))

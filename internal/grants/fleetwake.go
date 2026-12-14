@@ -50,7 +50,7 @@ func isAdmissionRefusal(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
 		return true
-	case WaitCap, WaitMembers, WaitListing, WaitFreshReading, WaitNoReading, "":
+	case WaitCap, WaitMembers, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false
@@ -193,6 +193,10 @@ func (b *Broker) noRoomLocked(facts *fleetFacts) {
 // must reach the request's requesting host, since only such a class has a candidate for it. Live and launching
 // machines both count toward most.
 func (b *Broker) noRoomWhyLocked(entry *waiter) (string, bool) {
+	// Draining machines still count toward Most, but Warden needs the new demand.
+	if entry.reason == WaitCapacity {
+		return fmt.Sprintf("%s: %s", WaitCapacity, describeRequest(entry)), true
+	}
 	if len(entry.req.Routes) == 0 || !isAdmissionRefusal(entry.reason) {
 		return "", false
 	}
@@ -296,7 +300,7 @@ func (b *Broker) forgetInstancesLocked() {
 // runEndedLocked records that the granted run under grant ended, as the last run to end on the instance it counted on,
 // when that is a live instance. It does nothing with no OnFleetWake function. The caller holds the lock.
 func (b *Broker) runEndedLocked(run *waiter, grant string) {
-	if b.fleetWake.wake == nil {
+	if b.fleetWake.wake == nil || b.replacedLocked(run) {
 		return
 	}
 	live := b.liveLocked()

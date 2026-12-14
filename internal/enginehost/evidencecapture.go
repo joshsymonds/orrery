@@ -357,6 +357,8 @@ func (c evidenceCapture) end(
 		capture.TimedOut = result.TimedOut
 		capture.Cost = result.Cost
 		switch {
+		case result.capacityHandoff != "":
+			capture.Exit, capture.NotCaptured = -1, result.capacityHandoff
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled
 		case result.Exit == store.EnvironmentExit:

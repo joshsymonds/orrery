@@ -90,6 +90,11 @@ func fleetLaunchAvailable(class grants.FleetBoardClass) bool {
 	return class.Name != "" && class.Live+class.Launching < class.Most
 }
 
+func (f *FleetWarden) canOfferLegacyCapacity(board grants.FleetBoard) bool {
+	return !f.legacyEffectsDisabled() && f.cfg.Rulings.Capacity && f.cfg.Hosts != nil &&
+		f.cfg.Store != nil && board.ClassesErr == ""
+}
+
 func (f *FleetWarden) choicePin(board grants.FleetBoard) (fleetPin, fleetCapacity) {
 	pin := fleetPin{Shed: f.cfg.Rulings.CanShed}
 	var capacity fleetCapacity
@@ -100,7 +105,7 @@ func (f *FleetWarden) choicePin(board grants.FleetBoard) (fleetPin, fleetCapacit
 	if f.cfg.Store != nil {
 		pin.Choices = append(pin.Choices, FleetReport)
 	}
-	if !f.cfg.Rulings.Capacity || f.cfg.Hosts == nil || f.cfg.Store == nil || board.ClassesErr != "" {
+	if !f.canOfferLegacyCapacity(board) {
 		return pin, capacity
 	}
 	capacity.Classes = board.Classes

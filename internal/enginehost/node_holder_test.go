@@ -1,17 +1,25 @@
 package enginehost
 
 import (
+	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -166,5 +174,104 @@ func TestNodeHolderSayResumesSessionOnAgent(t *testing.T) {
 	}
 	if _, err := os.Stat(holderDir(t, rig.stateA, id)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("resume of %s on b launched a holder under the controller's state directory: stat = %v", id, err)
+	}
+}
+
+// storedStopKeeper holds one stop unsettled while the real fleet host tries to clear its session.
+type storedStopKeeper struct {
+	fleethost.Keeper
+	fleethost.StoringKeeper
+	stopDone chan struct{}
+	mu       sync.Mutex
+	events   []string
+}
+
+func (k *storedStopKeeper) record(event string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.events = append(k.events, event)
+}
+
+func (k *storedStopKeeper) snapshot() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.events)
+}
+
+// Reach reports the host present throughout the stop.
+func (*storedStopKeeper) Reach(string) (bool, <-chan struct{}) {
+	return true, nil
+}
+
+// AwaitStops waits for the test to release the stored stop or for the clear deadline.
+func (k *storedStopKeeper) AwaitStops(ctx context.Context, _, id string) error {
+	k.record("waiting for " + id)
+	select {
+	case <-k.stopDone:
+		k.record("stop completed")
+		return nil
+	case <-ctx.Done():
+		k.record(ctx.Err().Error())
+		return ctx.Err()
+	}
+}
+
+// CallHost takes one virtual second to remove the directory.
+func (k *storedStopKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	select {
+	case <-time.After(time.Second):
+		k.record("removed " + work.GetClear().GetSession())
+		return &fleetv1.Result{Ok: true}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// TestNodeHolderStoredStopBudget exercises the shared deadline for a stored stop and its clear.
+func TestNodeHolderStoredStopBudget(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"delayed-stop", "bounded-wait"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				k := &storedStopKeeper{stopDone: make(chan struct{})}
+				host := fleethost.New(fleethost.Config{Name: "b", Keeper: k})
+				m := &Manager{logger: slog.New(slog.DiscardHandler)}
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel() // The caller ending must not cut the stop short.
+				start := time.Now()
+				returned := make(chan struct{})
+				go func() {
+					m.clearStopped(ctx, &liveSession{host: host, id: "session"})
+					k.record("returned")
+					close(returned)
+				}()
+
+				want := []string{"waiting for session", context.DeadlineExceeded.Error(), "returned"}
+				bound := holderStopWait
+				if name == "delayed-stop" {
+					delay := (clearTimeout + holder.StopTimeout) / 2
+					<-time.After(delay)
+					synctest.Wait()
+					pending := k.snapshot()
+					t.Logf("virtual %v (old clear deadline %v): %v", time.Since(start), clearTimeout, pending)
+					if !slices.Equal(pending, []string{"waiting for session"}) {
+						t.Fatalf("expected pending stop without removal or return, got %v", pending)
+					}
+					close(k.stopDone)
+					synctest.Wait()
+					t.Logf("virtual %v: %v", time.Since(start), k.snapshot())
+					want = []string{"waiting for session", "stop completed", "removed session", "returned"}
+					bound = delay + time.Second
+				}
+				<-returned
+				elapsed := time.Since(start)
+				events := k.snapshot()
+				t.Logf("virtual %v: %v", elapsed, events)
+				if elapsed != bound || !slices.Equal(events, want) {
+					t.Fatalf("want %v at %v, got %v at %v", want, bound, events, elapsed)
+				}
+			})
+		})
 	}
 }

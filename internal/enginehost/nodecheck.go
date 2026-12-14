@@ -648,6 +648,9 @@ func (n *NodeChecks) end(
 		ended.KeyLines = result.KeyLines
 		ended.Cost = result.Cost
 		ended.Stopped = result.stopReason
+		if result.capacityHandoff != "" {
+			ended.Exit, ended.NotRun = -1, result.capacityHandoff
+		}
 	}
 	cleanErr := removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree)
 	if cleanErr != nil {

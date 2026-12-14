@@ -90,7 +90,12 @@ func startGuidanceFleet(t *testing.T, f *guidanceFixture, home string, first []g
 
 func fleetGuidancePrompt(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) string {
 	t.Helper()
-	return f.started(t, startGuidanceFleet(t, f, home, first)).Prompt
+	return startFleetGuidanceStep(t, f, home, first).Prompt
+}
+
+func startFleetGuidanceStep(t *testing.T, f *guidanceFixture, home string, first []grants.BoardWait) StepSession {
+	t.Helper()
+	return f.started(t, startGuidanceFleet(t, f, home, first))
 }
 
 func TestWardenGuidance_WardenPromptEndsWithEachRepositorysGuidance(t *testing.T) {

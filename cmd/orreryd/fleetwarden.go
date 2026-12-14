@@ -60,13 +60,26 @@ func (h *sessionHost) startFleetWarden(
 	after func(time.Duration) <-chan time.Time,
 	logger *slog.Logger,
 ) {
-	h.fleetWarden = enginehost.NewFleetWarden(enginehost.FleetWardenConfig{
+	cfg := enginehost.FleetWardenConfig{
+		ObserveOnly: !h.legacyFleet && h.capacity == nil, Now: h.fleetNow,
 		Broker: h.broker, Steps: steps, Store: st, Hosts: h.controllerHosts, Loss: h.lost,
 		Owner: owner, Home: home, Controller: controller,
 		LaunchDir: filepath.Join(stateDir, "fleet-launches"), Getenv: getenv, After: after, Logger: logger,
-	})
+	}
+	if h.capacity != nil {
+		cfg.Capacity, cfg.CapacitySlot = h.capacity, h.capacity.Authority.Slot
+		cfg.ManagedClass = h.capacity.Authority.Class.Name
+	}
+	h.fleetWarden = enginehost.NewFleetWarden(cfg)
 	if err := h.fleetWarden.Resume(ctx); err != nil {
+		if h.legacyFleet {
+			// Wakes are still buffered. Withdraw the launchers before even a
+			// forged result can name a class with an unrecovered holder.
+			h.closeLaunchedClasses("fleet holder recovery failed; launched classes closed")
+		}
 		logger.ErrorContext(ctx, "resume fleet launches, serving anyway", "error", err)
+	} else if h.legacyFleet {
+		logger.InfoContext(ctx, "fleet pre-cutover: using configured private class launchers; no managed slot")
 	}
 	h.fleetWake.set(ctx, h.fleetWarden)
 }

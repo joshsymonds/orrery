@@ -115,6 +115,21 @@ internal fun UsageBand(
     now: Long,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    unavailable: Boolean = false,
+) {
+    UsageBandFrame(spend, onOpen, modifier) {
+        if (unavailable) Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+        BandHeads()
+        rows.forEach { row -> BandRow(row, now) }
+    }
+}
+
+@Composable
+internal fun UsageBandFrame(
+    spend: SpendTotals?,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
 ) {
     Column(
         modifier = modifier
@@ -127,8 +142,7 @@ internal fun UsageBand(
             .padding(OrreryTokens.Space.eight),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
-        BandHeads()
-        rows.forEach { row -> BandRow(row, now) }
+        content()
         spend?.let { totals ->
             Text(
                 billedLine(totals),

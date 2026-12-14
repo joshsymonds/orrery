@@ -1657,6 +1657,27 @@ type FleetAttemptFence struct {
 	ReofferedRevision sql.NullInt64
 }
 
+type FleetCapacityAccount struct {
+	AttemptID string
+	RequestID string
+	ResultID  string
+	WakeID    string
+	EntryID   string
+}
+
+type FleetCapacityEntry struct {
+	Slot         string
+	Revision     int64
+	EntryID      string
+	RulingID     sql.NullString
+	IntentID     sql.NullString
+	IntentRuling sql.NullString
+	ReceiptID    sql.NullString
+	ReceiptFor   sql.NullString
+	DueUsec      sql.NullInt64
+	EntryBlob    []byte
+}
+
 type FleetDecision struct {
 	DecisionID  string
 	SnapshotID  string

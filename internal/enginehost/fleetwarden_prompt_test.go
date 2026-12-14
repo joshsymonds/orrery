@@ -3,6 +3,7 @@ package enginehost
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -168,47 +169,65 @@ func TestFleetWardenPromptNamesWhatTheEngineRefusedOrCarriedOut(t *testing.T) {
 	}
 }
 
+// TestFleetWardenPromptSchemaIsTheReturn checks the closed shape and the positive integer look across both checks.
 func TestFleetWardenPromptSchemaIsTheReturn(t *testing.T) {
 	if err := checkStepSchema(FleetWardenSchema()); err != nil {
 		t.Fatal(err)
 	}
 	var schema struct {
-		Type                 string
-		AdditionalProperties *bool
+		Type                 string `json:"type"`
+		AdditionalProperties *bool  `json:"additionalProperties"`
 		Required             []string
 		Properties           map[string]struct {
-			Type string
-			Enum []string
+			Type string   `json:"type"`
+			Enum []string `json:"enum"`
 		}
 	}
 	if err := json.Unmarshal([]byte(FleetWardenSchema()), &schema); err != nil {
-		t.Fatal(err)
+		t.Fatalf("schema is not JSON: %v", err)
 	}
 	if schema.Type != "object" || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
-		t.Fatal("want an object with no additional properties")
+		t.Fatal("want an object with additionalProperties false")
+	}
+	wantFields := map[string]string{
+		"status": "string", "choice": "string", "class": "string", "instance": "string", "cause": "string",
+		"tell": "string", "cleared": "boolean", "reason": "string", "nextLook": "integer",
+	}
+	gotFields := make(map[string]string)
+	for name, field := range schema.Properties {
+		gotFields[name] = field.Type
+		if name != "status" && name != "choice" && len(field.Enum) != 0 {
+			t.Errorf("unexpected enum for %s: %v", name, field.Enum)
+		}
+	}
+	if !reflect.DeepEqual(gotFields, wantFields) {
+		t.Fatalf("schema fields = %v, want %v", gotFields, wantFields)
 	}
 	slices.Sort(schema.Required)
 	if want := []string{"choice", "nextLook", "reason", "status"}; !slices.Equal(schema.Required, want) {
 		t.Fatalf("required = %v, want %v", schema.Required, want)
 	}
-	types := map[string]string{
-		"status": "string", "choice": "string", "class": "string", "instance": "string", "cause": "string",
-		"tell": "string", "cleared": "boolean", "reason": "string", "nextLook": "integer",
+	if got := schema.Properties["status"].Enum; !slices.Equal(got, []string{"done"}) {
+		t.Fatalf("status enum = %v, want only done", got)
 	}
-	enums := map[string][]string{"status": {"done"}, "choice": {"launch", "retire", "wait", "tell", "report"}}
-	if len(schema.Properties) != len(types) {
-		t.Fatalf("fields = %v, want %v", schema.Properties, types)
-	}
-	for name, typ := range types {
-		got := schema.Properties[name]
-		if got.Type != typ || !slices.Equal(got.Enum, enums[name]) {
-			t.Errorf("%s = %+v, want type %s and enum %v", name, got, typ, enums[name])
-		}
+	wantChoices := []string{"launch", "retire", "wait", "tell", "report"}
+	if got := schema.Properties["choice"].Enum; !slices.Equal(got, wantChoices) {
+		t.Fatalf("choice enum = %v, want %v", got, wantChoices)
 	}
 	for _, look := range []int{0, -1} {
 		ret := FleetWardenReturn{Status: "done", Choice: FleetWait, Reason: "moving", NextLook: look}
 		if err := CheckFleetWardenReturn(fleetPromptBoard(), ret); !errors.Is(err, ErrFleetNextLook) {
 			t.Errorf("nextLook %d: got %v, want ErrFleetNextLook", look, err)
+		}
+	}
+	check := fleetReturnCheck(grants.FleetBoard{})
+	for _, look := range []string{"0", "-1", "1.5"} {
+		value := json.RawMessage(`{"status":"done","choice":"wait","reason":"moving","nextLook":` + look + `}`)
+		if err := validateReturn(FleetWardenSchema(), value); (err != nil) != (look == "1.5") {
+			t.Fatalf("nextLook %s: schema must reject only the fraction, got %v", look, err)
+		}
+		if failures := check(t.Context(), value); len(failures) == 0 {
+			t.Fatalf("return check accepted nextLook %s", look)
 		}
 	}
 }
