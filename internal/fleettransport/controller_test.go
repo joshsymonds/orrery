@@ -939,3 +939,105 @@ func TestFleetR7_Reconcile(t *testing.T) {
 		)
 	})
 }
+
+// Broker stand-in on the opposite side of the publication port. A reply can
+// be lost even after the entire batch is durable; refuse any separate append.
+type joinedPeer struct {
+	*controllerRig
+	publishes, disposals int
+	blocked              bool
+}
+
+func (p *joinedPeer) CheckWork(context.Context, *wire.Fence) error {
+	if p.blocked {
+		return fleet.ErrStaleRuling
+	}
+	return nil
+}
+func (p *joinedPeer) CheckCancel(context.Context, *wire.Fence, *fleet.AttemptClaim) error {
+	return fleet.ErrStaleRuling
+}
+func (p *joinedPeer) Unstarted(context.Context, Key) bool { return false }
+func (p *joinedPeer) ObserveFleet(_ context.Context, report Report) error {
+	if report.Disposed() {
+		p.disposals++
+	}
+	return nil
+}
+func (p *joinedPeer) PublishFleet(ctx context.Context, report Report, pair Committed, seq int64) error {
+	p.publishes++
+	if !report.Residue || seq != 4 || p.ack != nil {
+		p.t.Fatal("wrong publication boundary")
+	}
+	release := proto.CloneOf(p.exec.Grant.Lease)
+	release.SupersedesRecordId, release.RecordId = "lease", "released"
+	release.GetLease().RulingId, release.GetLease().Released = "end", true
+	ruling := p.ruling("end", fv.FleetDecision_FLEET_DECISION_RELEASE)
+	ruling.Recorded, ruling.RequestId = p.stamp(), p.key.RequestID
+	p.check(
+		p.Store.AppendFleetRecords(
+			ctx,
+			fleet.Append{
+				RequestID:        p.key.RequestID,
+				ExpectedSequence: seq,
+				Records:          []*fv.FleetRecord{pair.Readings, pair.Result, ruling, release},
+			},
+		),
+	)
+	p.unreadable = true
+	return io.ErrUnexpectedEOF
+}
+
+func (p *joinedPeer) bind(t *testing.T) {
+	t.Helper()
+	controller, ok := p.Controller.(*JournalController)
+	if !ok {
+		t.Fatal("missing journal controller")
+	}
+	p.check(controller.BindCompletion(p))
+}
+
+func TestFleetR9_AttemptSettlement(t *testing.T) {
+	t.Run("restart after joined commit before acknowledgement", func(t *testing.T) {
+		ctx := t.Context()
+		r := newControllerRig(t)
+		port := &joinedPeer{controllerRig: r}
+		r.beforeAppend = func() { t.Fatal("independent transport append") }
+		port.bind(t)
+		if _, err := r.Execute(ctx, r.exec); err == nil || r.ack != nil || r.launches != 1 || port.publishes != 1 {
+			t.Fatal("lost reply acknowledged", err)
+		}
+		r.restart()
+		port.bind(t)
+		result, err := r.ReadResult(ctx, r.key)
+		r.check(err)
+		report, err := r.Cancel(ctx, r.key)
+		r.check(err)
+		if !report.Released || report.Residue || r.ack.GetCommittedResultId() != result.Result.RecordId ||
+			r.launches != 1 ||
+			r.cancels != 0 ||
+			port.publishes != 1 ||
+			port.disposals != 1 {
+			t.Fatal("terminal subscription raced cancellation", report)
+		}
+	})
+	t.Run("claim at launch barrier fences effect", func(t *testing.T) {
+		r := newControllerRig(t)
+		port := &joinedPeer{controllerRig: r}
+		r.cfg.Barrier = func(_ context.Context, _ Key, at Boundary) error {
+			if at == BeforeLaunch {
+				port.blocked = true
+			}
+			return nil
+		}
+		r.restart()
+		port.bind(t)
+		if _, err := r.Execute(
+			t.Context(),
+			r.exec,
+		); err == nil || !port.blocked || r.launches != 0 ||
+			!r.state[r.key].Report.Residue {
+			t.Fatal("unfenced launch or dropped staging charge")
+		}
+	})
+}

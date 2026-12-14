@@ -140,6 +140,9 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		}
 		queries := sqlcgen.New(db)
 		if ruled {
+			if err := independentAppend(ctx, queries, batch); err != nil {
+				return err
+			}
 			if err := bumpFleet(ctx, queries); err != nil {
 				return err
 			}
@@ -149,6 +152,27 @@ func (s *Store) AppendFleetRecords(ctx context.Context, batch fleet.Append) erro
 		}
 		return appendFleetRecordsTx(ctx, queries, batch)
 	})
+}
+
+// A queue-owned request has exactly one ownership writer. Independent R1
+// users (including slot accounting) can still append observations.
+func independentAppend(ctx context.Context, queries *sqlcgen.Queries, batch fleet.Append) error {
+	if !slices.ContainsFunc(batch.Records, func(r *fleetv1.FleetRecord) bool {
+		return r.GetLease() != nil || r.GetAttempt() != nil || r.GetResult() != nil || r.GetRuling() != nil ||
+			r.GetBoard() != nil
+	}) {
+		return nil
+	}
+	rows, err := queries.ListFleetQueue(ctx)
+	if err != nil {
+		return fmt.Errorf("check ruled request: %w", err)
+	}
+	for _, row := range rows {
+		if row.RequestID == batch.RequestID {
+			return fleet.ErrStaleRuling
+		}
+	}
+	return nil
 }
 
 func appendFleetRecordsTx(ctx context.Context, queries *sqlcgen.Queries, batch fleet.Append) error {

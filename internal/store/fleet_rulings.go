@@ -62,6 +62,9 @@ type FleetDecision struct {
 	Batch       fleet.Batch
 	Targets     []FleetTarget
 	Allocations map[string]fleet.Allocation // keyed by lease record ID
+	// Presence selects joined transport custody; true also permits a
+	// positively interrupted execution to be offered again.
+	Managed map[string]bool
 }
 
 // FleetTarget records the revision the decision saw and the time it spent waiting.
@@ -117,6 +120,10 @@ const (
 	FleetDeclined  = "declined"
 	FleetCancelled = "cancelled"
 	FleetFinished  = "finished"
+	FleetCleaning  = "cleaning"
+	FleetUncertain = "uncertain"
+	FleetUnstarted = "unstarted"
+	FleetDestroyed = "destroyed"
 )
 
 func compared(rows int64, err error) error {
@@ -403,9 +410,23 @@ func SameAttempt(left, right fleet.AttemptFence) bool {
 }
 
 func (change FleetCommit) checkOwnership(ctx context.Context, queries *sqlcgen.Queries) error {
+	if err := change.checkEnds(); err != nil {
+		return err
+	}
 	owners := slices.Clone(change.Release)
 	for _, claim := range change.Claims {
 		owners = append(owners, claim.Attempt)
+	}
+	if len(owners) != 0 {
+		grants, err := queries.ListGrants(ctx)
+		if err != nil {
+			return fmt.Errorf("check owned grants: %w", err)
+		}
+		for _, owner := range owners {
+			if !slices.ContainsFunc(grants, func(row sqlcgen.Grant) bool { return row.ID == owner.GrantID }) {
+				return fleet.ErrStaleRuling
+			}
+		}
 	}
 	for _, owner := range owners {
 		row, err := queries.GetFleetRequest(ctx, owner.RequestID)
@@ -421,18 +442,59 @@ func (change FleetCommit) checkOwnership(ctx context.Context, queries *sqlcgen.Q
 			return fleet.ErrStaleRuling
 		}
 	}
-	for _, release := range change.Release {
-		if !slices.ContainsFunc(
-			change.Finishes,
-			func(f FleetFinish) bool { return f.AttemptID == release.AttemptID },
-		) ||
-			!change.hasRecord(release.RequestID, func(record *fleetv1.FleetRecord) bool {
-				return record.GetLease().GetReleased() && record.SupersedesRecordId == release.LeaseID
-			}) {
+	return change.checkReservations(ctx, queries)
+}
+
+// A claim may stand alone. Neither half of a finish may: the exact result,
+// release ruling, superseding lease and queue successor must travel together.
+func (change FleetCommit) checkEnds() error {
+	results, releases, rulings := 0, 0, 0
+	for _, batch := range change.Appends {
+		for _, record := range batch.Records {
+			if record.GetRuling().GetDecision() == fleetv1.FleetDecision_FLEET_DECISION_RELEASE {
+				rulings++
+			}
+			if record.GetResult() != nil {
+				results++
+			}
+			if record.GetLease().GetReleased() {
+				releases++
+			}
+		}
+	}
+	if rulings != releases || results != len(change.Finishes) || releases != len(change.Release) ||
+		results != releases {
+		return fleet.ErrStaleRuling
+	}
+	for _, owner := range change.Release {
+		if !change.joined(owner) {
 			return fleet.ErrStaleRuling
 		}
 	}
-	return change.checkReservations(ctx, queries)
+	return nil
+}
+
+func (change FleetCommit) joined(owner fleet.AttemptFence) bool {
+	id := owner.RequestID
+	index := slices.IndexFunc(change.Finishes, func(f FleetFinish) bool { return f.AttemptID == owner.AttemptID })
+	if index < 0 {
+		return false
+	}
+	resultID := change.Finishes[index].ResultID
+	return slices.ContainsFunc(change.Changes, func(entry FleetChange) bool {
+		return entry.Expected.RequestID == id && entry.PreviousAttemptID == owner.AttemptID &&
+			(entry.State == FleetFinished || entry.State == FleetCleaning || entry.State == FleetUnstarted ||
+				entry.State == FleetUncertain || entry.State == FleetWaiting)
+	}) && change.hasRecord(id, func(record *fleetv1.FleetRecord) bool {
+		return record.GetRecordId() == resultID && record.GetResult().GetAttemptId() == owner.AttemptID
+	}) && change.hasRecord(id, func(record *fleetv1.FleetRecord) bool {
+		lease := record.GetLease()
+		return lease.GetReleased() && record.SupersedesRecordId == owner.LeaseID &&
+			change.hasRecord(id, func(link *fleetv1.FleetRecord) bool {
+				return link.RecordId == lease.RulingId &&
+					link.GetRuling().GetDecision() == fleetv1.FleetDecision_FLEET_DECISION_RELEASE
+			})
+	})
 }
 
 func (change FleetCommit) hasRecord(id string, match func(*fleetv1.FleetRecord) bool) bool {
@@ -445,6 +507,13 @@ func (change FleetCommit) hasRecord(id string, match func(*fleetv1.FleetRecord) 
 }
 
 func (change FleetCommit) checkReservations(ctx context.Context, queries *sqlcgen.Queries) error {
+	// A replacement lease would silently displace an unfinished owner.
+	// Only a reservation for a waiting revision can introduce one.
+	for _, batch := range change.Appends {
+		if !change.reservesOwnership(batch) {
+			return fleet.ErrStaleRuling
+		}
+	}
 	if len(change.Reserve) == 0 {
 		return nil
 	}
@@ -468,6 +537,19 @@ func (change FleetCommit) checkReservations(ctx context.Context, queries *sqlcge
 		}
 	}
 	return nil
+}
+
+func (change FleetCommit) reservesOwnership(batch fleet.Append) bool {
+	for _, record := range batch.Records {
+		grant := record.GetAttempt().GetGrantId()
+		if lease := record.GetLease(); lease != nil && !lease.Released {
+			grant = lease.GrantId
+		}
+		if grant != "" && !slices.ContainsFunc(change.Reserve, func(row GrantRow) bool { return row.ID == grant }) {
+			return false
+		}
+	}
+	return true
 }
 
 func selectedMember(held GrantMember, selected fleet.Member) bool {
@@ -506,6 +588,7 @@ func (change FleetCommit) authorized(row GrantRow) bool {
 type storedDecision struct {
 	fleet.Batch
 	Allocations map[string]fleet.Allocation `json:"allocations,omitempty"`
+	Managed     map[string]bool             `json:"managed,omitempty"`
 }
 
 func (change FleetCommit) decide(ctx context.Context, queries *sqlcgen.Queries) error {
@@ -524,7 +607,7 @@ func (change FleetCommit) decide(ctx context.Context, queries *sqlcgen.Queries) 
 	if page.Snapshot != ref || ref.Generation != *change.ExpectedGeneration {
 		return fleet.ErrStaleRuling
 	}
-	raw, err := json.Marshal(storedDecision{decision.Batch, decision.Allocations})
+	raw, err := json.Marshal(storedDecision{decision.Batch, decision.Allocations, decision.Managed})
 	if err != nil {
 		return fmt.Errorf("encode actions: %w", err)
 	}
@@ -777,6 +860,7 @@ func (state *FleetRestore) readQueue(ctx context.Context, queries *sqlcgen.Queri
 				Decided:     time.UnixMicro(row.DecidedUsec),
 				Batch:       data.Batch,
 				Allocations: data.Allocations,
+				Managed:     data.Managed,
 			},
 		)
 	}

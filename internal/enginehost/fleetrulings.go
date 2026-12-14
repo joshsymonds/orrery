@@ -332,15 +332,16 @@ type RuledControllerConfig struct {
 // RuledController exposes the shared ports to the listener, build runner,
 // capture and evidence services. The caller owns the store and sessions.
 type RuledController struct {
-	Broker   *grants.Broker
-	Managed  *FleetIngress
-	Shell    *ShellPools
-	Fleet    *FleetWarden
-	Watchdog *Warden
-	Steps    *Steps
-	Checks   *NodeChecks
-	Commands *CommandRuns
-	Live     *LiveRuns
+	closeRecovery func()
+	Broker        *grants.Broker
+	Managed       *FleetIngress
+	Shell         *ShellPools
+	Fleet         *FleetWarden
+	Watchdog      *Warden
+	Steps         *Steps
+	Checks        *NodeChecks
+	Commands      *CommandRuns
+	Live          *LiveRuns
 }
 
 // The broker can report process and launcher events before the step drivers
@@ -421,6 +422,9 @@ func OpenRuledController(ctx context.Context, cfg RuledControllerConfig) (*Ruled
 	cfg.Commands.Store, cfg.Commands.Pools, cfg.Commands.Live, cfg.Commands.Now = st, controller.Managed, controller.Live, clk.Now
 	controller.Commands = NewCommandRuns(cfg.Commands)
 	if cfg.cutover != nil {
+		if recovery, ok := cfg.cutover.recovery.(interface{ CloseRecovery() }); ok {
+			controller.closeRecovery = recovery.CloseRecovery
+		}
 		if err := cfg.cutover.restore(ctx, controller, &cfg); err != nil {
 			controller.closeBroker()
 			return nil, err
@@ -506,6 +510,9 @@ func (c *RuledController) Close() {
 }
 
 func (c *RuledController) closeBroker() {
+	if c.closeRecovery != nil {
+		c.closeRecovery()
+	}
 	if c.Managed.Transport != nil {
 		c.Managed.Transport.Close()
 	}

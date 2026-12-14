@@ -334,6 +334,34 @@ effects and unresolved stops as observations, not exits. Keep their fences and c
 safe replay. Only positive predecessor evidence permits a new waiting revision with original age and keys; require a
 fresh Warden decision and new attempt.
 
+### Joined attempt recovery
+
+Use `enginehost.FleetCompletionFactory()` for `FleetFactories.Completion`. The managed transport must expose the
+executor's `BindCompletion` (embedding `*fleettransport.JournalController` does so). Recovery binds it once before
+contact. Use `CancelClaim` with the winning durable claim for a stop or shed. A plain `Cancel` competes for its own
+claim. Do not follow either with `ResolveFleetClaim`, a standalone journal append or `Settle`.
+
+1. Restore grants, leases, allocations, operator and Warden holds and attempt claims from SQLite; protect the
+   provider slot. A claimed grant is still an owner, not authority to start or stop again. Keep pre-cutover live
+   leases in the same packing view. Verify the original holder to readopt historical work; never dispatch it anew.
+2. Inventory all private intents, including tombstones, against the immutable admission board, ruling, grant,
+   lease, attempt, holder and machine incarnation. Fail closed on a conflicting intent. Reapply saved disposal
+   proofs locally. Start observation of the remaining charged attempts, then resume the judges and expose intake.
+   A missing intent, inaccessible worker or disconnected observer does not imply exit. Do not block startup on
+   network contact. Drain these local subscriptions at shutdown without signalling the worker.
+3. Only the original execution may bootstrap work, stage or launch. Recheck the owner, claims and holds at the
+   effect boundary. On recovery inspect or collect, including a receipt sealed before subscription. A verified
+   exit resolves even a racing stop claim. Compare the admission, queue revision and journal head; commit readings,
+   result, release ruling, superseding lease, finish, queue successor and grant removal together. Reread the exact
+   publication before exposing bytes or acknowledging collection, even after a lost commit reply.
+4. `cleaning` retains the original placement, members and allocation after lease release. Resume acknowledgement,
+   worker cleanup and bootstrap disposal. Only a matching durable cleanup or verified destruction clears that charge;
+   `uncertain` effects remain charged. Destruction is not evidence of safe replay. Inspect the claim, receipt and
+   current owner rather than deleting rows or repeating a stop.
+5. A proven no-launch or a verified interruption of work admitted as restartable, with disposal complete, can be
+   offered again. Recheck that exact predecessor at enqueue, linking the original occurrence, pins, keys and age to
+   a new waiting revision. Only a fresh Warden admission grants the next lease and attempt.
+
 ### Fleet Warden step protocol
 
 With `FleetRulingConfig` installed, connect post-commit notifications to `FleetWarden.Notify`. Restore the broker

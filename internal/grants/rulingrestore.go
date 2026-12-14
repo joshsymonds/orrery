@@ -104,7 +104,7 @@ func (b *Broker) restoreRuled(ctx context.Context) error {
 
 func (b *Broker) restoreStopLocked(ctx context.Context, state store.FleetRestore, grantID string) error {
 	kept := b.detached[grantID]
-	owner := ownerOf(state, grantID)
+	owner := durableOwner(state, grantID)
 	kept.grant.Fleet = &Reservation{Use: useFor(state, owner), Reattached: true}
 	// A claimed attempt is still charged but can't be stopped again, even
 	// after a client reattaches or an operator repeats the hold.
@@ -261,6 +261,9 @@ func (b *Broker) enqueueRuled(
 	if id == "" || slices.ContainsFunc(b.waiting, func(entry *waiter) bool { return entry.id == id }) {
 		return nil, 0, nil, fleet.ErrStaleRuling
 	}
+	if !b.allowPrevious(state, req.Fleet.Previous) {
+		return nil, 0, nil, fleet.ErrStaleRuling
+	}
 	change, err := intakeChange(state, item, id, req.Fleet.Previous, b.now())
 	if err != nil {
 		return nil, 0, nil, err
@@ -334,7 +337,7 @@ func resumeIntake(
 	if entry.State == store.FleetWaiting {
 		return true
 	}
-	if entry.State != store.FleetFinished {
+	if entry.State != store.FleetFinished && entry.State != store.FleetUnstarted {
 		return false
 	}
 	for _, finish := range state.Finishes {
@@ -427,18 +430,30 @@ func (b *Broker) endStreamLocked(ctx context.Context, queued *waiter) ([]fleet.R
 	if b.attached[grant.ID] != queued {
 		return nil, nil
 	}
-	owner := ownerOf(state, grant.ID)
-	if queued.stopClaim != nil {
-		owner = queued.stopClaim.Attempt
-	}
-	if owner.AttemptID == "" {
-		if slices.ContainsFunc(state.Histories, func(history fleet.History) bool {
-			live, _ := store.FleetOwner(history)
-			return live.GrantID == grant.ID
-		}) {
-			return nil, fleet.ErrStaleRuling
-		}
+	owner := durableOwner(state, grant.ID)
+	if owner.GrantID == "" && (grant.Fleet == nil || grant.Fleet.Use.Attempt.GrantID == "") {
 		return nil, b.releaseLocked(ctx, grant)
+	}
+	if grant.Fleet == nil || !SameFleetAttempt(owner, grant.Fleet.Use.Attempt) {
+		return nil, fleet.ErrStaleRuling
+	}
+	_, managed := managedLease(state, owner.LeaseID)
+	if managed || b.rulings.joined {
+		return b.detachFleet(ctx, state, queued, owner)
+	}
+	return b.finishStreamLocked(ctx, state, queued, owner)
+}
+
+// Only the historical stream-owned adapter can still end here.
+func (b *Broker) finishStreamLocked(
+	ctx context.Context,
+	state store.FleetRestore,
+	queued *waiter,
+	owner fleet.AttemptFence,
+) ([]fleet.Reason, error) {
+	grant := queued.grant
+	if claimed(state, owner) && queued.stopClaim == nil {
+		return nil, fleet.ErrStaleRuling
 	}
 	now := b.now()
 	claim := fleet.AttemptClaim{ID: rand.Text(), Attempt: owner, Claimed: now, Cause: "stream ended"}

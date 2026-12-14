@@ -16,6 +16,7 @@ import (
 // Config.Clock drives observations and deadlines. Notify is a post-commit
 // nudge, not the inbox. No external callback runs under the broker lock.
 type RulingConfig struct {
+	joined    bool // private cutover; never inferred from route names
 	Journal   store.RulingJournal
 	Binder    fleet.Binder
 	Inventory fleet.FreshInventory

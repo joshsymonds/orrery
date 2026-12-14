@@ -497,6 +497,12 @@ func (plan *proposal) reserve(ctx context.Context, broker *Broker, action fleet.
 	plan.uses = append(plan.uses, use)
 	plan.choices[id] = checked
 	plan.decision.Allocations[owner.LeaseID] = checked.charge
+	if broker.rulings.joined {
+		if plan.decision.Managed == nil {
+			plan.decision.Managed = make(map[string]bool)
+		}
+		plan.decision.Managed[owner.LeaseID] = req.Fleet.Restartable
+	}
 	plan.view.loads = append(
 		plan.view.loads,
 		reservationLoad{row: row, charge: checked.charge, lease: leaseRecord(use, checked, "", "", row.Granted)},

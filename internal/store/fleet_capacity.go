@@ -380,6 +380,9 @@ func (s capacityState) storeCapacity(
 		}
 	}
 	for _, batch := range commit.Requests {
+		if err := independentAppend(ctx, queries, batch); err != nil {
+			return err
+		}
 		if err := appendFleetRecords(ctx, queries, batch, s.heads); err != nil {
 			return err
 		}
