@@ -196,14 +196,13 @@ func (r releaseReader) authorizeEndpoint(
 	if work.Rule.Profile == "" {
 		return nil
 	}
-	reader, ok := r.exports.(interface {
-		Ready(context.Context, fleetinstall.Work, fleetinstall.Runtime, *fleettransport.Policy, fleet.Authority) error
-	})
-	if !ok {
-		return errors.New("missing passive locked readiness")
+	if work.ClosureSHA256 != "" && policy.Tool.ClosureSHA256 != work.ClosureSHA256 {
+		return errors.New("destination build pin differs")
 	}
-	if err = reader.Ready(ctx, work, origin.runtime, &ep.Policy, ep.Host); err != nil {
-		return fmt.Errorf("verify locked readiness: %w", err)
+	export, err := r.exports.Prepare(ctx, work.Binding, origin.runtime, policy)
+	if err != nil || export.Revision == "" || export.Tool.ClosureSHA256 == "" ||
+		export.Tool.ClosureSHA256 != policy.Tool.ClosureSHA256 {
+		return errors.Join(errors.New("unverified locked export"), err)
 	}
 	return nil
 }
