@@ -105,6 +105,7 @@ type report struct {
 	Affinity int64              `json:"affinity"`
 	Levels   [][]string         `json:"levels"`
 	Tools    map[string]string  `json:"tools"`
+	Nodes    map[string]string  `json:"nodes"`
 	Vulkan   string             `json:"vulkan"`
 }
 
@@ -114,11 +115,7 @@ func (r Remote) read(ctx context.Context, host fleet.Authority, mode string) (re
 	if err := r.authorized(host); err != nil {
 		return data, raw, err
 	}
-	out, readErr := r.conn.Command(ctx, hostexec.CommandCall{Dir: "/", Argv: []string{
-		"/usr/bin/env", "-i", "PATH=/run/current-system/sw/bin:/usr/bin:/bin", "HOME=/nonexistent", "LC_ALL=C",
-		"MESA_SHADER_CACHE_DISABLE=true", "__GL_SHADER_DISK_CACHE=0", "VK_LOADER_LAYERS_DISABLE=~implicit~",
-		"python3", "-I", "-S", "-B", "-c", linuxProbe, mode,
-	}})
+	out, readErr := r.conn.Command(ctx, probeCall(mode))
 	if readErr != nil {
 		return data, raw, fmt.Errorf("%s destination read failed: %w", r.source, fleet.ErrSignalsUnavailable)
 	}
@@ -232,6 +229,8 @@ func validDigest(text string) bool {
 }
 
 const (
+	integratedGPU   = "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU"
+	discreteGPU     = "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"
 	kibibyte        = 1024
 	controllerFiles = 2 // cpu.max and memory.max
 	quotaFields     = 2 // quota and period
@@ -258,7 +257,7 @@ func (data report) graphics(host fleet.Authority, obs *fleet.Observation) error 
 	for _, block := range gpuHeading.Split(data.Vulkan, -1)[1:] {
 		props := properties(block)
 		kind := strings.TrimPrefix(props["deviceType"], "VK_")
-		if kind != "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU" && kind != "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU" {
+		if kind != integratedGPU && kind != discreteGPU {
 			continue
 		}
 		id := strings.ToLower(props["deviceUUID"])
@@ -273,7 +272,7 @@ func (data report) graphics(host fleet.Authority, obs *fleet.Observation) error 
 		if props["vendorID"] != "" && props["deviceID"] != "" {
 			device.GPU = props["vendorID"] + "-" + props["deviceID"]
 		}
-		heap := localHeap(block, id, kind == "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU")
+		heap := localHeap(block, id, kind == integratedGPU)
 		if heap.TotalBytes == nil {
 			return errors.New("unknown Vulkan device heap limit")
 		}
@@ -393,4 +392,127 @@ func cpuLimit(text string, ceiling float64) (float64, bool) {
 	}
 	quota, err := strconv.ParseInt(fields[0], 10, 64)
 	return min(ceiling, float64(quota)/float64(period)), err == nil && quota > 0
+}
+
+func probeCall(mode string) hostexec.CommandCall {
+	return hostexec.CommandCall{Dir: "/", Argv: []string{
+		"/usr/bin/env", "-i", "PATH=/run/current-system/sw/bin:/usr/bin:/bin", "HOME=/nonexistent", "LC_ALL=C",
+		"MESA_SHADER_CACHE_DISABLE=true", "__GL_SHADER_DISK_CACHE=0", "VK_LOADER_LAYERS_DISABLE=~implicit~",
+		"python3", "-I", "-S", "-B", "-c", linuxProbe, mode,
+	}}
+}
+
+type renderIdentity struct {
+	Kind, ICD, Driver, Vendor, Device string
+}
+
+// InstallationFacts are private service measurements. The caller authenticates
+// the transport and checks deployment scope before and after this fixed read.
+type InstallationFacts struct {
+	Machine, Boot, Sample string
+	Devices               map[string][]string
+	Hardware              map[string]renderIdentity
+	ValidUntil            time.Time
+}
+
+// MeasureInstallation joins only explicitly granted render nodes to Vulkan
+// hardware. A model name, ordinal or generic character device cannot do this.
+func (p ProbePolicy) MeasureInstallation(ctx context.Context,
+	command func(context.Context, hostexec.CommandCall) ([]byte, error), nodes []string,
+) (InstallationFacts, error) {
+	if command == nil || p.Now == nil || p.MaxAge <= 0 {
+		return InstallationFacts{}, errors.New("missing installation reader")
+	}
+	out, err := command(ctx, probeCall("installation"))
+	var data report
+	if err != nil || json.Unmarshal(out, &data) != nil {
+		return InstallationFacts{}, errors.New("installation read unavailable")
+	}
+	now, observed := p.Now(), time.Unix(0, data.Observed)
+	facts := InstallationFacts{
+		Machine:    strings.TrimSpace(data.Machine),
+		Boot:       strings.TrimSpace(data.Boot),
+		Sample:     strings.TrimSpace(data.Sample),
+		Devices:    make(map[string][]string),
+		Hardware:   make(map[string]renderIdentity),
+		ValidUntil: observed.Add(p.MaxAge),
+	}
+	if facts.Machine == "" || facts.Boot == "" || facts.Sample == "" || data.Observed <= 0 ||
+		now.Before(observed) || !now.Before(observed.Add(p.MaxAge)) {
+		return InstallationFacts{}, errors.New("missing or stale installation facts")
+	}
+	for _, node := range nodes {
+		id, hardware := data.renderID(node)
+		if id == "" || facts.Devices[id] != nil {
+			return InstallationFacts{}, errors.New("unsupported or ambiguous installed equipment")
+		}
+		facts.Devices[id] = []string{node}
+		facts.Hardware[id] = hardware
+	}
+	return facts, nil
+}
+
+func (data report) renderMinor(node string) string {
+	minor, ok := strings.CutPrefix(node, "/dev/dri/renderD")
+	number, err := strconv.ParseUint(minor, 10, 32)
+	if !ok || err != nil || strconv.FormatUint(number, 10) != minor || data.Nodes[node] != "226:"+minor {
+		return ""
+	}
+	return minor
+}
+
+func (data report) renderID(node string) (string, renderIdentity) {
+	var hardware renderIdentity
+	minor := data.renderMinor(node)
+	if minor == "" {
+		return "", hardware
+	}
+	var id string
+	for _, block := range gpuHeading.Split(data.Vulkan, -1)[1:] {
+		props := properties(block)
+		if props["renderMajor"] != "226" || props["renderMinor"] != minor {
+			continue
+		}
+		kind := strings.TrimPrefix(props["deviceType"], "VK_")
+		if id != "" || props["hasRender"] != "true" || props["driverID"] == "" || props["driverName"] == "" ||
+			(kind != integratedGPU && kind != discreteGPU) {
+			return "", hardware
+		}
+		hardware = renderIdentity{kind, props["driverID"], props["driverName"], props["vendorID"], props["deviceID"]}
+		id = strings.ToLower(props["deviceUUID"])
+		if !uuid.MatchString(id) || id == "00000000-0000-0000-0000-000000000000" {
+			return "", hardware
+		}
+	}
+	return id, hardware
+}
+
+// ProbeRequest recognizes only observation requests made by Remote.
+func ProbeRequest(call hostexec.CommandCall) bool {
+	for _, mode := range []string{"inventory", "devices", "counters"} {
+		want := probeCall(mode)
+		if call.Dir == want.Dir && slices.Equal(call.Argv, want.Argv) {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckEquipment verifies the independent live report on a measured connection.
+// CPU-only counter reads carry no equipment.
+func (facts InstallationFacts) CheckEquipment(out []byte) error {
+	var data report
+	if json.Unmarshal(out, &data) != nil || strings.TrimSpace(data.Sample) == facts.Sample {
+		return errors.New("invalid or repeated installation sample")
+	}
+	for id, nodes := range facts.Devices {
+		if len(nodes) != 1 {
+			return errors.New("invalid equipment grant")
+		}
+		live, hardware := data.renderID(nodes[0])
+		if live != id || hardware != facts.Hardware[id] {
+			return errors.New("live equipment binding changed")
+		}
+	}
+	return nil
 }

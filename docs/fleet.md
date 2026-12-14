@@ -1219,3 +1219,35 @@ Rebuild from fresh independent sources before reuse. Publish only recovered owne
 On the controller, restore the single broker, protect the slot and reconcile private intents before
 resuming drivers. Keep ambiguous effects fenced through recovery. A closed spot route leaves fixed
 services available and grants no permission to launch.
+
+### Private installation measurement
+
+Use one `fleetinstall.ServiceReader` per already authenticated session. Supply the current private
+deployment for the selector, including eligible workload reach, service revision, installed component
+pins, equipment and the workload's granted render nodes. Supply `Authenticate` independently from the
+fixed device session or verified SSH peer and provider identity. It must identify the protected process,
+stable principal, installation or instance incarnation, role and route on that very session. Never derive
+these from a heartbeat, probe reply, checkout or SSH alias. A controller, an ineligible route, a launched
+node or a disagreement with deployment stops before either measurement.
+
+Use `Endpoint` as the controller's `EndpointSource` before project contact. On the destination pass the
+same result of `Bind` to both measurement and probe ports of `LocalServices`. Supply `Runtime` from the
+independent installed release verifier. Attach custody separately on the authenticated route. Retain the
+derived device map when joining local site policy. The controller and destination each need their own
+protected, durable, owner-only directory and the same deployment facts for the binding.
+
+The protected service runs the fixed installation read. In a separate read the execution scope supplies
+fresh inventory with a distinct sample ID. Linux machine and boot must match. Only granted DRM render
+character devices inside the equipment scope can bind. Join their major and minor numbers to the same
+Vulkan hardware block as the UUID and ICD. Unsupported or ambiguous devices leave the binding unavailable.
+A CPU-only workload receives no device nodes. The ordinary inventory probe provides effective limits,
+shared heaps and missing counters. Every worker sample repeats both reads and checks the installed runtime.
+
+The mapping digest covers deployment, service identity, reach, pins, resources, machine incarnation,
+boot and selected hardware. Each service retains the first verified identity per selector and revision.
+A restart must reproduce it. On mismatch or lost authentication treat ownership as uncertain. Use
+`LastKnown` only for private reconciliation. Never overwrite or delete the record to admit a replacement.
+Verify the deployment and rotate the service revision after a confirmed change. For stale or missing reads
+check clock agreement, cgroup visibility, DRM access and Vulkan driver support in both scopes. For a torn
+record reconcile the prior occupant before issuing a new revision. Report only the failure category
+publicly. Keep records, node paths, raw probe replies and peer identifiers out of logs and tracked files.

@@ -83,7 +83,7 @@ func (c *recordingProbe) check(t *testing.T, dir string, modes ...string) {
 		if fmt.Sprintf(
 			"%x",
 			sha256.Sum256([]byte(script)),
-		) != "45bfd0f344e6596ee84a5115c0b6a559cecf929a17946de6037449013203b9da" {
+		) != "12a6038f9caa9a4d4e4b7f4453eee1b96b9b4495ed8c876d4f7dbebe5a7161ad" {
 			t.Fatal("unexpected remote program")
 		}
 	}
