@@ -88,6 +88,7 @@ func ingressOf(pools PoolCommands) *FleetIngress {
 }
 
 type managedWork struct {
+	proof      *physicalCheck
 	stepHolder string
 	item       evidence.Item
 	command    *store.CommandRun
@@ -306,14 +307,22 @@ func (c *gateCourse) reoffer(ctx context.Context, grant, cause, move string) err
 	if err != nil {
 		return fmt.Errorf("reconcile fleet attempt: %w", err)
 	}
-	if prev.RequestID != retry.RequestID || prev.GrantID != grant || grant == "" || !completeFence(prev) ||
-		(c.reservation != nil && !sameFence(prev, retry.Attempt)) {
+	if !c.reconciled(prev, retry) {
 		return fleet.ErrStaleRuling
+	}
+	if prepareErr := c.run.work.proof.reoffer(ctx, prev); prepareErr != nil {
+		return prepareErr
 	}
 	next := *occ
 	next.Previous = &prev
 	c.req.Fleet, c.req.GrantID, c.reservation = &next, "", nil
 	return nil
+}
+
+func (c *gateCourse) reconciled(prev fleet.AttemptFence, retry FleetRetry) bool {
+	return prev.RequestID == retry.RequestID && prev.GrantID == retry.GrantID && retry.GrantID != "" &&
+		completeFence(prev) &&
+		(c.reservation == nil || sameFence(prev, retry.Attempt))
 }
 
 func sameFence(a, b fleet.AttemptFence) bool {
@@ -337,6 +346,9 @@ func (c *gateCourse) accept(held grants.Grant, reclaim string) error {
 	attempt := reservation.Use.Attempt
 	if !matchesUse(reservation.Use, occ.Binding.RequestID, held.ID) ||
 		(occ.Previous != nil && (occ.Previous.AttemptID == attempt.AttemptID || occ.Previous.GrantID == held.ID)) {
+		return fleet.ErrStaleRuling
+	}
+	if !c.run.work.proof.accepts(reclaim, attempt) {
 		return fleet.ErrStaleRuling
 	}
 	c.reservation = reservation

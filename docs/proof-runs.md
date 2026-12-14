@@ -80,3 +80,51 @@ individual interfaces with a controlled executor, resolver, ownership store or
 RespondFunc. Use explicit callbacks and generations to order events. Every
 uninstalled service returns ErrUnavailable. store.ProofRunStore is the staged
 transaction adapter. It installs no behavior on the existing Store.
+
+## Physical checks
+
+Install enginehost.ProofPhysical in the Executor slot with the existing Captures
+host and a trusted ProofCheckStore. The adapter extends OwnershipStore with
+the approved invocation, placement checkpoint and capture write. Recoverable
+must expose the reserved source before Launch. The executor compares the
+generation and source again before retention. The coordinator starts
+each independent Launch with a context that lives through Observe. The host
+supplies the authorized recipe for the selected Execution.members, including
+the resolved argv for that selection, runner, sandbox prefix, environment,
+limit, after-release flag and report declaration. A subsequent subset needs
+its own resolved invocation. The executor never constructs shell filters from
+member names.
+
+Each reservation and generation has a distinct capture ID, holder and detached
+checkout. The only shared worktree lock covers Git registration. Ordinary
+gatherer captures continue taking turns by commit. Paths for outputs and
+ORRERY_GATE_REPORT are relative to the actual working directory. The executor
+requires empty output paths before dispatch and compares the overlay provider's
+materialized identities with the resolved actual overlays. Requested and actual
+manifests remain separate in the private checkpoint.
+
+The capture host resolves the project runner at the Change base and selects
+the controller for after-release work. FleetIngress binds the project argv
+and files. Warden alone admits, places, holds, stops and authorizes reoffers.
+Before the holder starts, BindProofCheck must atomically compare the live
+generation and preceding placement and save the grant, holder, full Warden
+fence, origin, destination, runner and private launch and environment digests.
+A reoffer preserves the first attempt reference and records the replacement
+fence. Executed keeps the immutable attempt that Launch returned. The
+observation coverage basis names the Warden attempt that supplied the bytes.
+Resume loads that checkpoint before any reset. Observe reclaims the
+same grant and holder. A lost holder returns an interruption for recovery
+judgment, without an executor retry.
+
+Read regular files through the capture host's rooted reader under the existing
+10 MiB cap. Parse the retained, hash-checked report as Go test JSON or JUnit.
+Match terminal entries by package/name (name alone without a package) against
+the declared member selector. Only the host's agreed witness mapping can
+supply a witness ID. Keep reported outcomes, unexpected tests,
+duplicates, skips, missing members, malformed data and truncated tails visible.
+KeepProofCapture must idempotently associate the retained logs and artifacts
+with the reserved evidence run and capture under the current fence before
+the observation is emitted. A missing file has a gap and no blob reference.
+The observation links outputs to their run and members and records measured
+cost once. The process exit describes physical completion. It grants no
+assertion verdict or consumer credit. Retain the observation before cleanup.
