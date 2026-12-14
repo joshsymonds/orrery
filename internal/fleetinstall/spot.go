@@ -262,7 +262,10 @@ func (a SpotAuthority) authorized(ctx context.Context, binding fleettransport.Sp
 
 func matchesSpot(snapshot fleet.CapacitySnapshot, binding fleettransport.SpotBinding) bool {
 	target := snapshot.Target
-	return validTarget(target) && target.Name == binding.Worker.Name && binding.Host == "joshsymonds@"+target.Name &&
+	// authorized has already checked the complete SSH login against the
+	// independent deployment. Require its destination to be this exact box.
+	login, host, ok := strings.Cut(binding.Host, "@")
+	return ok && login != "" && host == target.Name && validTarget(target) && target.Name == binding.Worker.Name &&
 		proto.Equal(target.Machine, binding.Worker.Machine) &&
 		snapshot.Class == binding.Route.Class
 }

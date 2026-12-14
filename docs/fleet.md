@@ -1394,6 +1394,48 @@ Project cache reuse requires both services' approval and a matching repository, 
 | Changed origin, command or pins | Reauthenticate the host and inspect the job, code, declaration digest, exact argv, runtime and catalog revisions. Moving a ref cannot repair a missing approval. |
 | Disclosure, site, device or output refusal | Inspect the independent job and local permissions for that use. Do not include private paths, bytes or redaction values in diagnostics. |
 
+#### Daemon inputs and refusal diagnostics
+
+`InstalledServices.Configure` constructs the factories before `OpenFleetRuntime`. It reads the
+release from the private deployment, verifies the installed descriptor and executables, and rereads
+the policy and catalog when resolving each occurrence. A changed release or executable location
+requires reopening the service. The work binder uses the connection returned by the authenticated
+origin reader. The managed builder reopens the authorized job by request ID for each execution.
+Inventory reads the service's hosts, classes and pools without editing them. Missing private exercise
+authority leaves the ordinary factories in place.
+
+Owner handoff and bootstrap use the same route resolver. It reads the saved intent from the
+executor's private root by request and attempt, compares the full fence, then checks the journal
+owner and the current authorized route. Leave a missing or mismatched intent for reconciliation.
+The protected launcher needs both its operation guard and SSH custody. The login comes from the
+configured class address and must match the authenticated deployment. On reconnect, check the
+current provider incarnation, ownership and pinned launcher key again. Losing these inputs closes
+the spot route without granting work to another host.
+
+The release reader uses the runtime release commit to select protected project agreements and the
+installed capability catalog. A project agreement supplies its authenticated origin, repository and
+common directory, declaration digest, command rules and any independent shipment pin. The delivery
+journal must verify the selected shipment. On each lookup the daemon rebuilds the binding from
+the stored request and the occurrence's private checkout, edits, comparison, estimates, output
+requests and grants. It resolves the immutable objects on that origin and requires the reconstructed
+request to match the journal. Only an explicitly authorized origin diagnostic with no declaration
+can bypass locked export preparation.
+
+The eligible build service supplies the exact roots, NAR digests, entry inputs, closure digest and
+member measurements. Keep its independently verified receipt outside the checkout and cache.
+`BuildEvidence.Digest` binds that receipt to the fixed worker and controller identities, installed
+runtime and deterministic request bytes, including the code, lock, entry and policy. It also binds
+the private checkout, comparison, edits and requested files. A missing
+receipt, changed root or substituted hash stops preparation. The daemon reopens the fixed peer
+and checks the binding again when obtaining inputs. The isolated evaluation transport must use
+the eligible service's private staging and NAR verification. There is no controller evaluation fallback.
+
+For each member, the authenticated occurrence, release rule and destination must independently
+permit the path in `Limits.Tools`. The builder supplies measurements only. The service checks
+the member's purpose, code commit, mode and content against those pins before publication.
+A closure hit grants no disclosure rights. The same work and release intersection pins source,
+comparison metadata and explicit inputs before applying destination limits and redactions.
+
 ### Building and delivering the offline entry
 
 Bind `fleetinstall.NewExports` on the eligible build service under its existing unprivileged identity.

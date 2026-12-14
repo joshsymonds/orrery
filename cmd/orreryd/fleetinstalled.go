@@ -1,0 +1,450 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+)
+
+// InstalledServices holds service readers for the lifetime of one daemon.
+// The provider and SSH custody must be available together.
+type InstalledServices struct {
+	Work          ReleasePolicy
+	Fixed         map[string]FixedService
+	Runtime       fleetinstall.RuntimeReader
+	Records       InstallationRecords
+	Build         fleetinstall.ExportServices
+	Evaluate      func(context.Context, fleetinstall.FixedBinding) (fleetinstall.IsolatedBuild, error)
+	Keeper        *fleetctl.Keeper
+	Provider      fleetinstall.Provider
+	Spot          func(context.Context, fleet.Authority) (*fleetinstall.SpotRoute, error)
+	SSHExecutable string
+	PrivateRoot   string
+	Proof         *enginehost.ProofInstallation
+}
+
+func (s InstalledServices) verify(ctx context.Context, commit string) (fleetinstall.Runtime, error) {
+	installed, err := s.Runtime.Verify(ctx, commit)
+	if err != nil {
+		return fleetinstall.Runtime{}, fmt.Errorf("verify deployed release: %w", err)
+	}
+	d, current, err := s.deployment(ctx)
+	if err != nil || current != commit {
+		return fleetinstall.Runtime{}, errors.New("deployment changed during runtime verification")
+	}
+	installed.Pins.Policy, installed.Pins.Capabilities, err = d.Pins()
+	if err != nil {
+		return fleetinstall.Runtime{}, fmt.Errorf("measure installed policy: %w", err)
+	}
+	return installed, nil
+}
+
+func (s InstalledServices) spotInputs() capacityInputs {
+	inputs := productionFleetInputs(&fleetInstallation{capacity: capacityInputs{provider: &s.Provider}})
+	if inputs.unavailable == "" && (s.Spot == nil || !filepath.IsAbs(s.SSHExecutable)) {
+		inputs.unavailable = "authenticated launcher SSH custody unavailable"
+	}
+	return inputs
+}
+
+func (s InstalledServices) pin(
+	ctx context.Context,
+	host string,
+	worker fleet.Authority,
+) (fleettransport.SSHKey, error) {
+	class := s.Provider.Class
+	if s.Spot == nil || worker.LaunchedClass != class.Name ||
+		host != strings.ReplaceAll(class.Address, "{name}", worker.Name) {
+		return fleettransport.SSHKey{}, fleet.ErrCapacityUnavailable
+	}
+	route, err := s.Spot(ctx, worker)
+	if err != nil || route == nil {
+		return fleettransport.SSHKey{}, fleet.ErrCapacityUnavailable
+	}
+	key, err := route.Pin(ctx, host, worker)
+	if err != nil {
+		return fleettransport.SSHKey{}, fmt.Errorf("verify protected spot route: %w", err)
+	}
+	return key, nil
+}
+
+func (s InstalledServices) pinnedRuntime(runtime fleetinstall.Runtime) fleetinstall.VerifyRuntime {
+	return func(ctx context.Context, revision string) (fleetinstall.Runtime, error) {
+		current, err := s.verify(ctx, revision)
+		if err != nil || current.Helper != runtime.Helper || revision != runtime.Commit ||
+			!proto.Equal(current.Pins.Helper, runtime.Pins.Helper) ||
+			!proto.Equal(current.Pins.Runner, runtime.Pins.Runner) {
+			return fleetinstall.Runtime{}, errors.New("installed runtime changed; reopen service")
+		}
+		return current, nil
+	}
+}
+
+func (s InstalledServices) complete() bool {
+	r := s.Records
+	return s.Runtime.Release != nil && s.Work.Origin != nil && s.Work.Topology != nil && r.Agreements != nil &&
+		r.Catalog != nil &&
+		r.Occurrence != nil &&
+		r.Build != nil &&
+		r.VerifiedDigest != nil
+}
+
+// Configure builds passive factories. OpenFleetRuntime still owns recovery and publication.
+func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetCutoverConfig) error {
+	if cfg == nil || cfg.Controller.Broker.Store == nil || fleetinstall.Missing(cfg.Controller.Broker.Clock) ||
+		!s.complete() {
+		return errors.New("missing private service or work authority")
+	}
+	s.Work.Store = cfg.Controller.Broker.Store
+	s.Work.Deployment = s.deployment
+	s.Work.Job = s.job
+	s.Work.Topology = s.topology
+	s.Work.Intent = fleettransport.ManagedIntent(s.PrivateRoot)
+	_, commit, err := s.deployment(ctx)
+	if err != nil {
+		return fmt.Errorf("read service deployment: %w", err)
+	}
+	runtime, err := s.verify(ctx, commit)
+	if err != nil {
+		return err
+	}
+	verify := s.pinnedRuntime(runtime)
+	in, err := deriveInstallation(
+		s.Work.Derive,
+		verify,
+		installedExports{s, verify},
+		s.spotInputs(),
+		cfg.Controller.Broker.Clock.Now,
+	)
+	if err != nil {
+		return fmt.Errorf("derive fleet services: %w", err)
+	}
+	routes, ok := in.owner.(*fleetinstall.Routes)
+	if !ok {
+		return errors.New("missing checked fleet routes")
+	}
+	exec := fleettransport.ExecutorConfig{
+		PrivateRoot:      s.PrivateRoot,
+		HelperExecutable: runtime.Helper,
+		SSHExecutable:    s.SSHExecutable,
+		BootstrapBusy:    routes,
+	}
+	if in.capacity.unavailable == "" {
+		exec.SpotPin = s.pin
+	}
+	cfg.Owner = routes
+	cfg.Factories = enginehost.FleetFactories{
+		Provider:   in.capacity.Provider,
+		Inventory:  serviceInventory(s.Keeper, in.lookup, in.source),
+		Work:       enginehost.FleetWorkFactory(in.origins, in.source),
+		Completion: enginehost.FleetCompletionFactory(),
+		Transport:  enginehost.FleetTransportFactory(exec),
+	}
+	if s.Proof != nil {
+		BindFleetProof(cfg, *s.Proof)
+	}
+	return nil
+}
+
+// FixedService pairs the relay registration with measurements from that service.
+type FixedService struct {
+	Peer   hostrelay.FixedPeer
+	Reader fleetinstall.ServiceReader
+}
+
+func (s InstalledServices) topology(ctx context.Context, id string) ([]fleetinventory.Path, []PolicyEndpoint, error) {
+	paths, sites, err := s.Work.Topology(ctx, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read service topology: %w", err)
+	}
+	for i := range sites {
+		site := &sites[i]
+		host := site.Route.Endpoint.Host
+		if !host.Worker || host.LaunchedClass != "" {
+			continue
+		}
+		service, ok := s.Fixed[host.Name]
+		if !ok || service.bind(ctx, site) != nil {
+			return nil, nil, errors.New("fixed service authentication or measurement changed")
+		}
+	}
+	return paths, sites, nil
+}
+
+func (s FixedService) current(ctx context.Context, site *PolicyEndpoint) error {
+	expected := s.Peer.Binding
+	ep := site.Route.Endpoint
+	if s.Peer.Current == nil || !expected.Valid() || !fleetinventory.SameBinding(expected.Worker, ep.Host) ||
+		s.Reader.Controller != expected.Controller.Name || s.Reader.Runtime == nil || fleetinstall.Missing(ep.Channel) {
+		return fleet.ErrStaleRuling
+	}
+	current, err := s.Peer.Current(ctx)
+	if err != nil || !expected.Matches(current) {
+		return fleet.ErrStaleRuling
+	}
+	pins, err := s.Reader.Runtime(ctx)
+	if err != nil || !sameExecutionPins(pins, site.Route.Pins) {
+		return fleet.ErrStaleRuling
+	}
+	return nil
+}
+
+func (s FixedService) bind(ctx context.Context, site *PolicyEndpoint) error {
+	if err := s.current(ctx, site); err != nil {
+		return err
+	}
+	expected := s.Peer.Binding
+	ep := site.Route.Endpoint
+	measured, owner, err := s.Reader.Endpoint(ctx, ep.Host.Name)
+	if err != nil || owner != expected.Owner || !fleetinventory.SameBinding(measured.Host, ep.Host) ||
+		measured.Address != ep.Address || measured.SSHHost != ep.SSHHost || measured.Local != ep.Local || measured.Node != ep.Node ||
+		!proto.Equal(measured.Helper, site.Route.Pins.Helper) {
+		return fleet.ErrStaleRuling
+	}
+	peer, ok := ep.Channel.Peer()
+	if !ok || !fleetinventory.SameBinding(peer, measured.Host) {
+		return fleet.ErrStaleRuling
+	}
+	measured.Channel = ep.Channel
+	site.Local.Devices = measured.Policy.Devices
+	site.Route.Endpoint = measured
+	site.Route.Expected = expected.Owner
+	site.Route.Authenticate = func() (fleetinstall.ServiceIdentity, bool) {
+		live, ok := s.Reader.Authenticate()
+		return live.ServiceIdentity, ok && live.Name == ep.Host.Name && live.ServiceIdentity == expected.Owner
+	}
+	return nil
+}
+
+func sameExecutionPins(a, b fleet.ExecutionPins) bool {
+	return proto.Equal(a.Helper, b.Helper) && proto.Equal(a.Runner, b.Runner) && proto.Equal(a.Policy, b.Policy) &&
+		proto.Equal(a.Capabilities, b.Capabilities)
+}
+
+// Occurrence retains only the private parts of authorized work absent from
+// FleetRequest. Limits grants paths independently of the builder.
+type Occurrence struct {
+	Checkout fleet.Checkout
+	Edits    []fleet.Edit
+	Minimum  fleet.Dimensions
+	Files    []string
+	Source   fleettransport.SourceInputs
+	Limits   fleetinstall.Limits
+}
+
+// InstallationRecords are read under service custody. Agreements and the
+// capability catalog are independent of the selected repository.
+type InstallationRecords struct {
+	Agreements     func(context.Context, string) ([]fleetinstall.Project, error)
+	Catalog        func(context.Context, string) (fleet.Catalog, error)
+	Occurrence     func(context.Context, *fv.FleetRequest) (Occurrence, error)
+	Build          func(context.Context, *fv.FleetRequest, fleetinstall.Runtime) (fleetinstall.BuildEvidence, error)
+	VerifiedDigest func(context.Context, *fv.FleetRequest, fleetinstall.Runtime) (string, error)
+}
+
+func (s InstalledServices) deployment(ctx context.Context) (fleetinstall.PolicyDeployment, string, error) {
+	var deployment fleetinstall.PolicyDeployment
+	release, err := s.Runtime.Release(ctx)
+	if err != nil || release.Commit == "" {
+		return deployment, "", errors.New("missing deployed release")
+	}
+	deployment.Projects, err = s.Records.Agreements(ctx, release.Commit)
+	if err != nil {
+		return deployment, "", fmt.Errorf("read authorized projects: %w", err)
+	}
+	deployment.Catalog, err = s.Records.Catalog(ctx, release.Commit)
+	if err != nil {
+		return deployment, "", fmt.Errorf("read installed capabilities: %w", err)
+	}
+	return deployment, release.Commit, nil
+}
+
+func (r InstallationRecords) evidence(
+	ctx context.Context,
+	req *fv.FleetRequest,
+	runtime fleetinstall.Runtime,
+	binding fleet.Binding,
+) (fleetinstall.BuildEvidence, error) {
+	evidence, err := r.Build(ctx, proto.CloneOf(req), runtime)
+	if err != nil {
+		return evidence, fmt.Errorf("read eligible build: %w", err)
+	}
+	digest, err := r.VerifiedDigest(ctx, proto.CloneOf(req), runtime)
+	if err != nil {
+		return evidence, fmt.Errorf("read independent build receipt: %w", err)
+	}
+	if err = evidence.Verify(req, runtime, binding, digest); err != nil {
+		return evidence, fmt.Errorf("verify build receipt: %w", err)
+	}
+	return evidence, nil
+}
+
+func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job, error) {
+	var job fleetinstall.Job
+	history, err := s.Work.Store.ReadFleetHistory(ctx, id)
+	req := history.Request
+	if err != nil || id == "" || req.GetRequestId() != id || len(req.Keys) == 0 || req.Pins == nil {
+		return job, fleet.ErrStaleRuling
+	}
+	occurrence, err := s.Records.Occurrence(ctx, proto.CloneOf(req))
+	if err != nil {
+		return job, fmt.Errorf("read authorized occurrence: %w", err)
+	}
+	reader := releaseReader{ReleasePolicy: s.Work, runtime: s.verify}
+	origin, err := reader.read(ctx, occurrence.Checkout.Host, req.Keys[0].GetRepository())
+	if err != nil {
+		return job, err
+	}
+	binding := fleet.Binding{
+		RequestID:    id,
+		Arrived:      req.Arrived.AsTime(),
+		Keys:         req.Keys,
+		Argv:         req.Argv,
+		Origin:       req.Origin,
+		Submitted:    req.Submitted,
+		Provenance:   req.Provenance,
+		Prior:        req.Prior,
+		Reproduces:   req.Reproduces,
+		Policy:       req.Pins.Policy,
+		Capabilities: req.Pins.Capabilities,
+		Runner:       req.Pins.Runner,
+		Checkout:     occurrence.Checkout,
+		Minimum:      occurrence.Minimum,
+		Files:        occurrence.Files,
+		Selection: fleet.Selection{
+			Repository:      req.Keys[0].GetRepository(),
+			CommonDir:       origin.CommonDir,
+			InstalledCommit: origin.InstalledCommit,
+			RequiredSource:  origin.RequiredSource,
+			RequiredProfile: req.Pins.Profile,
+			CodeCommit:      req.Pins.CodeRevision.GetCommit(),
+			Edits:           occurrence.Edits,
+		},
+	}
+	job = fleetinstall.Job{
+		Binding: binding,
+		Scope:   fleetinstall.Scope{Outputs: occurrence.Limits.Outputs, Devices: occurrence.Limits.Devices},
+		Source:  occurrence.Source,
+	}
+	work, err := origin.deployment.Resolve(ctx, origin.Authority, job, origin.git, req)
+	if err != nil {
+		return fleetinstall.Job{}, fmt.Errorf("verify occurrence: %w", err)
+	}
+	if work.Rule.Profile == "" {
+		return job, nil
+	}
+	evidence, err := s.Records.evidence(ctx, req, origin.runtime, binding)
+	if err != nil {
+		return fleetinstall.Job{}, err
+	}
+	job.BuildDigest, err = evidence.Digest(req, origin.runtime, binding)
+	if err != nil {
+		return fleetinstall.Job{}, fmt.Errorf("bind verified evidence: %w", err)
+	}
+	job.ClosureSHA256 = evidence.ClosureSHA256
+	job.Scope, err = work.ScopeFor(ctx, origin.git, occurrence.Limits, evidence.Members)
+	if err != nil {
+		return fleetinstall.Job{}, fmt.Errorf("pin work scope: %w", err)
+	}
+	return job, nil
+}
+
+type installedExports struct {
+	service InstalledServices
+	verify  fleetinstall.VerifyRuntime
+}
+
+func (e installedExports) open(ctx context.Context, binding fleet.Binding) (*fleetinstall.Exporter, error) {
+	service := e.service
+	reader := releaseReader{ReleasePolicy: service.Work, runtime: e.verify}
+	origin, work, err := reader.work(ctx, binding.RequestID)
+	if err != nil || !sameInstalledBinding(work.Binding, binding) {
+		return nil, fleet.ErrStaleRuling
+	}
+	ports := service.Build
+	ports.Runtime = e.verify
+	ports.Work = fleet.LocalBinder{Resolver: origin.git}
+	ports.Snapshots = origin.git
+	evidence, err := service.Records.evidence(ctx, work.Request, origin.runtime, binding)
+	if err != nil {
+		return nil, err
+	}
+	if err = evidence.Verify(work.Request, origin.runtime, binding, work.BuildDigest); err != nil {
+		return nil, fmt.Errorf("changed build evidence: %w", err)
+	}
+	ports.Inputs = func(ctx context.Context, req *fv.FleetRequest, r fleetinstall.Runtime) (fleetinstall.BuildInputs, error) {
+		if !proto.Equal(req, work.Request) || evidence.Verify(req, r, binding, work.BuildDigest) != nil ||
+			!service.currentBuilder(ctx, evidence.Builder) {
+			return fleetinstall.BuildInputs{}, fleet.ErrStaleRuling
+		}
+		return evidence.Inputs, nil
+	}
+	if service.Evaluate == nil || !service.currentBuilder(ctx, evidence.Builder) {
+		return nil, errors.New("missing authenticated build service")
+	}
+	evaluate, err := service.Evaluate(ctx, evidence.Builder)
+	if err != nil {
+		return nil, fmt.Errorf("bind eligible evaluator: %w", err)
+	}
+	exporter, err := evaluate.Exports(ports)
+	if err != nil {
+		return nil, fmt.Errorf("open isolated exporter: %w", err)
+	}
+	return exporter, nil
+}
+
+func (e installedExports) Prepare(
+	ctx context.Context,
+	binding fleet.Binding,
+	release fleetinstall.Runtime,
+	policy fleettransport.Policy,
+) (fleetinstall.LockedExport, error) {
+	exporter, err := e.open(ctx, binding)
+	if err != nil {
+		return fleetinstall.LockedExport{}, err
+	}
+	result, err := exporter.Prepare(ctx, binding, release, policy)
+	if err != nil {
+		return fleetinstall.LockedExport{}, fmt.Errorf("prepare locked export: %w", err)
+	}
+	return result, nil
+}
+
+func (e installedExports) Deliver(
+	ctx context.Context,
+	execution fleettransport.Execution,
+	access fleettransport.Access,
+	prepared fleetinstall.LockedExport,
+) (fleettransport.ToolConfig, error) {
+	exporter, err := e.open(ctx, execution.Binding)
+	if err != nil {
+		return fleettransport.ToolConfig{}, err
+	}
+	result, err := exporter.Deliver(ctx, execution, access, prepared)
+	if err != nil {
+		return fleettransport.ToolConfig{}, fmt.Errorf("deliver locked export: %w", err)
+	}
+	return result, nil
+}
+
+func (s InstalledServices) currentBuilder(ctx context.Context, expected fleetinstall.FixedBinding) bool {
+	fixed, ok := s.Fixed[expected.Worker.Name]
+	if !ok || !expected.Matches(fixed.Peer.Binding) || fixed.Peer.Current == nil {
+		return false
+	}
+	current, err := fixed.Peer.Current(ctx)
+	return err == nil && expected.Matches(current)
+}

@@ -28,6 +28,8 @@ import (
 // anything. Required maps exact workloads to mandatory profiles; Reports maps
 // profiles to their declared, tree-relative gate reports.
 type FleetOrigin struct {
+	// Host is the connection authenticated with Authority by the service.
+	Host                       hostexec.Host
 	Authority                  fleet.Authority
 	CommonDir, InstalledCommit string
 	RequiredSource             fleetv1.FleetSource
@@ -48,18 +50,27 @@ type FleetOrigins func(ctx context.Context, host, repository string) (FleetOrigi
 type workAuthority struct {
 	FleetInstallation
 	origins FleetOrigins
+	source  fleettransport.BindingBuilder
 }
 
 // FleetWorkFactory supplies FleetFactories.Work without opening a second
 // broker, taking a discovery snapshot at startup, or caching authority.
 func FleetWorkFactory(
 	origins FleetOrigins,
+	source ...fleettransport.BindingBuilder,
 ) func(context.Context, FleetInstallation, FleetSite) (FleetWorkAuthority, error) {
 	return func(_ context.Context, install FleetInstallation, _ FleetSite) (FleetWorkAuthority, error) {
 		if origins == nil || install.Store == nil || install.Hosts == nil {
 			return nil, ErrFleetRoute
 		}
-		return &workAuthority{FleetInstallation: install, origins: origins}, nil
+		work := &workAuthority{FleetInstallation: install, origins: origins}
+		if len(source) != 0 {
+			if len(source) != 1 || source[0] == nil {
+				return nil, ErrFleetRoute
+			}
+			work.source = source[0]
+		}
+		return work, nil
 	}
 }
 
@@ -68,19 +79,24 @@ func (w *workAuthority) origin(ctx context.Context, name, repo string) (FleetOri
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
 	origin, err := w.origins(ctx, name, repo)
-	a := origin.Authority
-	if err != nil || a.Name != name || a.Machine.GetMachineId() == "" ||
-		a.Machine.GetIncarnation() == "" ||
-		a.BootID == "" ||
-		a.Mapping == "" ||
-		!filepath.IsAbs(origin.CommonDir) {
+	if err != nil || !origin.identifies(name) {
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
-	host, err := w.Hosts.Host(name)
+	host := origin.Host
+	if host == nil && w.source == nil {
+		host, err = w.Hosts.Host(name)
+	}
 	if _, local := host.(*hostexec.Local); err != nil || missingFleetPort(host) || local && name != w.Controller {
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
 	return origin, host, nil
+}
+
+func (origin FleetOrigin) identifies(name string) bool {
+	authority := origin.Authority
+	return authority.Name == name && authority.Machine.GetMachineId() != "" &&
+		authority.Machine.GetIncarnation() != "" && authority.BootID != "" &&
+		authority.Mapping != "" && filepath.IsAbs(origin.CommonDir)
 }
 
 func (origin FleetOrigin) inputs(repo, code string, checkout fleet.Checkout) FleetInputs {
@@ -115,6 +131,9 @@ func (origin FleetOrigin) matches(binding fleet.Binding) bool {
 }
 
 func (w *workAuthority) sourceBuilder() fleettransport.BindingBuilder {
+	if w.source != nil {
+		return w.source
+	}
 	return func(ctx context.Context, binding fleet.Binding) (fleettransport.Builder, error) {
 		origin, host, err := w.origin(ctx, binding.Checkout.Host, binding.Selection.Repository)
 		if err != nil {

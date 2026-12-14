@@ -18,6 +18,22 @@ import (
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
+// ManagedIntent reopens the executor's private record for the precise fence.
+// The caller must still check the ruling and the live route against the journal.
+func ManagedIntent(root string) func(context.Context, *wire.Fence) (Intent, error) {
+	return func(ctx context.Context, fence *wire.Fence) (Intent, error) {
+		if ctx.Err() != nil || !completeFence(fence) || privateDirectory(root, false) != nil {
+			return Intent{}, errWorkAuthority
+		}
+		key := ownerKey(fence)
+		in, revision, err := (intentFiles{root}).Load(ctx, key)
+		if err != nil || revision == 0 || !proto.Equal(in.Plan.Fence, fence) || !matchesGrant(in.Grant, fence) {
+			return Intent{}, errWorkAuthority
+		}
+		return in, nil
+	}
+}
+
 // BindingBuilder resolves authenticated source for this exact binding on
 // every use. Never reuse a checkout or builder from a different occurrence.
 type BindingBuilder func(context.Context, fleet.Binding) (Builder, error)

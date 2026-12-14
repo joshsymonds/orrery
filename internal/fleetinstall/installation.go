@@ -106,9 +106,11 @@ func (p Project) Select(argv []string) (Rule, error) {
 
 // Job is read by occurrence from protected work state, never from a manifest.
 type Job struct {
-	Binding fleet.Binding
-	Source  fleettransport.SourceInputs
-	Scope   Scope
+	ClosureSHA256 string
+	BuildDigest   string
+	Binding       fleet.Binding
+	Source        fleettransport.SourceInputs
+	Scope         Scope
 }
 
 // Work is a freshly revalidated occurrence.
@@ -330,3 +332,107 @@ func (s Site) Current(
 }
 
 const blobKind = "blob"
+
+// BuildEvidence is the eligible builder's result, separate from both the
+// copied store and the work's disclosure grants.
+type BuildEvidence struct {
+	Builder       FixedBinding
+	Inputs        BuildInputs
+	Members       []ObjectPin
+	ClosureSHA256 string
+}
+
+// Digest binds the independent build receipt to the exact release and occurrence.
+// Keep it under service custody outside the project and export cache.
+func (e BuildEvidence) Digest(req *fleetv1.FleetRequest, runtime Runtime, binding fleet.Binding) (string, error) {
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
+	if err != nil {
+		return "", errors.New("invalid build request")
+	}
+	pin, err := component(
+		"build-v1",
+		[]any{"build-v1", data, runtime, binding.Checkout, binding.Selection, binding.Files, e},
+	)
+	if err != nil {
+		return "", err
+	}
+	return pin.Sha256, nil
+}
+
+// Verify checks independently authenticated build evidence. It confers no
+// disclosure rights. Scope, deployment and destination must all agree.
+func (e BuildEvidence) Verify(
+	req *fleetv1.FleetRequest,
+	runtime Runtime,
+	binding fleet.Binding,
+	expected string,
+) error {
+	digest, err := e.Digest(req, runtime, binding)
+	inputs := e.Inputs
+	if err != nil || !e.Builder.Valid() || digest != expected || runtime.Commit == "" || req.GetRequestId() == "" ||
+		req.GetPins().GetToolEntry() == "" || !lowerHex(req.GetPins().GetLockSha256(), digestLength) ||
+		!lowerHex(inputs.NixSHA256, digestLength) || !lowerHex(e.ClosureSHA256, digestLength) || len(e.Members) == 0 {
+		return errors.New("missing or substituted build evidence")
+	}
+	return inputs.verifyRoots()
+}
+
+func (inputs BuildInputs) verifyRoots() error {
+	for _, root := range slices.Concat([]string{inputs.Nix, inputs.Bash, inputs.Devenv, inputs.Coreutils}, inputs.Requisites) {
+		if inputs.Store[root] == "" {
+			return errors.New("missing approved build root")
+		}
+	}
+	for root, hash := range inputs.Store {
+		if !storeName(root) || !lowerHex(hash, digestLength) {
+			return errors.New("invalid approved NAR")
+		}
+	}
+	return nil
+}
+
+// IsolatedBuild runs evaluation through the authenticated build service.
+// The controller has no local evaluation fallback.
+type IsolatedBuild func(context.Context, string, Runtime, BuildInputs) error
+
+// Exports connects the isolated evaluator to the checked export service.
+func (build IsolatedBuild) Exports(services ExportServices) (*Exporter, error) {
+	exporter, err := NewExports(services)
+	if err != nil {
+		return nil, err
+	}
+	if build == nil {
+		return nil, errors.New("missing eligible build service")
+	}
+	exporter.build = build
+	return exporter, nil
+}
+
+// ScopeFor pins only approved uses from authenticated work. The declaration
+// selects the tree but cannot authorize any path in it.
+func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limits, members []ObjectPin) (Scope, error) {
+	scope := Scope{Outputs: grant.Outputs, Devices: slices.Clone(grant.Devices)}
+	add := func(pin ObjectPin) error {
+		if !w.includes(pin) || !grant.permits(pin) || !w.Rule.Limits.permits(pin) {
+			return errors.New("material outside authorized work")
+		}
+		scope.Objects = append(scope.Objects, pin)
+		return nil
+	}
+	for _, member := range members {
+		if member.Use != ToolMaterial || add(member) != nil {
+			return Scope{}, errors.New("build member outside authorized work")
+		}
+	}
+	err := w.CheckSource(
+		ctx,
+		git,
+		fleettransport.Policy{
+			AllowSource: func(_ context.Context, m fleettransport.Material) error { return add(PinMaterial(m)) },
+		},
+	)
+	if err != nil {
+		return Scope{}, err
+	}
+	return scope, nil
+}
