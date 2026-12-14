@@ -542,6 +542,15 @@ func TestRemoteOnlyNodeAndReproduction(t *testing.T) {
 func TestRemoteOnlyRejectsLocalGrant(t *testing.T) {
 	t.Parallel()
 	c := gateCourse{req: grants.Request{Host: placeHostName, RemoteOnly: true, Routes: wantRoutes()}}
+	for _, tc := range placeCases() {
+		if tc.runner == "" {
+			continue
+		}
+		placed, err := c.place(grants.Grant{Placed: tc.placed})
+		if err != nil || len(placed.Argv) == 0 {
+			t.Fatalf("rejecting remote route %s: %v", tc.name, err)
+		}
+	}
 	for _, placed := range []grants.Candidate{
 		{}, {Machine: placeHostName, Runner: "alpha", Address: "self"}, {Machine: "other"},
 	} {
@@ -598,7 +607,8 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 		}
 	}
 	node := NodeChecks{store: nodeCheckStore{Store: st}, environ: env}
-	check, err := node.request(ctx, host, placeHostName, repo, store.NodeCheck{Step: nodeCheckStepID, Argv: placeGateArgv()})
+	stepCheck := store.NodeCheck{Step: nodeCheckStepID, Argv: placeGateArgv()}
+	check, err := node.request(ctx, host, placeHostName, repo, stepCheck)
 	if err != nil || check.Epic != placeEpic {
 		t.Fatalf("step-only check lost its Change: %v %+v", err, check)
 	}
