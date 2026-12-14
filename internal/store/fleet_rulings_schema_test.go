@@ -37,14 +37,14 @@ func TestFleetRulings_Schema(t *testing.T) {
 	}
 	sources := provider.ListSources()
 	i := slices.IndexFunc(sources, func(src *goose.Source) bool {
-		return filepath.Base(src.Path) == "00241_fleet_rulings.sql"
+		return filepath.Base(src.Path) == "00242_fleet_rulings.sql"
 	})
 	if i < 1 {
-		t.Fatal("missing 00241_fleet_rulings or its predecessor")
+		t.Fatal("missing 00242_fleet_rulings or its predecessor")
 	}
 	previous, rulings := sources[i-1].Version, sources[i].Version
-	if rulings != 241 {
-		t.Fatalf("ruling version %05d, want 00241", rulings)
+	if rulings != 242 {
+		t.Fatalf("ruling version %05d, want 00242", rulings)
 	}
 	fresh := schemaObjects(t, db)
 	q := sqlcgen.New(db)

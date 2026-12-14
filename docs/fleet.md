@@ -254,7 +254,7 @@ producer; a dump must satisfy both delivery rules. These are offline checks of t
 
 ## Controller rulings (dormant until R9)
 
-Migration `00241_fleet_rulings` adds controller state, not transport messages or authority. Applying it does **not** switch admission.
+Migration `00242_fleet_rulings` adds controller state, not transport messages or authority. Applying it does **not** switch admission.
 R9 owns production activation of the assembled controller and its authorized manual recovery procedure. Do not enable
 pieces separately, add a bypass for repairs, or downgrade a live queue. Down removes the controller state but leaves the
 00239 journal and pre-existing grants intact. No peer, launcher, trust, spend or settings change follows from this schema.
