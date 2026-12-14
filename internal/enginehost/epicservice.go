@@ -103,6 +103,7 @@ type SteeringSessions interface {
 // placement places each create's epic on the host it names; nil places every create on host and refuses any other name.
 // roots lists each remote host's roots by its name, for the checkout a create on that host readies.
 type epicService struct {
+	stages    ProjectStages
 	epics     EpicCommands
 	delivery  *store.Store
 	steps     StepCommands
@@ -378,6 +379,10 @@ func (s *epicService) prepareExecution(
 	})
 	if err != nil {
 		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, proof.DeclarationPath+": "+err.Error())
+	}
+	row.ProofStages, err = s.resolveStages(ctx, row)
+	if err != nil {
+		return store.ChangeRow{}, refuseEpic(connect.CodeInvalidArgument, proof.StagePolicyPath+": "+err.Error())
 	}
 	return row, nil
 }

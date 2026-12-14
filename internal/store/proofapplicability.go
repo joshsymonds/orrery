@@ -138,23 +138,27 @@ func (graph *proofGraph) checkApplied(ctx context.Context, id string, receiver *
 	return graph.validate(ctx, row)
 }
 
+func (graph *proofGraph) applicationReceiver(ctx context.Context, req *v1.ProofRecord_Request) error {
+	if graph.owner == nil && req.Receiver.GetTask() == "" {
+		var current string
+		if err := graph.tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(candidate,''),stored_base) FROM epics WHERE id=?`, graph.in.Scope.Change).
+			Scan(&current); err != nil {
+			return proofLookupError(err)
+		}
+		if current != graph.in.Scope.Candidate {
+			return proof.ErrStale
+		}
+	}
+	return graph.consumer(ctx, req.Receiver)
+}
+
 func (graph *proofGraph) applicationEvidence(
 	ctx context.Context,
 	req *v1.ProofRecord_Request,
 ) (proof.ApplicationEvidence, error) {
 	var chain proof.ApplicationEvidence
 	app := req.GetApplicability()
-	if req.Receiver.GetTask() == "" {
-		var current string
-		if err := graph.tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(candidate,''),stored_base) FROM epics WHERE id=?`, graph.in.Scope.Change).
-			Scan(&current); err != nil {
-			return chain, proofLookupError(err)
-		}
-		if current != graph.in.Scope.Candidate {
-			return chain, proof.ErrStale
-		}
-	}
-	if err := graph.consumer(ctx, req.Receiver); err != nil {
+	if err := graph.applicationReceiver(ctx, req); err != nil {
 		return chain, err
 	}
 	if err := checkProofAccess(ctx, graph.access, graph.in.Scope, nil); err != nil {
@@ -215,6 +219,7 @@ func (graph *proofGraph) historical(ctx context.Context, scope *proofScope) (*pr
 		return nil, proofLookupError(err)
 	}
 	source := *graph
+	source.owner = nil
 	source.in.Scope = scope
 	source.historicalRun = true
 	if policyErr := source.historicalPolicy(ctx, host); policyErr != nil {
@@ -274,7 +279,7 @@ func (graph *proofGraph) resolveObligation(
 ) (proof.ApplicationSide, error) {
 	manifest := side.Manifest.GetManifest()
 	for key, row := range graph.nodes {
-		if !graph.retired[key] && proto.Equal(row.GetObligation().GetConsumer(), consumer) {
+		if graph.local(key, "obligation") && proto.Equal(row.GetObligation().GetConsumer(), consumer) {
 			if side.Obligation != nil {
 				return side, proof.ErrConflict
 			}

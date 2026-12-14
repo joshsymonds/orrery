@@ -13,7 +13,8 @@ import (
 
 func (g *proofGraph) local(id, kind string) bool {
 	record := g.nodes[id]
-	return record != nil && !g.retired[id] && proto.Equal(record.Scope, g.in.Scope) && proofArm(record) == kind
+	return record != nil && !g.retired[id] && (g.owner == nil || g.owner.owns(id)) &&
+		proto.Equal(record.Scope, g.in.Scope) && proofArm(record) == kind
 }
 
 func (g *proofGraph) validate(ctx context.Context, record *proof.Record) error {
