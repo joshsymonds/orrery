@@ -106,6 +106,10 @@ func (p Project) Select(argv []string) (Rule, error) {
 
 // Job is read by occurrence from protected work state, never from a manifest.
 type Job struct {
+	// Cold builders may receive preparation grants for these exact inputs.
+	ColdBuilders  map[string]string
+	Production    *BuildReceipt
+	Preparing     bool
 	ClosureSHA256 string
 	BuildDigest   string
 	Binding       fleet.Binding
@@ -323,6 +327,9 @@ func (s Site) Current(
 	if err != nil {
 		return fleettransport.Access{}, err
 	}
+	if toolErr := work.localTools(grant, &policy); toolErr != nil {
+		return fleettransport.Access{}, toolErr
+	}
 	for _, id := range site.Candidate.DeviceIDs {
 		if len(policy.Devices[id]) == 0 {
 			return fleettransport.Access{}, errors.New("device outside local scope")
@@ -435,4 +442,29 @@ func (w Work) ScopeFor(ctx context.Context, git fleet.LocalResolver, grant Limit
 		return Scope{}, err
 	}
 	return scope, nil
+}
+
+func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Policy) error {
+	if policy.Tool.Entry != "devenv" {
+		return nil
+	}
+	// Only a verified published generation is usable. Never import a
+	// provisioner-provided directory as a fallback for managed delivery.
+	policy.Tool.LockedSource = ""
+	if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
+		policy.BuildInput = w.Production.Production.Scope.BindingSHA256
+	} else if w.ClosureSHA256 == "" {
+		binding, bindErr := component("binding-v1", w.Binding)
+		if bindErr != nil {
+			return bindErr
+		}
+		policy.BuildInput = binding.Sha256
+	}
+	if policy.Tool.ClosureSHA256 == "" {
+		policy.Tool.ClosureSHA256 = w.ClosureSHA256
+	}
+	if w.ClosureSHA256 != "" && policy.Tool.ClosureSHA256 != w.ClosureSHA256 {
+		return errors.New("changed local closure")
+	}
+	return nil
 }

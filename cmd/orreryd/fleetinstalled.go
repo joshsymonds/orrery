@@ -22,6 +22,8 @@ import (
 // InstalledServices holds service readers for the lifetime of one daemon.
 // The provider and SSH custody must be available together.
 type InstalledServices struct {
+	deployments   map[string]fleetinstall.DeploymentPorts
+	spotExchange  fleetinstall.ExportStream
 	Work          ReleasePolicy
 	Fixed         map[string]FixedService
 	Runtime       fleetinstall.RuntimeReader
@@ -108,6 +110,9 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 		!s.complete() {
 		return errors.New("missing private service or work authority")
 	}
+	if s.deployments == nil && s.Evaluate == nil {
+		s.deployments = make(map[string]fleetinstall.DeploymentPorts)
+	}
 	s.Work.Store = cfg.Controller.Broker.Store
 	s.Work.Deployment = s.deployment
 	s.Work.Job = s.job
@@ -138,6 +143,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	}
 	exec := fleettransport.ExecutorConfig{
 		PrivateRoot:      s.PrivateRoot,
+		Stage:            s.stageTools,
 		HelperExecutable: runtime.Helper,
 		SSHExecutable:    s.SSHExecutable,
 		BootstrapBusy:    routes,
@@ -346,9 +352,15 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	if work.Rule.Profile == "" {
 		return job, nil
 	}
+	if s.deployments != nil {
+		return s.readTools(ctx, work, origin, occurrence.Limits, history)
+	}
 	evidence, err := s.Records.evidence(ctx, req, origin.runtime, binding)
 	if err != nil {
 		return fleetinstall.Job{}, err
+	}
+	if !s.currentBuilder(ctx, evidence.Builder) {
+		return fleetinstall.Job{}, fleet.ErrStaleRuling
 	}
 	job.BuildDigest, err = evidence.Digest(req, origin.runtime, binding)
 	if err != nil {

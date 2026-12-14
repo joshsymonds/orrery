@@ -672,6 +672,9 @@ func unpackMember(root *os.Root, header *tar.Header, reader io.Reader) error {
 			return fmt.Errorf("create member: %w", err)
 		}
 		_, err = io.CopyN(file, reader, header.Size)
+		if err == nil {
+			err = file.Chmod(fs.FileMode(header.Mode & int64(fs.ModePerm)))
+		}
 		return errors.Join(err, file.Close())
 	default:
 		return errExport
@@ -990,6 +993,50 @@ func runSeed(cmd *exec.Cmd) error {
 	defer cmd.ExtraFiles[0].Close()
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("dump seed: %w", err)
+	}
+	return nil
+}
+
+// Stage is the fixed builder's delivery handler. The controller supplies a
+// one-use stream to the selected owner. Source paths stay on the builder.
+func (s Exporter) Stage(ctx context.Context, in ft.Intent, access ft.Access) error {
+	cfg := access.Policy.Tool
+	if access.OpenExport == nil || !ft.MatchesGrant(in.Plan.Fence, in.Grant) ||
+		in.Plan.Manifest.GetTool().GetClosureSha256() != cfg.ClosureSHA256 || in.CancelRequested ||
+		!proto.Equal(in.Plan.Manifest.GetPins(), in.Grant.Request.GetPins()) {
+		return errExport
+	}
+	cfg.CacheRoot = s.Root
+	cfg.LockedSource = ""
+	hit, err := ft.CachedExport(ctx, &cfg)
+	if err != nil || !hit {
+		return errors.Join(errExport, err)
+	}
+	runtime, err := s.Runtime(ctx, access.ReleaseCommit)
+	if err != nil {
+		return errors.Join(errExport, err)
+	}
+	revision, err := exportRevision(in.Grant.Request, runtime.Commit, cfg)
+	if err != nil {
+		return err
+	}
+	s.Exchange = func(_ context.Context, _ ft.Execution, _ ft.Endpoint, send func(io.ReadWriter) error) error {
+		return access.OpenExport(send)
+	}
+	exec := ft.Execution{Binding: in.Binding, Grant: in.Grant, Route: in.Route}
+	dest, err := s.Deliver(ctx, exec, access, LockedExport{Revision: revision, Tool: cfg})
+	if err != nil {
+		return err
+	}
+	return s.checkGeneration(ctx, exec, access, dest)
+}
+
+func (s Exporter) checkGeneration(ctx context.Context, exec ft.Execution, access ft.Access, dest ft.ToolConfig) error {
+	site, err := s.Restrictions.Current(ctx, exec.Grant, exec.Route)
+	if err != nil || !sameTool(dest, site.Policy.Tool) || !ft.GenerationMatches(dest) ||
+		dest.CacheRoot != site.Policy.Tool.CacheRoot || dest.Provisioner != site.Policy.Tool.Provisioner ||
+		!fleetinventory.SameBinding(site.Endpoint.Worker, access.Endpoint.Worker) || !routeMatches(exec, site) {
+		return errExport
 	}
 	return nil
 }

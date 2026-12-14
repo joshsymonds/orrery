@@ -86,6 +86,8 @@ type Observer interface {
 
 // ControllerConfig has no placement input or implicit fallback for missing authority.
 type ControllerConfig struct {
+	Stage     StageTools
+	Bootstrap SessionBootstrap
 	Hooks
 	Journal     fleet.Journal
 	Binder      fleet.Binder
@@ -129,15 +131,20 @@ type Authority interface {
 
 // Access is a point-in-time answer for one grant, not durable authorization.
 type Access struct {
-	Candidate fleet.Candidate
-	Endpoint  Endpoint
-	Policy    Policy
+	ReleaseCommit string
+	OpenExport    func(func(io.ReadWriter) error) error
+	Candidate     fleet.Candidate
+	Endpoint      Endpoint
+	Policy        Policy
 }
 
 // Policy is independently supplied at each end. AllowSource covers every
 // use of bytes (including edits, inputs and Git metadata). Guarded output
 // must satisfy both the manifest and the local cap, including local-only data.
 type Policy struct {
+	// BuildInput pins a preparation route through publication under its grant.
+	BuildInput  string
+	Cold        bool
 	AllowSource func(context.Context, Material) error
 	Outputs     fleet.Outputs
 	Tool        ToolConfig

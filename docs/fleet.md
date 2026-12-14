@@ -1425,8 +1425,8 @@ The eligible build service supplies the exact roots, NAR digests, entry inputs, 
 member measurements. Keep its independently verified receipt outside the checkout and cache.
 `BuildEvidence.Digest` binds that receipt to the fixed worker and controller identities, installed
 runtime and deterministic request bytes, including the code, lock, entry and policy. It also binds
-the private checkout, comparison, edits and requested files. A missing
-receipt, changed root or substituted hash stops preparation. The daemon reopens the fixed peer
+the private checkout, comparison, edits and requested files. A missing receipt requires a cold preparation grant.
+A changed root or substituted hash prevents use. The daemon reopens the fixed peer
 and checks the binding again when obtaining inputs. The isolated evaluation transport must use
 the eligible service's private staging and NAR verification. There is no controller evaluation fallback.
 
@@ -1530,13 +1530,29 @@ and ordinary forwarding have independent lifetimes.
    resulting `LockedExport` locally. It records `BuildReceipt.Digest` under independent
    protection outside the checkout and cache. Verify against the original production
    request and separately read digest, including on reuse. A receipt grants no disclosure.
-3. For the final closure-bound grant, the creating controller checks predecessors and binds
-   the plan. `CreateAndStage` replaces its initial save. Only a successful revision-zero
-   create can enter `StageTools`. The staging adapter acquires bootstrap busy protection
-   before any transfer, rechecks current grant, ownership, route and both policies, and
-   orders the builder to deliver the verified generation. Retain custody through handoff.
-   Launch only after verified owner acknowledgement and a fresh grant and generation check.
-4. A failed save, lost acknowledgement, changed owner or cancellation stops progress.
-   Preserve uncertain intent and custody pending reconciliation or verified destruction.
-   Recovery loads the original attempt and may inspect or clean it up. It cannot create
-   staging authority or repeat a build, delivery or launch.
+3. `ControllerServices.Configure` binds the registered build services to inventory and
+   execution. An empty registration has no locked route. A cold route names an eligible
+   fixed builder. Warden sees that granting this route covers preparation and execution.
+   A spot route can use a verified publication but cannot authorize a cold build.
+4. The creating execution checks the journal, occurrence, lease, selected placement and
+   predecessors. For cold work it saves an input-only manifest with the occurrence digest
+   and no tool. The owner independently reconstructs it and accepts inspection for busy
+   protection only. The creating writer checks its durable revision and live grant again
+   after acquiring the marker, then requests production on that same fixed worker.
+5. Verify the protected publication against the original journal grant, input fence,
+   builder, lock and release. Rebuild the disclosure policy from the approved members.
+   The input route key remains stable for this production attempt. The creator alone
+   can advance its exact revision to the closure-bound manifest under the same grant.
+   A warm execution creates that manifest directly. In both cases the owner acquires
+   its final bootstrap marker before retiring any input marker.
+6. Under that marker, recheck the attempt and site. The fixed builder's `Exporter.Stage`
+   resolves its published generation and invokes `Deliver` through the single selected
+   `OpenExport` stream. The receiving owner runs `ServeExport` against its own restrictions.
+   Check its reply against the independent cache namespace, provisioner and generation.
+   The owner resolves and measures that generation again before launch. A missing
+   generation cannot trigger a copy from an unrelated local directory.
+7. Failed saves, missing acknowledgements, cancellation or changed authority stop the
+   creator. Restart loads the original revision. An input-only intent stays uncertain
+   pending proof of disposal. A final intent may inspect the owner, collect results
+   and finish cleanup. Only verified cleanup or independent destruction clears custody.
+   Neither recovery path evaluates, sends an export, uploads source or launches again.

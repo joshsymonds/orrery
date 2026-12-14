@@ -102,6 +102,16 @@ func (x *exchange) run(ctx context.Context, blobs Blobs, observe Observer) (Repo
 		}
 		return x.observed(ctx, nil)
 	}
+	// A preparation has no worker session to inspect or recreate.
+	if x.Plan.Manifest.Tool == nil {
+		if !x.destroyed(ctx) {
+			return x.Report, errUnresolvedEffect
+		}
+		if err = x.save(ctx); err != nil {
+			return controllerDenied(err)
+		}
+		return x.observed(ctx, nil)
+	}
 	if err = x.recoverStage(ctx, head); err != nil {
 		return controllerDenied(err)
 	}
@@ -159,6 +169,9 @@ func (x *exchange) recoverContact(ctx context.Context, blobs Blobs, observe Obse
 func (x *exchange) contact(ctx context.Context, blobs Blobs, observe Observer, head journalHead) error {
 	if blobs != nil {
 		if err := x.beforeWork(ctx, BeforeConnect); err != nil {
+			if x.cfg.Stage != nil {
+				return err
+			}
 			x.Report.Residue, x.Report.EffectUncertain = false, false
 			x.Report.Status = &wire.Status{Phase: wire.Phase_PHASE_NOT_STARTED}
 			return err

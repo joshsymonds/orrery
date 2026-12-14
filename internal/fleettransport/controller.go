@@ -88,6 +88,12 @@ func (c *JournalController) Execute(ctx context.Context, in Execution) (report R
 	if err = session.predecessors(ctx); err != nil {
 		return controllerDenied(err)
 	}
+	if access.Policy.Cold {
+		access, err = session.prepareTools(ctx, access)
+		if err != nil {
+			return controllerDenied(err)
+		}
+	}
 	plan, blobs, err := c.cfg.Builder.Build(ctx, in, access)
 	if blobs == nil {
 		return controllerDenied(errWorkAuthority)
@@ -105,7 +111,7 @@ func (c *JournalController) Execute(ctx context.Context, in Execution) (report R
 		return controllerDenied(errReturnIntegrity)
 	}
 	session.Report = Report{Fence: plan.Fence, Residue: true, EffectUncertain: true}
-	if err = session.save(ctx); err != nil {
+	if err = session.create(ctx, access); err != nil {
 		return controllerDenied(err)
 	}
 	return session.run(ctx, blobs, in.Observe)

@@ -339,20 +339,32 @@ func CreateAndStage(
 	if err != nil || rev == 0 {
 		return 0, errUnresolvedEffect
 	}
-	if intentErr := checkStageIntent(ctx, state, key, rev, fence); intentErr != nil {
-		return rev, intentErr
+	return rev, stageSaved(ctx, state, current, in, rev, stage)
+}
+
+func stageSaved(
+	ctx context.Context,
+	state State[Intent],
+	current Authority,
+	in Intent,
+	rev uint64,
+	stage StageTools,
+) error {
+	fence := in.Plan.Fence
+	if intentErr := checkStageIntent(ctx, state, ownerKey(fence), rev, fence); intentErr != nil {
+		return intentErr
 	}
 	access, err := current.Current(ctx, in.Grant, in.Route)
 	if err != nil || !boundWorker(access, in.Grant, in.Route, fence) || ctx.Err() != nil {
-		return rev, errUnresolvedEffect
+		return errUnresolvedEffect
 	}
 	if err = stage(ctx, in, access); err != nil {
-		return rev, fmt.Errorf("%w: stage tools: %w", errUnresolvedEffect, err)
+		return fmt.Errorf("%w: stage tools: %w", errUnresolvedEffect, err)
 	}
 	if ctx.Err() != nil {
-		return rev, errUnresolvedEffect
+		return errUnresolvedEffect
 	}
-	return rev, nil
+	return nil
 }
 
 func (in Intent) stageable() bool {
