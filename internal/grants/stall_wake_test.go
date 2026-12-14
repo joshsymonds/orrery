@@ -192,3 +192,30 @@ func TestStallWakeBrokerNotGrantedGivesNotRunning(t *testing.T) {
 		t.Fatalf("ReportStall of a grant that ended = %v, want ErrNotRunning", err)
 	}
 }
+
+// A fresh episode during fleet recovery need not beat an earlier record.
+func TestFleetR6_FreshStallDuringLook(t *testing.T) {
+	rig := newWatchRig(t, fakeNormal(map[string]normalAnswer{testHost: {5 * time.Minute, 5}}))
+	watched := grantWatched(t, rig, watchedRequest(rig, 0))
+	rig.b.mu.Lock()
+	rig.b.rulings = &RulingConfig{}
+	rig.b.mu.Unlock()
+	reportStall(t, rig.b, watched.id, stallAt(30*time.Second))
+	rig.nextWake(t)
+	if err := rig.b.LookAgain(watched.id, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	reportStall(t, rig.b, watched.id, StallReport{Ended: true})
+	reportStall(t, rig.b, watched.id, stallAt(12*time.Second))
+	wantWokenRuns(
+		t,
+		rig.nextWake(t),
+		WokenRun{
+			Grant:          watched.id,
+			For:            WakeForStall,
+			Stall:          12 * time.Second,
+			StallPoint:     9 * time.Second,
+			StallPointRuns: 10,
+		},
+	)
+}

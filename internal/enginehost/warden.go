@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -33,17 +34,18 @@ type WardenChoice string
 // no task, as stopped, with the reason. WardenAdmit admits requests that admission holds, each on the machines it is
 // judged on, whatever room the engine counts there.
 const (
-	WardenReorder WardenChoice = "reorder"
-	WardenCancel  WardenChoice = "cancel"
-	WardenAsk     WardenChoice = "ask"
-	WardenWait    WardenChoice = "wait"
-	WardenTell    WardenChoice = "tell"
-	WardenReport  WardenChoice = "report"
-	WardenLetRun  WardenChoice = "let_run"
-	WardenRerun   WardenChoice = "rerun"
-	WardenMove    WardenChoice = "move"
-	WardenStop    WardenChoice = "stop"
-	WardenAdmit   WardenChoice = "admit"
+	WardenReorder  WardenChoice = "reorder"
+	WardenCancel   WardenChoice = "cancel"
+	WardenAsk      WardenChoice = "ask"
+	WardenWait     WardenChoice = "wait"
+	WardenTell     WardenChoice = "tell"
+	WardenReport   WardenChoice = "report"
+	WardenRecovery WardenChoice = WardenChoice(ExceptionalRecovery)
+	WardenLetRun   WardenChoice = "let_run"
+	WardenRerun    WardenChoice = "rerun"
+	WardenMove     WardenChoice = "move"
+	WardenStop     WardenChoice = "stop"
+	WardenAdmit    WardenChoice = "admit"
 )
 
 // wardenChoiceOrder is the order the unknown-choice fault lists the choices in.
@@ -147,6 +149,7 @@ type WardenCommands interface {
 // step runs in, read-only at its HEAD, made when it is missing (see WardenHome). The warden needs no repository of an
 // epic: its prompt carries all it judges by.
 type WardenConfig struct {
+	Fleet      fleet.Watchdog // optional taskless fleet control, independent of RunControl
 	Broker     WardenBroker
 	Captures   WardenCaptures
 	Gatherers  WardenGatherers
@@ -238,6 +241,7 @@ type Warden struct {
 	closed bool
 	hosts  map[string]*wardenHost
 	taken  map[string]bool
+	offers map[string]map[string]ExceptionalRun
 	drives sync.WaitGroup
 }
 
@@ -256,7 +260,12 @@ func NewWarden(cfg WardenConfig) *Warden {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Warden{cfg: cfg, hosts: map[string]*wardenHost{}, taken: map[string]bool{}}
+	return &Warden{
+		cfg:    cfg,
+		hosts:  map[string]*wardenHost{},
+		taken:  map[string]bool{},
+		offers: make(map[string]map[string]ExceptionalRun),
+	}
 }
 
 // Wake runs one step of the warden for wake: the step reads the board of wake's host, and the engine carries out what
@@ -450,29 +459,38 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	if err != nil {
 		return "", fmt.Errorf("role of the warden: %w", err)
 	}
+	in.Preview = judgeCut(ctx, snapshotOf(ctx, w.cfg.Broker), host, "", w.cfg.Store)
 	in.Wake = wake
 	in.Last = last
 	in.Exceptional = w.ruledExceptional(ctx, host, in, wake)
 	in.Home = home
 	in.Reports = wardenReports(ctx, w.cfg.Store, home, name)
+	sources := boardGuidance(in.Board)
+	sources.Wake = strings.Join(wake.Why, "\n")
+	offers := recoveryOffers(in.Exceptional)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
 		Agent:       role.Name,
 		Prompt:      WardenPrompt(in),
-		Schema:      wardenSchema,
+		Schema:      recoverySchema(offers),
 		Workspace:   home,
 		ReadOnly:    true,
 		Task:        wardenTaskPrefix + host,
 		Host:        w.cfg.Controller,
-		ReturnCheck: wardenReturnCheck(in.Board, wake, w.cfg.Hosts),
+		ReturnCheck: wardenReturnCheck(in.Board, wake, w.cfg.Hosts, offers),
 		Unjudged:    true,
 		Role:        wardenStepRole,
-		Guidance:    boardGuidance(in.Board),
+		Guidance:    sources,
 	})
 	if err != nil {
 		if step == "" {
 			return "", fmt.Errorf("start warden step of host %s: %w", host, err)
 		}
 		w.cfg.Logger.WarnContext(ctx, "warden step started with an error", "host", host, "step", step, "err", err)
+	}
+	if len(offers) != 0 {
+		w.mu.Lock()
+		w.offers[step] = offers
+		w.mu.Unlock()
 	}
 	return step, nil
 }
@@ -580,20 +598,25 @@ func (w *Warden) subscribe(ctx context.Context, step string) (*StepSubscription,
 // has ended, so its return is carried out even when the warden is closing.
 func (w *Warden) finish(ctx context.Context, host string, row store.StepRow, wake grants.WardenWake) {
 	ctx = context.WithoutCancel(ctx)
+	offers := w.takeOffers(row.ID)
 	ret, err := wardenReturnOf(row)
 	if err != nil {
 		w.noChoice(ctx, host, row, err)
 		w.keepOutcome(host, "no choice: "+err.Error())
 		return
 	}
-	outcome := w.carryOut(ctx, host, row, ret, wake)
+	if ret.Choice == WardenRecovery && !validRecovery(offers, ret) {
+		w.cfg.Logger.WarnContext(ctx, "missing or consumed recovery offer", "step", row.ID, "grant", ret.Run)
+		return
+	}
+	outcome := w.carryOut(ctx, host, row, ret, wake, offers[ret.Run])
 	if ret.Cleared && ret.Choice != WardenTell {
 		text := wardenClearText(ret.Reason, wardenBoardText(w.read(ctx, host)))
 		outcome += "; " + wardenClearOutcome(w.cfg.Owner.Clear(ctx, QueueWardenName(host), text))
 	}
 	w.cfg.Logger.InfoContext(ctx, "warden choice carried out", "host", host, "choice", ret.Choice, "outcome", outcome)
 	w.keepOutcome(host, outcome)
-	if ret.NextCheckSeconds > 0 {
+	if ret.NextCheckSeconds > 0 && ret.Choice != WardenRecovery {
 		w.cfg.Broker.WardenCheck(host, time.Duration(ret.NextCheckSeconds)*time.Second)
 	}
 }
@@ -634,7 +657,12 @@ func (w *Warden) noChoice(ctx context.Context, host string, row store.StepRow, c
 // happened, which the host's next step is told. wake is the wake that started the step. A choice the engine cannot
 // carry out says why.
 func (w *Warden) carryOut(
-	ctx context.Context, host string, row store.StepRow, ret WardenReturn, wake grants.WardenWake,
+	ctx context.Context,
+	host string,
+	row store.StepRow,
+	ret WardenReturn,
+	wake grants.WardenWake,
+	recovery ExceptionalRun,
 ) string {
 	switch ret.Choice {
 	case WardenReorder:
@@ -654,10 +682,12 @@ func (w *Warden) carryOut(
 		return "wait: kept the queue"
 	case WardenTell:
 		text := wardenNoticeText(ret.Words, wardenBoardText(w.read(ctx, host)))
-		return wardenTellOutcome(w.cfg.Owner.Tell(ctx, QueueWardenName(host), ret.Cause, text), ret.Cause)
+		return wardenTellOutcome(w.cfg.Owner.Tell(ctx, QueueWardenName(host), noticeCause(ret.Cause), text), ret.Cause)
 	case WardenReport:
 		rec := wardenFault(QueueWardenName(host), row, ret.Cause, ret.Words, wardenBoardText(w.read(ctx, host)))
 		return wardenReportOutcome(ret.Cause, w.cfg.Store.RecordFailure(ctx, rec, w.cfg.Now()))
+	case WardenRecovery:
+		return w.recoverFleet(ctx, host, row.ID, ret, recovery)
 	case WardenLetRun, WardenRerun, WardenMove:
 		return w.carryOutRun(ctx, host, wake, ret)
 	case WardenStop:
@@ -821,7 +851,7 @@ func (w *Warden) logFailure(ctx context.Context, err error, doing string, attrs 
 // check with a line for each fault, and the step is sent back to return again. The runs a return may rule on are the
 // runs wake names that are on board (see namedRuns).
 func wardenReturnCheck(
-	board grants.Board, wake grants.WardenWake, hosts hostexec.Hosts,
+	board grants.Board, wake grants.WardenWake, hosts hostexec.Hosts, offers map[string]ExceptionalRun,
 ) func(context.Context, json.RawMessage) []string {
 	waiting := map[string]grants.WaitReason{}
 	captures := map[string]bool{}
@@ -849,7 +879,9 @@ func wardenReturnCheck(
 			return []string{"return is not a warden choice: " + err.Error()}
 		}
 		var failures []string
-		failures = append(failures, wardenChoiceFailures(ret, board.Host, waiting, captures, epics, runs, hosts)...)
+		failures = append(
+			failures,
+			wardenChoiceFailures(ret, board.Host, waiting, captures, epics, runs, hosts, offers)...)
 		if ret.NextCheckSeconds < 0 {
 			failures = append(failures, "nextCheckSeconds is negative")
 		}
@@ -868,7 +900,7 @@ func wardenReturnCheck(
 // (wardenRunFailures).
 func wardenChoiceFailures(
 	ret WardenReturn, host string, waiting map[string]grants.WaitReason, captures, epics map[string]bool,
-	runs map[string]grants.BoardRun, hosts hostexec.Hosts,
+	runs map[string]grants.BoardRun, hosts hostexec.Hosts, offers map[string]ExceptionalRun,
 ) []string {
 	switch ret.Choice {
 	case WardenReorder:
@@ -883,6 +915,13 @@ func wardenChoiceFailures(
 		return nil
 	case WardenTell, WardenReport:
 		return wardenWordsFailures(ret)
+	case WardenRecovery:
+		if !validRecovery(offers, ret) {
+			return []string{
+				"fleet_recovery needs an offered run, a reason and a positive nextCheckSeconds within range",
+			}
+		}
+		return nil
 	case WardenLetRun, WardenRerun, WardenMove, WardenStop:
 		return wardenRunFailures(ret, host, runs, hosts)
 	}

@@ -9,7 +9,8 @@ import { at } from "./fixtures/clock";
 import { usageReadings, usageSpend } from "./fixtures/usage";
 import { type UsageReading, UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
 import { noUsage } from "./usagedata";
-import { UsageBand as UsageBandView } from "./usageband";
+import type { QuotaKey } from "./usagequota";
+import { QuotaRows as QuotaRowsView, UsageBand as UsageBandView } from "./usageband";
 import { bandRows, spendTotals } from "./usagemodel";
 
 // fixtureNow is the fixture clock in unix seconds.
@@ -85,4 +86,24 @@ export const UsageBand: Stories = {
   // no-reading: pro-1 has no current reading, so it reads no reading yet across its windows.
   "no-reading": () =>
     bandOf(["max-1", "pro-1"], [reading("max-1", "5h", "allowed", 0.24, fixtureNow + 2 * hour, fixtureNow - minute)]),
+};
+
+export const QuotaRows: Stories = {
+  default: () => (
+    <QuotaRowsView
+      detail
+      now={fixtureNow}
+      view={{
+        mode: "Complete",
+        rows: [{
+          key: "codex/work" as QuotaKey, kind: "account", provider: "codex", accountKey: "work", label: "Work",
+          sources: [], actions: [], current: true, unavailable: false,
+          windows: [
+            { claim: "primary", label: "Primary 7d", percent: 36, age: 30, reset: 660, freshness: "Fresh" },
+            { claim: "secondary", label: "Secondary 5h", percent: 12, age: 40, reset: "Reset unknown", freshness: "Unknown" },
+          ],
+        }],
+      }}
+    />
+  ),
 };

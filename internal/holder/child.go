@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before
@@ -91,6 +92,18 @@ type Child struct {
 	limited bool  // the gate limit passed while the child ran, so Exit reports ReasonLimit
 }
 
+func childEnv(dir string, nativeCodex bool) []string {
+	if _, set := os.LookupEnv(runinfo.SourceEnv); !set && !nativeCodex {
+		return nil
+	}
+	// Consume holder-only markers, keeping the runner's report paths and exec's PWD adjustment.
+	env := (&exec.Cmd{Dir: dir}).Environ()
+	return slices.DeleteFunc(env, func(entry string) bool {
+		return strings.HasPrefix(entry, runinfo.SourceEnv+"=") ||
+			(nativeCodex && strings.HasPrefix(entry, CodexMetadataEnv+"="))
+	})
+}
+
 // StartChild starts the child in its own process group with its stdout spooled into spool. A positive GateLimit makes
 // the child a gate, which spools nothing and keeps its output in the exit record's tails and key lines.
 func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
@@ -105,11 +118,8 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	}
 	gate := cfg.GateLimit > 0
 	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
-	if !gate && cfg.CodexMetadata != nil {
-		procCfg.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
-			return strings.HasPrefix(entry, CodexMetadataEnv+"=")
-		})
-	}
+	nativeCodex := !gate && cfg.CodexMetadata != nil
+	procCfg.Env = childEnv(cfg.Dir, nativeCodex)
 	if gate {
 		tail := gateTailBytes
 		if cfg.GateTail > 0 {
@@ -148,7 +158,7 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 			go child.limitAfter(cfg.Clock.After(cfg.GateLimit))
 		}
 	}
-	if !gate && cfg.CodexMetadata != nil {
+	if nativeCodex {
 		child.codex = newCodexOutput(cfg.CodexMetadata, started.Stdout(), started.Stdin())
 	}
 	go child.pump()

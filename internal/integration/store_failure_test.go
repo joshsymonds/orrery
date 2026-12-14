@@ -2,14 +2,20 @@ package integration_test
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -96,28 +102,122 @@ func prepareStore(t *testing.T, path string) {
 // releases it.
 func holdWriteLock(t *testing.T, path string) func() {
 	t.Helper()
-	db := openStoreForInspection(t, path)
-	conn, err := db.Conn(t.Context())
+	conn := lockConnection(t, path)
+	if err := beginFixtureWrite(t.Context(), conn); err != nil {
+		t.Fatalf("take write lock: %v", err)
+	}
+	return lockRelease(t, conn)
+}
+
+func lockConnection(t *testing.T, path string) *sql.Conn {
+	t.Helper()
+	conn, err := openStoreForInspection(t, path).Conn(t.Context())
 	if err != nil {
 		t.Fatalf("open lock connection: %v", err)
 	}
-	// orreryd's start-time tidy may be writing; wait for it instead of failing on SQLITE_BUSY.
-	if _, err = conn.ExecContext(t.Context(), "PRAGMA busy_timeout = 5000"); err != nil {
-		conn.Close()
-		t.Fatalf("set lock connection busy timeout: %v", err)
-	}
-	if _, err = conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
-		conn.Close()
-		t.Fatalf("take write lock: %v", err)
-	}
-	return func() {
-		if _, rollbackErr := conn.ExecContext(t.Context(), "ROLLBACK"); rollbackErr != nil {
-			t.Errorf("release write lock: %v", rollbackErr)
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			t.Errorf("close lock connection: %v", err)
 		}
-		if closeErr := conn.Close(); closeErr != nil {
-			t.Errorf("close lock connection: %v", closeErr)
-		}
+	})
+	return conn
+}
+
+func beginFixtureWrite(ctx context.Context, conn *sql.Conn) error {
+	// Wait out orreryd's start-time tidy like the inspection reader. The test deadline guards against hangs.
+	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = "+strconv.Itoa(math.MaxInt32)); err != nil {
+		return fmt.Errorf("set lock connection busy timeout: %w", err)
 	}
+	_, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE")
+	return err
+}
+
+func lockRelease(t *testing.T, conn *sql.Conn) func() {
+	t.Helper()
+	ctx := context.WithoutCancel(t.Context()) // Cleanup runs after the test context is canceled.
+	release := sync.OnceFunc(func() {
+		if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+			t.Errorf("release write lock: %v", err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Errorf("close lock connection: %v", err)
+		}
+	})
+	t.Cleanup(release)
+	return release
+}
+
+func requireBusyWriter(t *testing.T, conn *sql.Conn) {
+	t.Helper()
+	if _, err := conn.ExecContext(t.Context(), "PRAGMA busy_timeout = 0"); err != nil {
+		t.Fatalf("disable competing writer wait: %v", err)
+	}
+	_, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE")
+	var sqliteErr sqlite3.Error
+	if !errors.As(err, &sqliteErr) || sqliteErr.Code != sqlite3.ErrBusy {
+		t.Fatalf("competing BEGIN IMMEDIATE: got %v, want SQLITE_BUSY", err)
+	}
+}
+
+func TestWriteLockContendedHandoff(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "store.db")
+	prepareStore(t, path)
+	first := lockConnection(t, path)
+	fixture := lockConnection(t, path)
+	if _, err := first.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatalf("initial writer: %v", err)
+	}
+	requireBusyWriter(t, fixture)
+	t.Log("initial contention: fixture BEGIN IMMEDIATE refused with SQLITE_BUSY")
+
+	// Keep the first writer until SQLite sees the fixture's real BEGIN, not just the goroutine starting.
+	begin := make(chan struct{})
+	if err := fixture.Raw(func(driverConn any) error {
+		c, ok := driverConn.(*sqlite3.SQLiteConn)
+		if !ok {
+			return fmt.Errorf("unexpected SQLite connection %T", driverConn)
+		}
+		c.RegisterAuthorizer(func(op int, action, _, _ string) int {
+			if op == sqlite3.SQLITE_TRANSACTION && action == "BEGIN" {
+				close(begin)
+			}
+			return sqlite3.SQLITE_OK
+		})
+		return nil
+	}); err != nil {
+		t.Fatalf("observe fixture BEGIN: %v", err)
+	}
+	acquired := make(chan error, 1)
+	go func() { acquired <- beginFixtureWrite(t.Context(), fixture) }()
+	select {
+	case err := <-acquired:
+		t.Fatalf("fixture returned before first writer released: %v", err)
+	case <-begin:
+	}
+	if _, err := first.ExecContext(t.Context(), "ROLLBACK"); err != nil {
+		t.Fatalf("release first writer: %v", err)
+	}
+	if err := <-acquired; err != nil {
+		t.Fatalf("fixture handoff: %v", err)
+	}
+	release := lockRelease(t, fixture)
+	var busy int
+	if err := fixture.QueryRowContext(t.Context(), "PRAGMA busy_timeout").Scan(&busy); err != nil {
+		t.Fatalf("read fixture busy timeout: %v", err)
+	}
+	if busy != math.MaxInt32 {
+		t.Fatalf("fixture busy_timeout = %d, want %d", busy, math.MaxInt32)
+	}
+	t.Logf("effective fixture busy_timeout = %d ms", busy)
+	requireBusyWriter(t, first)
+	t.Log("exclusive handoff: fixture owns write lock, competing writer refused with SQLITE_BUSY")
+	release()
+	if _, err := first.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatalf("reacquire after fixture rollback: %v", err)
+	}
+	lockRelease(t, first)()
+	t.Log("competing writer reacquired write lock after fixture rollback")
 }
 
 func TestOrrerydServesHooksWithMissingStore(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -108,9 +110,10 @@ type CommandOutput struct {
 
 // CommandEnded is an ended event: the run ended in State, and Exit and Reason say how.
 type CommandEnded struct {
-	State  string
-	Exit   int
-	Reason string
+	Feedback *fleetv1.FleetFeedback
+	State    string
+	Exit     int
+	Reason   string
 }
 
 // CommandRunner is the set of command run operations the Commands service answers with. *CommandRuns satisfies it.

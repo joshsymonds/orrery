@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/fleet/v1/fleet.proto";
+
 // Commands serves the command runs of `orrery command run`: a command a caller runs through orreryd, which queues it
 // for a machine, places it, records it and returns its output while it runs. orreryd serves it on the same socket as
 // Engine.
@@ -27,12 +29,15 @@ message RunCommandRequest {
 
   // The absolute directory on the caller's host the command runs from.
   string dir = 3;
+  orrery.fleet.v1.FleetDimensions estimate = 4;
 }
 
 // RunCommandResponse carries the id of the queued command run.
 message RunCommandResponse {
   // The command run's id, "c" followed by its row id in the store.
   string id = 1;
+  repeated orrery.fleet.v1.FleetFeedback prior = 2;
+  string request_id = 3;
 }
 
 // StopCommandRequest asks for a command run to be stopped.
@@ -159,4 +164,5 @@ message CommandEnded {
 
   // Why the run ended, as the run recorded it; empty when none is recorded.
   string reason = 3;
+  orrery.fleet.v1.FleetFeedback feedback = 4;
 }

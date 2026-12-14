@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -57,6 +58,7 @@ class AlertInboxDroidTest {
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val INBOX_LIST = "/orrery.v1.Inbox/List"
+        const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
         const val NOTICES_PREFIX = "/orrery.v1.Notices/"
         const val ALERT_PREFERENCES = "orrery-alerts"
         const val SIXTY_SECONDS = 60_000L
@@ -90,14 +92,14 @@ class AlertInboxDroidTest {
     /**
      * Serves what the home reads, and shows the home with its live streams run while the lifecycle is started, as the activity
      * runs them. Inbox.List answers [listed], and Inbox.Take takes [taken] once it is open. The home opens the Notices screen
-     * when [onNotices] is set. Returns the inbox fake, to push more into the streams.
+     * when [onNotices] is set. Returns the inbox fake and the book the screen reads.
      */
     private fun setScreen(
         server: FakeOrreryServer,
         listed: List<Alert>,
         taken: List<Alert> = emptyList(),
         onNotices: Boolean = false,
-    ): FakeInbox {
+    ): Pair<FakeInbox, AlertBook> {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
@@ -138,7 +140,7 @@ class AlertInboxDroidTest {
                 }
             }
         }
-        return inbox
+        return inbox to streams.book
     }
 
     private fun countNodes(matcher: SemanticsMatcher): Int =
@@ -182,34 +184,59 @@ class AlertInboxDroidTest {
         }
     }
 
+    private fun awaitAlertTaken(book: AlertBook, id: String) {
+        val heldAt = composeRule.mainClock.currentTime
+        // A live handler stops counting as busy before it dequeues the envelope. Until the book
+        // receives this id, yield to the socket threads and drain only continuations due now.
+        while (book.rows.value.none { it.id == id }) {
+            Thread.yield()
+            composeRule.waitForIdle()
+        }
+        assertEquals("clock moved while taking $id", heldAt, composeRule.mainClock.currentTime)
+    }
+
+    private fun drawFrame() {
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun noNoticesCallAndNoInboxListAsTheClockPassesSixtySeconds() {
         FakeOrreryServer().use { server ->
-            composeRule.mainClock.autoAdvance = false
-            val inbox = setScreen(
+            val clock = composeRule.mainClock
+            clock.autoAdvance = false
+            val (inbox, book) = setScreen(
                 server,
                 listed = listOf(alert("disk-full", "Disk nearly full", NOW - 60, read = false)),
                 onNotices = true,
             )
-            // The clock stands still, so no frame draws the rows: the list is awaited on the server, then settled.
-            composeRule.awaitUntil("the alerts are listed") { requestsTo(server, INBOX_LIST).size == 1 }
-            settle()
-
-            // Frames would step past the minute, so the clock moves by the exact spans. Inbox.Take stays open while it is quiet
-            // only if an item comes within fifteen seconds, so an alert comes every ten seconds of the minute. Each is awaited
-            // with the clock running, so it is taken before the clock moves on, and the screen draws it.
-            repeat((SIXTY_SECONDS / ALERT_EVERY).toInt()) { index ->
-                composeRule.mainClock.advanceTimeBy(ALERT_EVERY, ignoreFrameDuration = true)
-                composeRule.mainClock.autoAdvance = true
-                val title = "Check ${index + 1}"
-                inbox.pushAlert(index + 2L, alert("check-${index + 1}", title, NOW - index - 1L, read = false))
-                composeRule.awaitUntil("$title is drawn") { countNodes(hasText(title)) == 1 }
-                composeRule.mainClock.autoAdvance = false
+            composeRule.awaitUntil("the alerts are listed and Inbox.Take is open") {
+                requestsTo(server, INBOX_LIST).size == 1 && book.rows.value.any { it.id == "disk-full" } &&
+                    requestsTo(server, INBOX_TAKE).size == 1
             }
             settle()
 
+            // Measure the initial draw so each ten-second interval includes its final frame.
+            val beforeDraw = clock.currentTime
+            drawFrame()
+            val start = clock.currentTime
+            val frame = start - beforeDraw
+            repeat((SIXTY_SECONDS / ALERT_EVERY).toInt()) { index ->
+                clock.advanceTimeBy(ALERT_EVERY - frame, ignoreFrameDuration = true)
+                val id = "check-${index + 1}"
+                val title = "Check ${index + 1}"
+                inbox.pushAlert(index + 2L, alert(id, title, NOW - index - 1L, read = false))
+                awaitAlertTaken(book, id)
+                drawFrame()
+                assertEquals(title, 1, countNodes(hasText(title)))
+            }
+            settle()
+
+            assertEquals(SIXTY_SECONDS, clock.currentTime - start)
             assertEquals(0, server.requests.count { it.rawPath.startsWith(NOTICES_PREFIX) })
             assertEquals(1, requestsTo(server, INBOX_LIST).size)
+            assertEquals(1, requestsTo(server, INBOX_TAKE).size)
         }
     }
 }

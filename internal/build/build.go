@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -414,6 +415,7 @@ type Config struct {
 	Logger   *slog.Logger
 	Wake     func(epics []string)
 	Runs     RunControl
+	Fleet    fleet.Watchdog // optional recovery port for task watchdogs
 }
 
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
@@ -435,6 +437,7 @@ type Runner struct {
 	afterFunc func(time.Duration, func())
 	stuck     stuckBook
 	runs      RunControl
+	fleet     fleet.Watchdog
 
 	waitMu sync.Mutex
 	waking map[string]bool
@@ -451,6 +454,7 @@ func New(cfg Config) *Runner {
 		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		waking:    map[string]bool{},
 		runs:      cfg.Runs,
+		fleet:     cfg.Fleet,
 		rulings:   map[string]*exceptionalRuling{},
 	}
 	if runner.git == nil {

@@ -2,10 +2,11 @@
 // registry and the limit readings, and the seat spend once a minute. A tick while the page is hidden makes no call, and a
 // tick while a read is still in flight makes no new one.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 
 import type { createClients } from "./client";
 import { spanSeconds, type UsageData, noUsage } from "./usagedata";
+import { emptyQuota, transitionQuota } from "./usagequota";
 
 // spendEverySeconds is how long after a Spend read is made before the next one is made.
 const spendEverySeconds = 60;
@@ -32,7 +33,7 @@ export interface UsageReadsOptions {
   hidden: () => boolean;
   // now is the time in unix seconds.
   now: () => number;
-  // onChange is called with the data after each read lands, whether the read succeeded or failed.
+  // Native quota can land before the rest of the tick's reads.
   onChange: (data: UsageData) => void;
 }
 
@@ -45,30 +46,57 @@ export interface UsageReads {
 
 // createUsageReads returns the reads a page ticks to keep its usage current.
 export function createUsageReads({ clients, hidden, now, onChange }: UsageReadsOptions): UsageReads {
+  const reader = clientReader(clients, now);
+  return {
+    tick() {
+      if (!hidden()) reader.tick(onChange);
+    },
+    current: reader.current,
+  };
+}
+
+// The standalone collapsed rail has no spend clock. Both readers keep their
+// inventory, error fence and legacy answered flags local to their client.
+function clientReader(clients: Clients, now?: () => number) {
   let data: UsageData = noUsage;
   let inFlight = false;
-  // lastSpendAt is the time the latest Spend read was made, or null when none has been.
   let lastSpendAt: number | null = null;
-  // answered records which of the reads that make up answered has answered at least once.
   const answered = { accounts: false, routes: false, readings: false };
 
-  // read makes one tick's calls and holds what they answer. A call that fails keeps what was held for it, and marks the
-  // read failed. Spend is read only when no Spend read was made in the last spendEverySeconds.
+  let onChange: UsageReadsOptions["onChange"];
   async function read(): Promise<void> {
     try {
-      const at = now();
-      const spendDue = lastSpendAt === null || at - lastSpendAt >= spendEverySeconds;
-      if (spendDue) {
-        lastSpendAt = at;
-      }
-      const to = Math.floor(at);
-      const [accounts, routes, readings, spend] = await Promise.all([
+      const at = now?.();
+      const spendDue = at !== undefined && (lastSpendAt === null || at - lastSpendAt >= spendEverySeconds);
+      if (spendDue) lastSpendAt = at;
+      const to = spendDue ? BigInt(Math.floor(at)) : null;
+      const previous = data.quota ?? emptyQuota;
+      const attempt = previous.attempt + 1n;
+      let pending = true;
+      const siblings = Promise.all([
         settle(() => clients.accounts.list({})),
         settle(() => clients.routes.get({})),
-        settle(() => clients.usage.readings({})),
-        spendDue ? settle(() => clients.usage.spend({ from: BigInt(to - spanSeconds), to: BigInt(to) })) : null,
-      ]);
-      const next: UsageData = { ...data };
+        to === null ? null : settle(() => clients.usage.spend({ from: to - BigInt(spanSeconds), to })),
+      ]).then((results) => {
+        pending = false;
+        return results;
+      });
+      const readings = await settle(() => clients.usage.readings({}));
+      const quota = transitionQuota(previous, readings.ok
+        ? { attempt, ok: true, response: readings.value }
+        : { attempt, ok: false });
+      if (readings.ok) answered.readings = true;
+      const next: UsageData = { ...data, quota };
+      if (quota.revision > 0n) next.readings = [];
+      else if (readings.ok && !readings.value.accountSnapshot) next.readings = readings.value.readings;
+
+      // Legacy consumers expect one aggregate answer. A native inventory or a
+      // first-read error must not wait on e.g. a stalled spend endpoint.
+      if (pending && quota.mode !== "Legacy") {
+        data = { ...next, failed: !readings.ok || data.failed };
+        onChange(data);
+      }
+      const [accounts, routes, spend] = await siblings;
       if (accounts.ok) {
         next.accounts = accounts.value.accounts;
         next.defaultAccount = accounts.value.defaultAccount;
@@ -78,13 +106,7 @@ export function createUsageReads({ clients, hidden, now, onChange }: UsageReadsO
         next.registry = routes.value.registry;
         answered.routes = true;
       }
-      if (readings.ok) {
-        next.readings = readings.value.readings;
-        answered.readings = true;
-      }
-      if (spend?.ok) {
-        next.spend = spend.value.seats;
-      }
+      if (spend?.ok) next.spend = spend.value.seats;
       next.answered = answered.accounts && answered.routes && answered.readings;
       next.failed = [accounts, routes, readings, spend].some((outcome) => outcome !== null && !outcome.ok);
       data = next;
@@ -95,10 +117,10 @@ export function createUsageReads({ clients, hidden, now, onChange }: UsageReadsO
   }
 
   return {
-    tick() {
-      if (hidden() || inFlight) {
-        return;
-      }
+    tick(listener: UsageReadsOptions["onChange"]) {
+      // Re-enabling the rail can rejoin a pending read without starting another.
+      onChange = listener;
+      if (inFlight) return;
       inFlight = true;
       void read();
     },
@@ -106,40 +128,20 @@ export function createUsageReads({ clients, hidden, now, onChange }: UsageReadsO
   };
 }
 
-// useUsage holds the usage that Accounts.List, Routes.Get and Usage.Readings answer. It reads them together while enabled
-// is true, and holds nothing new while enabled is false. A read that fails keeps what was held and sets failed. The
-// spend is not read here, so the spend the usage holds stays null. It reads again each time it becomes enabled, and it
-// runs no timer.
+// The standalone rail reads on enable only. A change of client starts with no
+// inventory, including on the render before the new client's first read.
 export function useUsage(clients: Clients, enabled: boolean): UsageData {
-  const [data, setData] = useState<UsageData>(noUsage);
+  const reader = useMemo(() => clientReader(clients), [clients]);
+  const [held, setHeld] = useState({ reader, data: noUsage });
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
+    if (!enabled) return;
     let live = true;
-    void Promise.all([clients.accounts.list({}), clients.routes.get({}), clients.usage.readings({})]).then(
-      ([listed, got, readings]) => {
-        if (live) {
-          setData((previous) => ({
-            ...previous,
-            accounts: listed.accounts,
-            defaultAccount: listed.defaultAccount,
-            registry: got.registry,
-            readings: readings.readings,
-            answered: true,
-            failed: false,
-          }));
-        }
-      },
-      () => {
-        if (live) {
-          setData((previous) => ({ ...previous, failed: true }));
-        }
-      },
-    );
+    reader.tick((data) => {
+      if (live) setHeld({ reader, data });
+    });
     return () => {
       live = false;
     };
-  }, [clients, enabled]);
-  return data;
+  }, [reader, enabled]);
+  return held.reader === reader ? held.data : noUsage;
 }

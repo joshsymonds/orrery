@@ -10,6 +10,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -110,6 +112,22 @@ func TestCaptureToolSendsArgumentsUnchangedAndReturnsCaptureID(t *testing.T) {
 	}
 	if id := decodeObject(t, outcome.text)["capture"]; id != "capture-7" {
 		t.Fatalf("evidence_capture result = %s, want the capture id capture-7", outcome.text)
+	}
+	outcome = p.tool(
+		"evidence_capture",
+		`{"commit":"`+captureCommit+`","argv":["go","test","./..."],"runner":"local","briefs":["run-1","run-2"],"files":["out/roundtrip.log"],"cores":1.25,"memory":800,"gpus":2,"vram":0}`,
+	)
+	captures, _ = fake.received()
+	want.Estimate = &fleetv1.FleetDimensions{
+		CpuCores:  proto.Float64(1.25),
+		RamBytes:  proto.Int64(800),
+		GpuCount:  proto.Int64(2),
+		VramBytes: proto.Int64(0),
+	}
+	answer := decodeObject(t, outcome.text)
+	if outcome.isError || len(captures) != 2 || !proto.Equal(captures[1], want) || answer["capture"] != "capture-7" ||
+		answer["next"] != CaptureNext {
+		t.Fatalf("optional estimates or event acknowledgment: %v %s", captures, outcome.text)
 	}
 }
 

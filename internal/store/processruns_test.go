@@ -7,6 +7,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // ptrTo returns a pointer to v, for the nullable fields of a ProcessRun.
@@ -267,4 +273,44 @@ func TestProcessRunRecordedCommandKey(t *testing.T) {
 			t.Errorf("command run's CommandKey = %q, want %q", commandRun.CommandKey, want)
 		}
 	})
+}
+
+func TestProcessExecutionLink(t *testing.T) {
+	s, ctx := openSyncStore(t), t.Context()
+	h := activeJournal("gate")
+	for n, r := range h.Records {
+		r.RequestId = h.Request.RequestId
+		r.Recorded = &timestamppb.Timestamp{Seconds: int64(n) + 101}
+	}
+	if err := s.SaveFleetRequest(ctx, h.Request); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendFleetRecords(ctx, fleet.Append{RequestID: h.Request.RequestId, Records: h.Records}); err != nil {
+		t.Fatal(err)
+	}
+	run := fullProcessRun(ProcessRunStepGate)
+	run.Repository, run.Grant = "paper", "wrong"
+	run.Execution = &fleetv1.FleetReadings{
+		AttemptId: "running",
+		Machine:   h.Request.Origin,
+		CpuUsec:   proto.Int64(0),
+		Progress:  &fleetv1.FleetProgress{HeldUsec: proto.Int64(23)},
+	}
+	if _, err := s.RecordProcessRun(ctx, run); err == nil {
+		t.Fatal("cross-grant attempt accepted")
+	}
+	run.Grant = "g1"
+	if _, err := s.RecordProcessRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.InstanceRuns(ctx, run.MachineInstance, run.Started.Add(-time.Second), run.Ended.Add(time.Second))
+	if err != nil || len(rows) != 1 || !proto.Equal(rows[0].Execution, run.Execution) {
+		t.Fatalf("execution or rollback: %+v %v", rows, err)
+	}
+	got, err := s.ReadFleetHistory(ctx, h.Request.RequestId)
+	if err != nil || len(got.Records) != 6 || !proto.Equal(got.Records[4].GetReadings(), run.Execution) ||
+		got.Records[5].GetPulse().GetReadingsId() != got.Records[4].RecordId ||
+		!proto.Equal(got.Records[5].GetPulse().GetProgress(), run.Execution.Progress) {
+		t.Fatalf("links: %v %v", got, err)
+	}
 }

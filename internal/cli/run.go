@@ -241,7 +241,7 @@ func holdGrant(
 			}
 		}
 		closeStream(stream, cfg.Stderr)
-		answer, reclaimed, err := reclaim(ctx, cfg, grantID)
+		answer, reclaimed, err := reclaim(ctx, cfg, grantID, false)
 		if err != nil {
 			return holdResult{err: err}
 		}
@@ -280,7 +280,7 @@ func reclaimUntilGranted(
 	grantID string,
 ) (*v1.AcquireGranted, *connect.ServerStreamForClient[v1.AcquireResponse], error) {
 	for {
-		answer, stream, err := reclaim(ctx, cfg, grantID)
+		answer, stream, err := reclaim(ctx, cfg, grantID, true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -289,6 +289,10 @@ func reclaimUntilGranted(
 			return granted, stream, nil
 		}
 		closeStream(stream, cfg.Stderr)
+		// A queued reoffer can itself be explicitly declined by Warden.
+		if stream.ResponseHeader().Get("Orrery-Ruled") == "1" && refusedReclaim(err) {
+			return nil, nil, err
+		}
 	}
 }
 
@@ -299,6 +303,7 @@ func reclaim(
 	ctx context.Context,
 	cfg RunConfig,
 	grantID string,
+	afterStop bool,
 ) (*v1.AcquireResponse, *connect.ServerStreamForClient[v1.AcquireResponse], error) {
 	req := proto.CloneOf(cfg.Request)
 	req.GrantId = grantID
@@ -308,7 +313,7 @@ func reclaim(
 			return nil, nil, fmt.Errorf("reclaim the grant: %w", ctx.Err())
 		case <-time.After(cfg.Retry):
 		}
-		answer, stream, err := reclaimOnce(ctx, cfg, req)
+		answer, stream, err := reclaimOnce(ctx, cfg, req, afterStop)
 		if err == nil {
 			return answer, stream, nil
 		}
@@ -324,8 +329,15 @@ func reclaimOnce(
 	ctx context.Context,
 	cfg RunConfig,
 	req *v1.AcquireRequest,
+	afterStop bool,
 ) (*v1.AcquireResponse, *connect.ServerStreamForClient[v1.AcquireResponse], error) {
-	stream, err := cfg.Pools.Acquire(ctx, connect.NewRequest(req))
+	call := connect.NewRequest(req)
+	// The old wire message is identical for a surviving command and a
+	// stopped one. This hint selects the operation, never restart authority.
+	if afterStop {
+		call.Header().Set("Orrery-After-Stop", "1")
+	}
+	stream, err := cfg.Pools.Acquire(ctx, call)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reclaim the grant: %w", err)
 	}

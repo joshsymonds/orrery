@@ -33,6 +33,7 @@ type serverOptions struct {
 	stage    enginev1connect.StageClient
 	failures enginev1connect.FailuresClient
 	machines enginev1connect.MachinesClient
+	receipts enginev1connect.FleetReceiptsClient
 	delivery orreryv1connect.DeliveryClient
 	clock    rpcretry.Clock
 }

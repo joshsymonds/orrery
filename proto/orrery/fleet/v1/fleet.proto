@@ -1006,6 +1006,10 @@ message FleetRequest {
   FleetDimensions estimate = 8;
   bool origin_only = 9;
   FleetWorkKey reproduces = 10;
+  // Independent of the pinned profile estimate and the hard minimum.
+  FleetDimensions submitted = 11;
+  FleetProvenance provenance = 12;
+  repeated FleetFeedback prior = 13;
 }
 
 // FleetEvidence references immutable content, never an executable instruction or an inline payload.
@@ -1102,6 +1106,9 @@ message FleetPulse {
   string attempt_id = 1;
   string readings_id = 2;
   string observation = 3;
+  FleetProgress progress = 4;
+  FleetSample scope = 5;
+  repeated FleetEvidence dumps = 6;
 }
 
 // Actuals are scoped to a single attempt. GPU count is distinct from utilization.
@@ -1113,6 +1120,13 @@ message FleetReadings {
   optional int64 cpu_usec = 5;
   optional double gpu_utilization = 6;
   repeated string device_ids = 7;
+  FleetSample destination_max = 8;
+  FleetSample scope = 9;
+  FleetProgress progress = 10;
+  repeated FleetEvidence dumps = 11;
+  google.protobuf.Timestamp execution_start = 12;
+  google.protobuf.Timestamp execution_end = 13;
+  repeated FleetDeviceUsage devices = 14;
 }
 
 message FleetFeedback {
@@ -1121,6 +1135,16 @@ message FleetFeedback {
   string result_id = 3;
   FleetDimensions estimate = 4;
   string explanation = 5;
+  string request_id = 6;
+  string grant_id = 7;
+  FleetProvenance provenance = 8;
+  FleetDimensions submitted = 9;
+  FleetDimensions actual = 10;
+  // Actual minus submitted; absent unless both operands were measured or supplied.
+  FleetDimensions signed_error = 11;
+  FleetOutcome outcome = 12;
+  FleetReadings readings = 13;
+  google.protobuf.Timestamp completed = 14;
 }
 
 message FleetResult {
@@ -1141,6 +1165,83 @@ enum FleetOutcome {
   FLEET_OUTCOME_UNCERTAIN = 4;
   FLEET_OUTCOME_CANCELLED = 5;
   FLEET_OUTCOME_LOST = 6;
+}
+
+// Controller-bound requester and comparability keys, never supplied as tool authority.
+message FleetProvenance {
+  string session = 1;
+  string role = 2;
+  string project = 3;
+  string workload = 4;
+  string environment = 5;
+  FleetDimensions sizing = 6;
+  // Keys are FleetDimensions field names. Values identify history, profile, requester or fallback.
+  map<string, string> sizing_sources = 7;
+}
+
+// Percentages over the kernel's 10 and 60 second intervals, independently optional.
+message FleetPressure {
+  optional double some_avg10 = 1;
+  optional double some_avg60 = 2;
+  optional double full_avg10 = 3;
+  optional double full_avg60 = 4;
+}
+
+message FleetDeviceUsage {
+  string device_id = 1;
+  string heap_id = 2;
+  optional bool shared_ram = 3;
+  optional double utilization = 4;
+  optional int64 vram_bytes = 5;
+  optional int64 vram_total_bytes = 6;
+  optional int64 gpu_usec = 7;
+}
+
+message FleetNetwork {
+  string interface_id = 1;
+  optional uint64 rx_bytes = 2;
+  optional uint64 tx_bytes = 3;
+  optional uint64 retransmits = 4;
+  optional double rx_bytes_per_second = 5;
+  optional double tx_bytes_per_second = 6;
+  optional double retransmits_per_second = 7;
+}
+
+// A destination or scope sample. Missing and reset keys are metric paths, not a whole-sample flag.
+message FleetSample {
+  string sample_id = 1;
+  FleetMachine machine = 2;
+  string boot_id = 3;
+  string source = 4;
+  google.protobuf.Timestamp observed = 5;
+  google.protobuf.Timestamp received = 6;
+  map<string, string> missing = 7;
+  repeated string reset = 8;
+  optional double busy_cores = 9;
+  optional int64 available_ram_bytes = 10;
+  FleetDimensions capacity = 11;
+  repeated FleetDeviceUsage devices = 12;
+  FleetPressure cpu = 13;
+  FleetPressure memory = 14;
+  FleetPressure io = 15;
+  optional uint64 oom_kills = 16;
+  repeated FleetNetwork network = 17;
+  optional int64 used_ram_bytes = 18;
+  optional int64 interval_usec = 19;
+}
+
+// Cumulative scope counters, not host pressure. Held time is not a stall duration.
+message FleetProgress {
+  optional int64 held_usec = 1;
+  optional int64 longest_stall_usec = 2;
+  optional int64 stall_usec = 3;
+  optional int64 cpu_usec = 4;
+  optional int64 memory_bytes = 5;
+  optional int64 io_bytes = 6;
+  optional int64 output_bytes = 7;
+  google.protobuf.Timestamp last_progress = 8;
+  optional int64 io_unreadable = 9;
+  optional int64 wall_usec = 10;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
@@ -1225,6 +1326,7 @@ message HostReadings {
 
   // The host's GPU memory in use in bytes, summed over its GPUs. It is 0 when not read.
   uint64 vram_used = 18;
+  FleetSample sample = 19;
 }
 
 // HostCpu is the host's cpu as its agent samples it.
@@ -1613,6 +1715,7 @@ message GateCost {
 
   // What the scope's processes used of the GPUs while the gate ran. It is unset when no GPU was sampled.
   GPUUse gpu = 5;
+  FleetReadings execution = 6;
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.

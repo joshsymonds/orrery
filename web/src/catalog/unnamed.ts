@@ -58,6 +58,8 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // UsageBand draws the usage band under the inbox head: each account's 5h, 7d and Fable windows and its reset, which round 6
   // does not draw. The inbox page stands for it.
   "usage-band": { replacement: "inbox-home", epic: "F2" },
+  // QuotaRows draws the provider meters in the inbox band and its expanded detail.
+  "quota-rows": { replacement: "inbox-home", epic: "F2" },
   // RenameField draws the Rename field over the inbox: the conversation's title in a field, with Save and Cancel, and a refusal's
   // reason under them. Round 6 draws no rename field, and the inbox page stands nearest, for the page the field opens over.
   "rename-field": { replacement: "inbox-home", epic: "F2" },

@@ -85,6 +85,7 @@ type Board struct {
 // the run's request whatever room its machines had, the zero AdmitRuling when none did. RepositoryHost is the host the
 // Repository path is on: the request's Host, or this broker's own host when the request names none.
 type BoardRun struct {
+	Comparison     string
 	Grant          string
 	Epic           string
 	Ref            string
@@ -117,6 +118,7 @@ type BoardRun struct {
 // ReasonOn is the machine Reason was judged on, empty for a reason no one machine holds (see Wait). Admit is the ruling
 // that admits it whatever room its machines have, the zero AdmitRuling when none does.
 type BoardWait struct {
+	Comparison     string
 	Request        string
 	Epic           string
 	Ref            string

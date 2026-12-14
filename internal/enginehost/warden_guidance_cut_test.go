@@ -29,8 +29,27 @@ func TestWardenGuidance_EachRepositoryCutOnItsOwn(t *testing.T) {
 	// 23-byte lines run to 1978 bytes within the bound, the next line ends past it. Each is followed by its own cut line.
 	shownFirst := strings.Repeat("first rule of the owner\n", 83)
 	shownSecond := strings.Repeat("second rule kept small\n", 86)
-	body := guidanceEntry(repoA, shownFirst+guidanceCutWantLine(len(shownFirst), len(first))+"\n") + "\n" +
-		guidanceEntry(repoB, shownSecond+guidanceCutWantLine(len(shownSecond), len(second))+"\n")
+	detail := func(repo, selection string) string {
+		blob := stepGitTestRun(t, repo, "rev-parse", "refs/remotes/origin/main:"+guidancePath)
+		return "Detail at blob " + blob + ": warden_board {" + selection + `}` + " then part=guidance with returned key" + "\n"
+	}
+	body := guidanceEntry(
+		repoA,
+		shownFirst+guidanceCutWantLine(len(shownFirst), len(first))+"\n",
+	) + detail(
+		repoA,
+		`"grant":"g1"`,
+	) + "\n" +
+		guidanceEntry(
+			repoB,
+			shownSecond+guidanceCutWantLine(len(shownSecond), len(second))+"\n",
+		) + detail(
+		repoB,
+		`"request":"req-1"`,
+	)
+	if len(body) > judgeGuidanceBytes {
+		t.Fatal("individual cuts exceed aggregate bound")
+	}
 	got := wardenGuidancePrompt(t, f, w)
 	if want := guidanceSection(body); !strings.HasSuffix(got, want) {
 		t.Errorf("warden prompt does not end with each repository's cut section:\n%s\nwant suffix:\n%s", got, want)

@@ -208,8 +208,10 @@ func TestGatewayFailoverPinsResolveReportsNewestLedgerFailover(t *testing.T) {
 		failoverFiveHourReading("allowed", 0.2))
 	// The older failover row is still ahead, and the newer one's reset has passed, so the older row is the fallback
 	// though the live choice is work-3.
-	s.writeRequest("work-2", "work-1", fmt.Sprintf("failover 5h until %d", failoverNow+600), failoverNow-200)
-	s.writeRequest("work-3", "work-1", fmt.Sprintf("failover 7d until %d", failoverNow-1), failoverNow-100)
+	s.writeRequest("work-2", "work-1", fmt.Sprintf("failover 5h until %d", failoverNow+600), failoverNow-200,
+		failoverFiveHourReading("allowed", 0.6))
+	s.writeRequest("work-3", "work-1", fmt.Sprintf("failover 7d until %d", failoverNow-1), failoverNow-100,
+		failoverFiveHourReading("allowed", 0.2))
 
 	entry := s.resolveEntry(failoverWork1)
 	requireFallback(t, entry, "work-2", "5h", failoverNow+600)

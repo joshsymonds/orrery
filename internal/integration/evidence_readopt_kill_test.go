@@ -152,6 +152,57 @@ func (r *evidenceKillRig) steps() enginev1connect.StepsClient {
 	return enginev1connect.NewStepsClient(r.f.client, cli.SessionBaseURL)
 }
 
+// seedEvidenceDirector dates the working conversation to the freshly created repository, not the legacy agreement.
+// Otherwise the daemon's first tidy can prune the idle Director before Plan preparation resolves its caller.
+func seedEvidenceDirector(t *testing.T, st *store.Store, repo string) string {
+	t.Helper()
+	info, err := os.Stat(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := store.EngineAdd{ID: "evidence-director", Dir: repo, State: "idle", Host: testHost}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{writer}, info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	return writer.ID
+}
+
+func TestEvidenceDirectorSurvivesPrune(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "store.db"), storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	repo := t.TempDir()
+	activity := time.Unix(evidenceKillAt, 0).Add(store.EventRetention + time.Second)
+	if err := os.Chtimes(repo, activity, activity); err != nil {
+		t.Fatal(err)
+	}
+	director := seedEvidenceDirector(t, st, repo)
+	control := store.EngineAdd{ID: "stale-control", Dir: repo, State: "idle", Host: testHost}
+	if err := st.ApplyEngine(ctx, []store.EngineOp{control}, time.Unix(evidenceKillAt, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Prune(ctx, activity); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok, err := st.CallerSession(ctx, store.EpicCaller{Session: control.ID}); err != nil || ok || id != "" {
+		t.Fatalf("stale control after prune: CallerSession = %q, %t, %v", id, ok, err)
+	}
+	t.Log("Prune removed the stale control")
+	id, ok, err := st.CallerSession(ctx, store.EpicCaller{Session: director})
+	if err != nil || !ok || id != "evidence-director" {
+		t.Fatalf("Director after prune: CallerSession = %q, %t, %v", id, ok, err)
+	}
+	t.Logf("CallerSession resolved %s after prune", id)
+}
+
 // createEpic starts a Plan from an accepted agreement stored without the newer contract fields. The Change projects
 // its one Requirement and pins the repository's workflow; its evidence is the committed README.
 func (r *evidenceKillRig) createEpic(t *testing.T) {
@@ -182,13 +233,10 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	writer := store.EngineAdd{ID: "evidence-director", Dir: r.repo, State: "idle", Host: testHost}
-	if err = st.ApplyEngine(t.Context(), []store.EngineOp{writer}, time.Unix(evidenceKillAt, 0)); err != nil {
-		t.Fatal(err)
-	}
+	writer := seedEvidenceDirector(t, st, r.repo)
 	version := store.ContractVersion{
 		Repository: r.repo, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
-		At: evidenceKillAt, Writer: writer.ID,
+		At: evidenceKillAt, Writer: writer,
 	}
 	if err = st.ProposeContract(t.Context(), evidenceKillAgreement, version); err != nil {
 		t.Fatalf("propose contract %s: %v", evidenceKillAgreement, err)
@@ -217,7 +265,7 @@ func (r *evidenceKillRig) createEpic(t *testing.T) {
 			Workflow: evidenceKillWorkflow,
 		}}},
 	})
-	proposal.Header().Set(protocol.HeaderSession, writer.ID)
+	proposal.Header().Set(protocol.HeaderSession, writer)
 	plan, err := client.Decide(t.Context(), proposal)
 	if err != nil {
 		t.Fatalf("plan: %v", err)

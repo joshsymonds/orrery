@@ -18,6 +18,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -46,11 +48,13 @@ type fakeWatch struct {
 // with id, or refuses when refuse is set. Each WatchCommand call plays the next of watches, and a call past the end of
 // watches fails. StopCommand records its request.
 type fakeCommands struct {
-	id       string
-	refuse   bool
-	watches  []fakeWatch
-	watching chan struct{}
-	stopped  chan struct{}
+	submissions []*fleetv1.FleetDimensions
+	prior       []*fleetv1.FleetFeedback
+	id          string
+	refuse      bool
+	watches     []fakeWatch
+	watching    chan struct{}
+	stopped     chan struct{}
 
 	mu      sync.Mutex
 	calls   []string
@@ -75,11 +79,12 @@ func (f *fakeCommands) RunCommand(
 		req.Msg.GetArgv(), req.Msg.GetLimit(), req.Msg.GetDir(), req.Header().Get(protocol.HeaderSession))
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
+	f.submissions = append(f.submissions, req.Msg.Estimate)
 	f.mu.Unlock()
 	if f.refuse {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New(fakeRunRefusal))
 	}
-	return connect.NewResponse(&v1.RunCommandResponse{Id: f.id}), nil
+	return connect.NewResponse(&v1.RunCommandResponse{Id: f.id, Prior: f.prior}), nil
 }
 
 // StopCommand implements enginev1connect.CommandsHandler. It records the request, and releases a watch that waits for
@@ -296,6 +301,37 @@ func TestCommandVerbSendsArgvLimitAndDirForTheCaller(t *testing.T) {
 	if got := fake.received(); !slices.Equal(got, want) {
 		t.Errorf("orreryd received %q, want %q", got, want)
 	}
+	sized := newFakeCommands(
+		"c8",
+		fakeWatch{events: []*v1.WatchCommandResponse{endedEvent(v1.CommandEndState_COMMAND_END_STATE_EXITED, 0, "")}},
+	)
+	res = <-startCommandVerb(
+		newCommandClock(),
+		serveCommands(t, sized),
+		"command",
+		"run",
+		"--limit",
+		"1800",
+		"--cores",
+		"1.25",
+		"--memory",
+		"600",
+		"--gpus",
+		"2",
+		"--vram",
+		"3",
+		"--",
+		"scripts/in-devenv",
+		"-c",
+		"go test ./internal/build/",
+	)
+	if res.code != exitOK || !slices.Equal(sized.received(), want) {
+		t.Fatalf("estimated command changed argv, limit, dir or session: %v", res)
+	}
+	d := sized.submissions[0]
+	if d.GetCpuCores() != 1.25 || d.GetRamBytes() != 600 || d.GetGpuCount() != 2 || d.GetVramBytes() != 3 {
+		t.Fatalf("estimate: %v", d)
+	}
 }
 
 // TestCommandVerbUsageErrorsExitTwo refuses a command line with no limit, a limit of zero or less, or no command, with
@@ -338,6 +374,11 @@ func TestCommandVerbUsageTextListsTheForm(t *testing.T) {
 	t.Parallel()
 	if !strings.Contains(usageText, "command run --limit S [--] COMMAND ARGS...") {
 		t.Errorf("usage text does not list command run:\n%s", usageText)
+	}
+	for _, flag := range []string{"--cores N", "--memory BYTES", "--gpus N", "--vram BYTES"} {
+		if !strings.Contains(usageText, flag) {
+			t.Errorf("usage missing %s", flag)
+		}
 	}
 }
 

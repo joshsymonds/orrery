@@ -72,12 +72,24 @@ type Catalog struct {
 type Authority struct {
 	Name          string
 	Machine       *fleetv1.FleetMachine
+	BootID        string   // independently pinned kernel boot, distinct from provider incarnation
+	Mapping       string   // controller revision of the authenticated binding and trust policy
 	DeviceIDs     []string // immutable device incarnation IDs, not ordinals or model names
 	Resources     []string // named scopes outside machine pools
 	LaunchedClass string   // empty for fixed hosts
 	OriginPC      bool
 	Worker        bool
 	Controller    bool
+}
+
+// Snapshot keeps an in-flight read independent of mutable private bindings.
+func (a Authority) Snapshot() Authority {
+	if a.Machine != nil {
+		a.Machine = &fleetv1.FleetMachine{MachineId: a.Machine.GetMachineId(), Incarnation: a.Machine.GetIncarnation()}
+	}
+	a.DeviceIDs = slices.Clone(a.DeviceIDs)
+	a.Resources = slices.Clone(a.Resources)
+	return a
 }
 
 // Class retains the private membership, reach and launcher bounds without command arguments.
@@ -118,6 +130,8 @@ type Freshness struct {
 type Observation struct {
 	Host       string
 	Machine    *fleetv1.FleetMachine
+	BootID     string
+	Mapping    string
 	Freshness  Freshness
 	Platform   string
 	Tools      []string
@@ -217,14 +231,38 @@ func (e *evaluation) authority(machine *fleetv1.FleetMachine, field string) Auth
 	return host
 }
 
-func (e *evaluation) observations(origin, worker Authority) Observation {
-	facts := e.Inventory.Facts
+// ProbeRoute checks the private route before any contact. It grants neither
+// execution nor a new connection. Live observations still need Check.
+func (Constraints) ProbeRoute(candidate Candidate) (Authority, Authority, []Diagnostic) {
+	eval := evaluation{Candidate: candidate}
+	origin := eval.authority(candidate.Origin, "origin")
+	worker := eval.authority(candidate.Destination, "destination")
+	eval.roles(origin, worker)
+	eval.reach(origin, worker)
+	eval.inputs()
+	if origin.Controller {
+		eval.deny("origin", "origin", "controller probe forbidden")
+	}
+	for _, id := range candidate.DeviceIDs {
+		if id == "" || !slices.Contains(worker.DeviceIDs, id) {
+			eval.deny("identity", "devices", "unauthorized device incarnation")
+		}
+	}
+	return origin.Snapshot(), worker.Snapshot(), eval.result.Findings
+}
+
+func (e *evaluation) roles(origin, worker Authority) {
 	if !origin.OriginPC || origin.LaunchedClass != "" {
 		e.deny("origin", "origin", "authorized originating PC required")
 	}
 	if !worker.Worker || worker.Controller {
 		e.deny("worker", "destination", "destination is not an authorized worker")
 	}
+}
+
+func (e *evaluation) observations(origin, worker Authority) Observation {
+	facts := e.Inventory.Facts
+	e.roles(origin, worker)
 	e.observe(facts.Origin, origin, "origin")
 	sample, found := single(facts.Machines, func(item Observation) bool {
 		return item.Host == worker.Name || item.Machine.GetMachineId() == worker.Machine.GetMachineId()
@@ -242,10 +280,26 @@ func (e *evaluation) observe(sample Observation, host Authority, field string) O
 		e.deny("observation", field, "observation required")
 	case sample.Host != host.Name || !sameMachine(sample.Machine, host.Machine):
 		e.deny("identity", field, "observed machine or incarnation changed")
+	case sample.Mapping != host.Mapping || sample.BootID != host.BootID:
+		e.deny("identity", field, "stale mapping or changed boot")
+	case host.Mapping != "" && !sample.matchesDevices(host.DeviceIDs):
+		e.deny("identity", field, "device binding changed")
 	case e.fresh(sample.Freshness, field):
 		return sample
 	}
 	return Observation{}
+}
+
+func (o Observation) matchesDevices(ids []string) bool {
+	if len(ids) != len(o.Devices) {
+		return false
+	}
+	for _, id := range ids {
+		if _, found := single(o.Devices, func(d Device) bool { return d.ID == id }); !found {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *evaluation) reach(origin, worker Authority) {
@@ -309,6 +363,42 @@ func (e *evaluation) instance(class Class, worker Authority, provider Provider) 
 	if !instance.Spot || instance.Pending || instance.Uncertain {
 		e.deny("instance", "provider", "confirmed live spot instance required")
 	}
+}
+
+// WithinBudget checks private spending bounds independently of permission or price.
+func (class Class) WithinBudget(provider Provider) bool {
+	return withinBudget(class.BudgetUSD, provider)
+}
+
+// CapacityBinding checks a controller-pinned single slot against the current
+// private files. Return the inventory's provider, including any unresolved
+// occupants merged from controller records, not just the supplied facts.
+func (inventory Inventory) CapacityBinding(pin Class) (Provider, bool) {
+	class, configured := single(inventory.Classes, func(item Class) bool { return item.Name == pin.Name })
+	launcher, fixed := single(inventory.Hosts, func(host Authority) bool { return host.Name == pin.Launcher })
+	provider, found := single(inventory.Facts.Providers, func(item Provider) bool { return item.Class == pin.Name })
+	if inventory.StoreUnavailable || !configured || !fixed || !found || launcher.LaunchedClass != "" ||
+		pin.Name == "" || pin.Launcher == "" || class.Launcher != pin.Launcher || provider.Launcher != pin.Launcher {
+		return Provider{}, false
+	}
+	return provider, sameSpotBounds(pin, class)
+}
+
+func sameSpotBounds(pin, class Class) bool {
+	if !pin.SpotOnly || !class.SpotOnly || pin.Most == nil || *pin.Most != 1 || class.Most == nil || *class.Most != 1 {
+		return false
+	}
+	return pin.BudgetUSD != nil && class.BudgetUSD != nil && *class.BudgetUSD == *pin.BudgetUSD &&
+		*pin.BudgetUSD > 0 && !math.IsInf(*pin.BudgetUSD, 0) && slices.Equal(pin.Reach, class.Reach)
+}
+
+// CapacityWorker requires an independent, unambiguous private boot binding.
+func (inventory Inventory) CapacityWorker(class, name string, machine *fleetv1.FleetMachine) bool {
+	host, found := single(inventory.Hosts, func(item Authority) bool {
+		return item.Name == name || item.Machine.GetMachineId() == machine.GetMachineId()
+	})
+	return found && host.Name == name && host.Worker && !host.Controller && host.LaunchedClass == class &&
+		sameMachine(machine, host.Machine)
 }
 
 func withinBudget(budget *float64, provider Provider) bool {
