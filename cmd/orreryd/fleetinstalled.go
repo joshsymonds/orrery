@@ -98,8 +98,7 @@ func (s InstalledServices) complete() bool {
 	return s.Runtime.Release != nil && s.Work.Origin != nil && s.Work.Topology != nil && r.Agreements != nil &&
 		r.Catalog != nil &&
 		r.Occurrence != nil &&
-		r.Build != nil &&
-		r.VerifiedDigest != nil
+		(r.Receipt != nil || r.Build != nil && r.VerifiedDigest != nil)
 }
 
 // Configure builds passive factories. OpenFleetRuntime still owns recovery and publication.
@@ -111,6 +110,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	s.Work.Store = cfg.Controller.Broker.Store
 	s.Work.Deployment = s.deployment
 	s.Work.Job = s.job
+	s.Work.Receipt = s.Records.Receipt
 	s.Work.Topology = s.topology
 	s.Work.Intent = fleettransport.ManagedIntent(s.PrivateRoot)
 	_, commit, err := s.deployment(ctx)
@@ -248,6 +248,7 @@ type Occurrence struct {
 // InstallationRecords are read under service custody. Agreements and the
 // capability catalog are independent of the selected repository.
 type InstallationRecords struct {
+	Receipt        func(context.Context, *fv.FleetRequest, fleetinstall.Runtime, fleet.Binding) (fleetinstall.BuildEvidence, error)
 	Agreements     func(context.Context, string) ([]fleetinstall.Project, error)
 	Catalog        func(context.Context, string) (fleet.Catalog, error)
 	Occurrence     func(context.Context, *fv.FleetRequest) (Occurrence, error)
@@ -278,6 +279,9 @@ func (r InstallationRecords) evidence(
 	runtime fleetinstall.Runtime,
 	binding fleet.Binding,
 ) (fleetinstall.BuildEvidence, error) {
+	if r.Receipt != nil {
+		return r.Receipt(ctx, req, runtime, binding)
+	}
 	evidence, err := r.Build(ctx, proto.CloneOf(req), runtime)
 	if err != nil {
 		return evidence, fmt.Errorf("read eligible build: %w", err)
@@ -342,6 +346,15 @@ func (s InstalledServices) job(ctx context.Context, id string) (fleetinstall.Job
 	work, err := origin.deployment.Resolve(ctx, origin.Authority, job, origin.git, req)
 	if err != nil {
 		return fleetinstall.Job{}, fmt.Errorf("verify occurrence: %w", err)
+	}
+	if s.Records.Receipt != nil {
+		source, readErr := enginehost.FleetOccurrenceSource(ctx, origin.Host, binding, work.Profile)
+		if readErr != nil {
+			return fleetinstall.Job{}, fmt.Errorf("reopen approved source: %w", readErr)
+		}
+		source.Gate = job.Source.Gate
+		job.Source = source
+		work.Source = source
 	}
 	if work.Rule.Profile == "" {
 		return job, nil
