@@ -58,11 +58,20 @@ func releaseStepMessage(step store.EpicReleaseStep) *v1.EpicReleaseStep {
 	return message
 }
 
+// SetReleaseFence connects the interpreter before checks start or resume.
+// Only the live release owner can supply the expected push target.
+func (n *NodeChecks) SetReleaseFence(f func(context.Context, store.NodeCheck) (string, error)) {
+	n.releaseFence = f
+}
+
 // prepareCheck reconstructs the same envelope on a fresh run and any
 // post-restart retry. Neither the model's argv nor the controller flag is a
 // release credential. Use the release run's immutable work ID and verify its
 // entire invocation against the stored step before exposing that context.
 func (n *NodeChecks) prepareCheck(ctx context.Context, gate *gateRun, check store.NodeCheck) error {
+	if releaseStepArgv(check.Argv) && check.Step == "" && check.Gate == "" && n.releaseFence != nil {
+		gate.releaseFence = func(ctx context.Context) (string, error) { return n.releaseFence(ctx, check) }
+	}
 	ruled := FleetRuled(n.pools)
 	if check.Step != "" {
 		sandbox, err := n.sandboxOf(ctx, gate.Host, gate.Dir, check)

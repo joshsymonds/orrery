@@ -1,0 +1,333 @@
+package interpret
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type releaseLedger struct {
+	proof.UnavailableStages
+	requests                    []ReleaseRequest
+	rows                        []proof.StageProgress
+	input, missing, declaration string
+	after                       v1.ProofRecord_Outcome
+	during                      func()
+}
+
+type releaseDeclaration struct{}
+
+func (releaseDeclaration) ReadProofBlob(context.Context, string, string, string, string) (string, []byte, bool, error) {
+	const declaration = `version=1
+ [[recipes]]
+ id="suite"
+ argv=["./check"]
+ members=[{id="test",selector="case"}]
+ [[obligations]]
+ id="regression"
+ recipe="suite"
+ scope={phases=["candidate"],required=true}
+ witnesses=[{id="before",member="test",assertion="regression passes"}]
+ [[obligations]]
+ id="deployment"
+ recipe="suite"
+ scope={phases=["deployed"],after_release=true,fresh=true}
+ witnesses=[{id="after",member="test",assertion="deployment holds"}]
+ `
+	return "blob", []byte(declaration), true, nil
+}
+
+func activateRelease(w *releaseWorld) *releaseLedger {
+	w.t.Helper()
+	const policy = `version=1
+ [[bindings]]
+ stage="release"
+ gate="suite"
+ scope={phases=["candidate"],required=true}
+ [[bindings]]
+ stage="release"
+ gate="published"
+ scope={phases=["deployed"],after_release=true,fresh=true}
+ `
+	epic := w.flowOf(runEpic).Epic
+	pin, err := proof.Resolve(
+		w.t.Context(),
+		releaseDeclaration{},
+		proof.ResolveRequest{Repository: w.repo, Base: epic.Base, Host: epic.Host, Authority: "reviewed"},
+	)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	data, err := json.Marshal(struct {
+		*proof.Pin
+		Stages map[string]any `json:"stages"`
+	}{
+		pin,
+		map[string]any{
+			"original":    []byte(policy),
+			"gitObject":   "policy",
+			"declaration": pin.SHA256,
+			"sha256": fmt.Sprintf(
+				"%x",
+				sha256.Sum256([]byte(policy)),
+			),
+			"base":       epic.Base,
+			"repository": w.repo,
+			"host":       epic.Host,
+		},
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	execStoreFile(
+		w.t,
+		w.path,
+		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES(?,?,?,?,?)",
+		runEpic,
+		1,
+		pin.GitObject,
+		pin.SHA256,
+		data,
+	)
+	ledger := &releaseLedger{declaration: pin.SHA256, input: "initial", after: v1.ProofRecord_OUTCOME_SUCCEEDED}
+	w.runner.proofStages = enginehost.NewProofStages(ledger)
+	return ledger
+}
+
+func (l *releaseLedger) ResolveRelease(_ context.Context, q ReleaseRequest) (ReleasePlan, error) {
+	if q.Candidate == "" || q.Origin == "" {
+		return ReleasePlan{}, proof.ErrInvalid
+	}
+	l.requests = append(l.requests, q)
+	auth := proof.RunAuthority{Access: proof.Access{Principal: proof.Principal{ID: "session"}}}
+	spec := proof.ActivationSpec{
+		Change:            q.Change,
+		Node:              q.Node,
+		Repository:        q.Repository,
+		Host:              q.Host,
+		Actor:             "session",
+		Authority:         "reviewed",
+		Attempt:           q.Attempt,
+		Round:             q.Round,
+		Generation:        q.NodeMark,
+		AgreementBase:     q.AgreementBase,
+		ExecutionBase:     q.ExecutionBase,
+		TargetRef:         q.Branch,
+		Candidate:         q.Candidate,
+		ResolutionDigest:  q.Origin,
+		PolicyDigest:      q.PolicyDigest,
+		DeclarationDigest: l.declaration,
+		InputDigest:       l.input,
+	}
+	return ReleasePlan{Authority: auth, Spec: spec, Solutions: []string{"solution"}}, nil
+}
+
+func (*releaseLedger) PrepareStage(
+	_ context.Context,
+	_ proof.RunAuthority,
+	s proof.ActivationSpec,
+	b proof.StageBinding,
+) (proof.StageKey, error) {
+	a, err := proof.FreezeActivation(s)
+	if err != nil {
+		return proof.StageKey{}, fmt.Errorf("freeze: %w", err)
+	}
+	return proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}, nil
+}
+
+func (l *releaseLedger) ProveRelease(
+	_ context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	ids []string,
+) error {
+	if key.Gate == "published" && (!auth.Fresh || auth.FreshnessID != key.Key()) {
+		return proof.ErrStale
+	}
+	req := l.requests[len(l.requests)-1]
+	l.rows = nil
+	for _, id := range ids {
+		if id == l.missing {
+			continue
+		}
+		result := v1.ProofRecord_OUTCOME_SUCCEEDED
+		if id == "deployment" {
+			result = l.after
+		}
+		l.rows = append(l.rows, proof.StageProgress{Key: key, Obligation: id, Revision: 1, Disposition: proof.Settled,
+			RequestID: "request", ApplicationID: "application", VerdictID: "review", Verdicts: &v1.ProofRecord_Verdicts{
+				Receiver: &v1.ProofRecord_Consumer{
+					Scope:      &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Candidate},
+					Obligation: id,
+				},
+				Execution: &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_SUCCEEDED},
+				Assertion: &v1.ProofRecord_Verdict{Outcome: result},
+			}})
+	}
+	if l.during != nil {
+		l.during()
+		l.during = nil
+	}
+	return nil
+}
+
+func (l *releaseLedger) InspectDelivery(
+	context.Context,
+	proof.RunAuthority,
+	proof.Activation,
+) ([]proof.StageProgress, error) {
+	return l.rows, nil
+}
+
+func TestProofReleaseBarrier(t *testing.T) {
+	t.Parallel()
+	t.Run("no merge and queued launch", proofFastForward)
+	t.Run("edited integration", proofEdited)
+	t.Run("reprepare still ancestor", proofReprepare)
+	t.Run("resumed attempt", proofResume)
+	for _, mode := range []string{"missing solution", "missing regression", "stale input", "unavailable"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			w := newKindWorld(t, &recordingEnding{}, pushMainStep())
+			l := activateRelease(w)
+			switch mode {
+			case "missing solution":
+				l.missing = "solution"
+			case "missing regression":
+				l.missing = "regression"
+			case "stale input":
+				l.during = func() { l.input = "changed" }
+			case "unavailable":
+				w.runner.proofStages = enginehost.NewProofStages(nil)
+			}
+			logs := w.pass()
+			if len(w.fakes.checks.calls) != 0 || w.flowOf(runEpic).Epic.Phase != store.PhaseStopped {
+				t.Fatalf("unsafe publication or no stop: %v %s", w.fakes.checks.calls, logs)
+			}
+		})
+	}
+	t.Run("post-release undetermined and fresh resume", proofAfter)
+}
+
+func proofFastForward(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, &recordingEnding{}, pushMainStep())
+	origin := nodeGit(t, w.repo, "rev-parse", "main")
+	l := activateRelease(w)
+	logs := w.pass()
+	if len(w.fakes.checks.calls) != 1 || len(l.requests) == 0 {
+		t.Fatalf("no proof or start: %v %s", l.requests, logs)
+	}
+	check := w.fakes.checks.calls[0]
+	req := l.requests[0]
+	if req.Origin != origin || req.Branch != "refs/heads/main" || req.Tip != check.Revision ||
+		req.Candidate != req.Tip ||
+		!slices.ContainsFunc(l.rows, func(row proof.StageProgress) bool { return row.Obligation == "regression" }) {
+		t.Fatalf("wrong receiver %+v %v", req, l.rows)
+	}
+	if got, err := w.runner.releaseLaunch(t.Context(), check); err != nil || got != origin {
+		t.Fatalf("push lease %s: %v", got, err)
+	}
+	receiver := l.rows[0].Verdicts.Receiver
+	receiver.Scope.Candidate = origin
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("accepted verdict for a different candidate")
+	}
+	receiver.Scope.Candidate = req.Candidate
+	l.input = "changed in queue"
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("launched with obsolete inputs")
+	}
+	l.input = "initial"
+	if err := w.s.PauseEpic(t.Context(), runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("launched after owner paused release")
+	}
+}
+
+func proofEdited(t *testing.T) {
+	t.Parallel()
+	w := newConflictWorld(t)
+	l := activateRelease(w.releaseWorld)
+	w.pass()
+	merge := w.commitMerge()
+	w.endIntegrator(merge)
+	if len(l.requests) == 0 || !w.releaseStepStarted(w.stepID(1)) {
+		t.Fatalf("no integration proof or start: %s", w.logs)
+	}
+	req := l.requests[0]
+	if req.Candidate != merge || req.Tip != w.tip || req.Origin != w.origin {
+		t.Fatalf("wrong merge bases %+v", req)
+	}
+}
+
+func proofReprepare(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, &recordingEnding{}, pushMainStep())
+	nodeGit(t, w.repo, "checkout", "-q", nodeBranchName)
+	middle := nodeGit(t, w.repo, "rev-parse", "HEAD")
+	nodeWrite(t, w.repo, "next", "edit")
+	nodeGit(t, w.repo, "add", "next")
+	nodeGit(t, w.repo, "commit", "-qm", "next")
+	head := nodeGit(t, w.repo, "rev-parse", "HEAD")
+	l := activateRelease(w)
+	l.during = func() { nodeGit(t, w.repo, "push", "origin", middle+":refs/heads/main") }
+	logs := w.pass()
+	if len(w.fakes.checks.calls) != 1 ||
+		!slices.ContainsFunc(
+			l.requests,
+			func(q ReleaseRequest) bool { return q.Generation == 1 && q.Origin == middle && q.Candidate == head },
+		) {
+		t.Fatalf("new generation missing %+v %s", l.requests, logs)
+	}
+}
+
+func proofResume(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, &recordingEnding{}, rollbackTagStep())
+	l := activateRelease(w)
+	w.pass()
+	w.stopAtFirstStep()
+	if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	l.missing = "solution"
+	w.pass()
+	if len(l.requests) == 0 || l.requests[len(l.requests)-1].Attempt != 1 ||
+		w.flowOf(runEpic).Epic.Phase != store.PhaseStopped {
+		t.Fatalf("resumed with stale credit %+v", l.requests)
+	}
+}
+
+func proofAfter(t *testing.T) {
+	t.Parallel()
+	ending := &recordingEnding{}
+	w := newKindWorld(t, ending, pushMainStep())
+	l := activateRelease(w)
+	w.pass()
+	l.after = v1.ProofRecord_OUTCOME_UNKNOWN
+	w.endCheck(w.stepID(1), 0, "published", "")
+	logs := w.pass()
+	if len(ending.calls) != 0 || w.flowOf(runEpic).Epic.Phase != store.PhaseVerifying {
+		t.Fatalf("did not verify: %+v %s", l.requests, logs)
+	}
+	if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	l.after = v1.ProofRecord_OUTCOME_FAILED
+	w.pass()
+	if len(ending.calls) != 0 || w.flowOf(runEpic).Epic.Phase != store.PhaseStopped ||
+		!slices.ContainsFunc(l.requests, func(q ReleaseRequest) bool { return q.AfterRelease && q.Attempt == 1 }) {
+		t.Fatalf("fresh failure ignored: %+v", l.requests)
+	}
+}

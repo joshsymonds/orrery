@@ -61,6 +61,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
+	releaseFence func(context.Context) (string, error)
+
 	placement placementReader
 	signals   *gateSignals
 	work      managedWork
@@ -1051,6 +1053,33 @@ func baseRoutes(ctx context.Context, host hostexec.Host, row store.ChangeRow, ar
 	return routes, nil
 }
 
+// fenceGateLaunch checks proof execution and publication after placement
+// and grant waits, including any relaunch.
+func fenceGateLaunch(
+	ctx context.Context,
+	reservation *grants.Reservation,
+	plan gatePlan,
+	run *gateRun,
+	env []string,
+) ([]string, error) {
+	if check := run.work.proof; check != nil {
+		env = gateReportEnviron(env, check.spec.Report)
+		if err := check.bind(ctx, reservation, plan, *run, env); err != nil {
+			return nil, err
+		}
+	}
+	if run.releaseFence != nil {
+		expected, err := run.releaseFence(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("release fence: %w", err)
+		}
+		if expected != "" {
+			run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)
+		}
+	}
+	return env, nil
+}
+
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
 // gate to end. It ends the grant as the gate's outcome requires. A detach returns with the gate left running under its
 // holder.
@@ -1085,11 +1114,9 @@ func gateHeld(
 		}
 		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
 	}
-	if check := run.work.proof; check != nil {
-		env = gateReportEnviron(env, check.spec.Report)
-		if err := check.bind(ctx, reservation, plan, run, env); err != nil {
-			return gateResult{}, nil, errors.Join(err, call.release())
-		}
+	env, err := fenceGateLaunch(ctx, reservation, plan, &run, env)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
 	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,

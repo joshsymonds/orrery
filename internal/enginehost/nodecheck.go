@@ -77,6 +77,7 @@ type NodeChecksConfig struct {
 // by check id, and Close cancels them all. ends holds a channel of each such drive, by check id, which is closed once
 // the drive has returned, for Await.
 type NodeChecks struct {
+	releaseFence func(context.Context, store.NodeCheck) (string, error)
 	store        NodeCheckStore
 	pools        PoolCommands
 	environ      []string
