@@ -2,7 +2,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
-import { App } from "./app";
+import type { DesktopSession } from "./desktop/context";
+import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
@@ -152,6 +153,7 @@ export function start(
   retryMs = defaultRetryMs,
   win: SeenWindow = window,
   page: PageBuild = bundledPage,
+  desktop?: DesktopSession,
 ): () => void {
   let loaded: Loaded = { rows: [], error: "", epics: noEpics, epicsError: "", contracts: [], designs: [] };
   // The page's alert inbox: book holds the alerts and their marks that the stack, the notice centre and both bells draw,
@@ -223,28 +225,28 @@ export function start(
       }, 1000 - ms % 1000);
     }
     render(
-      <App
-        rows={loaded.rows}
-        answered={rowsAnswered && epicsAnswered}
-        listFailed={loaded.error !== "" || loaded.epicsError !== ""}
-        onRetry={retryLists}
-        epics={loaded.epics}
-        contracts={loaded.contracts}
-        designs={loaded.designs}
-        now={Math.floor(ms / 1000)}
-        clients={clients}
-        alerts={book}
-        alertsFailed={alertsFailed}
-        onAlertsSeen={onAlertsSeen}
-        seenWindow={win}
-        host={host}
-        onViewing={onViewing}
-        address={address}
-        onAddress={onAddress}
-        onWindow={onWindow}
-        headStore={headStore}
-        usage={usage}
-      />,
+      renderWorkspace({
+        rows: loaded.rows,
+        answered: rowsAnswered && epicsAnswered,
+        listFailed: loaded.error !== "" || loaded.epicsError !== "",
+        onRetry: retryLists,
+        epics: loaded.epics,
+        contracts: loaded.contracts,
+        designs: loaded.designs,
+        now: Math.floor(ms / 1000),
+        clients,
+        alerts: book,
+        alertsFailed,
+        onAlertsSeen,
+        seenWindow: win,
+        host,
+        onViewing,
+        address,
+        onAddress,
+        onWindow,
+        headStore,
+        usage,
+      }, desktop),
       root,
     );
   };
