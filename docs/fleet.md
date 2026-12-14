@@ -1072,3 +1072,23 @@ phase barriers. Never treat a barrier, clock reading or timeout as proof of prog
   bootstrap or independent authenticated destruction evidence. A missing link or stale listing is not evidence.
   `Settle` requires the matching **current** Warden release ruling and expected head, never a cleanup report alone.
   Report unresolved effects to Warden; the transport makes no placement, replay or retry decisions.
+
+## Private service installation
+
+The daemon receives authorized host and repository bindings, installed component pins, an authenticated source
+builder for each binding and a request lookup from the trusted installation. That lookup supplies permitted reach,
+endpoint identities, authenticated channels, local transport policy and disclosure limits. Recheck these against
+the current grant before use. The connected handoff must reach the same checked owner. Restore broker occupancy
+and reconcile private intents before publishing command service.
+
+The destination service owns the protected root across work sessions. Recover its supervisor before publishing
+status or accepting a handoff. Each status read compares the current authenticated peer and recovered owner with
+independent local pins. Each effect requires fresh destination-local journal, intent, identity and policy checks.
+Disconnecting a subscriber leaves custody with the owner. Missing or changed authority yields a diagnostic and
+no usable binding.
+
+Heartbeats, inventory samples, measured components and provider observations describe current conditions.
+They cannot grant access. Provider effects require external protected slot authority, facts and the private guard,
+with independent verification of destruction. Exercise approval and proof inputs are separately installed and
+optional for ordinary commands. These contracts install no credentials, owners or provider access. Managed
+executor construction refuses until the binder and authenticated source resolver are wired through.
