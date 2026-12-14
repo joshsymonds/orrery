@@ -5,11 +5,10 @@ Two Changes can use the same observation without sharing a verdict. In particula
 execution can demonstrate the expected red, and a successful batch can omit the only test that
 would have demonstrated green.
 
-This is a staged interface. The schema, messages and internal seams do not switch any workflow,
-run a recipe, alter an active agreement or mount a service. Until implemented, resolution,
-append, inspection and linked artifact authorization return `ErrUnavailable`. Absence of an
-implementation is **not** absence of a declaration, a successful read with no records, or
-permission to serve bytes.
+This is a staged interface. The store implements append, inspection and linked artifact
+access. Those calls do not switch any workflow, run a recipe, alter an active agreement or
+mount a service. An unavailable implementation is **not** absence of a declaration, a
+successful read with no records, or permission to serve bytes.
 
 ## Project declaration
 
@@ -158,3 +157,48 @@ and guard alternate run-based reads too. Return bytes only for an authorized exp
 request; absent bytes are distinct from a present empty artifact. Report invalid, unsupported,
 forbidden, not found, stale, conflict, unavailable and integrity failures without disclosing
 protected data. Missing provenance stays unknown, not inferred from the current Plan.
+
+### Store contract and traversal
+
+For an internal `proof.Append`, supply the authenticated working conversation or live step id
+as `Actor` and on its records, not a role name. A step acts on its own Change; the working
+conversation or a current Plan orchestrator can act across members. The original key is the
+first Begin decision, the effective key is the current version and Plan, and the authorized
+key is the execution's retained pair. Copy the delivery snapshot exactly (empty while not
+yet issued). Use the reviewed base and the actual candidate, not a branch name. File records
+against the pinned effective declaration; the declaration record uses the pin's JSON encoding
+for effective values and overrides. A consumer names the local obligation and witness ids;
+an expectation record has its own id. Use a present slot, current applied task version and
+build attempt. For a Requirement without a task use primary, no task id and zero version/try.
+
+Start `Previous` at zero and use the returned sequence for the next append **on that Change**.
+Keep the write id and ordered submission unchanged for replay. References can point forward
+within the batch; supersession names earlier committed records. Use the attempt record id as
+`attemptId`, generation 1 for a new execution, and the predecessor's generation plus one for
+a replacement. A run must be the recorded proof for that slot and phase. An observation
+belongs to exactly one attempt; list output keys with their recorded digest, byte count and
+integrity. For sharing, file an applicability request with both manifest ids, source consumer
+and observation, then its decision and applied result in the receiving Change. Cite that
+result in the receiving review. A `cite` link alone never transfers credit.
+
+For example, starting at the contract index above:
+
+1. Save `snapshot` from `ReadProofs(ctx, access, request)`. Follow `continuation` with the
+   unchanged query. Summaries are ordered by write sequence then id, with prior run identities
+   first. A Requirement filter selects records indexed to that consumer, not the entire batch.
+2. Read the result by `recordId`, then the decision and request by their referenced ids. Drop
+   the Requirement filter to look up a shared observation, its attempt and its manifest. Keep
+   the contract root and snapshot. Use `links` with `reverse: true` on the observation to see
+   each citing edge; read the other consumer's verdicts separately. Both ends require access.
+3. Request bytes only with `artifact`, copying run, kind and name from the observation. The
+   store checks the evidence row and hashes the actual state-directory blob. The run endpoint
+   must call `AuthorizeProofArtifact` before serving bytes, including when no output has yet
+   been filed for a linked attempt. Unlinked evidence stays on its existing path.
+
+A receipt snapshot selects the committed prefix even after reopening. Read tokens are signed
+for the caller and root for the lifetime of the open store; a continuation additionally binds
+all filters, selector, page size and snapshot. Start a new read after reopening, using the
+receipt or an explicit contract version and Plan for history. A `legacy_run` summary is a
+read-only projection of the original run and any filing-time delivery link. Runs without such
+a link appear only under their Change. The summary is not an observation or another charge;
+it assigns no task slot, measurement, independent judgment or missing agreement provenance.

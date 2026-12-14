@@ -1,0 +1,737 @@
+package store
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+type proofReadConfig struct {
+	key   []byte
+	blobs string
+}
+
+func newProofReadConfig(dir string) proofReadConfig {
+	return proofReadConfig{key: []byte(rand.Text()), blobs: filepath.Join(dir, "evidence", "blobs")}
+}
+
+type proofView struct {
+	proofReadConfig
+	db                 *sql.Tx
+	q                  *sqlcgen.Queries
+	access             proof.Access
+	req                *v1.ProofsGetRequest
+	root               *proofScope
+	high, runs, offset int64
+	snapshot           string
+}
+
+func checkProofAccess(ctx context.Context, access proof.Access, scope *proofScope, out *proofOutput) error {
+	if access.Authorizer == nil || access.Principal.Kind == "" || access.Principal.ID == "" || scope == nil {
+		return proof.ErrForbidden
+	}
+	if err := access.Authorizer.AuthorizeProof(ctx, access.Principal, scope, out); err != nil {
+		return fmt.Errorf("%w: %w", proof.ErrForbidden, err)
+	}
+	return nil
+}
+
+// ReadProofs resolves the root and the page in a single SQLite read transaction. Tokens never grant access.
+func (s *Store) ReadProofs(
+	ctx context.Context,
+	access proof.Access,
+	req *v1.ProofsGetRequest,
+) (*v1.ProofsGetResponse, error) {
+	if err := proof.CheckVersion(req.GetVersion()); err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+	if err := proofSelectors(req); err != nil {
+		return nil, err
+	}
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin proof read: %w", err)
+	}
+	view := proofView{proofReadConfig: s.proofReads, db: tx, q: sqlcgen.New(tx), access: access, req: req}
+	page, err := view.read(ctx)
+	if err != nil {
+		return nil, errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("end proof read: %w", err)
+	}
+	return page, nil
+}
+
+func proofSelectors(req *v1.ProofsGetRequest) error {
+	key := req.GetContract()
+	if req.GetDesign() == "" && req.GetChange() == "" && key.GetContract() == "" {
+		return proof.ErrInvalid
+	}
+	if key.GetVersion() < 0 || key.GetPlan() < 0 || req.Continuation != "" && req.Snapshot == "" {
+		return proof.ErrInvalid
+	}
+	return proofSelector(req)
+}
+
+func proofSelector(req *v1.ProofsGetRequest) error {
+	switch req.Selector.(type) {
+	case nil:
+		return nil
+	case *v1.ProofsGetRequest_Links:
+		if req.GetLinks().GetRecordId() != "" {
+			return nil
+		}
+	case *v1.ProofsGetRequest_LinkId:
+		if req.GetLinkId() != "" {
+			return nil
+		}
+	case *v1.ProofsGetRequest_RecordId:
+		if req.GetRecordId() != "" {
+			return nil
+		}
+	case *v1.ProofsGetRequest_Artifact:
+		if req.GetArtifact().GetObservationId() != "" && validOutputKey(req.GetArtifact().GetOutput()) {
+			return nil
+		}
+	}
+	return proof.ErrInvalid
+}
+
+func (v *proofView) read(ctx context.Context) (*v1.ProofsGetResponse, error) {
+	if err := v.resolve(ctx); err != nil {
+		return nil, err
+	}
+	if err := v.fence(ctx); err != nil {
+		return nil, err
+	}
+	if err := v.authorizeRoot(ctx); err != nil {
+		return nil, err
+	}
+	page := &v1.ProofsGetResponse{Version: proof.Version, Snapshot: v.snapshot, State: v1.ProofRecord_OUTCOME_SUCCEEDED}
+	if selector := v.req.GetArtifact(); selector != nil {
+		data, err := v.artifact(ctx, selector)
+		if err != nil {
+			return nil, err
+		}
+		page.Artifact = data
+		return page, nil
+	}
+	if err := v.page(ctx, page); err != nil {
+		return nil, err
+	}
+	return page, nil
+}
+
+func (v *proofView) resolve(ctx context.Context) error {
+	req := v.req
+	key := req.GetContract()
+	root := &v1.DeliveryGetRequest{
+		Change:   req.GetChange(),
+		Design:   req.GetDesign(),
+		Contract: key.GetContract(),
+		Version:  key.GetVersion(),
+		Plan:     key.GetPlan(),
+	}
+	v.root = &proofScope{Change: root.Change}
+	if root.Change != "" {
+		epic, err := v.q.GetEpic(ctx, root.Change)
+		if err != nil {
+			return proofLookupError(err)
+		}
+		v.root.Repository = epic.Repository
+	}
+	id, err := deliveryRoot(ctx, v.db, root)
+	if root.Change != "" && errors.Is(err, ErrNoContract) {
+		return nil
+	}
+	if err != nil {
+		return proofLookupError(err)
+	}
+	listing, err := readContractListing(ctx, v.q, id)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	delivery := &v1.DeliveryRecord{Contract: id, Version: listing.Version}
+	if root.Version != 0 {
+		delivery.Version = root.Version
+	}
+	if err = readDeliveryPlan(ctx, v.db, root, delivery); err != nil {
+		return proofLookupError(err)
+	}
+	if delivery.Plan == nil && root.Version != 0 {
+		return proof.ErrNotFound
+	}
+	design, err := contractDesignOf(ctx, v.q, id)
+	if err != nil {
+		return err
+	}
+	v.root.Design = designOrID(design, id)
+	v.root.Effective = &proofRevisionKey{Contract: id, Version: delivery.Version, Plan: delivery.Plan.GetRevision()}
+	return nil
+}
+
+// Even an empty index is a protected answer. For a joint root check all its actual members.
+func (v *proofView) authorizeRoot(ctx context.Context) (err error) {
+	if v.root.Change != "" {
+		return checkProofAccess(ctx, v.access, v.root, nil)
+	}
+	key := v.root.Effective
+	rows, err := v.db.QueryContext(
+		ctx,
+		`SELECT d.change_id,e.repository FROM delivery_changes d JOIN epics e ON d.change_id=e.id
+ WHERE d.contract=? AND d.version=? AND d.revision=?`,
+		key.Contract,
+		key.Version,
+		key.Plan,
+	)
+	if err != nil {
+		return fmt.Errorf("proof membership: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	found := false
+	for rows.Next() {
+		member := proto.CloneOf(v.root)
+		if err = rows.Scan(&member.Change, &member.Repository); err != nil {
+			return fmt.Errorf("read proof member: %w", err)
+		}
+		if checkProofAccessErr := checkProofAccess(ctx, v.access, member, nil); checkProofAccessErr != nil {
+			return checkProofAccessErr
+		}
+		found = true
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("proof members: %w", err)
+	}
+	if !found {
+		return proof.ErrNotFound
+	}
+	return nil
+}
+
+func (v *proofView) token(value string, cursor bool) (string, error) {
+	req := proto.CloneOf(v.req)
+	req.Continuation = ""
+	if cursor {
+		req.Snapshot = v.snapshot
+	} else {
+		req.Snapshot = ""
+		req.PageSize = 0
+		req.Selector = nil
+		req.Requirement = ""
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
+	if err != nil {
+		return "", fmt.Errorf("proof selector: %w", err)
+	}
+	mac := hmac.New(sha256.New, v.key)
+	fmt.Fprintf(mac, "%q %q %t %q %q", v.access.Principal.Kind, v.access.Principal.ID, cursor, value, data)
+	return value + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+func (v *proofView) verify(token string, cursor bool) (string, error) {
+	value, _, _ := strings.Cut(token, ".")
+	want, err := v.token(value, cursor)
+	if err != nil {
+		return "", err
+	}
+	if !hmac.Equal([]byte(token), []byte(want)) {
+		return "", proof.ErrStale
+	}
+	return value, nil
+}
+
+func (v *proofView) fence(ctx context.Context) error {
+	var err error
+	key := v.root.Effective
+	switch snapshot := v.req.Snapshot; {
+	case snapshot == "":
+		v.high, err = v.q.ProofHighWater(ctx)
+		if err != nil {
+			return fmt.Errorf("read proof fence: %w", err)
+		}
+		v.runs, err = runHighWater(ctx, v.db)
+		if err != nil {
+			return err
+		}
+	case strings.HasPrefix(snapshot, "w:"):
+		if receiptErr := v.receipt(ctx, snapshot); receiptErr != nil {
+			return receiptErr
+		}
+	default:
+		value, verifyErr := v.verify(snapshot, false)
+		if verifyErr != nil {
+			return verifyErr
+		}
+		var version, plan int64
+		if _, err = fmt.Sscanf(value, "%d:%d:%d:%d", &v.high, &v.runs, &version, &plan); err != nil {
+			return proof.ErrStale
+		}
+		if key != nil {
+			key.Version, key.Plan = version, plan
+		}
+	}
+	value := fmt.Sprintf("%d:%d:%d:%d", v.high, v.runs, key.GetVersion(), key.GetPlan())
+	v.snapshot, err = v.token(value, false)
+	if err != nil {
+		return err
+	}
+	if v.req.Continuation != "" {
+		cursor, verifyErr := v.verify(v.req.Continuation, true)
+		if verifyErr != nil {
+			return verifyErr
+		}
+		v.offset, err = strconv.ParseInt(cursor, 10, 64)
+		if err != nil || v.offset <= 0 {
+			return proof.ErrStale
+		}
+	}
+	return nil
+}
+
+func (v *proofView) receipt(ctx context.Context, snapshot string) error {
+	if _, err := fmt.Sscanf(snapshot, "w:%d:", &v.high); err != nil {
+		return proof.ErrStale
+	}
+	var digest, change, contract string
+	var version, plan int64
+	err := v.db.QueryRowContext(ctx, `SELECT w.digest,w.change_id,r.contract,r.contract_version,r.plan FROM proof_writes w
+ JOIN proof_records r ON w.seq=r.write_seq WHERE w.seq=? LIMIT 1`, v.high).
+		Scan(&digest, &change, &contract, &version, &plan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proof.ErrStale
+	}
+	if err != nil {
+		return fmt.Errorf("proof receipt: %w", err)
+	}
+	if proofReceipt(v.high, digest).Snapshot != snapshot || contract != v.root.Effective.GetContract() ||
+		v.root.Change != "" && v.root.Change != change {
+		return proof.ErrStale
+	}
+	requested := v.req.GetContract()
+	if requested.GetVersion() != 0 && requested.Version != version ||
+		requested.GetPlan() != 0 && requested.Plan != plan {
+		return proof.ErrStale
+	}
+	v.root.Effective.Version, v.root.Effective.Plan = version, plan
+	_, watermark, _ := strings.Cut(digest, ":")
+	v.runs, err = strconv.ParseInt(watermark, 10, 64)
+	if err != nil {
+		return proof.ErrIntegrity
+	}
+	return nil
+}
+
+// The second branch is a read-only projection of the identity frozen at run insertion. No current task or Plan join.
+const proofIndexSQL = `SELECT id,seq,run,req FROM (
+ SELECT r.id,w.seq,'' AS run,r.requirement AS req FROM proof_records r JOIN proof_writes w ON w.seq=r.write_seq
+ WHERE w.seq<=?1 AND r.contract=?2 AND r.contract_version=?3 AND r.plan=?4 AND (?5='' OR w.change_id=?5)
+ UNION ALL
+ SELECT 'legacy:'||hex(e.id)||':'||hex(COALESCE(d.requirement,'')),0,e.id,COALESCE(d.requirement,'')
+ FROM evidence_runs e LEFT JOIN delivery_proofs d ON d.run=e.id AND d.change_id=e.epic
+ WHERE e.rowid<=?6 AND (?5='' OR e.epic=?5) AND
+ ((d.contract=?2 AND d.version=?3 AND d.plan=?4) OR (d.run IS NULL AND e.epic=?5))
+ ) WHERE (?7='' OR req=?7) AND (?8='' OR id=?8) ORDER BY seq,id LIMIT ?9 OFFSET ?10`
+
+type proofEntry struct {
+	id, run, requirement string
+	seq                  int64
+}
+
+func (v *proofView) entries(ctx context.Context, limit int64) (entries []proofEntry, err error) {
+	key := v.root.Effective
+	id := v.req.GetRecordId() + v.req.GetLinkId() + v.req.GetArtifact().GetObservationId()
+	if links := v.req.GetLinks(); links != nil {
+		id = links.RecordId
+	}
+	rows, err := v.db.QueryContext(
+		ctx,
+		proofIndexSQL,
+		v.high,
+		key.GetContract(),
+		key.GetVersion(),
+		key.GetPlan(),
+		v.root.Change,
+		v.runs,
+		v.req.Requirement,
+		id,
+		limit,
+		v.offset,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("proof index: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var entry proofEntry
+		if err = rows.Scan(&entry.id, &entry.seq, &entry.run, &entry.requirement); err != nil {
+			return nil, fmt.Errorf("proof entry: %w", err)
+		}
+		entries = append(entries, entry)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list proofs: %w", err)
+	}
+	if id != "" && len(entries) == 0 {
+		return nil, proof.ErrNotFound
+	}
+	return entries, nil
+}
+
+func (v *proofView) neighbors(
+	ctx context.Context,
+	links *v1.ProofsGetRequest_Neighborhood,
+	limit int64,
+) (entries []proofEntry, err error) {
+	anchor := *v
+	anchor.offset = 0
+	selected, err := anchor.entries(ctx, 1)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = anchor.entry(ctx, selected[0]); err != nil {
+		return nil, err
+	}
+	rows, err := v.db.QueryContext(ctx, `SELECT l.id FROM proof_links l JOIN proof_records r ON r.id=l.id
+ WHERE r.write_seq<=?1 AND ((?2 AND l.to_id=?3) OR (NOT ?2 AND l.from_id=?3)) ORDER BY l.id LIMIT ?4 OFFSET ?5`, v.high, links.Reverse, links.RecordId, limit, v.offset)
+	if err != nil {
+		return nil, fmt.Errorf("proof links: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var entry proofEntry
+		if err = rows.Scan(&entry.id); err != nil {
+			return nil, fmt.Errorf("link: %w", err)
+		}
+		entries = append(entries, entry)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("links: %w", err)
+	}
+	return entries, nil
+}
+
+func (v *proofView) page(ctx context.Context, page *v1.ProofsGetResponse) error {
+	const defaultSize = 25
+	limit := int64(v.req.PageSize)
+	if limit == 0 {
+		limit = defaultSize
+	}
+	var entries []proofEntry
+	var err error
+	if links := v.req.GetLinks(); links != nil {
+		entries, err = v.neighbors(ctx, links, limit+1)
+	} else {
+		entries, err = v.entries(ctx, limit+1)
+	}
+	if err != nil {
+		return err
+	}
+	if int64(len(entries)) > limit {
+		page.Continuation, err = v.token(strconv.FormatInt(v.offset+limit, 10), true)
+		if err != nil {
+			return err
+		}
+		entries = entries[:limit]
+	}
+	for _, entry := range entries {
+		record, readErr := v.entry(ctx, entry)
+		if readErr != nil {
+			return readErr
+		}
+		if v.req.GetLinkId() != "" && record.GetLink() == nil {
+			return proof.ErrNotFound
+		}
+		if v.req.Selector == nil && record.GetSummary() == nil {
+			record.Payload = &v1.ProofRecord_Summary_{
+				Summary: &v1.ProofRecord_Summary{Kind: proofArm(record), Title: entry.requirement},
+			}
+		}
+		page.Records = append(page.Records, record)
+	}
+	return nil
+}
+
+func (v *proofView) entry(ctx context.Context, entry proofEntry) (*proof.Record, error) {
+	if entry.run != "" {
+		return v.priorRun(ctx, entry)
+	}
+	return v.record(ctx, entry.id, make(map[string]bool))
+}
+
+func (v *proofView) priorRun(ctx context.Context, entry proofEntry) (*proof.Record, error) {
+	scope := new(proofScope)
+	var item, phase string
+	err := v.db.QueryRowContext(ctx, `SELECT r.epic,e.repository,r.item,r.phase,r.revision FROM evidence_runs r JOIN epics e ON r.epic=e.id WHERE r.id=?`, entry.run).
+		Scan(&scope.Change, &scope.Repository, &item, &phase, &scope.Candidate)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	if entry.requirement != "" {
+		scope.Effective = v.root.Effective
+		scope.Design = v.root.Design
+		if err = v.db.QueryRowContext(ctx, `SELECT target FROM delivery_proofs WHERE run=? AND requirement=?`, entry.run, entry.requirement).
+			Scan(&scope.Target); err != nil {
+			return nil, proofLookupError(err)
+		}
+	}
+	if checkProofAccessErr := checkProofAccess(ctx, v.access, scope, nil); checkProofAccessErr != nil {
+		return nil, checkProofAccessErr
+	}
+	return &proof.Record{
+		Id:            entry.id,
+		Scope:         scope,
+		Version:       proof.Version,
+		State:         v1.ProofRecord_OUTCOME_UNKNOWN,
+		Uncertainties: []string{"No recorded proof manifest, slot or independent judgments"},
+		Payload: &v1.ProofRecord_Summary_{
+			Summary: &v1.ProofRecord_Summary{
+				Kind:  "legacy_run",
+				Title: fmt.Sprintf("%s %s %s %s", entry.run, item, phase, entry.requirement),
+			},
+		},
+	}, nil
+}
+
+func (v *proofView) record(ctx context.Context, id string, seen map[string]bool) (*proof.Record, error) {
+	row, err := v.q.GetProofRecord(ctx, sqlcgen.GetProofRecordParams{ID: id, Snapshot: v.high})
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	record, err := proof.Decode(row.RecordPb)
+	if err != nil {
+		return nil, fmt.Errorf("stored record: %w", err)
+	}
+	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, nil); checkProofAccessErr != nil {
+		return nil, checkProofAccessErr
+	}
+	seen[id] = true
+	for _, ref := range protectedReferences(record) {
+		if ref != "" && !seen[ref] {
+			if _, err = v.record(ctx, ref, seen); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return record, nil
+}
+
+// Operations inherit the visibility of their request, including any shared sources.
+func protectedReferences(record *proof.Record) []string {
+	req := record.GetRequest()
+	ids := append([]string(nil), req.GetReview().GetObservationIds()...)
+	return append(ids,
+		record.GetLink().GetFromId(),
+		record.GetLink().GetToId(),
+		record.GetDecision().GetRequestRecordId(),
+		record.GetResult().GetDecisionId(),
+		req.GetApplicability().GetObservationId(),
+		req.GetReview().GetApplicabilityId(),
+	)
+}
+
+func validOutputKey(out *proofOutput) bool {
+	if out.GetRun() == "" {
+		return false
+	}
+	switch out.Kind {
+	case "artifact":
+		return out.Name != ""
+	case "log", "stderr":
+		return out.Name == ""
+	default:
+		return false
+	}
+}
+
+type proofBlob struct {
+	name, hash string
+	size       int64
+}
+
+func resolveOutput(run EvidenceRun, out *proofOutput) (proofBlob, error) {
+	var blob proofBlob
+	if !validOutputKey(out) || out.Run != run.ID {
+		return blob, proof.ErrInvalid
+	}
+	switch out.Kind {
+	case "log":
+		blob = proofBlob{run.LogHash + ".log", run.LogHash, run.LogBytes}
+	case "stderr":
+		blob = proofBlob{run.StderrHash + ".log", run.StderrHash, run.StderrBytes}
+	case "artifact":
+		for _, a := range run.Artifacts {
+			if a.Path == out.Name && a.State == "kept" {
+				blob = proofBlob{a.Blob, a.Hash, a.Size}
+				break
+			}
+		}
+	}
+	if blob.hash == "" {
+		return blob, proof.ErrNotFound
+	}
+	if out.Sha256 != blob.hash || out.Size == nil || out.GetSize() != blob.size {
+		return blob, proof.ErrIntegrity
+	}
+	return blob, nil
+}
+
+func linkedOutput(obs *v1.ProofRecord_Observation, key *proofOutput) (*proofOutput, error) {
+	for _, out := range observationOutputs(obs) {
+		if out.Run != key.Run || out.Kind != key.Kind || out.Name != key.Name {
+			continue
+		}
+		if key.Sha256 != "" && key.Sha256 != out.Sha256 || key.Size != nil && key.GetSize() != out.GetSize() {
+			return nil, proof.ErrIntegrity
+		}
+		if out.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
+			return nil, proof.ErrIntegrity
+		}
+		return out, nil
+	}
+	return nil, proof.ErrForbidden
+}
+
+func (v *proofView) artifact(ctx context.Context, selector *v1.ProofsGetRequest_ArtifactSelector) ([]byte, error) {
+	entries, err := v.entries(ctx, 1)
+	if err != nil {
+		return nil, err
+	}
+	record, err := v.entry(ctx, entries[0])
+	if err != nil {
+		return nil, err
+	}
+	return v.bytes(ctx, record, selector.Output)
+}
+
+func (v *proofView) bytes(ctx context.Context, record *proof.Record, key *proofOutput) ([]byte, error) {
+	out, err := linkedOutput(record.GetObservation(), key)
+	if err != nil {
+		return nil, err
+	}
+	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, out); checkProofAccessErr != nil {
+		return nil, checkProofAccessErr
+	}
+	run, err := taskRunOf(ctx, v.q, out.Run)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	if run.Epic != record.Scope.Change || run.Revision != record.Scope.Candidate {
+		return nil, proof.ErrIntegrity
+	}
+	blob, err := resolveOutput(run, out)
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Base(blob.name) != blob.name || !strings.HasPrefix(blob.name, blob.hash) {
+		return nil, proof.ErrIntegrity
+	}
+	root, err := os.OpenRoot(v.blobs)
+	if err != nil {
+		return nil, proof.ErrUnavailable
+	}
+	data, readErr := root.ReadFile(blob.name)
+	if err = errors.Join(readErr, root.Close()); err != nil {
+		return nil, proof.ErrUnavailable
+	}
+	if proofHash(data) != blob.hash || int64(len(data)) != blob.size {
+		return nil, proof.ErrIntegrity
+	}
+	return data, nil
+}
+
+// AuthorizeProofArtifact also guards unnamed stdout and stderr through the original run endpoint.
+func (s *Store) AuthorizeProofArtifact(ctx context.Context, access proof.Access, key *proofOutput) error {
+	if !validOutputKey(key) {
+		return proof.ErrInvalid
+	}
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin output guard: %w", err)
+	}
+	v := proofView{proofReadConfig: s.proofReads, db: tx, q: sqlcgen.New(tx), access: access}
+	if err = v.guard(ctx, key); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("end output guard: %w", err)
+	}
+	return nil
+}
+
+// An attempt can precede its output index. A gathered run can also alias another brief's capture.
+func (v *proofView) unlinked(ctx context.Context, run sqlcgen.EvidenceRun) (err error) {
+	rows, err := v.db.QueryContext(
+		ctx,
+		`SELECT r.record_pb FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq
+ WHERE w.change_id=? AND r.kind='attempt'`,
+		run.Epic,
+	)
+	if err != nil {
+		return fmt.Errorf("run links: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var data []byte
+		if err = rows.Scan(&data); err != nil {
+			return fmt.Errorf("attempt: %w", err)
+		}
+		record, decodeErr := proof.Decode(data)
+		if decodeErr != nil || record.GetAttempt() == nil {
+			return proof.ErrIntegrity
+		}
+		attempt := record.GetAttempt()
+		if attempt.Run == run.ID || run.Capture != "" && attempt.Capture == run.Capture {
+			return proof.ErrForbidden
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("run links: %w", err)
+	}
+	return nil
+}
+
+func (v *proofView) guard(ctx context.Context, key *proofOutput) error {
+	run, err := v.q.GetEvidenceRun(ctx, key.Run)
+	if err != nil {
+		return proofLookupError(err)
+	}
+	outputs, err := v.q.ProofOutputsForRun(ctx, key.Run)
+	if err != nil {
+		return fmt.Errorf("output guard: %w", err)
+	}
+	if len(outputs) == 0 {
+		return v.unlinked(ctx, run)
+	}
+	v.high, err = v.q.ProofHighWater(ctx)
+	if err != nil {
+		return fmt.Errorf("output fence: %w", err)
+	}
+	for _, output := range outputs {
+		if output.Kind != key.Kind || output.Name != key.Name {
+			continue
+		}
+		record, readErr := v.record(ctx, output.ObservationID, make(map[string]bool))
+		if readErr != nil {
+			return readErr
+		}
+		_, readErr = v.bytes(ctx, record, key)
+		return readErr
+	}
+	return proof.ErrForbidden
+}

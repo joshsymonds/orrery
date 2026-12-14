@@ -42,6 +42,7 @@ const readConns = 4
 
 // Store is an open orrery SQLite store.
 type Store struct {
+	proofReads   proofReadConfig
 	deliveryWake chan struct{}
 	// db is the writer: the one connection every write runs on, in turn (writeDB).
 	db        *pool
@@ -371,6 +372,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		readReport = cfg.observer.Read
 	}
 	opened := &Store{
+		proofReads:    newProofReadConfig(filepath.Dir(clean)),
 		deliveryWake:  make(chan struct{}, 1),
 		db:            &pool{DB: db, slow: slow},
 		connector:     connector,
