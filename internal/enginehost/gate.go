@@ -1085,6 +1085,12 @@ func gateHeld(
 		}
 		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
 	}
+	if check := run.work.proof; check != nil {
+		env = gateReportEnviron(env, check.spec.Report)
+		if err := check.bind(ctx, reservation, plan, run, env); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
+	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
 		StateDir:       plan.stateDir,

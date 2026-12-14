@@ -1,0 +1,886 @@
+package enginehost
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/testreport"
+)
+
+// ProofCheck is the host-approved invocation for exactly the selected members.
+// Prefix contains the trusted sandbox envelope. Apply materializes and verifies
+// the resolver's overlays on the selected host before admission.
+type ProofCheck struct {
+	RunID                      string
+	Runner                     string
+	AfterRelease               bool
+	Limit                      int64
+	Arrived                    time.Time
+	Files, Prefix, Environment []string
+	Members                    []proof.Member
+	Witnesses                  map[string]string
+	Report                     testreport.Declaration
+	Apply                      func(context.Context, hostexec.Host, string, []*v1.ProofRecord_Overlay) ([]*v1.ProofRecord_Overlay, error)
+}
+
+// ProofPlacement is the private restart checkpoint. Keep the initial identity
+// across broker reoffers and the current fence for grant reclamation.
+type ProofPlacement struct {
+	Initial, Current                                                *v1.ProofRecord_Attempt
+	Fence                                                           fleet.AttemptFence
+	Holder, Directory, Origin, Runner, Adapter, Environment, Launch string
+	Requested, Actual                                               *v1.ProofRecord_Manifest
+}
+
+// ProofCheckStore resolves only live, authorized work from its immutable source.
+// BindProofCheck compares generation and previous placement before every start.
+type ProofCheckStore interface {
+	proof.OwnershipStore
+	ProofCheck(context.Context, proof.RunAuthority, proof.RunWork) (ProofCheck, ProofPlacement, error)
+	BindProofCheck(context.Context, proof.Fence, ProofPlacement, ProofPlacement) error
+	// KeepProofCapture binds the retained files and measurements to the exact
+	// capture and evidence run, checking the current placement before writing.
+	KeepProofCapture(context.Context, proof.Fence, ProofPlacement, store.EvidenceCapture) error
+}
+
+// ProofPhysical runs independent reservations through the capture host's Warden.
+type ProofPhysical struct {
+	Captures *Captures
+	Store    ProofCheckStore
+	mu       sync.Mutex
+	active   map[string]*physicalCheck
+}
+
+var _ proof.PhysicalExecutor = (*ProofPhysical)(nil)
+
+type physicalCheck struct {
+	store     ProofCheckStore
+	spec      ProofCheck
+	saved     ProofPlacement
+	work      proof.RunWork
+	capture   evidenceCapture
+	root, dir string
+	epic      store.ChangeRow
+	ready     chan *v1.ProofRecord_Attempt
+	done      chan struct{}
+	result    gateResult
+	kept      store.EvidenceCapture
+	err       error
+	prepared  bool
+	observing bool
+}
+
+func proofCaptureID(auth proof.RunAuthority, work proof.RunWork) string {
+	return "proof-" + signalIdentity(auth.Isolation, work.WorkID, fmt.Sprint(work.Generation))[:32]
+}
+
+// Compare the caller's immutable source with the live ownership generation.
+// Owners and retained observations may change while an admission is held.
+func (p *ProofPhysical) live(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
+	works, err := p.Store.Recoverable(ctx, auth)
+	if err != nil {
+		return fmt.Errorf("recover ownership: %w", err)
+	}
+	for _, live := range works {
+		if live.Fence != work.Fence {
+			continue
+		}
+		stored, source := live.Source, work.Source
+		if stored.RequestID != source.RequestID || !proto.Equal(stored.Execution, source.Execution) ||
+			!proto.Equal(
+				stored.Inputs.Receiver,
+				source.Inputs.Receiver,
+			) || !proto.Equal(stored.Inputs.Requested, source.Inputs.Requested) ||
+			!proto.Equal(
+				stored.Inputs.Actual,
+				source.Inputs.Actual,
+			) || !slices.Equal(stored.Inputs.Unknowns, source.Inputs.Unknowns) ||
+			live.Attempt != nil && !proto.Equal(live.Attempt, work.Attempt) {
+			return proof.ErrStale
+		}
+		return nil
+	}
+	return proof.ErrStale
+}
+
+func validateProofSource(ctx context.Context, auth proof.RunAuthority, work proof.RunWork) error {
+	src := work.Source
+	scope := src.Inputs.Receiver.GetScope()
+	if auth.Isolation == "" || auth.Access.Authorizer == nil || scope == nil {
+		return proof.ErrForbidden
+	}
+	if err := auth.Access.Authorizer.AuthorizeProof(ctx, auth.Access.Principal, scope, nil); err != nil {
+		return fmt.Errorf("authorize proof: %w", err)
+	}
+	if work.WorkID == "" || work.Generation < 1 || src.RequestID == "" || src.Execution.GetManifestId() == "" ||
+		src.Inputs.Requested == nil || len(src.Inputs.Actual.GetArgv()) == 0 || scope.Candidate == "" {
+		return proof.ErrInvalid
+	}
+	return nil
+}
+
+func (p *ProofPhysical) resolve(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+) (*physicalCheck, error) {
+	if err := validateProofSource(ctx, auth, work); err != nil {
+		return nil, err
+	}
+	if p.Store == nil || p.Captures == nil || ingressOf(p.Captures.captures.pools) == nil {
+		return nil, proof.ErrUnavailable
+	}
+	if err := p.live(ctx, auth, work); err != nil {
+		return nil, err
+	}
+	spec, saved, err := p.Store.ProofCheck(ctx, auth, work)
+	if err != nil {
+		return nil, fmt.Errorf("load check: %w", err)
+	}
+	if !saved.matchesSource(work) {
+		return nil, proof.ErrStale
+	}
+	check := &physicalCheck{
+		store: p.Store,
+		spec:  spec,
+		saved: saved,
+		work:  work,
+		ready: make(chan *v1.ProofRecord_Attempt, 1),
+		done:  make(chan struct{}),
+	}
+	if setupErr := check.setup(ctx, p.Captures, proofCaptureID(auth, work)); setupErr != nil {
+		return nil, setupErr
+	}
+	return check, nil
+}
+
+func (check *physicalCheck) setup(ctx context.Context, host *Captures, id string) error {
+	src := check.work.Source.Inputs
+	scope := src.Receiver.Scope
+	spec := check.spec
+	if spec.RunID == "" || spec.Limit <= 0 || spec.Limit > math.MaxInt64/int64(time.Second) || spec.Arrived.IsZero() {
+		return proof.ErrInvalid
+	}
+	field, err := recordHost(spec.AfterRelease, host.controller)
+	if err != nil {
+		return err
+	}
+	epic, name, machine, err := host.captureOn(ctx, scope.Change, field)
+	if err != nil {
+		return err
+	}
+	if epic.Repository != scope.Repository {
+		return proof.ErrForbidden
+	}
+	check.epic = epic
+	files, err := spec.outputs(check.work.Source.Execution.Members)
+	if err != nil {
+		return err
+	}
+	row := &store.Capture{
+		ID:         id,
+		Epic:       scope.Change,
+		Repository: scope.Repository,
+		Commit:     scope.Candidate,
+		Host:       field,
+		Runner:     spec.Runner,
+		Argv:       src.Actual.Argv,
+		Files:      files,
+		Briefs:     []string{spec.RunID},
+		Limit:      spec.Limit,
+		Created:    spec.Arrived,
+		Holder:     check.saved.Holder,
+		Grant:      check.saved.Fence.GrantID,
+	}
+	if row.Runner == "" {
+		row.Runner = localRunnerName
+	}
+	if check.saved.Initial != nil && !check.matches(row, name) {
+		return proof.ErrStale
+	}
+	check.capture = host.captures.onHost(name, machine).forEpic(row.Epic)
+	check.capture.row = row
+	return check.workspace(id)
+}
+
+func (check *physicalCheck) workspace(id string) error {
+	for _, entry := range check.spec.Environment {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || key == "" {
+			return proof.ErrInvalid
+		}
+		check.capture.environ = withEnv(check.capture.environ, key, value)
+	}
+	check.root = filepath.Join(check.capture.worktrees, id)
+	dir := filepath.Clean(check.work.Source.Inputs.Actual.Directory)
+	if !filepath.IsLocal(dir) || strings.Split(dir, "/")[0] == ".git" {
+		return proof.ErrInvalid
+	}
+	check.dir = filepath.Join(check.root, dir)
+	if check.saved.Initial != nil && check.saved.Directory != check.dir {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+func (spec ProofCheck) outputs(selected []string) ([]string, error) {
+	files := slices.Clone(spec.Files)
+	for _, member := range spec.Members {
+		if slices.Contains(selected, member.ID) {
+			for _, path := range member.Artifacts {
+				if !slices.Contains(files, path) {
+					files = append(files, path)
+				}
+			}
+		}
+	}
+	if path := spec.Report.Path; path != "" && !slices.Contains(files, path) {
+		files = append(files, path)
+	}
+	for _, file := range files {
+		if !filepath.IsLocal(file) || filepath.Clean(file) != file || file == "." ||
+			strings.Split(file, "/")[0] == ".git" {
+			return nil, proof.ErrInvalid
+		}
+	}
+	return files, nil
+}
+
+func (check *physicalCheck) matches(row *store.Capture, origin string) bool {
+	src := check.saved
+	return src.Initial.Run == check.spec.RunID && src.Current.GetRun() == check.spec.RunID &&
+		src.Initial.Generation == check.work.Generation &&
+		src.Initial.Capture == row.ID && src.Current.GetCapture() == row.ID &&
+		src.Current.WardenAttempt == src.Fence.AttemptID &&
+		src.Current.WardenRequest == src.Fence.RequestID &&
+		src.Fence.GrantID != "" &&
+		completeFence(src.Fence) &&
+		src.Holder != "" &&
+		origin == src.Origin &&
+		row.Runner == src.Runner
+}
+
+func (check *physicalCheck) accepts(reclaim string, attempt fleet.AttemptFence) bool {
+	return check == nil || reclaim == "" || sameFence(check.saved.Fence, attempt)
+}
+
+func (check *physicalCheck) reoffer(ctx context.Context, prev fleet.AttemptFence) error {
+	if check == nil {
+		return nil
+	}
+	if check.saved.Initial != nil && !sameFence(check.saved.Fence, prev) {
+		return fleet.ErrStaleRuling
+	}
+	return check.prepare(ctx)
+}
+
+func (check *physicalCheck) prepare(ctx context.Context) error {
+	capture := check.capture
+	row := capture.row
+	if err := capture.turns.addWorktree(ctx, capture.host, row.Repository, row.Commit, check.root); err != nil {
+		return err
+	}
+	check.prepared = true
+	if err := captureReset(ctx, capture.host, check.root, row.Commit, nil); err != nil {
+		return err
+	}
+	if _, err := stepGit(ctx, capture.host, check.root, "clean", "-fdx"); err != nil {
+		return err
+	}
+	return check.apply(ctx)
+}
+
+func (check *physicalCheck) apply(ctx context.Context) error {
+	capture := check.capture
+	row := capture.row
+	overlays := check.work.Source.Inputs.Actual.ActualOverlays
+	if len(overlays) > 0 {
+		if check.spec.Apply == nil {
+			return proof.ErrUnavailable
+		}
+		actual, err := check.spec.Apply(
+			ctx,
+			capture.host,
+			check.root,
+			proto.CloneOf(check.work.Source.Inputs.Actual).ActualOverlays,
+		)
+		if err != nil {
+			return err
+		}
+		if !slices.EqualFunc(
+			actual,
+			overlays,
+			func(got, want *v1.ProofRecord_Overlay) bool { return proto.Equal(got, want) },
+		) {
+			return proof.ErrIntegrity
+		}
+	}
+	resolved, err := capture.host.EvalSymlinks(ctx, check.dir)
+	if err != nil {
+		return fmt.Errorf("resolve directory: %w", err)
+	}
+	if resolved != check.dir {
+		return proof.ErrForbidden
+	}
+	for _, file := range row.Files {
+		if _, statErr := capture.host.Lstat(ctx, filepath.Join(check.dir, file)); !errors.Is(statErr, fs.ErrNotExist) {
+			return fmt.Errorf("%w: output path not empty: %s", proof.ErrIntegrity, file)
+		}
+	}
+	return nil
+}
+
+func (check *physicalCheck) bind(
+	ctx context.Context,
+	reservation *grants.Reservation,
+	plan gatePlan,
+	run gateRun,
+	env []string,
+) error {
+	if reservation == nil {
+		return fleet.ErrRulingsUnavailable
+	}
+	fence := reservation.Use.Attempt
+	row := check.capture.row
+	src := check.work.Source
+	attempt := &v1.ProofRecord_Attempt{
+		AttemptId:     row.ID,
+		Generation:    check.work.Generation,
+		ManifestId:    src.Execution.ManifestId,
+		WardenRequest: fence.RequestID,
+		WardenAttempt: fence.AttemptID,
+		WardenWork:    row.ID,
+		Run:           check.spec.RunID,
+		Capture:       row.ID,
+		Consumers:     src.Execution.Consumers,
+		Host:          fence.Machine.MachineId,
+	}
+	next := ProofPlacement{
+		Initial:     check.saved.Initial,
+		Current:     attempt,
+		Fence:       fence,
+		Holder:      plan.dir,
+		Directory:   check.dir,
+		Origin:      check.capture.hostName,
+		Runner:      row.Runner,
+		Adapter:     reservation.Route.Runner,
+		Environment: signalIdentity(env...),
+		Launch: signalIdentity(
+			plan.program,
+			signalIdentity(run.Argv[1:]...),
+		),
+		Requested: src.Inputs.Requested,
+		Actual:    src.Inputs.Actual,
+	}
+	if next.Initial == nil {
+		next.Initial = attempt
+	}
+	if err := check.store.BindProofCheck(ctx, check.work.Fence, check.saved, next); err != nil {
+		return fmt.Errorf("checkpoint placement: %w", err)
+	}
+	if check.saved.Initial == nil {
+		check.ready <- proto.CloneOf(attempt)
+	}
+	check.saved = next
+	return nil
+}
+
+func (check *physicalCheck) run(ctx context.Context) (gateResult, error) {
+	capture := check.capture
+	row := capture.row
+	prefix, ok, err := runnerPrefix(ctx, capture.host, check.epic, row.Runner)
+	if err != nil {
+		return gateResult{}, err
+	}
+	if !ok {
+		return gateResult{}, ErrFleetRoute
+	}
+	item := captureItem(*row, slices.Concat(check.spec.Prefix, prefix))
+	if row.Grant == "" {
+		if prepareErr := check.prepare(ctx); prepareErr != nil {
+			return gateResult{}, prepareErr
+		}
+	}
+	req, err := capture.captureRequest(ctx, row.Repository, check.root, row.ID, item)
+	if err != nil {
+		return gateResult{}, err
+	}
+	gate := capture.captureRunGate(row.Repository, row.Commit, check.dir, row.ID, item, nil)
+	gate.work.proof = check
+	if row.Grant != "" {
+		return readoptGrantedGate(ctx, capture.pools, req, gate, row.Grant)
+	}
+	return runGrantedGate(ctx, capture.pools, req, gate)
+}
+
+// Launch waits for Warden admission. The caller keeps ctx alive through Observe.
+func (p *ProofPhysical) Launch(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+) (*v1.ProofRecord_Attempt, error) {
+	check, err := p.resolve(ctx, auth, work)
+	if err != nil {
+		return nil, err
+	}
+	if check.saved.Initial != nil {
+		return proto.CloneOf(check.saved.Initial), nil
+	}
+	id := check.capture.row.ID
+	p.mu.Lock()
+	if p.active == nil {
+		p.active = make(map[string]*physicalCheck)
+	}
+	if p.active[id] != nil {
+		p.mu.Unlock()
+		return nil, proof.ErrConflict
+	}
+	p.active[id] = check
+	p.mu.Unlock()
+	go func() {
+		check.result, check.err = check.run(ctx)
+		close(check.ready)
+		close(check.done)
+	}()
+	attempt := <-check.ready
+	if attempt == nil {
+		defer p.forget(id)
+		if check.prepared && !errors.Is(check.err, errGateDetach) {
+			return nil, errors.Join(check.err, check.remove(ctx))
+		}
+		return nil, check.err
+	}
+	return attempt, nil
+}
+
+func (check *physicalCheck) remove(ctx context.Context) error {
+	capture := check.capture
+	capture.turns.mu.Lock()
+	defer capture.turns.mu.Unlock()
+	return removeStepWorktree(context.WithoutCancel(ctx), capture.host, capture.row.Repository, check.root)
+}
+
+func (p *ProofPhysical) forget(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.active, id)
+}
+
+// Observe reclaims a stored holder when there is no local launch.
+func (p *ProofPhysical) Observe(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+	emit func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	if work.Attempt == nil || emit == nil {
+		return nil, proof.ErrInvalid
+	}
+	fresh, err := p.resolve(ctx, auth, work)
+	if err != nil {
+		return nil, err
+	}
+	id := fresh.capture.row.ID
+	p.mu.Lock()
+	check := p.active[id]
+	if check == nil {
+		check = fresh
+		if p.active == nil {
+			p.active = make(map[string]*physicalCheck)
+		}
+		p.active[id] = check
+	}
+	if check.observing {
+		p.mu.Unlock()
+		return nil, proof.ErrConflict
+	}
+	check.observing = true
+	p.mu.Unlock()
+	defer func() {
+		if ctx.Err() != nil && check != fresh {
+			p.mu.Lock()
+			check.observing = false
+			p.mu.Unlock()
+		} else {
+			p.forget(id)
+		}
+	}()
+	if check == fresh {
+		check.result, check.err = check.run(ctx)
+	} else {
+		select {
+		case <-check.done:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for proof: %w", ctx.Err())
+		}
+	}
+	return p.finish(ctx, auth, work, check, emit)
+}
+
+func (p *ProofPhysical) finish(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	work proof.RunWork,
+	check *physicalCheck,
+	emit func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	if check.err != nil {
+		return nil, check.err
+	}
+	if check.result.capacityHandoff != "" {
+		return nil, fmt.Errorf("%w: %s", errGateLost, check.result.capacityHandoff)
+	}
+	if checkErr := p.live(ctx, auth, work); checkErr != nil {
+		return nil, checkErr
+	}
+	record, err := check.observation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if keepErr := check.store.KeepProofCapture(ctx, work.Fence, check.saved, check.kept); keepErr != nil {
+		return nil, fmt.Errorf("retain proof capture: %w", keepErr)
+	}
+	if checkErr := emit(record); checkErr != nil {
+		return nil, checkErr
+	}
+	capture := check.capture
+	if checkErr := gateClear(ctx, capture.host, check.saved.Holder); checkErr != nil {
+		return nil, checkErr
+	}
+	if checkErr := check.remove(ctx); checkErr != nil {
+		return nil, checkErr
+	}
+	return &v1.ProofRecord_Executed{Attempt: check.saved.Initial, ObservationIds: []string{record.Id}}, nil
+}
+
+const (
+	proofLogKind      = "log"
+	proofArtifactKind = "artifact"
+	proofIntact       = v1.ProofRecord_OUTCOME_SUCCEEDED
+	proofMissing      = v1.ProofRecord_OUTCOME_MISSING
+	proofMixed        = v1.ProofRecord_OUTCOME_MIXED
+	proofUnknown      = v1.ProofRecord_OUTCOME_UNKNOWN
+)
+
+func (check *physicalCheck) observation(ctx context.Context) (*proof.Record, error) {
+	attempt := check.saved.Current
+	result := check.result
+	if result.grant != "" && result.grant != check.saved.Fence.GrantID {
+		return nil, proof.ErrStale
+	}
+	src := check.work.Source
+	obs := &v1.ProofRecord_Observation{
+		AttemptId:  attempt.AttemptId,
+		ManifestId: attempt.ManifestId,
+		Integrity:  proofIntact,
+		Coverage:   &v1.ProofRecord_Coverage{Kind: "reported", Basis: attempt.WardenAttempt},
+	}
+	check.kept = store.EvidenceCapture{
+		Exit:     result.Exit,
+		TimedOut: result.TimedOut,
+		Cost:     result.Cost,
+		At:       (gateLedger{now: check.capture.now}).clock(),
+	}
+	check.measure(obs)
+	if err := check.logs(obs); err != nil {
+		return nil, err
+	}
+	if err := check.artifacts(ctx, obs); err != nil {
+		return nil, err
+	}
+	check.verifyMembers(obs)
+	if len(obs.Coverage.Gaps) > 0 || obs.Truncated {
+		obs.Integrity = proofMixed
+	}
+	data, err := proto.Marshal(obs)
+	if err != nil {
+		return nil, fmt.Errorf("marshal observation: %w", err)
+	}
+	obs.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	state := v1.ProofRecord_OUTCOME_FAILED
+	if result.Exit == 0 && !result.TimedOut {
+		state = proofIntact
+	}
+	unknown := slices.Clone(src.Inputs.Unknowns)
+	if obs.Cost == nil || obs.Cost.CpuMicros == nil {
+		unknown = append(unknown, "CPU cost unknown")
+	}
+	return &proof.Record{
+		Id:        "observation-" + signalIdentity(attempt.Run, attempt.WardenAttempt, obs.Digest),
+		Version:   proof.Version,
+		RequestId: src.RequestID,
+		Scope:     src.Inputs.Receiver.Scope,
+		Actor:     "warden",
+		State:     state,
+		Reason: fmt.Sprintf(
+			"grant %s attempt %s host %s runner %s adapter %s launch %s environment %s",
+			check.saved.Fence.GrantID,
+			attempt.WardenAttempt,
+			attempt.Host,
+			check.saved.Runner,
+			check.saved.Adapter,
+			check.saved.Launch,
+			check.saved.Environment,
+		),
+		Uncertainties: append(
+			unknown,
+			obs.Coverage.Gaps...),
+		Payload: &v1.ProofRecord_Observation_{Observation: obs},
+	}, nil
+}
+
+func (check *physicalCheck) logs(obs *v1.ProofRecord_Observation) error {
+	result := check.result
+	for _, log := range []struct {
+		name, tail string
+		total      int64
+	}{{proofLogKind, result.Stdout, result.StdoutBytes}, {commandStderr, result.Stderr, result.StderrBytes}} {
+		hash, size, err := check.capture.keepLog(log.tail)
+		if err != nil {
+			return err
+		}
+		state := proofIntact
+		if log.total > size || size >= int64(check.capture.tail()) {
+			obs.Truncated = true
+			state = proofMixed
+		}
+		if log.name == commandStderr {
+			check.kept.StderrHash, check.kept.StderrBytes = hash, size
+		} else {
+			check.kept.LogHash, check.kept.LogBytes = hash, size
+		}
+		if hash != "" {
+			obs.Outputs = append(
+				obs.Outputs,
+				&v1.ProofRecord_Output{
+					Run:       check.saved.Current.Run,
+					Kind:      log.name,
+					Sha256:    hash,
+					Size:      &size,
+					Integrity: state,
+				},
+			)
+		}
+	}
+	return nil
+}
+
+func (check *physicalCheck) artifacts(ctx context.Context, obs *v1.ProofRecord_Observation) error {
+	capture := check.capture
+	root, err := capture.host.EvalSymlinks(ctx, check.dir)
+	if err != nil {
+		return fmt.Errorf("resolve directory: %w", err)
+	}
+	if root != check.dir {
+		return proof.ErrForbidden
+	}
+	for _, path := range capture.row.Files {
+		out := &v1.ProofRecord_Output{
+			Run:       check.saved.Current.Run,
+			Kind:      proofArtifactKind,
+			Name:      path,
+			Integrity: proofMissing,
+		}
+		artifact, keepErr := capture.keepArtifact(ctx, check.dir, root, path)
+		switch {
+		case keepErr != nil:
+			artifact = store.EvidenceArtifact{Path: path, State: artifactMissing}
+			out.Integrity = v1.ProofRecord_OUTCOME_UNAVAILABLE
+		case artifact.State == artifactOverCap:
+			obs.Truncated = true
+			out.Integrity = proofMixed
+			out.Size = &artifact.Size
+		case artifact.State == artifactKept:
+			obs.Outputs = append(obs.Outputs, out)
+			out.Size = &artifact.Size
+			out.Sha256 = artifact.Hash
+			out.Integrity = proofIntact
+			if path == check.spec.Report.Path {
+				if check.spec.Report.Format == testreport.FormatJUnit {
+					out.MediaType = "application/xml"
+				} else {
+					out.MediaType = "application/x-ndjson"
+				}
+				if checkErr := check.report(obs, out, artifact.Blob); checkErr != nil {
+					return checkErr
+				}
+			}
+		}
+		check.kept.Artifacts = append(check.kept.Artifacts, artifact)
+		if out.Integrity != proofIntact {
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, path+": "+out.Integrity.String())
+		}
+	}
+	return nil
+}
+
+func (check *physicalCheck) report(obs *v1.ProofRecord_Observation, out *v1.ProofRecord_Output, blob string) error {
+	data, err := check.capture.blobs.read(blob)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != out.Sha256 {
+		out.Integrity = v1.ProofRecord_OUTCOME_FAILED
+		return nil
+	}
+	format := check.spec.Report.Format
+	tests, parseErr := testreport.Read(format, data)
+	if parseErr != nil {
+		out.Integrity = v1.ProofRecord_OUTCOME_FAILED
+		obs.Coverage.Gaps = append(obs.Coverage.Gaps, "malformed "+format+" report")
+	}
+	if format == testreport.FormatGoTestJSON {
+		for line := range bytes.Lines(data) {
+			if len(bytes.TrimSpace(line)) > 0 && !json.Valid(line) {
+				out.Integrity = proofMixed
+			}
+		}
+	}
+	for _, test := range tests {
+		selector := test.Name
+		if test.Package != "" {
+			selector = test.Package + "/" + selector
+		}
+		name := check.memberName(selector)
+		if test.Name == "" || name == "" {
+			out.Integrity = proofMixed
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "unresolved report member: "+selector)
+			continue
+		}
+		state := proofUnknown
+		switch test.Outcome {
+		case "pass":
+			state = proofIntact
+		case "fail":
+			state = v1.ProofRecord_OUTCOME_FAILED
+		case "skip":
+			state = v1.ProofRecord_OUTCOME_SKIPPED
+		}
+		obs.Members = append(
+			obs.Members,
+			&v1.ProofRecord_Member{
+				Name:    name,
+				Witness: check.spec.Witnesses[name],
+				Reason:  "reported " + selector,
+				State:   state,
+				Outputs: []*v1.ProofRecord_Output{out},
+			},
+		)
+		obs.Coverage.Members = append(obs.Coverage.Members, name)
+	}
+	return nil
+}
+
+func (check *physicalCheck) verifyMembers(obs *v1.ProofRecord_Observation) {
+	wanted := check.work.Source.Execution.Members
+	seen := make(map[string]int)
+	for _, member := range obs.Members {
+		seen[member.Name]++
+	}
+	for _, member := range obs.Members {
+		if !slices.Contains(wanted, member.Name) {
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "unexpected: "+member.Name)
+		}
+		if seen[member.Name] > 1 {
+			member.State = v1.ProofRecord_OUTCOME_CONTRADICTORY
+			member.Reason = "repeated member"
+		}
+		if member.State == v1.ProofRecord_OUTCOME_SKIPPED || seen[member.Name] > 1 {
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, member.Name+": "+member.State.String())
+		}
+	}
+	for _, name := range wanted {
+		if seen[name] == 0 {
+			member := &v1.ProofRecord_Member{Name: name, State: proofMissing, Reason: "no terminal report entry"}
+			obs.Members = append(obs.Members, member)
+			obs.Coverage.Gaps = append(obs.Coverage.Gaps, "missing: "+name)
+		}
+	}
+	check.linkArtifacts(obs)
+}
+
+func (check *physicalCheck) linkArtifacts(obs *v1.ProofRecord_Observation) {
+	for _, member := range obs.Members {
+		for _, def := range check.spec.Members {
+			if def.ID != member.Name {
+				continue
+			}
+			for _, out := range obs.Outputs {
+				if out.Kind == proofArtifactKind && out.Name != check.spec.Report.Path &&
+					slices.Contains(def.Artifacts, out.Name) {
+					member.Outputs = append(member.Outputs, out)
+				}
+			}
+		}
+	}
+}
+
+func (check *physicalCheck) measure(obs *v1.ProofRecord_Observation) {
+	result := check.result
+	if result.Exit >= -1 && result.Exit <= math.MaxInt32 {
+		obs.ExitCode = proto.Int32(int32(result.Exit))
+	}
+	if result.Cost != nil {
+		obs.Cost = &v1.ProofRecord_Cost{CpuMicros: &result.Cost.CPUUsec, MeasuredBy: "holder"}
+	}
+	if result.execution != nil {
+		obs.Cost = &v1.ProofRecord_Cost{
+			CpuMicros:     result.execution.CpuUsec,
+			ElapsedMicros: result.execution.WallUsec,
+			MeasuredBy:    "fleet",
+		}
+	}
+	if result.TimedOut || result.Exit == store.EnvironmentExit || result.Exit < 0 {
+		obs.Coverage.Gaps = append(obs.Coverage.Gaps, "interrupted: "+result.Reason)
+	}
+}
+
+func (saved ProofPlacement) matchesSource(work proof.RunWork) bool {
+	if saved.Initial == nil {
+		return work.Attempt == nil && saved.Current == nil && saved.Fence.GrantID == ""
+	}
+	return (work.Attempt == nil || proto.Equal(saved.Initial, work.Attempt)) &&
+		proto.Equal(saved.Actual, work.Source.Inputs.Actual) &&
+		proto.Equal(saved.Requested, work.Source.Inputs.Requested)
+}
+
+// A test named like an ID but different from its declared selector does not
+// establish that member. Ambiguous selectors are unresolved too.
+func (check *physicalCheck) memberName(selector string) string {
+	name := ""
+	collision := false
+	for _, member := range check.spec.Members {
+		if member.ID == selector && member.Selector != "" {
+			collision = true
+		}
+		if member.Selector == selector {
+			if name != "" {
+				return ""
+			}
+			name = member.ID
+		}
+	}
+	if name == "" && !collision {
+		return selector
+	}
+	return name
+}
