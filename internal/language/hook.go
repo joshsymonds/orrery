@@ -16,6 +16,7 @@ import (
 )
 
 type server struct {
+	SettleMillis          int            `toml:"settleMillis"`
 	Language              string         `toml:"language"`
 	Command               []string       `toml:"command"`
 	Settings              map[string]any `toml:"settings"`
@@ -127,11 +128,12 @@ func lookup(root, ext string) (server, error) {
 		spec.Language = cmp.Or(spec.Language, suffix)
 		return spec, nil
 	}
+	const rustStartup = 3000
 	const stdio = "--stdio"
 	const tsServer = "typescript-language-server"
 	defaults := map[string]server{
 		"go":  {Language: "go", Command: []string{"gopls"}},
-		"rs":  {Language: "rust", Command: []string{"rust-analyzer"}},
+		"rs":  {SettleMillis: rustStartup, Language: "rust", Command: []string{"rust-analyzer"}},
 		"cs":  {Language: "csharp", Command: []string{"csharp-ls"}},
 		"ts":  {Language: "typescript", Command: []string{tsServer, stdio}},
 		"tsx": {Language: "typescriptreact", Command: []string{tsServer, stdio}},

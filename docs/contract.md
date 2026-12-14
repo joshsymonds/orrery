@@ -692,7 +692,7 @@ model = "claude-opus-5-5"
 
 **Edit diagnostics.** Writable Claude Code and Codex holders run the launching Orrery binary after Edit, Write, MultiEdit or apply_patch. Shell edits and read-only sessions have no edit event. Feedback covers the edited document and never replaces a gate. Claude launch settings turn off ambient LSP plugins. Within the checkout the nearest allowed direnv environment or devenv supplies compiler flags, dependencies and server executables. An .envrc takes precedence and must already be allowed. A missing closure, missing tool or timeout reports unavailable. No system server fallback is used.
 
-Go, Rust, C#, TypeScript, JavaScript, Python and Nix have conventional server names. Override or add suffixes in `.orrery/languages.toml`. A command is an argv array. A bare name resolves inside the project environment. Use a relative path for a project-built binary. An empty array disables a suffix. Optional `settings` and `initializationOptions` tables go to the LSP server.
+Go, Rust, C#, TypeScript, JavaScript, Python and Nix have conventional server names. Override or add suffixes in `.orrery/languages.toml`. A command is an argv array. A bare name resolves inside the project environment. Use a relative path for a project-built binary. An empty array disables a suffix. For servers that answer before workspace load, `settleMillis` keeps the client listening after an empty report and while work progresses (3000 for Rust). Optional `settings` and `initializationOptions` tables go to the LSP server.
 
 ```toml
 [rs]

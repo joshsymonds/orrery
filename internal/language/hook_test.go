@@ -121,3 +121,28 @@ func TestCompiledWorkspaceServers(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaceLoading(t *testing.T) {
+	t.Parallel()
+	spec, err := lookup(t.TempDir(), ".rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const uri = "file:///work/a.rs"
+	var wire, requests strings.Builder
+	server := client{out: &wire}
+	for _, msg := range []rpc{
+		{"id": 1, "result": rpc{"capabilities": rpc{"diagnosticProvider": rpc{}}}},
+		{"id": 2, "result": rpc{"items": []rpc{}}},
+		{"method": "textDocument/publishDiagnostics", "params": rpc{"uri": uri, "diagnostics": []rpc{{"message": "type mismatch"}}}},
+	} {
+		if err = server.send(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := client{in: bufio.NewReader(strings.NewReader(wire.String())), out: &requests, spec: spec, uri: uri}
+	feedback, err := c.run("file:///work", "let a:i32=true;")
+	if err != nil || !strings.Contains(feedback, "type mismatch") {
+		t.Fatalf("lost diagnostics after empty initial pull: %s %v", feedback, err)
+	}
+}

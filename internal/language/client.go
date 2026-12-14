@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -58,10 +59,11 @@ const (
 )
 
 type client struct {
-	in   *bufio.Reader
-	out  io.Writer
-	spec server
-	uri  string
+	in       *bufio.Reader
+	out      io.Writer
+	spec     server
+	uri      string
+	deadline func(time.Time) error
 }
 
 func diagnose(
@@ -101,7 +103,10 @@ func diagnose(
 		cancel()
 		_ = cmd.Wait() //nolint:errcheck // The client just canceled the server after reading its response.
 	}()
-	c := client{bufio.NewReader(out), in, spec, fileURI(path)}
+	c := client{in: bufio.NewReader(out), out: in, spec: spec, uri: fileURI(path)}
+	if pipe, ok := out.(*os.File); ok {
+		c.deadline = pipe.SetReadDeadline
+	}
 	return c.run(fileURI(dir), string(content))
 }
 
@@ -150,28 +155,49 @@ func (c client) read() (message, error) {
 	return msg, nil
 }
 
-func (c client) run(root, text string) (string, error) {
+func (c client) initialize(root string) error {
 	init := rpc{
 		"processId":             os.Getpid(),
 		"rootUri":               root,
 		"workspaceFolders":      []rpc{{uriKey: root, "name": "project"}},
 		"initializationOptions": c.spec.InitializationOptions,
 		"capabilities": rpc{
+			"window":    rpc{"workDoneProgress": c.spec.SettleMillis > 0},
 			"workspace": rpc{"configuration": true, "workspaceFolders": true},
 			docKey:      rpc{"diagnostic": rpc{}, "publishDiagnostics": rpc{}},
 		},
 	}
-	if err := c.send(rpc{"id": 1, methodKey: "initialize", paramsKey: init}); err != nil {
+	return c.send(rpc{"id": 1, methodKey: "initialize", paramsKey: init})
+}
+func (c client) run(root, text string) (string, error) {
+	if err := c.initialize(root); err != nil {
 		return "", err
 	}
+	return c.receive(root, text)
+}
+
+func (c client) receive(root, text string) (string, error) {
+	waiting := false
 	for {
 		msg, err := c.read()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return "", nil
+		}
 		if err != nil {
 			return "", err
 		}
+		if items, ok := c.report(msg); ok {
+			if len(items) == 0 && c.settling() {
+				waiting = true
+				continue
+			}
+			return render(items), nil
+		}
 		switch {
-		case msg.Method == "textDocument/publishDiagnostics" && msg.Params.URI == c.uri:
-			return render(msg.Params.Diagnostics), nil
+		case msg.Method == "$/progress":
+			if waiting {
+				c.settling()
+			}
 		case msg.Method != "" && msg.ID != nil:
 			err = c.reply(msg, root)
 		case msg.Method != "":
@@ -180,8 +206,6 @@ func (c client) run(root, text string) (string, error) {
 			return "", fmt.Errorf("LSP request: %s", msg.Error.Message)
 		case string(msg.ID) == "1":
 			err = c.open(text, msg.Result.Capabilities.DiagnosticProvider != nil)
-		case string(msg.ID) == "2":
-			return render(msg.Result.Items), nil
 		}
 		if err != nil {
 			return "", err
@@ -205,15 +229,15 @@ func (c client) open(text string, pull bool) error {
 		return err
 	}
 	if pull {
-		return c.send(
-			rpc{
-				"id":      diagnosticRequest,
-				methodKey: "textDocument/diagnostic",
-				paramsKey: rpc{docKey: rpc{uriKey: c.uri}},
-			},
-		)
+		return c.pull()
 	}
 	return nil
+}
+
+func (c client) pull() error {
+	return c.send(
+		rpc{"id": diagnosticRequest, methodKey: "textDocument/diagnostic", paramsKey: rpc{docKey: rpc{uriKey: c.uri}}},
+	)
 }
 
 func (c client) reply(msg message, root string) error {
@@ -244,4 +268,23 @@ func render(items []diagnostic) string {
 		lines = append(lines, fmt.Sprintf("%d:%d %s", start.Line+1, start.Character+1, item.Message))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Some servers initially report no diagnostics while loading the workspace.
+// Keep listening for published diagnostics during the configured grace period.
+func (c client) settling() bool {
+	if c.spec.SettleMillis <= 0 {
+		return false
+	}
+	return c.deadline == nil || c.deadline(time.Now().Add(time.Duration(c.spec.SettleMillis)*time.Millisecond)) == nil
+}
+
+func (c client) report(msg message) ([]diagnostic, bool) {
+	if msg.Method == "textDocument/publishDiagnostics" && msg.Params.URI == c.uri {
+		return msg.Params.Diagnostics, true
+	}
+	if msg.Method == "" && msg.Error == nil && string(msg.ID) == "2" {
+		return msg.Result.Items, true
+	}
+	return nil, false
 }
