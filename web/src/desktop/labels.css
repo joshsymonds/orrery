@@ -1,7 +1,8 @@
 .desktop-labels { display: grid; gap: var(--o-space-8); padding: var(--o-space-8); }
 .desktop-labels small { display: block; color: var(--o-ink-2); font: var(--o-type-small); }
 .desktop-labels > div { display: flex; gap: var(--o-space-4); }
-.desktop-labels button[aria-pressed] {
+.desktop-labels .desktop-swatch {
+  background-color: var(--tab-swatch, transparent);
   width: var(--o-space-24); min-height: var(--o-space-24); border-radius: 50%;
   color: var(--o-surface-page); padding: 0;
 }

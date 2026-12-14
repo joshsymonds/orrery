@@ -4,13 +4,12 @@ import type { Clients } from "../actions";
 import { parseRoute } from "../magnum/route";
 import { RenameField } from "../renamefield";
 import type { Row } from "../rows";
+import accents from "./accents.json";
 import type { AppInputs, ViewContext } from "./context";
 import { appId, version, type DesktopBridge, type Tab, type Target, type Workspace } from "./contracts";
 
-const palette = {
-  None: null, Rose: "#fb8caa", Amber: "#ffbd72", Mint: "#64dcb6",
-  Sky: "#79b9ff", Iris: "#bb98ff", Pink: "#ee8adc",
-};
+// The desktop study's accent tokens are also the values stored on a tab.
+const palette = { None: null, ...accents };
 
 export function renameable(row: Row): boolean {
   return row.kind === "pane" ? row.archiveKind === "session" : row.archiveKind === "headless";
@@ -191,7 +190,8 @@ export function DesktopLabels({ title, tab, edit, rename }: Props) {
       <small>Tab color</small>
       <div>{Object.entries(palette).map(([name, accent]) =>
         <button key={name} type="button" disabled={saving} title={name} aria-label={name}
-          aria-pressed={accent === tab.accent} style={{ backgroundColor: accent ?? "transparent" }}
+          aria-pressed={accent === tab.accent} class="desktop-swatch"
+          style={{ "--tab-swatch": accent }}
           onClick={() => void save({ accent })}>{accent === tab.accent ? "✓" : accent ? "" : "×"}</button>)}</div>
       {rename && <button type="button" disabled={saving} onClick={() => {
         setNote("");
