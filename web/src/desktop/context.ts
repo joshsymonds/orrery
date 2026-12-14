@@ -1,0 +1,39 @@
+import { createContext, type ComponentChildren } from "preact";
+import type { WriteOutcome } from "../accountswrite";
+import type { SendOutcome } from "../actions";
+import type { App } from "../app";
+import type { MagnumRoute } from "../magnum/route";
+import type { Row } from "../rows";
+import type { DesktopBridge, Pane, Tab, WindowState } from "./contracts";
+import type { ComposerOwner } from "./focus";
+
+export type AppInputs = Parameters<typeof App>[0];
+export interface MagnumProviders {
+  field?: (route: MagnumRoute, pane: Pane) => ComponentChildren;
+  timeline?: (route: MagnumRoute, pane: Pane) => ComponentChildren;
+  conversation?: (route: MagnumRoute, pane: Pane) => ComponentChildren;
+  work?: (route: MagnumRoute, pane: Pane) => ComponentChildren;
+}
+export interface DesktopSession {
+  bridge: DesktopBridge;
+  magnum?: MagnumProviders;
+}
+export type Delivery =
+  | { phase: "sending" | "failed" | "unknown"; promptId: string }
+  | { phase: "accepted"; promptId: string; receipt: SendOutcome };
+
+// Scoped to a retained App instance. Hidden copies still receive live inputs.
+export interface ViewContext extends DesktopSession {
+  app: AppInputs;
+  window: WindowState;
+  tab: Tab;
+  pane: Pane;
+  owner: ComposerOwner | null;
+  history: Pick<History, "back" | "forward"> & Required<Pick<AppInputs, "address" | "onAddress">>;
+  onRename(row: Row, title: string, outcome: WriteOutcome<unknown>): void;
+  onDelivery(event: Delivery): void;
+  onReading(anchor: Pane["anchor"]): void;
+  onDraft(text: string): void;
+  retained: ComponentChildren;
+}
+export const DesktopContext = createContext<ViewContext | null>(null);
