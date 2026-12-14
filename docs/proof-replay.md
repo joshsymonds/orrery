@@ -67,3 +67,39 @@ For changed Go scope, inspect the dispatcher's selected lint and race packages. 
 The partial case adds a local limit package imported by Core. Retry repairs Agent. Three further matched cases exercise integration, an unrelated advance of the private origin and a changed limit that breaks Core. The production stage driver receives the previous Core observation and new discovery. Its selection ledger, application adapter and scheduler queue are test ports. The adapter checks scripted decisions with the production applicability rules. The daemon executes fresh work using its own private SQLite store and controlled local capacity. For retained work the oracle checks the current processes separately, then joins the verified partial link and compares the complete member set. No old process is relabelled with a new revision.
 
 Read the external cost rows in the printed column order. Positive deltas are increases. Runner starts count command trees, duplicate members count repeated results, and overhead starts include selection and the candidate daemon. The daemon envelope includes the dispatcher and runners. Subtract nested runner wall and CPU once before summing. Bash reports millisecond precision and GNU time supplies peak RSS on the candidate side. Failure time is a subset. The model column counts scripted applicability, selection and review calls. The separate scripted capacity admission appears in the grant log. Queue plus dispatch measures offer through physical start at the FIFO and overlaps daemon overhead. Baseline commands start directly. Queue time alone is unknown under driven time. Builds, fixture setup, cache priming and in-process test logic are outside the measured windows. These numbers describe this local reduction only. They give no estimate for historical runs, live capacity or model latency.
+
+## Private release replay
+
+Run from the worktree root on a Linux host that permits user namespaces.
+
+```sh
+scripts/in-devenv -c 'set -o pipefail; go test -tags sqlite_preupdate_hook,libsqlite3,proofreplay -count=1 -v -run '\''^TestProofRelease$'\'' ./internal/integration | awk '\''{print} /^--- PASS: TestProofRelease \(/{ok=1} END{exit !ok}'\'''
+```
+
+The shell supplies the locked Bubblewrap executable and its digest through
+`PROOF_REPLAY_BWRAP` and `PROOF_REPLAY_BWRAP_SHA256`. The fixture maps those
+values into the proof host for the production isolation probe.
+
+Read the source revision beside each private candidate. The historical cases
+use the audited reductions for c023e562a (missing clearTimeout) and b6107ba48
+(fleetCommand before extraction). Compare the isolated command diagnostics
+with the independent process journal and its per-obligation run links. A
+nonzero exit alone cannot establish either defect. The origin lines come
+from Git directly. The stale push control advances main to a different
+ancestor of the repair so ancestry alone would permit publication.
+
+Follow each R1 stage from the candidate and input digest to its stored run,
+capture hash, inner exit and verdict. The fixture controls model decisions,
+placement and stage resolution. A replay-only adapter calls the interpreter's
+release and composition routines. The real daemon runs the configured
+checks against private trees, and the release step pushes to private origins.
+
+In combined, the producer fast-forwards and the reader crosses a conflict
+round, integration, main sync and an edited release merge. Look for withheld
+regression and solution proof, then a launch refusal with unchanged HEAD.
+Both local claims pass. Comparing the delivered files from each repository
+fails and the Director records needs_work. Compare the interaction runs
+and snapshot after republication with those before repair. Only the current
+Director can fulfill R1 on the fresh vector. Regression is due at green,
+while fulfillment selects the claim phase. The separate clean merge shows
+a failed after-release check retained alongside the published revision.
