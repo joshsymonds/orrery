@@ -143,3 +143,23 @@ func (b *gateBusy) Release(_ context.Context, fence *wire.Fence, id string) (err
 	}
 	return nil
 }
+
+// A controller-local marker cannot satisfy the destination handshake.
+func (b *gateBusy) bootstrapHeld(fence *wire.Fence) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	digest, err := messageDigest(fence)
+	if err != nil {
+		return false
+	}
+	path, err := b.path(fence, bootstrapID(digest))
+	if err != nil {
+		return false
+	}
+	file, err := openMarker(path)
+	if err != nil {
+		return false
+	}
+	locked := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	return file.Close() == nil && errors.Is(locked, unix.EWOULDBLOCK)
+}

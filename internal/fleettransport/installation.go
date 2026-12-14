@@ -1,10 +1,20 @@
 package fleettransport
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
 // BindingBuilder resolves authenticated source for this exact binding on
@@ -47,5 +57,200 @@ func (selectBuilder BindingBuilder) PerExecution() BuildFunc[Blobs] {
 			return plan, blobs, fmt.Errorf("build origin source: %w", err)
 		}
 		return plan, blobs, nil
+	}
+}
+
+// EvidenceStream is an already authenticated private service exchange on
+// existing reach. Peer comes from the transport, never from the payload.
+// Close must interrupt pending I/O. Each stream carries exactly one read.
+type EvidenceStream interface {
+	io.ReadWriteCloser
+	Peer() (fleet.Authority, bool)
+}
+
+// Keep the private intent codec (including gob and absolute paths) off the
+// connection. Record bodies are protobuf oneofs and must round trip losslessly.
+type evidenceReply struct {
+	Challenge   []byte              `json:"challenge"`
+	Binding     string              `json:"binding"`
+	Class       string              `json:"class"`
+	Route       string              `json:"route"`
+	Files       []string            `json:"files"`
+	Cancel      bool                `json:"cancel"`
+	ReceiptHash string              `json:"receiptHash"`
+	StagedHash  string              `json:"stagedHash"`
+	Evidence    []*fv.FleetEvidence `json:"evidence"`
+	Pins        []*fv.FleetPins     `json:"pins"`
+	Messages    [][]byte            `json:"messages"`
+}
+
+func evidenceMessages(in Intent) []proto.Message {
+	return []proto.Message{
+		in.Grant.Request,
+		in.Grant.Board,
+		in.Grant.Ruling,
+		in.Grant.Lease,
+		in.Grant.Attempt,
+		in.Plan.Fence,
+		in.Plan.Manifest,
+	}
+}
+
+func replyFor(read OwnerEvidence, challenge []byte) (evidenceReply, error) {
+	in := read.Intent
+	reply := evidenceReply{
+		Challenge: challenge,
+		Binding:   read.Binding,
+		Route:     in.Route.Name, Class: in.Route.Class,
+		Files:       in.Binding.Files,
+		Cancel:      in.CancelRequested,
+		ReceiptHash: in.Report.Status.GetReceiptSha256(),
+		Pins:        read.Pins,
+	}
+	messages := evidenceMessages(in)
+	if in.Staged != nil {
+		reply.StagedHash = in.Staged.ReceiptSHA256
+		reply.Evidence = in.Staged.Evidence
+		messages = append(messages, in.Staged.Receipt)
+	}
+	for _, record := range read.History.Records {
+		messages = append(messages, record)
+	}
+	for _, msg := range messages {
+		data, err := proto.Marshal(msg)
+		if err != nil {
+			return evidenceReply{}, errWorkerAuthority
+		}
+		reply.Messages = append(reply.Messages, data)
+	}
+	return reply, nil
+}
+
+func (r evidenceReply) read(key Key) (OwnerEvidence, error) {
+	in := Intent{
+		Grant: Grant{
+			new(fv.FleetRequest),
+			new(fv.FleetRecord),
+			new(fv.FleetRecord),
+			new(fv.FleetRecord),
+			new(fv.FleetRecord),
+		},
+		Plan:            Plan{Fence: new(wire.Fence), Manifest: new(wire.Manifest)},
+		Route:           fleet.Route{Name: r.Route, Class: r.Class},
+		CancelRequested: r.Cancel,
+		Binding:         fleet.Binding{Files: r.Files},
+		Report:          Report{Status: &wire.Status{ReceiptSha256: r.ReceiptHash}},
+	}
+	messages := evidenceMessages(in)
+	if r.StagedHash != "" {
+		in.Staged = &Staged{
+			Fence:         in.Plan.Fence,
+			Receipt:       new(wire.Receipt),
+			ReceiptSHA256: r.StagedHash,
+			Evidence:      r.Evidence,
+		}
+		messages = append(messages, in.Staged.Receipt)
+	}
+	if len(r.Messages) <= len(messages) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	history := fleet.History{Request: in.Grant.Request}
+	for len(messages) < len(r.Messages) {
+		record := new(fv.FleetRecord)
+		history.Records = append(history.Records, record)
+		messages = append(messages, record)
+	}
+	for i, msg := range messages {
+		if proto.Unmarshal(r.Messages[i], msg) != nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+	}
+	if ownerKey(in.Plan.Fence) != key {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	return OwnerEvidence{Binding: r.Binding, Intent: in, History: history, Pins: r.Pins}, nil
+}
+
+type evidenceRequest struct {
+	Request   string `json:"request"`
+	Attempt   string `json:"attempt"`
+	Challenge []byte `json:"challenge"`
+}
+
+func closeEvidence(ctx context.Context, stream EvidenceStream, result *error) func() {
+	var closeErr error
+	closeStream := sync.OnceFunc(func() { closeErr = stream.Close() })
+	stop := context.AfterFunc(ctx, closeStream)
+	return func() {
+		stop()
+		closeStream()
+		if closeErr != nil {
+			*result = errWorkerAuthority
+		}
+	}
+}
+
+// ServeOwnerRead answers one private request from the destination bound to
+// this connection. It does not accept work, journal mutations or policy.
+func (c *JournalController) ServeOwnerRead(ctx context.Context, stream EvidenceStream) (result error) {
+	if stream == nil {
+		return errWorkerAuthority
+	}
+	defer closeEvidence(ctx, stream, &result)()
+	var request evidenceRequest
+	if json.NewDecoder(io.LimitReader(stream, MaxFrameBytes)).Decode(&request) != nil ||
+		len(request.Challenge) != sha256.Size {
+		return errWorkerAuthority
+	}
+	read, err := c.OwnerSource(stream.Peer)(ctx, Key{request.Request, request.Attempt})
+	if err != nil {
+		return errWorkerAuthority
+	}
+	reply, err := replyFor(read, request.Challenge)
+	if err != nil || json.NewEncoder(stream).Encode(reply) != nil {
+		return errWorkerAuthority
+	}
+	return nil
+}
+
+func validController(host fleet.Authority) bool {
+	return host.Controller && !host.Worker && host.Name != "" && host.Mapping != "" && host.BootID != "" &&
+		host.Machine.GetMachineId() != "" && host.Machine.GetIncarnation() != ""
+}
+
+// ControllerSource reads on a private controller-authenticated stream for
+// each check. A lost, redirected or replayed response confers no authority.
+func ControllerSource(
+	controller fleet.Authority,
+	connect func(context.Context) (EvidenceStream, error),
+) EvidenceSource {
+	controller = controller.Snapshot()
+	return func(ctx context.Context, key Key) (read OwnerEvidence, result error) {
+		if !validController(controller) || connect == nil ||
+			ctx.Err() != nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		stream, err := connect(ctx)
+		if err != nil || stream == nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		defer closeEvidence(ctx, stream, &result)()
+		peer, ok := stream.Peer()
+		request := evidenceRequest{key.RequestID, key.AttemptID, make([]byte, sha256.Size)}
+		if !ok || !sameOwner(controller, peer) {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		if _, err = rand.Read(request.Challenge); err != nil || json.NewEncoder(stream).Encode(request) != nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		var reply evidenceReply
+		if json.NewDecoder(stream).Decode(&reply) != nil || !bytes.Equal(reply.Challenge, request.Challenge) {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		peer, ok = stream.Peer()
+		if !ok || !sameOwner(controller, peer) || ctx.Err() != nil {
+			return OwnerEvidence{}, errWorkerAuthority
+		}
+		return reply.read(key)
 	}
 }

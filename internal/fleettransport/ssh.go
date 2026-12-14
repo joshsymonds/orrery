@@ -3,12 +3,20 @@ package fleettransport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
 var sshBinding = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.:-]*$`)
@@ -134,4 +142,170 @@ func (l *sessionLink) provide(ctx context.Context, image *os.File, binding Owner
 		}
 		return nil
 	})
+}
+
+// SSHOwner uses the same strict SSH client, alias and protected socket as
+// execution. This control path carries no authority or project commands.
+type SSHOwner struct {
+	Executable, Host  string
+	AuthenticatedPeer func() (fleet.Authority, bool)
+}
+
+func (s SSHOwner) matchesEndpoint(endpoint Endpoint) bool {
+	if endpoint.Local || endpoint.SSHHost != s.Host || s.AuthenticatedPeer == nil {
+		return false
+	}
+	peer, ok := s.AuthenticatedPeer()
+	return ok && sameOwner(endpoint.Worker, peer)
+}
+
+const ownerPrefix = "OWN1"
+
+const remoteControl = `cd / && exec python3 -I -S -c '
+import os, socket, stat, sys
+root = os.path.expanduser("~/.local/state/orrery/fleet-owner/owner")
+if os.path.realpath(root) != root:
+    sys.exit(1)
+os.chdir(root)
+st = os.stat(".")
+if st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) != 0o700:
+    sys.exit(1)
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as owner:
+    owner.connect("session")
+    owner.sendall(sys.stdin.buffer.read())
+    while True:
+        data = owner.recv(65536)
+        if not data:
+            break
+        sys.stdout.buffer.write(data)
+'`
+
+type ownerReply struct {
+	Binding      string             `json:"binding"`
+	Protocol     uint32             `json:"protocol"`
+	Transport    uint32             `json:"transport"`
+	Features     *fv.FleetFeatures  `json:"features"`
+	Observed     time.Time          `json:"observed"`
+	Until        time.Time          `json:"until"`
+	AsOf         time.Time          `json:"asOf"`
+	Helper       *fv.FleetComponent `json:"helper"`
+	Runner       *fv.FleetComponent `json:"runner"`
+	Capabilities *fv.FleetComponent `json:"capabilities"`
+	Policy       *fv.FleetComponent `json:"policy"`
+}
+
+func statusBinding(host fleet.Authority) string {
+	return outputSHA(fmt.Appendf(nil, "%q %q %q %q %q %q %q %q %t %t %t", host.Name, host.Mapping, host.BootID,
+		host.Machine.GetMachineId(), host.Machine.GetIncarnation(), host.DeviceIDs, host.Resources, host.LaunchedClass,
+		host.Controller, host.Worker, host.OriginPC))
+}
+
+func statusReply(status fleet.OwnerStatus) ownerReply {
+	peer, pins := status.Peer, status.Installed
+	return ownerReply{Binding: statusBinding(status.Authority), Protocol: status.WorkerProtocol,
+		Transport: peer.Transport, Features: peer.Features, Observed: peer.Freshness.ObservedAt,
+		Until: peer.Freshness.ValidUntil, AsOf: peer.AsOf, Helper: pins.Helper, Runner: pins.Runner,
+		Capabilities: pins.Capabilities, Policy: pins.Policy}
+}
+
+type ownerCall struct {
+	Fence   *wire.Fence `json:"fence"`
+	Acquire string      `json:"acquire"`
+	Release string      `json:"release"`
+}
+
+func (s *OwnerService) control(ctx context.Context, file *os.File) {
+	peer, err := unix.GetsockoptUcred(int(file.Fd()), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	if err != nil || int(peer.Uid) != os.Geteuid() {
+		return
+	}
+	var call ownerCall
+	if json.NewDecoder(io.LimitReader(file, MaxFrameBytes)).Decode(&call) != nil {
+		return
+	}
+	switch {
+	case call.Acquire != "" && call.Release == "":
+		err = s.Acquire(ctx, call.Fence, call.Acquire)
+	case call.Release != "" && call.Acquire == "":
+		err = s.Release(ctx, call.Fence, call.Release)
+	case call.Fence != nil || call.Acquire != "" || call.Release != "":
+		return
+	}
+	if err != nil {
+		return
+	}
+	status, err := s.Owner(ctx)
+	if err != nil || json.NewEncoder(file).Encode(statusReply(status)) != nil {
+		return
+	}
+}
+
+func (s SSHOwner) call(ctx context.Context, call ownerCall) (fleet.OwnerStatus, error) {
+	if s.AuthenticatedPeer == nil || !sshBinding.MatchString(s.Host) {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	host, ok := s.AuthenticatedPeer()
+	if !ok || !host.Worker || host.Controller || host.Mapping == "" || host.BootID == "" {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	routes := workerRoutes{LinkConfig{SSHExecutable: s.Executable}}
+	cmd, err := routes.ssh(ctx, s.Host)
+	if err != nil {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	defer cmd.ExtraFiles[0].Close()
+	cmd.Args[len(cmd.Args)-1] = remoteControl
+	cmd.Dir = "/"
+	var buf bytes.Buffer
+	buf.WriteString(ownerPrefix)
+	if json.NewEncoder(&buf).Encode(call) != nil {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	cmd.Stdin = &buf
+	out, err := cmd.Output()
+	if err != nil {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	return s.response(host, out)
+}
+
+func (s SSHOwner) response(host fleet.Authority, out []byte) (fleet.OwnerStatus, error) {
+	var reply ownerReply
+	current, ok := s.AuthenticatedPeer()
+	if !ok || !sameOwner(host, current) || json.Unmarshal(out, &reply) != nil {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	if reply.Binding != statusBinding(host) || reply.Protocol != ProtocolVersion {
+		return fleet.OwnerStatus{}, errRoute
+	}
+	return fleet.OwnerStatus{
+		Authority:      host.Snapshot(),
+		Recovered:      true,
+		WorkerProtocol: reply.Protocol,
+		Installed: fleet.ExecutionPins{
+			Helper:       reply.Helper,
+			Runner:       reply.Runner,
+			Capabilities: reply.Capabilities,
+			Policy:       reply.Policy,
+		},
+		Peer: fleet.Peer{Transport: reply.Transport, Features: reply.Features, AsOf: reply.AsOf,
+			Freshness: fleet.Freshness{Authenticated: true, ObservedAt: reply.Observed, ValidUntil: reply.Until}},
+	}, nil
+}
+
+// Owner reads the current recovered service over authorized reach.
+func (s SSHOwner) Owner(ctx context.Context) (fleet.OwnerStatus, error) {
+	return s.call(ctx, ownerCall{})
+}
+
+// Acquire protects the destination before distributing the sealed helper.
+func (s SSHOwner) Acquire(ctx context.Context, fence *wire.Fence, id string) error {
+	_, err := s.call(ctx, ownerCall{Fence: fence, Acquire: id})
+	return err
+}
+
+// Release requires the destination's durable cleanup receipt.
+func (s SSHOwner) Release(ctx context.Context, fence *wire.Fence, id string) error {
+	_, err := s.call(ctx, ownerCall{Fence: fence, Release: id})
+	return err
 }

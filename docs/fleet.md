@@ -1126,3 +1126,43 @@ They cannot grant access. Provider effects require external protected slot autho
 with independent verification of destruction. Exercise approval and proof inputs are separately installed and
 optional for ordinary commands. These contracts install no credentials, owners or provider access. Managed
 executor construction refuses until the binder and authenticated source resolver are wired through.
+
+### Running the destination owner
+
+Run `fleetinstall.WorkerInstallation.Recover` once under the lifetime of the authorized worker service.
+Supply a physical mode-0700 private root (for SSH, `~/.local/state/orrery/fleet-owner`), a live local probe,
+the clock, site policy and an independent installation reader and sampler. Pin machine incarnation, kernel
+boot, mapping, helper, isolation runner, capabilities and policy. Provision the offline export, delegated
+cgroup scope, private cache and working space before service startup. Keep these bindings and the ownership
+records, markers and receipts outside job mounts. Recovery locks the root and reopens ownership before the
+service exposes status or accepts a session. Leave a failed recovery unavailable and preserve its files.
+
+The fixed remote node uses its service context and rereads local identity and controller authentication on
+each heartbeat. A revoked binding withdraws execution support. The controller form never starts an owner.
+Run the same destination service independently on authorized agentless capacity without installing a node.
+For a local handoff use `Destination.BindOwner`. For SSH use `fleetinstall.BindSSH` with the authorized
+inventory endpoint and its probe. The strict SSH client reads status and acquires bootstrap protection on
+the same private destination socket before the sealed helper transfer. The owner verifies the bootstrap
+lock at handoff. A distinct attempt marker remains through collection. Bootstrap release requires the
+matching durable cleanup receipt.
+
+### Independent controller reads
+
+The private installation must supply a controller-authenticated `ControllerLink` over existing authorized
+reach. Its `Peer` reports the current pinned controller without dialing. Each `Exchange` provides a fresh
+connected duplex stream paired with `JournalController.ServeOwnerRead` on the ordinary managed controller.
+Both ends obtain the peer binding from the authenticated transport. Never open a listener or forward a
+credential to provide this. The controller reads the private intent and journal for the fenced occurrence,
+checks current reach against the authenticated worker, and returns the decision with a fresh challenge.
+The worker checks it against its own measurement and policy for each operation. A challenge alone proves
+no identity. Neither the helper stream nor the shared node relay can supply this authority.
+
+The repository does not provision that private channel. The node flags in `cmd/orrery/node.go` provide a
+shared relay secret or a local sessions socket. The SSH bootstrap in `internal/fleettransport/ssh.go` has
+only session and marker access. Neither supplies a separately authenticated controller peer and journal
+stream. Without the installed bindings the node remains read-only. External availability is unverified.
+
+After a disconnect restore the same roots, service identity and private link. Reopen the original controller
+journal and intent store, then reconcile the pending key against the recovered owner. Observe an existing
+scope or recover its receipt. Keep unresolved ownership and busy protection when authentication or the link
+fails. A restart, heartbeat or failed read never authorizes a second launch or a release.

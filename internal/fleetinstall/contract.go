@@ -76,6 +76,8 @@ func (d Destination) Status(ctx context.Context) (fleet.Authority, fleet.Executi
 
 func (d Destination) complete() bool {
 	a := d.Authority
-	return !Missing(a.Clock) && !Missing(a.Journal) && !Missing(a.Site) && a.Lookup != nil && a.Sample != nil &&
-		!Missing(d.Owner) && d.Installed != nil
+	source := a.Evidence != nil || !Missing(a.Journal) && a.Lookup != nil
+	return source && !Missing(a.Clock) && !Missing(a.Site) && a.Sample != nil &&
+		!Missing(d.Owner) &&
+		d.Installed != nil
 }

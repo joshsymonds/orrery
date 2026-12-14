@@ -29,6 +29,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -61,11 +62,11 @@ const reportTimeout = 10 * time.Second
 // leaves every seam zero.
 type nodeConfig struct {
 	// Provided only by a local installation with a recovered destination owner.
-	executor   fleetagent.Executor
-	server     tmuxctl.Server
-	controller string
-	relay      string
-	secretFile string
+	installation *fleetinstall.WorkerInstallation
+	server       tmuxctl.Server
+	controller   string
+	relay        string
+	secretFile   string
 	// sessionSocket is the absolute path of the controller's sessions.sock, which the controller form dials directly.
 	// Empty is the remote form, which forwards its own sessions.sock to relay.
 	sessionSocket string
@@ -248,7 +249,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return errors.Join(err, local.close())
 	}
-	reports, err := nodeReports(cfg, host, local.fleet, stateDir, logger)
+	reports, err := nodeReports(ctx, cfg, host, local.fleet, stateDir, logger)
 	if err != nil {
 		return errors.Join(err, local.close())
 	}
@@ -282,6 +283,7 @@ func nodeName(cfg nodeConfig) (string, error) {
 // and state of the host's filesystem, which is the root of the machine unless a test sets one. It fails when the
 // node's name cannot be read.
 func nodeReports(
+	ctx context.Context,
 	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
 	name, err := nodeName(cfg)
@@ -328,7 +330,7 @@ func nodeReports(
 		Now:        now,
 		HostStatus: hostStatus,
 		Readings:   nodeReadings(cfg, name, now),
-		Executor:   cfg.executor,
+		Executor:   cfg.nodeOwner(ctx, name, logger),
 	}, nil
 }
 
