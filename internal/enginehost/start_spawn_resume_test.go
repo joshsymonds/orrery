@@ -227,6 +227,7 @@ func TestStartSpawnAnswerOrder(t *testing.T) {
 	work := &fleetv1.Work{Id: "first"}
 	answer := &startSpawnOutcome{result: &fleetv1.Result{Id: work.GetId(), Detail: startSpawnAnswer}}
 	t.Run("both-ready", func(t *testing.T) {
+		t.Parallel()
 		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
 		k.events <- startSpawnEvent{work: work}
 		k.events <- startSpawnEvent{outcome: answer}
@@ -235,6 +236,7 @@ func TestStartSpawnAnswerOrder(t *testing.T) {
 		}
 	})
 	t.Run("premature-return", func(t *testing.T) {
+		t.Parallel()
 		k := startSpawnKeeper{events: make(chan startSpawnEvent, 2)}
 		refusal := &startSpawnOutcome{err: context.Canceled}
 		k.events <- startSpawnEvent{outcome: refusal}
