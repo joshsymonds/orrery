@@ -289,3 +289,47 @@ the actor, and uses Appender with the existing request, decision and result reco
 Recovery starts a separate request with the affected consumers, attempt, generation
 and observations. An unavailable judge returns ErrUnavailable and no proposal. Missing
 or invalid answers grant no credit. These interfaces activate no workflow or remote write.
+
+## Staged witness review
+
+The pinned task, amendment and integration workflows still use their original reproduction
+ordering and rulings. In particular a legacy note about a passing reproduction can accompany
+a green run. A note grants no credit on the staged path. Nothing here starts a run, changes
+a Plan or selects work.
+
+For the staged adapters, supply a `proof.WitnessBatch` with the complete authorized set of
+primary and additional receivers, including applied task versions and tries. Use the current
+store fence, actor and scope. Call `ReviewTask`, `ReviewAmendment` or `ReviewIntegration`.
+The caller loads the active expectation, attempt, manifest, observation and any applicability
+result at that fence, plus the prior review result when replacing one. A new observation or
+an existing candidate run alone settles nothing.
+
+1. Use `compose.Overlay` on the execution host with the exact pre-fix and candidate commits.
+   Inspect that commit with `compose.InspectOverlay`. It reads the literal paths and all
+   actual changes, including unexpected ones. The inventory holds all three tree identities,
+   modes, Git objects, blob digests and the overlay diff. Use `proof.RecordOverlay` before
+   digesting and filing the physical manifest. A request can be absent, unchanged or deleted.
+   None of those operations injects a test. The reviewer inspects the diff for solution code
+   and weakened assertions.
+2. For each phase, attach authenticated report bytes and their output reference. The collector
+   sets Current and Complete from attempt provenance and terminal status. A timeout with partial
+   output is incomplete. Put the exact named target (for example `retries=1`) in the expectation
+   assertion and the observed token in the corresponding member's reason and linked report.
+   Match the witness, member, artifact, run, size and digest. The judge evaluates relevance,
+   including whether the named failure actually demonstrates the defect. Skips, missing members,
+   untrusted reports and unrelated failures cannot stand in for that demonstration.
+3. A defect requires a failed baseline execution and a successful assertion about the failure.
+   The candidate must pass the matching test with the target value. Direct evidence compares
+   successful measurements on the unmodified base and the candidate. An explicit absence check
+   proves only absence. An already satisfied claim needs passing observations. A preservation
+   control also names the baseline expectation record of its independently proven delta via
+   `DeltaExpectationID`.
+4. Only a committed assessment with `BaselineReady` permits solution green. Even a previously
+   recorded candidate is judged only after every baseline qualifies. `Green` requires every
+   matching candidate judgment. Each phase files its own request, decision and result with
+   the actor, reasons, observation, expectation and member citations. A contradictory result
+   stays blocking until the reviewer explicitly explains its resolution. A replacement
+   supersedes the old result without erasing it. Recovery requests identify the affected
+   consumer and attempt generation. They can call for more observation or repair under existing
+   authority. Planned proof changes remain with the Director or Orchestrator and older work
+   keeps its amendment authority.
