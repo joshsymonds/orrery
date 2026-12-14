@@ -320,13 +320,16 @@ func stdinBefore(t *testing.T, dir, later string) bool {
 	if err != nil {
 		t.Fatalf("read fake stdin log: %v", err)
 	}
-	denied := false
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.Contains(line, `"behavior":"deny"`) && strings.Contains(line, ownerSpokeMessage) {
-			denied = true
-		}
+	denied := 0
+	for i, line := range strings.Split(string(data), "\n") {
 		if strings.Contains(line, later) {
-			return denied
+			if isInterrupt(line) {
+				t.Logf("fake stdin lines: owner-spoke denial=%d, received interrupt=%d", denied, i+1)
+			}
+			return denied > 0 && denied < i+1
+		}
+		if strings.Contains(line, `"behavior":"deny"`) && strings.Contains(line, ownerSpokeMessage) {
+			denied = i + 1
 		}
 	}
 	return false
@@ -380,6 +383,9 @@ func TestInterruptWhileARequestIsOpenDeniesIt(t *testing.T) {
 	}
 	waitHistory(t, engineOf(m), path, id, "the denied reply block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake denied 1")
+	})
+	waitUntil(t, engineOf(m), "the fake receives the interrupt", func() bool {
+		return interruptsWritten(t, dir) > 0
 	})
 	if !stdinBefore(t, dir, `"subtype":"interrupt"`) {
 		t.Fatalf("the request was not denied with the owner-spoke message before the interrupt was written")
