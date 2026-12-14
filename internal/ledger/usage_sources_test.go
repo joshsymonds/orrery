@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/gateway"
@@ -377,6 +378,47 @@ func TestUsageSourcesLedger(t *testing.T) {
 			t.Fatalf("inherited before duration change: %+v", inv)
 		}
 		t.Log("primary 5h rejected -> 7d status-only allowed, no inherited fraction or limited bit")
+	})
+	t.Run("DurationOnlyChange", func(t *testing.T) {
+		l := observations(t)
+		old := common
+		old.DurationSeconds = new(int64(18000))
+		old.ResetsAt = time.Unix(100, 0)
+		old.Status = "rejected"
+		old.Limited = new(true)
+		l.limit(t, "A", 10, old)
+		windows := l.inventory(t).Windows
+		if len(windows) != 1 {
+			t.Fatalf("expected one initial window: %+v", windows)
+		}
+		w := windows[0]
+		if w.Claim != "primary" || w.DurationSeconds == nil || *w.DurationSeconds != 18000 ||
+			w.Utilization == nil || *w.Utilization != 0.18 || w.UtilizationObservedAt == nil || *w.UtilizationObservedAt != 10 ||
+			w.ResetAt == nil || *w.ResetAt != 100 || w.PeriodKey != "100" ||
+			w.Status == nil || *w.Status != "rejected" || w.Limited == nil || !*w.Limited {
+			t.Fatalf("unexpected initial window: %+v", w)
+		}
+		l.limit(t, "A", 20, session.RateLimit{
+			Kind: "codex-primary-10080m", Slot: "primary", QuotaKey: first, DurationSeconds: new(int64(604800)),
+		})
+		l.reopen(t)
+		checkReplacement := func() {
+			t.Helper()
+			windows := l.inventory(t).Windows
+			if len(windows) != 1 {
+				t.Fatalf("expected one replacement window: %+v", windows)
+			}
+			w := windows[0]
+			if w.Key != string(first) || w.Claim != "primary" || w.ObservedAt == nil || *w.ObservedAt != 20 ||
+				w.UpdatedAt != 20 || w.DurationSeconds == nil || *w.DurationSeconds != 604800 ||
+				w.Utilization != nil || w.UtilizationObservedAt != nil || w.ResetAt != nil || w.PeriodKey != "" ||
+				w.Status != nil || w.Limited != nil {
+				t.Fatalf("unexpected duration-only replacement: %+v", w)
+			}
+		}
+		checkReplacement()
+		l.limit(t, "A", 10, old)
+		checkReplacement()
 	})
 	t.Run("Withdrawal", func(t *testing.T) {
 		l := observations(t)

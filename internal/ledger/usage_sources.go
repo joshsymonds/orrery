@@ -384,7 +384,8 @@ func sampleWindow(src UsageSource, id int64, claim Claim) UsageWindow {
 func observeIn(ctx context.Context, tx *sql.Tx, pathInfo Attribution, at, id int64, raw Claim) error {
 	claim := usageClaim(raw)
 	if claim.Slot == "" ||
-		(claim.Utilization == nil && claim.Reset == nil && claim.Status == "" && claim.Limited == nil) {
+		(claim.DurationSeconds == nil && claim.Utilization == nil && claim.Reset == nil &&
+			claim.Status == "" && claim.Limited == nil) {
 		return nil
 	}
 	src, err := observationSource(ctx, tx, pathInfo, claim.Provider, at, id)
