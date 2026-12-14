@@ -1,0 +1,77 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { appId, version, type Command, type HostEvent, type Workspace } from "../web/src/desktop/contracts";
+import { Authority, allowedResource, serviceOrigin } from "./authority";
+import { Windows } from "./windows";
+
+const profile = { service: "https://service.test", profile: "work" };
+const envelope = { ...profile, version, appId, window: "a", request: "one" } as const;
+
+test("DesktopHost top level authority", () => {
+  const sender = { ...profile, window: "a", origin: profile.service, authorized: true, topLevel: true };
+  const ledger = new Authority();
+  const command = { ...envelope, kind: "close" };
+  for (const patch of [{ authorized: false }, { topLevel: false }, { window: "other" },
+    { origin: "https://foreign.test" }, { profile: "private" }]) {
+    assert.equal(ledger.admit({ ...sender, ...patch }, command), false);
+  }
+  assert.equal(ledger.admit(sender, { ...command, path: "/tmp" }), false);
+  assert.ok(ledger.admit(sender, command));
+  assert.equal(ledger.admit(sender, command), false);
+});
+
+test("DesktopHost rejected navigation", () => {
+  const site = serviceOrigin(profile.service);
+  assert.equal(serviceOrigin("http://127.0.0.1:3000/"), "http://127.0.0.1:3000");
+  assert.ok(allowedResource(site, site + "/#field", "mainFrame"));
+  assert.ok(allowedResource(site, site + "/main.js", "script"));
+  assert.equal(allowedResource(site, site, "subFrame"), false);
+  for (const url of ["https://service.test.evil", "https://user@service.test", site + "/redirect",
+    site + "/?secret", "http://service.test", "file:///tmp", "blob:https://service.test/x", "javascript:void(0)"]) {
+    assert.equal(allowedResource(site, url, "mainFrame"), false);
+  }
+  assert.throws(() => serviceOrigin("https://user:password@service.test"));
+  assert.throws(() => serviceOrigin("http://service.test"));
+});
+
+test("DesktopHost stale window transfer", async () => {
+  const tab = { id: "t", copy: "c", label: null, accent: null, divider: 0.5, selectedPane: "p",
+    panes: [{ id: "p", target: { kind: "inbox" }, draft: "private", source: "desktop", opacity: 0.5,
+      anchor: null, availability: "ready" }] } as const;
+  let state: Workspace = { ...profile, version, appId, revision: 1, windows: [
+    { id: "a", tabs: [{ ...tab, panes: [...tab.panes] }], pins: [], selected: "t", recent: [] },
+    { id: "b", tabs: [], pins: [], selected: null, recent: [] },
+  ] };
+  const events: HostEvent[] = [];
+  const client = { send(e: HostEvent) { events.push(e); }, close() {}, title() {}, focus() {}, focused: () => false };
+  const host = new Windows({
+    async read() { return state; },
+    async compareAndSwap(_, expected, next) {
+      assert.equal(expected, state.revision);
+      state = next;
+      return { result: "committed", state };
+    },
+  }, profile, () => {});
+  await host.start();
+  let request = 0;
+  const bound = host.bind(client, () => true);
+  const send = (c: Command) => bound.dispatch({ ...profile, window: c.window, origin: profile.service,
+    authorized: true, topLevel: true }, { ...c, request: String(++request) });
+  const hello = { ...envelope, kind: "hello", requested: ["transfer"] } as const;
+  await send({ ...hello, requested: [...hello.requested] });
+  const transfer = { ...envelope, kind: "transfer", transfer: "move", tab: "t", destination: "b", revision: 1 } as const;
+  assert.equal((await send(transfer)).kind, "ok");
+  await send({ ...hello, requested: [...hello.requested], window: "b" });
+  assert.ok(events.some(e => e.kind === "deactivated" && e.window === "b"));
+  assert.ok(events.some(e => e.kind === "offer" && e.window === "b"));
+  const ack = { ...envelope, kind: "ack", transfer: "move", window: "b", decision: "accept" } as const;
+  assert.equal((await send({ ...ack, window: "a" })).kind, "refused");
+  await send({ ...envelope, kind: "update", revision: 1, next: state.windows[0] });
+  assert.equal((await send(ack)).kind, "cancelled");
+  assert.equal(state.windows[0].selected, "t");
+  assert.equal((await send({ ...transfer, revision: 2, transfer: "fresh" })).kind, "ok");
+  assert.equal((await send({ ...ack, transfer: "fresh" })).kind, "committed");
+  assert.equal(state.windows[0].tabs.length, 0);
+  assert.equal(state.windows[1].tabs[0].panes[0].draft, "private");
+  assert.equal((await send({ ...ack, transfer: "fresh" })).kind, "refused");
+});
