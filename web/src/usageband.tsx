@@ -91,7 +91,7 @@ function quotaNotice(view: QuotaView): string {
 
 function provenance(row: QuotaRowView): string {
   return row.sources.map((source) => [source.host && `host ${source.host}`, source.seat && `seat ${source.seat}`]
-    .filter(Boolean).join(" · ") || source.key).join(", ");
+    .filter(Boolean).join(" · ") || (row.kind === "source" ? source.key.slice(-8) : "")).filter(Boolean).join(", ");
 }
 
 function quotaName(row: QuotaRowView, view: QuotaView): string {
@@ -102,9 +102,7 @@ function quotaName(row: QuotaRowView, view: QuotaView): string {
       other.provider === row.provider && provenance(other) === source);
     return [provider, "Account unknown", source, (!source || duplicate) && row.sourceKey].filter(Boolean).join(" · ");
   }
-  const duplicate = view.rows.some((other) => other.kind === "account" && other.key !== row.key &&
-    other.provider === row.provider && other.label === row.label);
-  return [provider, row.label, (duplicate || !row.label) && row.accountKey].filter(Boolean).join(" · ");
+  return [provider, accountName(row, view)].join(" · ");
 }
 
 function markers(row: QuotaRowView): string {
@@ -128,7 +126,8 @@ function value(window: QuotaWindowView, detail: boolean): string {
 }
 
 export function quotaSummary(view: QuotaView): string {
-  return [quotaNotice(view), ...view.rows.map((row) => [quotaName(row, view),
+  if (view.rows.length && view.rows.every(row => row.kind === "source")) return [quotaNotice(view), "Unattributed readings"].filter(Boolean).join(" · ");
+  return [quotaNotice(view), ...view.rows.filter(row => row.kind === "account").map((row) => [quotaName(row, view),
     row.windows.map((window) => value(window, false)).join(" · "), markers(row)].filter(Boolean).join(" "))]
     .filter(Boolean).join("; ");
 }
@@ -146,33 +145,101 @@ function evidence(window: QuotaWindowView, now: number): JSX.Element | null {
   );
 }
 
-// Each meter owns its label and evidence. A provider slot's duration is never inferred from its place in the row.
-export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now: number; detail?: boolean }): JSX.Element {
+function accountName(row: Extract<QuotaRowView, { kind: "account" }>, view: QuotaView): string {
+  const duplicate = view.rows.some(other => other.kind === "account" && other.key !== row.key &&
+    other.provider === row.provider && other.label === row.label);
+  return [row.label, (duplicate || !row.label) && row.accountKey.slice(-8)].filter(Boolean).join(" · ");
+}
+
+function AccountBand({ view }: { view: QuotaView }): JSX.Element {
+  const accounts = view.rows.filter(row => row.kind === "account");
   return (
-    <span class={detail ? "quota-list detail" : "quota-list"}>
+    <span class="quota-list">
       {quotaNotice(view)}
-      {view.rows.map((row) => (
-        <span class="quota-row" key={row.key}>
-          <strong>{quotaName(row, view)}</strong>{" "}
-          <span class="quota-windows">
-            {row.windows.map((window, index) => {
-              const percent = quotaPercent(window);
-              const level = percent === null ? "" : window.limited ? "crit" : levelOf(percent);
-              const hue = window.claim === "7d_oi" ? "fb" : window.claim === "7d" || window.claim === "secondary" ? "d7" : "d5";
+      {Array.from(new Set(accounts.map(row => row.provider)), provider => {
+        const group = accounts.filter(row => row.provider === provider);
+        const claude = provider === "claude";
+        const claims = claude ? ["5h", "7d", "7d_oi"] : ["primary", "secondary"];
+        return (
+          <span key={provider} class={claude ? "quota-group" : "quota-group codex"}>
+            <span class="quota-head">
+              <span>{providerName(provider)}</span>
+              {claims.map((claim, i) => (
+                <span key={claim} class={windowHues[i]}>{claude ? ["5h", "7d", "Fable"][i] : ["Primary", "Secondary"][i]}</span>
+              ))}
+              <span>Resets</span>
+            </span>
+            {group.map(row => {
+              const windows = claims.map(claim => row.windows.find(w => w.claim === claim));
+              const reset = windows[claude ? 1 : 0]?.reset;
               return (
-                <span class={`quota-window uv ${hue} ${level}`} key={window.claim}>
-                  <span class="v">{!detail && index > 0 && " · "}{value(window, detail)}</span>
-                  {percent !== null && <span class="bar"><i style={{ width: `${percent}%` }} /></span>}
-                  {detail && evidence(window, now)}
+                <span class="quota-row" key={row.key}>
+                  <strong class={row.isDefault || row.current ? "active" : ""} title={quotaName(row, view)}>
+                    {accountName(row, view)}
+                    {markers(row) && <small>{markers(row)}</small>}
+                  </strong>
+                  {windows.map((w, i) => {
+                    if (!w) return <span key={claims[i]} class="quota-empty">—</span>;
+                    const percent = quotaPercent(w);
+                    const level = w.limited ? "crit" : percent === null ? "" : levelOf(percent);
+                    const duration = claude ? "" : w.label.split(" ")[1];
+                    const reading = percent !== null ? percent + "%" : w.freshness === "Expired" ? "Expired" :
+                      w.freshness === "No reading yet" ? "—" : w.status ?? "—";
+                    return (
+                      <span key={w.claim} class={`quota-window uv ${windowHues[i]} ${level}`} title={value(w, false)}>
+                        <span class="v">{duration && duration + " "}{reading}</span>
+                        {percent !== null && <span class="bar"><i style={{ width: `${percent}%` }} /></span>}
+                        {w.freshness === "Stale" && <small>Stale</small>}
+                      </span>
+                    );
+                  })}
+                  <span class="quota-reset">{typeof reset === "number" ? durationText(reset) : reset === "Expired" ? "Expired" : "—"}</span>
                 </span>
               );
             })}
           </span>
-          {markers(row) && <span> · {markers(row)}</span>}
-          {detail && row.kind === "account" && provenance(row) && <span>{provenance(row)}</span>}
-        </span>
-      ))}
+        );
+      })}
+      {!accounts.length && !!view.rows.length && <span>Unattributed readings ({view.rows.length})</span>}
     </span>
+  );
+}
+
+export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now: number; detail?: boolean }): JSX.Element {
+  if (!detail) return <AccountBand view={view} />;
+  const sources = view.rows.filter(row => row.kind === "source");
+  const renderRow = (row: QuotaRowView) => (
+    <span class="quota-row" key={row.key}>
+      <strong>{quotaName(row, view)}</strong>{" "}
+      <span class="quota-windows">
+        {row.windows.map((window) => {
+          const percent = quotaPercent(window);
+          const level = percent === null ? "" : window.limited ? "crit" : levelOf(percent);
+          const hue = window.claim === "7d_oi" ? "fb" : window.claim === "7d" || window.claim === "secondary" ? "d7" : "d5";
+          return (
+            <span class={`quota-window uv ${hue} ${level}`} key={window.claim}>
+              <span class="v">{value(window, true)}</span>
+              {percent !== null && <span class="bar"><i style={{ width: `${percent}%` }} /></span>}
+              {evidence(window, now)}
+            </span>
+          );
+        })}
+      </span>
+      {markers(row) && <span> · {markers(row)}</span>}
+      {row.kind === "account" && provenance(row) && <span>{provenance(row)}</span>}
+    </span>
+  );
+  return (
+    <div class="quota-list detail">
+      {quotaNotice(view)}
+      {view.rows.filter(row => row.kind === "account").map(renderRow)}
+      {sources.length > 0 && (
+        <details class="quota-sources">
+          <summary>Unattributed readings ({sources.length})</summary>
+          {sources.map(renderRow)}
+        </details>
+      )}
+    </div>
   );
 }
 

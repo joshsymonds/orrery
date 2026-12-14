@@ -14,7 +14,7 @@ import { UsageAccountSnapshot_SourceSchema } from "./gen/orrery/v1/usage_pb";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn } from "./testwait";
-import { UsageBand } from "./usageband";
+import { QuotaRows, UsageBand } from "./usageband";
 import { noUsage } from "./usagedata";
 import { bandRows } from "./usagemodel";
 import { UsagePopover } from "./usagepopover";
@@ -62,6 +62,27 @@ function page(t: TestContext) {
   return { root, get };
 }
 
+test("QuotaView: five accounts stay five when eleven paths lack identity", async (t) => {
+  const { root, get } = page(t);
+  const accounts = ["Max", "Studio", "Personal", "Team"].map(label => ({
+    ...max, label, accountKey: label, key: label as QuotaKey,
+  }));
+  const paths = Array.from({ length: 11 }, (_, i) => ({ ...source, key: String(i) as QuotaKey, sourceKey: String(i) }));
+  const quota: QuotaView = { mode: "Complete", rows: [...accounts, work, ...paths] };
+  await act(() => {
+    render(<>
+      <UsageBand quota={quota} now={now} spend={null} onOpen={noop} onAccounts={noop} />
+      <QuotaRows view={quota} detail now={now} />
+    </>, root);
+  });
+  assert.equal(root.querySelectorAll(".uband .quota-row").length, 5);
+  assert.equal(root.querySelectorAll(".uband .bar").length, 14);
+  assert.equal(root.querySelectorAll(".detail > .quota-row").length, 5);
+  assert.equal(root.querySelectorAll("details .quota-row").length, 11);
+  assert.equal(get("details").hasAttribute("open"), false);
+  assert.equal(get("summary").textContent, "Unattributed readings (11)");
+});
+
 test("QuotaView: provider meters and rail access", async (t) => {
   const { root, get } = page(t);
   const quota: QuotaView = { mode: "Complete", rows: [max, work, source] };
@@ -75,16 +96,17 @@ test("QuotaView: provider meters and rail access", async (t) => {
   });
   assert.match(get(".uspend").textContent ?? "", /Billed 7d.*\$3.*list \$4/);
   const tile = get(".utile");
-  for (const summary of ["Claude · Max 5h 42% · 7d 30% · Fable 21%", "Codex · Work Primary 7d 36% · Secondary 5h 12%",
-    "Codex · Account unknown · host A Primary 18% · Reset unknown"]) {
-    assert.ok(get(".uband").textContent?.includes(summary), summary);
+  for (const summary of ["Claude · Max 5h 42% · 7d 30% · Fable 21%", "Codex · Work Primary 7d 36% · Secondary 5h 12%"]) {
+    assert.ok(get(".quota-trigger").getAttribute("aria-label")?.includes(summary), summary);
     assert.ok(tile.getAttribute("aria-label")?.includes(summary), summary);
   }
   assert.match(tile.textContent ?? "", /Claude.*Codex/);
   assert.equal(get('.arc[data-claim="7d"]').getAttribute("r"), "12");
   assert.equal(get('.arc[data-claim="5h"]').getAttribute("r"), "7");
   assert.deepEqual(Array.from(root.querySelectorAll<HTMLElement>(".bar i"), (bar) => bar.style.width),
-    ["42%", "30%", "21%", "36%", "12%", "18%"]);
+    ["42%", "30%", "21%", "36%", "12%"]);
+  assert.doesNotMatch(get(".uband").textContent ?? "", /Account unknown|host A/);
+  assert.match(get(".uband").textContent ?? "", /Claude5h7dFable.*Max.*CodexPrimarySecondary.*Work.*7d 36%.*5h 12%/);
   get(".quota-trigger").click();
   get(".ctlq").click();
   tile.click();
