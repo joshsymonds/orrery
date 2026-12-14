@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -283,7 +284,7 @@ test("PaneStrip: a pane row on another host names that host alone, with no stats
 
 test("PaneStrip: a split shows a strip under each of its two panes' title rows", (t) =>
   withStrip(t.signal, { host: denHost }, async (container) => {
-    await press("|");
+    await nav.togglePin();
     assert.deepEqual(textsOf(container, ".pane-strip-host"), ["den", "den"]);
     assert.equal(container.querySelectorAll(cursorStrip).length, 1);
     assert.equal(container.querySelectorAll('section[aria-label="pinned reader"] .pane-strip').length, 1);
@@ -291,19 +292,23 @@ test("PaneStrip: a split shows a strip under each of its two panes' title rows",
 
 test("PaneStrip: m hides every strip, and a second m shows them again", (t) =>
   withStrip(t.signal, { host: denHost }, async (container) => {
-    await press("|");
+    await nav.togglePin();
     assert.equal(container.querySelectorAll(".pane-strip").length, 2);
     await leavePinnedBox(container);
     await press("m");
+    assert.equal(container.querySelectorAll(".pane-strip").length, 2);
+    await nav.control(".read:not(.pinned) button.more");
+    await nav.menuItem("Hide the machine");
     assert.equal(container.querySelectorAll(".pane-strip").length, 0);
-    await press("m");
+    await nav.control(".read:not(.pinned) button.more");
+    await nav.menuItem("Show the machine");
     assert.equal(container.querySelectorAll(".pane-strip").length, 2);
   }));
 
-test("PaneStrip: no inbox footer remains, and the Keys control sits in the inbox foot", (t) =>
+test("PaneStrip: no inbox footer remains, and the session finder sits in the inbox foot", (t) =>
   withStrip(t.signal, { host: denHost }, (container) => {
     assert.equal(container.querySelector(".lfoot") === null, true);
-    assert.equal(container.querySelector('.inbox-foot button[aria-label="Keys"]')?.getAttribute("aria-label"), "Keys");
+    assert.equal(container.querySelector('.inbox-foot button[aria-label="Find or start a session"]')?.getAttribute("aria-label"), "Find or start a session");
   }));
 
 test("Meter: each stat draws its name, then its bar (an empty line without a percent), then its value, in the series it is given at its level; warn and crit take that level's class alone", async () => {

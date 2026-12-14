@@ -470,15 +470,20 @@ test("Running: Fold back closes the card and the activity line opens it again", 
     assert.equal(runningCardOf(container)?.querySelector(".held-title")?.textContent, "agent · Check the holds");
   }));
 
-test("Running: ] folds an open card back, and with none open reopens the running thing it held", (t) =>
+test("Running: Fold back and the line toggle the running card, while ] has no effect", (t) =>
   withLists(t.signal, 1600, { rows: [steererRow()] }, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLines(t.signal, container);
     await press(lineOf(container, "a1"));
     await pressKey("]");
-    assert.equal(runningCardOf(container), null, "] folds the card back");
+    const fold = runningCardOf(container)?.querySelector<HTMLElement>("button.fold-back");
+    assert.ok(fold);
+    await press(fold);
+    assert.ok(runningCardOf(container) === null);
     await pressKey("]");
-    assert.equal(runningCardOf(container)?.querySelector(".held-title")?.textContent, "Explore · Map the rota", "] reopens it");
+    assert.ok(runningCardOf(container) === null);
+    await press(lineOf(container, "a1"));
+    assert.equal(runningCardOf(container)?.querySelector(".held-title")?.textContent, "Explore · Map the rota");
   }));
 
 test("Running: when the thing ends its card goes, and so does its line", (t) =>
@@ -550,18 +555,20 @@ test("Running: an epic's row while a running card is held switches the card to t
     assert.ok(runningCardOf(container) !== null, "the running card is held again");
   }));
 
-test("SidePanel: ] with the epic panel open shuts it, and with none open reopens the epic it held", (t) =>
+test("SidePanel: only Fold back closes the epic panel", (t) =>
   withLists(t.signal, 1600, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, async ({ container, reported }) => {
     assert.ok(epicPanelOf(container) !== null, "the epic panel is open before the key");
     await pressKey("]");
-    assert.ok(epicPanelOf(container) === null, "] shuts the epic panel");
+    const fold = epicPanelOf(container)?.querySelector<HTMLElement>("button.fold-back");
+    assert.ok(fold);
+    await press(fold);
+    assert.ok(epicPanelOf(container) === null);
     assert.deepEqual(lastReport(reported), { address: sessionAddress, mode: "push" });
     await pressKey("]");
-    assert.ok(epicPanelOf(container) !== null, "] reopens the epic panel it held");
-    assert.deepEqual(lastReport(reported), { address: epicAddress("alpha"), mode: "push" });
+    assert.ok(epicPanelOf(container) === null);
   }));
 
-test("SidePanel: ] reopens an epic shut by Close when no conversation steers it", (t) => {
+test("SidePanel: ] leaves an epic closed when no conversation steers it", (t) => {
   const unsteered = epicOf("beta", "");
   return withLists(t.signal, 1600, { rows: [], epics: view([unsteered]), address: epicAddress("beta") }, async ({ container }) => {
     assert.ok(epicPanelOf(container) !== null, "the epic opens beside the no-conversation middle");
@@ -570,7 +577,7 @@ test("SidePanel: ] reopens an epic shut by Close when no conversation steers it"
     await press(close);
     assert.ok(epicPanelOf(container) === null, "Fold back shuts the card");
     await pressKey("]");
-    assert.ok(epicPanelOf(container) !== null, "] reopens the epic it held");
+    assert.ok(epicPanelOf(container) === null);
   });
 });
 

@@ -80,7 +80,7 @@ function propsOf(tiles: RailTileModel[], presses: string[]) {
     onNew: () => presses.push("new"),
     onSearch: () => presses.push("search"),
     onNotices: () => presses.push("notices"),
-    onKeys: () => presses.push("keys"),
+    onPicker: () => presses.push("keys"),
     unread: 0,
   };
 }

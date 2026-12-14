@@ -82,7 +82,7 @@ const menuOf = (init: Partial<HeadMenu> = {}): HeadMenu => ({
   openWindow: noop,
   markSeen: noop,
   archive: null,
-  keys: noop,
+  pin: noop,
   ...init,
 });
 
@@ -319,9 +319,9 @@ test("HeadTitle: Find is a raised button that says Find with its key, titled wit
     async (container) => {
       const find = container.querySelector<HTMLElement>(".title-row button.btn.find");
       assert.equal(find?.getAttribute("aria-label") ?? null, "Find in this conversation");
-      assert.equal(find?.getAttribute("title") ?? null, "Find in this conversation  /");
+      assert.equal(find?.getAttribute("title") ?? null, "Find in this conversation");
       assert.equal(find?.querySelector("span")?.textContent ?? null, "Find", "Find says what it is in a word");
-      assert.equal(find?.querySelector("kbd")?.textContent ?? null, "/", "and shows its key");
+      assert.equal(find?.querySelector("kbd")?.textContent ?? null, null, "no shortcut hint");
       assert.ok(find?.querySelector("svg.icon") !== null, "with its magnifier");
       await click(find as HTMLElement);
       assert.equal(finds, 1);
@@ -333,7 +333,7 @@ test("HeadTitle: More is a raised button that says More, its tip naming what it 
   await withHead(<Head {...headProps({ menu: menuOf({ archive: noop }) })} />, async (container) => {
     assert.ok(more(container).matches("button.btn"), "More is raised, on the ground a button has");
     assert.equal(more(container).querySelector("span")?.textContent, "More", "More says what it is in a word");
-    assert.equal(more(container).getAttribute("title"), "Open in a new window, archive, hide the machine, keys");
+    assert.equal(more(container).getAttribute("title"), "Open in a new window, archive, hide the machine");
     assert.equal(more(container).getAttribute("aria-expanded"), "false");
     await click(more(container));
     assert.equal(more(container).getAttribute("aria-expanded"), "true");
@@ -341,11 +341,11 @@ test("HeadTitle: More is a raised button that says More, its tip naming what it 
       menuItems(container).map((item) => [item.label, item.key]),
       [
         ["Open in a new window", null],
-        ["Find in this conversation", "/"],
-        ["Hide the machine", "m"],
-        ["Mark seen", "x"],
+        ["Find in this conversation", null],
+        ["Hide the machine", null],
+        ["Mark seen", null],
         ["Archive", null],
-        ["Keys", "?"],
+        ["Pin beside conversation", null],
       ],
     );
   });
@@ -365,7 +365,7 @@ test("HeadTitle: each menu item runs its callback and closes the menu", async ()
       toggleStrips: () => ran.push("meters"),
       markSeen: () => ran.push("unseen"),
       archive: () => ran.push("archive"),
-      keys: () => ran.push("keys"),
+      pin: () => ran.push("keys"),
     }),
   });
   await withHead(<Head {...props} />, async (container) => {
@@ -385,7 +385,7 @@ test("HeadTitle: the machine's item says Show the machine while the machine's ba
   await withHead(<Head {...headProps({ menu: menuOf({ stripsShown: false }) })} />, async (container) => {
     await click(more(container));
     assert.equal(menuItems(container)[2]?.label, "Show the machine");
-    assert.equal(menuItems(container)[2]?.key, "m");
+    assert.equal(menuItems(container)[2]?.key, null);
   });
 });
 

@@ -187,7 +187,7 @@ async function leaveFirst(root: HTMLElement): Promise<void> {
     "the cursor starts on the first row",
   );
   await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "j", cancelable: true }));
+    root.querySelector<HTMLElement>(`[data-key="session:${secondId}"]`)?.click();
   });
   assert.equal(
     root.querySelector(".row.cur")?.getAttribute("data-key"),

@@ -81,7 +81,7 @@ test("HeldCard FoldBack: the head's first line begins with Fold back, with its a
     assert.equal(first.getAttribute("aria-label"), "Fold back");
     assert.ok(first.querySelector("svg") !== null, "Fold back holds an arrow");
     assert.equal(one(first, "span").textContent, "Fold back");
-    assert.equal(one(first, "kbd").textContent, "]");
+    assert.ok(first.querySelector("kbd") === null);
   }));
 
 test("HeldCard FoldBack: a press on Fold back calls onFoldBack once", () =>
@@ -107,7 +107,7 @@ test("HeldCard FoldBack: the head holds no New window, no Close and no bare Back
     );
     assert.deepEqual(
       all(head, "kbd").map((key) => key.parentElement?.className),
-      ["fold-back"],
+      [],
     );
   }));
 

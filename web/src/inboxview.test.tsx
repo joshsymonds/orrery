@@ -342,7 +342,7 @@ test("InboxTree Inbox: the foot's Archived calls onView with archived", async ()
     assertNone(container.querySelector(".sec"), "the inbox draws the archived title");
     const foot = container.querySelector<HTMLElement>(".inbox-foot");
     assert.ok(foot !== null, "the inbox draws no foot");
-    assert.equal(buttonNamed(foot, "Archived").querySelector("kbd")?.textContent, "v", "the foot's Archived does not name key v");
+    assert.ok(buttonNamed(foot, "Archived").querySelector("kbd") === null);
     buttonNamed(foot, "Archived").click();
   });
   assert.deepEqual(views, ["archived"], "the foot's Archived does not call onView with archived");

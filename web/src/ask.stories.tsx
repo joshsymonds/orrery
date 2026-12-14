@@ -113,9 +113,7 @@ function ask(model: AskModel, init: Partial<drawing.AskProps> = {}): JSX.Element
       phase="open"
       picked={null}
       note=""
-      keyCaps
       narrow={false}
-      numberKeys={false}
       onAnswer={noop}
       onNotNow={noop}
       onBringBack={noop}
@@ -169,6 +167,6 @@ export const Ask: Stories = {
     }),
   stale: () => ask(sessionAsk({ asked: now - fiveDays })),
   unanswerable: () => ask(sessionAsk({ options: [] })),
-  answered: () => <drawing.AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" keyCaps />,
+  answered: () => <drawing.AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" />,
   settled: () => <drawing.AskLine state="settled" who="lighthouse · rota-export" />,
 };

@@ -144,7 +144,6 @@ export function HeldCard(props: HeldCardProps): JSX.Element {
           <button type="button" class="fold-back" aria-label="Fold back" onClick={() => onFoldBack()}>
             <Icon name="foldBack" />
             <span>Fold back</span>
-            <kbd>]</kbd>
           </button>
           <span class="held-mark" aria-hidden="true">
             {heldMark(thing.kind, mark, tone)}

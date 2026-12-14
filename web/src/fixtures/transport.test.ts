@@ -95,7 +95,7 @@ function inboxHome(root: HTMLElement): boolean {
     listView(root) === "inbox" &&
     inboxState(root) === "expanded" &&
     !(root.textContent ?? "").includes(lampFragment) &&
-    !replyFocused(root)
+    !(root.textContent ?? "").includes(beaconPrompt) && replyFocused(root)
   );
 }
 
@@ -792,7 +792,7 @@ test("FixtureTransport: page/ask-many draws five options, each with its key, and
     (root) => {
       assertNoFailure(root);
       assert.equal(optionNames(root).length, 5, "all five options are drawn");
-      assert.equal(askOf(root)?.querySelectorAll(".opts .opt kbd").length, 5, "each option has its key cap");
+      assert.equal(askOf(root)?.querySelectorAll(".opts .opt kbd").length, 0, "no option has a keyboard shortcut");
     },
   );
 });
@@ -841,8 +841,8 @@ test("FixtureTransport: page/ask-answered folds the Ask to its answered line onc
       const line = root.querySelector(".ask.folded");
       assert.deepEqual(
         [...(line?.children ?? [])].map((part) => part.textContent),
-        ["You answered", "1", "One query per week", "· Which fix should I make?"],
-        "the line says what was answered, by which key, and the question",
+        ["You answered", "One query per week", "· Which fix should I make?"],
+        "the line says what was answered, and the question",
       );
       assert.equal(askOf(root), null, "no Ask is drawn open");
     },
@@ -2056,7 +2056,7 @@ test("FixtureTransport: page/notices-page at 412 wide draws the Notices page, wi
   );
 });
 
-test("FixtureTransport: page's keys are exactly the 106 catalog names of its scenario states", () => {
+test("FixtureTransport: page's keys are exactly the 105 catalog names of its scenario states", () => {
   assert.deepEqual(Object.keys(Page).map((state) => storyName("Page", state)).sort(), [
     "page/ask-answered",
     "page/ask-decline",
@@ -2139,7 +2139,6 @@ test("FixtureTransport: page's keys are exactly the 106 catalog names of its sce
     "page/inbox-search",
     "page/inbox-search-none",
     "page/inbox-waiting",
-    "page/keys",
     "page/new-empty",
     "page/new-error",
     "page/new-form",
@@ -2253,18 +2252,6 @@ test("FixtureTransport: page/new-error draws the ask's reason, and the field kee
     (root) => {
       assertNoFailure(root);
       assert.equal(fieldText(root), rosterWords, "the field keeps the words");
-    },
-  );
-});
-
-test("FixtureTransport: page/keys draws the key list over the page", (t) => {
-  mockTimers(t, ["setTimeout"]);
-  return withStory(
-    t,
-    Page.keys,
-    (root) => root.querySelector('[role="dialog"][aria-label="Keys"]') !== null,
-    (root) => {
-      assertNoFailure(root);
     },
   );
 });

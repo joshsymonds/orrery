@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -172,13 +173,6 @@ async function withApp(
   }
 }
 
-// press sends a key to the document, where the App reads its keys.
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 // pressIn sends a key to the element.
 async function pressIn(element: Element, key: string): Promise<void> {
   await act(() => {
@@ -206,7 +200,7 @@ function cursorKey(container: HTMLElement): string | null {
 
 test("InboxSendWeb: a message to a session and one to a pane each go through Inbox.Send with an id and a rising device_seq, and no old call is made", (t) =>
   withApp(t.signal, [paneRow, sessionRow], async (container, served) => {
-    await press("i");
+
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => served.inbox.messages.length === 1, "the message to the pane");
@@ -215,9 +209,9 @@ test("InboxSendWeb: a message to a session and one to a pane each go through Inb
     await act(() => {
       composer(container).blur();
     });
-    await press("j");
+    await nav.rowAt(1);
     assert.equal(cursorKey(container), "s1", "the cursor moves to the session");
-    await press("i");
+
     await typeInto(composer(container), "and then");
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => served.inbox.messages.length === 2, "the message to the session");
@@ -238,7 +232,7 @@ test("InboxSendWeb: a message to a session and one to a pane each go through Inb
 test("InboxSendWeb: the same text sent again after Send got no answer carries the same id", (t) =>
   withApp(t.signal, [sessionRow], async (container, served) => {
     served.inbox.refuseNext(new ConnectError("no answer", Code.Unavailable));
-    await press("i");
+
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => container.querySelector(".dock .inote") !== null, "the unanswered send's note");
@@ -257,7 +251,7 @@ test("InboxSendWeb: a Send that answers its message failed shows the refusal lin
     t.signal,
     [sessionRow],
     async (container) => {
-      await press("i");
+
       await typeInto(composer(container), "keep going");
       await pressIn(composer(container), "Enter");
       await until(t.signal, () => container.querySelector('.send p.inote[role="alert"]') !== null, "the refusal line");

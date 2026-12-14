@@ -59,7 +59,7 @@ test("SidePanel: Close the panel calls onClose", () => {
     (container) => {
       const button = container.querySelector<HTMLButtonElement>('button[aria-label="Close the panel"]');
       assert.ok(button !== null, "there is no Close the panel button");
-      assert.equal(button.getAttribute("title"), "Close  ]");
+      assert.equal(button.getAttribute("title"), "Close");
       button.click();
       assert.equal(closed, 1, "Close did not call onClose once");
     },

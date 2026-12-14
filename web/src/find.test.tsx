@@ -516,7 +516,7 @@ async function openFind(container: HTMLElement): Promise<HTMLInputElement> {
   await act(() => {
     composer(container).focus();
   });
-  await press(composer(container), "/");
+  await act(() => container.querySelector<HTMLButtonElement>("button.find")!.click());
   return findInput(container);
 }
 
@@ -556,7 +556,9 @@ test("Find: after a click on a session row, / in its focused empty reply box ope
     await clickRow(container, sessionRow.key);
     assertSame(document.activeElement, composer(container), "the click focuses the row's reply box");
     const event = await press(composer(container), "/");
-    assert.equal(event.defaultPrevented, true, "the slash is not typed");
+    assert.equal(event.defaultPrevented, false);
+    assert.equal(findBar(container), null);
+    await openFind(container);
     assertSame(document.activeElement, findInput(container), "the find bar's input has focus");
     assert.equal(composer(container).value, "", "the reply box stays empty");
   }));

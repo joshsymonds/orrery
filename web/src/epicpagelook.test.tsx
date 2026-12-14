@@ -119,7 +119,6 @@ async function drawn(epic: EpicsGetResponse, check: (container: HTMLElement) => 
     now,
     loadArtifact: noArtifact,
     commands,
-    numberKeys: true,
     onOpenContract: () => {},
     onOpenSession: () => {},
     onBack: () => {},

@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
@@ -203,13 +204,6 @@ async function click(container: HTMLElement, selector: string): Promise<void> {
   });
 }
 
-// press sends one keydown to the document, as a key press does, and lets Preact draw what it changed.
-async function press(key: string): Promise<void> {
-  await act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
-  });
-}
-
 test("InboxWebMove: a row a second list answer moves to another place is marked moving in its new place, until its move's time has passed", (t) =>
   withApp(t, [first, second], async ({ container, rerender, tick }) => {
     assertNone(container.querySelector("[data-moving]"), "the first answer moves nothing");
@@ -287,7 +281,7 @@ test("InboxWebMove: an open conversation a second list answer moves into a shut 
     assert.equal(cursorKey(container), first.key, "the open conversation stopped being the cursor entry");
     assert.equal(rowOf(container, first.key).getAttribute("aria-current"), "true", "the open conversation is not drawn as open");
     assertNone(container.querySelector("[data-moving]"), "the open conversation is marked moving");
-    await press("j");
+    await nav.rowAt(1);
     assert.notEqual(cursorKey(container), first.key, "the cursor has not moved on");
     assert.deepEqual(placed(cardNamed(container, "widgets")), { tree: [second.key], behind: [] }, "the ended conversation is not behind its shut line once the cursor leaves it");
   }));

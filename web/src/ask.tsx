@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 
 import { type AskModel, type AskOption, staleWords } from "./askmodel";
 import { Ctl } from "./ctl";
@@ -18,9 +18,7 @@ export interface AskProps {
   phase: AskPhase;
   picked: number | null;
   note: string;
-  keyCaps: boolean;
   narrow: boolean;
-  numberKeys: boolean;
   pick?: { choice: string; text: string };
   onAnswer?: (n: number) => void;
   onNotNow?: () => void;
@@ -33,16 +31,8 @@ export interface AskProps {
 // answerFailedLine is an epic answer's words when its call fails without a message: the answer is kept, so it can be sent again.
 const answerFailedLine = "Not answered. Your answer is kept.";
 
-// lastKey is the last number a key picks; an option past it is drawn with no key cap and no button.
-const lastKey = 9;
-
 const notNowTip =
   "Take it off your list. Nothing is sent: it stays waiting here, and anything new it asks comes back.";
-
-// isTextBox reports whether an element is a text box, whose keys are text and no command.
-function isTextBox(element: Element | null): boolean {
-  return element instanceof HTMLElement && (element.tagName === "TEXTAREA" || element.tagName === "INPUT");
-}
 
 // initialPick is the option an epic's Ask starts with: the pick it was given, else the recommended option, else none. A
 // given pick of other is none when the question does not offer other, since Something else is not drawn then.
@@ -63,15 +53,12 @@ function initialPick(model: AskModel, given: AskProps["pick"]): number | null {
 // own: its phase, picked option and note come in from the App, and a tap calls onAnswer. An epic's Ask keeps its pick and
 // its text here, and answers only on confirm, which calls onConfirm and shows the words it returns.
 export function Ask(props: AskProps): JSX.Element {
-  const { model, now, keyCaps, narrow, numberKeys, onAnswer, onNotNow, onBringBack, onDecline, onArchive, onConfirm } =
+  const { model, now, narrow, onAnswer, onNotNow, onBringBack, onDecline, onArchive, onConfirm } =
     props;
   const epic = model.epic !== null;
   // The question's Something else is the option after the last one, drawn only when the question offers other.
   const otherIndex = model.options.length;
   const hasOther = model.offersOther === true;
-  const pickCount = otherIndex + (hasOther ? 1 : 0);
-  const caps = keyCaps && !narrow;
-
   const [picked, setPicked] = useState<number | null>(() => initialPick(model, props.pick));
   const [words, setWords] = useState(props.pick?.choice === "other" ? props.pick.text : "");
   const [answering, setAnswering] = useState(false);
@@ -81,23 +68,6 @@ export function Ask(props: AskProps): JSX.Element {
   const sending = epic ? answering : props.phase === "sending";
   const note = epic ? failure : props.note;
   const putOff = model.putOff;
-
-  // A digit key picks the option it names on an epic's page, unless a text box has focus. It never confirms.
-  useEffect(() => {
-    if (!numberKeys || !epic) {
-      return undefined;
-    }
-    const listener = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || isTextBox(document.activeElement)) {
-        return;
-      }
-      if (/^[1-9]$/.test(event.key) && Number(event.key) <= pickCount) {
-        setPicked(Number(event.key) - 1);
-      }
-    };
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, [numberKeys, epic, pickCount]);
 
   // confirm sends an epic's pick: its choice's id with what it does, or other with the trimmed text.
   async function confirm(): Promise<void> {
@@ -192,7 +162,6 @@ export function Ask(props: AskProps): JSX.Element {
             const held = epic ? picked === index : props.picked === option.n;
             const inner = (
               <>
-                {caps && option.answerable && <kbd>{option.n}</kbd>}
                 <span class="nm">{option.name}</span>
                 {option.recommended && <span class="chip">recommended</span>}
                 {option.does !== "" && <span class="ds">{option.does}</span>}
@@ -249,7 +218,6 @@ export function Ask(props: AskProps): JSX.Element {
                 }
               }}
             >
-              {caps && otherIndex + 1 <= lastKey && <kbd>{otherIndex + 1}</kbd>}
               <span class="nm">Something else</span>
               <span class="ds">Type an answer for the planner.</span>
               {picked === otherIndex && (
@@ -306,7 +274,6 @@ export function Ask(props: AskProps): JSX.Element {
             <button type="button" class="btn quiet" onClick={() => onArchive()}>
               <Icon name="archive" />
               <span>Archive this session</span>
-              {caps && <kbd>A</kbd>}
             </button>
           )}
         </div>
@@ -321,7 +288,7 @@ export function Ask(props: AskProps): JSX.Element {
 }
 
 export type AskLineProps =
-  | { state: "answered"; n: number; name: string; question: string; keyCaps: boolean }
+  | { state: "answered"; n: number; name: string; question: string }
   | { state: "settled"; who: string };
 
 // AskLine draws an Ask once it is no longer open, as one line: what was answered, or that an epic's question is settled.
@@ -338,7 +305,6 @@ export function AskLine(props: AskLineProps): JSX.Element {
   return (
     <div class="ask folded">
       <span class="lbl">You answered</span>
-      {props.keyCaps && <kbd>{props.n}</kbd>}
       <span>{props.name}</span>
       <span class="ink-3">· {props.question}</span>
     </div>

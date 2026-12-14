@@ -77,7 +77,6 @@ async function withRows(steps: EpicStep[], check: (rows: Rows) => void): Promise
           detail={detail}
           now={now}
           narrow={false}
-          numberKeys={false}
           onAnswer={() => Promise.resolve("")}
           onRetry={() => {}}
           onStop={() => {}}

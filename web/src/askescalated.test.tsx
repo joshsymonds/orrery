@@ -45,9 +45,7 @@ function baseProps(init: Partial<AskProps>): AskProps {
     phase: "open",
     picked: null,
     note: "",
-    keyCaps: true,
     narrow: false,
-    numberKeys: false,
     ...init,
   };
 }

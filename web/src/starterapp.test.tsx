@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -148,15 +149,6 @@ function untilTurn(signal: AbortSignal, check: () => boolean, what: string): Pro
   return until(signal, check, what, { step: () => act(turn) });
 }
 
-// press sends a key to the document, as the app's key listener takes it.
-async function press(key: string, modifiers: KeyboardEventInit = {}): Promise<KeyboardEvent> {
-  const event = new KeyboardEvent("keydown", { key, cancelable: true, ...modifiers });
-  await act(() => {
-    document.dispatchEvent(event);
-  });
-  return event;
-}
-
 // pressIn sends a key to an element, which the key listener on the document also takes.
 async function pressIn(element: Element, key: string): Promise<void> {
   await act(() => {
@@ -260,7 +252,7 @@ async function proposeFor(signal: AbortSignal, container: HTMLElement, prompt: s
 
 test("HostsWebStarter app: N and New open the Starter with the prompt first, and no folder or host yet", (t) =>
   withApp(t.signal, async ({ container, server }) => {
-    await press("N");
+    await nav.control('.inbox-head button[title="Start a session, or find one"]');
     const starter = starterOf(container);
     assertSame(document.activeElement, starterField(container, "Prompt"), "the prompt has focus");
     assertNone(starter.querySelector('input[aria-label="Folder"]'), "no folder is drawn before a Propose");
@@ -287,7 +279,7 @@ test("HostsWebStarter app: a finder folder row opens the Starter with that folde
     server.replies.set(askPath, {
       rows: [{ token: "tok-web", kind: "fresh", dir: webDir, pane: "", label: "", note: "start fresh", prompt: false }],
     });
-    await press("k", { metaKey: true });
+    await nav.control('button[aria-label="Find or start a session"]');
     await typeIn(finderField(container), "web");
     await pressIn(finderField(container), "Enter");
     await untilTurn(t.signal, () => container.querySelectorAll(".pick-row").length === 1, "the folder row is listed");
@@ -312,9 +304,9 @@ test("HostsWebStarter app: Start sends the chosen host and folder to Control.Sta
   withApp(t.signal, async ({ container, server, show }) => {
     server.replies.set(proposePath, { proposals: [{ host: "dock", dir: webDir }] });
     server.replies.set(startPath, { id: "sess-new" });
-    await press("N");
+    await nav.control('.inbox-head button[title="Start a session, or find one"]');
     await proposeFor(t.signal, container, "build the web page", 1);
-    await click(buttonIn(container, '[role="dialog"][aria-label="Start a session"]', "Start the session⌘⏎"));
+    await click(buttonIn(container, '[role="dialog"][aria-label="Start a session"]', "Start the session"));
     await untilTurn(t.signal, () => dialogNamed(container, "Start a session") === null, "the start closes the Starter");
 
     const [start] = server.callsTo(startPath);
@@ -349,7 +341,7 @@ test("HostsWebStarter app: a host that does not answer is in neither the proposa
         { host: "dock", dir: webDir },
       ],
     });
-    await press("N");
+    await nav.control('.inbox-head button[title="Start a session, or find one"]');
     await proposeFor(t.signal, container, "build the web page", 1);
 
     assert.equal(
@@ -368,7 +360,7 @@ test("HostsWebStarter app: under 760px the Starter is a sheet", (t) =>
   withApp(
     t.signal,
     async ({ container }) => {
-      await press("N");
+      await nav.control('.inbox-head button[title="Start a session, or find one"]');
       assert.equal(starterOf(container).className, "sheet", "the Starter is a sheet");
     },
     600,

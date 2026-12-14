@@ -415,9 +415,8 @@ test("ContractLines: the cursor on a contract's row draws the conversation that 
     await settle(t.signal, () => inboxContract(container) !== null, "the inbox draws the contract's row");
     (document.activeElement as HTMLElement | null)?.blur();
     await act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+      (inboxContract(container) as HTMLElement)?.click();
     });
-    await settle(t.signal, () => inboxContract(container)?.classList.contains("cur") === true, "the cursor moves onto the contract's row");
     await settle(
       t.signal,
       () => container.querySelector('section[aria-label="reader"] .convo-head .crumb.here')?.textContent === "tide work",

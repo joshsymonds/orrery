@@ -803,7 +803,7 @@ test("stop aborts the open stream", (t) =>
     }
   }));
 
-test("Inbox keyboard navigation skips a conversation's work and orphaned contracts", (t) =>
+test("Inbox navigation skips a conversation's work and orphaned contracts", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("widget");
     server.headless = [headlessSession("steward", "api")];
@@ -813,9 +813,9 @@ test("Inbox keyboard navigation skips a conversation's work and orphaned contrac
     await until(t.signal, () => rowDrawn(root, "session:steward"), "the conversation");
     assert.deepEqual(labels(root), ["api", "widget", "notes"]);
     await clickRow(root, "session:steward");
-    await press("j");
+    await clickRow(root, "pane:box:%1");
     assert.equal(cursorKey(root), "pane:box:%1");
-    await press("k");
+    await clickRow(root, "session:steward");
     assert.equal(cursorKey(root), "session:steward");
     assertNone(root.querySelector(".inbox .contract, .inbox .epic, .inbox .step"));
   }));
@@ -1383,10 +1383,10 @@ test("the start read shows the host in the strip's host part, before any poll ti
     // longPollMs means no tick runs, so only the read at start can show the button.
     const stop = start(root, clientsFor(server), longPollMs);
     try {
-      // The cursor starts on the pane, which is on another host. G moves it to the session, whose page names this host.
+      // The cursor starts on the pane, which is on another host. A click moves it to the session, whose page names this host.
       await until(t.signal, () => labels(root).includes("notes"), "the notes row", { step: () => act(turn) });
       await act(() => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "G" }));
+        root.querySelector<HTMLElement>('[data-key="session:s1"]')?.click();
       });
       await until(t.signal, () => stripHostOf(root) === "den", "the strip's host part");
     } finally {
@@ -1408,7 +1408,7 @@ test("a refused Host.Status shows no strip host part and no error, while the row
       // G moves the cursor to the session, whose page would name this host if a status had come.
       await until(t.signal, () => labels(root).includes("notes"), "the notes row", { step: () => act(turn) });
       await act(() => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "G" }));
+        root.querySelector<HTMLElement>('[data-key="session:s1"]')?.click();
       });
       // A read starts only once the one before it is handled, so the second read after the stream opens means a refusal
       // from after it has landed. No reload runs with the stream open, so nothing clears the error line after that.
@@ -1428,7 +1428,7 @@ test("a Host.Status that starts failing takes the strip's host part away", (t) =
     try {
       await until(t.signal, () => labels(root).includes("notes"), "the notes row", { step: () => act(turn) });
       await act(() => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "G" }));
+        root.querySelector<HTMLElement>('[data-key="session:s1"]')?.click();
       });
       await until(t.signal, () => stripHostOf(root) === "den", "the strip's host part");
       server.hostFails = true;
@@ -1467,7 +1467,7 @@ test("a tick during a slow Host.Status starts no second read", (t) =>
       // G moves the cursor to the session, whose page names the host once the read lands.
       await until(t.signal, () => labels(root).includes("notes"), "the notes row", { step: () => act(turn) });
       await act(() => {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "G" }));
+        root.querySelector<HTMLElement>('[data-key="session:s1"]')?.click();
       });
       release();
       await until(t.signal, () => stripHostOf(root) === "den", "the host after release");
@@ -1655,7 +1655,7 @@ test("HashRoute: a malformed percent escape in the hash opens the inbox", (t) =>
   });
 });
 
-test("HashRoute: a row click and three j keys leave two entries, and Back returns to the clicked row", (t) => {
+test("HashRoute: two clicks separated by inert j keys leave two entries, and Back returns to the first", (t) => {
   mockTimers(t, ["setTimeout", "setInterval"]);
   return withPage(t.signal, async (root, start, view) => {
     view.happyDOM.setViewport({ width: narrowWidth, height: 800 });
@@ -1665,7 +1665,7 @@ test("HashRoute: a row click and three j keys leave two entries, and Back return
     await until(t.signal, () => rowDrawn(root, "pane:box:%5") && rowDrawn(root, "session:s1"), "the rows", {
       step: settle,
     });
-    // The cursor rests on the first row, so the click is on another row, and each j then moves the cursor one row on.
+    // The cursor rests on the first row, so the click is on another row, and typing j leaves it there.
     const before = window.history.length;
     await clickRow(root, "pane:box:%3");
     await settle();
@@ -1675,8 +1675,11 @@ test("HashRoute: a row click and three j keys leave two entries, and Back return
       await press(key);
     }
     await settle();
-    assert.notEqual(cursorKey(root), "pane:box:%3", "the j keys did not move the cursor");
-    assert.equal(window.history.length, before + 2, "the click and the j keys did not leave two entries");
+    assert.equal(cursorKey(root), "pane:box:%3");
+    assert.equal(window.history.length, before + 1);
+    await clickRow(root, "pane:box:%1");
+    await settle();
+    assert.equal(window.history.length, before + 2);
     window.history.back();
     await until(
       t.signal,

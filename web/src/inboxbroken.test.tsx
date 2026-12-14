@@ -128,7 +128,7 @@ const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
   note: "",
-  menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop },
+  menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, pin: noop },
 };
 
 // neverFetch is the transport the column runs over. A column makes no call while it draws, so no request is sent.

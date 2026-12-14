@@ -1,3 +1,4 @@
+import * as nav from "./testnavigation";
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
@@ -277,7 +278,7 @@ async function typeFilter(container: HTMLElement, text: string): Promise<void> {
   // The field opens with / and takes the focus; typing leaves it unfocused, as typing into a drawn field does.
   const opened = container.querySelector(".inbox-search input") === null;
   if (opened) {
-    await press("/");
+    await nav.control('button[aria-label="Search conversations"]');
   }
   await act(() => {
     const input = container.querySelector<HTMLInputElement>(".inbox-search input");
@@ -295,12 +296,8 @@ function cursorKey(container: HTMLElement): string | null {
   return container.querySelector(".row.cur")?.getAttribute("data-key") ?? null;
 }
 
-// cursorPresses are the presses of the keys that move the cursor, in order: j, k, gg, G, w, n and e.
+// Former shortcuts must leave history untouched.
 const cursorPresses: string[][] = [["j"], ["k"], ["g", "g"], ["G"], ["w"], ["n"], ["e"]];
-
-// cursorKeyModes is the mode each cursor press reports with when each one moves the cursor: the first pushes, and the
-// rest replace.
-const cursorKeyModes = ["push", "replace", "replace", "replace", "replace", "replace", "replace"];
 
 // cursorModes presses each cursor key once, and returns the mode of each address they report, in order.
 async function cursorModes(reports: Report[]): Promise<string[]> {
@@ -313,44 +310,22 @@ async function cursorModes(reports: Report[]): Promise<string[]> {
   return reports.slice(from).map(([, mode]) => mode);
 }
 
-test("HashRoute: a row click pushes its address, and the first cursor key after it pushes while the rest replace", (t) =>
+test("HashRoute: a row click pushes its address, and cursor keys leave it alone", (t) =>
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
     await click(container, '[data-key="session:s1"]');
     assert.deepEqual(reports, [["#/inbox/session/s1", "push"]]);
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
-test("HashRoute: Enter on a row the cursor moved to pushes the address it opens, and the first cursor key after it pushes", (t) =>
-  withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ reports }) => {
-    await press("G");
-    await press("k");
-    await press("k");
-    const before = reports.length;
-    await press("Enter");
-    await unfocus();
-    assert.deepEqual(reports.slice(before), [["#/inbox/session/s2", "push"]], "Enter opens the row, so its address pushes");
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
-  }));
-
-test("HashRoute: a click on a row under 760px pushes the address it opens, and the next j pushes", (t) =>
+test("HashRoute: a click on a row under 760px pushes the address it opens, and the next click pushes", (t) =>
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
     await click(container, '[data-key="session:s0"]');
     assert.deepEqual(reports, [["#/inbox/session/s0", "push"]], "the click opens the row, so its address pushes");
-    await press("j");
+    await nav.rowAt(1);
     assert.deepEqual(reports.slice(1), [["#/inbox/session/s1", "push"]]);
   }));
 
-test("HashRoute: Enter on the row the cursor rests on pushes the address it opens, and the next j pushes", (t) =>
-  withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
-    await press("Enter");
-    await unfocus();
-    assert.deepEqual(reports, [["#/inbox/session/s0", "push"]], "Enter opens the row, so its address pushes");
-    await press("j");
-    assert.deepEqual(reports.slice(1), [["#/inbox/session/s1", "push"]]);
-    assert.equal(cursorKey(container), "session:s1");
-  }));
-
-test("HashRoute: a notice pushes the address of its row, and the first cursor key after it pushes", (t) =>
+test("HashRoute: a notice pushes the address of its row, and cursor keys are inert", (t) =>
   withApp(
     t,
     {
@@ -368,11 +343,11 @@ test("HashRoute: a notice pushes the address of its row, and the first cursor ke
     async ({ container, reports }) => {
       await click(container, ".notice .acts .btn", "Open");
       assert.deepEqual(reports, [["#/inbox/session/s1", "push"]]);
-      assert.deepEqual(await cursorModes(reports), cursorKeyModes);
+      assert.deepEqual(await cursorModes(reports), []);
     },
   ));
 
-test("HashRoute: a card's epic link pushes the address of its epic, and the first cursor key after it pushes", (t) =>
+test("HashRoute: a card's epic link pushes the address of its epic, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), epics: firstEpic(), items: cardItems(widgetsFirst) }, async ({ container, reports }) => {
     await until(t.signal, () => container.querySelector(".epic-card .epic-link") !== null, "the card", {
       step: () => act(turn),
@@ -380,30 +355,20 @@ test("HashRoute: a card's epic link pushes the address of its epic, and the firs
     await click(container, ".epic-card .epic-link");
     assert.deepEqual(reports, [[firstAddress, "push"]]);
     assert.equal(cursorKey(container), widgetsFirstKey);
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
-test("HashRoute: the v key pushes the archived view", (t) =>
+test("HashRoute: the foot's Archived and Back to the inbox push their views, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
     await click(container, '[data-key="session:s1"]');
-    await press("v");
-    assert.deepEqual(reports.slice(1), [["#/archived", "push"]]);
-  }));
-
-test("HashRoute: the foot's Archived and Back to the inbox push their views, and the first cursor key after them pushes", (t) =>
-  withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports }) => {
-    await click(container, '[data-key="session:s1"]');
-    await click(container, ".inbox-foot button", "Archivedv");
+    await click(container, ".inbox-foot button", "Archived");
     assert.deepEqual(reports.slice(1), [["#/archived", "push"]]);
     await click(container, ".inbox-foot button", "Back to the inbox");
     assert.deepEqual(reports.slice(2), [["#/inbox/session/s0", "push"]]);
-    // The cursor comes back on s0, where gg moves nothing, so one press fewer reports; the first that moves pushes.
-    const modes = await cursorModes(reports);
-    assert.equal(modes[0], "push");
-    assert.deepEqual(modes.slice(1), modes.slice(1).map(() => "replace"));
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
-test("HashRoute: a drill into the contract pushes its page, and the first cursor key after it pushes", (t) =>
+test("HashRoute: a drill into the contract pushes its page, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
     await click(container, ".epic-page .door.contract");
@@ -411,43 +376,25 @@ test("HashRoute: a drill into the contract pushes its page, and the first cursor
       [firstAddress, "push"],
       [`${firstAddress}/contract`, "push"],
     ]);
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
-test("HashRoute: a drill into a phase output pushes its page, and the first cursor key after it pushes", (t) =>
+test("HashRoute: a drill into a phase output pushes its page, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
     await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
     assert.deepEqual(reports.slice(1), [[`${firstAddress}/phase/T1/checking`, "push"]]);
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
-test("HashRoute: a drill into a worker session pushes its page, and the first cursor key after it pushes", (t) =>
+test("HashRoute: a drill into a worker session pushes its page, and cursor keys are inert", (t) =>
   withApp(t, { rows: historyRows(), epics: phaseEpic() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
     await click(container, 'section.page[aria-label="Change"] path[data-task="T1"][data-phase="checking"]');
     await click(container, 'section.page[aria-label="Change"] .phase-head .nm', "implement");
     await click(container, 'section.page[aria-label="Change"] .phase-body .door', "Open the session›");
     assert.deepEqual(reports.slice(2), [[`${firstAddress}/session/T1/checking/run1`, "push"]]);
-    assert.deepEqual(await cursorModes(reports), cursorKeyModes);
-  }));
-
-test("HashRoute: h pushes the epic page a contract returns to", (t) =>
-  withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    const before = reports.length;
-    await press("h");
-    assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
-  }));
-
-test("HashRoute: ArrowLeft pushes the epic page a contract returns to", (t) =>
-  withApp(t, { rows: historyRows(), epics: contractEpic() }, async ({ container, reports }) => {
-    await openEpicLine(container, widgetsFirstKey);
-    await click(container, ".epic-page .door.contract");
-    const before = reports.length;
-    await press("ArrowLeft");
-    assert.deepEqual(reports.slice(before), [[firstAddress, "push"]]);
+    assert.deepEqual(await cursorModes(reports), []);
   }));
 
 test("HashRoute: the back caret of a contract pushes the epic page it returns to", (t) =>
@@ -476,12 +423,12 @@ test("HashRoute: the orrery crumb of the epic page closes it and pushes the inbo
     assert.deepEqual(reports.slice(before), [[inboxAddress, "push"]]);
   }));
 
-test("HashRoute: a cursor key onto another epic from a contract pushes that epic once, not the contract", (t) =>
+test("HashRoute: a click on another epic from a contract pushes that epic once, not the contract", (t) =>
   withApp(t, { rows: historyRows(), epics: twoEpics() }, async ({ container, reports }) => {
     await openEpicLine(container, widgetsFirstKey);
     await click(container, ".epic-page .door.contract");
     const before = reports.length;
-    await press("j");
+    await nav.rowAt(1);
     assert.deepEqual(reports.slice(before), [[secondAddress, "push"]]);
   }));
 
@@ -491,29 +438,27 @@ test("HashRoute: a bare load with its rows arriving records nothing", (t) =>
     assert.deepEqual(reports, []);
   }));
 
-test("HashRoute: an applied address prop records nothing, and the next j pushes", (t) =>
+test("HashRoute: an applied address prop records nothing, and the next click pushes", (t) =>
   withApp(
     t,
     { rows: historyRows(), width: narrowWidth, address: { view: "inbox", entry: { kind: "session", id: "s1" } } },
     async ({ container, reports }) => {
       assert.deepEqual(reports, []);
       assert.equal(cursorKey(container), "session:s1");
-      await press("j");
+      await nav.rowAt(1);
       assert.deepEqual(reports, [["#/inbox/session/s2", "push"]]);
     },
   ));
 
-test("HashRoute: an applied address with no entry, on the order already shown, records nothing and the next j pushes", (t) =>
+test("HashRoute: an applied address with no entry, on the order already shown, records nothing and the next click pushes", (t) =>
   withApp(t, { rows: historyRows() }, async ({ reports, rerender }) => {
     await rerender({ rows: historyRows(), address: { view: "inbox", entry: null } });
     assert.deepEqual(reports, [], "the applied order is not reported");
-    await press("j");
+    await nav.rowAt(1);
     assert.deepEqual(reports, [["#/inbox/session/s1", "push"]]);
   }));
 
-// At 760px and wider an epic's address hides the inbox, so a list key would pop it out; under 760px the opened page
-// draws alone and the list's keys still move the cursor, as this test's j needs.
-test("HashRoute: an applied contract address lands its page and records nothing, and the next j pushes", (t) =>
+test("HashRoute: an applied contract address lands its page and records nothing, and the next click pushes", (t) =>
   withApp(
     t,
     {
@@ -525,31 +470,31 @@ test("HashRoute: an applied contract address lands its page and records nothing,
     async ({ container, reports }) => {
       assert.equal(container.querySelector('section.page[aria-label="Change"] article.contract') !== null, true);
       assert.deepEqual(reports, [], "the applied page is not reported");
-      await press("j");
+      await nav.rowAt(1);
       assert.deepEqual(reports, [["#/inbox/step/run1", "push"]]);
     },
   ));
 
-test("HashRoute: a crumb return that changes no address is not carried to a later change, which replaces", (t) =>
+test("HashRoute: h and filtering before navigation leave the initial address alone", (t) =>
   withApp(t, { rows: historyRows() }, async ({ container, reports }) => {
     await press("h");
     assert.deepEqual(reports, [], "h changes no address at the inbox");
     await typeFilter(container, "auth");
-    assert.deepEqual(reports, [["#/inbox/session/s1", "replace"]], "the filter's change replaces");
+    assert.deepEqual(reports, [], "filtering before navigation leaves the address alone");
   }));
 
-test("HashRoute: an address prop echoing the one App reported records nothing, and later cursor keys replace", (t) =>
+test("HashRoute: an address prop echoing the one App reported records nothing, and a later click pushes", (t) =>
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ container, reports, rerender }) => {
     await click(container, '[data-key="session:s1"]');
-    await press("j");
+    await nav.rowAt(1);
     assert.deepEqual(reports, [
       ["#/inbox/session/s1", "push"],
       ["#/inbox/session/s2", "push"],
     ]);
     await rerender({ rows: historyRows(), address: { view: "inbox", entry: { kind: "session", id: "s2" } } });
     assert.equal(reports.length, 2, "the echo reports nothing");
-    await press("k");
-    assert.deepEqual(reports.slice(2), [["#/inbox/session/s1", "replace"]]);
+    await nav.rowAt(-1);
+    assert.deepEqual(reports.slice(2), [["#/inbox/session/s1", "push"]]);
     assert.equal(cursorKey(container), "session:s1");
   }));
 
@@ -563,7 +508,7 @@ test("HashRoute: an address whose entry is pending records nothing until the ent
       await rerender({ rows: historyRows(), address });
       assert.deepEqual(reports, [], "nothing once the entry arrives and is applied");
       assert.equal(cursorKey(container), "session:s1");
-      await press("j");
+      await nav.rowAt(1);
       assert.deepEqual(reports, [["#/inbox/session/s2", "push"]]);
     },
   ));
@@ -589,14 +534,14 @@ test("HashRoute: a filter that hides an opened entry drops the open, and clearin
       assert.deepEqual(reports, [["#/inbox/session/s0", "replace"]], "the shown address replaces");
       await typeFilter(container, "");
       assert.equal(cursorKey(container), "session:s0", "clearing the filter does not move the cursor to s1");
-      await press("j");
+      await nav.rowAt(1);
       assert.deepEqual(reports.slice(1), [["#/inbox/session/s1", "push"]], "the next cursor key pushes");
-      await press("j");
-      assert.deepEqual(reports.slice(2), [["#/inbox/session/s2", "replace"]], "the key after it replaces");
+      await nav.rowAt(1);
+      assert.deepEqual(reports.slice(2), [["#/inbox/session/s2", "push"]], "the click after it pushes");
     },
   ));
 
-test("HashRoute: an opened row a landed archive marked archived drops the open, and the next key reports", (t) => {
+test("HashRoute: an opened row a landed archive marked archived drops the open, and the next click reports", (t) => {
   const rows = archivableRows();
   return withApp(t, { rows }, async ({ container, reports, rerender }) => {
     await click(container, '[data-key="session:s0"] button[aria-label="more"]');
@@ -608,7 +553,7 @@ test("HashRoute: an opened row a landed archive marked archived drops the open, 
     await rerender({ rows, address });
     assert.equal(cursorKey(container), "session:s1", "the cursor rests on the row that moved into s0's place");
     assert.deepEqual(reports.slice(before), [["#/inbox/session/s1", "replace"]], "the shown address replaces");
-    await press("j");
+    await nav.rowAt(1);
     assert.deepEqual(reports.slice(before + 1), [["#/inbox/session/s2", "push"]], "the next cursor key pushes");
   });
 });
