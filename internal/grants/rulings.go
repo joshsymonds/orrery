@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -34,6 +35,10 @@ type Occurrence struct {
 	Diagnostic  *fleet.DiagnosticIntake
 	Previous    *fleet.AttemptFence
 	Restartable bool
+	// Expected pins a preflight across the last independent Bind. A policy
+	// probe retains a journal request but can never receive a reservation.
+	Expected        *fleetv1.FleetRequest
+	RelocationProbe bool
 }
 
 // Reservation accompanies Grant. Check must call the broker immediately

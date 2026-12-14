@@ -215,6 +215,9 @@ func (b *Broker) bindIntake(ctx context.Context, req Request) (fleet.Intake, err
 		return item, fleet.ErrRulingsUnavailable
 	}
 	request, err := b.rulings.Binder.Bind(ctx, binding)
+	if expected := req.Fleet.Expected; expected != nil && (err != nil || !proto.Equal(request, expected)) {
+		return item, fleet.ErrStaleRuling
+	}
 	if err != nil {
 		// Failed bindings remain visible to Warden, without executable pins or raw errors.
 		item.Diagnostic = &fleet.DiagnosticIntake{

@@ -510,6 +510,9 @@ func (c *RuledController) Close() {
 }
 
 func (c *RuledController) closeBroker() {
+	if binding := c.Managed.proof; binding != nil {
+		binding.stop()
+	}
 	if c.closeRecovery != nil {
 		c.closeRecovery()
 	}

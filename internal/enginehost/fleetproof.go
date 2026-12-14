@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +16,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Only NewHandler mounts these. Enabling reads never enables control.
@@ -118,17 +120,31 @@ type proofPeerKey struct{}
 func sessionPeerContext(ctx context.Context, conn net.Conn) context.Context {
 	ctx = publicPeerContext(ctx, conn)
 	if pid := hostexec.LocalPeerPID(conn); pid > 0 {
-		return context.WithValue(ctx, proofPeerKey{}, pid)
+		peer, _ := proofProcess(pid)
+		return context.WithValue(ctx, proofPeerKey{}, ProofProcess{PID: pid, Start: peer.Start})
 	}
 	return ctx
 }
 
 func proofPID(ctx context.Context) int {
-	pid, ok := ctx.Value(proofPeerKey{}).(int)
-	if !ok {
-		return 0
+	if peer, ok := ctx.Value(proofPeerKey{}).(ProofProcess); ok {
+		return peer.PID
 	}
-	return pid
+	return 0
+}
+
+// InstallSessionProof refuses a command port from another controller even
+// when it happens to have a compatible deployment or scenario handle.
+func InstallSessionProof(cfg *ServeConfig, st *store.Store, stateDir string) {
+	if commands, ok := cfg.CommandRuns.(*CommandRuns); ok && commands != nil {
+		ingress := ingressOf(commands.cfg.Pools)
+		if commands.cfg.Store != st ||
+			(ingress != nil && ingress.proof != nil && ingress.proof.ports.StateDir != stateDir) {
+			cfg.FleetProofControl, cfg.FleetReceipts = unavailableFleetProof{}, unavailableFleetProof{}
+			return
+		}
+	}
+	InstallFleetProof(cfg, filepath.Join(stateDir, "fleet-proof"))
 }
 
 // InstallFleetProof binds the session services to the very same command
@@ -253,6 +269,11 @@ func (session ProofSession) missing(ctx context.Context, id string) string {
 	case session.AliasKey == [32]byte{}:
 		return "private receipt alias key"
 	}
+	return session.checkSnapshots(ctx, id)
+}
+
+func (session ProofSession) checkSnapshots(ctx context.Context, id string) string {
+	seen := make(map[string]bool)
 	for _, source := range session.Sources.readers() {
 		if source.read == nil {
 			return source.source.String() + " observations"
@@ -267,6 +288,10 @@ func (session ProofSession) missing(ctx context.Context, id string) string {
 			if fact.GetSource() != source.source || fact.GetProvenance() != v1.ProofProvenance_PROOF_PROVENANCE_LIVE {
 				return "live " + source.source.String() + " observations"
 			}
+			if fact.ObservationId == "" || seen[fact.ObservationId] || !fact.Observed.IsValid() || fact.Fact == nil {
+				return "unambiguous " + source.source.String() + " observations"
+			}
+			seen[fact.ObservationId] = true
 		}
 	}
 	return ""

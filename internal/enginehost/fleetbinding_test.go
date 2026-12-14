@@ -337,7 +337,7 @@ func testBindingShell(t *testing.T) {
 	f := nodeCheckSetup(t)
 	o := bindingOrigin(f.repo)
 	auth := bindingAuthority(t, f.st, shellOriginHost{hostexec.NewLocal(), f.repo}, &o)
-	ctx := context.WithValue(t.Context(), proofPeerKey{}, 123)
+	ctx := context.WithValue(t.Context(), proofPeerKey{}, ProofProcess{PID: 123, Start: 987})
 	if _, err := auth.Lookup(ctx, "", 124, ""); err == nil {
 		t.Fatal("forged pid")
 	}
