@@ -105,7 +105,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Claude settings: %w", err)
+		return nil, fmt.Errorf("claude settings: %w", err)
 	}
 	var mcp string
 	if spec.Step {
