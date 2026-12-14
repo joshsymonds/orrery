@@ -1,6 +1,7 @@
 package holder
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,12 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -535,9 +538,21 @@ func TestHolderContextEndStopsChildWithReasonStopped(t *testing.T) {
 
 	cfg := newHolderConfig(t)
 	grace := newFakeClock()
-	rec := &signalRecorder{}
 	cfg.Child.Clock = grace
-	cfg.Child.kill = rec.kill
+	type send struct {
+		target int
+		sig    syscall.Signal
+		err    error
+	}
+	var mu sync.Mutex
+	var calls []send
+	cfg.Child.kill = func(target int, sig syscall.Signal) error {
+		mu.Lock()
+		defer mu.Unlock()
+		err := syscall.Kill(target, sig)
+		calls = append(calls, send{target, sig, err})
+		return err
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	run := startHolder(ctx, t, cfg)
@@ -558,13 +573,27 @@ func TestHolderContextEndStopsChildWithReasonStopped(t *testing.T) {
 	}
 	requireChildGroupGone(t, pid)
 	requireNoSocket(t, sock)
+
+	// Run can return before the escalation goroutine registers its timer. Even then the full grace must remain.
 	grace.waitArmed(t, 1)
-	signals := rec.signals()
-	if !slices.Equal(signals, []syscall.Signal{syscall.SIGQUIT}) {
-		t.Errorf("signals = %v, want SIGQUIT only", signals)
+	grace.mu.Lock()
+	remaining := grace.waiters[0].deadline.Sub(grace.now)
+	grace.mu.Unlock()
+	if remaining != DefaultGrace {
+		t.Fatalf("grace remaining after reaping = %v, want %v", remaining, DefaultGrace)
 	}
-	t.Logf("controlled grace held through reaping; signals = %v; exit reason = %s, code = %d, signal = %q",
-		signals, exit.Reason, exit.Code, exit.Signal)
+	mu.Lock()
+	defer mu.Unlock()
+	if pid <= 0 || len(calls) != 1 || calls[0].target != -pid || calls[0].sig != syscall.SIGQUIT {
+		t.Fatalf("stop calls = %+v, want only SIGQUIT to group %d", calls, pid)
+	}
+	if err := calls[0].err; err != nil {
+		t.Fatalf("forward SIGQUIT to group %d: %v", pid, err)
+	}
+	if !t.Failed() {
+		t.Logf("context-stop pid=%d grace=armed-held sent=%s delivered=ok reason=%s code=%d signal=%s",
+			-calls[0].target, unix.SignalName(calls[0].sig), exit.Reason, exit.Code, cmp.Or(exit.Signal, "none"))
+	}
 }
 
 func TestHolderAnswersAnUnknownFrameWithErrorThenCloses(t *testing.T) {
