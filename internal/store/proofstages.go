@@ -92,6 +92,7 @@ const stageWritePrefix = "proof-stage/"
 const fulfillmentStage = "fulfillment"
 
 type stageOwner struct {
+	pendingRed  *EvidenceRun // validated under the current transaction before KeepProof
 	fulfillment bool
 	item        evidence.Item
 	writes      map[string]string
@@ -1063,6 +1064,42 @@ func (g *proofGraph) verifyWitness(ctx context.Context, key proof.StageKey, expe
 
 const witnessStage = "task-witness"
 
+func activeBaseline(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+	return spec.TaskStage == baselineStage && row.Stage == evidence.PhaseRed && row.Base != "" &&
+		row.Base == spec.Candidate && spec.Slot != nil && int64(*spec.Slot) == row.ProofPos
+}
+
+func (g *proofGraph) stageSlotRun(
+	ctx context.Context,
+	row sqlcgen.EpicTask,
+	task ChangeTask,
+	spec proof.ActivationSpec,
+	phase string,
+) (*EvidenceRun, error) {
+	_, linked, err := slotRun(row.Seq, task, &proofConsumer{Slot: spec.Slot, Phase: phase})
+	if err != nil {
+		return nil, proof.ErrStale
+	}
+	if phase != evidence.PhaseRed || linked != nil && row.Attempt != 0 {
+		return linked, nil
+	}
+	// Decide publishes the slot only after judgment. Reconstruct the runner's
+	// exact unit from the same task snapshot, without writing a provisional link.
+	if linked != nil && linked.ID != spec.EvidenceRun || !activeBaseline(row, spec) || g.owner.item.AfterRelease ||
+		task.ProofRunID(task.UnitScope(row.Epic), row.Stage, row.Attempt, row.Rerun) != spec.EvidenceRun {
+		return nil, proof.ErrStale
+	}
+	if linkErr := g.taskLink(ctx, row.Seq, row.Epic, spec.Requirement); linkErr != nil {
+		return nil, linkErr
+	}
+	run, err := taskRunOf(ctx, g.q, spec.EvidenceRun)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	g.owner.pendingRed = &run
+	return &run, nil
+}
+
 func (g *proofGraph) taskEvidence(
 	ctx context.Context,
 	row sqlcgen.EpicTask,
@@ -1081,11 +1118,13 @@ func (g *proofGraph) taskEvidence(
 	if spec.TaskStage == baselineStage {
 		phase = evidence.PhaseRed
 	}
-	_, run, slotErr := slotRun(row.Seq, task, &proofConsumer{Slot: spec.Slot, Phase: phase})
-	if slotErr != nil || run == nil || run.ID != spec.EvidenceRun || !evidence.Current(g.owner.item, run.Spec) {
+	run, err := g.stageSlotRun(ctx, row, task, spec, phase)
+	if err != nil {
+		return err
+	}
+	if run == nil || run.ID != spec.EvidenceRun || !evidence.Current(g.owner.item, run.Spec) {
 		return proof.ErrStale
 	}
-
 	if !currentStageRun(row, spec, run, phase) {
 		return proof.ErrStale
 	}
@@ -1249,7 +1288,14 @@ func matchesSolutionRun(change string, task ChangeTask, item evidence.Item, run 
 }
 
 func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
-	return row.Status == "open" && row.Attempt == spec.Try && row.Generation == spec.Generation &&
+	attempt := row.Attempt
+	if attempt == 0 {
+		if !activeBaseline(row, spec) {
+			return false
+		}
+		attempt = 1
+	}
+	return row.Status == "open" && attempt == spec.Try && row.Generation == spec.Generation &&
 		row.Rerun == spec.Attempt &&
 		(row.Base == "" || row.Base == spec.ExecutionBase)
 }

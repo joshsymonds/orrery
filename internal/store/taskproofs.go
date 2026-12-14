@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -121,4 +122,33 @@ func (task ChangeTask) loadProofPhase(ctx context.Context, queries *sqlcgen.Quer
 		}
 	}
 	return nil
+}
+
+// UnitScope keeps reopened tasks independent of earlier generations.
+func (task ChangeTask) UnitScope(epic string) string {
+	if task.Generation == 0 {
+		return epic
+	}
+	return fmt.Sprintf("%s/reopen-%d", epic, task.Generation)
+}
+
+// ProofScope anchors additional proofs to the primary red observation.
+func (build *TaskBuild) ProofScope(scope string) string {
+	if build.ProofPos == 0 {
+		return scope
+	}
+	return fmt.Sprintf("%s/proof-%d/%s", scope, build.ProofPos, build.RedRun)
+}
+
+// ProofRunID is shared by the runner and the store before Decide links a run.
+// The stored attempt participates even when the receiver already names try one.
+func (task ChangeTask) ProofRunID(scope, phase string, attempt, rerun int64) string {
+	item := task.RunItem(phase)
+	data, err := json.Marshal(item)
+	if err != nil {
+		data = fmt.Appendf(nil, "%#v", item)
+	}
+	identity := fmt.Sprintf("orrery-build\x00%s\x00T%d\x00%s\x00%d\x00%d\x00%s",
+		task.Build.ProofScope(scope), task.Seq, phase, attempt, rerun, proofHash(data))
+	return proofHash([]byte(identity))[:32]
 }

@@ -263,21 +263,26 @@ func proofTaskNumber(consumer *proofConsumer) (int64, error) {
 	return seq, nil
 }
 
+// Only the exact receiver can consume the run checked by taskEvidence in this transaction.
+func (owner *stageOwner) ownsPendingRed(consumer *proofConsumer) bool {
+	return owner != nil && owner.pendingRed != nil && owner.key.Stage == baselineStage &&
+		consumer.Phase == evidence.PhaseRed && owner.accepts(consumer) && proto.Equal(consumer.Scope, owner.scope())
+}
+
 // Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
 func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
 	seq, err := proofTaskNumber(consumer)
 	if err != nil {
 		return 0, nil, err
 	}
-	var linked bool
-	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3)
- UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3))`, consumer.Scope.Change, seq, consumer.Requirement).
-		Scan(&linked)
-	if err != nil {
-		return 0, nil, fmt.Errorf("task claim: %w", err)
+	if linkErr := g.taskLink(ctx, seq, consumer.Scope.Change, consumer.Requirement); linkErr != nil {
+		return 0, nil, linkErr
 	}
-	if linked == (consumer.Requirement == "") || consumer.Requirement == "" && !g.taskOnly(consumer) {
+	if consumer.Requirement == "" && !g.taskOnly(consumer) {
 		return 0, nil, proof.ErrForbidden
+	}
+	if g.owner.ownsPendingRed(consumer) {
+		return seq, g.owner.pendingRed, nil
 	}
 	row, err := g.q.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: consumer.Scope.Change, Seq: seq})
 	if err != nil {
@@ -605,4 +610,18 @@ func (g *proofGraph) currentSnapshot(scope *proofScope, snapshot string) bool {
 		deliveryOwner(
 			g.owner.spec,
 		) && proto.Equal(scope, g.owner.scope()) && strings.HasPrefix(scope.DeliverySnapshot, key+".")
+}
+
+func (g *proofGraph) taskLink(ctx context.Context, seq int64, change, requirement string) error {
+	var linked bool
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM epic_task_requirements WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3)
+ UNION ALL SELECT 1 FROM epic_task_contributes WHERE epic=?1 AND task=?2 AND (?3='' OR requirement=?3))`, change, seq, requirement).
+		Scan(&linked)
+	if err != nil {
+		return fmt.Errorf("task claim: %w", err)
+	}
+	if linked == (requirement == "") {
+		return proof.ErrForbidden
+	}
+	return nil
 }
