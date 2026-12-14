@@ -234,15 +234,29 @@ func expectBusyUnavailable(t *testing.T, call string, err error) {
 }
 
 // TestInboxStatesBusy holds the cases of the working rule: a done conversation that steers a live epic, or is the caller
-// of a running step, lists working. The cases share the store seedBusyCases writes. The case whose epic goes final and
-// whose step stops runs in order, before the cases that only read, and those run in parallel on their own rows.
+// of a running step, lists working. The six cases share one seeded store and use it in sequence.
 func TestInboxStatesBusy(t *testing.T) {
 	t.Parallel()
 	path := archiveStorePath(t)
 	seedBusyCases(t, path)
 
-	t.Run("LiveEpicSteererListsWorking", func(t *testing.T) {
-		t.Parallel()
+	// Run returns early for a parallel subtest. Check that each reader has finished
+	// cleanup before handing the store to the next case, even on a fast machine.
+	var pending []string
+	runReader := func(name string, read func(*testing.T)) {
+		var started, finished bool
+		t.Run(name, func(t *testing.T) {
+			started = true
+			t.Cleanup(func() { finished = true })
+			read(t)
+		})
+		if started && !finished {
+			pending = append(pending, name)
+		}
+	}
+
+	runReader("LiveEpicSteererListsWorking", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{
 			busyEpic(busyPaneEpic, "accepted", busyLivePane),
 			busyEpic(busyHeadEpic, "accepted", busyLiveHead),
@@ -251,8 +265,8 @@ func TestInboxStatesBusy(t *testing.T) {
 		expectBusy(t, "live epics", sessions, busyLivePane, busyLiveHead, busyWorking, busyWorking)
 	})
 
-	t.Run("RunningStepCallerListsWorking", func(t *testing.T) {
-		t.Parallel()
+	runReader("RunningStepCallerListsWorking", func(t *testing.T) {
+		t.Helper()
 		steps := &busySteps{running: []*enginev1.Step{
 			busyStep(busyStepPane, busyRunPane),
 			busyStep(busyStepHeadless, busyRunHead),
@@ -262,7 +276,8 @@ func TestInboxStatesBusy(t *testing.T) {
 		expectRunningCalls(t, steps, 2)
 	})
 
-	t.Run("ListsDoneOnceNeitherHolds", func(t *testing.T) {
+	runReader("ListsDoneOnceNeitherHolds", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{busyEpic(busyPaneEpic, "accepted", busyOncePane)}}
 		steps := &busySteps{running: []*enginev1.Step{busyStep(busyStepHeadless, busyOnceHead)}}
 		sessions := busyClient(t, path, epics, steps)
@@ -275,8 +290,8 @@ func TestInboxStatesBusy(t *testing.T) {
 		expectBusy(t, "epic final, no running step", sessions, busyOncePane, busyOnceHead, busyDone, busyDone)
 	})
 
-	t.Run("OnlyDoneRowsChange", func(t *testing.T) {
-		t.Parallel()
+	runReader("OnlyDoneRowsChange", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{
 			busyEpic(busyPaneEpic, "accepted", busyWaitPane),
 			busyEpic(busyHeadEpic, "accepted", busyWaitHead),
@@ -296,15 +311,15 @@ func TestInboxStatesBusy(t *testing.T) {
 		})
 	})
 
-	t.Run("NilStepsReadsNone", func(t *testing.T) {
-		t.Parallel()
+	runReader("NilStepsReadsNone", func(t *testing.T) {
+		t.Helper()
 		epics := &busyEpics{summaries: []*enginev1.EpicSummary{busyEpic(busyPaneEpic, "accepted", busyNilPane)}}
 		sessions := busyClient(t, path, epics, nil)
 		expectBusy(t, "nil steps", sessions, busyNilPane, busyNilHead, busyWorking, busyDone)
 	})
 
-	t.Run("StepFailureAnswersUnavailable", func(t *testing.T) {
-		t.Parallel()
+	runReader("StepFailureAnswersUnavailable", func(t *testing.T) {
+		t.Helper()
 		steps := &busySteps{listErr: connect.NewError(connect.CodeInternal, errors.New("synthetic failure"))}
 		sessions := busyClient(t, path, &busyEpics{}, steps)
 
@@ -315,5 +330,12 @@ func TestInboxStatesBusy(t *testing.T) {
 		_, err = sessions.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
 		expectBusyUnavailable(t, "ListHeadless", err)
 		expectRunningCalls(t, steps, 2)
+	})
+
+	t.Run("single-store-reader", func(t *testing.T) {
+		t.Parallel()
+		if len(pending) != 0 {
+			t.Fatalf("shared store readers still pending when Run returned: %v", pending)
+		}
 	})
 }
