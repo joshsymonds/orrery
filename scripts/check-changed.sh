@@ -129,7 +129,7 @@ if [[ $preflight == yes ]]; then
         fi
     done <<< "$scans"
     if has '^docs/' || has '\.go$'; then just doc-cites || failed=1; fi
-    # Lint may queue behind a full gate in another worktree. Show independent findings first.
+    # Report the faster independent checks before running package analysis.
     if (( ${#dirs[@]} )); then
         scripts/lint.sh "${!dirs[@]}" || failed=1
     fi
