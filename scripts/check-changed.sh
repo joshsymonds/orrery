@@ -123,15 +123,16 @@ if [[ $preflight == yes ]]; then
     if (( ${#files[@]} )); then
         golangci-lint fmt --diff "${files[@]}" || failed=1
     fi
-    if (( ${#dirs[@]} )); then
-        scripts/lint.sh "${!dirs[@]}" || failed=1
-    fi
     while read -r pkg pattern paths; do
         if [[ -n $pkg ]] && has "$paths"; then
             go test -count=1 -run "$pattern" "$pkg" || failed=1
         fi
     done <<< "$scans"
     if has '^docs/' || has '\.go$'; then just doc-cites || failed=1; fi
+    # Lint may queue behind a full gate in another worktree. Show independent findings first.
+    if (( ${#dirs[@]} )); then
+        scripts/lint.sh "${!dirs[@]}" || failed=1
+    fi
     exit "$failed"
 fi
 

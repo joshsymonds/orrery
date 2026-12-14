@@ -332,6 +332,11 @@ if [ "$rc_fast" -eq 0 ] && contains_line "$out_fast" "golangci-lint run ./intern
 else
     fail "preflight scope" "$out_fast"
 fi
+if [[ $out_fast == *TestHostSeam*"just doc-cites"*"golangci-lint run"* ]]; then
+    pass "preflight reports scans and doc checks before waiting for the machine-wide lint lock"
+else
+    fail "preflight puts fast checks behind lint" "$out_fast"
+fi
 if [ "$rc_errors" -ne 0 ] && contains "$out_errors" "golangci-lint fmt" \
     && contains "$out_errors" "golangci-lint run" && contains "$out_errors" "TestHostSeam" \
     && contains "$out_errors" "just doc-cites"; then
