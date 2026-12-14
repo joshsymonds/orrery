@@ -43,7 +43,7 @@ func applicationFixture(t *testing.T, unknown bool) (traceFixture, proof.Append)
 	t.Helper()
 	f, _ := traceStore(t)
 	rows := resolvedDefinitions(t, f, false)
-	physical := f.physical(t, "1", f.primary)
+	physical := f.physical(t, "historical", f.primary)
 	obs := physical[1].GetObservation()
 	obs.Members[0].Witness = "opens"
 	obs.Coverage = rows[1].GetManifest().Coverage
@@ -64,7 +64,7 @@ func applicationFixture(t *testing.T, unknown bool) (traceFixture, proof.Append)
 		f.scope.Change,
 	)
 	previous = r.append(t, r.submission("receiver", previous.Sequence, resolvedDefinitions(t, r, unknown)...))
-	chain := r.apply(f, "aobs1")
+	chain := r.apply(f, physical[1].Id)
 	required := &v1.ProofRecord_Coverage{Kind: "member", Basis: "Can read", Members: []string{"open"}}
 	chain[0].GetRequest().GetApplicability().Required = required
 	return r, r.submission("reuse", previous.Sequence, chain...)
@@ -94,7 +94,7 @@ func TestProofApplicability(t *testing.T) {
 		if len(e.Gaps()) != 0 || e.Observation.GetObservation().Cost.UsdMicros == nil {
 			t.Fatal(e.Gaps())
 		}
-		review := f.review(f.primary, "aobs1", traceOK)
+		review := f.review(f.primary, e.Observation.Id, traceOK)
 		f.refuse(t, f.submission("direct", in.Previous, review...))
 		review[0].GetRequest().GetReview().ApplicabilityId = in.Records[2].Id
 		in.Records = append(in.Records, review...)
