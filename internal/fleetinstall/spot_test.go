@@ -46,6 +46,7 @@ type custodyRig struct {
 	reads                                 atomic.Int32
 	alter                                 func([]byte) []byte
 	authority                             fleetinstall.SpotAuthority
+	bindingMu                             sync.Mutex
 	binding                               fleettransport.SpotBinding
 	snapshot                              fleet.CapacitySnapshot
 	observation                           fleet.CapacityObservation
@@ -242,8 +243,14 @@ func (r *custodyRig) recover(t *testing.T, route *fleetinstall.SpotRoute) contex
 	custodyOK(t, err)
 	root := filepath.Join(r.home, ".local/state/orrery/fleet-owner")
 	custodyOK(t, os.MkdirAll(root, 0700))
+	// A session can finish its signed reply after the owner lock is released.
+	signer := r.signer
 	proof := fleettransport.SpotProof{
-		Current: func() (fleettransport.SpotBinding, bool) { return r.binding.Snapshot(), true },
+		Current: func() (fleettransport.SpotBinding, bool) {
+			r.bindingMu.Lock()
+			defer r.bindingMu.Unlock()
+			return r.binding.Snapshot(), true
+		},
 		Revoked: r.revoked,
 	}
 	dir, err := os.Open(r.home)
@@ -273,7 +280,7 @@ func (r *custodyRig) recover(t *testing.T, route *fleetinstall.SpotRoute) contex
 						remote = alterReply{remote, r.alter}
 					}
 					go func() {
-						if serveErr := r.signer.ServeSession(
+						if serveErr := signer.ServeSession(
 							context.WithoutCancel(ctx),
 							r.controller,
 							fleettransport.SpotSession{ReadWriteCloser: remote, Proof: proof},
@@ -459,7 +466,9 @@ func exerciseCustody(t *testing.T, mode, origin, helper, hash string, launcher l
 	case "provider-mismatch":
 		r.observation.Target.ProviderID = "i-two"
 	case "restart-device":
+		r.bindingMu.Lock()
 		r.binding.Worker.DeviceIDs = []string{"substituted"}
+		r.bindingMu.Unlock()
 		if _, bindErr := r.authority.Bind(t.Context(), r.binding); bindErr == nil {
 			t.Fatal("changed device on recovery")
 		}
@@ -472,7 +481,9 @@ func exerciseCustody(t *testing.T, mode, origin, helper, hash string, launcher l
 	case "guard-loss":
 		r.observation.SerializedGuard = false
 	case "endpoint-substitution":
+		r.bindingMu.Lock()
 		r.binding.Host = "joshsymonds@other"
+		r.bindingMu.Unlock()
 	case "control-loss":
 		close(r.revoked)
 	case "restart":
@@ -486,7 +497,9 @@ func exerciseCustody(t *testing.T, mode, origin, helper, hash string, launcher l
 		custodyOK(t, lock.Close())
 		r.signer, err = fleettransport.NewSpotSigner(r.binding)
 		custodyOK(t, err)
+		r.bindingMu.Lock()
 		r.binding = r.signer.Binding()
+		r.bindingMu.Unlock()
 		route, err = r.authority.Bind(t.Context(), r.binding)
 		custodyOK(t, err)
 		restarted := r.recover(t, route)

@@ -5,14 +5,13 @@
 # web/package-lock.json, whose packages the snapshot links into web/node_modules,
 # and always when called with --refresh.
 #
-# Until the snapshot supplies PATH, only shell builtins run, so this works from
+# Use the system search path for temporary file tools so this works from
 # a bare PATH that holds nothing but nix, devenv and just. The snapshot is bash
 # syntax, so it is sourced by bash, never by this script.
 
 set -eu
 
 snapshot=.devenv-shell-env.sh
-tmp=.devenv-shell-env.sh.tmp
 callerPath=$PATH
 
 refresh=0
@@ -53,12 +52,17 @@ is_stale() {
 # devenv succeeds, so a failed evaluation never replaces a usable snapshot.
 refresh_snapshot() {
     PATH=$callerPath
+    tmp=$(command -p mktemp "$snapshot.tmp.XXXXXXXX")
+    trap 'command -p rm -f "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
     devenv print-dev-env > "$tmp"
     load_devenv_path "$tmp" || {
         echo "in-devenv: devenv print-dev-env wrote no PATH; snapshot not updated" >&2
         exit 1
     }
+    bash -n "$tmp"
     mv "$tmp" "$snapshot"
+    trap - EXIT HUP INT TERM
 }
 
 if is_stale; then
