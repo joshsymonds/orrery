@@ -328,6 +328,9 @@ func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) er
 	}); err != nil {
 		return fmt.Errorf("insert epic %s: %w", row.ID, err)
 	}
+	if err = insertProofPin(ctx, queries, row); err != nil {
+		return fmt.Errorf("pin proof of %s: %w", row.ID, err)
+	}
 	if err = insertEpicSections(ctx, queries, row); err != nil {
 		return fmt.Errorf("insert sections of epic %s: %w", row.ID, err)
 	}
@@ -611,6 +614,9 @@ func readEpicOf(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic
 		return ChangeRow{}, fmt.Errorf("read report of epic %s: %w", row.ID, err)
 	}
 	row.Report = report
+	if err = loadProofPin(ctx, queries, &row); err != nil {
+		return ChangeRow{}, fmt.Errorf("read proof pin of %s: %w", row.ID, err)
+	}
 	if err = loadEpicSections(ctx, queries, &row); err != nil {
 		return ChangeRow{}, fmt.Errorf("read sections of epic %s: %w", row.ID, err)
 	}

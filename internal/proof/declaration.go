@@ -3,6 +3,15 @@ package proof
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"io/fs"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+	"google.golang.org/protobuf/proto"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -113,7 +122,268 @@ type DeclarationReader interface {
 // Resolver is the preparation seam. A nil pin without error means no opt-in.
 type Resolver func(context.Context, DeclarationReader, ResolveRequest) (*Pin, error)
 
-// Resolve refuses to prepare proof work until the Git resolver is installed.
-func Resolve(context.Context, DeclarationReader, ResolveRequest) (*Pin, error) {
-	return nil, ErrUnavailable
+// Resolve reads the reviewed object and checks its static file dependencies. It never runs discovery.
+func Resolve(ctx context.Context, reader DeclarationReader, req ResolveRequest) (*Pin, error) {
+	object, data, found, err := reader.ReadProofBlob(ctx, req.Repository, req.Host, req.Base, DeclarationPath)
+	if err != nil {
+		return nil, fmt.Errorf("read declaration: %w", err)
+	}
+	if !found {
+		if req.Overrides != nil {
+			return nil, fmt.Errorf("proofOverrides without a declaration")
+		}
+		var absent *Pin
+		return absent, nil
+	}
+	pin := &Pin{
+		Version:    Version,
+		Repository: req.Repository,
+		Host:       req.Host,
+		Base:       req.Base,
+		GitObject:  object,
+		SHA256:     fmt.Sprintf("%x", sha256.Sum256(data)),
+		Original:   data,
+		Authority:  req.Authority,
+		Overrides:  proto.CloneOf(req.Overrides),
+	}
+	pin.Effective, err = pin.resolveDeclaration()
+	if err != nil {
+		return nil, err
+	}
+	for _, recipe := range pin.Effective.Recipes {
+		for _, input := range recipe.Inputs {
+			if input.Path == "" {
+				continue
+			}
+			_, _, exists, readErr := reader.ReadProofBlob(ctx, req.Repository, req.Host, req.Base, input.Path)
+			if readErr != nil {
+				return nil, fmt.Errorf("input %s: %w", input.Name, readErr)
+			}
+			if input.Required && !exists {
+				return nil, fmt.Errorf("missing required input %s at %s", input.Name, input.Path)
+			}
+		}
+	}
+	return pin, nil
+}
+
+func (pin *Pin) resolveDeclaration() (Declaration, error) {
+	var decl Declaration
+	meta, decodeErr := toml.Decode(string(pin.Original), &decl)
+	if decodeErr != nil {
+		return Declaration{}, fmt.Errorf("decode declaration: %w", decodeErr)
+	}
+	if unknown := meta.Undecoded(); len(unknown) != 0 {
+		return Declaration{}, fmt.Errorf("unknown field %s", unknown[0])
+	}
+	// TOML keys are case sensitive, but the struct decoder also matches folded names.
+	for _, key := range meta.Keys() {
+		if key.String() != strings.ToLower(key.String()) {
+			return Declaration{}, fmt.Errorf("invalid key %s", key)
+		}
+	}
+	if err := CheckVersion(decl.Version); err != nil {
+		return Declaration{}, err
+	}
+	if err := decl.validate(); err != nil {
+		return Declaration{}, err
+	}
+	if pin.Overrides != nil {
+		if err := pin.applyOverrides(&decl); err != nil {
+			return Declaration{}, err
+		}
+		if err := decl.validate(); err != nil {
+			return Declaration{}, fmt.Errorf("effective declaration: %w", err)
+		}
+	}
+	return decl, nil
+}
+
+type names map[string]bool
+
+func (seen names) add(id string) bool {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(id) != id || seen[id] || strings.ContainsRune(id, 0) {
+		return false
+	}
+	seen[id] = true
+	return true
+}
+
+func safePath(path string) bool {
+	return fs.ValidPath(path) && !strings.ContainsAny(path, "\\:\x00") &&
+		!slices.Contains(strings.Split(path, "/"), ".git")
+}
+
+func validCommand(argv []string) bool {
+	return len(argv) > 0 && strings.TrimSpace(argv[0]) != "" &&
+		!slices.ContainsFunc(argv, func(arg string) bool { return strings.ContainsRune(arg, 0) })
+}
+
+func (decl Declaration) validate() error {
+	if len(decl.Obligations) == 0 {
+		return fmt.Errorf("missing obligations")
+	}
+	recipes := make(map[string]Recipe)
+	ids := names{}
+	for _, recipe := range decl.Recipes {
+		if !ids.add(recipe.ID) {
+			return fmt.Errorf("invalid or duplicate recipe %q", recipe.ID)
+		}
+		if err := recipe.validate(); err != nil {
+			return fmt.Errorf("recipe %s: %w", recipe.ID, err)
+		}
+		recipes[recipe.ID] = recipe
+	}
+	obligations := names{}
+	for _, obligation := range decl.Obligations {
+		if !obligations.add(obligation.ID) {
+			return fmt.Errorf("invalid or duplicate obligation %q", obligation.ID)
+		}
+		recipe, ok := recipes[obligation.Recipe]
+		if !ok {
+			return fmt.Errorf("unknown recipe %q", obligation.Recipe)
+		}
+		if err := obligation.validate(recipe); err != nil {
+			return fmt.Errorf("obligation %s: %w", obligation.ID, err)
+		}
+	}
+	return nil
+}
+
+func (recipe Recipe) validate() error {
+	if !validCommand(recipe.Argv) || recipe.Directory != "" && !safePath(recipe.Directory) {
+		return fmt.Errorf("invalid command or directory")
+	}
+	if err := validateInputs(recipe.Inputs); err != nil {
+		return err
+	}
+	for _, discovery := range recipe.Discovery {
+		if strings.TrimSpace(discovery.Kind) == "" || strings.TrimSpace(discovery.Format) == "" ||
+			!validCommand(discovery.Argv) {
+			return fmt.Errorf("invalid discovery %q", discovery.Kind)
+		}
+	}
+	return validateMembers(recipe.Members)
+}
+
+func validateInputs(list []Input) error {
+	inputs := names{}
+	for _, input := range list {
+		if !inputs.add(input.Name) || strings.TrimSpace(input.Kind) == "" {
+			return fmt.Errorf("invalid or duplicate input %q", input.Name)
+		}
+		if input.Path != "" && (!safePath(input.Path) || input.Path == ".") ||
+			input.Required && input.Path == "" && (input.Kind == "source" || input.Kind == "config") {
+			return fmt.Errorf("invalid path for input %s", input.Name)
+		}
+	}
+	return nil
+}
+
+func validateMembers(members []Member) error {
+	ids := names{}
+	for _, member := range members {
+		if !ids.add(member.ID) || strings.TrimSpace(member.Selector) == "" {
+			return fmt.Errorf("invalid or duplicate member %q", member.ID)
+		}
+		artifacts := names{}
+		for _, artifact := range member.Artifacts {
+			if !artifacts.add(artifact) || !safePath(artifact) || artifact == "." {
+				return fmt.Errorf("invalid or duplicate artifact %q", artifact)
+			}
+		}
+	}
+	return nil
+}
+
+func (obligation Obligation) validate(recipe Recipe) error {
+	phases := names{}
+	for _, phase := range obligation.Scope.Phases {
+		if !phases.add(phase) {
+			return fmt.Errorf("invalid or duplicate phase %q", phase)
+		}
+	}
+	if len(phases) == 0 || len(obligation.Witnesses) == 0 {
+		return fmt.Errorf("missing phases or witnesses")
+	}
+	witnesses := names{}
+	for _, witness := range obligation.Witnesses {
+		if !witnesses.add(witness.ID) || strings.TrimSpace(witness.Assertion) == "" {
+			return fmt.Errorf("invalid or duplicate witness %q", witness.ID)
+		}
+		index := slices.IndexFunc(recipe.Members, func(member Member) bool { return member.ID == witness.Member })
+		if index < 0 || witness.Artifact != "" && !slices.Contains(recipe.Members[index].Artifacts, witness.Artifact) {
+			return fmt.Errorf("unknown member or artifact for witness %s", witness.ID)
+		}
+	}
+	return nil
+}
+
+func (pin *Pin) applyOverrides(decl *Declaration) error {
+	overrides := pin.Overrides
+	if err := CheckVersion(overrides.GetVersion()); err != nil {
+		return err
+	}
+	if strings.TrimSpace(pin.Authority) == "" || overrides.GetDeclarationSha256() != pin.SHA256 ||
+		len(overrides.GetEntries()) == 0 {
+		return fmt.Errorf("proofOverrides need authority, matching declaration SHA-256 and entries")
+	}
+	seen := names{}
+	for _, entry := range overrides.GetEntries() {
+		id := entry.GetObligation()
+		index := slices.IndexFunc(decl.Obligations, func(obligation Obligation) bool { return obligation.ID == id })
+		if index < 0 || !seen.add(id) || strings.TrimSpace(entry.GetReason()) == "" {
+			return fmt.Errorf("unknown, duplicate or unexplained override %q", id)
+		}
+		if err := applyOverride(&decl.Obligations[index], entry); err != nil {
+			return fmt.Errorf("override %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+func applyOverride(obligation *Obligation, entry *enginev1.EpicContract_ProofOverrides_Override) error {
+	if entry.Recipe == nil && entry.Required == nil && entry.Always == nil && entry.Fresh == nil &&
+		entry.AfterRelease == nil {
+		return fmt.Errorf("no explicit values")
+	}
+	scope := &obligation.Scope
+	if entry.Required != nil && scope.Required && !entry.GetRequired() {
+		return fmt.Errorf("cannot waive required proof")
+	}
+	if entry.Recipe != nil {
+		obligation.Recipe = entry.GetRecipe()
+	}
+	if entry.Required != nil {
+		scope.Required = entry.GetRequired()
+	}
+	if entry.Always != nil {
+		scope.Always = entry.GetAlways()
+	}
+	if entry.Fresh != nil {
+		scope.Fresh = entry.GetFresh()
+	}
+	if entry.AfterRelease != nil {
+		scope.AfterRelease = entry.GetAfterRelease()
+	}
+	return nil
+}
+
+// Validate checks the exact reviewed bytes and effective values before insertion, without another Git read.
+func (pin *Pin) Validate() error {
+	if err := CheckVersion(pin.Version); err != nil {
+		return err
+	}
+	if pin.GitObject == "" || pin.SHA256 != fmt.Sprintf("%x", sha256.Sum256(pin.Original)) ||
+		strings.TrimSpace(pin.Authority) == "" {
+		return fmt.Errorf("incomplete or mismatched declaration identity")
+	}
+	effective, err := pin.resolveDeclaration()
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(pin.Effective, effective) {
+		return fmt.Errorf("effective proof differs from reviewed declaration and overrides")
+	}
+	return nil
 }

@@ -6,8 +6,8 @@ execution can demonstrate the expected red, and a successful batch can omit the 
 would have demonstrated green.
 
 This is a staged interface. The schema, messages and internal seams do not switch any workflow,
-run a recipe, alter an active agreement or mount a service. Until implemented, resolution,
-append, inspection and linked artifact authorization return `ErrUnavailable`. Absence of an
+run a recipe, alter an active agreement or mount a service. Preparation pins declarations for new executions.
+Append, inspection and linked artifact authorization still return `ErrUnavailable` until implemented. Absence of an
 implementation is **not** absence of a declaration, a successful read with no records, or
 permission to serve bytes.
 
@@ -63,6 +63,40 @@ or waive required proof. Authority comes from the approved execution, not from t
 authority and effective values. The independent `proof_pins` row holds the JSON encoding of
 that pin and its version, object and digest, keyed by Change. Insert with the prepared Change,
 including a held Change. Never refresh a retained execution's pin during a replan.
+
+### Preparation and precedence
+
+The proposal freezes each ref before review. At Begin, after placement and checkout preparation,
+read the pinned commit in the execution repository on that host. Check file inputs against that
+same tree. Paths are repository-relative, not Git patterns; source and config inputs marked
+required need a path. A named external input without a file is not a claim of availability.
+Discovery, recipe execution, applicability and evidence credit are separate later stages.
+Failure preparing any new member leaves **no** new execution or pin, including for held work.
+Reopening reads the stored snapshot; adopting new declarations requires a new execution.
+Existing gates and release checks are unchanged.
+
+Start with the project declaration. Use the exact file SHA-256 (lowercase hex, including comments
+and final newline in the hashed bytes). Each override must name one existing obligation once,
+give a reason and set at least one field. Replace only those fields. For example, explicit
+`fresh: false` permits reuse without removing `required` or changing `always`. A required
+obligation cannot become optional. A replacement recipe must still supply every referenced
+member and artifact. The contract read returns the explicit overrides, not a synthesized diff.
+
+A second project, a documentation publisher, can opt in independently with no archive tooling:
+
+```toml
+version = 1
+[[recipes]]
+id = "links"
+argv = ["./check-links", "manual"]
+members = [{ id = "manual", selector = "manual" }]
+
+[[obligations]]
+id = "published-links"
+recipe = "links"
+scope = { required = true, fresh = true, after_release = true, phases = ["release"] }
+witnesses = [{ id = "reachable", member = "manual", assertion = "Published links resolve" }]
+```
 
 ## Graph identity and exchange
 
