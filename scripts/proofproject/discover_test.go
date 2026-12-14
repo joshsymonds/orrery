@@ -1,0 +1,352 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+func TestCoverageDiscovery(t *testing.T) {
+	t.Run("broad_config", func(t *testing.T) {
+		for _, file := range strings.Fields("go.mod go.sum sqlc.yaml proto/a internal/store/m.sql flake.nix flake.lock devenv.nix devenv-base.nix devenv.yaml devenv.lock .golangci.yml justfile scripts/in-devenv") {
+			scope := classify([]string{file}, nil)
+			if !scope.all {
+				t.Errorf("narrow for %s", file)
+			}
+		}
+		for file, member := range map[string]string{
+			"scripts/lint.sh":                  "lint-moved-checkout-test",
+			"scripts/go-test-report.sh":        "check-changed-test",
+			"internal/store/schema.sql":        "role-parity-test",
+			"scripts/box-cache.sh":             "lint-cache-test",
+			"scripts/verify/gate-tail-test.sh": "gate-tail-test",
+			"proto/a":                          "web-untracked",
+			"docs/a":                           "doc-cites",
+		} {
+			scope := classify([]string{file}, nil)
+			if !scope.applies("generated", member, nil) && !scope.hits[member] {
+				t.Errorf("%s misses %s", file, member)
+			}
+		}
+		repo := fixtureRepo(t)
+		repo.write(t, "flake.lock", "new")
+		selected := repo.discover(t, selectedRecipe)
+		if len(selected.Expected) != 4 || !slices.Equal(selected.Expected[0].Packages, []string{"./..."}) ||
+			slices.Contains(selected.Manifest.Coverage.Members, "coverage-floor") {
+			t.Fatalf("selected: %+v", selected.Expected)
+		}
+		whole := repo.discover(t, "go-whole")
+		if !slices.Contains(whole.Manifest.Coverage.Members, "coverage-floor") {
+			t.Fatal("whole floor missing")
+		}
+	})
+	t.Run("reverse_tests", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		t.Setenv("GOWORK", "off")
+		t.Setenv("GOFLAGS", "")
+		repo.write(t, "go.mod", "module example\n\ngo 1.25\n")
+		repo.write(t, "b/b.go", `package b; import _ "example/a"`)
+		repo.write(t, "c/c.go", `package c; import _ "example/b"`)
+		repo.write(t, "d/d_test.go", `package d_test; import _ "example/c"`)
+		repo.write(t, "e/e_test.go", `package e; import _ "example/a"`)
+		repo.write(t, "unrelated/x.go", "package unrelated")
+		graph, ok := dependencies(commands(t.Context(), local(repo.Root)), &manifest{})
+		scope := classify([]string{"a/data/child/x"}, map[string]bool{"a": true})
+		if got := scope.packages(graph); !ok || !slices.Equal(got, strings.Fields("./a ./b ./c ./d ./e")) {
+			t.Fatalf("reverse closure %v", got)
+		}
+	})
+	t.Run("deletion", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		if err := os.Remove(filepath.Join(repo.Root, "a/a.go")); err != nil {
+			t.Fatal(err)
+		}
+		weird := "dir/-x \n;echo *"
+		repo.write(t, weird, "bytes")
+		result := repo.discover(t, selectedRecipe)
+		overlays := result.Manifest.ActualOverlays
+		if len(overlays) != 2 || overlays[0].Operation != "delete" || overlays[1].Path != weird ||
+			overlays[1].Sha256 != digest("bytes") {
+			t.Fatalf("overlay %v", overlays)
+		}
+		if !strings.Contains(strings.Join(result.Manifest.Coverage.Gaps, " "), "disappeared") ||
+			!slices.Equal(result.Expected[0].Packages, []string{"./..."}) {
+			t.Fatalf("lost package %v", result.Manifest.Coverage)
+		}
+	})
+	t.Run("binary_readers", func(t *testing.T) {
+		graph, ok := parseGraph("example", `example/lib|
+example/cmd/orrery|example/lib
+example/cmd/orreryd|
+example/internal/integration|
+example/internal/tmuxconf|
+example/internal/holdertest|
+example/internal/holdertest.test|example/internal/holdertest
+example/new|
+example/new.test|example/internal/holdertest
+`)
+		scope := classify([]string{"lib/x.go"}, map[string]bool{"lib": true})
+		got := scope.packages(graph)
+		if !ok ||
+			!slices.Equal(got, strings.Fields("./cmd/orrery ./internal/integration ./internal/tmuxconf ./lib ./new")) {
+			t.Fatalf("binary readers %v", got)
+		}
+		daemon := classify([]string{"cmd/orreryd/main.go"}, map[string]bool{"cmd/orreryd": true})
+		if got := daemon.packages(graph); !slices.Equal(got, strings.Fields("./cmd/orreryd ./internal/integration")) {
+			t.Fatalf("daemon %v", got)
+		}
+		delete(graph.packages, "./internal/integration")
+		if got := scope.packages(graph); !slices.Equal(got, []string{"./..."}) || len(scope.gaps) == 0 {
+			t.Fatal("missing reader silently dropped")
+		}
+	})
+	t.Run("scans", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		for _, file := range strings.Fields("go.mod internal/engine/capture/testdata/a android/app/src/test/a web/src/a README.md docs/architecture.md .orrery/project.toml observability/x internal/enginehost/testdata/x a/a.go") {
+			repo.write(t, file, "changed")
+		}
+		result := repo.discover(t, scanRecipe)
+		if !strings.Contains(
+			strings.Join(result.Manifest.Coverage.Gaps, " "),
+			"missing scan reader: ./internal/enginehost",
+		) {
+			t.Fatal("missing scan package was hidden")
+		}
+		if len(result.Expected) != 16 {
+			t.Fatalf("missing scans %+v", result.Expected)
+		}
+		for _, item := range result.Expected {
+			if slices.Equal(item.Tests, []string{"^TestOrreryReleaseStepsProjectFileAccepted$"}) &&
+				slices.Equal(item.Packages, []string{"./internal/enginehost"}) {
+				return
+			}
+		}
+		t.Fatal("live release scan missing")
+	})
+	t.Run("shared_android", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		repo.write(t, usageFixture, "{}")
+		repo.Phase = "shared-input"
+		shared := repo.discover(t, "android")
+		if !slices.Contains(shared.Manifest.Coverage.Members, "android-jvm-test") ||
+			shared.Manifest.Coverage.Kind != "shared-input" {
+			t.Fatal("fixture-only shared scope lost")
+		}
+		repo.Phase = "check-changed"
+		if !slices.Contains(repo.discover(t, "web").Manifest.Coverage.Members, "web-tests") {
+			t.Fatal("fixture-only web tests lost")
+		}
+		for _, file := range strings.Fields("android/x proto/x flake.nix flake.lock testdata/magnum/binpb/x testdata/usage/replay.json internal/push/testdata/epic_payloads.json internal/push/testdata/design_payloads.json") {
+			if !classify([]string{file}, nil).hits["android"] {
+				t.Errorf("missed Android %s", file)
+			}
+		}
+		for _, file := range strings.Fields("testdata/usage/replay.json testdata/magnum/json/x android/app/src/main/res/font/x android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/x") {
+			if !classify([]string{file}, nil).hits["web"] {
+				t.Errorf("missed web %s", file)
+			}
+		}
+		if classify([]string{"web/build/tmp"}, nil).hits["web"] {
+			t.Fatal("build output triggered web")
+		}
+	})
+	t.Run("external_inputs", testExternalInputs)
+	t.Run("unknown_impact", func(t *testing.T) {
+		repo := fixtureRepo(t)
+		empty := repo.discover(t, "android")
+		if len(empty.Expected) != 0 || empty.Manifest.SelectionBases[4].State != v1.ProofRecord_OUTCOME_NOT_APPLICABLE {
+			t.Fatal("missing empty scope reason")
+		}
+		repo.write(t, "nix/example.nix", "x")
+		repo.listing = ""
+		result := repo.discover(t, selectedRecipe)
+		gaps := strings.Join(result.Manifest.Coverage.Gaps, " ")
+		if !strings.Contains(gaps, "nix/example.nix") || !strings.Contains(gaps, "unknown Go importers") ||
+			len(result.Expected) == 0 {
+			t.Fatalf("lost uncertainty %v", result)
+		}
+		repo.Manifest = &manifest{
+			Coverage: &v1.ProofRecord_Coverage{
+				Members: []string{"assembleDebug", "lintDebug", "android-jvm-test"},
+			},
+			RequestedOverlays: []*v1.ProofRecord_Overlay{{Path: "android/a", Operation: "delete"}},
+		}
+		mismatch := repo.discover(t, "android").Manifest
+		if len(mismatch.RequestedOverlays) != 1 || mismatch.ActualOverlays[0].Path != "nix/example.nix" ||
+			!strings.Contains(strings.Join(mismatch.Coverage.Gaps, " "), "requested overlay differs") {
+			t.Fatal("overlay mismatch lost")
+		}
+		repo.Manifest = nil
+		repo.Base = "--help"
+		unknown := repo.discover(t, "android")
+		if len(unknown.Expected) != 3 ||
+			unknown.Manifest.SelectionBases[0].State != v1.ProofRecord_OUTCOME_UNAVAILABLE {
+			t.Fatal("invalid base treated as empty")
+		}
+	})
+}
+
+func testExternalInputs(t *testing.T) {
+	t.Setenv("GOFLAGS", "")
+	repo := fixtureRepo(t)
+	repo.write(t, "proto/a", "x")
+	missing := repo.discover(t, "proto").Manifest
+	if missing.External[0].State != v1.ProofRecord_OUTCOME_UNAVAILABLE {
+		t.Fatal("missing comparator resolved")
+	}
+	repo.git(t, "tag", "--no-sign", "v1", "HEAD~1")
+	before := repo.discover(t, "proto").Manifest
+	repo.git(t, "tag", "--no-sign", "v2", "HEAD~1")
+	after := repo.discover(t, "proto").Manifest
+	if before.Digest == after.Digest || before.External[0].Sha256 == after.External[0].Sha256 ||
+		!strings.Contains(after.External[0].Identity, "v2") {
+		t.Fatal("moving tag lost")
+	}
+	t.Setenv("GOFLAGS", "-mod=readonly")
+	changedEnv := repo.discover(t, "proto").Manifest
+	if after.Digest == changedEnv.Digest {
+		t.Fatal("environment change missed")
+	}
+	repo.write(t, proof.DeclarationPath, "candidate")
+	edited := repo.discover(t, "proto").Manifest
+	if edited.DeclarationSha256 != repo.Pin.SHA256 || edited.Digest == changedEnv.Digest ||
+		!strings.Contains(strings.Join(edited.Coverage.Gaps, " "), "declaration differs") {
+		t.Fatal("candidate replaced review")
+	}
+	claims := repo.discover(t, "claims").Manifest
+	accepted, err := json.Marshal(forRecipe(repo.Request, proof.Recipe{ID: "claims"}).Claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.External[0].Identity != digest(string(accepted)) {
+		t.Fatal("claim inputs missing")
+	}
+}
+
+type discoveryRepo struct {
+	Request
+	listing string
+}
+
+func fixtureRepo(t *testing.T) discoveryRepo {
+	t.Helper()
+	data, err := os.ReadFile("../../" + proof.DeclarationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := resolve(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := discoveryRepo{
+		Request{
+			Version:           1,
+			Pin:               *pin,
+			DeclarationSHA256: pin.SHA256,
+			Root:              t.TempDir(),
+			Artifacts:         t.TempDir(),
+			Base:              "HEAD",
+			Candidate:         "HEAD",
+		},
+		"example/a|\n",
+	}
+	repo.git(t, "init", "-q")
+	repo.write(t, proof.DeclarationPath, string(data))
+	repo.write(t, "a/a.go", "package a")
+	repo.git(t, "add", ".")
+	for range 2 {
+		repo.git(
+			t,
+			"-c",
+			"user.name=test",
+			"-c",
+			"user.email=test@example.org",
+			"commit", "--no-gpg-sign",
+			"--allow-empty",
+			"-qm",
+			"base",
+		)
+	}
+	return repo
+}
+
+func (repo discoveryRepo) git(t *testing.T, args ...string) {
+	t.Helper()
+	run := local(repo.Root)
+	if err := run(
+		t.Context(),
+		Command{Argv: append([]string{"git"}, args...), Stderr: os.Stderr},
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (repo discoveryRepo) write(t *testing.T, file, data string) {
+	t.Helper()
+	name := filepath.Join(repo.Root, file)
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (repo discoveryRepo) discover(t *testing.T, id string) Result {
+	t.Helper()
+	req := repo.Request
+	if req.Phase == "" {
+		req.Phase = "check-changed"
+	}
+	if id == "go-whole" {
+		req.Phase = "check"
+	}
+	if id == "claims" {
+		req.Phase = "claim"
+	}
+	for _, ob := range req.Pin.Effective.Obligations {
+		if ob.Recipe == id && slices.Contains(ob.Scope.Phases, req.Phase) {
+			for _, w := range ob.Witnesses {
+				req.Expected = append(req.Expected, Expected{Member: w.Member, Obligation: ob.ID, Witness: w.ID})
+			}
+		}
+	}
+	if id == "claims" {
+		req.Claims = forRecipe(req, proof.Recipe{ID: id}).Claims
+	}
+	recipe, err := req.validate([]string{"discover", id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := discover(t.Context(), req, recipe, repo.execute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func (repo discoveryRepo) execute(ctx context.Context, cmd Command) error {
+	if cmd.Argv[0] == "git" {
+		return local(repo.Root)(ctx, cmd)
+	}
+	output := "version"
+	if cmd.Argv[0] == "go" && cmd.Argv[1] == "list" {
+		output = "example"
+		if cmd.Argv[2] == "-test" {
+			output = repo.listing
+		}
+	}
+	if _, err := io.WriteString(cmd.Stdout, output); err != nil {
+		return fmt.Errorf("fixture: %w", err)
+	}
+	return nil
+}

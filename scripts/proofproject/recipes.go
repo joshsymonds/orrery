@@ -179,7 +179,7 @@ func (s *step) breaking(ctx context.Context) {
 
 func (s *step) generated(ctx context.Context) {
 	switch s.Name {
-	case "sqlc-diff":
+	case sqlcDiff:
 		s.run(ctx, "sqlc", "diff")
 	case "sqlc-generate":
 		if s.clean(sqlGen) && s.run(ctx, "sqlc", "generate") {
@@ -213,7 +213,7 @@ func (s *step) generated(ctx context.Context) {
 
 func (s *step) compare(ctx context.Context) {
 	client, kind, _ := strings.Cut(s.Name, "-")
-	dir := map[string]string{androidName: androidJava, "web": webGen, "go": goGen, "schema": schema}[client]
+	dir := map[string]string{androidName: androidJava, webName: webGen, "go": goGen, "schema": schema}[client]
 	if kind == "untracked" {
 		if s.run(ctx, "git", "ls-files", "--others", "--exclude-standard", "--", dir) && s.stdout != "" {
 			s.stop(failed, "untracked generated files in "+dir)
@@ -345,7 +345,7 @@ func (s *step) web(ctx context.Context) {
 			}
 		}
 	case typecheck:
-		s.run(ctx, "tsc", "--noEmit", "-p", "web")
+		s.run(ctx, "tsc", "--noEmit", "-p", webName)
 	case "web-page":
 		const page = "web/build/page"
 		if s.remove(page) && s.run(ctx, "scripts/build-web.sh", page) {

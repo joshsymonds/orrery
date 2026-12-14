@@ -2,8 +2,8 @@
 
 `.orrery/proofs.toml` names the version 1 commands, members, obligations,
 phases and witnesses. Existing gates and release checks still run as configured.
-This stage publishes the exchange, dispatcher and
-auxiliary recipes. Discovery and Go execution are separate stages.
+The dispatcher supports discovery and auxiliary recipes. Discovery resolves
+inputs independently of Go and auxiliary batch execution.
 
 ## Direct invocation
 
@@ -58,9 +58,9 @@ unresolved impact. Keep uncovered changes such as `nix/` visible for a model
 to seek evidence. Neither gate requires a flake build.
 
 Run takes the same request fields plus a unique `attemptId` and resolved
-`manifest` with digest, tree and coverage. Discovery's current gap-only
-manifest cannot be used as a resolved input. The caller supplies trusted
-resolved inputs and binds the candidate to the actual tree. Run returns
+`manifest` with digest, tree and coverage. Use the returned expectations
+and carry the original claims forward. The caller binds the candidate to the
+actual tree and checks that the resolved inputs still hold. Run returns
 `observation` linked by attempt and manifest digest. Inspect each member's
 name, witness, state, reason and outputs independently. Output references
 identify run, kind, name, hash, size, media type and integrity. Missing
@@ -75,6 +75,54 @@ CPU budget lines are advisory. Cleanup and socket checks remain observable.
 Android has changed and shared-input scopes, including proto, flake.nix,
 flake.lock and shared fixtures even on fixture-only edits. Whole check
 does not imply Android or the changed-only script tests.
+
+## Discovering a scope
+
+Send the phase's candidate obligation/member/witness triples for one recipe.
+To inventory all readers, include every applicable catalog triple and discover
+each recipe in that phase. Discovery filters the requested subset. Go results
+carry package operands and, for each matching scan, a separate test regex
+from the reviewed selector. The project release scan runs
+`TestOrreryReleaseStepsProjectFileAccepted`. A package run may supply that
+witness. Its presence and outcome still need checking.
+
+Pass the selection base explicitly. To reproduce check-changed, use the
+argument if supplied, otherwise the ancestor from `ORRERY_GATE_BASE`, otherwise
+the merge base of HEAD and origin/main. Use a private, stable checkout at
+`candidate`. Discovery resolves the revisions to commits and records the HEAD
+tree and index identity. It compares the worktree with the base for selection
+and with HEAD for actual overlays, including nonignored untracked files in
+both. Paths come from NUL-delimited Git output, with renames exposed as both
+sides. Sources carry mode and content hash or an explicit missing state.
+An optional input manifest can supply `requested_overlays` and must include
+the requested members in coverage. Actual overlays are ordered by path,
+with operation `write` or `delete` and Go file mode strings for writes.
+
+The digest covers deterministic protobuf bytes with digest unset. Inputs
+include the reviewed pin and resolved expectations by hash, candidate files
+including the declaration, configuration and locks, tool versions, selected
+environment settings by hash, effective Go settings and the Go dependency
+listing for Go recipes. Claim identity hashes the JSON of the accepted claims,
+including argv or supplied evidence. Proto discovery resolves the first
+version-sorted merged tag off HEAD and records its ref and commit.
+Rediscover before relying on a previous result and compare identities.
+A moving tag, changed environment or edited declaration can change the
+manifest without changing review authority. Discovery neither freezes a
+moving checkout nor inventories ignored caches or every ambient variable.
+
+Changed Go scope follows nearest package ownership, production and test
+dependencies, binary consumers and holdertest users. Missing packages or
+an incomplete graph broaden selection and leave gaps. Android also reads
+Magnum binpb, usage replay and the epic and design push payloads. Web reads
+usage replay, Magnum JSON, Android UI and fonts. Full check and changed
+script checks retain their own catalog phases.
+
+Inspect selection bases for non-applicability reasons. An empty expected
+array needs no run for that subset. Inspect gaps independently, even for
+empty results. Unknown checkout impact retains requested readers. Unreadable
+files, unsupported paths or symlinks, missing tools, unresolved revisions,
+missing comparators and uncovered changes such as `nix/` need model review.
+A digest identifies the inventory even when some inputs are unavailable.
 
 ## Auxiliary runs
 
