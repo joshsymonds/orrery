@@ -263,7 +263,7 @@ func (g *proofGraph) liveOwner(ctx context.Context) error {
 }
 
 func deliveryOwner(spec proof.ActivationSpec) bool {
-	return spec.Task == "" && spec.TaskVersion == 0 && spec.Try == 0 && !spec.Provisional && spec.Node == "delivery" &&
+	return spec.Task == "" && spec.TaskVersion == 0 && spec.Try == 0 && !spec.Provisional && spec.Node == deliveryKey &&
 		spec.Generation == spec.Effective.Plan && spec.Attempt == 0 && spec.Round == 0 && spec.Snapshot != ""
 }
 

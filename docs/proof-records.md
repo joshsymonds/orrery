@@ -445,3 +445,36 @@ replacement or changed inputs, invalidate the old activation with a reason and
 prepare the new receiver. A stale key cannot publish a completion. Retain prior
 records for inspection and record a new applicability decision before reusing
 evidence. A configured release check still runs independently of these bindings.
+
+## Inspecting a delivered combination
+
+1. Read `plan_get` by contract. Compare the owner baseline, effective agreement,
+   intervening decisions and each Change's execution authorization. Check the
+   repository, target and actual delivered revision for every Plan member.
+   A release tag can point beyond the tested candidate.
+2. As the working Director, call `proof_get` with the contract or Design,
+   `context: "delivery"` and optionally a canonical requirement. This joint
+   read checks access to every member. Each claim's source is the delivery
+   snapshot. The page snapshot is a separate token for proof inspection.
+   Keep it with the same root and selector for continuation. Refresh stale pages.
+3. Follow observation and manifest IDs in related keys with `recordId`.
+   Omit the requirement filter for shared records. Inspect members, coverage,
+   execution and assertion rulings, failed after-release checks and the reasons
+   for regression exclusions. Follow the selection record to its obligations.
+   Check uncovered risks, including build inputs such as nix/ changes. Seek
+   appropriate evidence for gaps. A selection or superseded run gives no credit.
+4. For Plans using proof pins, cite current observations from the owner and
+   every contributor to each positive claim. A shared claim needs a joint
+   observation, and fulfillment needs evidence of the combination even if
+   claims have separate owners. The observation's candidate identifies its
+   own delivered revision. Its resolved manifest sources identify every other
+   Change by ID in `name`, actual revision in `identity`, successful resolution
+   and provenance. Inspect what the invocation really exercised. Legacy Plans
+   without proof pins retain their evidence-run citations.
+5. Refresh `plan_get` and submit `plan_decide` with action `judge`, version,
+   Plan, delivery snapshot, overall reason and one explained verdict per
+   canonical claim. Cite applicable IDs in `runs`. Use `fails` for a demonstrated
+   break and `undetermined` for insufficient evidence. Both leave work open.
+   The write rechecks the working conversation and the complete snapshot.
+   After correction, judge the new snapshot. Read a prior decision by passing
+   its snapshot to `plan_get` for the frozen claims and evidence.

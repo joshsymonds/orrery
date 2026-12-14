@@ -47,24 +47,28 @@ func loadDeliveryEvidence(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 		}
 		return nil
 	}
-	record.Snapshot = deliverySnapshot(record, changes)
+	if err := bindDeliveryProof(ctx, db, record, changes); err != nil {
+		return err
+	}
 	if record.GetState() == deliveryRunning {
 		record.State = PhaseVerifying
 	}
-	return readDeliveryJudgment(ctx, db, record)
+	return readDeliveryJudgment(ctx, db, record, changes)
 }
 
 type deliveryRevisions struct {
 	*v1.DeliveryChange
 	projection proofObligations
-	tag        string
+	tag, pin   string
+	after      []ReleaseRun
 	commits    []string
 }
 
 func readDeliveryRevisions(
 	ctx context.Context, db sqlcgen.DBTX, record *v1.DeliveryRecord, changes map[string]*deliveryRevisions,
 ) (err error) {
-	rows, err := db.QueryContext(ctx, `SELECT e.id, e.phase, e.stored_base, e.release_tag
+	rows, err := db.QueryContext(ctx, `SELECT e.id, e.phase, e.stored_base, e.release_tag,
+        COALESCE((SELECT pin_json FROM proof_pins WHERE change_id=e.id), ''), d.authorized_version, d.authorized_plan
 		FROM delivery_changes AS d JOIN epics AS e ON e.id = d.change_id
 		WHERE d.contract = ? AND d.revision = ?`, record.GetContract(), record.GetPlan().GetRevision())
 	if err != nil {
@@ -72,15 +76,19 @@ func readDeliveryRevisions(
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
-		var id, phase, integrated, tag string
-		if err = rows.Scan(&id, &phase, &integrated, &tag); err != nil {
+		var id, phase, integrated, tag, pin string
+		var version, plan int64
+		if err = rows.Scan(&id, &phase, &integrated, &tag, &pin, &version, &plan); err != nil {
 			return fmt.Errorf("scan delivery revision: %w", err)
 		}
 		change := changes[id]
 		if change == nil {
 			return fmt.Errorf("plan %d has no member for execution %s", record.GetPlan().GetRevision(), id)
 		}
-		change.Phase, change.tag = phase, tag
+		if change.AuthorizedVersion != version || change.AuthorizedPlan != plan {
+			return fmt.Errorf("execution authorization changed for %s: %w", id, ErrContractVersion)
+		}
+		change.Phase, change.tag, change.pin = phase, tag, pin
 		if phase == phaseDone {
 			change.ReleasedRevision = integrated
 		}
@@ -106,6 +114,11 @@ func readDeliveryRevisions(
 // peeled tag. Expose the actual tag when available and keep evidence for the
 // entire release, so the judge can compare it with checks on the candidate.
 func (change *deliveryRevisions) release(runs []ReleaseRun) {
+	for _, run := range runs {
+		if run.Part == ReleasePartAfterRelease {
+			change.after = append(change.after, run)
+		}
+	}
 	since := LastReplan(runs)
 	for _, run := range slices.Backward(runs) {
 		if run.Part == ReleasePartCandidate && run.Attempt > since && run.Passed {
@@ -278,7 +291,53 @@ func (source proofSource) itemExclusion(spec string) (string, error) {
 
 // A replay of an immutable Plan can be read in any order. Sorting keyed facts
 // also keeps a narrowed read and a full read on the same compare-and-swap key.
-func deliverySnapshot(record *v1.DeliveryRecord, changes map[string]*deliveryRevisions) string {
+func combinationKey(record *v1.DeliveryRecord, changes map[string]*deliveryRevisions) string {
+	facts := make([]string, 0, 1+len(changes)+len(record.Requirements))
+	facts = append(facts, fmt.Sprintf(
+		"agreement %q %d %d %q %q %d %d",
+		record.Contract,
+		record.Version,
+		record.Plan.Revision,
+		record.Body,
+		record.OwnerBody,
+		record.OwnerVersion,
+		record.AcceptedPlan,
+	))
+	for _, change := range changes {
+		facts = append(
+			facts,
+			fmt.Sprintf(
+				"change %q %q %q %q %q %q %q %q %d %d %q %q %q %q",
+				change.Id,
+				change.Repository,
+				change.Base,
+				change.Target,
+				change.ReleasedRevision,
+				change.Host,
+				change.Owns,
+				change.Contributes,
+				change.AuthorizedVersion,
+				change.AuthorizedPlan,
+				change.Specification,
+				change.tag,
+				change.commits,
+				change.pin,
+			),
+		)
+	}
+	for _, r := range record.Requirements {
+		facts = append(facts, fmt.Sprintf("claim %q %q %q %q", r.Id, r.Claim, r.Owner, r.Contributors))
+	}
+	return deliveryDigest(facts)
+}
+
+func deliveryDigest(facts []string) string {
+	slices.Sort(facts)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(facts, "\n"))))
+}
+
+// Reproduce the lookup key used before delivery proof pins. Never issue it for a new decision.
+func legacyDeliverySnapshot(record *v1.DeliveryRecord, changes map[string]*deliveryRevisions) string {
 	facts := make([]string, 0, len(changes))
 	for _, change := range changes {
 		facts = append(facts, fmt.Sprintf("change %q %q %q %q %q %q", change.GetId(), change.GetRepository(),
