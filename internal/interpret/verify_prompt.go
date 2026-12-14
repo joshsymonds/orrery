@@ -33,7 +33,7 @@ const VerifySchema = `{
   "title": "Verification choice",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "gates", "requirements"],
+  "required": ["status", "gates", "requirements", "reproductions"],
   "properties": {
     "status": {"type": "string", "enum": ["done"]},
     "gates": {
@@ -46,6 +46,19 @@ const VerifySchema = `{
           "gate": {"type": "string", "description": "The Done gate's name."},
           "run": {"type": "boolean", "description": "true to run the gate at the commit, false to skip it."},
           "reason": {"type": "string", "description": "Why the gate runs or is skipped."}
+        }
+      }
+    },
+    "reproductions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirement", "run", "reason"],
+        "properties": {
+          "requirement": {"type": "string", "description": "A batch test Requirement from Reproductions."},
+          "run": {"type": "boolean", "description": "Run the candidate tests against the original base."},
+          "reason": {"type": "string", "description": "Why this reproduction is needed or can be skipped."}
         }
       }
     },
@@ -88,6 +101,7 @@ func verifyPrompt(facts verifyFacts) (string, error) {
 	planner.WriteSection(&out, "Passed at this commit", passedLines(facts.passed, facts.head))
 	planner.WriteSection(&out, "Requirements", requirements)
 	planner.WriteSection(&out, "Captured whatever you choose", floorLines(facts.scope.Floor))
+	planner.WriteSection(&out, "Reproductions", facts.reproductions)
 	return out.String(), nil
 }
 

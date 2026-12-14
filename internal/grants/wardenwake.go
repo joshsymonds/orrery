@@ -1,11 +1,14 @@
 package grants
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
 )
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
@@ -172,7 +175,9 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 	b.forecastLocked(host, view, now)
 }
 
-// unpreparedLocked returns the requests of waits that wait for something other than members the pools are preparing.
+// unpreparedLocked excludes requests waiting on preparation that ends in a new settle.
+// A first host sample, like pool preparation, can grant the request on its own.
+// A failed sample counts as sampled, so a real unread host can still wake the warden.
 // A request waits on members while the members it needs are not all admitted, and the broker moves them there itself:
 // a status reads an unknown member, a wake wakes an asleep one and an admit admits an awake one, and each command ends
 // in a settle that grants the request once its members are admitted. While a command runs for a member of a pool the
@@ -184,6 +189,9 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 func (b *Broker) unpreparedLocked(waits []*waiter) []*waiter {
 	var unprepared []*waiter
 	for _, waiting := range waits {
+		if waiting.reason == WaitHostUnread && len(b.unsampledOfLocked(waiting)) > 0 {
+			continue
+		}
 		if (waiting.reason == WaitMembers || waiting.reason == "") && b.preparingLocked(waiting) {
 			continue
 		}
@@ -276,7 +284,7 @@ func waitsForRoom(reason WaitReason) bool {
 	switch reason {
 	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling:
 		return true
-	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitFreshReading, WaitNoReading, "":
+	case WaitCap, WaitMembers, WaitHostUnread, WaitListing, WaitCapacity, WaitFreshReading, WaitNoReading, "":
 		return false
 	}
 	return false
@@ -421,7 +429,11 @@ func (b *Broker) fireForecast(host string, arm *wardenArm) {
 // of a waiting request, and the wake does not join the fired facts, so every call that matches wakes again. A host with
 // only granted runs of the repository, or nothing of it, is not woken. Nothing happens once the broker is closed, or
 // when neither a host nor a fleet wake is registered. The fleet receives one wake across all matching hosts.
+// The ruled judge also revisits holds and observations without waiters.
 func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why string) {
+	if b.Ruled() {
+		b.signalFleet(context.Background(), fleet.Reason{Lane: fleet.Distress, Cause: "owner guidance changed"})
+	}
 	type repositoryOf struct{ host, repository string }
 	b.mu.Lock()
 	if b.closed || (b.wake == nil && b.fleetWake.wake == nil) {
@@ -456,11 +468,7 @@ func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why
 	if b.closed {
 		return
 	}
-	if len(matched) > 0 && b.fleetWake.wake != nil {
-		var facts fleetFacts
-		facts.add(FleetWakeReason(WakeGuidance), why)
-		b.wakeFleetLocked(facts)
-	}
+	b.wakeMatchingFleetLocked(len(matched), why)
 	if b.wake == nil {
 		return
 	}
@@ -468,6 +476,14 @@ func (b *Broker) WakeOwnerGuidance(match func(host, repository string) bool, why
 		if slices.ContainsFunc(waitsOf[host], func(pair repositoryOf) bool { return matched[pair] }) {
 			b.wakeLocked(WardenWake{Host: host, At: b.now(), Reasons: []WakeReason{WakeGuidance}, Why: []string{why}})
 		}
+	}
+}
+
+func (b *Broker) wakeMatchingFleetLocked(matches int, why string) {
+	if matches > 0 && b.fleetWake.wake != nil {
+		var facts fleetFacts
+		facts.add(FleetWakeReason(WakeGuidance), why)
+		b.wakeFleetLocked(facts)
 	}
 }
 

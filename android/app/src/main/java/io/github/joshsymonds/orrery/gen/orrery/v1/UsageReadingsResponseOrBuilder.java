@@ -35,4 +35,23 @@ public interface UsageReadingsResponseOrBuilder extends
    * <code>repeated .orrery.v1.UsageReading readings = 1 [json_name = "readings"];</code>
    */
   int getReadingsCount();
+
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   * @return Whether the accountSnapshot field is set.
+   */
+  boolean hasAccountSnapshot();
+  /**
+   * <pre>
+   * Absent on legacy servers. Never add these samples to readings or to request totals.
+   * </pre>
+   *
+   * <code>.orrery.v1.UsageAccountSnapshot account_snapshot = 2 [json_name = "accountSnapshot"];</code>
+   * @return The accountSnapshot.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot getAccountSnapshot();
 }

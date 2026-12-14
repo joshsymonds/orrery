@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -128,6 +128,8 @@ type FleetBoardClass struct {
 // of its instances. asked holds the classes OnList was called for whose list has not answered, and onList is the function
 // OnList set, nil when none is set.
 type fleetState struct {
+	restored   bool
+	capacity   map[fleet.CapacitySlot]*capacityLatch
 	classes    []hosts.Class
 	classesErr string
 	instances  map[string]classInstances
@@ -184,6 +186,18 @@ func (b *Broker) recordInstancesLocked(class string, instances []FleetInstance, 
 		listed[i] = inst
 	}
 	b.fleet.instances[class] = classInstances{instances: listed, listErr: listErr}
+	if latch := b.capacityClassLocked(class); latch != nil {
+		for _, inst := range listed {
+			if inst.Name != "" {
+				latch.names[inst.Name] = true
+			}
+		}
+		// Names cannot confer authority. A conflicting observation can only take it away.
+		if listErr != "" || len(listed) != 1 || listed[0].Name != latch.target.Name ||
+			listed[0].State != string(store.FleetHostLive) {
+			latch.permit = nil
+		}
+	}
 }
 
 // SetStoredInstances records the fleet hosts the store holds as the instances of their classes, so the board shows them
@@ -201,6 +215,9 @@ func (b *Broker) SetStoredInstances(stored []store.FleetHost) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, class := range slices.Sorted(maps.Keys(byClass)) {
+		if latch := b.capacityClassLocked(class); latch != nil {
+			latch.permit = nil
+		}
 		b.recordInstancesLocked(class, byClass[class], "")
 		delete(b.fleet.listed, class)
 	}
@@ -323,6 +340,9 @@ func (b *Broker) grantedOnLocked() (map[string]float64, map[string]int) {
 	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
+		if b.replacedLocked(run) {
+			continue
+		}
 		machine := b.countedOnLocked(run, live)
 		cores[machine] += run.expected.Cores()
 		runs[machine]++
@@ -489,8 +509,18 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 func (b *Broker) classCandidatesLocked(class hosts.Class) []Candidate {
 	var candidates []Candidate
 	if class.Launched() {
+		latch := b.capacityClassLocked(class.Name)
 		for _, inst := range b.liveOfLocked(class.Name) {
-			candidates = append(candidates, classCandidate(class, inst.Name, inst.Name))
+			candidate := classCandidate(class, inst.Name, inst.Name)
+			if latch != nil {
+				if !latch.open(b.now()) || latch.launcher != class.Launcher || inst.Name != latch.target.Name {
+					continue
+				}
+				candidate.permit = latch.permit
+			} else if b.managedNameLocked(inst.Name) {
+				continue
+			}
+			candidates = append(candidates, candidate)
 		}
 		return candidates
 	}
@@ -603,8 +633,14 @@ func (b *Broker) MachineGone(machine string) []string {
 	live := b.liveLocked()
 	var runs []string
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
-		if b.countedOnLocked(counted[id], live) == machine {
+		// A name-only loss must not stop or requeue a managed owner.
+		if counted[id].placed.permit == nil && b.countedOnLocked(counted[id], live) == machine {
 			runs = append(runs, id)
+		}
+	}
+	for _, latch := range b.fleet.capacity {
+		if latch.target.Name == machine {
+			latch.permit = nil
 		}
 	}
 	for class, list := range b.fleet.instances {

@@ -36,6 +36,9 @@ type Gone struct {
 	next int64
 }
 
+// ErrPastEnd indicates a replay offset beyond the final byte of an ended holder.
+var ErrPastEnd = errors.New("spool: offset is past the end")
+
 // OpenGone returns the session process a gone holder left in dir. Its stdout starts at offset from and runs to the last
 // spooled byte. An offset below the first retained byte fails with ErrTrimmed, and an offset past the last byte fails
 // too. A dir that holds the directory of an ended holder of another wire is cleared unread, and what it returns is a
@@ -57,7 +60,7 @@ func OpenGone(dir string, from int64) (*Gone, error) {
 		return nil, fmt.Errorf("%w: offset %d, retained from %d", ErrTrimmed, from, start)
 	}
 	if from > end {
-		return nil, fmt.Errorf("holder: offset %d is past the end %d of %s", from, end, dir)
+		return nil, fmt.Errorf("%w: offset %d, end %d", ErrPastEnd, from, end)
 	}
 	exit, found, err := readGoneExit(dir)
 	if err != nil {

@@ -25,8 +25,8 @@ import (
 type Keeper interface {
 	// CallHost stores work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. The work
 	// is stored whether or not host holds an open Take and whether or not it is behind, and it waits however long the host is
-	// away: the call has no bound of its own. When ctx ends first, the work is cancelled, and the error matches
-	// holderhost.ErrUnreachable and names host. A write Work is the exception: it stays stored unsettled when ctx ends, so
+	// away: the call has no bound of its own. When ctx ends first, the work is cancelled, and the error names
+	// host and whether it recently reported. A write Work is the exception: it stays stored unsettled when ctx ends, so
 	// the host still applies it once, and its error is ctx's.
 	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
 	// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that

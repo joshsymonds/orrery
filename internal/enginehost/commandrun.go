@@ -233,6 +233,7 @@ func (c *CommandRuns) gateOf(
 ) gateRun {
 	id := commandRunID(run.ID)
 	return gateRun{
+		work:        managedWork{command: &run},
 		Argv:        run.Run,
 		Dir:         run.Dir,
 		Limit:       run.Limit,
@@ -262,7 +263,10 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 	if err != nil {
 		return grants.Request{}, err
 	}
-	routes, err := commandRoutes(ctx, host, run.Repository)
+	var routes []grants.Route
+	if !FleetRuled(c.cfg.Pools) {
+		routes, err = commandRoutes(ctx, host, run.Repository)
+	}
 	if err != nil {
 		return grants.Request{}, err
 	}

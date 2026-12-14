@@ -107,6 +107,9 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 	if err != nil {
 		return err
 	}
+	if task != nil {
+		run.OfferFleet(ctx, r.fleet, r.now())
+	}
 	offered, err := offeredChoices(run, task != nil)
 	if err != nil {
 		return err
@@ -130,6 +133,12 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 		decision.Text = noChoiceText(run, why)
 		return r.recordRuling(ctx, epic.ID, decision)
 	}
+	if ret.Choice == enginehost.ExceptionalHandoff {
+		if refused := exceptionalRefusals(ret, run, offered, r.hosts); len(refused) != 0 {
+			return fmt.Errorf("handoff refused: %s", strings.Join(refused, "; "))
+		}
+		return r.handFleet(ctx, epic, run, id, ret, decision)
+	}
 	decision.Text = rulingText(run, ret)
 	asked := r.now()
 	if err = r.carryRuling(run.Run.Grant, ret); err != nil {
@@ -140,6 +149,51 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 		return r.sendBack(ctx, epic, task, decision, run.Run.Grant, ret.Reason, asked)
 	}
 	return r.recordRuling(ctx, epic.ID, decision)
+}
+
+// handFleet keeps the step identity in the decision as well as the incident,
+// so redelivery of a completed ruling cannot move its look forward.
+func (r *Runner) handFleet(
+	ctx context.Context,
+	epic store.ChangeRow,
+	run enginehost.ExceptionalRun,
+	step string,
+	ret exceptionalReturn,
+	decision store.TaskDecision,
+) error {
+	prefix := fmt.Sprintf("Fleet handoff by step %q on grant %q: ", step, run.Run.Grant)
+	for _, prior := range epic.Decisions {
+		if strings.HasPrefix(prior.Text, prefix) {
+			return nil
+		}
+	}
+	at := r.now()
+	record := store.RunRuling{
+		Grant:  run.Run.Grant,
+		Epic:   epic.ID,
+		Task:   run.Run.Task,
+		At:     at,
+		Who:    "task ruling",
+		Woke:   wokenText(run.Run, run.Woken),
+		Choice: string(ret.Choice),
+		Reason: ret.Reason,
+	}
+	var err error
+	if !r.runs.Running(record.Grant) {
+		record.Reason = "completion race: run ended before handoff; " + record.Reason
+	} else {
+		record.NextLook = at.Add(time.Duration(ret.NextCheckSeconds) * time.Second)
+		record, err = run.DeliverFleet(ctx, r.fleet, r.runs, step, record)
+	}
+	decision.Text = prefix + record.Reason
+	if !record.NextLook.IsZero() {
+		if err == nil {
+			decision.Text += "; " + choiceText(ret)
+		}
+		decision.Text += "; next look " + record.NextLook.UTC().Format(time.RFC3339)
+	}
+	_, writeErr := r.store.AddRunRuling(ctx, record)
+	return errors.Join(err, writeErr, r.recordRuling(ctx, epic.ID, decision))
 }
 
 // rulingEpic returns the epic run is for as the store holds it, and the task of that epic run is for, nil when it is
@@ -169,12 +223,16 @@ func (r *Runner) rulingEpic(
 }
 
 // offeredChoices returns the choices a ruling on run may make, in the order run gives them. A stop is offered only
-// when the run is for a task, since only a task's try can end with it. A choice run does not name among the four is an
+// when the run is for a task, since only a task's try can end with it. An unknown choice is an
 // error, and so is a run that offers none, since its ruling would have no choice to return.
 func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.ExceptionalChoice, error) {
 	var offered []enginehost.ExceptionalChoice
 	for _, choice := range run.Choices {
 		switch choice {
+		case enginehost.ExceptionalHandoff:
+			if !hasTask || run.Process == nil {
+				continue
+			}
 		case enginehost.ExceptionalStop:
 			if !hasTask {
 				continue
@@ -290,10 +348,12 @@ func exceptionalRefusals(
 		refusals = append(refusals, "reason is empty")
 	}
 	switch ret.Choice {
-	case enginehost.ExceptionalLetRun:
+	case enginehost.ExceptionalRecovery:
+		return []string{"fleet_recovery is for a taskless run"}
+	case enginehost.ExceptionalLetRun, enginehost.ExceptionalHandoff:
 		if ret.NextCheckSeconds <= 0 || ret.NextCheckSeconds > exceptionalMaxCheckSeconds {
 			refusals = append(refusals, fmt.Sprintf(
-				"let_run names nextCheckSeconds %d, which is not above zero and at most %d",
+				"%s names nextCheckSeconds %d, which is not above zero and at most %d", ret.Choice,
 				ret.NextCheckSeconds, exceptionalMaxCheckSeconds,
 			))
 		}
@@ -535,6 +595,8 @@ func choiceText(ret exceptionalReturn) string {
 		return "it is stopped and reruns on its own host"
 	case enginehost.ExceptionalMove:
 		return "it is stopped and reruns on host " + ret.Host
+	case enginehost.ExceptionalHandoff, enginehost.ExceptionalRecovery:
+		return "it continues under fleet review"
 	case enginehost.ExceptionalStop:
 		return "it is ended now, and its task goes to the planner"
 	}
@@ -586,7 +648,7 @@ const exceptionalSchemaText = `{"type":"object","additionalProperties":false,"re
 	`"choice":{"type":"string","enum":%s,"description":"the choice carried out on the run"},` +
 	`"reason":{"type":"string","description":"why the run is ruled on so, which is recorded as the epic's decision"},` +
 	`"nextCheckSeconds":{"type":"integer",` +
-	`"description":"for let_run: the seconds until the run is looked at again, above zero"},` +
+	`"description":"for a continuing run: the seconds until it is looked at again, above zero"},` +
 	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"}}}`
 
 // exceptionalSchema returns the schema a ruling's return follows, which offers only the choices offered.
@@ -612,6 +674,8 @@ func exceptionalPrompt(
 ) (string, error) {
 	var out strings.Builder
 	out.WriteString(strings.TrimRight(exceptionalRole, "\n") + "\n")
+	out.WriteString(enginehost.WatchdogPriorities)
+	out.WriteString(run.FleetContext())
 	taskLines, err := exceptionalTaskLines(task)
 	if err != nil {
 		return "", err

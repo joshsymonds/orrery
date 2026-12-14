@@ -39,7 +39,7 @@ func TestFleetSignals_Schema(t *testing.T) {
 	}
 	seedSignalPredecessors(t, db)
 	t.Run("fresh", func(t *testing.T) { checkSignalTables(t, db) })
-	if _, err = provider.DownTo(ctx, 239); err != nil {
+	if _, err = provider.DownTo(ctx, 242); err != nil {
 		t.Fatal(err)
 	}
 	if left := signalObjects(t, db); len(left) != 0 {
@@ -49,7 +49,7 @@ func TestFleetSignals_Schema(t *testing.T) {
 	t.Log(
 		"Down removed only the signal tables and indexes; retained command grant, host health, R1 request, pin and lease",
 	)
-	if _, err = provider.UpTo(ctx, 240); err != nil {
+	if _, err = provider.UpTo(ctx, 243); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := signalObjects(t, db)

@@ -27,10 +27,15 @@ failed countercheck exits nonzero without trying another source or executing loc
 
 `--origin HOST` optionally checks configured reach in either mode. This is a topology question, **not** proof of
 identity. With classes available each route must name a class; origin-only routes need a reachable fixed member.
-The CLI reads existing private files and a read-only store snapshot where available. No class inventory, authenticated
-observations, capability catalog, private output policy or price data is invented from the declaration. Missing facts
-remain unavailable. Unknown capability fields are errors; symbolic matches require an independent catalog before
-use. The offline controls use only synthetic facts and are checked by the same constraints as real candidates.
+The CLI reads existing private files and a read-only store snapshot where available. If the store is missing, busy
+or predates the complete fleet snapshot, the explanation says **recorded observations unavailable**. That does not
+mean the fleet is empty. Private configuration, declaration pins and synthetic checks still apply. A damaged current
+snapshot stops validation with a redacted error, not a local fallback.
+
+No class inventory, authenticated observations, capability catalog, private output policy or price data is invented
+from the declaration. Missing facts remain unavailable. Unknown capability fields are errors; symbolic matches
+require an independent catalog before use. The offline controls use only synthetic facts and are checked by the
+same constraints as real candidates.
 Each negative must match its own cause and field. Device checks enumerate identities; the offline simulator refuses
 more than 1024 synthetic devices rather than allocating an untrusted integer count or silently weakening a minimum.
 
@@ -227,8 +232,12 @@ and match a live spot instance from that class's configured launcher. The contro
 newly listed name nor a second spelling for an ID creates a binding. With no bindings the files still describe the
 private topology, but no candidate is authorized.
 
-Pass `store.NewReader` for the controller database. Its `FleetInventory` transaction reads recorded instance states,
-heartbeats and latest health together. `StoreUnavailable` distinguishes missing or busy storage from an empty read.
+Pass `store.NewReader` for the controller database. `FleetInventory` checks the applied Goose version and SQLite
+schema in the same read-only transaction that reads instance states, heartbeats and latest health. It never creates,
+migrates or repairs the database. `host_reports` arrived in migration 173, `host_health` in 187 and `fleet_hosts`
+in 221. A matching earlier schema lacks a complete snapshot: `StoreUnavailable` is true as for a missing or busy
+store, and no partial readings are used. A successful current read with zero rows leaves it false. Inconsistent
+schemas, invalid records and other read errors remain failures.
 Historical host readings and protocol advertisements lack incarnation pins and stay separate from authenticated
 observations. Aggregate video memory is not a per-device measurement. Non-gone names not accounted for by the
 trusted adapter remain unresolved occupancy, including launches in progress. A matching name contributes listing
@@ -252,6 +261,226 @@ the member. Unreleased lease scopes stay occupied until resolved, not merely unt
 checks intersect private and declared paths, byte ceilings and delivery restrictions. A local artifact stays on its
 producer; a dump must satisfy both delivery rules. These are offline checks of typed facts, not filesystem inspection.
 
+## Controller rulings (dormant until R9)
+
+Migration `00242_fleet_rulings` adds controller state, not transport messages or authority. Applying it does **not** switch admission.
+R9 owns production activation of the assembled controller and its authorized manual recovery procedure. Do not enable
+pieces separately, add a bypass for repairs, or downgrade a live queue. Down removes the controller state but leaves the
+00239 journal and pre-existing grants intact. No peer, launcher, trust, spend or settings change follows from this schema.
+
+### Construction and ownership
+
+Use `enginehost.OpenRuledController` once for the daemon, **not once per project**. This is an assembly point for R9,
+not a second scheduler or a change to the running daemon. Before cutover supply the migrated SQLite store, clock,
+trusted binding and shell lookup, fresh inventory and authorized route adapters, retry reconciliation, and the
+independent read-only step sessions, home and owner services. For relief supply both the exact live-holder lookup
+and a dump evidence sink. Do not advertise shedding without both. No runner, project hook or model return can
+supply those authorities. Use the returned `Shell` for the pool service, `Managed` for build and capture callers,
+and the returned steps, checks, commands and live registry together. Leave interactive and privileged activity on
+its existing hosts. Stop intake before `Close`; close the caller-owned store only after callers have drained.
+
+The constructor restores first, relays early watchdog and launcher events, and resumes the drivers. The durable
+inbox covers earlier journal notifications. On a control outage inspect `RestoreFleet` for pending causes, due
+times, queue revisions, operator and Warden holds, and outstanding claims. Follow the decision's pinned snapshot,
+request latency, allocation, attempt, finish and reoffer rather than treating an absent connection as a failure.
+Repair missing probes, bindings or judge access, then let the next look take a new board. An unresolved stop
+needs positive holder and exit evidence before settlement. Never resend it from the claim, delete the lease,
+force a grant or retry an ambiguous side effect. Owner stop and free do not wait on a judge; free is not admission.
+
+- Construct one `grants.NewBroker` for all projects. Nil `Config.Rulings` keeps the existing behavior. A non-nil
+  `grants.RulingConfig` selects ruled admission even with missing dependencies. Restore must succeed before admission.
+  Missing private facts or bindings cannot grant work; neither Plan nor legacy Admit can override a ruling. The
+  unselected broker also refuses a ruled occurrence. Do not infer mode from judge health or the presence of work.
+- Inject the controller's `store.RulingJournal`, `fleet.Binder`, fresh inventory callback, stop and pre-start hooks.
+  Use `Config.Clock` and its `Now` and `AfterFunc` for broker time; pass the same clock's `Now` and `After` to the
+  Wardens. These are construction-time dependencies, not mutable globals. A recording implementation can withhold an
+  answer, change facts between calls, reject a write or count stops without replacing the execution path.
+- Pass that broker as `Queue` and `Incidents` in `enginehost.FleetWardenConfig.Rulings`. The driver owns invocation
+  of `Judge` (step adapter or recorder) and submission of its proposal to `Apply`. Give the judge the pinned first
+  page and read-only `PageReader`, never a grant. `Notify` is a post-commit nudge to the driver; install a relay
+  before constructing the broker and drain `Pending` on startup even if no nudge arrived. The controller owns both
+  lifetimes and closes the driver before the broker. No model, remote read, notification, stop or pre-start hook
+  runs inside a writer transaction or under the broker lock. Control-plane steps and reads do not acquire work.
+- `enginehost.FleetRuled` follows the optional `Ruled` capability through `commandQueue`. Continue to use the wrapper's
+  `Acquire` so its queue and placement observers see every event. `Request.Fleet` and `Grant.Fleet` carry private
+  occurrence and reservation data in process only. Keep `PoolCommands` and `RunControl` unchanged. Supply the optional
+  `fleet.Watchdog` separately to the task judge and as `WardenConfig.Fleet` to the taskless judge. Do not offer
+  handoff without a working port. The taskless judge raises fleet incidents directly, not through a task or Acquire.
+
+### Fleet Warden step protocol
+
+With `FleetRulingConfig` installed, connect post-commit notifications to `FleetWarden.Notify`. Restore the broker
+and call `FleetWarden.Resume` before opening the notification relay. The driver coalesces wakes during a judgment,
+not answers. It joins an open ruling step before draining due demand. Route re-adoption of pinned fleet-warden steps
+to `FleetWarden.ReadoptCheck`; the stored prompt's first line identifies the original snapshot. An empty cursor on
+`FleetPage` starts **that** snapshot, never the latest head. If it cannot be recovered, get a new ruling. Do not
+replay finished steps. The legacy single-choice schema still applies with no ruling configuration.
+
+Supply either a `Judge` for a typed proposal or the normal read-only controller Steps, home and role for a real
+model. Neither goes through work admission. Supply `Guidance` to resolve project IDs to trusted repository sources
+across pages, never paths from diagnostic data. The step has a small index, exact omission counts and a detail
+request. Return `status: "done"`, the exact `snapshot` object (`id`, `generation`, `factsVersion`), empty `actions`
+and `ack` arrays and e.g. `"detail":{"section":"waiting","index":7,"offset":0}`. The return check sends the
+record back in the same session, without applying anything. Indices are zero-based across pages. Continue at the
+end rune offset for a long record. Use the printed section names, or `guidance` with the waiting index for current
+owner guidance when mounted. Board durations are nanoseconds; absent readings are unknown.
+
+A final answer has the same status and snapshot, no detail, an explicit `ack` list of due reason IDs addressed,
+and an ordered `actions` array. Each action has `kind` and a nonblank `reason`. The following are its arguments:
+
+- `admit`: `target` (copy the waiting Version with requestId, revision and sequence), `placement` (copy the eligible
+  Placement including destination machine_id and incarnation, routeId, holderId, deviceIds and members; omit null
+  lists). Repeat for each packed grant, in the desired order. Unmentioned requests are not decided.
+- `defer`: target and `nextLook`; `decline`: target and `remedy`. `look` takes nextLook alone. All these batch
+  deadlines and a hold's nextLook are absolute RFC3339 instants strictly in the future.
+- `hold`: new `holdId`, explicit `scope` and nextLook. Fleet scope stands alone. `exception`: active holdId and
+  target, before its admit. `lift`: active holdId. With `CanShed` set only for a wired fenced stop adapter,
+  `shed` takes active holdId and `victim`, the complete restartable attempt fence. A new hold must come first.
+- When offered, `capacity` is a separate optional object on the answer, using the legacy choice fields including
+  status, reason and positive nextLook **seconds**. This requests a final durable look. Only after successful
+  batch application does the driver carry out the choice through the standing notice, ledger or class adapters.
+  Launch and retirement require explicit `Capacity` authorization, installed controls and unchanged class and
+  instance facts. The launcher's list, most and provider checks still govern. No provider action is a grant.
+
+The driver checks the whole proposal again at consumption, including after resume. The broker has final authority
+at Apply. Failed, unavailable, invalid, stale or refused rulings and changed facts raise a durable recovery reason
+with a due look, not a default grant or a replay. Omitted demand without a fleet look also gets a recovery look.
+The incident clock owns delivery. Only a failed incident write needs a local fallback wake.
+
+### Managed ingress
+
+For ruled execution, pass `enginehost.FleetIngress` around that same broker to steps, checks, captures and commands.
+Its controller-supplied `Resolve` receives the private invocation (including the actual work argv and the launch
+wrapper separately). It must establish the origin, code and declaration selection, component pins, workspace support
+and available execution routes. Use the original selection and arrival on recovery. Return `ErrFleetRoute` for an
+unsupported invocation or impossible route. Missing inputs and binding failures submit only a diagnostic with opaque
+repository identity, not a command, checkout, route or raw error. The broker must still revalidate at decision and use.
+
+The occurrence is the step round, node check, evidence run, associated capture with all its briefs, or native command
+row. Reproductions link their own check to the original proof. A release command uses the stored release work ID and
+verified parameters; the release wrapper still runs its postcondition. Only a verified release act explicitly identified
+as privileged by the trusted resolver may use `Background`, the existing host lock and load accounting path without
+placement. Session and model processes, arbitrary shell activity and control reads stay where they are; their load is
+part of host observations. Project work launched from those sessions still needs a ruling, even locally or unmeasured.
+
+A live reclaim watches the same grant without launching. A confirmed exit supplies the report without replay. Wire
+`Reoffer` to the shared attempt-fence authority: it must reconcile effects and atomically authorize the predecessor
+before a stopped, lost or failed attempt may re-enter. No callback or uncertain outcome means no replay. A requested
+move is context, not placement. Reoffers carry the same binding and arrival, the previous fence and no reclaimed grant;
+only a new reservation can start a holder. Record its grant and holder, preserve the launch envelope and check the exact
+reservation immediately before launch. This construction does not activate the controller.
+
+### Durable order
+
+1. Build `fleet.Binding` from trusted occurrence metadata (including associated keys), not argv matching. Bind with
+   real pins or submit redacted `DiagnosticIntake` with no executable request. Never mint dummy pins. `fleet_queue`
+   holds one revision per request across projects, linked to R1 **or** diagnostic-only. Preserve original arrival
+   and previous attempt through reoffers. Reattachment to a verified surviving grant does not start another attempt.
+2. Persist the complete redacted snapshot before judgment. All pages and the ordered batch use its ID, generation
+   and facts version, including across resume. Page counts are presentation, not scheduling limits. Keep identities,
+   queue age, latency, advisory estimates and free amounts distinct from minima, totals, exclusions and missing probes.
+   `fleet_snapshots`, `fleet_decisions` and `fleet_decision_targets` are insert-only. Store safe projections and IDs,
+   not copies of the R1 journal. Never serialize a binding, private inventory, execution route, environment, credential,
+   raw error or process dump there. Display-safe findings and immutable evidence references cross this boundary.
+3. The broker revalidates pins, authenticated route and incarnation, devices, members, holder, hard totals and holds
+   against fresh facts and the entire proposed packing. Compare `fleet_ruling_head`, each affected queue revision and
+   R1 sequence under one writer lock. Commit the immutable decision, affected versions and latency, linked R1 appends,
+   exact reservations, reason acknowledgements and follow-ups together via `FleetCommit`. A zero-row compare, stale
+   cancellation, conflict or write error aborts the transaction. Never merge, rerank, or grant omitted requests.
+   Defer with reason and look; decline with remedy. A diagnostic can be judged but cannot own a lease.
+4. Notify only after commit. Immediately before holder start call `Reservation.BeforeStart` with the live context;
+   its `Check` belongs to the broker, which checks current ownership, cancellation and fresh facts again and invokes
+   the injected pre-start hook. Use only the committed selection. Return changed facts to Warden, not a substitute.
+   Restore the queue, histories, outstanding reservations, holds, pending looks and attempt fences before any grant.
+5. `fleet_reasons` stores individual event IDs, independent arrival and distress lanes, incident grouping and absolute
+   due times in Unix microseconds. Ack only the IDs actually covered; a later event or follow-up is a new row. A
+   failed or unavailable judge leaves durable demand and needs a recovery look. Distinguish missing readings, counter
+   resets and boot changes from measured zero. Successful windows inform judgment, not automatic eviction. A watchdog
+   handoff deduplicates by ruling ID, retains process evidence and a recheck, and leaves the process running.
+6. A fleet-wide reason, look or Warden hold needs no request. A hold stops nothing. Lift only the named Warden hold;
+   exceptions name both hold and request and never waive hard or operator exclusions. Commit the hold and win the
+   unique `fleet_attempt_fences` claim before shedding a verified restartable victim. Watchdog, completion, loss and
+   cancellation contend on that same R1 attempt. Record dump evidence and one result; at most one safe reoffer can
+   follow, requiring a new decision. Reconcile unresolved claims or uncertain effects instead of replaying them.
+
+### Relief and recovery
+
+Pass the queue's validated but **uncommitted** `FleetCommit` to `Broker.CommitFleetRelief` with the live run reader
+and each reservation's `FleetSelection`. This is the commit, not a second transaction after admission. Include new
+holds before the sheds that name them. A scope is either the fleet or the intersection of its named selectors;
+machine includes incarnation. A hold and its absolute next look commit together. An exception accompanies the exact
+request revision's admission in that decision. Check `FleetSelection.CheckHolds` again before launch against restored
+holds and fresh hard facts. Never translate a Warden hold or lift to operator `Hold` or `Free`: lifting writes an
+immediate reason for reconsideration, not a reservation.
+
+A managed gate has two names. The original launch session owns the scope and the directory recorded on the grant,
+used for the socket, pulse, exit record, cleanup and readoption. The live holder's `hello.session` is the full
+`Reservation.Use.Attempt.HolderID`, fresh on each admission even if a retry reuses the directory. Gate launch strips
+inherited and route values of `ORRERY_GATE_HOLDER_ID` and sets it only after `BeforeStart` succeeds. The holder
+consumes it before starting the child. A missing peer or a different hello (including an older holder serving only
+the directory name) gives no fleet stop authority. Never redial a directory to replace that peer on stop.
+
+Register a dedicated, connected stop peer with each live attempt, its authenticated destination, trusted restart
+authority and its own exit stream. Use `enginehost.FleetShed.Current` and `FleetShed.Stop` for the reader and stop
+port. Pin the peer to that lifetime, not to a PID, directory or grant name. The holder sends QUIT, retains output
+and escalates through TERM and KILL only while necessary. `Keep` saves the exit before cleanup; R1 gets the artifact
+reference, not the dump. Watchdog stop, cancellation, loss and completion use `Broker.ClaimFleetEnd` before acting
+(or the identical claim in their queue transaction). Losing the compare gives no authority to stop or requeue.
+
+On restart compare `FleetRestore.Claims` with `Finishes`. A stop error **can follow a committed decision**. Do not
+resubmit the batch or call Stop for a restored claim. Keep unresolved ownership fenced while checking the exact
+attempt's retained exit and evidence. For a proven exit use `FleetShed.Record` and `Broker.ResolveFleetClaim` to
+finish without signalling; if the exit cannot be established, report the unresolved claim for reconciliation. A
+finish commits result, lease release and queue revision together. Only a confirmed interruption of a restartable
+shed with no effect uncertainty returns to waiting, on the same immutable request and original arrival, linked by
+previous attempt and result. A new Warden decision is required for the next attempt. Completion or uncertain effects
+never authorize that reoffer.
+
+### Incident delivery and recovery
+
+Feed destination observations to `Broker.Observe` even without waiters. This is a push input, separate from host
+sampling for placement and from the process watchdog's stall and let-run clocks. Supply the actual incarnation,
+boot, sample time, passing windows and missing/reset fields. Include `Broker.FleetSignals()` in the board for the
+latest readings, even quiet ones. Each pressure reason also pins its triggering sample. For each of CPU, occupied
+memory, IO, GPU and occupied VRAM the comparison uses the latest applicable successful window ending by the sample,
+not an all-time maximum. The reason reports range, source, run count, age at observation and confidence. Inspect the
+windows for gaps and other evidence. A crossing above that range, a change while above it or relief merits a look.
+Without history the first reading supplies a reference, then changes show direction, not a diagnosis. A missing
+reading is not zero. Neither pressure nor a lack of history admits, stops or moves work.
+
+An OOM increment needs two counts on the same destination incarnation and known boot. A falling count, declared
+reset or new boot establishes a new reference. Network traffic alone never wakes. The last judged board and newer
+pending reasons supply comparison points after restart; quiet samples not yet on a board are not a durable counter
+log. Feed current evidence again after reconnect. Do not treat an old reading as a fresh probe.
+
+`Raise` appends a display-safe reason with a stable event ID (supply one on replay). Arrival and distress have
+separate nudges. One unread nudge covers concurrent ready reasons in that lane. Guidance changes, operator holds and
+relief, loss and watchdog handoffs need no waiter. A handoff with a later recheck gets a separate reason in the same
+write. The driver drains `Pending` at startup, on notification and after each decision commit. Reading cuts a batch,
+not an acknowledgement: a new event during judgment can nudge again. Acknowledge only covered IDs, not a whole
+incident. Never acknowledge a future check just because it appeared on the board.
+
+Commit the model's absolute next looks for deferred, held and observation-pending work as separate reasons with the
+decision. On unavailable or failed judgment leave demand pending; raise a visible fault with the recovery opportunity
+as `Due`. The broker supplies no retry interval, count or fallback decision. One independent timer follows the
+earliest future reason. A drain restores the timer and nudges once per lane of unseen overdue work. The callback
+rechecks the inbox, so an acknowledgement or replacement while it was queued cannot consume another look. A nudge
+is never authority: if a read fails, even a previously armed wake needs a fresh board before judgment.
+
+### Ruled restart and contention
+
+`RestoreFleet` reads one local SQLite snapshot. The broker reserves even legacy grants before it accepts work;
+no remote process check delays startup. A pending occurrence without a live stream remains visible but cannot run.
+Resubmit the same bound occurrence to reconnect it, preserving arrival and advancing its revision. Reclaiming an
+existing grant instead requires matching identity and a live holder or original process. A reattached reservation
+is not a start token. Reconcile disconnected grants and unfinished stop claims; do not infer death or replay a start.
+
+Operator hold writes, releases and cancellations advance the same generation as a ruling. A probe in flight can
+finish, but cannot commit against the old generation. Reading the operator holds again inside the reservation write
+also excludes already-held members. Freeing a member grants nothing. A successful admission records hard charges
+by lease (including each distinct shared heap once per allocation); the next selection counts those charges even
+before a holder starts. The final start compare consumes only that reserved revision, never a replacement route.
+
 ## Protocol
 
 The private `orrery.fleet.v1` transport stays at version 6. Heartbeat field 8, `fleet_features`, is an optional message.
@@ -268,6 +497,158 @@ controller's full heartbeat receipt time. Pane and health updates cannot extend 
 and must be refreshed after controller restart. `ReadOnly.Negotiate` requires an authenticated, current report,
 matching transport and the exact requested version on both reader lists. Even a compatible read reports `inactive`:
 there is no execution or fallback to legacy work.
+
+## Controller-only spot capacity
+
+These are contracts for cutover, **not an active executor**. Capacity can exist without a request (for example, an idle
+machine or a launch with no reply). `fleet.CapacityJournal` therefore sits beside `Journal`, not inside any request's
+history. Neither changes the fleet transport, protobuf identities, old host rows, settings, access or trust. The
+controller requires explicit journal, broker and private adapter dependencies. `fleet.ErrCapacityUnavailable` is a
+visible stop, not an empty list, permission to spend, or a reason to fall through to another launcher.
+
+### Daemon boundary and recovery
+
+Until R9, `orreryd` explicitly selects the shipped private class adapter in `productionFleetInputs`. After a
+successful restore with no protected slot and no managed inputs, the one fleet Warden can list, launch under a
+holder and retire a named instance through the configured class. A fresh list and outstanding launches count
+against `most`. The private launcher, reach, time limit, spot-only and budget guards are unchanged. Fixed hosts
+keep their ordinary loss path. Startup logs which adapter is in use.
+
+A missing controller does **not** select that adapter. Empty `capacityInputs` or partial managed inputs without
+a slot leave Warden in observation only: list and recover holders, but only wait, tell and report are offered.
+Even a forged result cannot launch or retire. No option, environment variable, role or project selects a mode.
+
+Cutover replaces the pre-cutover selection with all three private inputs to `sessionHost.startFleet`, not a second launcher:
+
+- `authority`: the protected slot key, matching class name, launcher, reach, spot-only restriction, maximum one,
+  existing budget and `InventoryReader` with independent worker and incarnation bindings;
+- `facts`: the authorized `CapacityObserver` with the coverage, identity, freshness, occupants, billing, permission
+  and shutdown evidence below;
+- `guard`: the existing serialized provider `CapacityGuard` covering the actual effect, not just a preflight.
+
+The daemon supplies its store, grants broker, time and wake relay. It takes list, held launch, limit and retire only
+from the private class loaded against the hosts file. The resolver is the existing one on vermissian; holder state
+is under the daemon state directory's `fleet-launches/holders`. The adapter matches the list against route names;
+after verification the journal and barrier index the occupant by provider ID and keep the route in `Target.Name`.
+No new executor, worker, provider access or credential is installed here.
+
+At startup restore stored hosts and grants, reclaim the capacity journal and close the broker barrier on the saved
+identity and fences before giving out pools. A saved binding overrides the pre-cutover selection even if private
+inputs disappear: it protects the slot but cannot supply authority. A conflicting or unreadable binding closes
+launched classes and reports the error in broker status; control stays available. Before relaying pending wakes,
+take up legacy holders and, for a managed slot, recover reserved sessions, resample ownership including outstanding
+attempts, leases and collection holds, and restore Warden's due look. Failed instance or grant restoration disables
+legacy effects; failed pre-cutover holder recovery closes launched classes. Repair the fault and restart.
+
+On a protected class an unverified legacy end keeps its placeholder and evidence: reconcile that reservation
+against private records before releasing it. Do not delete a reservation or slot to recover availability. Restore
+the missing binding or evidence and resume; a fresh ruling is required to open eligibility. Never replay an
+uncertain effect or fall back to the pre-cutover adapter.
+
+A broker list for the managed class resamples the controller, never the legacy host writer. A link failure, exit 75
+or unsolicited loss report sends an incident and wakes Warden. Keep the original placement identity when available;
+a bare name is only a hint. Provider disappearance can also be found at a due look without a local incident. Do not
+stop another run or retry by name. Inspect the capacity head's pending operation, receipts, wakes and next look and
+the request's result and lease separately; only a fresh work ruling may authorize another attempt.
+
+### Who decides and who acts
+
+- The controller binds `CapacityAuthority` to existing private inventory. A `CapacitySlot` names **one protected
+  provider limit**, shared across projects, aliases, routes, controller restarts and machine generations. Never derive
+  it from a request, host name, class spelling or machine ID. Resolve all aliases to the same key before competing for
+  it; unresolved bindings block effects. Keep the existing private launcher, spot-only limit of one, budget and reach.
+- Warden judges demand, useful work, cost, priorities and recovery. `View` reconciles facts and exposes the current
+  board ID, generation, slot revision and executable actions. `Apply` accepts a ruling against exactly that board and
+  target. Reject stale decisions. A current refusal still records its explanation and Warden's next look. Wait chooses
+  a look; reconcile investigates an existing effect or returns interrupted work for judgment. Neither issues a command.
+  Launch reserves a new generation; replace does so only after the old one is fenced and vacancy proven. Reuse opens
+  eligibility, not admission. Drain closes placement, not existing work. Retire targets the exact owned idle generation.
+- The broker owns the placement race. Start managed slots closed. `CloseCapacity` excludes new placements and stale
+  assignment publication under the placement lock and samples grants, holds and unresolved use there. An owner that
+  won first remains visible and can finish. A list refresh cannot undo the latch. Release the lock before any store,
+  wake or provider call. Only `OpenCapacity` for a newer verified reuse can reopen. Unknown owners block retirement.
+- The controller serializes transitions per slot. Before effects, resample, close the barrier and compare its slot,
+  target and revision with the head. The store rechecks durable occupancy and all affected request heads in one write.
+  Retire requires no live grants, work, unresolved holders or uncollected results. Pending, ambiguous, external,
+  draining and replacing occupancy all count against the same limit. Keep placement closed across any failed check.
+  Commit the intent, stable holder/session and generation **before** I/O. Only the caller winning insertion can dispatch;
+  never repeat an operation on duplicate delivery, lost reply or restart.
+
+### Observation and recovery
+
+`CapacityObserver` supplies authenticated facts, not Warden or a project. Match the private class, launcher, provider
+ID, owning operation and exact `FleetMachine` incarnation. Apply the freshness interval above. `Provider` retains all
+instances and billing unknowns. Guard permission must explicitly cover the action. Price is not permission. Denial and
+independent safety shutdown stand even against a ruling. `Dispatch` must serialize the existing external occupancy,
+identity and spending checks with the provider effect; a prior observation is insufficient. If unavailable, refuse.
+
+`CapacityAbsent` requires affirmative causal coverage: the trusted source resolves all possible in-flight effects through
+`ThroughRevision`, including `CoveredOperation` for a reservation, for the exact target. For an initial vacancy it must
+cover the whole protected slot, including legacy and external use. A later timestamp alone, missing holder, empty
+names-only list, stale, failed or conflicting report, timeout, link loss or exit 75 leaves occupancy unresolved.
+`Recover` only reattaches. Persist the redacted receipt before `Forget`; keep further corroboration as new observations,
+not edits to the receipt. Never persist commands, credentials or raw launcher output. An owned orphan goes to Warden;
+a stranger is occupancy, not an adoption or retirement candidate.
+
+Confirmed loss fences the old generation even if a name returns. In the same transaction, link each affected outstanding
+attempt to its actual result, evidence, independent effect uncertainty and recovery wake. Preserve prior results and
+surviving leases; collection is separate from result arrival. Reject stale completions, new leases or attempts through
+any fenced path, including ordinary request appends. A replacement inherits neither work nor leases. No automatic replay.
+
+If the provider confirms loss after Warden sees a drain board but before the ruling commits, there is no boot left to
+drain. Commit the drain ruling, refusal reason and chosen next look with the exact fence, interruption accounting and
+new loss wake. Keep placement closed, clear the target and drain flag, and dispatch nothing. A replacement does not
+inherit the drain.
+
+### What the private adapter can establish
+
+Supply `CapacityLauncher` as both observer and provider. Its `Class` is the controller's private `hosts.LoadClasses`
+entry, its `Hosts` the existing launcher resolver on vermissian. Pin the same slot, class, reach, one-spot limit and
+budget in `CapacityAuthority`. Use the private inventory reader with controller records and independent worker boot
+bindings. The route name (`Instance.ID` in inventory) must agree with the existing list. It is **not** the provider ID,
+launch operation or boot. Neither a last stdout line nor a newly discovered name supplies any of those. An unexpected
+occupant, including an unresolved old launch, blocks another purchase. Unknown hourly price remains unknown. A positive
+budget balance is necessary for purchase or reuse but never grants permission. Only independently authorized cleanup
+can proceed on an exhausted balance; a shutdown or denial never authorizes a command.
+
+The existing argv alone **cannot** prove safe dispatch. `Facts` must attest to the queried head (`ThroughRevision`),
+the pending operation or otherwise the owning launch (`CoveredOperation`), all occupants and exact identity. An initial
+covered absence is an affirmative statement about the whole slot. Coverage must exclude a delayed effect even from a
+controller paused between reservation and dispatch. `Guard` must serialize with the provider, including external actors,
+reject obsolete operations and enforce the same spot, budget, shutdown and identity bounds through the effect. Its
+callback rechecks the list and private facts under that protection. A controller lock, a successful command or a recent
+list is no substitute. Leave these dependencies unset where unavailable; do not invent proof from the existing list.
+
+The adapter uses only the class list, held launch with its configured limit, and retire with the verified name appended.
+It detaches rather than waiting under a controller lock. On the next check it can reattach the reserved session; a live
+or unreachable holder stays unresolved. A recorded exit supplies only status, operation, target and receipt time, never
+output, argv or a provider error. Commit before clearing; a restart can finish that cleanup. Retire has no holder exit
+to recover. A lost reply on either side of dispatch calls for corroboration, **not** another command. A retire still
+listing the owned boot stays draining. If facts remain insufficient, consult the pending operation, receipt references,
+fault and Warden's next look. There is no expiry of a reservation based on time, failed probes or retry count.
+
+### Storage and injection
+
+Migration `00240_fleet_capacity` adds only `fleet_capacity_entries` and `fleet_capacity_accounts` and their indexes and
+triggers. Down discards only that capacity history. Never downgrade with live capacity. Each `entry_blob` is a private,
+versioned encoding of `CapacityEntry`, including the resulting snapshot. Validate its version, links and projections
+on read. Revision zero denotes no entries, **not** known vacancy. Insert the expected revision plus one; the trigger
+rejects forks and gaps. Project new ruling, intent and receipt IDs only once. One ruling permits at most one intent;
+one intent has at most one receipt, both linked within the slot. Account rows link attempt, result and wake from the
+same request. Validate record kinds and ownership, and append every `fleet.Append` batch and account or roll back all.
+Exact redelivery returns the recorded snapshot with `Inserted=false`; conflicting identities fail. Never replace rows.
+
+Carry the outstanding look's Unix microsecond `due_usec` on every successor until consumed or superseded; NULL means
+none. Only heads can be due. Reclaim in slot order, history in revision order, including unresolved legacy reservations
+without a prior event. `Resume` restores ownership, fences, pending effects, collection and wakes before eligibility.
+Re-arm the latest look, handle missed dues, recheck look identity on notification and resample before judgment. Failed
+wake delivery does not acknowledge a wake. The clock supplies time and notifications, not a retry policy.
+
+Tests can supply a `CapacityControl` double to Warden or build `enginehost.CapacityController` with a fake journal,
+barrier, observer, provider and `CapacitySignals` (explicit time, cancellable due signal and wake sink). Cutover uses the
+same `Resume`, `View` and `Apply` with the real store and broker, existing private adapter and Warden wake path. Route
+transport incidents to `View` as hints only. Do not run a competing legacy effect or loss/requeue path for managed slots.
+Keep unrelated fixed and legacy capacity unchanged. Missing dependencies never create defaults or new authority.
 
 ## Durable identities and recovery
 
@@ -428,7 +809,7 @@ do not loosen the profile, use a different host's data or enable another transpo
 
 ### Signal storage
 
-Migration `00240_fleet_signals` adds side tables only. Use the R1 journal and its ownership checks for real
+Migration `00243_fleet_signals` adds side tables only. Use the R1 journal and its ownership checks for real
 journal work. For legacy occurrences `signal_requests.request_pb` retains the request projection, keyed by
 request and `signal_work_keys` (repository, kind, occurrence). `signal_attempts` fences attempt ID and ordinal
 within request; grant is a lookup, not the idempotency key. Complete only once, checking the affected row count
@@ -484,3 +865,122 @@ values. Execution argv is not rewritten: the response copy masks credentials bef
 and separate flag values. Guidance is read from the board repository's fixed tracking-ref file. Retained process
 output is returned as redacted text chunks with a digest of that text. A dump reference alone is not a path or a
 grant to read a file.
+## Private granted-attempt transport (dormant)
+
+`internal/fleettransport` executes **one already granted attempt** when called explicitly. Nothing connects it to
+live dispatch. Packaging does not advertise an executor, change the node transport, open a listener, grant reach,
+change fleet settings or authorize a retry. Missing trusted inputs or an unavailable adapter mean refusal, not
+execution on the controller or fallback to another route.
+
+- `NewExecutor(ExecutorConfig)` binds the journal controller to the real binder, checker, source builder, checked
+  routes, private intent store and verified returns. Supply the journal, current private authority, bootstrap busy
+  binding, a private durable directory and pinned executables. Call `Execute` with the original binding, grant,
+  selected route, explicit source inputs and optional observer. Neither the executable location nor authority comes
+  from the project. A disconnect ends the subscription, not destination ownership.
+- The Linux package installs `orrery-fleet-worker` beside the other binaries. Pin the **installed** standalone image's
+  SHA-256 and version independently. The launcher verifies and seals it before execution. The only entry is
+  `fleet-stdio`; a private launcher must supply a connected destination-owner descriptor (4; 3 reserved for the
+  image). No named socket or credentials travel. `LocalSession` supplies that handoff on an existing local route.
+  The existing SSH bootstrap can transfer a verified image but does not confer owner access. Without the handoff the
+  helper exits silently. R9 still has to bind actual callers, private launchers, authority and destination lifetimes
+  on existing reach. This is R7 build proof, not R10–R12 live evidence.
+- The trusted destination constructs one `NewWorker(ctx, WorkerConfig)` per private root and shares it across
+  `Worker.Serve` sessions. Recovery precedes service. Supply independently observed identity, per-frame authority
+  and private policy. Provision the pinned isolation runner and a locked tool export outside the checkout. Verify
+  the staged lock, runner and measured closure against the pins before launch, including on cache reuse. Scope the
+  cache by project, trust domain and closure. Do not expose the export source, authority, local inputs from another
+  machine or controller state to the command.
+- For recovery, restore both private roots and the journal; enumerate `Pending` (includes tombstones), inspect
+  `ReadReceipt` and match history by request, attempt and incarnation. `Reconcile` reconnects and resumes verified
+  custody; `Cancel` explicitly stops pending or running work. Do not resubmit, hand-delete a spool or free a lease
+  because the link died. Keep unreachable residue until cleanup or verified destruction; refer uncertain effects to
+  Warden. Report only redacted progress, typed status, identities, measurements and receipt digests, never raw logs,
+  dumps, paths or private inputs. Use `ReadResult` and `OpenResult` for committed returns only.
+
+### Stdio v1
+
+`proto/orrery/fleettransport/v1/transport.proto` is a separate Go-to-Go protocol, not a service, node `Work` or
+nested opaque payload. Each direction carries a sequence of `Frame`s: four-byte unsigned big-endian payload length
+(1 through 4 MiB inclusive), then exactly that many bytes of deterministic Go protobuf. Version must equal 1. One
+writer per direction. `ReadFrame` bounds the length before allocation; `WriteFrame` validates before writing. A
+partial prefix or body, noncanonical encoding (including merged or competing operations), absent operation, unknown
+field even in a shared nested message, unknown enum number or incompatible version ends the link. Do not scan for
+another frame. EOF between frames ends the session, **not** the command. Never log frames, raw errors or payloads.
+
+The controller opens an existing authenticated worker route. Before any work data, `Hello` carries a fresh challenge;
+`Ready` echoes it with the measured helper, runner and machine incarnation. Neither frame has a fence. Compare to
+independent current observations and private pins; the echo alone does not authenticate a worker. Repeat on every
+connection. All other frames have the identical `Fence`: opaque request, board ID and generation (present even at
+zero), grant ruling, grant, lease record, holder, attempt, machine and incarnation, and manifest SHA-256. No repository
+keys, addresses, credentials, private roots, service configuration or journal travel. The endpoint must check direction,
+phase, required fields, identities, current authority and content even after successful decoding. A `Refusal` carries
+a typed reason only; a malformed or unauthenticated session can just close.
+
+1. `Prepare` binds the manifest. `ManifestSHA256` hashes its deterministic protobuf bytes (no length prefix), not the
+   R1 digest of all repository inputs. Include exact pins, origin restriction, literal argv, tree, regular files with
+   Git modes and OIDs, optional requested base and merge base with approved comparison objects, ordered edits including
+   deletion, portable inputs, opaque origin-local input IDs, installed tree digest, expected tool closure, cache scope,
+   output paths, aggregate limit, delivery and dump rules, selected devices and lease expiry when set. A missing limit
+   is not a zero allowance. Files below the selected tree use literal relative paths; R1 lock paths stay repository
+   relative. Hashes use lowercase hex SHA-256; Git OIDs retain the repository's object format.
+2. Wait for durable staging `Status` before `Upload`. Chunk offsets are byte positions from zero in one declared blob
+   identified by digest. Send contiguous bytes once per digest; empty blobs need no chunk. Reject gaps, excess, bad
+   lengths, hash conflicts and incomplete membership. `Launch` seals the upload and requests a single launch, not a
+   shell. The supervisor reports `Status` through provisioning, running and collection. A repeated command can report
+   the existing state, never create a second scope.
+3. `Inspect` requests current status and any retained terminal receipt. `Resume` subscribes from the next verified
+   byte of each redacted stream. `Progress` offsets count **redacted** bytes per channel; `Pulse` carries scoped R1
+   readings. Missing measurements remain absent, distinct from measured zero. Reopen from durable offsets, not the
+   last send. `Receipt` binds final stream hashes and lengths, actual source, base, closure, status, measurements and
+   permitted artifact evidence to the fence. `ReceiptSHA256` hashes the deterministic **whole receipt Frame** without
+   its prefix. Exit 75, for example, is a process status, not a transport error.
+4. `Collect` names that receipt, a returnable digest and offset. `Download` ends at the independently checked size.
+   Validate both directions including cumulative limits and paths. Never send local-only bytes even via diagnostics.
+   Redact before spooling and check again before presentation; refuse unsafe exact reports rather than rewrite them.
+   `Acknowledge` cites the committed result ID or an explicitly authorized discard of an unpublishable return.
+   `Collected` echoes the durable disposition. `Cleanup` requests disposal; `Cleaned` proves it, not merely receipt
+   of the request. Persist those answers outside transient storage for repeated queries.
+
+### Composition and custody
+
+These are the adapter entry signatures for independent implementations. The interfaces and local inputs live in
+`internal/fleettransport/contract.go`; the constructors below implement the boundaries used by the dormant assembly.
+Both sides take injected `Hooks` for time and signal-driven
+phase barriers. Never treat a barrier, clock reading or timeout as proof of progress, exit, cleanup or loss.
+
+| Adapter boundary | Inputs and responsibility |
+| --- | --- |
+| `NewBuilder(SourceConfig) Builder`, `NewInstaller() Installer` | Controller uses `fleet.LocalBinder.Revalidate` and `fleet.LocalResolver` implementing `fleet.Snapshotter`. Approve each use of every blob, mode and comparison object, including both revisions, metadata and explicit changes. No ambient delta, installed-ref code or history pack. Refuse an inexact Git comparison. Controller closes `Blobs` and readers. Installer verifies the complete set in the fresh owned root; resolve site-bound inputs only at the authenticated origin. |
+| `NewTools(Hooks) Tools`, `NewRuntime(Hooks) Runtime` | Worker `Policy` supplies locked provisioning, independent expected closure, entry, runner, environment, device mapping and trust domain. Verify cold or reused tools before project code. Isolate argv, mounts, network, secrets and devices; own attempt caches or isolate shared caches by project, trust domain and tool pins. Reserve a unique scope before launch, drain guarded pipes, observe descendants and persist exit. |
+| `NewEgress() Egress`, `NewResultStore(privateRoot string) ResultStore` | Worker opens a private `Spool` for redaction, live replay, sealing and collection. Controller `Import` verifies before forwarding observations or sealing immutable `Staged` evidence. Close drops handles, not durable data. Reclaim only uncommitted owned sets under exclusion with publishers; never delete committed or uncertain evidence. |
+| `NewSupervisor(WorkerConfig) Supervisor`, `NewStdio(WorkerAuthority, Supervisor) Stdio` | Session validates identity and operations. Destination supervisor, independent of the session, holds `State[Ownership]`, busy marker, workspace, upload and return spools and process scope. Recover before serving. Local policy and authority never come from a manifest. |
+| `NewLinker(LinkConfig) Linker` | Recheck exact private endpoint, worker role, origin, helper integrity and freshness on local or existing SSH reach. No forwarding or project executable. `Bootstrap` owns any temporary helper by fence until verified cleanup. Controller closes the duplex link; this reaps only session resources. |
+| `NewController(ControllerConfig) Controller` | Compose `fleet.Journal`, binder, `fleet.Checker`, private authority, destruction verifier, intent state, builder, linker and result store. Check the selected `fleet.Candidate` without counting this holder twice or hiding other reservations. Only Warden supplies the grant and later release ruling. |
+
+### Fences, interruption and restart
+
+- `Execute` checks the immutable binding and current board, ruling, lease, holder, grant, attempt and incarnation in
+  journal order. Save `Intent` **before bootstrap or any remote effect**. Each side owns a separate private durable
+  `State` keyed by request and attempt, with revision-checked updates, no replacement of a fence, and terminal
+  tombstones. The worker records exclusive ownership before mutation, acquires persistent busy protection before
+  staging and retains it across disconnects through collection and safe disposal. Persist the scope before `Start`.
+- Losing a reply, even before the first acknowledgment, leaves possible effects. `Reconcile` rereads history and
+  authenticated destination state, never calls `Launch`. Distinguish proven never-started, matching live, exited and
+  unknown by actual scope and durable records. Reattach or collect without replay. `Cancel` persists a request, fences
+  pending launch, stops and drains only matching descendants and reconciles an exit race. Context cancellation or
+  session loss alone proves neither cancellation nor completion.
+- Contact can succeed before `Prepare` reaches the worker. With no ownership, `Inspect` reports `NOT_STARTED`
+  without reserving the attempt. An authorized `Cancel` or `Cleanup` must win the same fenced ownership creation
+  as `Prepare` before replying. It records a terminal tombstone with no manifest, workspace, scope, busy marker or
+  collection. This bars delayed work and preserves the same `Cleaned` receipt across lost replies and restart.
+  The controller still requests and verifies that receipt and disposes of bootstrap before clearing residue.
+- Recheck ownership and pins before publication. Append result, readings and immutable evidence references in one
+  expected-sequence journal batch. A lost append reply requires reading that exact commit before acknowledgment,
+  reclamation or `ReadResult`/`OpenResult`. `ReadReceipt` exposes safe status separately. Supersession fences late
+  publication and release, not responsibility for residue. Never acknowledge success for a discarded result.
+- On success, failure, cancellation or restart, preserve an uncollected return until disposition. Remove only owned
+  transient data after proving the scope empty, then release busy protection and persist cleanup proof. Reconcile lost
+  acknowledgments by identity. Retain inaccessible residue for that incarnation until verified cleanup including
+  bootstrap or independent authenticated destruction evidence. A missing link or stale listing is not evidence.
+  `Settle` requires the matching **current** Warden release ruling and expected head, never a cleanup report alone.
+  Report unresolved effects to Warden; the transport makes no placement, replay or retry decisions.

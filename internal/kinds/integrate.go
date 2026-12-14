@@ -57,7 +57,7 @@ const (
 // Integrate is the integrate kind. Its run composes a batch of accepted tasks on the stored base into a candidate, has
 // a verification step choose which of the epic's Done gates run and which Requirements are captured there
 // (batchVerification), runs the gates it chose, captures at the candidate each Requirement a task of the batch claims
-// or contributes to (batchRequirements) and each the choice adds, reproduces each test item's red at the epic's base
+// or contributes to (batchRequirements) and each the choice adds, reproduces selected tests at the epic's base
 // and has the item's judge rule on each reproduction that passed there (reproJudges), and then ends red or advances the
 // epic to the candidate. A Requirement the batch did not capture keeps the green it had at the base the batch composed
 // on (GreenAt).
@@ -120,10 +120,11 @@ func (Integrate) Decide(node Node, rows Rows) Action {
 	if !settled {
 		return act
 	}
-	if act, settled = reproductions(run, rows); !settled {
+	tests := verified.reproductionTests(rows.Epic.Requirements)
+	if act, settled = reproductions(run, rows, tests); !settled {
 		return act
 	}
-	if act, settled = reproJudges(run, rows); !settled {
+	if act, settled = reproJudges(run, rows, tests); !settled {
 		return act
 	}
 	return settle(run, captureCauses(run, rows, captured), requirementLines(run, rows, captured), leftOut)
@@ -791,10 +792,10 @@ func captures(
 // reproduction with no check starts, and one lost at a restart is started again as its rerun, however often
 // (reproCheck). A reproduction still running makes the run wait. A reproduction's result adds no cause, so it returns
 // settled once every reproduction has ended.
-func reproductions(run store.NodeRun, rows Rows) (Action, bool) {
+func reproductions(run store.NodeRun, rows Rows, tests []store.ChangeRequirement) (Action, bool) {
 	var ids, items []string
 	running := false
-	for _, requirement := range testRequirements(rows.Epic.Requirements) {
+	for _, requirement := range tests {
 		check, work, ok := reproCheck(rows.Checks, run, requirement.ID)
 		switch {
 		case !ok:

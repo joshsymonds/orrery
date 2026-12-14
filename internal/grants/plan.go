@@ -86,6 +86,8 @@ type Waiting struct {
 	Candidates []Candidate
 	Unlisted   []string
 	Unsampled  []string
+	// A managed route awaiting Warden is neither a local fallback nor a no-fit refusal.
+	capacityPending bool
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
@@ -106,6 +108,8 @@ type Candidate struct {
 	Address  string
 	Class    string
 	Instance string
+	// permit pins a managed candidate through Plan and publication, even across name reuse.
+	permit *capacityPermit
 }
 
 // Kind is what a request runs for. The empty Kind is a request orreryd did not launch, such as orrery run or orrery
@@ -242,6 +246,7 @@ const (
 	WaitGPU          WaitReason = "gpu"
 	WaitVRAM         WaitReason = "vram"
 	WaitListing      WaitReason = "listing"
+	WaitCapacity     WaitReason = "awaiting Warden on managed capacity"
 	WaitFreshReading WaitReason = "awaiting a fresh reading"
 	WaitNoReading    WaitReason = "unsized with no reading"
 )
@@ -328,6 +333,10 @@ func Plan(
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
+		if request.capacityPending {
+			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCapacity})
+			continue
+		}
 		if reason := ledgers.refusal(request); reason != "" {
 			decision.Refused = append(decision.Refused, Refusal{Request: request.ID, Reason: reason})
 			continue

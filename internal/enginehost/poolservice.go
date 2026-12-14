@@ -72,7 +72,7 @@ func (s *poolService) Acquire(
 	if err != nil {
 		return errors.Join(connect.NewError(connect.CodeInvalidArgument, err))
 	}
-	err = s.pools.Acquire(ctx, grant, func(event grants.Event) error {
+	send := func(event grants.Event) error {
 		resp, respErr := acquireResponse(event)
 		if respErr != nil {
 			return respErr
@@ -81,7 +81,13 @@ func (s *poolService) Acquire(
 			return fmt.Errorf("send acquire event: %w", sendErr)
 		}
 		return nil
-	})
+	}
+	if FleetRuled(s.pools) {
+		stream.ResponseHeader().Set("Orrery-Ruled", "1")
+		err = s.acquireShell(ctx, grant, req.Header().Get("Orrery-After-Stop") == "1", send)
+	} else {
+		err = s.pools.Acquire(ctx, grant, send)
+	}
 	if err != nil {
 		return poolError(err)
 	}

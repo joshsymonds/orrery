@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -27,10 +28,12 @@ type ExceptionalChoice string
 
 // The choices made on an exceptional run.
 const (
-	ExceptionalLetRun ExceptionalChoice = "let_run"
-	ExceptionalRerun  ExceptionalChoice = "rerun"
-	ExceptionalMove   ExceptionalChoice = "move"
-	ExceptionalStop   ExceptionalChoice = "stop"
+	ExceptionalLetRun   ExceptionalChoice = "let_run"
+	ExceptionalRerun    ExceptionalChoice = "rerun"
+	ExceptionalMove     ExceptionalChoice = "move"
+	ExceptionalStop     ExceptionalChoice = "stop"
+	ExceptionalHandoff  ExceptionalChoice = "handoff"
+	ExceptionalRecovery ExceptionalChoice = "fleet_recovery"
 )
 
 // ExceptionalRun is a run that has passed one of its exceptional points, as the planner is asked about it. Host is the
@@ -45,6 +48,7 @@ const (
 // are the open hang items of the run's repository, and HangsErr says why they were not read.
 type ExceptionalRun struct {
 	Preview     *JudgePreview `json:"preview,omitempty"`
+	Process     *fleet.ProcessEvidence
 	Host        string
 	Run         grants.BoardRun
 	Purpose     string
@@ -271,7 +275,9 @@ func (w *Warden) ruledExceptional(
 	ruled := ruledRuns(in.Board, wake)
 	runs := make([]ExceptionalRun, 0, len(ruled))
 	for _, run := range ruled {
-		runs = append(runs, w.exceptionalRun(ctx, host, in, run, wake))
+		ex := w.exceptionalRun(ctx, host, in, run, wake)
+		ex.OfferFleet(ctx, w.cfg.Fleet, in.Board.At)
+		runs = append(runs, ex)
 	}
 	return runs
 }

@@ -39,6 +39,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	r := newStepReadoptRig(t)
 	dueAt := strconv.Itoa(limitKillDueAt)
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--due-at", dueAt)
+	r.f.waitHostReport(t, time.Time{})
 	id := r.startLimitKillStep(t)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
 	t.Cleanup(func() { clearHolder(t, r.gateHolder(t, id)) })
@@ -48,6 +49,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	waitGone(t, fakeClaudePID(t, r.worktree))
 
 	killOrreryd(t, daemon)
+	prior := r.f.priorHostReport(t)
 	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--due-at", dueAt)
 	step := r.step(t, id)
 	if end := step.GetEnd(); end != "" {
@@ -69,6 +71,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	// The turn is released before the resume, so the resumed turn returns at once and the gate is the next thing it runs.
 	stepReadoptWrite(t, filepath.Join(r.worktree, "fakeclaude.next"), stepReadoptPrompt)
 	stepReadoptTouch(t, r.turnRelease)
+	r.f.waitHostReport(t, prior)
 	if _, err := r.steps().ResumeStep(t.Context(), connect.NewRequest(&v1.ResumeStepRequest{Id: id})); err != nil {
 		t.Fatalf("resume step %s: %v\n%s", id, err, r.resumeEvidence(id))
 	}
@@ -76,6 +79,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	if n := gateRunCount(t, r.gateRuns); n != 1 {
 		t.Fatalf("gate runs of step %s = %d, want 1", id, n)
 	}
+	r.f.waitHostReport(t, prior)
 	stepReadoptTouch(t, r.gateRelease)
 	r.requireDone(t, r.awaitEnd(t, restarted, id))
 	if n := gateRunCount(t, r.gateRuns); n != 1 {

@@ -47,6 +47,7 @@ func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
 		"evidence_list",
 		"failure_get",
 		"failure_list",
+		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
 		"plan_decide",

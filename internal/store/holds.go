@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -22,6 +23,9 @@ type HoldRow struct {
 // first hold's since stands and no error is returned.
 func (s *Store) AddHold(ctx context.Context, row HoldRow) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if advanceErr := bumpFleet(ctx, queries); advanceErr != nil {
+			return advanceErr
+		}
 		if err := queries.InsertHold(ctx, sqlcgen.InsertHoldParams{
 			Host: row.Host, Member: row.Member, Since: row.Since.Unix(),
 		}); err != nil {
@@ -34,6 +38,9 @@ func (s *Store) AddHold(ctx context.Context, row HoldRow) error {
 // EndHold removes the hold on member of host, so the member is free again. A member that is not held is not an error.
 func (s *Store) EndHold(ctx context.Context, host, member string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if advanceErr := bumpFleet(ctx, queries); advanceErr != nil {
+			return advanceErr
+		}
 		if err := queries.DeleteHold(ctx, sqlcgen.DeleteHoldParams{Host: host, Member: member}); err != nil {
 			return fmt.Errorf("delete hold on member %s of host %q: %w", member, host, err)
 		}
@@ -43,7 +50,11 @@ func (s *Store) EndHold(ctx context.Context, host, member string) error {
 
 // Holds returns every hold ordered by member, then host.
 func (s *Store) Holds(ctx context.Context) ([]HoldRow, error) {
-	holds, err := sqlcgen.New(s.read).ListHolds(ctx)
+	return holdsTx(ctx, sqlcgen.New(s.read))
+}
+
+func holdsTx(ctx context.Context, queries *sqlcgen.Queries) ([]HoldRow, error) {
+	holds, err := queries.ListHolds(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list holds: %w", err)
 	}
@@ -59,21 +70,22 @@ func (s *Store) Holds(ctx context.Context) ([]HoldRow, error) {
 // already holds the member, and removes the unhosted hold, in one write. A host given as "" is skipped, and with no
 // other host given it changes nothing, so the unhosted holds stay. It returns how many unhosted holds it named.
 func (s *Store) NameUnhostedHolds(ctx context.Context, hosts []string) (int, error) {
+	to := slices.DeleteFunc(slices.Clone(hosts), func(host string) bool { return host == "" })
+	if len(to) == 0 {
+		return 0, nil
+	}
 	named := 0
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		named = 0
-		var to []string
-		for _, host := range hosts {
-			if host != "" {
-				to = append(to, host)
-			}
-		}
-		if len(to) == 0 {
-			return nil
-		}
 		unhosted, err := queries.ListUnhostedHolds(ctx)
 		if err != nil {
 			return fmt.Errorf("list unhosted holds: %w", err)
+		}
+		if len(unhosted) == 0 {
+			return nil
+		}
+		if advanceErr := bumpFleet(ctx, queries); advanceErr != nil {
+			return advanceErr
 		}
 		for _, hold := range unhosted {
 			for _, host := range to {

@@ -3175,16 +3175,17 @@ ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredDurations :many
-SELECT g.kind, g.argv, g.run_usec FROM process_runs g
-WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
-  AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
-  AND g.id = (
-    SELECT l.id FROM process_runs l
-    WHERE l.repository = g.repository AND l.kind = g.kind AND l.command_key = g.command_key AND l.killed = 0
-      AND l.run_usec > 0
-    ORDER BY l.ended DESC, l.id DESC
-    LIMIT 1
-  )
+WITH ranked AS (
+    SELECT r.id, row_number() OVER (
+        PARTITION BY r.kind, r.command_key ORDER BY r.ended DESC, r.id DESC
+    ) AS position
+    FROM process_runs r
+    WHERE r.repository = ?1 AND r.killed = 0 AND r.run_usec > 0
+      AND r.kind IN ('capture', 'node check', 'step gate', 'release step')
+)
+SELECT g.kind, g.argv, g.run_usec
+FROM ranked JOIN process_runs g ON g.id = ranked.id
+WHERE ranked.position = 1
 ORDER BY g.ended DESC, g.id DESC;
 
 -- name: NewestPassingRunTimes :many

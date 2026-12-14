@@ -84,6 +84,20 @@ internal fun UsageSheet(
     onOpenAccounts: () -> Unit,
     onUse: (UsageRow) -> Unit,
     modifier: Modifier = Modifier,
+    unavailable: Boolean = false,
+) {
+    UsageAccountsFrame("Claude accounts", onClose, onOpenAccounts, modifier) {
+        rows.forEach { row -> AccountCard(row, now, onUse, unavailable) }
+    }
+}
+
+@Composable
+internal fun UsageAccountsFrame(
+    title: String,
+    onClose: () -> Unit,
+    onOpenAccounts: () -> Unit,
+    modifier: Modifier = Modifier,
+    cards: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onClose)
     Column(modifier = modifier.fillMaxSize().testTag(USAGE_SHEET_TAG)) {
@@ -112,8 +126,8 @@ internal fun UsageSheet(
                     .clip(CircleShape)
                     .background(OrreryTokens.Line.firm),
             )
-            SheetHead(onClose)
-            rows.forEach { row -> AccountCard(row, now, onUse) }
+            SheetHead(title, onClose)
+            cards()
             TextButton(
                 onClick = onOpenAccounts,
                 modifier = Modifier
@@ -128,7 +142,7 @@ internal fun UsageSheet(
 
 /** The sheet's head: its title, and Close at the end of it. */
 @Composable
-private fun SheetHead(onClose: () -> Unit) {
+private fun SheetHead(title: String, onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -136,7 +150,7 @@ private fun SheetHead(onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Claude accounts",
+            title,
             modifier = Modifier.weight(1f),
             style = OrreryTokens.Type.title,
             color = OrreryTokens.Ink.one,
@@ -162,7 +176,7 @@ private fun cardLineOf(row: UsageRow, now: Long): String {
 
 /** One account's card: its name and line, its Use or "in use" at the end of its header, and its three window columns. */
 @Composable
-private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit) {
+private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit, unavailable: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -204,7 +218,11 @@ private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit) {
             }
         }
         Text(
-            cardLineOf(row, now),
+            when {
+                !unavailable -> cardLineOf(row, now)
+                row.none -> "Unavailable"
+                else -> "${cardLineOf(row, now)} · Unavailable"
+            },
             style = OrreryTokens.Type.small,
             color = if (row.stale) OrreryTokens.Ink.two else OrreryTokens.Ink.three,
         )

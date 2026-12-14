@@ -61,9 +61,8 @@ func Listen(socketPath string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures, Runs and
-// Machines is one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet,
-// Failures, Runs, Machines and ClientInbox are served by ServeWith alone. Options apply to each handler.
+// ServeConfig is what ServeWith serves. Fields shared with Serve have Serve's nil rules.
+// Options apply to each handler.
 type ServeConfig struct {
 	DeliveryLogger *slog.Logger
 	Commands       Commands
@@ -88,6 +87,10 @@ type ServeConfig struct {
 	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
 	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
+	// FleetProofControl and FleetReceipts are separate controller session socket handlers.
+	// Each must authorize its own callers. Nil refuses that service as unavailable.
+	FleetProofControl enginev1connect.FleetProofControlHandler
+	FleetReceipts     enginev1connect.FleetReceiptsHandler
 	// Failures is the failure ledger the Failures service reads and reopens items of. A nil Failures refuses every
 	// Failures RPC as unavailable.
 	Failures FailureStore
@@ -170,19 +173,18 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
+	mountFleetProof(mux, cfg)
 	return mux
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without the Hosts, Devices and Inbox services. Those are served only on the controller's session
-// socket, so a call to one through the relay is answered as not found, which Connect reads as unimplemented, and never
-// reaches the keeper or the client inbox. Every other service is served as NewHandler serves it.
+// NewHandler builds without Hosts, Devices, Inbox, FleetProofControl or FleetReceipts. These are served only on the
+// controller's session socket; through the relay they return not found, which Connect reads as unimplemented.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
 	return newServiceMux(cfg)
 }
 
-// newServiceMux returns the mux that answers each service that cfg describes except Hosts, Devices and Inbox, with the
-// nil rules and the options that ServeWith documents. NewHandler adds those services to it, and NewRelayHandler does not.
+// newServiceMux builds the shared services. Only NewHandler adds the session socket services.
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
@@ -281,7 +283,7 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	}
 	srv := &http.Server{
 		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),
-		ConnContext:       publicPeerContext,
+		ConnContext:       sessionPeerContext,
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 

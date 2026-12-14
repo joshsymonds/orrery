@@ -1,6 +1,7 @@
 package fleetinventory_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +14,106 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
+
+func TestFleetR1_PrivateSnapshot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "controller.db")
+	storetest.Seed(t, path)
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The controller already records reports and health, but not fleet hosts.
+	_, err = db.ExecContext(t.Context(), `DROP TABLE fleet_hosts;
+		DELETE FROM goose_db_version WHERE version_id>220;
+		INSERT INTO host_reports VALUES ('desk',42,X'')`)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "orrery")
+	if err = os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"hosts.toml": `name="control"
+		default="desk"
+		[[hosts]]
+		name="desk"
+		address="private.invalid:7443"`,
+		"classes.toml": `[[classes]]
+		name="cloud"
+		address="{name}.invalid"
+		reach=["desk"]
+		launcher="desk"
+		launch=["private-launch"]
+		list=["private-list"]
+		retire=["private-retire"]
+		limit=30
+		most=1`,
+		"pools.toml": `[pools.lab]
+		host="desk"
+		members=["kit"]
+		cap=1
+		wake=["private-wake"]
+		wake_limit=10
+		status=["private-status"]
+		status_limit=10
+		admit=["private-admit"]
+		admit_limit=10`,
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if writeErr := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	for name, body := range files {
+		write(name, body)
+	}
+	reader := fleetinventory.Reader{Getenv: func(string) string { return dir }, Store: store.NewReader(path)}
+	facts := fleet.Facts{Origin: fleet.Observation{Host: "desk"}}
+	inv, err := reader.ReadInventory(t.Context(), facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.StoreUnavailable || len(inv.Recorded) != 0 || len(inv.Facts.Providers) != 0 ||
+		len(inv.Facts.Machines) != 0 || len(inv.Routes) != 0 || inv.Policy != nil || inv.Facts.Origin.Host != "desk" {
+		t.Fatal("incomplete snapshot changed origin or supplied recorded facts, providers or authority")
+	}
+	if len(inv.Hosts) != 2 || !inv.Hosts[0].Controller || inv.Hosts[0].Worker || inv.Hosts[1].Name != "desk" ||
+		inv.Hosts[1].Machine != nil || inv.Hosts[1].Worker || inv.Hosts[1].OriginPC || len(inv.Classes) != 1 ||
+		len(inv.Pools) != 1 || inv.Pools[0].Host != "desk" || !slices.Equal(inv.Pools[0].Members, []string{"kit"}) {
+		t.Fatal("private hosts, trust or pool changed")
+	}
+	class := inv.Classes[0]
+	if class.Name != "cloud" || class.Launcher != "desk" || !slices.Equal(class.Reach, []string{"desk"}) ||
+		!class.SpotOnly || class.Most == nil || *class.Most != 1 || class.BudgetUSD != nil {
+		t.Fatal("private reach, launcher or spending bounds changed")
+	}
+	t.Log("pre-fleet observations unavailable; private hosts, reach, spot cap and pool retained")
+	t.Log("no inferred provider, worker or spending authority")
+	facts.Providers = []fleet.Provider{{Class: "cloud", ListFailed: true}}
+	withFacts, err := reader.ReadInventory(t.Context(), facts)
+	providers := withFacts.Facts.Providers
+	if err != nil || len(providers) != 1 || providers[0].Class != "cloud" || !providers[0].ListFailed {
+		t.Fatalf("independent provider failure lost: %v", err)
+	}
+	t.Log("independent provider failure retained")
+	for name, body := range files {
+		write(name, body+"\nprivate_secret=\"private-value\"")
+		_, err = reader.ReadInventory(t.Context(), facts)
+		if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "private_secret") ||
+			strings.Contains(err.Error(), "private-value") || strings.Contains(err.Error(), dir) {
+			t.Fatalf("malformed %s not rejected safely", name)
+		}
+		t.Logf("malformed private %s rejected and redacted", name)
+		write(name, body)
+	}
+}
 
 func TestFleetR1_PrivateReader(t *testing.T) {
 	t.Parallel()

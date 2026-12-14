@@ -141,7 +141,7 @@ func (n *NodeChecks) readoptGranted(
 	// The check has ended, so its module is read even when ctx has ended, as drive reads it: a read cut short would store
 	// no module for a repository that has one.
 	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
-	n.record(ctx, check.ID, end)
+	n.commitResult(ctx, host, check, end)
 }
 
 // readoptEnd readopts the gate of check under its stored grant on host, stored as hostName, and returns how the check
@@ -160,6 +160,19 @@ func (n *NodeChecks) readoptEnd(
 		return n.readoptLost(ctx, host, repo, worktree, check, err), nil
 	}
 	gate := n.checkGate(host, repo, worktree, check, nil)
+	if FleetRuled(n.pools) {
+		if err = n.prepareCheck(ctx, &gate, check); err != nil {
+			return n.readoptLost(ctx, host, repo, worktree, check, err), nil
+		}
+		gate.Started = func(ctx context.Context, grant, holder string) error {
+			return n.retry(
+				ctx,
+				"node check grant",
+				check.ID,
+				func(ctx context.Context) error { return n.store.SetNodeCheckGrant(ctx, check.ID, grant, holder) },
+			)
+		}
+	}
 	result, err := readoptGrantedGate(ctx, n.pools, req, gate, check.Grant)
 	switch {
 	case errors.Is(err, errGateDetach):
@@ -201,7 +214,13 @@ func (n *NodeChecks) readoptLost(
 			clearErr,
 		)
 	}
-	ended := n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
+	// Legacy release and integrate runners retry LostAtRestart under a new
+	// work ID. A ruled loss without retry authority must not escape that fence.
+	reason := store.LostAtRestart
+	if FleetRuled(n.pools) {
+		reason = "fleet attempt needs reconciliation; no restart authorized"
+	}
+	ended := n.end(ctx, host, repo, worktree, nil, reason)
 	ended.Build = n.build
 	return ended
 }

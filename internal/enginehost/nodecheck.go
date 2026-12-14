@@ -168,7 +168,7 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	case !errors.Is(err, store.ErrNoNodeCheck):
 		return store.NodeCheck{}, fmt.Errorf("read node check %s: %w", check.ID, err)
 	}
-	if check.Step != "" && check.NotRun == "" && n.sandbox == "" {
+	if check.Step != "" && check.NotRun == "" && n.sandbox == "" && !FleetRuled(n.pools) {
 		check.NotRun = errNoTestRunSandbox.Error()
 	}
 	if check.NotRun != "" {
@@ -316,7 +316,7 @@ func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeChe
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
-	end, err := n.run(ctx, host, hostName, repo, check)
+	end, err := n.run(ctx, host, hostName, repo, &check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
@@ -324,7 +324,7 @@ func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeChe
 	// The check has run, so its module is read even when ctx has ended: a read cut short would store no module for a
 	// repository that has one.
 	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
-	n.record(ctx, check.ID, end)
+	n.commitResult(ctx, host, check, end)
 }
 
 // fetchMissingRevision fetches origin into repo on host when repo there does not hold revision. A check on the
@@ -346,11 +346,23 @@ func fetchMissingRevision(ctx context.Context, host hostexec.Host, repo, revisio
 	return nil
 }
 
-// record stores end as the end of the check with id, retrying a write the store refuses until it lands (see
-// retryStore), since nothing drives a check the store keeps running. Only the end of ctx, which Close cancels, stops the
-// retries. A check whose end is still unstored then stays running for a restart's Resume, which ends it lost at a
-// restart, as it ends any check whose gate it cannot readopt, and a check lost at a restart runs again.
-func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckEnd) {
+// commitResult retires the holder only after the end is durable. A failed
+// commit leaves its exit, output and process identity for the next Resume.
+func (n *NodeChecks) commitResult(
+	ctx context.Context,
+	host hostexec.Host,
+	check store.NodeCheck,
+	end store.NodeCheckEnd,
+) {
+	if n.record(ctx, check.ID, end) && end.NotRun == "" {
+		if err := gateClear(ctx, host, check.Holder); err != nil {
+			n.logger.WarnContext(ctx, "node check cleanup failed", "holder", check.Holder, "err", err)
+		}
+	}
+}
+
+// record retries the end write until it lands or Close interrupts recovery.
+func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckEnd) bool {
 	at := n.now()
 	if end.NotRun != "" || end.Stopped != "" {
 		if feedbackErr := finishAbandoned(ctx, n.store, "check:"+id, at, end.Stopped != ""); feedbackErr != nil {
@@ -362,6 +374,7 @@ func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckE
 	if err != nil {
 		n.logger.ErrorContext(ctx, "node check end unstored at close, left for a restart", "check", id, "err", err)
 	}
+	return err == nil
 }
 
 // run runs check at repo's revision on host, which is stored as hostName, in a detached worktree, under a grant of its
@@ -372,7 +385,7 @@ func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckE
 // grant and holder are recorded once the grant holds, before the gate launches. It returns an error when the gate
 // detaches, and when ctx ends before the gate launched.
 func (n *NodeChecks) run(
-	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
+	ctx context.Context, host hostexec.Host, hostName, repo string, check *store.NodeCheck,
 ) (store.NodeCheckEnd, error) {
 	worktree := filepath.Join(n.worktrees, check.ID)
 	if check.OnController {
@@ -384,22 +397,14 @@ func (n *NodeChecks) run(
 	if err := addStartWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
-	runArgv := check.Argv
-	if check.Step != "" {
-		sandbox, err := n.sandboxOf(ctx, host, worktree, check)
-		if err != nil {
-			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
-		}
-		runArgv = testRunSandboxArgv(sandbox)
-	}
-	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, check)
+	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, *check)
 	if err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
 	// launched is set once the grant holds and is recorded. From then the gate may run, so a gate that ends with its context
 	// did not finish, where one that never launched did not start.
 	launched := false
-	gate := n.checkGate(host, repo, worktree, check, func(gateCtx context.Context, grant, holder string) error {
+	gate := n.checkGate(host, repo, worktree, *check, func(gateCtx context.Context, grant, holder string) error {
 		// A refused record is tried again until it lands, since a gate whose grant is unrecorded does not launch. Each try
 		// runs on gateCtx, so a cut ends the record unmade and the check is left for a restart.
 		if recordErr := n.retry(gateCtx, "node check grant", check.ID,
@@ -410,7 +415,9 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
-	gate.Argv = runArgv
+	if err = n.prepareCheck(ctx, &gate, *check); err != nil {
+		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+	}
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.
@@ -430,6 +437,7 @@ func (n *NodeChecks) run(
 		}
 		return n.end(ctx, host, repo, worktree, nil, reason), nil
 	}
+	check.Holder = result.Holder
 	return n.end(ctx, host, repo, worktree, &result, ""), nil
 }
 
@@ -495,7 +503,7 @@ func (n *NodeChecks) checkRoutes(
 	host hostexec.Host,
 	check store.NodeCheck,
 ) ([]grants.Route, error) {
-	if check.Gate == "" {
+	if FleetRuled(n.pools) || check.Gate == "" {
 		return nil, nil
 	}
 	epic, err := n.store.Epic(ctx, check.Epic)
@@ -627,7 +635,7 @@ func (n *NodeChecks) checkGate(
 	return gate
 }
 
-// end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result
+// end removes worktree on host, leaving the holder for commitResult, and returns how the check ended: the outcome of result
 // when its gate ran to one, with its tails and key lines, and the reason of the ruling that ended the gate when one did,
 // else reason as the reason it did not run. A failure to clean up is logged and changes nothing the check found: what
 // the gate left is already in hand, so a check that passed still passes.
@@ -645,11 +653,11 @@ func (n *NodeChecks) end(
 		ended.KeyLines = result.KeyLines
 		ended.Cost = result.Cost
 		ended.Stopped = result.stopReason
+		if result.capacityHandoff != "" {
+			ended.Exit, ended.NotRun = -1, result.capacityHandoff
+		}
 	}
-	cleanErr := errors.Join(
-		removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),
-		gateClear(ctx, host, holder),
-	)
+	cleanErr := removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree)
 	if cleanErr != nil {
 		n.logger.WarnContext(ctx, "node check cleanup failed", "worktree", worktree, "holder", holder, "err", cleanErr)
 	}

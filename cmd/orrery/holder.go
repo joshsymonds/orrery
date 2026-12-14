@@ -2,17 +2,21 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -51,11 +55,15 @@ func runHolder(ctx context.Context, args []string, stderr io.Writer, getenv func
 	if err != nil {
 		return usagef("holder: %v", err)
 	}
+	hello, err := holderHello(parsed)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return holdSession(ctx, holder.Config{
 		Dir:     dir,
-		Session: parsed.session,
+		Session: hello,
 		Child: holder.ChildConfig{
 			Path:            parsed.child[0],
 			Args:            parsed.child[1:],
@@ -66,6 +74,26 @@ func runHolder(ctx context.Context, args []string, stderr io.Writer, getenv func
 			StallPointRuns:  parsed.stallPointRuns,
 		},
 	}, stderr, holder.Run)
+}
+
+// holderHello consumes the private launch marker before the child inherits the environment.
+// Only gates can serve a reservation's full holder token instead of the directory session.
+func holderHello(parsed holderArgs) (string, error) {
+	id, present := os.LookupEnv(enginehost.GateHolderIDEnv)
+	if !present {
+		return parsed.session, nil
+	}
+	if err := os.Unsetenv(enginehost.GateHolderIDEnv); err != nil {
+		return "", fmt.Errorf("holder: clear gate identity: %w", err)
+	}
+	if parsed.gateLimit == 0 {
+		return parsed.session, nil
+	}
+	token, err := hex.DecodeString(id)
+	if err != nil || len(token) != sha256.Size || hex.EncodeToString(token) != id {
+		return "", usagef("holder: invalid %s", enginehost.GateHolderIDEnv)
+	}
+	return id, nil
 }
 
 // holdSession serves the session that cfg names with run, which is holder.Run outside tests, and gives the exit status

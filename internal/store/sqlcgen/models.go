@@ -1647,6 +1647,53 @@ type FieldReorganizeMove struct {
 	CellRow    int64
 }
 
+type FleetAttemptFence struct {
+	AttemptID         string
+	RequestID         string
+	ClaimID           string
+	Cause             string
+	ClaimedUsec       int64
+	ResultID          sql.NullString
+	ReofferedRevision sql.NullInt64
+}
+
+type FleetCapacityAccount struct {
+	AttemptID string
+	RequestID string
+	ResultID  string
+	WakeID    string
+	EntryID   string
+}
+
+type FleetCapacityEntry struct {
+	Slot         string
+	Revision     int64
+	EntryID      string
+	RulingID     sql.NullString
+	IntentID     sql.NullString
+	IntentRuling sql.NullString
+	ReceiptID    sql.NullString
+	ReceiptFor   sql.NullString
+	DueUsec      sql.NullInt64
+	EntryBlob    []byte
+}
+
+type FleetDecision struct {
+	DecisionID  string
+	SnapshotID  string
+	DecidedUsec int64
+	Actions     string
+}
+
+type FleetDecisionTarget struct {
+	DecisionID  string
+	RequestID   string
+	Revision    int64
+	Sequence    int64
+	LatencyUsec int64
+	RulingID    sql.NullString
+}
+
 type FleetHost struct {
 	Name      string
 	Class     string
@@ -1665,6 +1712,26 @@ type FleetMachine struct {
 	Updated  int64
 }
 
+type FleetQueue struct {
+	RequestID       string
+	BoundID         sql.NullString
+	Diagnostic      sql.NullString
+	ArrivedUsec     int64
+	Revision        int64
+	State           string
+	PreviousAttempt sql.NullString
+}
+
+type FleetReason struct {
+	ReasonID       string
+	Lane           string
+	IncidentID     string
+	RaisedUsec     int64
+	DueUsec        int64
+	Detail         string
+	AcknowledgedBy sql.NullString
+}
+
 type FleetRecord struct {
 	RecordID   string
 	RequestID  string
@@ -1680,9 +1747,30 @@ type FleetRequest struct {
 	RequestPb   []byte
 }
 
+type FleetRulingHead struct {
+	Singleton  int64
+	Generation int64
+}
+
+type FleetSnapshot struct {
+	SnapshotID string
+	Generation int64
+	TakenUsec  int64
+	Board      string
+}
+
 type FleetWait struct {
 	Request string
 	Arrival int64
+}
+
+type FleetWardenHold struct {
+	HoldID     string
+	DecisionID string
+	Scope      string
+	Reason     string
+	LookID     string
+	LiftedBy   sql.NullString
 }
 
 type FleetWorkPin struct {

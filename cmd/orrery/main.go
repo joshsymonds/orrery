@@ -97,6 +97,9 @@ subcommands:
                                                 and each HOST's notices, until SIGINT or SIGTERM
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
+  fleet exercise SCENARIO EXERCISE_ID          authenticated controller only, outside any work grant
+  fleet verify --latest-receipt --allow-absent [--requirement R10|R11]
+                                                local redacted proof (default R12); absence is not live proof
   fleet validate --explain .orrery/fleet.toml   inspect a draft offline (no admission or execution)
   fleet validate --explain --code COMMIT --common-dir DIR [--installed COMMIT] [--profile NAME]
       [--origin HOST] [--expect-sha256 HEX] .orrery/fleet.toml   inspect immutable local objects
@@ -424,8 +427,8 @@ func removedFormUsage(name string) error {
 	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
 }
 
-// dispatchLocal runs fleet, blueprint, roles and usage without a tmux server or daemon. It refuses removed forms and
-// passes any other name on to dispatchTmux.
+// dispatchLocal runs fleet validation and verification, blueprint, roles and usage without a tmux server or daemon.
+// Only exercise contacts the controller. Refuse removed forms and pass any other name on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -439,6 +442,9 @@ func dispatchLocal(
 	case "blueprint":
 		return blueprintCommand(args, stderr)
 	case "fleet":
+		if len(args) > 0 && args[0] == "exercise" {
+			return exerciseFleet(ctx, opts.daemonSocket, args[1:], stdout, getenv)
+		}
 		return fleetCommand(ctx, args, stdout, getenv)
 	case "roles":
 		return rolesCommand(args, stdout, getenv)

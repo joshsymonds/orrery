@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const kilnProfile = `[profiles.normal]
@@ -103,6 +106,15 @@ most=1`)
 
 func (k kiln) inspect(t *testing.T, want int, file string, options ...string) string {
 	t.Helper()
+	text := k.runInspection(t, want, file, options...)
+	if _, err := os.Lstat(filepath.Join(k.config, "state")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("state canary changed")
+	}
+	return text
+}
+
+func (k kiln) runInspection(t *testing.T, want int, file string, options ...string) string {
+	t.Helper()
 	var out, stderr bytes.Buffer
 	args := append(
 		[]string{"--socket", filepath.Join(k.config, "absent.sock"), "fleet", "validate", "--explain"},
@@ -123,7 +135,7 @@ func (k kiln) inspect(t *testing.T, want int, file string, options ...string) st
 	if code != want || (want == exitOK && stderr.Len() != 0) || (want != exitOK && out.Len() != 0) {
 		t.Fatalf("exit %d: %s", code, text)
 	}
-	for _, name := range []string{filepath.Join(k.config, "state"), filepath.Join(k.config, "executed"), "MARKER", filepath.Join(k.linked, fleet.DeclarationPath)} {
+	for _, name := range []string{filepath.Join(k.config, "executed"), "MARKER", filepath.Join(k.linked, fleet.DeclarationPath)} {
 		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("canary changed: %s", name)
 		}
@@ -138,6 +150,108 @@ func requireFleetText(t *testing.T, text string, parts ...string) {
 			t.Fatalf("missing %q in %s", part, text)
 		}
 	}
+}
+
+func (k kiln) snapshotDB(t *testing.T, current bool) (*sql.DB, string) {
+	t.Helper()
+	path, err := store.Path(envFrom(map[string]string{"XDG_STATE_HOME": filepath.Join(k.config, "state")}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current {
+		storetest.Seed(t, path)
+	} else if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	return db, path
+}
+
+func TestFleetR1_LegacySnapshot(t *testing.T) {
+	k := newKiln(t)
+	db, path := k.snapshotDB(t, false)
+	_, err := db.ExecContext(t.Context(), `CREATE TABLE goose_db_version (
+		id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL);
+		INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1), (124, 1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkStore := func() {
+		t.Helper()
+		var version, tables int
+		checkErr := db.QueryRowContext(t.Context(), `SELECT max(version_id),
+			(SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('host_reports','host_health','fleet_hosts'))
+			FROM goose_db_version WHERE is_applied=1`).Scan(&version, &tables)
+		if checkErr != nil || version != 124 || tables != 0 {
+			t.Fatalf("version=%d inventory tables=%d: %v", version, tables, checkErr)
+		}
+		after, readErr := os.ReadFile(path)
+		if readErr != nil || !bytes.Equal(before, after) {
+			t.Fatalf("changed legacy database: %v", readErr)
+		}
+	}
+	checkStore()
+	draft := k.runInspection(t, exitOK, fleet.DeclarationPath)
+	requireFleetText(t, draft, "Valid pre-activation declaration", "Explicit draft", "classes=2",
+		"recorded observations unavailable", "execution inactive", "never authorized", "no local fallback",
+		"no admission or spending authority", `profile strict argv=["make" "check" "--strict" "<redacted:`)
+	t.Log("exit 0, stdout only: valid offline draft, recorded observations unavailable")
+	t.Log("execution inactive, never authorized, no admission or spending authority, no local fallback")
+	for _, probe := range []string{
+		"synthetic missing GPU: control pass, denied gpu/capabilities.gpu",
+		"synthetic unreachable route[0]: control pass, denied unreachable/routes.name",
+		"synthetic conflicting device lease: control pass, denied busy/exclusive.device",
+		"synthetic unsafe output: control pass, denied artifact/outputs.paths",
+	} {
+		requireFleetText(t, draft, probe)
+		t.Log(probe)
+	}
+	checkStore()
+	kilnWrite(t, k.root, fleet.DeclarationPath, strings.Replace(k.doc, "studio", "absent", 1))
+	refusal := k.runInspection(t, exitFailure, fleet.DeclarationPath)
+	requireFleetText(t, refusal, "fleet validation refused (no fallback): missing class in private inventory")
+	t.Logf("exit %d, stderr only: %s", exitFailure, refusal)
+	checkStore()
+	t.Log("Goose version 124, no inventory tables, bytes unchanged; no execution, fallback or secret disclosure")
+}
+
+func TestFleetR1_CurrentSnapshotFault(t *testing.T) {
+	k := newKiln(t)
+	db, _ := k.snapshotDB(t, true)
+	empty := k.runInspection(t, exitOK, fleet.DeclarationPath)
+	requireFleetText(t, empty, "store unavailable=false")
+	if strings.Contains(empty, "recorded observations unavailable") {
+		t.Fatal("empty current inventory reported as unavailable")
+	}
+	t.Log("empty current inventory available before damage")
+	if _, err := db.ExecContext(t.Context(), `DROP TABLE fleet_hosts`); err != nil {
+		t.Fatal(err)
+	}
+	refusal := k.runInspection(t, exitFailure, fleet.DeclarationPath)
+	if refusal != "orrery: fleet inventory: cannot read controller fleet snapshot\n" {
+		t.Fatal("expected only the sanitized controller snapshot error")
+	}
+	t.Logf("damaged current schema: exit %d, empty stdout, no SQL or path in stderr: %s", exitFailure, refusal)
+
+	// With only the applied version changed, that same absence is expected.
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM goose_db_version WHERE version_id>220`); err != nil {
+		t.Fatal(err)
+	}
+	prior := k.runInspection(t, exitOK, fleet.DeclarationPath)
+	requireFleetText(t, prior, "recorded observations unavailable", "never authorized")
+	t.Log("same missing table at version 220: unavailable observations, not a snapshot fault")
 }
 
 func TestFleetR1_ExplainBeforeActivation(t *testing.T) {

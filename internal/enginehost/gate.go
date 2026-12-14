@@ -25,6 +25,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/testreport"
 )
 
+// GateHolderIDEnv carries the validated attempt identity to orrery holder for its hello only.
+// The launch session still owns the directory and scope, even across a rerun.
+const GateHolderIDEnv = "ORRERY_GATE_HOLDER_ID"
+
 // gateHoldersName is the subdirectory of a gate's state directory that holds the holder directories, as the gate's Host
 // lays them out.
 const gateHoldersName = "holders"
@@ -58,6 +62,7 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
 	signals  *gateSignals
+	work     managedWork
 	Argv     []string
 	Dir      string
 	Limit    time.Duration
@@ -112,7 +117,12 @@ type gateRun struct {
 // stopped it, the reason the ruling gave, and whether its holder left an exit record, so its output was kept. outputKept
 // is also what a gate a ruling ended reads (see gateStoppedResult and gateRuledEndResult).
 type gateResult struct {
-	execution        *fleetv1.FleetReadings
+	execution *fleetv1.FleetReadings
+	// Only a ruled step round can continue after model triage.
+	course *gateCourse
+	// The process ledger and command client keep the actual exit. A check or
+	// capture must not publish the legacy automatic-rerun signal for it.
+	capacityHandoff  string
 	Exit             int
 	TimedOut         bool
 	MemoryKills      int
@@ -216,7 +226,7 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	ended := l.clock()
 	entry := run.Run
 	entry.Kind = string(req.Kind)
-	if releaseStepArgv(req.Command) {
+	if run.work.release != nil || (req.Fleet == nil && releaseStepArgv(req.Command)) {
 		entry.Kind = store.ProcessRunReleaseStep
 	}
 	entry.Repository = req.Project
@@ -462,11 +472,11 @@ const (
 // host the gate runs on; it is not looked up on PATH. A gate that ends
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
-	course := &gateCourse{req: req, run: run}
+	course := newGateCourse(ctx, pools, req, run, "")
 	if err := course.prepareSignals(ctx, ""); err != nil {
 		return gateResult{}, err
 	}
-	result, err := runGrantedGateAttempts(ctx, pools, course)
+	result, err := runGrantedGateAttempts(ctx, course.pools, course)
 	return course.end(ctx, result, err)
 }
 
@@ -474,9 +484,14 @@ func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request,
 // and the places the gate was moved to, which the gate's end removes. run.Host and run.Dir are the place the gate last
 // ran or runs.
 type gateCourse struct {
-	req   grants.Request
-	run   gateRun
-	moved []gateMovedPlace
+	pools       PoolCommands
+	ingress     *FleetIngress
+	reservation *grants.Reservation
+	background  bool
+	originOnly  bool
+	req         grants.Request
+	run         gateRun
+	moved       []gateMovedPlace
 
 	// ruledEnd is set once a ruling ended the gate: the run it ended is entered already, as its stopped attempt (see rule).
 	ruledEnd bool
@@ -499,23 +514,31 @@ func runGrantedGateAttempts(ctx context.Context, pools PoolCommands, course *gat
 		return gateResult{}, errGateNoCommand
 	}
 	for {
-		result, stop, err := gateAttempt(ctx, pools, course.req, course.run)
-		if err == nil && stop == nil {
-			requeued, requeueErr := course.requeueLost(ctx, result)
-			if requeueErr != nil {
-				return gateResult{}, requeueErr
+		result, stop, err := course.gateAttempt(ctx, pools)
+		if stop == nil {
+			requeued, endErr := course.afterAttempt(ctx, &result, err)
+			if !requeued || endErr != nil {
+				return result, endErr
 			}
-			if requeued {
-				continue
-			}
-		}
-		if err != nil || stop == nil {
-			return result, err
+			continue
 		}
 		if ruled, ended, ruleErr := course.rule(ctx, *stop); ended || ruleErr != nil {
 			return ruled, ruleErr
 		}
 	}
+}
+
+func (c *gateCourse) afterAttempt(ctx context.Context, result *gateResult, err error) (bool, error) {
+	if err == nil {
+		return c.requeueLost(ctx, result)
+	}
+	if c.reservation == nil || !errors.Is(err, errFleetStart) {
+		return false, err
+	}
+	if retryErr := c.reoffer(ctx, c.reservation.Use.Attempt.GrantID, "failed start", ""); retryErr != nil {
+		return false, errors.Join(err, retryErr)
+	}
+	return true, nil
 }
 
 // end takes the gate's end once its attempts have run. A gate that ended on its own is entered in its ledger and its
@@ -524,6 +547,9 @@ func runGrantedGateAttempts(ctx context.Context, pools PoolCommands, course *gat
 // are removed, unless a caller left the gate running under its holder (errGateDetach), since the holder still runs in them.
 func (c *gateCourse) end(ctx context.Context, result gateResult, err error) (gateResult, error) {
 	if err == nil && !c.ruledEnd {
+		if c.req.Fleet != nil && c.req.Kind == grants.KindStepGate {
+			result.course = c
+		}
 		result.Run = c.run.Ledger.record(ctx, c.run, c.req, result)
 		recordGateReport(ctx, c.run, result)
 	}
@@ -552,11 +578,17 @@ func (c *gateCourse) removeMoved(ctx context.Context) {
 	}
 }
 
+const capacityExitHandoff = "runner exit 75; returned to Warden for capacity reconciliation without replay"
+
 // requeueLost queues again the run whose end result is an environment exit on a machine that is gone (see MachineLoss). The
 // result is not judged: its holder's directory is cleared, and the course's next attempt is a first run, which the broker
 // places afresh. It reports whether the run was queued again, which happens only for such an end.
-func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, error) {
-	if c.run.Lost == nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
+func (c *gateCourse) requeueLost(ctx context.Context, result *gateResult) (bool, error) {
+	if c.background || c.run.Lost == nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
+		return false, nil
+	}
+	if c.run.Lost.incident(ctx, result.placed, result.grant, "capacity exit 75") {
+		result.capacityHandoff = capacityExitHandoff
 		return false, nil
 	}
 	if !c.run.Lost.endedGone(ctx, result.placed) {
@@ -570,6 +602,11 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 	); err != nil {
 		return true, err
 	}
+	if c.req.Fleet != nil {
+		if err := c.reoffer(ctx, result.grant, "machine loss", ""); err != nil {
+			return false, err
+		}
+	}
 	if err := gateClear(ctx, c.run.Host, result.Holder); err != nil {
 		return true, err
 	}
@@ -577,14 +614,7 @@ func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, 
 	return true, nil
 }
 
-// rule carries out the ruling a stopped attempt was stopped with. A stop that a gone machine made queues the run again as a
-// first run, with no ruling's end, no failure and no entry. Each other stop a ruling made is entered in the ledger first, as
-// the attempt that ended on its own is, with the ruling's choice and reason (see enterStopped). A ruling that ends the gate
-// makes the gate's result, and ended is true. A ruling that names a host moves the gate there, and a gate that cannot move
-// ends as not run. Any other stop reruns the gate on the grant the stop reclaims, so ended is false. An owner hold's stop is
-// not a ruling, so it is not entered, and it reruns the gate.
-func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
-	lost := c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID)
+func (c *gateCourse) finishUnruled(ctx context.Context, stop gateStop, lost bool) error {
 	if lost || stop.ruling == nil {
 		outcome := fleetv1.FleetOutcome_FLEET_OUTCOME_INTERRUPTED
 		if lost {
@@ -595,10 +625,30 @@ func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool,
 			result = withRecordCost(result, *stop.record)
 		}
 		if err := c.run.signals.finish(ctx, result.execution, outcome, c.run.Ledger.clock()); err != nil {
-			return gateResult{}, true, err
+			return err
 		}
 	}
+	return nil
+}
+
+// rule carries out the ruling a stopped attempt was stopped with. A stop that a gone machine made queues the run again as a
+// first run, with no ruling's end, no failure and no entry. Each other stop a ruling made is entered in the ledger first, as
+// the attempt that ended on its own is, with the ruling's choice and reason (see enterStopped). A ruling that ends the gate
+// makes the gate's result, and ended is true. A ruling that names a host moves the gate there, and a gate that cannot move
+// ends as not run. A fleet ruling requests fresh admission; other reruns reclaim the grant. An owner hold's stop is
+// not a ruling, so it is not entered, and it reruns the gate.
+func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
+	if c.background {
+		return gateResult{}, true, errGateLost
+	}
+	lost := c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID)
+	if err := c.finishUnruled(ctx, stop, lost); err != nil {
+		return gateResult{}, true, err
+	}
 	if lost {
+		if c.req.Fleet != nil {
+			return gateResult{}, false, c.reoffer(ctx, stop.grant.ID, "machine loss", "")
+		}
 		c.req.GrantID = ""
 		return gateResult{}, false, nil
 	}
@@ -610,12 +660,22 @@ func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool,
 		return gateRuledEndResult(stop, id), true, nil
 	case ruling != nil && ruling.Host != "":
 		c.enterStopped(ctx, stop, ExceptionalMove)
+		if c.req.Fleet != nil {
+			return gateResult{}, false, c.reoffer(ctx, stop.grant.ID, "move", ruling.Host)
+		}
 		if err := c.move(ctx, ruling.Host); err != nil {
 			return gateResult{}, true, err
 		}
 		return gateResult{}, false, nil
 	case ruling != nil:
 		c.enterStopped(ctx, stop, ExceptionalRerun)
+	}
+	if c.req.Fleet != nil {
+		cause := "operator requeue"
+		if ruling != nil {
+			cause = "rerun"
+		}
+		return gateResult{}, false, c.reoffer(ctx, stop.grant.ID, cause, "")
 	}
 	c.req.GrantID = stop.grant.ID
 	return gateResult{}, false, nil
@@ -745,6 +805,8 @@ func gateStoppedResult(stop gateStop, choice ExceptionalChoice) gateResult {
 // load read just before the launch, and nil when it was not read. report is the test report the gate declares, read
 // before the launch (see prepareGateReport).
 type gatePlan struct {
+	after         func(time.Duration) <-chan time.Time
+	logger        *slog.Logger
 	host          hostexec.Host
 	stateDir      string
 	session       string
@@ -785,6 +847,7 @@ func planGate(run gateRun) (gatePlan, error) {
 	}
 	return gatePlan{
 		host: run.Host, stateDir: stateDir, session: session, dir: dir, program: program, workdir: run.Dir, tail: tail,
+		after: run.After, logger: run.Ledger.log(),
 	}, nil
 }
 
@@ -805,6 +868,10 @@ type gateCall struct {
 // ctx: while the request queues, await ends the call when ctx ends, and once a grant holds, only release ends it. So a
 // detach leaves a held grant in place.
 func startGateCall(ctx context.Context, pools PoolCommands, req grants.Request, scoped bool) *gateCall {
+	// Diagnostic intake has no executable envelope, even for a reclaim.
+	if req.Fleet != nil && req.Fleet.Diagnostic != nil {
+		req = grants.Request{Kind: req.Kind, Ref: req.Ref, Fleet: req.Fleet}
+	}
 	acquireCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	call := &gateCall{
 		cancel:  cancel,
@@ -868,12 +935,8 @@ func (c *gateCall) closedDetach() bool {
 // gateAttempt queues req and runs the gate once its grant holds the members. It returns the gate's result, or, when a
 // stop ends the grant first, the stop and no result. Unless the attempt detaches, the gate's processes have ended, and
 // the grant's Acquire call has returned, before gateAttempt does.
-func gateAttempt(
-	ctx context.Context,
-	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
-) (gateResult, *gateStop, error) {
+func (c *gateCourse) gateAttempt(ctx context.Context, pools PoolCommands) (gateResult, *gateStop, error) {
+	req, run := c.req, c.run
 	plan, err := planGate(run)
 	if err != nil {
 		return gateResult{}, nil, err
@@ -891,7 +954,7 @@ func gateAttempt(
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
 	// The gate runs on the place its grant holds, which is set on each grant, so a rerun is placed afresh with its grant.
-	run, err = placedGateRun(run, req.Routes, held.Placed)
+	run, err = c.place(held)
 	if err != nil {
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
@@ -912,7 +975,11 @@ func gateAttempt(
 	defer run.watchLive(ctx, held.ID, req.Host, plan.host, plan.dir)()
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
-	return gateHeld(ctx, call, held, plan, run)
+	result, stop, err := gateHeld(ctx, call, held, plan, run, c.reservation)
+	if err != nil && !errors.Is(err, errGateDetach) {
+		run.Lost.incident(ctx, held.Placed, held.ID, "capacity link or holder failure")
+	}
+	return result, stop, err
 }
 
 // placedGateRun returns run as it runs on the place its grant held, placed. A place with a runner runs run's argv behind
@@ -986,6 +1053,7 @@ func gateHeld(
 	held grants.Grant,
 	plan gatePlan,
 	run gateRun,
+	reservation *grants.Reservation,
 ) (gateResult, *gateStop, error) {
 	// A detach leaves the launch running, so the holder it starts is left running. Any other end of ctx ends the launch.
 	launchCtx, cancelLaunch := context.WithCancelCause(context.WithoutCancel(ctx))
@@ -1001,6 +1069,15 @@ func gateHeld(
 	pulse := hostexec.PulseFilePath(plan.dir)
 	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo, pulse), plan.report)
 	env = executionEnviron(env, run.Scope, held.Placed)
+	if reservation != nil {
+		if err := reservation.BeforeStart(ctx); err != nil {
+			return gateResult{}, nil, failedFleetStart(call, err)
+		}
+		if err := gateGrantGone(ctx, call); err != nil {
+			return gateResult{}, nil, errors.Join(err, call.release())
+		}
+		env = append(env, GateHolderIDEnv+"="+reservation.Use.Attempt.HolderID)
+	}
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:          run.Scope,
 		StateDir:       plan.stateDir,
@@ -1018,11 +1095,15 @@ func gateHeld(
 	if err != nil {
 		exit, ended := gateLaunchExit(plan.host, plan.dir)
 		if !ended {
-			return gateResult{}, nil, errors.Join(err, gateClear(ctx, plan.host, plan.dir), call.release())
+			clearErr := gateClear(ctx, plan.host, plan.dir)
+			if reservation != nil && clearErr == nil {
+				return gateResult{}, nil, failedFleetStart(call, err)
+			}
+			return gateResult{}, nil, errors.Join(err, clearErr, call.release())
 		}
 		// The gate ended before Launch attached, so the holder ended and Launch failed with it. Its exit record is the
 		// gate's outcome, and the holder directory keeps it for the caller.
-		if endErr := errors.Join(gateKillLeftovers(plan.host, plan.dir), call.release()); endErr != nil {
+		if endErr := finishExitedGate(ctx, plan, call); endErr != nil {
 			return gateResult{}, nil, endErr
 		}
 		return gateExitResult(held, plan, exit), nil, nil
@@ -1049,6 +1130,12 @@ func gateWaitEnd(
 		waited <- process.Wait()
 	}()
 	outcome, exit, ruling, err := gateWatch(ctx, plan.host, process, plan.dir, waited, call)
+	if outcome == gateExited && exit != nil {
+		if finishErr := finishExitedGate(ctx, plan, call); finishErr != nil {
+			return gateResult{}, nil, finishErr
+		}
+		return gateExitResult(held, plan, *exit), nil, nil
+	}
 	if outcome == gateDetached {
 		return gateResult{}, nil, err
 	}
@@ -1064,6 +1151,9 @@ func gateWaitEnd(
 	case err != nil:
 		return gateResult{}, nil, err
 	case outcome == gateStopped:
+		if held.Fleet != nil && exit != nil && gateEndedOnItsOwn(*exit) {
+			return gateExitResult(held, plan, *exit), nil, nil
+		}
 		return gateResult{}, &gateStop{grant: held, ruling: ruling, plan: plan, record: exit}, nil
 	}
 	return gateExitResult(held, plan, *exit), nil, nil
@@ -1087,13 +1177,28 @@ func readoptGrantedGate(
 	run gateRun,
 	grantID string,
 ) (gateResult, error) {
-	course := &gateCourse{req: req, run: run}
+	course := newGateCourse(ctx, pools, req, run, grantID)
 	if err := course.prepareSignals(ctx, grantID); err != nil {
 		return gateResult{}, err
 	}
+	pools = course.pools
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
+	if err != nil && !errors.Is(err, errGateDetach) &&
+		course.restoredIncident(ctx, result.placed, grantID, "capacity link or holder failure") &&
+		(req.Kind == grants.KindCapture || req.Kind == grants.KindNodeCheck) {
+		// Do not invent a process run. Deliver the interruption instead of
+		// LostAtRestart, which tells the check and evidence chains to replay.
+		course.removeMoved(ctx)
+		run.Ledger.log().WarnContext(ctx, "managed gate outcome unavailable", "grant", grantID, "err", err)
+		return gateResult{Exit: -1, capacityHandoff: "holder unresolved; returned to Warden without replay"}, nil
+	}
+	if err == nil && store.EnvironmentExited(result.Exit, result.TimedOut) &&
+		course.restoredIncident(ctx, result.placed, grantID, "capacity exit 75") {
+		result.capacityHandoff = capacityExitHandoff
+		return course.end(ctx, result, nil)
+	}
 	if err == nil {
-		requeued, requeueErr := course.requeueLost(ctx, result)
+		requeued, requeueErr := course.requeueLost(ctx, &result)
 		switch {
 		case requeueErr != nil:
 			err = requeueErr
@@ -1102,6 +1207,21 @@ func readoptGrantedGate(
 		}
 	}
 	return course.end(ctx, result, err)
+}
+
+// Restored legacy grants have no placement. If their routes include managed
+// capacity, ask for reconciliation without guessing which boot they used.
+func (c *gateCourse) restoredIncident(ctx context.Context, placed grants.Candidate, grant, reason string) bool {
+	loss := c.run.Lost
+	if loss == nil || loss.Managed == nil {
+		return false
+	}
+	if placed == (grants.Candidate{}) && slices.ContainsFunc(c.req.Routes, func(route grants.Route) bool {
+		return slices.Contains(route.Classes, loss.Managed.Class)
+	}) {
+		placed.Class = loss.Managed.Class
+	}
+	return loss.incident(ctx, placed, grant, reason)
 }
 
 // readoptGrantedGateEnd is readoptGrantedGate without the ledger: it takes the gate's outcome as readoptGrantedGate
@@ -1119,6 +1239,9 @@ func readoptGrantedGateEnd(
 	if err != nil {
 		return gateResult{}, err
 	}
+	if (course.req.Fleet != nil || course.background) && !course.run.work.matchesHolder(plan.dir) {
+		return gateResult{}, errGateLost
+	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below. It is
 	// also the granted time: a re-adopted gate has no queued time.
 	granted := readoptStarted(ctx, course.run.Ledger, grantID)
@@ -1134,7 +1257,8 @@ func readoptGrantedGateEnd(
 	}
 	// A holder of another wire writes records this build cannot read, so it is judged before any record is read.
 	var versionErr *hostexec.VersionError
-	if errors.As(err, &versionErr) && releaseStepArgv(course.run.Argv) {
+	if course.req.Fleet == nil && !course.background && errors.As(err, &versionErr) &&
+		releaseStepArgv(course.run.Argv) {
 		return readoptOlderWire(ctx, pools, course, plan, grantID)
 	}
 	// A holder writes its exit record before it removes its socket, and frees its lock last, so a holder that is ending
@@ -1201,10 +1325,16 @@ func readoptServed(
 	case err != nil:
 		return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
 	}
+	if err = course.accept(held, grantID); err != nil {
+		return gateResult{}, errors.Join(errGateLost, err, process.Detach(), call.release())
+	}
 	result, stopped, err := gateWaitEnd(ctx, process, call, held, plan)
+	if err != nil {
+		result.placed = held.Placed
+	}
 	switch {
 	case errors.Is(err, errGateNoRecord):
-		return gateResult{}, errors.Join(errGateLost, err)
+		return result, errors.Join(errGateLost, err)
 	case err != nil || stopped == nil:
 		return result, err
 	}
@@ -1213,6 +1343,17 @@ func readoptServed(
 		return ruled, err
 	}
 	return gateRerun(ctx, pools, course)
+}
+
+func (c *gateCourse) resumeStopped(ctx context.Context, grant string) error {
+	if c.background {
+		return errGateLost
+	}
+	if c.req.Fleet != nil {
+		return c.reoffer(ctx, grant, "recorded stop", "")
+	}
+	c.req.GrantID = grant
+	return nil
 }
 
 // readoptEnded takes the outcome of a gate whose holder has ended, from the exit record the holder left in plan's
@@ -1236,24 +1377,64 @@ func readoptEnded(
 		); err != nil {
 			return gateResult{}, err
 		}
+		if err := course.resumeStopped(ctx, grantID); err != nil {
+			return gateResult{}, errors.Join(errGateLost, err)
+		}
 		// The stop left the holder's directory and its record for clearing. Clear them here, as a live stop does: the
 		// rerun then launches a new holder, and no later call reads this record and reruns the gate again.
 		if err := gateEnd(ctx, plan.host, plan.dir); err != nil {
 			return gateResult{}, errors.Join(errGateLost, err)
 		}
-		course.req.GrantID = grantID
 		return gateRerun(ctx, pools, course)
 	case ok && gateEndedOnItsOwn(exit):
-		if err := gateKillLeftovers(plan.host, plan.dir); err != nil {
-			return gateResult{}, err
-		}
 		held, err := gateEndKept(ctx, pools, course.req, course.run, plan, grantID)
 		if err != nil {
 			return gateResult{}, err
 		}
+		if held.ID != "" {
+			if acceptErr := course.accept(held, grantID); acceptErr != nil {
+				return gateResult{}, acceptErr
+			}
+		}
 		return gateExitResult(held, plan, exit), nil
 	}
 	return gateResult{}, errors.Join(errGateLost, gateEnd(ctx, plan.host, plan.dir))
+}
+
+// finishExitedGate runs only after the holder has persisted the exit.
+// Never clear the evidence or give the members back while the child group
+// can still be live. A restart reads that same exit and resumes cleanup.
+func finishExitedGate(ctx context.Context, plan gatePlan, call *gateCall) error {
+	after := plan.after
+	if after == nil {
+		after = time.After
+	}
+	for failures := 1; ; failures++ {
+		err := hostexec.FinishGroup(ctx, plan.host, plan.dir)
+		if err == nil {
+			break
+		}
+		// Reconcile only this idempotent operation. A lost reply can mean
+		// the node already reaped the group. Never queue the command again.
+		if ctx.Err() == nil {
+			plan.logger.WarnContext(ctx, "gate exit recorded, group cleanup pending", "holder", plan.dir, "err", err)
+			select {
+			case <-after(callRetryWait(failures)):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		return fmt.Errorf(
+			"enginehost: exit recorded, group cleanup pending for %s: %w: %w",
+			plan.dir,
+			err,
+			errGateDetach,
+		)
+	}
+	if call != nil {
+		return call.release()
+	}
+	return nil
 }
 
 // gateEndKept ends grantID, the grant a gate that has ended held, if the pools still keep it: it reclaims the grant for
@@ -1273,11 +1454,11 @@ func gateEndKept(
 	held, err := call.await(ctx)
 	switch {
 	case errors.Is(err, grants.ErrNoGrant):
-		return grants.Grant{}, nil
+		return grants.Grant{}, finishExitedGate(ctx, plan, nil)
 	case err != nil:
 		return grants.Grant{}, err
 	}
-	if releaseErr := call.release(); releaseErr != nil {
+	if releaseErr := finishExitedGate(ctx, plan, call); releaseErr != nil {
 		return grants.Grant{}, releaseErr
 	}
 	return held, nil
@@ -1432,7 +1613,7 @@ func gateWatch(
 		if !ok {
 			return gateExited, nil, nil, errors.Join(errGateNoRecord, waitErr, gateEnd(ctx, host, dir))
 		}
-		return gateExited, &exit, nil, gateKillLeftovers(host, dir)
+		return gateExited, &exit, nil, nil
 	case ruling := <-call.stop:
 		record, err := gateEndRuled(ctx, host, process, dir)
 		return gateStopped, record, ruling, err
@@ -1629,7 +1810,8 @@ func gateGrantGone(ctx context.Context, call *gateCall) error {
 	return nil
 }
 
-// gateEnviron returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE, ORRERY_RUN_INFO and ORRERY_RUN_PULSE
+// gateEnviron strips GateHolderIDEnv from both inherited and route input before gateHeld supplies a reservation.
+// It returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE, ORRERY_RUN_INFO and ORRERY_RUN_PULSE
 // entries, then with ORRERY_GATE_BASE=base when base is not empty, with ORRERY_RUN_INFO=runInfo, the file the gate's
 // run writes its machine information to, and with ORRERY_RUN_PULSE=pulse, the file the gate's run writes its pulse
 // samples to. Those variables come only from base, runInfo and pulse, so a gate never runs with a value orreryd's own
@@ -1639,7 +1821,7 @@ func gateEnviron(environ []string, base, runInfo, pulse string) []string {
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
 		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" || name == runinfo.Env ||
-			name == runinfo.PulseEnv {
+			name == runinfo.PulseEnv || name == GateHolderIDEnv {
 			continue
 		}
 		kept = append(kept, entry)

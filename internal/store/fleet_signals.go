@@ -576,5 +576,6 @@ func linkExecution(ctx context.Context, queries *sqlcgen.Queries, id int64, run 
 			ExpectedSequence: int64(len(history.Records)),
 			Records:          []*fleetv1.FleetRecord{reading, record},
 		},
+		nil,
 	)
 }

@@ -1,14 +1,17 @@
 package enginehost
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -368,14 +371,14 @@ func checkWithheldStepEndsWhenHolderEnds(t *testing.T) {
 // checkWithheldSettleResumes checks a mid-turn engine session whose holder withholds its answer, and whose re-adoption then ends neither
 // re-adopted nor drained. The holder answers, and its replay overruns the session's consumed offset, so the re-adoption fails with an
 // error no holder's word settles. The session's holder is cleared and its row is settled as a restart settles a running turn: it is
-// recorded interrupted, then resumed or noticed.
+// recorded interrupted, then resumed.
 func checkWithheldSettleResumes(t *testing.T, listed bool) {
 	t.Helper()
 	rig := newUnreachableRig(t)
 	id, dir := stallSession(t, rig, rig.manager(t, nil))
 	pid := withholdOnRestart(t, rig, id)
 	overrunConsumed(t, rig, id)
-	sink := &fakeSink{}
+	sink := &hostBackSink{fakeSink: &fakeSink{}, signal: make(chan struct{}, 1)}
 	second := rig.manager(t, sink)
 	if listed {
 		reconcileUntilWait(t, rig, second)
@@ -425,22 +428,57 @@ func interruptedNotices(notices []Notice) []Notice {
 	return interrupted
 }
 
-// requireSettledResumed fails unless the owner is told once that the settled turn was interrupted, and then that it was resumed, with the
-// resume prompt sent once, or else sees the interruption alone.
-func requireSettledResumed(t *testing.T, sink *fakeSink, dir string) {
+// The interrupted notice confirms the write. Only the reply confirms a fresh
+// child actually consumed the prompt and completed the resumed turn.
+func requireSettledResumed(t *testing.T, sink *hostBackSink, dir string) {
 	t.Helper()
 	notices := interruptedNotices(sink.got())
-	if len(notices) != 1 {
-		t.Fatalf("interrupted notices of the settled turn = %+v, want one", notices)
+	if len(notices) != 1 || notices[0].Body != resumedBody {
+		t.Fatalf("interrupted notices of the settled turn = %+v, want one resume", notices)
 	}
-	switch notices[0].Body {
-	case resumedBody:
-		if n := stdinLinesWith(t, dir, resumePrompt); n != 1 {
-			t.Fatalf("fake claude read the resume prompt %d times, want once", n)
-		}
-	case restartedReason:
-	default:
-		t.Fatalf("notice of the settled turn = %+v, want it resumed or interrupted", notices[0])
+	waitNotice(t, sink, "fake reply 2")
+	if starts := fakeStarts(t, dir); len(starts) != 2 || !strings.Contains(starts[1], "--resume session_1") {
+		t.Fatalf("want a fresh process resuming the original session, got %q", starts)
+	}
+	if n := stdinLinesWith(t, dir, resumePrompt); n != 1 {
+		t.Fatalf("fake claude read the resume prompt %d times, want once", n)
+	}
+}
+
+type refuseHolderClear struct{ holderhost.Host }
+
+func (refuseHolderClear) Clear(context.Context, string) error { return errClearRefused }
+
+// A failed clear leaves the stalled child alive. Its holder must not be
+// mistaken for a redelivery of the new launch, even on a manual retry.
+func TestReadoptRefusedClearLeavesTurnInterrupted(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	id, dir := stallSession(t, rig, rig.manager(t, nil))
+	pid := withholdOnRestart(t, rig, id)
+	overrunConsumed(t, rig, id)
+	sink := &fakeSink{}
+	second := rig.manager(t, sink)
+	host := second.hosts["b"]
+	second.hosts["b"] = refuseHolderClear{host}
+	adoptUnlistedUntilWait(t, rig, second)
+	ado := second.attachWaitOf(id)
+	resumeWithheld(t, rig, second, id, pid)
+	<-ado.left
+	if notices := interruptedNotices(sink.got()); len(notices) != 1 || notices[0].Body != restartedReason {
+		t.Fatalf("after refused clear, want one interruption without resume, got %+v", notices)
+	}
+	if err := second.Resume(t.Context(), id); err == nil || !strings.Contains(err.Error(), "previous holder") {
+		t.Fatalf("resume with stale holder: %v", err)
+	}
+	if got := mustState(t, rig.s, id); got != stateInterrupted {
+		t.Fatalf("state after refused clear = %q, want interrupted", got)
+	}
+	if n := stdinLinesWith(t, dir, resumePrompt); n != 0 {
+		t.Fatalf("old child received %d resume prompts", n)
+	}
+	if err := host.Clear(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -365,6 +365,42 @@ func (e *evaluation) instance(class Class, worker Authority, provider Provider) 
 	}
 }
 
+// WithinBudget checks private spending bounds independently of permission or price.
+func (class Class) WithinBudget(provider Provider) bool {
+	return withinBudget(class.BudgetUSD, provider)
+}
+
+// CapacityBinding checks a controller-pinned single slot against the current
+// private files. Return the inventory's provider, including any unresolved
+// occupants merged from controller records, not just the supplied facts.
+func (inventory Inventory) CapacityBinding(pin Class) (Provider, bool) {
+	class, configured := single(inventory.Classes, func(item Class) bool { return item.Name == pin.Name })
+	launcher, fixed := single(inventory.Hosts, func(host Authority) bool { return host.Name == pin.Launcher })
+	provider, found := single(inventory.Facts.Providers, func(item Provider) bool { return item.Class == pin.Name })
+	if inventory.StoreUnavailable || !configured || !fixed || !found || launcher.LaunchedClass != "" ||
+		pin.Name == "" || pin.Launcher == "" || class.Launcher != pin.Launcher || provider.Launcher != pin.Launcher {
+		return Provider{}, false
+	}
+	return provider, sameSpotBounds(pin, class)
+}
+
+func sameSpotBounds(pin, class Class) bool {
+	if !pin.SpotOnly || !class.SpotOnly || pin.Most == nil || *pin.Most != 1 || class.Most == nil || *class.Most != 1 {
+		return false
+	}
+	return pin.BudgetUSD != nil && class.BudgetUSD != nil && *class.BudgetUSD == *pin.BudgetUSD &&
+		*pin.BudgetUSD > 0 && !math.IsInf(*pin.BudgetUSD, 0) && slices.Equal(pin.Reach, class.Reach)
+}
+
+// CapacityWorker requires an independent, unambiguous private boot binding.
+func (inventory Inventory) CapacityWorker(class, name string, machine *fleetv1.FleetMachine) bool {
+	host, found := single(inventory.Hosts, func(item Authority) bool {
+		return item.Name == name || item.Machine.GetMachineId() == machine.GetMachineId()
+	})
+	return found && host.Name == name && host.Worker && !host.Controller && host.LaunchedClass == class &&
+		sameMachine(machine, host.Machine)
+}
+
 func withinBudget(budget *float64, provider Provider) bool {
 	remaining := provider.BudgetRemaining
 	if budget == nil || remaining == nil || math.IsInf(*budget, 0) || !(*remaining > 0 && *remaining <= *budget) {

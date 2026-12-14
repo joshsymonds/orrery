@@ -138,6 +138,9 @@ func WardenPrompt(in WardenPromptInput) string {
 	out.WriteString(judgeDirection)
 	out.WriteString(JudgeView(in.Preview))
 	out.WriteString(wardenBoardText(in))
+	if len(in.Exceptional) != 0 {
+		out.WriteString(WatchdogPriorities)
+	}
 	out.WriteString(JudgeText(wardenExceptionalText(in.Board.At, in.Exceptional), judgeExceptionalBytes))
 	out.WriteString(JudgeText(wardenWakeText(in.Wake), judgeWakeBytes))
 	if in.Last != "" {
@@ -251,13 +254,12 @@ func RulingLines(ex ExceptionalRun) []string {
 		if ex.RulingsMore == 1 {
 			count = "1 more ruling on this run is"
 		}
-		args, err := json.Marshal(map[string]string{"grant": ex.Run.Grant})
+		grant, err := json.Marshal(ex.Run.Grant)
 		if err != nil {
-			return append(lines, fmt.Sprintf(
-				"%s not listed here; cannot encode command_metrics arguments: %v", count, err,
-			))
+			return append(lines, fmt.Sprintf("%s not listed here; cannot encode grant: %v", count, err))
 		}
-		lines = append(lines, fmt.Sprintf("%s not listed here; command_metrics with %s reads them.", count, args))
+		lines = append(lines, fmt.Sprintf(`%s not listed here; command_metrics with {"grant":%s} reads them.`,
+			count, grant))
 	}
 	return lines
 }
@@ -266,7 +268,7 @@ func RulingLines(ex ExceptionalRun) []string {
 // let_run, and its reason, quoted.
 func rulingLine(ruling store.RunRuling) string {
 	choice := ruling.Choice
-	if ruling.Choice == string(ExceptionalLetRun) && !ruling.NextLook.IsZero() {
+	if !ruling.NextLook.IsZero() {
 		choice = fmt.Sprintf("%s for %ds", choice, int64(ruling.NextLook.Sub(ruling.At)/time.Second))
 	}
 	return fmt.Sprintf("%s %s, %q", ruling.At.UTC().Format("15:04"), choice, JudgeText(ruling.Reason, judgeFieldBytes))
@@ -388,6 +390,7 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		for _, line := range PulseLines(ex.Pulse, at) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
+		out.WriteString(ex.FleetContext())
 		out.WriteString(wardenHistoryText(ex))
 		out.WriteString(wardenMemorySection("Earlier rulings on this run", RulingLines(ex)))
 		out.WriteString(wardenMemorySection("Known hangs", HangLines(ex)))
