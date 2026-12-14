@@ -22,6 +22,7 @@ type proofReplay struct {
 	filed          map[string]*proof.Record
 	entered, leave chan struct{}
 	recovered      proof.Append
+	checkErr       error
 	calls          int
 }
 
@@ -108,6 +109,10 @@ func (p *proofReplay) AppendAuthorizedProofs(
 	}
 	p.filed[in.WriteID] = in.Records[2]
 	return proof.Receipt{}, nil
+}
+
+func (p *proofReplay) Check(context.Context, proof.RunAuthority, string, string, *v1.ProofRecord_Consumer) error {
+	return p.checkErr
 }
 
 func (p *proofReplay) Apply(

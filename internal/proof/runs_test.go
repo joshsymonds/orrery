@@ -103,6 +103,14 @@ func TestProofRunInterfaces(t *testing.T) {
 			t.Fatalf("decision %v %v", d, err)
 		}
 	})
+	t.Run("application_check_unavailable", func(t *testing.T) {
+		var service ApplicationService = UnavailableRuns{}
+		auth := RunAuthority{Isolation: "project"}
+		auth.Access.Principal.ID = "session"
+		if err := service.Check(ctx, auth, "session", "applied", receiver()); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("expected unavailable without credit, got %v", err)
+		}
+	})
 	t.Run("unavailable", func(t *testing.T) {
 		off := UnavailableRuns{}
 		auth, event, work := RunAuthority{}, RunEvent{}, RunWork{}

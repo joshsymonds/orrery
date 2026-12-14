@@ -202,8 +202,12 @@ the transitive closure. Copying a requested digest is insufficient.
    precludes positive application. A contradictory positive answer fails
    closed. The host appends the request, decision and result atomically and
    links a successful result to the original observation. Cost stays there.
-4. Call Check before consumption, including after restart. It re-resolves
-   live receiving inputs between store checks. Use AppendAuthorizedProofs
+4. Every ApplicationService must implement Check alongside Apply. Before
+   consumption, including after restart, call Check with the consuming actor,
+   applied result ID and exact receiving consumer. Only success permits use.
+   The staged UnavailableRuns.Check returns ErrUnavailable and grants no credit.
+   In production, Check re-resolves live receiving inputs between
+   store checks. Use AppendAuthorizedProofs
    for a review citing this result. Store checks cover the actor, scope and
    output permissions, current delivery, candidate, task version, try, slot,
    phase, active records and their provenance. Changes to any fence require
