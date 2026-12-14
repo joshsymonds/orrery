@@ -40,7 +40,10 @@ func requireLiveReleases(t *testing.T, w *releaseWorld) {
 	for _, epic := range epics {
 		flow := w.flowOf(epic)
 		if phase := flow.Epic.Phase; phase != store.PhaseReleasing {
-			t.Errorf("phase of epic %s = %q, want releasing, runs=%+v releases=%+v", epic, phase, flow.Runs, flow.Releases)
+			t.Errorf(
+				"phase of epic %s = %q, want releasing, runs=%+v releases=%+v",
+				epic, phase, flow.Runs, flow.Releases,
+			)
 		}
 	}
 	if got := len(w.fakes.steps.calls); got != len(epics) {
