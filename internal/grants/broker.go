@@ -151,6 +151,7 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	RemoteOnly bool
 	Fleet      *Occurrence `json:"-"`
 	Project    string
 	Pools      []pools.Pool

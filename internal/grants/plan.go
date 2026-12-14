@@ -74,6 +74,7 @@ type Need struct {
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
+	RemoteOnly bool
 	ID         string
 	Project    string
 	Needs      []Need
