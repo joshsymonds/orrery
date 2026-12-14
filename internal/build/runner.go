@@ -293,6 +293,12 @@ func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.
 		if ok && evidence.Current(run.Spec, task.RunItem(task.Build.Stage)) {
 			view.Run = &run
 		}
+		if stageErr := r.readTaskProof(ctx, view, runID); stageErr != nil {
+			return stageErr
+		}
+		if view.staged && ok && view.Run == nil {
+			return fmt.Errorf("stale task evidence %s", runID)
+		}
 		if judgeErr := r.runJudge(ctx, view); judgeErr != nil {
 			return judgeErr
 		}
@@ -305,6 +311,9 @@ func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.
 		if ok {
 			view.Step = &row
 		}
+	}
+	if view.staged {
+		return r.readEarlier(ctx, epic, task, view)
 	}
 	err := r.readRepro(ctx, epic, task, view)
 	if err != nil {

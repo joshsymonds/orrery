@@ -2166,6 +2166,16 @@ An amendment that is applied adds the pending trigger `amend-<seq>`, whose cause
 
 #### Task builds
 
+**Activated task proof.** A reviewed stage binding replaces only its named regression gate. The step keeps the binding
+and checks the actual returned commit, including on readoption. Explicit unrelated gates, ownership checks, the guard,
+review and floor still apply. The stage driver receives the task version, try, reopen generation, rerun, slot (zero for
+primary), exact item and gatherer run links. A checking version supplies its own baseline. A baseline records what
+happened before implementation. Candidate credit requires a separate assessment of the candidate tests isolated from
+solution code or equivalent direct evidence, followed by independent execution and assertion verdicts at the candidate.
+A preservation control cannot establish the requested change. A missing or superseded disposition grants no credit.
+An after-release item leaves its slot empty during the build. Authorized amendments retain their existing authority
+and run through the same evidence checks. Executions without activation retain their original task path.
+
 A change's open tasks are built by the build Runner (`internal/build`) while the change has a base and its phase is not ended (`kinds.Build.Decide`, `kinds.Ended`), which the interpreter drives with `--sessions` and an open store (see [orreryd](#orreryd) and **Running**). A task's build runs its units in order: red at its base, one implementer step whose commit the guard checks, an orchestrator step when the implementer's request needs one (see **Requests**), green at that commit, one review step for each review gate of the change (its enabled task-stage reviewers, see [Reviewers](#reviewers)), and one verifier step for each finding a review raises, unless the reviewer has verify off. The next action is decided from the task's stored build, its step or evidence run, and its change (`build.StageRed`, `build.StageImplement`, `build.StageOrchestrate`, `build.StageGreen`, `build.StageReview`, `build.StageVerify`; `build.Decide`). A write to a task's build is compare-and-set: it lands only while the task is `open` and its stored build is the one the pass read (`store.Store.SetTaskBuild`; `store.moveTask`).
 
 **Passes.** The interpreter gives the build the task seqs of its build child runs that run, through `PassTasks`, once a decision has no structural action (`interpret.Runner.deliver`; `build.Runner.PassTasks`). `PassTasks` ensures the change's branch, then carries out the actions `Decide` gives each of those open tasks, one at a time. It reads the change again after each action that changed something, up to eight actions for a task (`build.maxActions`, `build.Runner.passEpic`, `build.Runner.passTask`). An action that changes nothing ends the task's pass for that interpreter pass. A failed read of a task's view is logged, and so is a failed write; the next pass tries the same action again (`build.Runner.passTask`; `build.Runner.report`, `build.Runner.written`).

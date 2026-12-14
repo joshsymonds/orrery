@@ -1,0 +1,239 @@
+package build
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/gates"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type stagedTask struct {
+	proof.UnavailableStages
+	keys                   []proof.StageKey
+	spec                   proof.ActivationSpec
+	fail, missing, witness string
+	failedExecution        bool
+}
+
+func (*stagedTask) ResolveTaskProof(
+	_ context.Context,
+	req enginehost.TaskProofRequest,
+) (*enginehost.TaskProofPlan, error) {
+	if req.Slot == nil {
+		return nil, proof.ErrInvalid
+	}
+	if req.Gate != "" && req.Gate != "check" {
+		return &enginehost.TaskProofPlan{Unbound: true}, nil
+	}
+	return &enginehost.TaskProofPlan{Spec: proof.ActivationSpec{Actor: "driver", Authority: "pin"},
+		Binding: proof.StageBinding{Stage: req.Stage, Gate: req.Gate}, Obligations: []string{"claim"}}, nil
+}
+
+func (s *stagedTask) PrepareStage(
+	_ context.Context,
+	_ proof.RunAuthority,
+	spec proof.ActivationSpec,
+	b proof.StageBinding,
+) (proof.StageKey, error) {
+	a, err := proof.FreezeActivation(spec)
+	key := proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
+	s.keys = append(s.keys, key)
+	s.spec = spec
+	return key, err
+}
+
+func (s *stagedTask) InspectDelivery(
+	context.Context,
+	proof.RunAuthority,
+	proof.Activation,
+) ([]proof.StageProgress, error) {
+	k := s.keys[len(s.keys)-1]
+	if k.Stage == s.missing {
+		return nil, nil
+	}
+	spec := s.spec
+	receiver := &v1.ProofRecord_Consumer{
+		Scope:       &v1.ProofRecord_Scope{Change: spec.Change, Candidate: spec.Candidate},
+		Task:        spec.Task,
+		TaskTry:     spec.Try,
+		TaskVersion: spec.TaskVersion,
+		Slot:        spec.Slot,
+		Obligation:  "claim",
+		Phase:       StageGreen,
+	}
+	verdict := func() *v1.ProofRecord_Verdict {
+		return &v1.ProofRecord_Verdict{
+			Outcome:        v1.ProofRecord_OUTCOME_SUCCEEDED,
+			ExpectationIds: []string{"expect"},
+			ObservationIds: []string{k.Stage + "-observation"},
+		}
+	}
+	pair := &v1.ProofRecord_Verdicts{Receiver: receiver, Execution: verdict(), Assertion: verdict()}
+	if k.Stage == enginehost.TaskWitness || k.Stage == enginehost.TaskBaseline {
+		receiver.Scope.Candidate = spec.ExecutionBase
+		receiver.Phase = StageRed
+		pair.Execution.Outcome = v1.ProofRecord_OUTCOME_FAILED
+	}
+	result := k.Stage + "-result"
+	if k.Stage == enginehost.TaskWitness {
+		result += s.witness
+	}
+	if s.failedExecution && k.Stage == enginehost.TaskCandidate {
+		pair.Execution.Outcome = v1.ProofRecord_OUTCOME_FAILED
+	}
+	if k.Stage == s.fail {
+		pair.Assertion.Outcome = v1.ProofRecord_OUTCOME_FAILED
+		pair.Assertion.Reason = "wrong named value"
+	}
+	return []proof.StageProgress{
+		{
+			Key:           k,
+			Obligation:    "claim",
+			Revision:      1,
+			Disposition:   proof.Settled,
+			RequestID:     "req",
+			ApplicationID: "app",
+			VerdictID:     result,
+			Verdicts:      pair,
+		},
+	}, nil
+}
+
+func TestProofTaskStages(t *testing.T) {
+	t.Parallel()
+	service := new(stagedTask)
+	r := &Runner{proofStages: enginehost.NewProofStages(service)}
+	item := passPlan().Tasks[0].Evidence
+	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: item, AdditionalEvidence: []evidence.Item{item},
+		Build: store.TaskBuild{Stage: StageRed, Base: "base", Attempt: 2}}
+	read := func() View {
+		t.Helper()
+		phase := task.Build.Stage
+		rev := "base"
+		if phase == StageGreen {
+			rev = task.Build.Revision
+		}
+		run := &store.EvidenceRun{
+			ID:       "run",
+			Epic:     "change",
+			Item:     "T1",
+			Spec:     task.RunItem(phase),
+			Revision: rev,
+			Phase:    phase,
+			Ended:    passClock(),
+			Passed:   true,
+			Verdict:  evidence.VerdictHolds,
+		}
+		v := View{Task: task, Epic: "change", Run: run}
+		if err := r.readTaskProof(t.Context(), &v, run.ID); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	read()
+	if len(service.keys) != 1 || service.keys[0].Stage != enginehost.TaskBaseline || service.spec.Slot == nil ||
+		*service.spec.Slot != 0 ||
+		service.spec.TaskVersion != 4 ||
+		service.spec.Try != 2 {
+		t.Fatalf("primary baseline %+v", service)
+	}
+	task.Build.Stage, task.Build.Revision = StageGreen, "tip"
+	service.missing = enginehost.TaskWitness
+	v := View{
+		Epic: "change",
+		Task: task,
+		Run: &store.EvidenceRun{
+			ID:       "run",
+			Epic:     "change",
+			Item:     "T1",
+			Spec:     item,
+			Revision: "tip",
+			Phase:    StageGreen,
+			Ended:    passClock(),
+		},
+	}
+	if err := r.readTaskProof(t.Context(), &v, "run"); err == nil || len(service.keys) != 2 {
+		t.Fatal("baseline substituted for isolated witness")
+	}
+	service.missing = ""
+	next := Decide(read())
+	if next.Kind != ActMove || next.Next.ProofPos != 1 || service.keys[2] != service.keys[1] ||
+		service.keys[3].Stage != enginehost.TaskCandidate {
+		t.Fatalf("restart: %+v %+v", next, service.keys)
+	}
+	task.Evidence.Conclusion = "changed witness"
+	read()
+	if service.keys[4] == service.keys[2] || service.keys[5] == service.keys[3] {
+		t.Fatal("edited assertion retained credit")
+	}
+	task.Build = next.Next
+	service.fail = enginehost.TaskCandidate
+	failed := Decide(read())
+	if *service.spec.Slot != 1 || failed.Kind != ActFail || !strings.Contains(failed.Reason, "proof 2") ||
+		!strings.Contains(failed.Reason, "wrong named value") {
+		t.Fatalf("second proof: %+v", failed)
+	}
+	task.Build.Attempt++
+	read()
+	if service.keys[8] == service.keys[6] {
+		t.Fatal("new try retained the previous witness")
+	}
+	service.fail = ""
+	service.witness = "reassessed"
+	service.failedExecution = true
+	if execution := Decide(read()); execution.Kind != ActFail || service.keys[11] == service.keys[9] {
+		t.Fatal("candidate retained credit across witness reassessment or failed execution")
+	}
+	t.Run("deferred slot", func(t *testing.T) {
+		t.Parallel()
+		plan := passPlan()
+		deferred := plan.Tasks[0].Evidence
+		deferred.Kind, deferred.AfterRelease = evidence.KindCapture, true
+		plan.Tasks[0].AdditionalEvidence = []evidence.Item{deferred, plan.Tasks[0].Evidence}
+		f := newPlanFixture(t, plan)
+		driver := new(stagedTask)
+		f.runner.proofStages = enginehost.NewProofStages(driver)
+		f.pass()
+		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.pass()
+		if f.task().Build.ProofPos != 2 {
+			t.Fatal("after-release item ran during build")
+		}
+		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.pass()
+		runs := f.task().AdditionalRuns
+		if runs[0].Red != nil || runs[1].Red == nil || *driver.spec.Slot != 2 {
+			t.Fatal("deferred item shifted later proof")
+		}
+	})
+	t.Run("gate", func(t *testing.T) {
+		t.Parallel()
+		f := newPassFixture(t)
+		f.runner.proofStages = r.proofStages
+		f.pass()
+		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.pass()
+		start := f.lastStart()
+		if start.ProofGate == nil || start.CommandGate != nil || start.ProofGate.Gate != "check" ||
+			start.ProofGate.GateDigest == "" ||
+			start.ProofGate.Candidate != "" {
+			t.Fatalf("gate: %+v", start.ProofGate)
+		}
+		explicit := enginehost.StepStart{Epic: passEpic}
+		if err := r.bindTaskGate(
+			t.Context(),
+			&explicit,
+			f.task(),
+			gates.Gate{Name: "lint"},
+		); err != nil || explicit.CommandGate == nil ||
+			explicit.ProofGate != nil {
+			t.Fatalf("unrelated command gate was replaced: %v", err)
+		}
+	})
+}
