@@ -1129,7 +1129,7 @@ executor construction refuses until the binder and authenticated source resolver
 
 ### Running the destination owner
 
-Run `fleetinstall.WorkerInstallation.Recover` once under the lifetime of the authorized worker service.
+Run `fleetinstall.WorkerInstallation.Recover` under the lifetime of the authorized worker service.
 Supply a physical mode-0700 private root (for SSH, `~/.local/state/orrery/fleet-owner`), a live local probe,
 the clock, site policy and an independent installation reader and sampler. Pin machine incarnation, kernel
 boot, mapping, helper, isolation runner, capabilities and policy. Provision the offline export, delegated
@@ -1137,8 +1137,18 @@ cgroup scope, private cache and working space before service startup. Keep these
 records, markers and receipts outside job mounts. Recovery locks the root and reopens ownership before the
 service exposes status or accepts a session. Leave a failed recovery unavailable and preserve its files.
 
-The fixed remote node uses its service context and rereads local identity and controller authentication on
-each heartbeat. A revoked binding withdraws execution support. The controller form never starts an owner.
+The fixed remote node stays read-only while offline or recovering. The service uses its installed
+`OpenController` and pinned service identity to retry authentication on existing reach. Heartbeats only
+read current authentication and local measurements. They never dial, exchange grant evidence or start
+recovery. After exclusive recovery, link loss withdraws execution support while the same owner retains
+the root lock, unresolved attempts and busy markers. Reconnecting to the same controller with matching
+local pins restores availability. Each operation still needs fresh evidence for its exact grant. A changed
+controller, machine or installation cannot take over. On restart, reopen the existing root and reconcile
+durable custody before accepting new work.
+
+Synthetic authenticated links exercise these transitions. They establish no live production verification
+or successful fixed handoff. Those require the deployed verifier, service bindings and a real exchange.
+The controller form never starts an owner.
 Run the same destination service independently on authorized agentless capacity without installing a node.
 For a local handoff use `Destination.BindOwner`. For SSH use `fleetinstall.BindSSH` with the authorized
 inventory endpoint and its probe. The strict SSH client reads status and acquires bootstrap protection on

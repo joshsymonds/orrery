@@ -61,7 +61,8 @@ const reportTimeout = 10 * time.Second
 // nodeConfig is the command line of orrery node, as parseNode reads it, with the seams that tests set. Production
 // leaves every seam zero.
 type nodeConfig struct {
-	// Provided only by a local installation with a recovered destination owner.
+	// Private installation ports, independent of node credentials.
+	fixed        *fixedServices
 	installation *fleetinstall.WorkerInstallation
 	server       tmuxctl.Server
 	controller   string

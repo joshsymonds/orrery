@@ -286,3 +286,90 @@ func TestFleetR9_OwnerService(t *testing.T) {
 		}
 	})
 }
+
+func TestFleetR9_FixedRecovery(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	kit := makePaper(t)
+	t.Run("restart-with-durable-custody", func(t *testing.T) {
+		s := installedRun(t, kit, false)
+		s.collectedHandoff(t)
+		before := s.loadOwner()
+		auth, ok := s.destination.Authority.(*DestinationAuthority)
+		if !ok {
+			t.Fatal("missing private authority")
+		}
+		// The stream yielded a valid grant, but the authenticated connection
+		// disappeared while the recovery read was in flight.
+		generation := 0
+		auth.Continuity = func() func() bool {
+			start := generation
+			return func() bool { return start == generation }
+		}
+		read := s.evidence()
+		auth.Evidence = func(ctx context.Context, key Key) (OwnerEvidence, error) {
+			evidence, err := read(ctx, key)
+			if err == nil && generation == 0 {
+				generation++
+			}
+			return evidence, err
+		}
+		if owner, err := StartOwner(
+			t.Context(),
+			s.destination,
+			s.peer,
+			s.pins,
+		); owner != nil ||
+			!errors.Is(err, errResidue) {
+			t.Fatal("recovered without authenticated evidence", err)
+		}
+		if after := s.loadOwner(); after.BusyID != before.BusyID || !proto.Equal(after.Status, before.Status) ||
+			after.Cleanup != nil {
+			t.Fatal("failed recovery changed custody")
+		}
+		if generation != 1 {
+			t.Fatal("recovery missed link rotation")
+		}
+		marker, err := openMarker(s.marker(before))
+		s.check(err)
+		lockErr := unix.Flock(int(marker.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		s.check(marker.Close())
+		if !errors.Is(lockErr, unix.EWOULDBLOCK) {
+			t.Fatal("lost busy protection", lockErr)
+		}
+		s.start(t)
+		attempt := s.worker.destination.attempt(s.key)
+		if attempt.revision == 0 || !proto.Equal(attempt.owner.Receipt, before.Receipt) || len(s.manager.groups) != 1 {
+			t.Fatal("lost or repeated durable work")
+		}
+		report, err := s.controller.Reconcile(t.Context(), s.key, s.paperRun)
+		s.check(err)
+		if report.Cleanup == nil || !report.Cleanup.BusyReleased || len(s.manager.groups) != 1 {
+			t.Fatal("lost disposition")
+		}
+		t.Log("checked restart after link rotation during grant read, same receipt and one launch through cleanup")
+	})
+	t.Run("superseded-during-read", func(t *testing.T) {
+		s := installedRun(t, kit, false)
+		s.start(t)
+		launch := s.authorizeLaunch(t)
+		s.service.auth.Continuity = func() func() bool { return func() bool { return true } }
+		read := s.service.auth.Evidence
+		stale, err := read(t.Context(), s.key)
+		s.check(err)
+		next := proto.CloneOf(s.exec.Grant.Attempt)
+		next.SupersedesRecordId = next.RecordId
+		next.RecordId = "new-attempt"
+		s.appendRecords(next)
+		reads := 0
+		s.service.auth.Evidence = func(ctx context.Context, key Key) (OwnerEvidence, error) {
+			reads++
+			if reads == 1 {
+				return stale, nil
+			}
+			return read(ctx, key)
+		}
+		if _, err := s.service.auth.Authorize(t.Context(), launch); err == nil || reads != 2 {
+			t.Fatal("accepted stale grant", reads)
+		}
+	})
+}
