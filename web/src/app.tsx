@@ -1,7 +1,10 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { DesktopContext } from "./desktop/context";
+import { renderRetained } from "./desktop/retained";
+import { selected } from "./desktop/restore";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { AccountsPage } from "./accountspage";
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
@@ -308,30 +311,15 @@ const noDesigns: readonly Design[] = [];
 // The call an App makes for seen alerts when none is given: it makes none.
 const noAlertsSeen = (): void => {};
 
-export function App({
-  rows: listedRows,
-  listProjects = conversationTree,
-  answered = true,
-  listFailed = false,
-  onRetry,
-  now,
-  clients,
-  seenClock,
-  seenWindow,
-  epics = noEpics,
-  contracts = noContracts,
-  designs = noDesigns,
-  alerts = emptyBook,
-  onAlertsSeen = noAlertsSeen,
-  alertsFailed = false,
-  host = null,
-  onViewing,
-  address,
-  onAddress,
-  onWindow,
-  headStore,
-  usage: pageUsage,
-}: {
+export function App(props: AppProps) {
+  const view = useContext(DesktopContext);
+  return view ? renderRetained(view, props, LiveApp) : <LiveApp {...props} />;
+}
+
+interface AppProps {
+  rowsComplete?: boolean;
+  restoredRow?: Row;
+  onTargetChanged?: () => void;
   rows: Row[];
   // The app lists conversations. Component tests for the full project tree
   // can mount its work controls with the same navigation and data providers.
@@ -364,13 +352,42 @@ export function App({
   headStore?: HeadStore;
   // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
   usage?: UsageData;
-}) {
+}
+
+function LiveApp({
+  restoredRow,
+  onTargetChanged,
+  rows: listedRows,
+  listProjects = conversationTree,
+  answered = true,
+  listFailed = false,
+  onRetry,
+  now,
+  clients,
+  seenClock,
+  seenWindow,
+  epics = noEpics,
+  contracts = noContracts,
+  designs = noDesigns,
+  alerts = emptyBook,
+  onAlertsSeen = noAlertsSeen,
+  alertsFailed = false,
+  host = null,
+  onViewing,
+  address,
+  onAddress,
+  onWindow,
+  headStore,
+  usage: pageUsage,
+}: AppProps) {
+  const retainedView = useContext(DesktopContext);
+  const activeView = !retainedView || selected(retainedView);
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
   // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
   const rows = useMemo(() => markOffline(listedRows, sight, now), [listedRows, sight, now]);
-  const [view, setView] = useState<View>("inbox");
-  const [cursor, setCursor] = useState<Cursor>({ key: "", index: 0 });
+  const [view, setView] = useState<View>(restoredRow?.archived ? "archived" : "inbox");
+  const [cursor, setCursor] = useState<Cursor>({ key: restoredRow?.key ?? "", index: 0 });
   // The search text while the search field is open, and null while it is shut.
   const [searchText, setSearchText] = useState<string | null>(null);
   // The chip the tree is narrowed by.
@@ -384,7 +401,7 @@ export function App({
   const [stripsShown, setStripsShown] = useState(true);
   // Whether an entry, a row, a step or an epic, has been opened by a click or Enter. Under 760px an opened entry's page
   // draws alone, in the list's place; at 760px and wider it changes nothing about the inbox.
-  const [rowOpened, setRowOpened] = useState(false);
+  const [rowOpened, setRowOpened] = useState(!!restoredRow);
   // Whether the inbox is collapsed to its rail, which the inbox foot's control, the rail's mark and b set. It holds
   // through openings, views and a narrowing below 760px, where the stacked layout draws the inbox whatever it holds.
   const [inboxCollapsed, setInboxCollapsed] = useState(false);
@@ -736,7 +753,9 @@ export function App({
     ? treeEntries(tree, folded, endedOpen, convoEndedOpen).find((item) => item.key === cursor.key)
     : undefined;
   const index = resolveIndex(flat, cursor);
-  const cursorItem = work ?? (index >= 0 ? flat[index] : null);
+  const cursorItem = restoredRow && cursor.key === restoredRow.key
+    ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
+    : work ?? (index >= 0 ? flat[index] : null);
   // The cursor's row, which an epic or step entry never has: the composer and seen watch follow only a row.
   const cursorRow = cursorItem !== null && isRow(cursorItem) ? cursorItem : null;
   const cursorKey = cursorItem?.key ?? "";
@@ -929,6 +948,14 @@ export function App({
       clients,
       target,
       (conversation, fromDelta) => {
+        // A pane stream may announce reuse before the list catches up.
+        const state = conversation.state;
+        if (restoredRow?.key === readerKey && state && onTargetChanged &&
+            ((state.pane && state.pane.orreryId !== restoredRow.archiveId) ||
+             (state.session && state.session.id !== restoredRow.archiveId))) {
+          onTargetChanged();
+          return;
+        }
         setStream({ key: readerKey, conversation });
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
         if (fromDelta) {
@@ -1118,7 +1145,7 @@ export function App({
   const viewed = cursorItem !== null && cursorItem.kind !== "contract" ? cursorItem : null;
   useEffect(() => {
     onViewing?.(viewingOf(viewed));
-  }, [viewed?.kind, viewed?.id]);
+  }, [viewed?.kind, viewed?.id, activeView]);
 
   // A back restores the scroll place of the page it returns to before that page is painted.
   useLayoutEffect(() => {
@@ -1296,6 +1323,7 @@ export function App({
 
   // The seen watch runs for the page's life: its write marks the row or ended epic it last rested on. Unmount stops it.
   useEffect(() => {
+    if (!activeView) return;
     const watch = watchSeen(
       seenWindow ?? window,
       () => {
@@ -1312,8 +1340,11 @@ export function App({
       seenClock,
     );
     seenWatch.current = watch;
-    return () => watch.stop();
-  }, [clients, seenClock, seenWindow]);
+    return () => {
+      watch.stop();
+      seenWatch.current = undefined;
+    };
+  }, [clients, seenClock, seenWindow, activeView]);
 
   // Each render tells the watch the cursor's row or unseen ended epic, and whether it reads as unseen. A changed row is a
   // new key, so a change made while the cursor rests on it gets its own dwell; an ending is a key of its own.
@@ -2169,6 +2200,7 @@ export function App({
   // The presence watch runs for the page's life. The page becoming present acks the rows still drawn. ackDrawn reads
   // only refs, so the watch holds the one it was made with. Unmount stops the watch and forgets the rows.
   useEffect(() => {
+    if (!activeView) return;
     const watch = watchPresence(seenWindow ?? window, ackDrawn, seenClock);
     presenceWatch.current = watch;
     return () => {
@@ -2176,7 +2208,7 @@ export function App({
       presenceWatch.current = undefined;
       drawnStack.current = [];
     };
-  }, [seenClock, seenWindow]);
+  }, [seenClock, seenWindow, activeView]);
 
   // noticeAgeOf is a notice's age from the centre's newest row under its key, or "" when the centre holds none.
   const noticeAgeOf = (notice: InAppNotice) => {
@@ -3367,7 +3399,7 @@ export function App({
     lastComposer.current = visible ?? null;
     const box = boxOpened?.column === "pinned" ? pinnedInputs.current.get(boxOpened.key) : visible;
     if (boxOpened !== null && (box !== undefined || boxOpened.key !== middleKey)) setBoxOpened(null);
-    if (!box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
+    if (!activeView || !box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
         noticesOpen || openMenu || (document.activeElement === inputRef.current && !boxOpened)) return;
     box.focus({ preventScroll: true });
     box.setSelectionRange(box.value.length, box.value.length);
@@ -3400,10 +3432,11 @@ export function App({
     event.preventDefault();
   };
   useEffect(() => {
+    if (!activeView) return;
     const listener = (event: KeyboardEvent) => handler.current?.(event);
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
-  }, []);
+  }, [activeView]);
 
   // stepPageStrip is the strip under the reader column's step title row, which the column asks for only while it shows a
   // step: the step's host.

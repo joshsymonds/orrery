@@ -1,5 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { DesktopContext } from "./desktop/context";
+import { ownsRow } from "./desktop/restore";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import * as actions from "./actions";
 import type { Clients, SendOutcome } from "./actions";
@@ -233,6 +235,8 @@ export function ReaderColumn({
   move = "",
   sight = noHosts,
 }: ReaderColumnProps): JSX.Element {
+  const desktop = useContext(DesktopContext);
+  const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
   const stepKey = step?.key ?? "";
@@ -327,6 +331,7 @@ export function ReaderColumn({
       {sheet === undefined && row !== null && (
         <Reader
           conversation={shown}
+          desktop={view}
           seenAt={row.seen}
           now={now}
           open={open}
@@ -378,6 +383,7 @@ export function ReaderColumn({
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
             {ended?.(entry) ?? (
               <Dock
+                desktop={entry.key === rowKey ? view : undefined}
                 facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
                 now={now}
                 send={(text, promptId) => sendRow(entry, text, promptId)}

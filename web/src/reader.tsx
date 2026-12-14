@@ -1,6 +1,7 @@
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
+import type { ViewContext } from "./desktop/context";
 import { agentFinishedTask, TaskLine } from "./backgroundrow";
 import { CheckBlock, EventBlock, YouBlock } from "./blocks";
 import { type EpicCalls, EpicWidget } from "./card";
@@ -155,6 +156,7 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // refusal or its failing reason in place of loading. While one is held, a failing stream is a line after the rows, and a
 // page before the oldest item that failed is a line before them, with a Try again that calls onOlder.
 export function Reader({
+  desktop,
   conversation,
   seenAt,
   open,
@@ -174,6 +176,7 @@ export function Reader({
   hint = "Say something below to begin.",
   trouble = noTrouble,
 }: {
+  desktop?: ViewContext;
   conversation: Conversation | null;
   trouble?: Trouble;
   seenAt: number;
@@ -260,11 +263,25 @@ export function Reader({
       onOlder?.();
     }
   };
+  // Use the same stable item identities as the backscroll renderer. While
+  // paging to a saved item, ignore scroll events caused by layout itself.
+  const pendingAnchor = useRef(desktop?.pane.anchor);
+  const visible = !desktop || desktop.window.selected === desktop.tab.id;
+  const anchorRows = (reader: HTMLElement) => reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
   const followScroll = (): void => {
+    if (!visible || pendingAnchor.current) return;
     const reader = root.current;
     if (reader !== null) {
       const wasPinned = pinned.current;
       pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
+      if (desktop) {
+        const top = reader.getBoundingClientRect().top;
+        const row = Array.from(anchorRows(reader)).find(node => node.getBoundingClientRect().bottom > top);
+        if (pinned.current) desktop.onReading(null);
+        else if (row?.dataset.entry) {
+          desktop.onReading({ entry: row.dataset.entry, offset: row.getBoundingClientRect().top - top });
+        }
+      }
       if (pinned.current !== wasPinned) {
         onNewest?.(pinned.current);
       }
@@ -292,6 +309,23 @@ export function Reader({
     const reader = root.current;
     if (reader === null) {
       return;
+    }
+    if (!visible) return;
+    const anchor = pendingAnchor.current;
+    if (anchor && conversation) {
+      const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === anchor.entry);
+      if (row) {
+        pinned.current = false;
+        pendingAnchor.current = null;
+        reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top - anchor.offset;
+        onNewest?.(false);
+        return;
+      }
+      if (more) {
+        if (!trouble.older) onOlder?.();
+        return;
+      }
+      pendingAnchor.current = null;
     }
     // A conversation that opens starts pinned at its bottom, whatever the owner did to the one shown before it.
     if (opening) {
@@ -340,6 +374,7 @@ export function Reader({
   // whether the page sits at its end, as the reader's own scroll reports its bottom. At pagingQuery and wider the reader
   // scrolls on its own, and the window's scroll changes nothing.
   useLayoutEffect(() => {
+    if (!visible) return;
     const followWindow = (): void => {
       if (window.matchMedia(pagingQuery).matches) {
         return;
@@ -352,7 +387,7 @@ export function Reader({
     };
     window.addEventListener("scroll", followWindow);
     return () => window.removeEventListener("scroll", followWindow);
-  }, [onNewest]);
+  }, [onNewest, visible]);
   const sendingRows = sending.map((entry) => (
     <div key={entry.promptId} class={entry.delivered ? "t owner-turn" : "t owner-turn sending-row"}>
       <span class="gut" />
@@ -403,6 +438,7 @@ export function Reader({
     rows.push(
       <MemoItemRow
         key={keys[first]}
+        entry={desktop ? keys[first] : undefined}
         item={items[first]}
         result={results.get(first)}
         running={running.has(first)}
@@ -523,6 +559,7 @@ function RuleRow({ children }: { children: ComponentChildren }) {
 // ItemRowProps are an item's row's props. query is the find's query, and current is the offset in the item's searched
 // text where the current match starts, or -1 when the current match is not in this item.
 interface ItemRowProps {
+  entry?: string;
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
@@ -536,6 +573,7 @@ interface ItemRowProps {
 }
 
 function ItemRow({
+  entry,
   item,
   result,
   running,
@@ -566,7 +604,7 @@ function ItemRow({
   // Its row carries the owner-turn class, which sets the gap above it, unless the row is an epic's event ring.
   const ringed = item.kind === "prompt" && epicCalls !== undefined && epicEventOf(item.text) !== null;
   return (
-    <div class={ownersTurn(item) && !ringed ? "t owner-turn" : "t"}>
+    <div data-entry={entry} class={ownersTurn(item) && !ringed ? "t owner-turn" : "t"}>
       <span class="gut">{item.kind === "interrupted" ? "" : clock(item.time)}</span>
       <div class="body">{body}</div>
     </div>
@@ -581,6 +619,7 @@ const MemoItemRow = memo(ItemRow, sameItemRow);
 // them. An item or result is compared by its object, which the held items keep from one delta to the next.
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
+    previous.entry === next.entry &&
     previous.item === next.item &&
     previous.result === next.result &&
     previous.running === next.running &&

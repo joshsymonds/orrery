@@ -40,6 +40,7 @@ export interface DeliverOptions {
 
 // Outbox sends the page's messages through Inbox.Send and follows their receipts.
 export interface Outbox {
+  coordinate(locks: LockManager): void;
   // send sends one message with body, under id when given. It resolves the id and the receipt Send answered.
   send(body: OutboxBody, id?: string): Promise<SendResult>;
   // settled resolves the first delivered or failed receipt of id.
@@ -99,6 +100,8 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   // lastSeq is the last device_seq this outbox took. It keeps the counter rising when storage refuses a write or is
   // absent.
   let lastSeq = 0n;
+  let locks: LockManager | undefined;
+  const coordinate = (manager: LockManager) => { locks = manager; };
   const sent = new Map<string, Sent>();
   // finals is the first delivered or failed receipt of each id taken or answered.
   const finals = new Map<string, MessageReceipt>();
@@ -145,7 +148,17 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   // send sends body under id when given, and under the id of an unanswered earlier send of an equal body when there is
   // one, and under a fresh id otherwise. A Send refused already_exists after the counter moved takes the next seq and
   // sends again under the same id.
-  async function send(body: OutboxBody, id?: string): Promise<SendResult> {
+  const sending = new Map<string, Promise<SendResult>>();
+  function send(body: OutboxBody, id?: string): Promise<SendResult> {
+    if (!locks || !id) return transmit(body, id);
+    const existing = sending.get(id);
+    if (existing) return existing;
+    const pending = transmit(body, id).finally(() => sending.delete(id));
+    sending.set(id, pending);
+    return pending;
+  }
+
+  async function transmit(body: OutboxBody, id?: string): Promise<SendResult> {
     const key = bodyKey(body);
     let messageId: string | undefined = id;
     if (messageId === undefined) {
@@ -154,7 +167,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
     }
     let record = sent.get(messageId);
     if (record === undefined) {
-      record = { deviceSeq: takeSeq(), body: key, unanswered: false };
+      record = { deviceSeq: locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq(), body: key, unanswered: false };
       sent.set(messageId, record);
     }
     let carried = record.deviceSeq;
@@ -167,7 +180,8 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
         });
       } catch (error) {
         if (ConnectError.from(error).code === Code.AlreadyExists && counter() !== carried) {
-          carried = takeSeq();
+          carried = locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq();
+          if (locks) record.deviceSeq = carried;
           continue;
         }
         record.unanswered = true;
@@ -233,5 +247,5 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
     };
   }
 
-  return { send, settled, deliver, take, listen };
+  return { coordinate, send, settled, deliver, take, listen };
 }
