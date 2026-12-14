@@ -1487,3 +1487,56 @@ uncertain. Reconcile the original grant and owner before requesting another deli
 generation can be reused even if its acknowledgement was lost. A temporary directory never counts as a hit.
 After service loss remove abandoned staging only under exclusive service custody after builders and
 receivers have drained. Delivery never starts or replays the workload.
+
+## Private deployment and staging ports
+
+These constructors are unselected. T15 owns startup selection. Constructing the adapters gives
+no permission to evaluate, transfer, launch or provision capacity. A missing dependency leaves
+the operation unavailable with a diagnostic. Reports, cancellation, journal reads, owner recovery
+and ordinary forwarding have independent lifetimes.
+
+* The daemon calls `NewControllerServices` with the ordinary `FleetInstallation`, configured
+  machines and existing relay. `Readers` derives service records, release verification and work
+  authority. `Register` binds a configured fixed peer's restricted service client. The daemon
+  passes the registered peers to `OpenFleetRuntime` and `serveFixed` owns journal registrations
+  for the recovered controller. Keep each unavailable service visible in `Unavailable`.
+* Remote node startup supplies `WorkerState` and local readers to `NewWorkerServices`. Bind
+  `Open` to the measured peer through `hostrelay.OpenController`. Only the recovered fixed owner
+  publishes status. Recheck the configured machine, login, protocol and authenticated connection
+  on each exchange. Neither a project session nor a forwarded command can invoke these handlers.
+  An absent build handler refuses production while leaving the owner usable.
+* The protected provider adapter supplies `SpotInstallation.Current` from the current slot,
+  launcher operation, observations and deployment through `SpotAuthority.Bind`. Resolve the same
+  fenced route and SSH pin at use and reconnect. Keep the provider guard through uncertainty.
+  The agentless owner uses separate authenticated SSH operations for bootstrap, journal reads
+  and export. It never runs a node. Missing SSH custody leaves fixed routes independent.
+* Each owner reads its own deployment, approved occurrence and local restrictions into
+  `Site.Read`. The controller and builder consult the selected owner's restrictions before
+  disclosure. The recovered owner reconstructs the execution from authenticated journal
+  evidence and binds `NewReceiver` to its local site. Pair one `ExportStream` with this receiver
+  for exactly that execution. Close on cancellation, disconnect or completion. Only the
+  receiver resolves the verified generation to destination paths.
+
+### Build and launch order
+
+1. Inventory uses only `ReadTools` and independent receipt reads. Report cold readiness to
+   Warden. A missing authority is an error. Neither case calls preparation. `NewBuildScope`
+   binds the immutable request, occurrence digest, fixed identity and release pins. Keep
+   checkout selectors, helper paths and service roots local.
+2. For a cold build Warden must first grant preparation on the eligible fixed builder.
+   Record durable intent for the authorized inputs. `Authorize` checks that live ruling,
+   attempt, route and custody without reading a future receipt. The authenticated worker
+   repeats those checks against its own evidence, isolates evaluation and retains the
+   resulting `LockedExport` locally. It records `BuildReceipt.Digest` under independent
+   protection outside the checkout and cache. Verify against the original production
+   request and separately read digest, including on reuse. A receipt grants no disclosure.
+3. For the final closure-bound grant, the creating controller checks predecessors and binds
+   the plan. `CreateAndStage` replaces its initial save. Only a successful revision-zero
+   create can enter `StageTools`. The staging adapter acquires bootstrap busy protection
+   before any transfer, rechecks current grant, ownership, route and both policies, and
+   orders the builder to deliver the verified generation. Retain custody through handoff.
+   Launch only after verified owner acknowledgement and a fresh grant and generation check.
+4. A failed save, lost acknowledgement, changed owner or cancellation stops progress.
+   Preserve uncertain intent and custody pending reconciliation or verified destruction.
+   Recovery loads the original attempt and may inspect or clean it up. It cannot create
+   staging authority or repeat a build, delivery or launch.

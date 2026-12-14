@@ -313,3 +313,61 @@ func (r evidenceReply) accept(ctx context.Context, stream EvidenceStream, key Ke
 	}
 	return read, nil
 }
+
+// StageTools runs under bootstrap custody. It must retain custody through
+// handoff and leave uncertain effects for owner reconciliation on failure.
+// Only the owner resolves the installed generation to local paths.
+type StageTools func(context.Context, Intent, Access) error
+
+// CreateAndStage is the creating exchange's alternative to its first save.
+// The caller has authorized the plan and checked predecessors. A failed
+// create (including a lost reply) never confers permission to stage.
+// Recovery uses State.Load and cannot recreate an existing attempt.
+func CreateAndStage(
+	ctx context.Context,
+	state State[Intent],
+	current Authority,
+	in Intent,
+	stage StageTools,
+) (uint64, error) {
+	if state == nil || current == nil || stage == nil || ctx.Err() != nil || !in.stageable() {
+		return 0, errWorkAuthority
+	}
+	fence := in.Plan.Fence
+	key := ownerKey(fence)
+	rev, err := state.Save(ctx, key, 0, in)
+	if err != nil || rev == 0 {
+		return 0, errUnresolvedEffect
+	}
+	if intentErr := checkStageIntent(ctx, state, key, rev, fence); intentErr != nil {
+		return rev, intentErr
+	}
+	access, err := current.Current(ctx, in.Grant, in.Route)
+	if err != nil || !boundWorker(access, in.Grant, in.Route, fence) || ctx.Err() != nil {
+		return rev, errUnresolvedEffect
+	}
+	if err = stage(ctx, in, access); err != nil {
+		return rev, fmt.Errorf("%w: stage tools: %w", errUnresolvedEffect, err)
+	}
+	if ctx.Err() != nil {
+		return rev, errUnresolvedEffect
+	}
+	return rev, nil
+}
+
+func (in Intent) stageable() bool {
+	fence := in.Plan.Fence
+	digest, err := ManifestSHA256(in.Plan.Manifest)
+	return err == nil && digest == fence.GetManifestSha256() && !in.CancelRequested &&
+		MatchesGrant(fence, in.Grant) && in.Binding.RequestID == fence.GetRequestId() &&
+		in.Grant.Ruling.GetRuling().GetDecision() == fv.FleetDecision_FLEET_DECISION_GRANT &&
+		in.Report.Residue && in.Report.EffectUncertain && proto.Equal(in.Report.Fence, fence)
+}
+
+func checkStageIntent(ctx context.Context, state State[Intent], key Key, rev uint64, fence *wire.Fence) error {
+	saved, version, err := state.Load(ctx, key)
+	if err != nil || version != rev || !saved.stageable() || !proto.Equal(saved.Plan.Fence, fence) || ctx.Err() != nil {
+		return errUnresolvedEffect
+	}
+	return nil
+}
