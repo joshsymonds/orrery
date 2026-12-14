@@ -2,8 +2,10 @@ package fleetinstall
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 
 	"google.golang.org/protobuf/proto"
 
@@ -22,6 +24,7 @@ type ControllerLink interface {
 // WorkerInstallation belongs to the private service, never the project or node relay.
 // Probe and Controller must be authenticated independently of any work session.
 type WorkerInstallation struct {
+	spot       *fleettransport.SpotBinding
 	Root       string
 	Controller ControllerLink
 	Probe      fleetinventory.Connection
@@ -102,7 +105,7 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	}
 	service, err := fleettransport.StartOwner(
 		ctx,
-		fleettransport.WorkerConfig{PrivateRoot: w.Root, Authority: &auth},
+		fleettransport.WorkerConfig{Spot: w.spot, PrivateRoot: w.Root, Authority: &auth},
 		host,
 		pins,
 	)
@@ -148,4 +151,70 @@ func (w WorkerInstallation) measure(
 		return fleettransport.WorkerIdentity{}, errors.New("owner binding changed")
 	}
 	return id, nil
+}
+
+// RecoverSpot runs inside the private destination bootstrap. Session supplies
+// the controller-generated verifier over the pinned bootstrap, independently
+// of the one-read stdio handoffs. Never import a verifier from a read.
+func RecoverSpot(
+	ctx context.Context,
+	local LocalServices,
+	session fleettransport.SpotDestination,
+) (Destination, error) {
+	binding := session.Binding.Snapshot()
+	if !binding.Valid() || Missing(local.Measure) {
+		return Destination{}, errSpot
+	}
+	host, _, err := local.Measure.Installed(ctx)
+	if err != nil || !fleetinventory.SameBinding(host, binding.Worker) {
+		return Destination{}, errSpot
+	}
+	local.Controller, err = SpotController(session)(ctx, binding.ControlService)
+	if err != nil {
+		return Destination{}, err
+	}
+	worker, err := local.Worker()
+	if err != nil {
+		return Destination{}, err
+	}
+	worker.spot = &binding
+	worker, err = worker.Pin(ctx)
+	if err != nil {
+		return Destination{}, err
+	}
+	return worker.Recover(ctx)
+}
+
+// BootstrapSpot is the private service's owner-bootstrap handler. Its context
+// belongs to the service, independent of this short-lived SSH subscription.
+// Live comes from the private installation, never from the read command.
+func BootstrapSpot(
+	ctx context.Context,
+	local LocalServices,
+	session fleettransport.SpotDestination,
+	in io.Reader,
+	out io.Writer,
+) (Destination, error) {
+	var setup fleettransport.SpotBootstrap
+	decoder := json.NewDecoder(io.LimitReader(in, fleettransport.MaxFrameBytes))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&setup) != nil || setup.Session == "" {
+		return Destination{}, errSpot
+	}
+	session.Binding = session.Binding.Snapshot()
+	if len(session.Binding.Verifier) != 0 && !session.Binding.Verifier.Equal(setup.Verifier) {
+		return Destination{}, errSpot
+	}
+	session.Binding.Verifier = setup.Verifier
+	if session.Binding.SessionID() != setup.Session {
+		return Destination{}, errSpot
+	}
+	destination, err := RecoverSpot(ctx, local, session)
+	if err != nil {
+		return Destination{}, err
+	}
+	if n, writeErr := out.Write([]byte{1}); writeErr != nil || n != 1 {
+		return destination, errSpot
+	}
+	return destination, nil
 }

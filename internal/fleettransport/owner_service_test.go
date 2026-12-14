@@ -106,7 +106,7 @@ func (s *serviceRun) start(t *testing.T) {
 		s.config.Owner = s.service
 	} else {
 		remote := SSHOwner{
-			Executable:        s.config.SSHExecutable,
+			Executable: s.config.SSHExecutable, SpotPin: s.config.SpotPin,
 			Host:              s.access.Endpoint.SSHHost,
 			AuthenticatedPeer: func() (fleet.Authority, bool) { return s.peer, true },
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -111,12 +112,19 @@ func spotPins(s *serviceRun) SpotBinding {
 func (c *spotCounts) attempt(t *testing.T, s *serviceRun, mode string) {
 	t.Helper()
 	b := spotPins(s)
+	in, _, loadErr := s.controller.cfg.State.Load(t.Context(), s.key)
+	s.check(loadErr)
+	b.Fence = in.Plan.Fence
+	b.HostKey = "ssh-ed25519 synthetic"
 	if mode == "wrong-origin" {
 		b.Origin = &fv.FleetMachine{MachineId: "foreign", Incarnation: "other"}
 	}
 	if mode == "wrong-alias" {
 		b.Host = "other.invalid"
 	}
+	signer, signErr := NewSpotSigner(b)
+	s.check(signErr)
+	b = signer.Binding()
 	root, pipes := instrumentSpot(t)
 	revoked := make(chan struct{})
 	proof := SpotProof{func() (SpotBinding, bool) { return b, true }, revoked}
@@ -146,8 +154,8 @@ func (c *spotCounts) attempt(t *testing.T, s *serviceRun, mode string) {
 		t.Fatal("controller binding")
 	}
 	ssh := SpotSSH{
-		Executable: root + "ssh",
-		Binding:    b,
+		Executable: root + "ssh", SpotPin: syntheticPin(t, root),
+		Binding: b,
 		Authenticate: func(_ context.Context, process *os.Process) (SpotProof, error) {
 			if process == nil {
 				return SpotProof{}, ErrLinkLost
@@ -171,7 +179,11 @@ func (c *spotCounts) attempt(t *testing.T, s *serviceRun, mode string) {
 				<-pipes.interrupted
 				cancel()
 			}
-			err := s.controller.ServeOwnerRead(ctx, stream)
+			origin, controller := net.Pipe()
+			signed := make(chan error, 1)
+			go func() { signed <- signer.ServeSession(ctx, s.controller, SpotSession{controller, remote}) }()
+			relayErr := RelaySpotRead(ctx, stream, SpotSession{origin, remote})
+			err := errors.Join(relayErr, <-signed)
 			cancel()
 			return err
 		})
@@ -285,6 +297,7 @@ func exerciseSpotLoss(t *testing.T, s *serviceRun, c *spotCounts, name string) {
 func spotRun(t *testing.T, kit paperKit) *serviceRun {
 	t.Helper()
 	s := installedRun(t, kit, true)
+	s.config.SpotPin = syntheticPin(t, t.TempDir()+"/")
 	worker := &fv.FleetMachine{MachineId: "cloud-box", Incarnation: "instance-A"}
 	grant := s.exec.Grant
 	grant.Lease.GetLease().Machine = worker
@@ -326,4 +339,11 @@ func spotRun(t *testing.T, kit paperKit) *serviceRun {
 	inv.Routes[0] = ep.Reach
 	inv.Facts.Machines = append(inv.Facts.Machines, ep.Observation)
 	return s
+}
+
+func syntheticPin(t *testing.T, root string) SSHResolver {
+	t.Helper()
+	key := SSHKey{File: root + "known_hosts", Key: "ssh-ed25519 synthetic"}
+	sourceOK(t, os.WriteFile(key.File, []byte("orrery-spot "+key.Key+"\n"), 0600))
+	return func(context.Context, string, fleet.Authority) (SSHKey, error) { return key, nil }
 }

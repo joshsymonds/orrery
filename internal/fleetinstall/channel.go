@@ -80,7 +80,9 @@ func BindSSH(
 	probe fleetinventory.Connection,
 	cfg fleettransport.ExecutorConfig,
 ) (fleetinventory.Endpoint, fleettransport.ExecutorConfig, error) {
-	if ep.Local || ep.SSHHost == "" || cfg.SSHExecutable == "" || cfg.LocalSession != nil || Missing(probe) ||
+	if ep.Host.LaunchedClass != "" && cfg.SpotPin == nil || ep.Local || ep.SSHHost == "" || cfg.SSHExecutable == "" ||
+		cfg.LocalSession != nil ||
+		Missing(probe) ||
 		ep.Host.Controller ||
 		!ep.Host.Worker {
 		return fleetinventory.Endpoint{}, fleettransport.ExecutorConfig{}, errors.New("missing authorized SSH owner")
@@ -91,7 +93,12 @@ func BindSSH(
 	}
 	remote := &remoteChannel{
 		checked,
-		fleettransport.SSHOwner{Host: ep.SSHHost, Executable: cfg.SSHExecutable, AuthenticatedPeer: checked.Peer},
+		fleettransport.SSHOwner{
+			SpotPin:           cfg.SpotPin,
+			Host:              ep.SSHHost,
+			Executable:        cfg.SSHExecutable,
+			AuthenticatedPeer: checked.Peer,
+		},
 	}
 	ep.Channel = remote
 	cfg.BootstrapBusy = remote

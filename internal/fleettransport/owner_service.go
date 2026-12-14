@@ -141,12 +141,13 @@ func sameGrant(a, b Grant) bool {
 // OwnerService exists only after exclusive recovery. Bootstrap and supervisor
 // markers live on this destination and share the same private root.
 type OwnerService struct {
-	owner OwnerHandoff
-	auth  *DestinationAuthority
-	done  <-chan struct{}
-	host  fleet.Authority
-	pins  fleet.ExecutionPins
-	busy  *gateBusy
+	session string
+	owner   OwnerHandoff
+	auth    *DestinationAuthority
+	done    <-chan struct{}
+	host    fleet.Authority
+	pins    fleet.ExecutionPins
+	busy    *gateBusy
 }
 
 func copyPins(pins fleet.ExecutionPins) fleet.ExecutionPins {
@@ -176,6 +177,12 @@ func StartOwner(
 	local.Journal = nil
 	local.Lookup = nil
 	service := &OwnerService{host: host.Snapshot(), pins: copyPins(pins), busy: &gateBusy{root: cfg.PrivateRoot}}
+	if cfg.Spot != nil {
+		service.session = cfg.Spot.SessionID()
+		if service.session == "" || !sameOwner(host, cfg.Spot.Worker) {
+			return nil, errWorkerAuthority
+		}
+	}
 	local.Sample = func(ctx context.Context) (WorkerIdentity, error) { return service.measure(ctx, auth) }
 	local.service = service
 	service.auth = &local

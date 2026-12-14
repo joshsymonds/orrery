@@ -1,0 +1,492 @@
+package fleetinstall
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	"github.com/joshsymonds/orrery/internal/fleettransport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
+)
+
+var errSpot = errors.New("spot launch, ownership or SSH pin changed; reconcile private custody")
+var operationID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
+var launcherName = regexp.MustCompile("^[a-z0-9][a-z0-9.-]*$")
+
+// LaunchPin is the entire launcher response forwarded over authenticated
+// service reach. No tokens, paths or other known_hosts entries cross it.
+type LaunchPin struct {
+	Operation, Region, Instance, Name, Key string
+}
+
+type launchEvent struct {
+	Phase    string `json:"phase"`
+	Region   string `json:"region"`
+	Name     string `json:"name"`
+	Instance string `json:"instance"`
+}
+
+func validTarget(target fleet.CapacityIdentity) bool {
+	return operationID.MatchString(target.LaunchID) && launcherName.MatchString(target.Name) && target.Generation > 0 &&
+		target.ProviderID != "" &&
+		target.Machine.GetMachineId() != "" &&
+		target.Machine.GetIncarnation() != ""
+}
+
+// LauncherPin runs only inside the private launcher service. State is its
+// ec2-fleet directory. Root is a separate private, persistent binding store.
+func LauncherPin(state, root string, target fleet.CapacityIdentity, region string) (LaunchPin, error) {
+	if !validTarget(target) || region == "" || !filepath.IsAbs(state) {
+		return LaunchPin{}, errSpot
+	}
+	dir, err := os.OpenRoot(state)
+	if err != nil {
+		return LaunchPin{}, errSpot
+	}
+	data, err := dir.ReadFile(filepath.Join("operations", target.LaunchID, "record"))
+	hosts, hostErr := dir.ReadFile("known_hosts")
+	if errors.Join(err, hostErr, dir.Close()) != nil || !readyLaunch(data, target, region) {
+		return LaunchPin{}, errSpot
+	}
+	key, err := launcherKey(hosts, target.Name)
+	if err != nil {
+		return LaunchPin{}, err
+	}
+	pin := LaunchPin{target.LaunchID, region, target.ProviderID, target.Name, key}
+	if saveErr := pin.remember(root, target); saveErr != nil {
+		return LaunchPin{}, saveErr
+	}
+	return pin, nil
+}
+
+func readyLaunch(data []byte, target fleet.CapacityIdentity, region string) bool {
+	var record struct {
+		Operation string        `json:"operation"`
+		Action    string        `json:"action"`
+		Events    []launchEvent `json:"events"`
+	}
+	if json.Unmarshal(data, &record) != nil || record.Operation != target.LaunchID ||
+		record.Action != "launch" ||
+		len(record.Events) < 2 {
+		return false
+	}
+	ready := launchEvent{"ready", region, target.Name, target.ProviderID}
+	launched := ready
+	launched.Phase = "launched"
+	n := len(record.Events)
+	if record.Events[n-1] != ready || record.Events[n-2] != launched {
+		return false
+	}
+	for _, event := range record.Events[:n-2] {
+		if event.Phase == "ready" || event.Instance == target.ProviderID {
+			return false
+		}
+	}
+	return true
+}
+
+func launcherKey(hosts []byte, name string) (string, error) {
+	var found string
+	for _, line := range strings.Split(string(hosts), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		marker, names, key, _, _, err := ssh.ParseKnownHosts([]byte(line))
+		if err != nil || marker != "" {
+			return "", errSpot
+		}
+		for _, host := range names {
+			if strings.ContainsAny(host, "|*?!") {
+				return "", errSpot
+			}
+			if !strings.EqualFold(host, name) {
+				continue
+			}
+
+			if found != "" || len(names) != 1 || host != name {
+				return "", errSpot
+			}
+			found = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+		}
+	}
+	if found == "" {
+		return "", errSpot
+	}
+	return found, nil
+}
+
+func (pin LaunchPin) remember(root string, target fleet.CapacityIdentity) error {
+	data, err := json.Marshal([]any{pin, target})
+	if err != nil {
+		return errSpot
+	}
+	for _, id := range []string{"operation:" + pin.Operation, "instance:" + pin.Instance, "name:" + pin.Name, "key:" + pin.Key, "incarnation:" + target.Machine.GetIncarnation()} {
+		if _, err = reservePin(root, id, string(data)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Exclusive creation makes a torn first publication a refusal on restart.
+func reservePin(root, id, content string) (string, error) {
+	info, err := os.Lstat(root)
+	if !filepath.IsAbs(root) || err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return "", errSpot
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", errSpot
+	}
+	path, saveErr := writePin(dir, root, id, content)
+	return path, errors.Join(saveErr, dir.Close())
+}
+
+func writePin(dir *os.Root, root, id, content string) (string, error) {
+	const privateMode = 0600
+	name := fmt.Sprintf("spot-%x", sha256.Sum256([]byte(id)))
+	path := filepath.Join(root, name)
+	file, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateMode)
+	if errors.Is(err, os.ErrExist) {
+		old, readErr := dir.ReadFile(name)
+		if readErr != nil || string(old) != content {
+			return "", errSpot
+		}
+		return path, nil
+	}
+	if err != nil {
+		return "", errSpot
+	}
+	_, err = file.WriteString(content)
+	if errors.Join(err, file.Sync(), file.Close()) != nil {
+		return "", errSpot
+	}
+	parent, err := dir.Open(".")
+	if err != nil || errors.Join(parent.Sync(), parent.Close()) != nil {
+		return "", errSpot
+	}
+	return path, nil
+}
+
+// SpotAuthority is assembled from the protected slot journal, provider,
+// launcher and current authenticated origin deployment by the service.
+// Current must read the authorized region independently of launcher evidence.
+type SpotAuthority struct {
+	Root            string
+	Now             func() time.Time
+	Current         func(context.Context) (fleet.CapacitySnapshot, string, error)
+	ObserveCapacity func(context.Context, fleet.CapacitySnapshot) (fleet.CapacityObservation, error)
+	Launcher        func(context.Context, fleet.CapacityIdentity, string) (LaunchPin, error)
+	Deployment      func(context.Context) (fleettransport.SpotBinding, error)
+}
+
+func sameTarget(a, b fleet.CapacityIdentity) bool {
+	return a.Generation == b.Generation && a.LaunchID == b.LaunchID && a.ProviderID == b.ProviderID &&
+		a.Name == b.Name &&
+		proto.Equal(a.Machine, b.Machine)
+}
+
+func ownsSlot(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObservation) bool {
+	return snapshot.Slot != "" && snapshot.Revision > 0 && !snapshot.EffectUncertain && snapshot.Pending == nil &&
+		snapshot.Launcher != "" && snapshot.Class != "" &&
+		observed.Slot == snapshot.Slot && sameTarget(observed.Target, snapshot.Target) &&
+		observed.OwnershipVerified &&
+		observed.Presence == fleet.CapacityPresent &&
+		!observed.SafetyShutdown &&
+		observed.Permission == fleet.CapacityAuthorized && observed.SerializedGuard
+}
+
+// The list identifies a route by name. The protected observation must
+// independently cover the exact slot head, launch and provider identity.
+func coversLaunch(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObservation) bool {
+	if observed.ThroughRevision != snapshot.Revision || observed.CoveredOperation != snapshot.Target.LaunchID {
+		return false
+	}
+	if previous := snapshot.Observation; previous != nil &&
+		observed.Provider.Freshness.ObservedAt.Before(previous.Provider.Freshness.ObservedAt) {
+		return false
+	}
+	for _, old := range snapshot.Fenced {
+		if old.ProviderID == snapshot.Target.ProviderID || proto.Equal(old.Machine, snapshot.Target.Machine) {
+			return false
+		}
+	}
+	return true
+}
+
+func ownedSpot(snapshot fleet.CapacitySnapshot, observed fleet.CapacityObservation, now time.Time) bool {
+	provider := observed.Provider
+	fresh := provider.Freshness
+	if !ownsSlot(snapshot, observed) || !coversLaunch(snapshot, observed) {
+		return false
+	}
+	if provider.ListFailed || provider.Uncertain ||
+		provider.Launcher != snapshot.Launcher ||
+		provider.Class != snapshot.Class ||
+		!fresh.Authenticated ||
+		fresh.ObservedAt.IsZero() ||
+		fresh.ObservedAt.After(now) ||
+		!now.Before(fresh.ValidUntil) ||
+		len(provider.Instances) != 1 {
+		return false
+	}
+	return providerMatches(provider.Instances[0], snapshot.Target)
+}
+
+func providerMatches(instance fleet.Instance, target fleet.CapacityIdentity) bool {
+	return instance.ID == target.Name && instance.Spot && !instance.Pending && !instance.Uncertain &&
+		proto.Equal(instance.Machine, target.Machine)
+}
+
+func (a SpotAuthority) authorized(ctx context.Context, binding fleettransport.SpotBinding) bool {
+	if a.Now == nil || a.Current == nil || a.ObserveCapacity == nil || a.Launcher == nil || a.Deployment == nil ||
+		ctx.Err() != nil {
+		return false
+	}
+	deployment, err := a.Deployment(ctx)
+	return err == nil && binding.SameDeployment(deployment) && proto.Equal(binding.Fence, deployment.Fence)
+}
+
+func matchesSpot(snapshot fleet.CapacitySnapshot, binding fleettransport.SpotBinding) bool {
+	target := snapshot.Target
+	return validTarget(target) && target.Name == binding.Worker.Name && binding.Host == "joshsymonds@"+target.Name &&
+		proto.Equal(target.Machine, binding.Worker.Machine) &&
+		snapshot.Class == binding.Route.Class
+}
+
+func (a SpotAuthority) resolve(ctx context.Context, binding fleettransport.SpotBinding) (fleettransport.SSHKey, error) {
+	if !a.authorized(ctx, binding) {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	snapshot, region, err := a.Current(ctx)
+	if err != nil || region == "" || !matchesSpot(snapshot, binding) {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	observed, err := a.ObserveCapacity(ctx, snapshot)
+	if err != nil || !ownedSpot(snapshot, observed, a.Now()) || ctx.Err() != nil {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	target := snapshot.Target
+	pin, err := a.Launcher(ctx, target, region)
+	expected := LaunchPin{target.LaunchID, region, target.ProviderID, target.Name, binding.HostKey}
+	if err != nil || pin != expected {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	return a.publish(ctx, binding, region, snapshot, observed, pin)
+}
+
+func (a SpotAuthority) publish(
+	ctx context.Context,
+	binding fleettransport.SpotBinding,
+	region string,
+	snapshot fleet.CapacitySnapshot,
+	observed fleet.CapacityObservation,
+	pin LaunchPin,
+) (fleettransport.SSHKey, error) {
+	latest, currentRegion, err := a.Current(ctx)
+	if err != nil || latest.Revision != snapshot.Revision || !sameTarget(latest.Target, snapshot.Target) ||
+		currentRegion != region ||
+		!ownedSpot(latest, observed, a.Now()) ||
+		!a.authorized(ctx, binding) {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	if saveErr := pin.remember(a.Root, snapshot.Target); saveErr != nil {
+		return fleettransport.SSHKey{}, saveErr
+	}
+	// A fresh controller session may rotate its verifier but must recover the
+	// same measured worker, including the device and runtime mapping.
+	data, err := json.Marshal([]any{pin, binding.Worker, binding.DestinationService})
+	if err != nil {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	if _, err = reservePin(a.Root, "worker:"+pin.Operation, string(data)); err != nil {
+		return fleettransport.SSHKey{}, err
+	}
+	file, err := reservePin(a.Root, "ssh:"+pin.Operation, "orrery-spot "+pin.Key+"\n")
+	if err != nil {
+		return fleettransport.SSHKey{}, err
+	}
+	return fleettransport.SSHKey{File: file, Key: pin.Key, Session: binding.SessionID()}, nil
+}
+
+// SpotRoute binds one verified bootstrap to all subsequent dial paths.
+// Revocation is sticky. Reestablish through a new private bootstrap.
+type SpotRoute struct {
+	authority SpotAuthority
+	binding   fleettransport.SpotBinding
+	proof     fleettransport.SpotProof
+	revoke    context.CancelFunc
+}
+
+// Bind freezes the authorized deployment for the service lifetime.
+func (a SpotAuthority) Bind(ctx context.Context, binding fleettransport.SpotBinding) (*SpotRoute, error) {
+	binding = binding.Snapshot()
+	if !binding.Valid() {
+		return nil, errSpot
+	}
+	if _, err := a.resolve(ctx, binding); err != nil {
+		return nil, err
+	}
+	life, revoke := context.WithCancel(ctx)
+	r := &SpotRoute{authority: a, binding: binding, revoke: revoke}
+	r.proof = fleettransport.SpotProof{Revoked: life.Done(), Current: func() (fleettransport.SpotBinding, bool) {
+		_, err := r.Pin(life, binding.Host, binding.Worker)
+		return binding.Snapshot(), err == nil
+	}}
+	return r, nil
+}
+
+// Pin resolves a scoped SSH key or permanently withdraws this route.
+func (r *SpotRoute) Pin(ctx context.Context, host string, worker fleet.Authority) (fleettransport.SSHKey, error) {
+	select {
+	case <-r.proof.Revoked:
+		return fleettransport.SSHKey{}, errSpot
+	default:
+	}
+	if host != r.binding.Host || !fleetinventory.SameBinding(worker, r.binding.Worker) {
+		return fleettransport.SSHKey{}, errSpot
+	}
+	key, err := r.authority.resolve(ctx, r.binding)
+	if err != nil {
+		r.revoke()
+		return fleettransport.SSHKey{}, err
+	}
+	select {
+	case <-r.proof.Revoked:
+		return fleettransport.SSHKey{}, errSpot
+	default:
+		return key, nil
+	}
+}
+
+// Resolve rechecks the fence and measured service before returning any custody.
+func (r *SpotRoute) Resolve(
+	ctx context.Context,
+	fence *wire.Fence,
+	reader ServiceReader,
+	cfg fleettransport.ExecutorConfig,
+) (RouteBinding, fleettransport.ExecutorConfig, error) {
+	binding := r.binding
+	if !proto.Equal(fence, binding.Fence) {
+		return RouteBinding{}, fleettransport.ExecutorConfig{}, errSpot
+	}
+	if _, err := r.Pin(ctx, binding.Host, binding.Worker); err != nil {
+		return RouteBinding{}, fleettransport.ExecutorConfig{}, err
+	}
+	reader = r.Probe(cfg.SSHExecutable, reader)
+	measured, err := reader.Bind(ctx, binding.Worker.Name)
+	if err != nil || !fleetinventory.SameBinding(binding.Worker, measured.endpoint.Host) ||
+		measured.endpoint.SSHHost != binding.Host ||
+		measured.deployment.Expected.ServiceIdentity != binding.DestinationService {
+		r.revoke()
+		return RouteBinding{}, fleettransport.ExecutorConfig{}, errSpot
+	}
+	if _, err = measured.Sample(ctx); err != nil {
+		r.revoke()
+		return RouteBinding{}, fleettransport.ExecutorConfig{}, errSpot
+	}
+	cfg.SpotPin = r.Pin
+	ep, cfg, err := BindSSH(measured.endpoint, measured, cfg)
+	if err != nil {
+		return RouteBinding{}, fleettransport.ExecutorConfig{}, err
+	}
+	return RouteBinding{
+		Endpoint: ep,
+		Expected: binding.DestinationService,
+		Pins:     measured.deployment.Pins,
+		Authenticate: func() (ServiceIdentity, bool) {
+			_, ok := r.proof.Current()
+			return binding.DestinationService, ok
+		},
+	}, cfg, nil
+}
+
+// Probe binds service and workload measurements to the same pinned path as work.
+func (r *SpotRoute) Probe(executable string, reader ServiceReader) ServiceReader {
+	owner := fleettransport.SSHOwner{
+		Executable: executable,
+		Host:       r.binding.Host,
+		SpotPin:    r.Pin,
+		AuthenticatedPeer: func() (fleet.Authority, bool) {
+			binding, ok := r.proof.Current()
+			return binding.Worker, ok
+		},
+	}
+	authenticate := reader.Authenticate
+	if authenticate != nil {
+		reader.Authenticate = func() (ServicePeer, bool) {
+			peer, verified := authenticate()
+			_, current := r.proof.Current()
+			return peer, verified && current
+		}
+	}
+	reader.ServiceRead = owner.SpotProbe
+	reader.Observe = owner.SpotProbe
+	return reader
+}
+
+// Exchanges accepts only the independently authenticated process supplied
+// by the origin. Losing this route also interrupts a blocked journal read.
+func (r *SpotRoute) Exchanges(ssh fleettransport.SpotSSH) ServeExchanges {
+	ssh = r.scopedSSH(ssh)
+	return func(ctx context.Context, id ServiceIdentity, serve func(context.Context, fleettransport.EvidenceStream) error) error {
+		child, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			select {
+			case <-r.proof.Revoked:
+				cancel()
+			case <-child.Done():
+			}
+		}()
+		return SpotExchanges(ssh)(child, id, serve)
+	}
+}
+
+// Bootstrap uses the same route as the subsequent independent journal reads.
+func (r *SpotRoute) Bootstrap(ctx context.Context, ssh fleettransport.SpotSSH) error {
+	ssh = r.scopedSSH(ssh)
+	if err := ssh.Bootstrap(ctx); err != nil {
+		r.revoke()
+		return fmt.Errorf("spot owner bootstrap: %w", err)
+	}
+	_, err := r.Pin(ctx, r.binding.Host, r.binding.Worker)
+	return err
+}
+
+// Keep the process proof connection-specific and check launcher ownership
+// again before and after each read, including on a reconnected process.
+func (r *SpotRoute) scopedSSH(client fleettransport.SpotSSH) fleettransport.SpotSSH {
+	client.Binding = r.binding.Snapshot()
+	client.SpotPin = r.Pin
+	authenticate := client.Authenticate
+	if authenticate != nil {
+		client.Authenticate = func(ctx context.Context, process *os.Process) (fleettransport.SpotProof, error) {
+			proof, err := authenticate(ctx, process)
+			current := proof.Current
+			if err != nil || current == nil {
+				return fleettransport.SpotProof{}, errSpot
+			}
+			proof.Current = func() (fleettransport.SpotBinding, bool) {
+				peer, verified := current()
+				_, live := r.proof.Current()
+				return peer, verified && live
+			}
+			return proof, nil
+		}
+	}
+	return client
+}

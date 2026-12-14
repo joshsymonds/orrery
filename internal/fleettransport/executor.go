@@ -27,6 +27,7 @@ import (
 // Owner hands off one already connected descriptor to the verified
 // session helper. Only the destination owns the supervisor and its authority.
 type ExecutorConfig struct {
+	SpotPin SSHResolver
 	// Publish replaces the standalone append, including during reconciliation.
 	Publish func(context.Context, fleet.Append, Report) error
 	Hooks
@@ -61,6 +62,7 @@ func newExecutor(cfg ExecutorConfig, binder fleet.Binder, builder Builder) (*Jou
 			Authority:        cfg.Authority,
 			Bootstrap:        SessionBootstrap{Busy: cfg.BootstrapBusy},
 			SSHExecutable:    cfg.SSHExecutable,
+			SpotPin:          cfg.SpotPin,
 			HelperExecutable: cfg.HelperExecutable,
 		},
 	)

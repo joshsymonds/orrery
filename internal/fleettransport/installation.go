@@ -3,6 +3,7 @@ package fleettransport
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -71,6 +72,7 @@ type EvidenceStream interface {
 // Keep the private intent codec (including gob and absolute paths) off the
 // connection. Record bodies are protobuf oneofs and must round trip losslessly.
 type evidenceReply struct {
+	Signature   []byte              `json:"signature,omitempty"`
 	Challenge   []byte              `json:"challenge"`
 	Binding     string              `json:"binding"`
 	Class       string              `json:"class"`
@@ -193,6 +195,14 @@ func closeEvidence(ctx context.Context, stream EvidenceStream, result *error) fu
 // ServeOwnerRead answers one private request from the destination bound to
 // this connection. It does not accept work, journal mutations or policy.
 func (c *JournalController) ServeOwnerRead(ctx context.Context, stream EvidenceStream) (result error) {
+	return c.serveOwnerRead(ctx, stream, nil)
+}
+
+func (c *JournalController) serveOwnerRead(
+	ctx context.Context,
+	stream EvidenceStream,
+	signer *SpotSigner,
+) (result error) {
 	if stream == nil {
 		return errWorkerAuthority
 	}
@@ -204,6 +214,9 @@ func (c *JournalController) ServeOwnerRead(ctx context.Context, stream EvidenceS
 	}
 	source := c.OwnerSource(stream.Peer)
 	if spot, isSpot := stream.(*spotStream); isSpot {
+		if signer == nil {
+			return errWorkerAuthority
+		}
 		source = c.ownerSource(stream.Peer, spot)
 	}
 	read, err := source(ctx, Key{request.Request, request.Attempt})
@@ -211,7 +224,17 @@ func (c *JournalController) ServeOwnerRead(ctx context.Context, stream EvidenceS
 		return errWorkerAuthority
 	}
 	reply, err := replyFor(read, request.Challenge)
-	if err != nil || json.NewEncoder(stream).Encode(reply) != nil {
+	if err != nil {
+		return errWorkerAuthority
+	}
+	if signer != nil {
+		data, signErr := signer.binding.transcript(reply)
+		if signErr != nil {
+			return errWorkerAuthority
+		}
+		reply.Signature = ed25519.Sign(signer.key, data)
+	}
+	if json.NewEncoder(stream).Encode(reply) != nil {
 		return errWorkerAuthority
 	}
 	return nil
@@ -265,7 +288,7 @@ func (r evidenceReply) accept(ctx context.Context, stream EvidenceStream, key Ke
 		return OwnerEvidence{}, errWorkerAuthority
 	}
 	if spot, isSpot := stream.(*spotStream); isSpot {
-		if spot.controllerSide || !spot.binding.matches(read.Intent) {
+		if spot.controllerSide || !spot.binding.verifies(r) || !spot.binding.matches(read.Intent) {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
 		if _, err = spot.Write([]byte{1}); err != nil || ctx.Err() != nil {

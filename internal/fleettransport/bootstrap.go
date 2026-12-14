@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleet"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 )
 
@@ -105,8 +106,40 @@ func sealImage(file, source *os.File, digest string) bool {
 	return err == nil
 }
 
+// Freeze the initial pin on this session's private config copy. The SSH
+// dial and every subsequent transfer must still resolve to that pin.
+func pinSpotSession(ctx context.Context, cfg *LinkConfig, endpoint Endpoint) (func(context.Context) bool, error) {
+	if endpoint.Local || cfg.SpotPin == nil {
+		return nil, errRoute
+	}
+	resolve := cfg.SpotPin
+	pin, pinErr := resolve(ctx, endpoint.SSHHost, endpoint.Worker)
+	if pinErr != nil {
+		return nil, errRoute
+	}
+	current := func(call context.Context) bool {
+		now, checkErr := resolve(call, endpoint.SSHHost, endpoint.Worker)
+		return checkErr == nil && now == pin
+	}
+	cfg.SpotPin = func(call context.Context, _ string, _ fleet.Authority) (SSHKey, error) {
+		if !current(call) {
+			return SSHKey{}, errRoute
+		}
+		return pin, nil
+	}
+	return current, nil
+}
+
 func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner OwnerHandoff) (*sessionLink, error) {
 	endpoint, fence := binding.Endpoint, binding.Fence
+	var current func(context.Context) bool
+	if endpoint.Worker.LaunchedClass != "" {
+		var err error
+		current, err = pinSpotSession(ctx, &r.config, endpoint)
+		if err != nil {
+			return nil, err
+		}
+	}
 	image, err := pinnedImage(r.config.HelperExecutable, endpoint.Helper.Sha256)
 	if err != nil {
 		return nil, err
@@ -132,7 +165,7 @@ func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner 
 		}
 		cmd.ExtraFiles = append(cmd.ExtraFiles, peer)
 	} else {
-		cmd, err = r.ssh(ctx, endpoint.SSHHost)
+		cmd, err = r.ssh(ctx, endpoint.SSHHost, endpoint.Worker)
 		if err != nil {
 			return nil, err
 		}
@@ -143,6 +176,7 @@ func (r workerRoutes) start(ctx context.Context, binding OwnerConnection, owner 
 	if err != nil {
 		return nil, err
 	}
+	link.current = current
 	if !endpoint.Local {
 		if err = link.provide(ctx, image, binding); err != nil {
 			return nil, errors.Join(err, link.Close())
