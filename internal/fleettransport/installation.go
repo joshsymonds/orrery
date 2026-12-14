@@ -255,18 +255,22 @@ func ControllerSource(
 		if !ok || !sameOwner(controller, peer) || ctx.Err() != nil {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
-		read, err = reply.read(key)
-		if err != nil {
+		return reply.accept(ctx, stream, key)
+	}
+}
+
+func (r evidenceReply) accept(ctx context.Context, stream EvidenceStream, key Key) (OwnerEvidence, error) {
+	read, err := r.read(key)
+	if err != nil {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	if spot, isSpot := stream.(*spotStream); isSpot {
+		if spot.controllerSide || !spot.binding.matches(read.Intent) {
 			return OwnerEvidence{}, errWorkerAuthority
 		}
-		if spot, isSpot := stream.(*spotStream); isSpot {
-			if spot.controllerSide || !spot.binding.matches(read.Intent) {
-				return OwnerEvidence{}, errWorkerAuthority
-			}
-			if _, err = spot.Write([]byte{1}); err != nil || ctx.Err() != nil {
-				return OwnerEvidence{}, errWorkerAuthority
-			}
+		if _, err = spot.Write([]byte{1}); err != nil || ctx.Err() != nil {
+			return OwnerEvidence{}, errWorkerAuthority
 		}
-		return read, nil
 	}
+	return read, nil
 }
