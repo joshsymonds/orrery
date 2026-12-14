@@ -85,17 +85,7 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	}
 	host = host.Snapshot()
 	pins = snapshotPins(pins)
-	current := func() bool {
-		peer, connected := w.Controller.Peer()
-		return ctx.Err() == nil && connected && fleetinventory.SameBinding(controller, peer)
-	}
-	auth.Continuity = func() func() bool {
-		if link, tracked := w.Controller.(interface{ Continuity() func() bool }); tracked {
-			same := link.Continuity()
-			return func() bool { return current() && same() }
-		}
-		return current
-	}
+	auth.Continuity = func() func() bool { return w.continuity(ctx, controller) }
 	auth.Sample = func(call context.Context) (fleettransport.WorkerIdentity, error) {
 		same := auth.Continuity()
 		if !same() {
@@ -120,6 +110,18 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 		return Destination{}, fmt.Errorf("recover owner: %w", err)
 	}
 	return Destination{Authority: auth, Installed: w.Installed, Owner: &channel{service, binding{w.Probe, host}}}, nil
+}
+
+func (w WorkerInstallation) continuity(ctx context.Context, controller fleet.Authority) func() bool {
+	current := func() bool {
+		peer, connected := w.Controller.Peer()
+		return ctx.Err() == nil && connected && fleetinventory.SameBinding(controller, peer)
+	}
+	if link, tracked := w.Controller.(interface{ Continuity() func() bool }); tracked {
+		same := link.Continuity()
+		return func() bool { return current() && same() }
+	}
+	return current
 }
 
 func (w WorkerInstallation) measure(

@@ -109,10 +109,7 @@ func (a *DestinationAuthority) readEvidence(ctx context.Context, fence *wire.Fen
 }
 
 func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (Access, Grant, error) {
-	var current func() bool
-	if a.Continuity != nil {
-		current = a.Continuity()
-	}
+	current := a.linkCheck()
 	id, err := identifyWorker(ctx, a)
 	if err != nil || !completeFence(frame.Fence) {
 		return Access{}, Grant{}, errWorkerAuthority
@@ -128,25 +125,14 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		!localPolicy(intent, access) {
 		return Access{}, Grant{}, errWorkerAuthority
 	}
-	if a.Evidence != nil {
-		digest, digestErr := (OwnerConnection{access.Endpoint, frame.Fence, intent.Grant}).digest()
-		if digestErr != nil || digest != evidence.Binding ||
-			a.service != nil && !a.service.matchesInstallation(access, intent.Grant) {
-			return Access{}, Grant{}, errWorkerAuthority
-		}
+	if !a.matchesEvidence(access, evidence) {
+		return Access{}, Grant{}, errWorkerAuthority
 	}
-	// Local policy and measurement can block across a grant change. Use the
-	// final journal head only if it still describes the same operation.
 	if current != nil {
-		latest, readErr := a.readEvidence(ctx, frame.Fence)
-		if readErr != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) {
-			return Access{}, Grant{}, errWorkerAuthority
+		evidence, err = a.recheckEvidence(ctx, access, evidence, current)
+		if err != nil {
+			return Access{}, Grant{}, err
 		}
-		live, checkErr := identifyWorker(ctx, a)
-		if checkErr != nil || !current() || !localBinding(live, access, intent) || !freshRoute(access, a.Clock.Now()) {
-			return Access{}, Grant{}, errWorkerAuthority
-		}
-		evidence = latest
 	}
 	session := exchange{key: key, Intent: intent, JournalController: NewController(ControllerConfig{
 		Journal: a.Journal, Hooks: Hooks{Clock: a.Clock}, Checker: fleet.Constraints{},
@@ -155,6 +141,40 @@ func (a *DestinationAuthority) current(ctx context.Context, frame *wire.Frame) (
 		return Access{}, Grant{}, errWorkerAuthority
 	}
 	return access, intent.Grant, nil
+}
+
+func (a *DestinationAuthority) linkCheck() func() bool {
+	if a.Continuity == nil {
+		return nil
+	}
+	return a.Continuity()
+}
+
+func (a *DestinationAuthority) matchesEvidence(access Access, evidence OwnerEvidence) bool {
+	if a.Evidence == nil {
+		return true
+	}
+	intent := evidence.Intent
+	digest, err := (OwnerConnection{access.Endpoint, intent.Plan.Fence, intent.Grant}).digest()
+	return err == nil && digest == evidence.Binding &&
+		(a.service == nil || a.service.matchesInstallation(access, intent.Grant))
+}
+
+// Local policy and measurement can block across a grant change. Use the
+// final journal head only if it still describes the same operation.
+func (a *DestinationAuthority) recheckEvidence(
+	ctx context.Context, access Access, evidence OwnerEvidence, current func() bool,
+) (OwnerEvidence, error) {
+	intent := evidence.Intent
+	latest, err := a.readEvidence(ctx, intent.Plan.Fence)
+	if err != nil || latest.Binding != evidence.Binding || !sameDecision(intent, latest.Intent) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	live, err := identifyWorker(ctx, a)
+	if err != nil || !current() || !localBinding(live, access, intent) || !freshRoute(access, a.Clock.Now()) {
+		return OwnerEvidence{}, errWorkerAuthority
+	}
+	return latest, nil
 }
 
 // A result can already be committed when its acknowledgement is lost.
