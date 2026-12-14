@@ -323,7 +323,7 @@ func nodeReports(
 	if cfg.hostStatusCmd != "" {
 		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
 	}
-	cfg.initializeWorker(ctx, name, stateDir, logger)
+	initializeWorker(ctx, &cfg, name, stateDir, logger)
 	return fleetagent.Config{
 		Host:  name,
 		Fleet: fleet,

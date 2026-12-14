@@ -45,9 +45,14 @@ func (cfg nodeConfig) nodeOwner(ctx context.Context, name string, logger *slog.L
 		logger.WarnContext(ctx, "fixed worker unavailable", "error", err)
 		return nil
 	}
-	ready := new(atomic.Pointer[fleetinstall.Destination])
-	if cfg.fixed != nil && cfg.fixed.ready != nil {
-		ready = cfg.fixed.ready
+	return (&fixedRecovery{worker: pinned, ready: cfg.ownerPublication()}).start(ctx, logger)
+}
+
+// The relay and heartbeat must observe the same recovered destination.
+// Standalone installations have no relay publication slot.
+func (cfg nodeConfig) ownerPublication() *atomic.Pointer[fleetinstall.Destination] {
+	if f := cfg.fixed; f != nil && f.ready != nil {
+		return f.ready
 	}
-	return (&fixedRecovery{worker: pinned, ready: ready}).start(ctx, logger)
+	return new(atomic.Pointer[fleetinstall.Destination])
 }

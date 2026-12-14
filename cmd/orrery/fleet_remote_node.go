@@ -184,7 +184,7 @@ func (h workerHost) site(root string, read func() (workerRecord, error)) fleetin
 	}
 }
 
-func (cfg *nodeConfig) initializeWorker(ctx context.Context, name, dir string, logger *slog.Logger) {
+func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, logger *slog.Logger) {
 	if cfg.controllerForm() || cfg.installation != nil || cfg.fixed != nil || name == cfg.controller {
 		return
 	}
