@@ -142,6 +142,7 @@ internal fun ConversationView(
     checks: List<StepCheckRow> = emptyList(),
     revealEntry: ConvoReveal? = null,
     work: TranscriptWork = TranscriptWork(),
+    history: ConversationHistory? = null,
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { id ->
@@ -345,6 +346,7 @@ internal fun ConversationView(
             }
             footer?.let { content -> item(key = FOOTER_KEY) { content() } }
         }
+        if (history != null) EarlierMessages(history, listState, followBottom, contentPadding)
     }
 }
 
@@ -934,7 +936,7 @@ private const val FIND_CURRENT_TAG = "find-current"
 
 /** The matches of [query] across [entries]' searched text, in entry order. */
 fun transcriptMatches(entries: List<ConvoEntry>, query: String, cache: MarkdownCache): List<FindMatch> =
-    findMatches(entries.map { entry -> findParts(entry, cache).joinToString("\n") }, query)
+    if (query.isEmpty()) emptyList() else findMatches(entries.map { entry -> findParts(entry, cache).joinToString("\n") }, query)
 
 /**
  * The parts of [entry] that find searches, in the order they draw: the drawn text of a prompt, an event, a cron prompt, a

@@ -444,12 +444,15 @@ class MainActivityEpicsTest {
     }
 
     @Test
-    fun aFailedDetailDrawsTheServerDidNotAnswer() {
+    fun aFailedDetailAffectsOnlyTheArchivedView() {
         server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(liveEpic()).build())
         server.fail(EPICS_GET_PATH, Code.UNAVAILABLE, "synthetic failure")
 
         launch()
 
+        awaitNode(hasTestTag("convo:pane:example-host:%1"))
+        assertEquals(0, server.requests.count { it.rawPath == EPICS_GET_PATH })
+        composeRule.onNodeWithTag("open-archived").performClick()
         awaitRequest(EPICS_GET_PATH)
         awaitNode(hasText("The server did not answer."))
         assertAbsent(hasTestTag("hung:epic:$EPIC_ID"))
@@ -466,6 +469,10 @@ class MainActivityEpicsTest {
         launch()
 
         awaitNode(hasTestTag("convo:pane:example-host:%1"))
+        assertEquals(0, server.requests.count { it.rawPath == EPICS_LIST_PATH })
+        composeRule.onNodeWithTag("open-archived").performClick()
+        awaitRequest(EPICS_GET_PATH)
+        awaitNode(hasTestTag("back-to-inbox"))
         val asked = server.requests
             .filter { it.rawPath == EPICS_GET_PATH }
             .map { EpicsGetRequest.parseFrom(it.body).id }
