@@ -653,6 +653,10 @@ func (r *Runner) advance(ctx context.Context, epic store.ChangeRow, act Action, 
 		p := pass{rows: kinds.Rows{Epic: epic}}
 		return r.endBatch(ctx, epic, p.batch(act.Run, kinds.Action{Outcome: outcomeFailed, Output: act.Output}), at)
 	}
+	return r.advanceVerifiedBatch(ctx, epic, act, at)
+}
+
+func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
