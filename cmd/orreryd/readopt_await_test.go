@@ -384,9 +384,15 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 	// orreryd's start returned while the holders withhold: each waiting session lists its wait, and the free one is live.
 	requireListed(t, f.path, m, waiting, "working")
 	requireListed(t, f.path, m, stopped, "done")
-	if !slices.Contains(m.Live(), free) {
-		t.Fatalf("session %s on %s is not live while the others wait", free, routingHostB)
+	waittest.Until(t, nil, "free session "+free+" live while both other holders withhold their answers", func() bool {
+		return slices.Contains(m.Live(), free)
+	})
+	for _, id := range []string{waiting, stopped} {
+		if wait, _ := m.HolderWait(id); !wait.Waiting {
+			t.Fatalf("session %s no longer waiting when free session %s became live", id, free)
+		}
 	}
+	t.Logf("free session %s is live after restart with both holders still withheld and sessions %s and %s still waiting", free, waiting, stopped)
 
 	// An owner's message, a caller event and a cron fire to the waiting session start no holder, and record no failure.
 	launches := f.fleet.Deliveries(t, routingHostB, "launch")
