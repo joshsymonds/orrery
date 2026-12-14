@@ -184,8 +184,7 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
-		heavyCommandsRule,
-		writerHistoryHint,
+		heavyCommandsRule, writerHistoryHint,
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
 			"Ending your turn is your return.",
 	)
