@@ -1517,30 +1517,6 @@ and ordinary forwarding have independent lifetimes.
   for exactly that execution. Close on cancellation, disconnect or completion. Only the
   receiver resolves the verified generation to destination paths.
 
-### Build and launch order
-
-1. Inventory uses only `ReadTools` and independent receipt reads. Report cold readiness to
-   Warden. A missing authority is an error. Neither case calls preparation. `NewBuildScope`
-   binds the immutable request, occurrence digest, fixed identity and release pins. Keep
-   checkout selectors, helper paths and service roots local.
-2. For a cold build Warden must first grant preparation on the eligible fixed builder.
-   Record durable intent for the authorized inputs. `Authorize` checks that live ruling,
-   attempt, route and custody without reading a future receipt. The authenticated worker
-   repeats those checks against its own evidence, isolates evaluation and retains the
-   resulting `LockedExport` locally. It records `BuildReceipt.Digest` under independent
-   protection outside the checkout and cache. Verify against the original production
-   request and separately read digest, including on reuse. A receipt grants no disclosure.
-3. For the final closure-bound grant, the creating controller checks predecessors and binds
-   the plan. `CreateAndStage` replaces its initial save. Only a successful revision-zero
-   create can enter `StageTools`. The staging adapter acquires bootstrap busy protection
-   before any transfer, rechecks current grant, ownership, route and both policies, and
-   orders the builder to deliver the verified generation. Retain custody through handoff.
-   Launch only after verified owner acknowledgement and a fresh grant and generation check.
-4. A failed save, lost acknowledgement, changed owner or cancellation stops progress.
-   Preserve uncertain intent and custody pending reconciliation or verified destruction.
-   Recovery loads the original attempt and may inspect or clean it up. It cannot create
-   staging authority or repeat a build, delivery or launch.
-
 ### Fixed build receipts
 
 The Linux release descriptor's optional second line pins the SHA256 of
@@ -1571,3 +1547,27 @@ remeasures the published generation. A missing digest, damaged cache or
 partial record stops reuse. Preserve the original fence and reconcile
 with the owner under exclusive custody before removing any interrupted
 staging. Do not replay an interrupted build or delivery.
+
+### Build and launch order
+
+1. Inventory uses only `ReadTools` and independent receipt reads. Report cold readiness to
+   Warden. A missing authority is an error. Neither case calls preparation. `NewBuildScope`
+   binds the immutable request, occurrence digest, fixed identity and release pins. Keep
+   checkout selectors, helper paths and service roots local.
+2. For a cold build Warden must first grant preparation on the eligible fixed builder.
+   Record durable intent for the authorized inputs. `Authorize` checks that live ruling,
+   attempt, route and custody without reading a future receipt. The authenticated worker
+   repeats those checks against its own evidence, isolates evaluation and retains the
+   resulting `LockedExport` locally. It records `BuildReceipt.Digest` under independent
+   protection outside the checkout and cache. Verify against the original production
+   request and separately read digest, including on reuse. A receipt grants no disclosure.
+3. For the final closure-bound grant, the creating controller checks predecessors and binds
+   the plan. `CreateAndStage` replaces its initial save. Only a successful revision-zero
+   create can enter `StageTools`. The staging adapter acquires bootstrap busy protection
+   before any transfer, rechecks current grant, ownership, route and both policies, and
+   orders the builder to deliver the verified generation. Retain custody through handoff.
+   Launch only after verified owner acknowledgement and a fresh grant and generation check.
+4. A failed save, lost acknowledgement, changed owner or cancellation stops progress.
+   Preserve uncertain intent and custody pending reconciliation or verified destruction.
+   Recovery loads the original attempt and may inspect or clean it up. It cannot create
+   staging authority or repeat a build, delivery or launch.
