@@ -57,7 +57,7 @@ members = [
   {id="scan-TestRetireNoGambitRecordsClientsCarryNoRecordFields", selector="./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$"},
   {id="scan-TestReadmeDailyUseMatchesCard", selector="./internal/help ^TestReadmeDailyUseMatchesCard$"},
   {id="scan-TestReaderPoolRestoreOrderIsStated", selector="./internal/store ^TestReaderPoolRestoreOrderIsStated$"},
-  {id="scan-TestProjectRelease_RepoStepsAllNameKinds", selector="./internal/enginehost ^TestProjectRelease_RepoStepsAllNameKinds$"},
+  {id="scan-TestOrreryReleaseStepsProjectFileAccepted", selector="./internal/enginehost ^TestOrreryReleaseStepsProjectFileAccepted$"},
   {id="scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations", selector="./internal/enginehost ^TestProjectMigrations_RepoDeclaresTheStoreMigrations$"},
   {id="scan-TestProjectRunner_RepoProjectFileParses", selector="./internal/enginehost ^TestProjectRunner_RepoProjectFileParses$"},
   {id="scan-TestProjectReport_RepoDeclaresBothGates", selector="./internal/enginehost ^TestProjectReport_RepoDeclaresBothGates$"},
@@ -346,10 +346,10 @@ scope = {required=true, phases=["check-changed"]}
 witnesses = [{id="scan-TestReaderPoolRestoreOrderIsStated", member="scan-TestReaderPoolRestoreOrderIsStated", assertion="./internal/store ^TestReaderPoolRestoreOrderIsStated$"}]
 
 [[obligations]]
-id = "scan-TestProjectRelease_RepoStepsAllNameKinds"
+id = "scan-TestOrreryReleaseStepsProjectFileAccepted"
 recipe = "go-scans"
 scope = {required=true, phases=["check-changed"]}
-witnesses = [{id="scan-TestProjectRelease_RepoStepsAllNameKinds", member="scan-TestProjectRelease_RepoStepsAllNameKinds", assertion="./internal/enginehost ^TestProjectRelease_RepoStepsAllNameKinds$"}]
+witnesses = [{id="scan-TestOrreryReleaseStepsProjectFileAccepted", member="scan-TestOrreryReleaseStepsProjectFileAccepted", assertion="./internal/enginehost ^TestOrreryReleaseStepsProjectFileAccepted$"}]
 
 [[obligations]]
 id = "scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations"
