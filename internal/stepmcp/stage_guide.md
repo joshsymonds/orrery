@@ -162,6 +162,8 @@ A contract renders its sections in this order, its checks last:
 10. Decisions I need from you: each open decision with its recommendation and reason, or None.
 11. Checks the machines run: the checks, one per line.
 
+When the owner requires remote-only verification, include `placement: remote-only` on its own line in checks for each affected Change. This excludes the requesting host for gates, captures, reproductions and step commands. Configured deployment targets stay unchanged. For a Change already executing, record that restriction with a change_answer note whose id is `placement-remote-only` and whose text cites the owner's instruction. Prose alone does not constrain placement.
+
 ## The Quality Bar
 
 The checks carry the Quality Bar, which is fixed for every Change. You do not write it: the engine writes its line into every contract's checks, verbatim, as the bar itself asks. A checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.

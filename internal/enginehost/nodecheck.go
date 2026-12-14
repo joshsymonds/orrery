@@ -473,7 +473,7 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	task, err := n.checkTask(ctx, check)
+	task, err := n.checkTask(ctx, &check)
 	if err != nil {
 		return grants.Request{}, err
 	}
@@ -568,11 +568,15 @@ func (n *NodeChecks) checkRequest(
 // checkTask returns the label T<n> of the task check runs for: the task of its step's row when it names a step, and
 // otherwise the task of the node run at its path, read from the node runs of its epic. It is "" when that names no
 // task, which a check of a node run that names none, or of no stored node run, does.
-func (n *NodeChecks) checkTask(ctx context.Context, check store.NodeCheck) (string, error) {
+func (n *NodeChecks) checkTask(ctx context.Context, check *store.NodeCheck) (string, error) {
 	if check.Step != "" {
 		row, err := n.store.Step(ctx, check.Step)
 		if err != nil {
 			return "", fmt.Errorf("task of node check %s: step %s: %w", check.ID, check.Step, err)
+		}
+		// Test runner checks may name only the step. Inherit its Change for placement.
+		if check.Epic == "" {
+			check.Epic = row.Epic
 		}
 		return row.Task, nil
 	}

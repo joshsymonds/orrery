@@ -264,7 +264,7 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 	if run.Caller != "" && c.cfg.Store != nil {
 		step, lookupErr := c.cfg.Store.Step(ctx, run.Caller)
 		if lookupErr != nil && !errors.Is(lookupErr, store.ErrNoStep) {
-			return grants.Request{}, lookupErr
+			return grants.Request{}, fmt.Errorf("placement of command %s: %w", id, lookupErr)
 		}
 		req.Epic = step.Epic
 	}

@@ -474,7 +474,7 @@ func (b *Broker) routedHostsLocked(req Request) []string {
 	return names
 }
 
-// candidatesLocked returns the places a request may run, in the order its routes give them. Unless RemoteOnly, first is the requesting
+// candidatesLocked returns the places a request may run, in route order. Unless RemoteOnly, first is the requesting
 // host. Then, for each route in order and each class it names whose reach holds the requesting host, come the class's
 // members (see classCandidatesLocked), each with the route's runner. A request with no routes has none.
 func (b *Broker) candidatesLocked(req Request) []Candidate {
@@ -493,7 +493,7 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 				continue
 			}
 			for _, candidate := range b.classCandidatesLocked(class) {
-				if req.RemoteOnly && (candidate.Machine == "" || candidate.Machine == requesting || route.Runner == "") {
+				if req.RemoteOnly && !candidate.remoteFrom(requesting, route) {
 					continue
 				}
 				candidate.Runner = route.Runner
@@ -502,6 +502,11 @@ func (b *Broker) candidatesLocked(req Request) []Candidate {
 		}
 	}
 	return candidates
+}
+
+func (c Candidate) remoteFrom(origin string, route Route) bool {
+	return c.Machine != "" && c.Machine != origin && c.Address != "" &&
+		route.Runner != "" && route.MachineEnv != "" && len(route.Argv) > 0
 }
 
 // classCandidatesLocked returns the members of class as candidates, without their runner. A launched class gives each

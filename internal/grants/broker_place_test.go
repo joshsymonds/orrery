@@ -334,7 +334,8 @@ func TestRemoteOnlyPlacement(t *testing.T) {
 	sizes.set("check", placeCores(1))
 	b, _ := fitBroker(t, s, states, sizes.expect, map[string]HostProcesses{placeFixed: nil}, nil)
 	b.SetClasses([]hosts.Class{placeFixedClass(testHost, placeFixed)}, "")
-	req := placeRun(awakePool(t, "fleet", 1, "m1"), testHost, "a", "check", Route{Runner: "box", Classes: []string{"fixed"}})
+	route := Route{Runner: "box", Classes: []string{"fixed"}, MachineEnv: "DEST", Argv: []string{"route"}}
+	req := placeRun(awakePool(t, "fleet", 1, "m1"), testHost, "a", "check", route)
 	req.RemoteOnly = true
 	grant, _ := grantOf(t, b, req)
 	if grant.Placed.Machine != placeFixed || grant.Placed.Runner != "box" {

@@ -516,7 +516,9 @@ func TestRemoteOnlyNodeAndReproduction(t *testing.T) {
 	t.Parallel()
 	repo, base := placeBase(t)
 	f := placeNodeSetup(t, repo, base, grants.Candidate{})
-	_, err := f.st.AnswerEpic(t.Context(), placeEpic, "placement-remote-only", "Remote verification only.", store.Maker{}, time.Now())
+	_, err := f.st.AnswerEpic(
+		t.Context(), placeEpic, "placement-remote-only", "Remote verification only.", store.Maker{}, time.Now(),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +542,9 @@ func TestRemoteOnlyNodeAndReproduction(t *testing.T) {
 func TestRemoteOnlyRejectsLocalGrant(t *testing.T) {
 	t.Parallel()
 	c := gateCourse{req: grants.Request{Host: placeHostName, RemoteOnly: true, Routes: wantRoutes()}}
-	for _, placed := range []grants.Candidate{{}, {Machine: placeHostName, Runner: "alpha", Address: "self"}, {Machine: "other"}} {
+	for _, placed := range []grants.Candidate{
+		{}, {Machine: placeHostName, Runner: "alpha", Address: "self"}, {Machine: "other"},
+	} {
 		if _, err := c.place(grants.Grant{Placed: placed}); err == nil {
 			t.Errorf("accepted %+v", placed)
 		}
@@ -569,7 +573,9 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 	host := hostexec.NewLocal()
 	env := startingGateEnviron(t)
 	cmd := CommandRuns{cfg: CommandRunsConfig{Store: st, Environ: env}}
-	run := store.CommandRun{ID: 1, Host: placeHostName, Caller: nodeCheckStepID, Repository: repo, Dir: repo, Argv: placeGateArgv()}
+	run := store.CommandRun{
+		ID: 1, Host: placeHostName, Caller: nodeCheckStepID, Repository: repo, Dir: repo, Argv: placeGateArgv(),
+	}
 	req, err := cmd.request(ctx, run, host)
 	if err != nil {
 		t.Fatal(err)
@@ -590,6 +596,11 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 		if !tc.req.RemoteOnly || len(tc.req.Routes) == 0 {
 			t.Fatalf("missing placement for %+v", tc.req)
 		}
+	}
+	node := NodeChecks{store: nodeCheckStore{Store: st}, environ: env}
+	check, err := node.request(ctx, host, placeHostName, repo, store.NodeCheck{Step: nodeCheckStepID, Argv: placeGateArgv()})
+	if err != nil || check.Epic != placeEpic {
+		t.Fatalf("step-only check lost its Change: %v %+v", err, check)
 	}
 	deploy := grants.Request{Epic: placeEpic, Command: placeReleaseArgv()}
 	if err := capture.restrictPlacement(ctx, nil, &deploy); err != nil || deploy.RemoteOnly {

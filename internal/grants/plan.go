@@ -89,6 +89,12 @@ type Waiting struct {
 	capacityPending bool
 }
 
+// An empty set of eligible remote machines must wait for capacity. Treating
+// it like an unrouted request here would grant it on the requesting host.
+func (w Waiting) awaitingCapacity() bool {
+	return w.capacityPending || (w.RemoteOnly && len(w.Candidates) == 0)
+}
+
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
 // request has no routes or no Kind (such a request is planned as it always was).
 type Assignment struct {
@@ -244,7 +250,6 @@ const (
 	WaitGPU          WaitReason = "gpu"
 	WaitVRAM         WaitReason = "vram"
 	WaitListing      WaitReason = "listing"
-	WaitRemote       WaitReason = "awaiting a remote runner"
 	WaitCapacity     WaitReason = "awaiting Warden on managed capacity"
 	WaitFreshReading WaitReason = "awaiting a fresh reading"
 	WaitNoReading    WaitReason = "unsized with no reading"
@@ -332,12 +337,8 @@ func Plan(
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
-		if request.capacityPending {
+		if request.awaitingCapacity() {
 			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCapacity})
-			continue
-		}
-		if request.RemoteOnly && len(request.Candidates) == 0 {
-			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitRemote})
 			continue
 		}
 		if reason := ledgers.refusal(request); reason != "" {
