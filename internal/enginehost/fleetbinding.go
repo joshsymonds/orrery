@@ -75,7 +75,7 @@ func (w *workAuthority) origin(ctx context.Context, name, repo string) (FleetOri
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
 	host, err := w.Hosts.Host(name)
-	if err != nil {
+	if _, local := host.(*hostexec.Local); err != nil || missingFleetPort(host) || local && name != w.Controller {
 		return FleetOrigin{}, nil, ErrFleetRoute
 	}
 	return origin, host, nil
@@ -110,6 +110,21 @@ func (origin FleetOrigin) matches(binding fleet.Binding) bool {
 		sel.CommonDir == origin.CommonDir &&
 		sel.InstalledCommit == origin.InstalledCommit &&
 		sel.RequiredSource == origin.RequiredSource
+}
+
+func (w *workAuthority) sourceBuilder() fleettransport.BindingBuilder {
+	return func(ctx context.Context, binding fleet.Binding) (fleettransport.Builder, error) {
+		origin, host, err := w.origin(ctx, binding.Checkout.Host, binding.Selection.Repository)
+		if err != nil {
+			return nil, err
+		}
+		if !origin.matches(binding) {
+			return nil, fleet.ErrStaleRuling
+		}
+		return fleettransport.NewBuilder(fleettransport.SourceConfig{
+			Binder: w, Snapshots: fleet.OnOrigin(host),
+		}), nil
+	}
 }
 
 // Binding always uses immutable objects on the same origin, including on a

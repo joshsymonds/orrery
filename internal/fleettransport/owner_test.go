@@ -239,3 +239,40 @@ func TestFleetR9_DestinationOwner(t *testing.T) {
 		"disconnected during live execution; recovered same protected destination, second owner refused, reattached with one start, redacted sealed result and busy cleanup",
 	)
 }
+
+func TestFleetR9_OriginSource(t *testing.T) {
+	rig := newControllerRig(t)
+	cfg := ExecutorConfig{Hooks: rig.cfg.Hooks, Journal: rig, Authority: rig,
+		BootstrapBusy: heldBootstrap{}, Owner: gateOwner{},
+		HelperExecutable: "/worker", PrivateRoot: t.TempDir()}
+	sourceOK(t, os.Chmod(cfg.PrivateRoot, 0o700))
+	source := func(_ context.Context, b fleet.Binding) (Builder, error) {
+		if b.Checkout.Host != "origin" {
+			return nil, errSource
+		}
+		return rig, nil
+	}
+	controller, err := NewManagedExecutor(cfg, rig, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if controller.cfg.Binder != rig {
+		t.Fatal("lost installation binder")
+	}
+	in := rig.exec
+	in.Binding.Checkout.Host = "origin"
+	_, blobs, err := controller.cfg.Builder.Build(t.Context(), in, rig.access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceOK(t, blobs.Close())
+	in.Source.BaseCommit = "substituted"
+	if _, blobs, err := controller.cfg.Builder.Build(t.Context(), in, rig.access); err == nil || blobs != nil {
+		t.Fatal("accepted comparison outside the binding")
+	}
+	in.Source.BaseCommit = rig.exec.Source.BaseCommit
+	in.Binding.Checkout.Host = "unknown"
+	if _, blobs, err := controller.cfg.Builder.Build(t.Context(), in, rig.access); err == nil || blobs != nil {
+		t.Fatal("reused builder for unknown origin")
+	}
+}

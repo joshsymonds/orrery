@@ -42,6 +42,11 @@ type ExecutorConfig struct {
 
 // NewExecutor binds the dormant Controller without admitting or retrying work.
 func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
+	binder := fleet.LocalBinder{}
+	return newExecutor(cfg, binder, NewBuilder(SourceConfig{Binder: binder, Snapshots: fleet.LocalResolver{}}))
+}
+
+func newExecutor(cfg ExecutorConfig, binder fleet.Binder, builder Builder) (*JournalController, error) {
 	if cfg.Journal == nil || cfg.Authority == nil || cfg.BootstrapBusy == nil ||
 		!filepath.IsAbs(cfg.HelperExecutable) ||
 		privateDirectory(cfg.PrivateRoot, false) != nil {
@@ -71,7 +76,6 @@ func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
 	if cfg.Publish != nil {
 		journal = publishingJournal{journal, state, cfg.Publish}
 	}
-	binder := fleet.LocalBinder{}
 	return NewController(
 		ControllerConfig{
 			Hooks:       cfg.Hooks,
@@ -81,7 +85,7 @@ func NewExecutor(cfg ExecutorConfig) (*JournalController, error) {
 			Authority:   cfg.Authority,
 			Destruction: cfg.Destruction,
 			State:       state,
-			Builder:     NewBuilder(SourceConfig{Binder: binder, Snapshots: fleet.LocalResolver{}}),
+			Builder:     builder,
 			Links:       links,
 			Returns:     NewResultStore(filepath.Join(cfg.PrivateRoot, "returns")),
 		},

@@ -41,7 +41,13 @@ func FleetTransportFactory(
 		cfg := config
 		cfg.Hooks, cfg.Journal, cfg.Authority, cfg.Destruction = ports.Hooks, ports.Store, ports.Site, ports.Provider.Destruction
 		cfg.Owner, cfg.LocalSession, cfg.Publish = ports.Owner, nil, dispatch.publish
-		controller, err := ft.NewExecutor(cfg)
+		work, ok := ports.Work.(interface {
+			sourceBuilder() ft.BindingBuilder
+		})
+		if !ok {
+			return nil, fleet.ErrRulingsUnavailable
+		}
+		controller, err := ft.NewManagedExecutor(cfg, ports.Work, work.sourceBuilder())
 		if err != nil {
 			return nil, fmt.Errorf("bind managed executor: %w", err)
 		}
