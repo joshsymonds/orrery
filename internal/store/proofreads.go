@@ -68,6 +68,8 @@ func (s *Store) ReadProofs(
 		return nil, fmt.Errorf("begin proof read: %w", err)
 	}
 	view := proofView{proofReadConfig: s.proofReads, tx: tx, q: sqlcgen.New(tx), access: access, req: req}
+	ctx, release := s.bindProofTx(ctx, tx)
+	defer release()
 	page, err := view.read(ctx)
 	if err != nil {
 		return nil, errors.Join(err, tx.Rollback())
@@ -665,6 +667,8 @@ func (s *Store) AuthorizeProofArtifact(ctx context.Context, access proof.Access,
 		return fmt.Errorf("begin output guard: %w", err)
 	}
 	v := proofView{proofReadConfig: s.proofReads, tx: tx, q: sqlcgen.New(tx), access: access}
+	ctx, release := s.bindProofTx(ctx, tx)
+	defer release()
 	if err = v.guard(ctx, key); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}

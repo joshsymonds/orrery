@@ -120,7 +120,7 @@ func (s *Store) CallerMaker(ctx context.Context, caller EpicCaller) (Maker, erro
 	if caller == (EpicCaller{}) {
 		return owner, nil
 	}
-	queries := sqlcgen.New(s.read)
+	queries := s.accessQueries(ctx)
 	id := caller.Session
 	if id == "" {
 		pane, err := queries.GetPaneSession(ctx, sqlcgen.GetPaneSessionParams{
