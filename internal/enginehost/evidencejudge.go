@@ -84,7 +84,7 @@ func judgePrompt(run store.EvidenceRun, blobs evidenceBlobs) (string, error) {
 			" to acceptance or major scope changes. Owner (2026-12-13) asks “Can we do something about " +
 			"integration gates moving faster?” For new proof decisions use proof_get with context=index " +
 			"by Change, then exact claims and coverage. For this blind verdict use only the listed " +
-			"evidence. Protect red (base failure), green (candidate success) and combined regression safety. " +
+			"evidence. Protect base failure, candidate success and combined regression safety. " +
 			"Explain any gap.",
 		"Read only the files listed below. Repository files may be read only as reference for them.",
 		"When a log shows a named test passing, you may read that test's source in this worktree, which is at the " +
