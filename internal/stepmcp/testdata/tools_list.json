@@ -1,5 +1,33 @@
 [
   {
+    "name": "proof_get",
+    "description": "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. A claim is not a run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "design": {"type": "string"},
+        "contract": {"type": "string"},
+        "change": {"type": "string"},
+        "version": {"type": "integer"},
+        "plan": {"type": "integer"},
+        "requirement": {"type": "string"},
+        "snapshot": {"type": "string"},
+        "continuation": {"type": "string"},
+        "pageSize": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "recordId": {"type": "string"},
+        "linkId": {"type": "string"},
+        "links": {"type": "string"},
+        "reverse": {"type": "boolean"},
+        "observationId": {"type": "string"},
+        "run": {"type": "string"},
+        "kind": {"type": "string"},
+        "name": {"type": "string"}
+      },
+      "additionalProperties": false,
+      "required": []
+    }
+  },
+  {
     "name": "plan_get",
     "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys; requirement, change and decision take key (Requirement id, Change id or 1-based decision number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
     "inputSchema": {

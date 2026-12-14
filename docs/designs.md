@@ -86,6 +86,20 @@ Read the owner's two baselines separately. Request `plan_get` with `part: "owner
 
 For the exact evidence a judge used, find the `judge` decision in `orrery plan history --contract ID`. Copy its `version`, `plan` and `snapshot` into `orrery plan proof --contract ID --version N --plan N --snapshot ID`. The snapshot selects the immutable judgement and citations as filed, even if fresh evidence has since arrived for the same releases. The same selector is available to `plan get`, `plan history`, `Delivery.Get` and `plan_get` (`snapshot`).
 
+### Trace a claim to a run
+
+`plan proof` shows Delivery’s evidence. `plan trace` and [proof_get](engine-protocol.md#proof_get) inspect the underlying proof records. An obligation states the **claim**, even if nothing ran. An attempt identifies the **run**; its observation says what actually happened. Follow links to see which decision used it for which consumer. A successful exit alone does not establish the claim.
+
+Start with one index page. Substitute its snapshot and cursor to continue, or use its snapshot and a record id to inspect detail. Repeat the original scope, including any Requirement filter. Use `--link-id` for an exact edge and follow `supersedesIds` with `--record-id` for history. Use output keys from an observation only when you need the bytes.
+
+```sh
+orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --page-size 10
+orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --page-size 10 --snapshot s1 --continuation c1
+orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --snapshot s1 --record-id obs
+orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --snapshot s1 --links obs --reverse
+orrery plan trace --contract archive --version 3 --plan 4 --requirement R1 --snapshot s1 --observation-id obs --run run1 --kind artifact --name results.json
+```
+
 ## 7. Combined verification
 
 A Change release is evidence about one part. Verify the agreement against the **delivered combination**. For each canonical Requirement inspect its claim, conclusion, accountable Change, contributors and runs. Each proof identifies the Change, task where applicable, Requirement, agreement version, Plan, revision, target, specification, phase, verdict and reason. Read `applicable` and `inapplicable_reason`: a historical green result can describe different code, a different check or the wrong target. Retain it for audit without counting it as current proof.

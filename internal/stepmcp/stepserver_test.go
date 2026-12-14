@@ -31,6 +31,7 @@ func stepToolNames() []string {
 		"machine_now",
 		"plan_decide",
 		"plan_get",
+		"proof_get",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -194,7 +195,7 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 	}
 	for _, name := range []string{
 		"step_start", "evidence_capture", "step_status", "step_result", "step_check", "step_list", "change_get",
-		"evidence_get", "evidence_list", "plan_get", "plan_decide",
+		"evidence_get", "evidence_list", "plan_get", "plan_decide", "proof_get",
 	} {
 		if !strings.Contains(step, name) {
 			t.Errorf("step instructions do not name %s", name)

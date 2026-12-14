@@ -6,6 +6,8 @@ This file explains how to work on orrery as the tree stands: the dev shell, the 
 
 Read [Design, agreement and delivery](docs/designs.md) before changing how work starts, recovers or completes. Follow a Change back to the canonical Requirement with `orrery plan proof --change ID --requirement R2`. Use `orrery plan history --contract ID` to distinguish owner decisions from delegated revisions. `orrery change get ID` shows the local execution.
 
+Use `orrery plan trace --change ID --requirement R2` or `proof_get` with `{"change":"ID","requirement":"R2"}` to [trace a claim to a run](docs/designs.md#trace-a-claim-to-a-run). Test the generated [Proofs.Get](proto/orrery/v1/proofs.proto) transport with scoped pages and refused reads. Keep the CLI, both MCP tables, web and Android on the same inspection protocol.
+
 Keep [Delivery](proto/orrery/v1/delivery.proto) consistent across the daemon, public Connect service, CLI, MCP tools and clients. A Change is still called `Epic` in existing protobuf and store identifiers. Keep those wire spellings and historical records intact. Exercise rejection of a stale decision and failure during a multi-Change start: neither may leave a partial start. Check a restart with a held dependent and a replan with a shipped member. Verify the combined result against the actual delivered revisions, including a stale-proof case.
 
 ## Dev shell

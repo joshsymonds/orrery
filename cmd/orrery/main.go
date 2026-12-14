@@ -137,6 +137,10 @@ subcommands:
   plan get|proof|history (--design ID | --contract ID | --change ID) [--version N] [--plan N] [--requirement ID] [--snapshot ID]
                                                 print the linked agreement and graph, proof, or decisions as JSON;
                                                 --snapshot selects the exact judgment from plan history
+  plan trace (--design ID | --contract ID [--version N] [--plan N] | --change ID) [--requirement ID]
+             [--snapshot ID] [--continuation TOKEN] [--page-size N]
+             [--record-id ID | --link-id ID | --links ID [--reverse] | --observation-id ID --run ID --kind log|stderr|artifact [--name NAME]]
+                                                read one proof index page or exact detail as JSON
   plan decide [--url URL --device ID] FILE|-    submit DeliveryDecideRequest JSON from FILE or stdin, including
                                                 contract, version, plan, pendingSeq, reason and action (plan, begin,
                                                 revise, ask, accept, reject or judge). Sessions use the daemon;
@@ -823,6 +827,10 @@ func runDelivery(
 	client := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
 	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
 	if name == planName {
+		if len(args) > 0 && args[0] == "trace" {
+			proofs := orreryv1connect.NewProofsClient(client, cli.SessionBaseURL, caller)
+			return proofTrace(ctx, proofs, args[1:], stdout)
+		}
 		delivery := orreryv1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
 		return planCommand(ctx, delivery, args, stdin, stdout, "")
 	}

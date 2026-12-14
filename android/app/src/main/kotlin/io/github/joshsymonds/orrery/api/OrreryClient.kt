@@ -160,6 +160,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
@@ -1427,6 +1430,7 @@ class OrreryClient(
         val sessions = SessionsClient(protocol)
         val contracts = ContractsClient(protocol)
         val delivery = DeliveryClient(protocol)
+        val proofs = ProofsClient(protocol)
         val epics = EpicsClient(protocol)
         val designs = DesignsClient(protocol)
         val evidence = EvidenceClient(protocol)
@@ -1856,6 +1860,10 @@ class OrreryClient(
             stage = response.toContractStageRow(),
         )
     }
+
+    /** Return one page, preserving the snapshot, continuation and any refusal code. */
+    fun proofs(request: ProofsGetRequest): ProofsGetResponse =
+        call(write = false) { standard.proofs.get(request, CLIENT_HEADERS) }
 
     /** Read the same agreement from a Change or a contract, optionally at a recorded Plan. */
     fun delivery(request: DeliveryGetRequest): DeliveryRecord? = notFoundAsNull {
