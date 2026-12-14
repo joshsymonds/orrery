@@ -228,6 +228,10 @@ set -m
 command=$!
 echo "$unit $command" >>"$FAKE_ROOT/scopes"
 trap 'kill -QUIT -- "-$command" 2>/dev/null' QUIT
+# The two signal fixtures rendezvous with this manager before publishing their pid.
+if [ -p "$FAKE_ROOT/forward-ready" ]; then
+    printf '%s %s %s\n' "$unit" "$command" "$(trap -p QUIT)" >"$FAKE_ROOT/forward-ready" || exit 1
+fi
 waited=0
 while :; do
     waited=0
@@ -245,7 +249,9 @@ case "$*" in
         unit="${unit%.scope}"
         echo "$unit" >>"$FAKE_ROOT/stops"
         pid="$(awk -v u="$unit" '$1 == u { print $2 }' "$FAKE_ROOT/scopes")"
-        [ -z "$pid" ] || kill -TERM -- "-$pid" 2>/dev/null
+        if [ -n "$pid" ] && kill -TERM -- "-$pid" 2>/dev/null; then
+            echo "$unit $pid" >>"$FAKE_ROOT/signalled" || exit 1
+        fi
         exit 0
         ;;
     *) exit 1 ;;
@@ -976,6 +982,16 @@ rm -f "$root/box-down"
 echo go >"$root/talk-hold"
 expect "the run on a box that went away ends on its own" box_idle
 
+# Read the manager's installed trap and check that its registered scope owns this child.
+# Only then can the command announce readiness to the test.
+await_forwarding=$(cat <<'EOF'
+read -r unit group handler <"$FAKE_ROOT/forward-ready" || exit 1
+[[ $handler == *'kill -QUIT'* ]] || exit 1
+[[ $group == "$(awk '{print $5}' /proc/$$/stat)" ]] || exit 1
+grep -Fx "$unit $group" "$FAKE_ROOT/scopes" >"$FAKE_ROOT/child-scope" || exit 1
+EOF
+)
+
 # long: a command that says it started, records its pid, and runs until it is stopped.
 long=$(cat <<'EOF'
 echo "$$" >"$FAKE_ROOT/long-pid"
@@ -986,7 +1002,7 @@ EOF
 long_run() {
     rm -f "$root/long-pid"
     spawn "$root/out" "$root/err" "$work" scripts/gate-remote.sh bash -c "$long"
-    appears "$root/long-pid"
+    appears "$root/long-pid" '^[0-9]+$'
 }
 # hold_clock: stops the fake clock until release_clock, so a run's reconnects wait, neither giving up nor going on, while
 # the test waits for the run to start on the box. hold-clock runs as a process of its own, so no run inherits its lock.
@@ -1018,15 +1034,24 @@ runner_pid() {
 echo keep >"$root/drop-run"
 rm -f "$root/stops"
 hold_clock
-long_run
+mkfifo "$root/forward-ready"
+long="$await_forwarding"$'\n'"$long" long_run
+uncollected=$(<"$root/long-pid")
+read -r unit group <"$root/child-scope"
+rm "$root/forward-ready" "$root/child-scope"
 release_clock
 rc=""
 ends "$spawned"
 rm "$root/drop-run"
 expect "a run that could not be collected ends with 75" test "${rc:-none}" = 75
 expect_line "$root/err" '^gate-remote: lost the connection to orrery@fake-box after the command started and could not collect the run within 2s; environment result, not a test failure \(exit 75\)$' "a run that could not be collected says so"
-expect "a run that could not be collected is stopped on the box" gone "$(cat "$root/long-pid")"
-expect "the scope of a run that could not be collected is stopped" test -s "$root/stops"
+expect "the scope of a run that could not be collected is stopped" grep -Fxq "$unit" "$root/stops"
+# A no-block stop returns before the group has exited. Observe successful delivery to this
+# scope, then both exits, before checking the child's process state.
+appears "$root/signalled" "^$unit $group$"
+waitpid -e "$group" "$uncollected"
+pass "failed collection: scoped TERM and exit of leader and child before gone check"
+expect "a run that could not be collected is stopped on the box" gone "$uncollected"
 expect "nothing of a run that could not be collected is left on the box" box_idle
 
 # The run's runner is killed on the box, so the run never records an exit: 75, saying so, and what is left of the run
@@ -1070,8 +1095,11 @@ EOF
 rm -f "$root/long-pid"
 # The script starts with QUIT at its default, as the holder starts it: a job of this shell would begin with QUIT ignored,
 # and the script could not trap it.
-spawn "$root/out" "$root/err" "$work" env --default-signal=QUIT scripts/gate-remote.sh bash -c "$dumping"
-appears "$root/long-pid"
+mkfifo "$root/forward-ready"
+spawn "$root/out" "$root/err" "$work" env --default-signal=QUIT scripts/gate-remote.sh bash -c "$await_forwarding"$'\n'"$dumping"
+appears "$root/long-pid" '^[0-9]+$'
+expect "QUIT: scope registered and forwarding trap ready before child announced readiness" test -s "$root/child-scope"
+rm "$root/forward-ready" "$root/child-scope"
 kill -QUIT -- "-$spawned"
 rc=""
 ends "$spawned"
