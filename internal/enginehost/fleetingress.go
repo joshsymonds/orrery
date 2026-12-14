@@ -28,6 +28,7 @@ type FleetIngress struct {
 	Binder     fleet.Binder
 	Reoffer    func(context.Context, FleetRetry) (fleet.AttemptFence, error)
 	Background PoolCommands
+	Transport  FleetTransport // only the restored cutover path, never a legacy runner
 }
 
 // Ruled selects admission even if a dependency is missing.
@@ -54,6 +55,7 @@ type FleetInvocation struct {
 	Arrived                                            time.Time
 	Limit                                              time.Duration
 	Release                                            *store.EpicReleaseStep
+	Material                                           FleetMaterial
 }
 
 // FleetProvenance is trusted installation data, not supplied by an RPC. For
@@ -63,6 +65,7 @@ type FleetProvenance struct {
 	Routes                  []grants.Route // trusted execution adapters, never the project routes
 	Arrived                 time.Time
 	Restartable, Privileged bool
+	Verified                FleetMaterial // re-resolved against the stored occurrence, not caller assertions
 }
 
 // FleetRetry asks the shared fence owner for proof of a safe reoffer, not a
@@ -80,6 +83,9 @@ var ErrFleetRoute = errors.New("no supported fleet execution route")
 func ingressOf(pools PoolCommands) *FleetIngress {
 	if q, ok := pools.(*commandQueue); ok {
 		return ingressOf(q.PoolCommands)
+	}
+	if managed, ok := pools.(*fleetCommandPool); ok {
+		return managed.FleetIngress
 	}
 	if ingress, ok := pools.(*FleetIngress); ok {
 		return ingress
