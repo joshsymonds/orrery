@@ -339,6 +339,7 @@ type CommandRun struct {
 	StdoutFrom   int64
 	StderrFrom   int64
 	Ended        sql.NullInt64
+	SourceStamp  string
 }
 
 type Contract struct {

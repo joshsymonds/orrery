@@ -273,7 +273,7 @@ func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epi
 // measuredPointer returns the Watch section's line that points to the measured run times of project's commands.
 func measuredPointer(project string) string {
 	return fmt.Sprintf("Measured run times: the command_metrics tool, with a command's argv and project %q, gives its "+
-		"newest runs in this repository, newest first, with how each ended and how long it ran.", project)
+		"newest runs in this repository, newest first, with how each ended and how long it ran. ", project) + writerHistoryHint
 }
 
 // bulleted returns each line of lines prefixed with `- `.

@@ -3235,7 +3235,7 @@ RETURNING id;
 
 -- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = sqlc.arg(machine), grant_id = sqlc.arg(grant_id),
-    holder = sqlc.arg(holder), launched = sqlc.arg(launched)
+    holder = sqlc.arg(holder), launched = sqlc.arg(launched), source_stamp = sqlc.arg(source_stamp)
 WHERE id = sqlc.arg(id);
 
 -- name: RecordCommandEnd :execrows

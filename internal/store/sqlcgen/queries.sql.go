@@ -533,7 +533,7 @@ func (q *Queries) CloseDueResumesOf(ctx context.Context, arg CloseDueResumesOfPa
 }
 
 const commandRunByID = `-- name: CommandRunByID :one
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE id = ?
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE id = ?
 `
 
 func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, error) {
@@ -562,6 +562,7 @@ func (q *Queries) CommandRunByID(ctx context.Context, id int64) (CommandRun, err
 		&i.StdoutFrom,
 		&i.StderrFrom,
 		&i.Ended,
+		&i.SourceStamp,
 	)
 	return i, err
 }
@@ -20326,7 +20327,7 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 }
 
 const openCommandRuns = `-- name: OpenCommandRuns :many
-SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended FROM command_runs WHERE state <> 'ended' ORDER BY created, id
+SELECT id, caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine, launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, source_stamp FROM command_runs WHERE state <> 'ended' ORDER BY created, id
 `
 
 func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
@@ -20361,6 +20362,7 @@ func (q *Queries) OpenCommandRuns(ctx context.Context) ([]CommandRun, error) {
 			&i.StdoutFrom,
 			&i.StderrFrom,
 			&i.Ended,
+			&i.SourceStamp,
 		); err != nil {
 			return nil, err
 		}
@@ -20638,16 +20640,17 @@ func (q *Queries) RecordCommandEnd(ctx context.Context, arg RecordCommandEndPara
 
 const recordCommandLaunch = `-- name: RecordCommandLaunch :execrows
 UPDATE command_runs SET state = 'running', machine = ?1, grant_id = ?2,
-    holder = ?3, launched = ?4
-WHERE id = ?5
+    holder = ?3, launched = ?4, source_stamp = ?5
+WHERE id = ?6
 `
 
 type RecordCommandLaunchParams struct {
-	Machine  string
-	GrantID  string
-	Holder   string
-	Launched sql.NullInt64
-	ID       int64
+	Machine     string
+	GrantID     string
+	Holder      string
+	Launched    sql.NullInt64
+	SourceStamp string
+	ID          int64
 }
 
 func (q *Queries) RecordCommandLaunch(ctx context.Context, arg RecordCommandLaunchParams) (int64, error) {
@@ -20656,6 +20659,7 @@ func (q *Queries) RecordCommandLaunch(ctx context.Context, arg RecordCommandLaun
 		arg.GrantID,
 		arg.Holder,
 		arg.Launched,
+		arg.SourceStamp,
 		arg.ID,
 	)
 	if err != nil {

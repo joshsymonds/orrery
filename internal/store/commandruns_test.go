@@ -191,3 +191,22 @@ func TestProcessRunCommandCountedBySize(t *testing.T) {
 		CPUUsec: 8_000_000, PeakBytes: 10, RunUsec: 4_000_000, Measured: true, Machine: "vermissian", Instance: "i-c",
 	})
 }
+
+func TestWriterCommandMigrationKeepsUnobservedRuns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, provider := storeAtVersion(t, 248)
+	run := queuedCommandRun()
+	id, err := s.AddCommandRun(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.UpTo(ctx, 250); err != nil {
+		t.Fatal(err)
+	}
+	run.ID = id
+	got, err := s.CommandRunByID(ctx, id)
+	if err != nil || !reflect.DeepEqual(got, run) {
+		t.Fatalf("after migration got %+v, %v, want %+v", got, err, run)
+	}
+}
