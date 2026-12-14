@@ -17,6 +17,7 @@ import {
 import { createClients } from "../client";
 import { FakeInbox } from "../fakeinbox";
 import { Delivery } from "../gen/orrery/v1/delivery_pb";
+import { Proofs } from "../gen/orrery/v1/proofs_pb";
 import { Contracts } from "../gen/orrery/v1/contracts_pb";
 import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
 import {
@@ -309,6 +310,9 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
           frame = await awaitWake(wakers, request.id, context.signal);
         }
       },
+    });
+    router.service(Proofs, {
+      get: () => { throw notFound("No proof trace for this historical record"); },
     });
     router.service(Delivery, {
       get: () => { throw notFound("No delivery for this historical record"); },

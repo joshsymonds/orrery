@@ -84,6 +84,7 @@ func TestStepPlanToolsReachDeliveryWithTheRealCaller(t *testing.T) {
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
 	for i, tc := range []struct{ name, args, rpc string }{
+		{"proof_get", `{"change":"api"}`, "/orrery.v1.Proofs/Get"},
 		{"plan_get", `{"change":"api"}`, "/orrery.v1.Delivery/Get"},
 		{"plan_decide", `{"contract":"a","action":"judge","version":2,"plan":4,"reason":"combined proof","snapshot":"tip","verdicts":[{"requirement":"R2","verdict":"holds","reason":"passes","runs":["proof"]}]}`, "/orrery.v1.Delivery/Decide"},
 	} {
