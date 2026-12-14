@@ -214,7 +214,7 @@ internal fun PaneListScreen(
     var useTarget by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<LlmAccount?>(null) }
     var useRefusal by remember(client, accounts?.defaultAccount, eligible, links, defaults) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    var data by remember(client) { mutableStateOf<TreeData?>(null) }
+    var data by remember(client) { mutableStateOf(state.held) }
     var failed by remember(client) { mutableStateOf(false) }
     // Whether this client's first answer has landed. A refresh the streams signal before it is that answer's read.
     var answered by remember(client) { mutableStateOf(false) }
@@ -364,7 +364,7 @@ internal fun PaneListScreen(
             }
             val loaded = data
             when {
-                failed -> DidNotAnswer(onTryNow = { generation++ })
+                failed && loaded == null -> DidNotAnswer(onTryNow = { generation++ })
                 loaded == null -> Text(
                     "loading…",
                     color = OrreryTokens.Ink.three,
@@ -614,33 +614,17 @@ private fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
 
 /** Where a read draws each conversation, in the inbox and in the archived view, without the open entry's hold. */
 private fun spotsOfRead(data: TreeData): Map<String, Placed> = spotsOf(
-    inboxTree(
-        data.panes,
-        data.archived,
-        data.epics,
-        data.details,
-        data.contracts,
-        data.host,
-        TreeView.INBOX,
-        data.designs,
-        data.hosts,
-        data.records,
-        data.lefts,
-    ),
-    inboxTree(
-        data.panes,
-        data.archived,
-        data.epics,
-        data.details,
-        data.contracts,
-        data.host,
-        TreeView.ARCHIVED,
-        data.designs,
-        data.hosts,
-        data.records,
-        data.lefts,
-    ),
+    data.listProjects(TreeView.INBOX),
+    data.listProjects(TreeView.ARCHIVED),
 )
+
+/** Only conversation rows belong in the inbox. Project pages and Archived retain the full tree. */
+internal fun TreeData.listProjects(view: TreeView, now: Long = 0L): List<Project> =
+    if (view == TreeView.INBOX) {
+        inboxTree(panes, archived, emptyList(), emptyMap(), emptyList(), host, view, hosts = hosts, nowSeconds = now)
+    } else {
+        inboxTree(panes, archived, epics, details, contracts, host, view, designs, hosts, records, lefts, now)
+    }
 
 /**
  * The read with [held]'s conversation drawn in its tree place: unarchived and not ended, as it was before the answer
@@ -737,20 +721,7 @@ private fun InboxBody(
 ) {
     val projects = remember(data, state.view, state.heldKey, now) {
         val drawn = if (state.view == TreeView.INBOX) data.holding(state.heldKey) else data
-        inboxTree(
-            drawn.panes,
-            drawn.archived,
-            drawn.epics,
-            drawn.details,
-            drawn.contracts,
-            drawn.host,
-            state.view,
-            drawn.designs,
-            drawn.hosts,
-            drawn.records,
-            drawn.lefts,
-            nowSeconds = now,
-        )
+        drawn.listProjects(state.view, now)
     }
     // The rows and ended lines drawn with a mark: a move lands in a place drawn here, or behind a shut ended line.
     val markedRows = marking.values.filter { drawnAt(it.to, state) }.mapTo(HashSet()) { it.key }
@@ -950,7 +921,7 @@ private fun NothingMatches(words: String) {
     ) {
         Text("Nothing matches “$words”.", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
         Text(
-            "Search looks at titles, directories, hosts, states, and the names of Changes and contracts.",
+            "Search looks at titles, directories, hosts, and states.",
             style = OrreryTokens.Type.small,
             color = OrreryTokens.Ink.three,
         )

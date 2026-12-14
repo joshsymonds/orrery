@@ -140,14 +140,20 @@ class InboxDroidDesignRecordsTest {
 
     private fun setScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
+        // Exercise the full project rows separately from the conversation-only inbox.
+        val data = kotlinx.coroutines.runBlocking { checkNotNull(readTree(client, null)) }
+        val projects = with(data) {
+            inboxTree(panes, archived, epics, details, contracts, host, TreeView.INBOX, designs, hosts, records, lefts, NOW)
+        }
+        val opener = TreeOpener({}, { pane, subject -> openedSheet = pane to subject }, {}, {}, {})
         composeRule.setContent {
-            PaneListScreen(
-                client = client,
-                onOpenPane = {},
-                onStartedSession = {},
-                onOpenSettings = {},
-                onOpenSheet = { pane, subject -> openedSheet = pane to subject },
-                now = { NOW },
+            ConvoRowItem(
+                convo = projects.single().convos.single(),
+                now = NOW,
+                foldOpen = false,
+                onFold = {},
+                onOpen = { key -> treeOpeningOf(key, projects, epicOfStepOf(data))?.let(opener::open) },
+                onLongPress = {},
             )
         }
     }

@@ -7,6 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
+import type { Address } from "./router";
 import { createClients, createTransport } from "./client";
 import { epicsView, type EpicsView } from "./epics";
 import { accepting, carried, clientsOver, FakeInbox, inboxSendPath, sentJson } from "./fakeinbox";
@@ -230,7 +231,7 @@ function until(signal: AbortSignal, check: () => boolean, what: string): Promise
 // the DOM removed when the test ends, or as soon as the test's signal aborts first.
 async function withApp(
   signal: AbortSignal,
-  props: { rows: Row[]; epics?: EpicsView },
+  props: { rows: Row[]; epics?: EpicsView; address?: Address },
   check: (container: HTMLElement, fake: FakeServer) => Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
@@ -247,7 +248,7 @@ async function withApp(
   });
   try {
     await act(() => {
-      render(<App rows={props.rows} now={now} clients={fake.clients} epics={props.epics} />, container);
+      render(<App rows={props.rows} now={now} clients={fake.clients} epics={props.epics} address={props.address} />, container);
     });
     await check(container, fake);
   } finally {
@@ -264,10 +265,6 @@ function composer(container: HTMLElement): HTMLTextAreaElement {
 // headWord is the word of the state line the cursor's dock draws for the cursor's row.
 function headWord(container: HTMLElement): string {
   return container.querySelector('[aria-label="reader"] .send > div:not([hidden]) .statebar .word')?.textContent ?? "";
-}
-
-function cursorKey(container: HTMLElement): string | null {
-  return container.querySelector(".row.cur")?.getAttribute("data-key") ?? null;
 }
 
 // queueTexts is the text of each message in the cursor's queue above its box, oldest first, without its tag.
@@ -396,9 +393,8 @@ test("EscapeInterrupt: Escape on a working pane marks no interrupt, so its line 
   }));
 
 test("EscapeInterrupt: Escape in a step's box calls neither Control.Interrupt nor Control.Withdraw", (t) =>
-  withApp(t.signal, { rows: [], epics: oneEpic() }, async (container, fake) => {
-    await press("j");
-    assert.equal(cursorKey(container), "step:s1");
+  withApp(t.signal, { rows: [], epics: oneEpic(), address: { view: "inbox", entry: { kind: "step", id: "s1" } } }, async (container, fake) => {
+    assert.equal(container.querySelector(".title-row .crumb.here")?.textContent, "s1");
     await press("i");
     const box = composer(container);
     assert.equal(document.activeElement === box, true);

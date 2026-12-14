@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { emptyBook, listAlerts } from "./alertbook";
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { EpicSchema, EpicStepSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
@@ -195,7 +195,7 @@ function cardItems(epic: string): object[] {
 function show(container: HTMLElement, clients: Clients, setup: Setup, reports: Report[]): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={setup.rows ?? []}
         now={now}
         clients={clients}

@@ -6,7 +6,7 @@ import { ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createTransport } from "./client";
 import {
   type Design,
@@ -249,7 +249,7 @@ async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Prom
   const draw = (designs: Design[]) =>
     act(() => {
       render(
-        <App
+        <ProjectTreeApp
           rows={over.rows ?? [tideRow]}
           now={now}
           clients={clients}

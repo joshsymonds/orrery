@@ -100,7 +100,7 @@ function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): F
       if (path === panesListPath) {
         return json(panesBody);
       }
-      if (path === sessionsListPath) {
+      if (path === sessionsListPath || path === "/orrery.v1.Sessions/ListHeadless") {
         return json({ sessions: [], seq: "0" });
       }
       if (path === epicsListPath) {
@@ -613,7 +613,7 @@ async function clickEpicNotice(
   epic: Epic,
   block = "",
 ): Promise<void> {
-  await until(signal, () => lineDrawn(root, epicKeyOf(asking)), "the epics the list holds");
+  await until(signal, () => lineDrawn(root, apiRow), "the loaded inbox");
   const title = `${epic.slug} needs you`;
   sendItem(server, alertMessage(noticeIdOf(epic), `epic:${epic.id}`, title, { block }));
   await until(signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
@@ -629,7 +629,7 @@ test("NoticeStack: a question notice opens its epic at its Now section, with the
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["now"]);
       assert.equal(pageCrumb(root), asking.slug);
-      assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor is not on the epic");
+      assert.ok(window.location.hash.includes(encodeURIComponent(asking.id)));
       assert.equal(
         root.querySelector('[aria-label="Change"] section.now .ask .opts > .opt') !== null,
         true,
@@ -666,7 +666,7 @@ test("EpicReport: NoticeStack: a report notice for an epic under ended earlier o
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["report"]);
       assert.equal(pageCrumb(root), shipped.slug);
-      assert.equal(isCursored(root, epicKeyOf(shipped)), true, "the cursor is not on the epic");
+      assert.ok(window.location.hash.includes(encodeURIComponent(shipped.id)));
     },
     landingFixtures,
   ));
@@ -690,7 +690,7 @@ test("NoticeStack: a notice with no block opens its ended earlier epic at the to
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["epic-page"]);
       assert.equal(pageCrumb(root), retired.slug);
-      assert.equal(isCursored(root, epicKeyOf(retired)), true, "the cursor is not on the epic");
+      assert.ok(window.location.hash.includes(encodeURIComponent(retired.id)));
     },
     landingFixtures,
   ));
@@ -699,9 +699,7 @@ test("NoticeStack: a notice for an epic the list does not hold moves the cursor 
   withPage(
     t.signal,
     async (root, server, scrolled) => {
-      await until(t.signal, () => lineDrawn(root, epicKeyOf(asking)), "the epics the list holds");
-      assert.equal(clickRow(root, epicKeyOf(asking)), true, "no line for the epic");
-      await until(t.signal, () => isCursored(root, epicKeyOf(asking)), "the cursor on the epic");
+      assert.ok(isCursored(root, apiRow));
       const title = "gone needs you";
       sendItem(server, alertMessage("gone", `epic:${widgetsRepo}/gone`, title, { block: "question" }));
       await until(t.signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
@@ -709,7 +707,7 @@ test("NoticeStack: a notice for an epic the list does not hold moves the cursor 
       await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
       sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
       await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
-      assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor left the epic");
+      assert.ok(isCursored(root, apiRow));
       assert.deepEqual(scrolled, []);
     },
     landingFixtures,

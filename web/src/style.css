@@ -378,6 +378,10 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 /* A project's name, as the inbox's project head draws it and a title row's project crumb draws it too. */
 .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-role-place); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
 .dir-head .path { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); }
+.dir-host { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; color: var(--o-ink-4); }
+.dir-host .host-label { max-width: 100%; }
+.dir-host .name { overflow: hidden; text-overflow: ellipsis; }
+.dir-host .heard { white-space: normal; }
 .dir-head .end { display: inline-flex; align-items: center; gap: var(--o-space-8); margin-left: auto; flex: none; color: var(--o-ink-3); }
 .dir-head .end .is-attention { color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
 /* What a project holds hangs from a line under its head: its sessions, then its epics, then what has ended. */

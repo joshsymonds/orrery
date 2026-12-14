@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
@@ -121,7 +121,7 @@ function setup(): Setup {
 function draw(container: HTMLElement, clients: Clients, next: Setup): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={next.rows}
         now={now}
         clients={clients}

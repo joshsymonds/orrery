@@ -3,6 +3,7 @@ package io.github.joshsymonds.orrery.ui
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -45,7 +46,7 @@ private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val CONTRACT_TITLE = "Synthetic contract title"
 /** The start of the accept bar's note while the contract's conversation has ended (round 8, design-convo-ended). */
 private const val ENDED_NOTE = "Its conversation has ended"
-private const val TREE_ROW_TAG = "hung:contract:$RECORD_ID"
+private const val PROJECT_ROW_TAG = "card-open:contract:$RECORD_ID"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -75,7 +76,7 @@ class ContractAddressTreeTest {
         server.close()
     }
 
-    /** The contract as the list holds it: proposed by [TREE_SESSION], the conversation the inbox tree hangs it under. */
+    /** The contract as the list holds it: proposed by [TREE_SESSION], the conversation that owns it. */
     private fun listed(): Contract = Contract.newBuilder()
         .setId(RECORD_ID)
         .setTitle(CONTRACT_TITLE)
@@ -107,10 +108,14 @@ class ContractAddressTreeTest {
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /** Opens the app on its inbox, with no screen asked for, so the tree is the first thing shown. */
+    /** Contracts open from the project page. */
     private fun launch(): ActivityController<MainActivity> {
         val intent = Intent(context, MainActivity::class.java)
-        return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+        return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also {
+            launched += it
+            awaitNode(hasText("alpha"))
+            composeRule.onNode(hasClickAction() and hasText("alpha")).performClick()
+        }
     }
 
     private fun awaitNode(matcher: SemanticsMatcher) {
@@ -142,16 +147,16 @@ class ContractAddressTreeTest {
         awaitNode(hasText(CONTRACT_TITLE))
     }
 
-    // Re-specified for round 8 (F1): a contract its conversation wrote opens from the tree as the phone sheet over that
+    // Re-specified for round 8 (F1): a contract its conversation wrote opens from the project as the phone sheet over that
     // conversation, not as the round 6 contract screen. Its rows take Talk controls while the conversation is live; back
     // first folds the sheet back to the conversation and then returns to the list.
     @Test
-    fun theTreeRowOpensTheContractAsTheSheetOverItsLiveConversationAndBackReturnsToTheList() {
+    fun theProjectRowOpensTheContractAsTheSheetOverItsLiveConversationAndBackReturnsToTheList() {
         serveSession(state = "waiting")
         val controller = launch()
-        awaitNode(hasTestTag(TREE_ROW_TAG))
+        awaitNode(hasTestTag(PROJECT_ROW_TAG))
 
-        composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
+        composeRule.onNodeWithTag(PROJECT_ROW_TAG, useUnmergedTree = true).performClick()
 
         awaitContractSheet()
         awaitNode(hasTestTag("contract-talk:R1"))
@@ -160,19 +165,19 @@ class ContractAddressTreeTest {
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNone(hasTestTag("sheet-body:contract:$RECORD_ID"))
         controller.get().onBackPressedDispatcher.onBackPressed()
-        awaitNode(hasTestTag(TREE_ROW_TAG))
+        awaitNode(hasTestTag(PROJECT_ROW_TAG))
         awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
     }
 
     // Re-specified for round 8 (F1): a stopped conversation's contract opens as its sheet with no row controls. The round
     // 6 screen's no-live line is not part of the round 8 page.
     @Test
-    fun aStoppedConversationsTreeRowOpensTheContractSheetWithNoRowControls() {
+    fun aStoppedConversationsProjectRowOpensTheContractSheetWithNoRowControls() {
         serveSession(state = "stopped")
         launch()
-        awaitNode(hasTestTag(TREE_ROW_TAG))
+        awaitNode(hasTestTag(PROJECT_ROW_TAG))
 
-        composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
+        composeRule.onNodeWithTag(PROJECT_ROW_TAG, useUnmergedTree = true).performClick()
 
         awaitContractSheet()
         awaitNode(hasText(ENDED_NOTE, substring = true))
@@ -185,8 +190,8 @@ class ContractAddressTreeTest {
     fun aRowsTalkControlFoldsTheSheetBackToItsConversationWithTheAboutSet() {
         serveSession(state = "waiting")
         val controller = launch()
-        awaitNode(hasTestTag(TREE_ROW_TAG))
-        composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
+        awaitNode(hasTestTag(PROJECT_ROW_TAG))
+        composeRule.onNodeWithTag(PROJECT_ROW_TAG, useUnmergedTree = true).performClick()
         awaitContractSheet()
         awaitNode(hasTestTag("contract-talk:R1"))
 
@@ -196,6 +201,6 @@ class ContractAddressTreeTest {
         awaitNode(hasText("about synthetic-contract R1", substring = true))
         awaitNone(hasTestTag("sheet-body:contract:$RECORD_ID"))
         controller.get().onBackPressedDispatcher.onBackPressed()
-        awaitNode(hasTestTag(TREE_ROW_TAG))
+        awaitNode(hasTestTag(PROJECT_ROW_TAG))
     }
 }

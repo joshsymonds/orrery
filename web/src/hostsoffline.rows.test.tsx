@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, type EpicStep, EpicStepSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
@@ -138,7 +138,7 @@ async function drawn(
   const host = status(drawing.heardAgo);
   const draw = async (at: number) => {
     await act(() => {
-      render(<App rows={drawing.rows} now={at} clients={transport} host={host} epics={drawing.epics} />, container);
+      render(<ProjectTreeApp rows={drawing.rows} now={at} clients={transport} host={host} epics={drawing.epics} />, container);
     });
   };
   try {

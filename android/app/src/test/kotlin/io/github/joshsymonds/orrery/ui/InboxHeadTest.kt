@@ -63,7 +63,7 @@ class InboxHeadTest {
         const val SETTINGS = "Settings"
 
         /** Every action of the head by its name, in round 6's order, with Hosts before Pools. */
-        val ACTIONS = listOf("Search sessions and Changes", "Notices", "Hosts", "Pools", SETTINGS, "New")
+        val ACTIONS = listOf("Search conversations", "Notices", "Hosts", "Pools", SETTINGS, "New")
 
         /** How far, in pixels, a bound may stray from the bar for rounding. */
         const val SLACK = 0.5f

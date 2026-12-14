@@ -362,6 +362,7 @@ internal fun PaneScreen(
     }
 
     val current = pane
+    ConversationWindowTitle(current?.label.orEmpty())
     val ask = current?.let(::paneAsk)
     val refresh: () -> Unit = { refreshRequests.trySend(Unit) }
     val unsent = unsentTexts(sentTexts, conversation?.items.orEmpty(), queued = emptyList())

@@ -7,7 +7,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { accepting, carried, FakeInbox } from "./fakeinbox";
@@ -412,7 +412,7 @@ function fixture(): Row[] {
 async function mount(container: HTMLElement, props: Props): Promise<void> {
   await act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={props.rows}
         now={props.now}
         clients={props.clients}
@@ -3058,7 +3058,7 @@ test("InboxTree: a folded project under the new chip says what waits in the whol
 
 test("InboxTree: a folded project under a search says what waits in the whole project, not what the search keeps", (t) =>
   withApp(t.signal, { rows: partlyNewRows(), host: treeHost }, async (container) => {
-    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and Changes"]') ?? container);
+    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search conversations"]') ?? container);
     await typeSearch(container, "fresh");
     await clickElement(dirCard(container, "api").querySelector(".fold") ?? container);
     assert.deepEqual(drawnKeys(dirCard(container, "api")), [], "the folded card draws no conversation");
@@ -3095,7 +3095,7 @@ test("InboxTree: the chips count what waits and what is new, narrow the tree, an
 
 test("InboxTree: search from the head's control or from /, matching words, closes on esc, and says when nothing matches", (t) =>
   withApp(t.signal, { rows: treeRows(), host: treeHost }, async (container) => {
-    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search sessions and Changes"]') ?? container);
+    await clickElement(container.querySelector<HTMLElement>('button[aria-label="Search conversations"]') ?? container);
     await typeSearch(container, "DOCS");
     assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["docs"]);
     assert.deepEqual(drawnKeys(container), ["c"], "a matching row keeps its project");

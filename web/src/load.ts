@@ -10,9 +10,10 @@ const panesUnavailable = "panes unavailable";
 // Sessions.ListHeadless leaves the rest, as a failed Sessions.List does; a failed Panes.List is reported and leaves
 // the sessions. seq is the store position Sessions.List reported with its sessions, where a later Events.Watch resumes.
 // panes are the panes the rows were built from, which a later loadConversations rebuilds the rows from.
+// Only a complete answer can establish that a conversation has gone away.
 export async function loadRows(
   clients: ReturnType<typeof createClients>,
-): Promise<{ rows: Row[]; error: string; seq: bigint; panes: Pane[] }> {
+): Promise<{ rows: Row[]; error: string; seq: bigint; panes: Pane[]; complete: boolean }> {
   const [panes, sessions, headless] = await Promise.allSettled([
     clients.panes.list({}),
     clients.sessions.list({}),
@@ -28,6 +29,7 @@ export async function loadRows(
     error: panes.status === "fulfilled" ? "" : panesUnavailable,
     seq: sessions.status === "fulfilled" ? sessions.value.seq : 0n,
     panes: listed,
+    complete: panes.status === "fulfilled" && sessions.status === "fulfilled" && headless.status === "fulfilled",
   };
 }
 

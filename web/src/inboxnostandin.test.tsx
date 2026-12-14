@@ -168,14 +168,11 @@ function standInLines(root: ParentNode): Element[] {
   );
 }
 
-test("InboxWebNoStandIn: an epic and a proposed contract whose conversation is not listed each draw as their own row in their project", (t) =>
+test("The inbox leaves out work without a listed conversation", (t) =>
   withApp(t.signal, ({ container }) => {
     const project = one(container, 'section.dir[aria-label="api"]');
-    const epic = one(project, '.dir-kids > .row.epic[data-key="epic:repo-a/alpha"]');
-    assert.equal(one(epic, ".title").textContent, "alpha", "the epic draws under its own name");
-    const contract = one(project, '.dir-kids > .row.epic.contract[data-key="contract:repo-a/delta"]');
-    assert.equal(one(contract, ".title").textContent, "delta", "the contract draws under its own name");
-    assertNone(project.querySelector(".steers"), "neither hangs under a conversation's row");
+    one(project, '[data-key="listed"]');
+    assertNone(project.querySelector(".epic, .contract, .steers"));
   }));
 
 test("InboxWebNoStandIn: the inbox and the Archived view each draw no line that says a conversation is not listed or archived, and no .standin element", (t) =>

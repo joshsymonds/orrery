@@ -217,7 +217,7 @@ class HostsDroidHostLabelTest {
     private fun stepRowTag(id: String): String = "step-row:$id"
 
     @Test
-    fun twoHostsInboxNamesEachCardsHostOnItsHeadOnceAndEachRowsHostInline() {
+    fun twoHostsInboxNamesEachCardsHostOnceAndOmitsWorkOnlyCards() {
         FakeOrreryServer().use { server ->
             serve(
                 server,
@@ -235,12 +235,12 @@ class HostsDroidHostLabelTest {
                 ),
             )
             setScreen(server)
-            awaitNode(hasTestTag(headTag(SERVING, BETA)))
+            awaitNode(hasTestTag(headTag(SERVING, ALPHA)))
 
             // Each card names its host once on its heading: the serving host's cards and a headless session's card.
             assertEquals(1, namedUnder(headTag(SERVING, ALPHA), SERVING))
             assertEquals(1, namedUnder(headTag(REMOTE, ALPHA), REMOTE))
-            assertEquals(1, namedUnder(headTag(SERVING, BETA), SERVING))
+            assertEquals(0, countNodes(hasTestTag(cardTag(SERVING, BETA))))
 
             // Each session row sits under the card of its own host: a pane's, and a headless session's, which keeps its host
             // and is not on the serving host's card for the same folder. An empty host reads as the serving one.
@@ -256,15 +256,8 @@ class HostsDroidHostLabelTest {
             assertEquals(0, namedUnder(convoTag("session:$REMOTE_HEADLESS"), REMOTE))
             assertEquals(0, namedUnder(convoTag("session:$EMPTY_HEADLESS"), SERVING))
 
-            // An epic names its own host on its row, not the serving host of the conversation that steers it.
-            assertEquals(1, namedUnder(hungTag("epic:$REMOTE_EPIC"), REMOTE))
-            assertEquals(0, namedUnder(hungTag("epic:$REMOTE_EPIC"), SERVING))
-            assertEquals(1, namedUnder(hungTag("epic:$SERVING_EPIC"), SERVING))
-
-            // Each step names its own host, and a step with none names the serving host.
-            assertEquals(1, namedUnder(stepTag(REMOTE_STEP), REMOTE))
-            assertEquals(1, namedUnder(stepTag(EMPTY_STEP), SERVING))
-            assertEquals(1, namedUnder(stepTag(SERVING_STEP), SERVING))
+            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$REMOTE_EPIC"))))
+            assertEquals(0, countNodes(hasTestTag(stepTag(REMOTE_STEP))))
         }
     }
 
@@ -293,7 +286,7 @@ class HostsDroidHostLabelTest {
     }
 
     @Test
-    fun oneHostInboxStillNamesTheServingHostOnEachCardHeadEpicRowAndStep() {
+    fun oneHostInboxNamesTheServingHostOnEachCardHead() {
         FakeOrreryServer().use { server ->
             serve(
                 server,
@@ -313,9 +306,9 @@ class HostsDroidHostLabelTest {
             awaitNode(hasTestTag(headTag(SERVING, ALPHA)))
 
             assertEquals(1, namedUnder(headTag(SERVING, ALPHA), SERVING))
-            assertEquals(1, namedUnder(hungTag("epic:$ONE_HOST_EPIC"), SERVING))
-            assertEquals(1, namedUnder(stepTag(EMPTY_STEP), SERVING))
-            assertEquals(1, namedUnder(stepTag(SERVING_STEP), SERVING))
+            assertEquals(0, namedUnder(hungTag("epic:$ONE_HOST_EPIC"), SERVING))
+            assertEquals(0, namedUnder(stepTag(EMPTY_STEP), SERVING))
+            assertEquals(0, namedUnder(stepTag(SERVING_STEP), SERVING))
             assertEquals(0, namedUnder(convoTag("pane:$SERVING:%1"), SERVING))
             assertEquals(0, namedUnder(convoTag("session:$EMPTY_HEADLESS"), SERVING))
         }

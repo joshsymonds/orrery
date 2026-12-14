@@ -7,7 +7,7 @@ import { create } from "@bufbuild/protobuf";
 import { render, type JSX } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
@@ -297,7 +297,7 @@ async function withApp(signal: AbortSignal, check: (container: HTMLElement) => v
   try {
     await act(() => {
       render(
-        <App rows={[tideRow]} now={now} clients={clients} seenClock={stillClock} contracts={[contract]} designs={[design]} />,
+        <ProjectTreeApp rows={[tideRow]} now={now} clients={clients} seenClock={stillClock} contracts={[contract]} designs={[design]} />,
         container,
       );
     });

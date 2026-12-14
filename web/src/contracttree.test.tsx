@@ -5,7 +5,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { contracts as contractList } from "./fixtures/contracts";
 import { tideProposed } from "./fixtures/contractrecords";
@@ -109,7 +109,7 @@ async function withApp(
   try {
     await act(() => {
       render(
-        <App
+        <ProjectTreeApp
           rows={setup.rows}
           now={now}
           clients={clients}

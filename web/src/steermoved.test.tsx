@@ -5,7 +5,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
@@ -163,7 +163,7 @@ function sessionAddress(id: string): Address {
 function draw(container: HTMLElement, clients: Clients, probe: Probe, setup: Setup): Promise<void> {
   return act(() => {
     render(
-      <App
+      <ProjectTreeApp
         rows={setup.rows}
         now={now}
         clients={clients}

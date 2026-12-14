@@ -6,7 +6,7 @@ import { Code } from "@connectrpc/connect";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { epicCallsOf } from "./card";
 import { createTransport } from "./client";
 import { ContractRecord } from "./contractrecord";
@@ -368,7 +368,7 @@ async function withPage(
 // withDesk draws the App over the design tide, holds its page, and runs check once the open question Q1 is drawn.
 function withDesk(t: TestContext, stage: Stage, check: (container: HTMLElement) => Promise<void>): Promise<void> {
   const app = (
-    <App rows={[tideRow]} now={now} clients={stage.clients} contracts={[]} designs={[tideOf()]} seenClock={stillClock} />
+    <ProjectTreeApp rows={[tideRow]} now={now} clients={stage.clients} contracts={[]} designs={[tideOf()]} seenClock={stillClock} />
   );
   return withPage(t, app, async (container) => {
     await press(required(container, '.list .design-tab[data-key="design:tide"]'));

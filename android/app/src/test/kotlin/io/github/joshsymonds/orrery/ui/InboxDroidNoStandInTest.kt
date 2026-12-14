@@ -212,15 +212,15 @@ class InboxDroidNoStandInTest {
     }
 
     @Test
-    fun inboxDroidNoStandInDrawsAnEpicAndAContractWhoseConversationIsNotListedAsTheirOwnRows() {
+    fun inboxDroidNoStandInOmitsWorkWithoutAConversation() {
         FakeOrreryServer().use { server ->
             serveDefaultRows(server)
             setScreen(server)
-            awaitNode(hasTestTag(hungTag("contract:$UNLISTED_CONTRACT")))
+            awaitNode(hasTestTag(convoTag(LISTED_PANE)))
 
-            assertDrawnInProject(hungTag("epic:$UNLISTED_EPIC"))
-            assertDrawnInProject(hungTag("contract:$UNLISTED_CONTRACT"))
-            assertDrawnInProject(hungTag("epic:$ARCHIVED_CONVERSATION_EPIC"))
+            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$UNLISTED_EPIC"))))
+            assertEquals(0, countNodes(hasTestTag(hungTag("contract:$UNLISTED_CONTRACT"))))
+            assertEquals(0, countNodes(hasTestTag(hungTag("epic:$ARCHIVED_CONVERSATION_EPIC"))))
             // The archived epic is not drawn in the inbox at all.
             assertEquals(0, countNodes(hasTestTag(hungTag("epic:$ARCHIVED_EPIC"))))
             assertNoStandIn()
@@ -232,7 +232,7 @@ class InboxDroidNoStandInTest {
         FakeOrreryServer().use { server ->
             serveDefaultRows(server)
             setScreen(server)
-            awaitNode(hasTestTag(hungTag("contract:$UNLISTED_CONTRACT")))
+            awaitNode(hasTestTag(convoTag(LISTED_PANE)))
 
             composeRule.onNodeWithTag("open-archived").performClick()
 

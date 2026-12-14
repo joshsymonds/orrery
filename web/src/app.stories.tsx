@@ -196,8 +196,8 @@ const epicScenario = (address: Address, scenario: EpicScenario, shown?: string):
 );
 
 // The inbox's search button and its field, which the search states open and type into.
-const searchButton = 'button[aria-label="Search sessions and Changes"]';
-const searchField = 'input[aria-label="Search sessions and Changes"]';
+const searchButton = 'button[aria-label="Search conversations"]';
+const searchField = 'input[aria-label="Search conversations"]';
 
 // searchFor opens the inbox's search and types words into its field.
 async function searchFor(root: HTMLElement, words: string): Promise<void> {
@@ -374,11 +374,7 @@ export const Page: Stories = {
       address={inbox}
       after={async (root) => {
         await clickWhen(root, 'button.fold[aria-label="Fold orrery"]');
-        await clickWhen(root, 'section.dir[aria-label="tidepool"] button.steers-fold');
         await nextRound();
-        // At 1600 the inbox column scrolls inside itself. The ended epic opened under tidepool's conversation is brought to
-        // the column's top, and orrery's folded card, which sits below it, is then brought into view, so both show.
-        (await drawnWhen(root, 'section.dir[aria-label="tidepool"] button.steers-fold')).scrollIntoView({ block: "start" });
         (await drawnWhen(root, 'section.dir[aria-label="orrery"]')).scrollIntoView({ block: "nearest" });
       }}
     />

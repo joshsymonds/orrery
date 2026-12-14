@@ -218,22 +218,6 @@ function behindLineKeys(container: HTMLElement): string[] {
   return keys;
 }
 
-// steersOf is the .steers drawn under the conversation row with key, which the list must draw.
-function steersOf(container: HTMLElement, key: string): Element {
-  const drawn = container.querySelector(`.list [data-key="${key}"]`);
-  assert.ok(drawn !== null, `the list draws no ${key}`);
-  const steers = drawn.nextElementSibling;
-  assert.ok(steers !== null && steers.classList.contains("steers"), `${key} draws no .steers under its row`);
-  return steers;
-}
-
-// foldOf is the fold line of the conversation row with key, which its .steers must draw.
-function foldOf(container: HTMLElement, key: string): HTMLButtonElement {
-  const fold = steersOf(container, key).querySelector<HTMLButtonElement>(":scope > .steers-fold");
-  assert.ok(fold !== null, `${key} draws no fold line for its ended epics`);
-  return fold;
-}
-
 test("InboxWebOnce: no conversation key is drawn twice in the inbox, with every fold open", (t) =>
   withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, async (container) => {
     await openEveryFold(container);
@@ -248,24 +232,11 @@ test("InboxWebOnce: no conversation key is drawn twice in the Archived view, wit
     assert.deepEqual(repeatedConversations(container), [], "a conversation key is drawn twice in the Archived view");
   }));
 
-test("InboxWebOnce: a conversation in the tree with ended epics draws them folded under its own row, with the count 2 ended", (t) =>
-  withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, (container) => {
-    const fold = foldOf(container, treeKey);
-    assert.equal(fold.textContent, "2 ended", "the fold line does not read the two ended epics");
-    assert.equal(fold.getAttribute("aria-expanded"), "false", "the fold is open before it is pressed");
-    assert.ok(steersOf(container, treeKey).querySelector(`[data-key="${keyOf(alpha)}"]`) !== null, "the live epic is not under its row");
-    assertNone(container.querySelector(`[data-key="${keyOf(beta)}"]`), "a shut fold draws its ended epic beta");
-    assertNone(container.querySelector(`[data-key="${keyOf(gamma)}"]`), "a shut fold draws its ended epic gamma");
-  }));
-
-test("InboxWebOnce: a folded conversation's ended epics draw under its fold line, newest first, once the fold is open", (t) =>
+test("InboxWebOnce: opening all folds shows conversations without live or ended work", (t) =>
   withApp(t.signal, { rows: fixtureRows, epics: view(fixtureEpics), address: inboxAddress }, async (container) => {
-    await press(foldOf(container, treeKey));
-    assert.equal(foldOf(container, treeKey).getAttribute("aria-expanded"), "true", "the fold is shut once it is pressed");
-    const epics = [...steersOf(container, treeKey).querySelectorAll(":scope > .row.epic")].map((element) =>
-      element.getAttribute("data-key"),
-    );
-    assert.deepEqual(epics, [keyOf(alpha), keyOf(gamma), keyOf(beta)], "the open fold does not draw its ended epics, newest first");
+    await openEveryFold(container);
+    assertNone(container.querySelector(".inbox .steers, .inbox .epic, .inbox .steers-fold"));
+    assert.deepEqual(listKeys(container), [treeKey, behindKey]);
   }));
 
 test("InboxWebOnce: nothing of a conversation in the tree with ended epics is drawn behind the ended line", (t) =>

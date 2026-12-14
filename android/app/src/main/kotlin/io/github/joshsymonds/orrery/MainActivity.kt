@@ -99,7 +99,6 @@ val RootColourKey = SemanticsPropertyKey<ComposeColor>("RootColour")
 
 class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Panes)
-    private val paneListState = PaneListState()
 
     // Each epic's list state, by epic id, kept here rather than in the epic's screen so a visit to its contract leaves
     // the list where it was.
@@ -112,6 +111,18 @@ class MainActivity : ComponentActivity() {
     // The design notice a notification's tap asked to open, until the tree it lands against is read; null when none waits.
     private var designOpening by mutableStateOf<DesignOpening?>(null)
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        when (val current = screen) {
+            is Screen.Session -> outState.putString("openSession", current.id)
+            is Screen.Pane -> {
+                outState.putString("openPane", current.id)
+                outState.putString("openHost", current.host)
+            }
+            else -> Unit
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -122,7 +133,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             pushSetup.start()
         }
-        open(intent)
+        val session = savedInstanceState?.getString("openSession")
+        val pane = savedInstanceState?.getString("openPane")
+        when {
+            session != null -> screen = Screen.Session(session)
+            pane != null -> screen = Screen.Pane(pane, savedInstanceState.getString("openHost").orEmpty())
+            savedInstanceState == null -> open(intent)
+        }
         val settings = ServerSettings(this)
         registerDevice(settings)
         setContent {
@@ -136,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     color = ground,
                 ) {
                     var client by remember { mutableStateOf(OrreryClient(settings.serverUrl, device = settings.device)) }
+                    val paneListState = remember(client) { PaneListState() }
                     // With no server saved or built in, Welcome is the only page; the screen asked for (a
                     // notification's, say) shows once an address answers.
                     var hasServer by remember { mutableStateOf(settings.hasServer) }

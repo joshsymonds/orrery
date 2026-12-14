@@ -175,7 +175,7 @@ export function start(
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
-  let lastPanes: Pane[] = [];
+  let lastPanes: Pane[] | null = null;
   // Whether a tick or an event asked for a load while the page was hidden.
   let stale = false;
   // The address App is given, which is undefined until one applies, so App opens nothing before then. holding is the
@@ -185,6 +185,7 @@ export function start(
   let address: Address | undefined;
   let holding: Held | null = null;
   let rowsAnswered = false;
+  let rowsComplete = false;
   let epicsAnswered = false;
 
   const hidden = () => win.document.visibilityState === "hidden";
@@ -240,6 +241,7 @@ export function start(
         onViewing={onViewing}
         address={address}
         onAddress={onAddress}
+        onWindow={onWindow}
         headStore={headStore}
         usage={usage}
       />,
@@ -255,10 +257,10 @@ export function start(
     switch (entry.kind) {
       case "session":
       case "pane":
-        return rowsAnswered;
+        return rowsComplete;
       case "contract":
       case "project":
-        return rowsAnswered && epicsAnswered;
+        return rowsComplete && epicsAnswered;
       case "step":
       case "epic":
         return epicsAnswered;
@@ -299,6 +301,7 @@ export function start(
   // onAddress writes App's reports to the history and nothing else. App reports from an effect and opens any prop whose
   // form differs from the one it shows, so a report fed back as the prop could arrive stale and undo a later change.
   const onAddress = (next: Address, mode: "push" | "replace") => {
+    holding = null;
     const form = formatAddress(next);
     if (mode === "push") {
       window.history.pushState(null, "", form);
@@ -307,13 +310,29 @@ export function start(
     }
   };
 
+  // A wide window opened at the root also shows a conversation. Remember that
+  // implicit choice on this history entry, independently of any other tab.
+  const onWindow = (label: string, shown: Address) => {
+    document.title = label ? `${label} · Orrery` : "Orrery";
+    if (window.location.hash || holding || window.history.state?.orrery) return;
+    if (shown.entry?.kind === "session" || shown.entry?.kind === "pane") {
+      window.history.replaceState({ ...window.history.state, orrery: formatAddress(shown) }, "", window.location.href);
+    }
+  };
+
+  // An explicit link takes precedence over a choice saved on the bare entry.
+  const windowHash = () => {
+    const remembered = window.history.state?.orrery;
+    return window.location.hash || (typeof remembered === "string" ? remembered : "");
+  };
+
   // onPopState applies the address Back or Forward lands on. The undefined draw opens nothing, and makes the next prop
   // a change of form, so a step back to the form the prop held still opens it.
   const onPopState = () => {
     address = undefined;
     holding = null;
     draw();
-    takeAddress(parseAddress(window.location.hash));
+    takeAddress(parseAddress(windowHash()));
     draw();
   };
 
@@ -348,6 +367,7 @@ export function start(
     if (stopped) {
       return;
     }
+    if (next.error && epicsAnswered && !loaded.epicsError) return;
     held = next.held;
     steps = stepSessions(next.epics, next.details);
     loaded = {
@@ -375,9 +395,19 @@ export function start(
     if (stopped) {
       return;
     }
+    rowsAnswered = true;
+    // A partial list during a restart must not move the cursor, erase a deep link or
+    // replace a pane's start time with zero. Keep polling the full lists until they recover.
+    rowsComplete = next.complete;
+    if (!rowsComplete) {
+      if (lastPanes === null) {
+        loaded = { ...loaded, error: next.error || "sessions unavailable" };
+        draw();
+      }
+      return;
+    }
     loaded = { ...loaded, rows: next.rows, error: next.error };
     lastPanes = next.panes;
-    rowsAnswered = true;
     settleAddress();
     draw();
     // A seq of 0 is a failed Sessions.List or an empty store; a stream from 0 would replay every stored event, so
@@ -394,8 +424,10 @@ export function start(
   // runConversations runs one conversations load at a time, and a call while one is in flight is dropped, as a tick's
   // rows load is. A failed list leaves the rows as they were.
   const runConversations = coalesced(async () => {
-    const rows = await loadConversations(clients, lastPanes);
-    if (stopped || rows === null) {
+    const panes = lastPanes;
+    if (panes === null) return;
+    const rows = await loadConversations(clients, panes);
+    if (stopped || rows === null || panes !== lastPanes) {
       return;
     }
     loaded = { ...loaded, rows };
@@ -580,9 +612,7 @@ export function start(
     reloadEpics(shownEpic());
   };
 
-  // A page loaded with a hash is given that address, and an empty hash gives App none, so a bare load opens nothing and
-  // writes no history.
-  const loadedHash = window.location.hash;
+  const loadedHash = windowHash();
   if (loadedHash !== "") {
     takeAddress(parseAddress(loadedHash));
   }
@@ -608,7 +638,7 @@ export function start(
     void loadHostStatus();
     reloadEpics(shownEpic());
     usageReads.tick();
-    if (stream === null) {
+    if (stream === null || !rowsComplete) {
       pollRows();
     } else {
       pollConversations();

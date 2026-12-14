@@ -53,7 +53,7 @@ export interface InboxProps {
   // band is the usage band, drawn right under the head, as round 8 draws it. The inbox draws it only when given.
   band?: ComponentChildren;
   // sight is each listed host's entry, and now the page's clock in unix seconds: a card's head says when its host was last
-  // heard, offline once the page judges it so, and how much of its inbox the host waits on. Absent, the card heads say
+  // heard, offline once the page judges it so. Absent, the card heads say
   // nothing of their hosts' hearing.
   sight?: HostSight;
   now?: number;
@@ -110,7 +110,7 @@ export function Inbox({
           <button
             type="button"
             class="btn quiet icon-only"
-            aria-label="Search sessions and Changes"
+            aria-label="Search conversations"
             onClick={() => onSearch("")}
           >
             <Icon name="search" />
@@ -180,8 +180,8 @@ export function Inbox({
             <input
               ref={searchRef}
               value={search}
-              placeholder="Search sessions and Changes"
-              aria-label="Search sessions and Changes"
+              placeholder="Search conversations"
+              aria-label="Search conversations"
               onInput={(event) => onSearch(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -336,7 +336,7 @@ function Body({
       return (
         <div class="blank">
           <span class="t-body">Nothing matches “{words}”.</span>
-          <span>Search looks at titles, directories, hosts, states, and the names of Changes and contracts.</span>
+          <span>Search looks at titles, directories, hosts, and states.</span>
         </div>
       );
     }

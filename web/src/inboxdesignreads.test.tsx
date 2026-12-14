@@ -5,7 +5,7 @@ import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { ProjectTreeApp } from "./testprojecttree";
 import { createClients, createTransport } from "./client";
 import {
   type Design,
@@ -102,7 +102,7 @@ async function withApp(
   const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
   const draw = (row: Row) =>
     act(() => {
-      render(<App rows={[row]} now={now} clients={clients} contracts={[]} designs={designs} seenClock={stillClock} />, container);
+      render(<ProjectTreeApp rows={[row]} now={now} clients={clients} contracts={[]} designs={designs} seenClock={stillClock} />, container);
     });
   const teardown = teardownOnce(t.signal, async () => {
     await act(() => {
