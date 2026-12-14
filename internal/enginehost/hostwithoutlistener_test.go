@@ -936,12 +936,12 @@ func TestHostNoExitHandoff(t *testing.T) {
 
 // noExitGate holds the follow between the live check and dial. A PID file
 // alone says nothing about whether the follow has even begun attaching.
-func (rig hwlRig) noExitGate(t *testing.T, awaitRetry bool) {
+func (r hwlRig) noExitGate(t *testing.T, awaitRetry bool) {
 	t.Helper()
-	resume := rig.fleet.PauseNextAttach(t, hwlHost)
-	host := rig.hwlHostExec()
-	stateDir := rig.fleet.StateDirs[hwlHost]
-	dir := filepath.Join(rig.fleet.Roots[hwlHost], "orphan")
+	resume := r.fleet.PauseNextAttach(t, hwlHost)
+	host := r.hwlHostExec()
+	stateDir := r.fleet.StateDirs[hwlHost]
+	dir := filepath.Join(r.fleet.Roots[hwlHost], "orphan")
 	if err := host.MkdirAll(t.Context(), dir, 0o750); err != nil {
 		t.Fatalf("make the orphan directory on %s: %v", hwlHost, err)
 	}
@@ -957,15 +957,15 @@ func (rig hwlRig) noExitGate(t *testing.T, awaitRetry bool) {
 		t.Fatalf("holder dir of %s: %v", session, err)
 	}
 	pids := holderPids(t, holderPath)
-	rig.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 1, nil)
+	r.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 1, nil)
 	if awaitRetry {
 		if err := syscall.Kill(pids.Holder, syscall.SIGSTOP); err != nil {
 			t.Fatalf("stop holder %d: %v", pids.Holder, err)
 		}
 		// The stopped holder cannot answer while the timeout cancels the dial or hello.
-		rig.fleet.AdvanceAttachClock(t, hwlHost, holder.AttachTimeout)
+		r.fleet.AdvanceAttachClock(t, hwlHost, holder.AttachTimeout)
 		resume()
-		rig.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 2, nil)
+		r.fleet.AwaitAttachWaits(t, hwlHost, holder.AttachTimeout, 2, nil)
 		t.Log("gate handoff: attach expired, retry armed, killing holder to wake lock watcher")
 	}
 	hwlKillWithoutRecord(t, pids)
