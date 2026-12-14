@@ -2060,8 +2060,11 @@ type EpicTask struct {
 	// Original choice, retained when the current writer changes.
 	PlannedWriter       string `protobuf:"bytes,34,opt,name=planned_writer,json=plannedWriter,proto3" json:"planned_writer,omitempty"`
 	PlannedWriterReason string `protobuf:"bytes,35,opt,name=planned_writer_reason,json=plannedWriterReason,proto3" json:"planned_writer_reason,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Commit composed by the claiming batch. Check reachability in the current
+	// candidate separately. Composition by itself does not establish integration.
+	ComposedCommit string `protobuf:"bytes,36,opt,name=composed_commit,json=composedCommit,proto3" json:"composed_commit,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *EpicTask) Reset() {
@@ -2335,6 +2338,13 @@ func (x *EpicTask) GetPlannedWriter() string {
 func (x *EpicTask) GetPlannedWriterReason() string {
 	if x != nil {
 		return x.PlannedWriterReason
+	}
+	return ""
+}
+
+func (x *EpicTask) GetComposedCommit() string {
+	if x != nil {
+		return x.ComposedCommit
 	}
 	return ""
 }
@@ -4236,7 +4246,10 @@ type StoredEpic struct {
 	ReleaseTag string `protobuf:"bytes,36,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
 	// When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
 	// closed as shipped when it had no landing. 0 until it has landed.
-	Landing       int64 `protobuf:"varint,37,opt,name=landing,proto3" json:"landing,omitempty"`
+	Landing int64 `protobuf:"varint,37,opt,name=landing,proto3" json:"landing,omitempty"`
+	// Current inputs to a task move. A candidate can still have failed checks.
+	TaskCandidate string `protobuf:"bytes,38,opt,name=task_candidate,json=taskCandidate,proto3" json:"task_candidate,omitempty"`
+	StoredBase    string `protobuf:"bytes,39,opt,name=stored_base,json=storedBase,proto3" json:"stored_base,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4521,6 +4534,20 @@ func (x *StoredEpic) GetLanding() int64 {
 		return x.Landing
 	}
 	return 0
+}
+
+func (x *StoredEpic) GetTaskCandidate() string {
+	if x != nil {
+		return x.TaskCandidate
+	}
+	return ""
+}
+
+func (x *StoredEpic) GetStoredBase() string {
+	if x != nil {
+		return x.StoredBase
+	}
+	return ""
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.
@@ -8629,7 +8656,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x1c\n" +
 	"\tdecisions\x18\a \x03(\tR\tdecisions\x12\x18\n" +
 	"\astarted\x18\b \x01(\x03R\astarted\x12\x14\n" +
-	"\x05ended\x18\t \x01(\x03R\x05ended\"\xcf\t\n" +
+	"\x05ended\x18\t \x01(\x03R\x05ended\"\xf8\t\n" +
 	"\bEpicTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x03R\x04turn\x12\x14\n" +
@@ -8668,7 +8695,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x13additional_evidence\x18  \x03(\v2\x1e.orrery.engine.v1.EvidenceItemR\x12additionalEvidence\x12H\n" +
 	"\x0fadditional_runs\x18! \x03(\v2\x1f.orrery.engine.v1.TaskProofRunsR\x0eadditionalRuns\x12%\n" +
 	"\x0eplanned_writer\x18\" \x01(\tR\rplannedWriter\x122\n" +
-	"\x15planned_writer_reason\x18# \x01(\tR\x13plannedWriterReason\"u\n" +
+	"\x15planned_writer_reason\x18# \x01(\tR\x13plannedWriterReason\x12'\n" +
+	"\x0fcomposed_commit\x18$ \x01(\tR\x0ecomposedCommit\"u\n" +
 	"\rTaskProofRuns\x12/\n" +
 	"\x03red\x18\x01 \x01(\v2\x1d.orrery.engine.v1.EvidenceRunR\x03red\x123\n" +
 	"\x05green\x18\x02 \x01(\v2\x1d.orrery.engine.v1.EvidenceRunR\x05green\"\x8a\x04\n" +
@@ -8827,7 +8855,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x05round\x18\x01 \x01(\x03R\x05round\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x14\n" +
 	"\x05tasks\x18\x03 \x03(\x03R\x05tasks\x12\x18\n" +
-	"\aoutcome\x18\x04 \x01(\tR\aoutcome\"\xdb\v\n" +
+	"\aoutcome\x18\x04 \x01(\tR\aoutcome\"\xa3\f\n" +
 	"\n" +
 	"StoredEpic\x12:\n" +
 	"\bcontract\x18\x01 \x01(\v2\x1e.orrery.engine.v1.EpicContractR\bcontract\x12\x14\n" +
@@ -8870,7 +8898,10 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x04host\x18# \x01(\tR\x04host\x12\x1f\n" +
 	"\vrelease_tag\x18$ \x01(\tR\n" +
 	"releaseTag\x12\x18\n" +
-	"\alanding\x18% \x01(\x03R\alandingJ\x04\b\x13\x10\x14R\frelease_slot\"\x94\x01\n" +
+	"\alanding\x18% \x01(\x03R\alanding\x12%\n" +
+	"\x0etask_candidate\x18& \x01(\tR\rtaskCandidate\x12\x1f\n" +
+	"\vstored_base\x18' \x01(\tR\n" +
+	"storedBaseJ\x04\b\x13\x10\x14R\frelease_slot\"\x94\x01\n" +
 	"\n" +
 	"EpicAction\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +

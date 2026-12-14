@@ -40,6 +40,11 @@ const writerHistoryHint = `Use command_metrics {"part":"writer"} for queued, run
 	"Compare launch source observations before inferring repetition. They exclude ignored files, environment and remote copies. " +
 	"Matching observations are hints only, never proof."
 
+const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Change id) before returning done or retrying an expensive check. ` +
+	"If a sibling may have fixed a failure or changed a dependency, compare your base with the current candidate " +
+	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
+	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
+
 // heavyCommandsRule is the brief's line on a build, a test suite or any other command longer than one shell call: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
@@ -184,7 +189,7 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
-		heavyCommandsRule, writerHistoryHint,
+		heavyCommandsRule, writerHistoryHint, siblingHint,
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
 			"Ending your turn is your return.",
 	)

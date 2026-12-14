@@ -508,22 +508,38 @@ type batchComposition struct {
 	Composed []composedTask `json:"composed"`
 }
 
-// composedTask is one task a batch composed, by its seq.
+// TaskComposition returns the claiming batch's commit and whether the task
+// integrated. A failed batch may have composed a commit. Neither result
+// establishes reachability from the current candidate.
+func TaskComposition(runs []NodeRun, task ChangeTask) (string, bool) {
+	return batchResult(runs, task.Batch, task.Seq)
+}
+
 type composedTask struct {
-	Task int64 `json:"task"`
+	Commit string `json:"commit"`
+	Task   int64  `json:"task"`
 }
 
 // composesTask reports whether run is an integrate run whose result composed task seq into a commit. A result that is not
 // a batch result composed none.
 func composesTask(run NodeRun, seq int64) bool {
+	return composition(run, seq) != nil
+}
+
+func composition(run NodeRun, seq int64) *composedTask {
 	if run.Kind != integrateKind {
-		return false
+		return nil
 	}
 	var result batchComposition
 	if json.Unmarshal([]byte(run.Result), &result) != nil {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(result.Composed, func(composed composedTask) bool { return composed.Task == seq })
+	for _, item := range result.Composed {
+		if item.Task == seq {
+			return &item
+		}
+	}
+	return nil
 }
 
 // runningBatchOf returns the path of an integrate run that has not ended, running or parked, and claims task or composes
@@ -556,9 +572,21 @@ func Integrated(runs []NodeRun, task ChangeTask) bool {
 // batchPassed reports whether the integrate run at batch ended passed and composed task seq. A task no run claims has
 // an empty batch, and a task its claiming run left out is not in the base, though the run passed.
 func batchPassed(runs []NodeRun, batch string, seq int64) bool {
+	_, passed := batchResult(runs, batch, seq)
+	return passed
+}
+
+func batchResult(runs []NodeRun, batch string, seq int64) (string, bool) {
 	if batch == "" {
-		return false
+		return "", false
 	}
 	i := slices.IndexFunc(runs, func(run NodeRun) bool { return run.Path == batch })
-	return i >= 0 && runs[i].State == NodeEnded && runs[i].Outcome == nodePassedOutcome && composesTask(runs[i], seq)
+	if i < 0 || runs[i].State != NodeEnded {
+		return "", false
+	}
+	item := composition(runs[i], seq)
+	if item == nil {
+		return "", false
+	}
+	return item.Commit, runs[i].Outcome == nodePassedOutcome
 }

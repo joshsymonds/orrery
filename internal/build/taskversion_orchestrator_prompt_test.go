@@ -69,7 +69,7 @@ func TestTaskVersionOrchestratorPeerLinesRenderTheCurrentVersion(t *testing.T) {
 		{Task: pending, State: Pending, Changed: []string{"p.go"}},
 		{Task: plain, State: Pending},
 	}
-	got := peerLines(context.Background(), hostexec.NewLocal(), "", task, peers)
+	got := peerLines(context.Background(), hostexec.NewLocal(), store.ChangeRow{}, task, peers)
 	for _, peer := range []store.ChangeTask{open, pending} {
 		var want []string
 		for _, line := range taskspec.Lines(peer) {

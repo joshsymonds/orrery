@@ -579,7 +579,7 @@ func (s *epicService) storedEpic(ctx context.Context, id string) (*v1.StoredEpic
 		return nil, err
 	}
 	for i, task := range flow.Epic.Tasks {
-		message.Tasks[i].Integrated = store.Integrated(flow.Runs, task)
+		message.Tasks[i].ComposedCommit, message.Tasks[i].Integrated = store.TaskComposition(flow.Runs, task)
 	}
 	requirementClaims(message, flow)
 	message.Nodes, err = nodeMessages(flow)
@@ -1408,6 +1408,7 @@ func storedEpicMessage(row store.ChangeRow) (*v1.StoredEpic, error) {
 		return nil, err
 	}
 	return &v1.StoredEpic{
+		TaskCandidate: row.Candidate, StoredBase: row.StoredBase,
 		Contract:     contractMessage(row),
 		Summary:      row.Summary,
 		Phase:        row.Phase,

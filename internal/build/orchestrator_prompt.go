@@ -53,7 +53,7 @@ func (r *Runner) orchestratorPrompt(
 	planner.WriteSection(&out, "Worktree", tree.lines())
 	watch := append(watchLines(view.Returned, tree), r.watchMeasuredLines(ctx, host, epic)...)
 	planner.WriteSection(&out, "Watch", watch)
-	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
+	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
 	planner.WriteSection(&out, "Gate", r.gateLines(ctx, task, view.Returned))
 	planner.WriteSection(&out, "Tries", r.triesLines(ctx, epic.ID, task))
@@ -316,8 +316,38 @@ func watchOrNone(text string) string {
 // title, the lines naming its spec version when it is past version 1 (taskspec.Lines), a deliverable preview,
 // path count and lookup key, and the tasks it waits for; then the tasks integrated since this task's base and failed tasks
 // with their failures.
-func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.ChangeTask, peers []Peer) []string {
+func peerLines(
+	ctx context.Context,
+	host hostexec.Host,
+	epic store.ChangeRow,
+	task store.ChangeTask,
+	peers []Peer,
+) []string {
 	var lines, integrated, failed []string
+	target := epic.StoredBase
+	if epic.Candidate != "" {
+		target = epic.Candidate
+	}
+	var commits []string
+	if target != "" && target != task.Build.Base {
+		lines = append(
+			lines,
+			fmt.Sprintf(
+				"Refresh target %s (candidate if present, otherwise stored base). Compare git diff %s %s.",
+				target,
+				task.Build.Base,
+				target,
+			),
+		)
+		var err error
+		commits, err = stepCommits(ctx, host, epic.Repository, task.Build.Base, target)
+		if err != nil {
+			lines = append(
+				lines,
+				"Composition ancestry unavailable. Inspect change_get part tasks before choosing a move.",
+			)
+		}
+	}
 	for _, peer := range peers {
 		other := peer.Task
 		if other.Seq == task.Seq {
@@ -338,13 +368,13 @@ func peerLines(ctx context.Context, host hostexec.Host, repo string, task store.
 			lines = append(lines, specInBlock(other)...)
 			lines = append(lines, fmt.Sprintf("  deliverable: %.120s", other.Deliverable),
 				fmt.Sprintf("  changed: %d; change_get part task, task %s", len(peer.Changed), label))
-		case peer.State == Integrated && !reaches(ctx, host, repo, peer.Composed, task.Build.Base):
+		case peer.State == Integrated && slices.Contains(commits, peer.Composed):
 			integrated = append(integrated, fmt.Sprintf("- %s %s, composed as %s", label, other.Title, peer.Composed))
 		case other.Status == taskFailed:
 			failed = append(failed, fmt.Sprintf("- %s %s", label, other.Title), "  failure: "+other.Build.Failure)
 		}
 	}
-	lines = append(lines, planner.ListLines("Integrated since this task's base", integrated)...)
+	lines = append(lines, planner.ListLines("Composed in the target since this task's base", integrated)...)
 	return append(lines, planner.ListLines("Failed", failed)...)
 }
 
@@ -357,15 +387,6 @@ func specInBlock(task store.ChangeTask) []string {
 		block = append(block, "  "+line)
 	}
 	return block
-}
-
-// reaches reports whether descendant reaches ancestor in repo on host. A comparison git cannot make reaches nothing.
-func reaches(ctx context.Context, host hostexec.Host, repo, ancestor, descendant string) bool {
-	if ancestor == "" || descendant == "" {
-		return false
-	}
-	ok, err := isAncestor(ctx, host, repo, ancestor, descendant)
-	return err == nil && ok
 }
 
 // labelsOf returns the labels of seqs joined with commas.
