@@ -1,11 +1,308 @@
-import type { DesktopSession, AppInputs } from "./context";
-import type { WindowState } from "./contracts";
+import { createContext, type ComponentChildren } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../glyphs";
+import { waitsOnYou, type Row } from "../rows";
+import type { DesktopSession, AppInputs, ViewContext } from "./context";
+import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
+  type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
+import { renderLabelControls } from "./labels";
+
+export const tabActions = createContext<((row: Row, where: "background" | "window") => void) | null>(null);
+const uid = () => crypto.randomUUID();
+export function selectedPane(tab: Tab) {
+  return tab.panes.find(p => p.id === tab.selectedPane)!;
+}
+
+export function resolveRow(target: Target, rows: Row[]) {
+  const session = durableSession(target);
+  if (session) return rows.find(row => durableSession(rowTarget(row)) === session);
+  if (target.kind === "pane") return rows.find(row => row.kind === "pane" &&
+    row.host === target.host && row.id === target.pane && !row.archiveId);
+}
+
+function keyOf(target: Target) {
+  return durableSession(target) ?? JSON.stringify(target);
+}
+
+export function describe(tab: Tab, rows: Row[]) {
+  const target = selectedPane(tab).target;
+  const row = resolveRow(target, rows);
+  const title = row?.label || (target.kind === "inbox" ? "Inbox" : target.kind === "magnum" ? "Magnum" : "Conversation");
+  const number = tab.copy.split(":")[0];
+  const label = (tab.label || title) + (/^[2-9]$|^[1-9]\d+$/.test(number) ? " · " + number : "");
+  return { title, label, directory: row?.project || row?.host || "Orrery",
+    attention: row && (row.unseen || waitsOnYou(row)) };
+}
+
+export function newTab(target: Target, all: Tab[], original?: Tab): Tab {
+  const id = uid();
+  const copies = all.filter(t => keyOf(selectedPane(t).target) === keyOf(target));
+  const number = copies.reduce((max, t) => Math.max(max, Number(t.copy.split(":")[0]) || 1), 0) + 1;
+  const panes: Pane[] = original ? original.panes.map(p => ({ ...p, id: uid(), draft: "" })) :
+    [{ id: uid(), target, availability: "pending", source: "solid", opacity: 1, draft: "", anchor: null }];
+  return { id, copy: number + ":" + id, panes, label: original?.label ?? null, accent: original?.accent ?? null,
+    selectedPane: panes[original ? original.panes.indexOf(selectedPane(original)) : 0].id, divider: original?.divider ?? .5 };
+}
+
+type Edit = (w: WindowState, state: Workspace) => void;
+type Payload<C = Command> = C extends Command ? Omit<C, "appId" | "version" | "request" | keyof DesktopBridge["scope"]> : never;
+
+// Serialize gestures with draft/anchor updates. A transfer never splices the
+// source here. Only the host's atomic snapshot can move ownership.
+export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => void,
+  report: (message: string) => void, focus: (active: boolean) => void) {
+  let state: Workspace;
+  let pending = Promise.resolve();
+  const own = () => state.windows.find(w => w.id === bridge.scope.window)!;
+  function enqueue(action: () => Promise<void>) {
+    pending = pending.then(action).catch(() => report("Window update failed. Check the connection and try again."));
+    return pending;
+  }
+  async function send(command: Payload) {
+    const request = uid();
+    const reply = await bridge.invoke({ ...bridge.scope, appId, version, request, ...command });
+    if (!validEvent(reply, bridge.scope) || reply.request !== request || reply.kind === "refused" ||
+        reply.kind === "cancelled") throw new Error("Host refused request");
+    receive(reply);
+    return reply;
+  }
+  function receive(event: HostEvent) {
+    if (!validEvent(event, bridge.scope)) return;
+    switch (event.kind) {
+      case "snapshot":
+        if (state && state.revision > event.state.revision) return;
+        state = event.state;
+        if (own()) draw(state);
+        break;
+      case "offer":
+        void enqueue(async () => {
+          const source = state?.windows.find(w => w.id === event.source);
+          const accept = source?.tabs.some(t => t.id === event.tab) && source.id !== bridge.scope.window;
+          await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" });
+        });
+        break;
+      case "activated": case "deactivated": focus(event.kind === "activated"); break;
+      case "cancelled": report("Move cancelled. The tab stays in its original window."); break;
+      case "closing":
+        void enqueue(async () => {
+          if (own().pins.length) report("Unpin tabs before closing this window.");
+          else await send({ kind: "close" });
+        });
+    }
+  }
+  const hello = () => send({ kind: "hello", requested: ["windows", "title", "transfer", "state", "alpha"] });
+  async function update(edit: Edit) {
+    for (;;) {
+      const revision = state.revision;
+      const next = structuredClone(own());
+      edit(next, state);
+      if (JSON.stringify(next) === JSON.stringify(own())) return;
+      const reply = await send({ kind: "update", revision, next });
+      if (reply.kind !== "conflict") {
+        if (state.revision === revision) {
+          state = { ...state, revision: revision + 1, windows: state.windows.map(w => w.id === next.id ? next : w) };
+          draw(state);
+        }
+        return;
+      }
+      if (state.revision === revision) await hello();
+      if (state.revision === revision) throw new Error("Missing fresh snapshot");
+    }
+  }
+  async function transfer(tab: string, destination?: string) {
+    if (!destination) {
+      destination = uid();
+      const created = await send({ kind: "create", newWindow: destination });
+      if (created.kind === "conflict") throw new Error("Window creation conflicted");
+      if (!state.windows.some(w => w.id === destination)) await hello();
+    }
+    const result = await send({ kind: "transfer", tab, destination, transfer: uid(), revision: state.revision });
+    if (result.kind === "conflict") report("Window changed. Try moving the tab again.");
+  }
+  return {
+    start() {
+      const unsubscribe = bridge.subscribe(receive);
+      void enqueue(async () => { await hello(); });
+      return unsubscribe;
+    },
+    edit: (edit: Edit) => enqueue(() => update(edit)),
+    title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
+    move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
+    open: (target: Target, where: "background" | "window" | "here", original?: Tab) => enqueue(async () => {
+      let id = "";
+      await update((w, snapshot) => {
+        const tab = newTab(target, snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]), original);
+        const after = w.tabs.findIndex(t => t.id === w.selected) + 1;
+        w.tabs.splice(after, 0, tab);
+        id = tab.id;
+        if (where === "here" || !w.selected) w.selected = id;
+      });
+      if (where === "window") await transfer(id);
+    }),
+  };
+}
+export type Controls = ReturnType<typeof connectTabs>;
+
+export function closeTab(w: WindowState, id: string) {
+  const index = w.tabs.findIndex(t => t.id === id);
+  if (index < 0 || w.pins.includes(id)) return;
+  w.recent.unshift(...w.tabs.splice(index, 1));
+  if (w.selected === id) w.selected = (w.tabs[index] ?? w.tabs.at(-1))?.id ?? null;
+}
+
+export function reopen(w: WindowState, id: string) {
+  const index = w.recent.findIndex(t => t.id === id);
+  if (index < 0) return;
+  w.tabs.push(...w.recent.splice(index, 1));
+  w.selected = id;
+}
 
 export interface StripProps extends DesktopSession {
   app: AppInputs;
   window: WindowState;
   revision: number;
+  controls: Controls;
+  windows: WindowState[];
+  views: ViewContext[];
+  labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
-export function renderTabStrip(_props: StripProps) {
-  return null;
+const dragType = "application/x-orrery-tab";
+export function DesktopTabs({ app, window: w, controls, windows, views, bridge, labels = renderLabelControls }: StripProps) {
+  const [popup, show] = useState("");
+  const [query, search] = useState("");
+  const [undo, setUndo] = useState("");
+  const bar = useRef<HTMLDivElement>(null);
+  const drag = useRef<{tab: string; token: string} | null>(null);
+  const channel = useRef<BroadcastChannel>();
+  const menu = w.tabs.find(t => t.id === popup);
+  const open = (name: string) => { search(""); show(name); };
+  const edit = (action: Edit) => { show(""); void controls.edit(action); };
+  const close = (id: string) => {
+    if (w.pins.includes(id)) return;
+    setUndo(id);
+    edit(win => closeTab(win, id));
+  };
+  useLayoutEffect(() => {
+    bar.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [w.selected, w.pins.join()]);
+  useLayoutEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const bus = new BroadcastChannel("orrery-tabs-" + bridge.scope.profile);
+    channel.current = bus;
+    bus.onmessage = ({ data }) => {
+      if (drag.current && data?.token === drag.current.token && typeof data.destination === "string") {
+        const {tab} = drag.current;
+        drag.current = null;
+        void controls.move(tab, data.destination);
+      }
+    };
+    return () => bus.close();
+  }, [controls]);
+  useLayoutEffect(() => {
+    if (!popup) return;
+    const outside = (e: Event) => { if (!bar.current?.contains(e.target as Node)) show(""); };
+    document.addEventListener("pointerdown", outside);
+    bar.current?.querySelector("input")?.focus();
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [popup]);
+  function item(tab: Tab) {
+    const { label, directory, attention } = describe(tab, app.rows);
+    const pinned = w.pins.includes(tab.id);
+    return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-pinned={pinned || undefined}
+      style={tab.accent ? {"--tab-color": tab.accent} : undefined}
+      title={label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
+      onDragStart={e => {
+        drag.current = {tab:tab.id, token:uid()};
+        e.dataTransfer!.effectAllowed = "move";
+        e.dataTransfer!.setData(dragType, JSON.stringify(drag.current));
+      }}
+      onDragEnd={e => {
+        if (e.dataTransfer?.dropEffect === "none" && drag.current &&
+          (e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
+          drag.current = null;
+          void controls.move(tab.id);
+        }
+      }}>
+      <button role="tab" aria-label={label + " — " + directory} aria-selected={tab.id === w.selected}
+        onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
+        <span aria-hidden="true">{pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+          : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
+        {!pinned && <span class="dt-lines"><b>{label}</b><small>{directory}</small></span>}
+        {attention && <i aria-label="Needs attention" />}
+      </button>
+      {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}
+    </div>;
+  }
+  const choices = popup === "recent" ? w.recent : w.tabs;
+  const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const view = views.find(v => v.tab === menu && v.pane.id === menu?.selectedPane);
+  return <div class="dt-bar" ref={bar} onKeyDown={e => {
+    if (popup && e.key === "Escape") { e.preventDefault(); show(""); }
+  }} onDragOver={e => {
+    if (e.dataTransfer?.types.includes(dragType)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+  }} onDrop={e => {
+    const raw = e.dataTransfer?.getData(dragType);
+    if (!raw) return;
+    e.preventDefault();
+    let data;
+    try { data = JSON.parse(raw); } catch { return; }
+    if (typeof data?.token !== "string" || !data.token || typeof data.tab !== "string") return;
+    if (data.token !== drag.current?.token) {
+      channel.current?.postMessage({ token: data.token, tab: data.tab, destination: w.id });
+      return;
+    }
+    if (data.tab !== drag.current?.tab) return;
+    drag.current = null;
+    const before = (e.target as Element).closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    edit(win => {
+      const index = win.tabs.findIndex(t => t.id === data.tab);
+      if (index < 0 || before === data.tab) return;
+      const [moving] = win.tabs.splice(index, 1);
+      const target = win.tabs.findIndex(t => t.id === before);
+      win.tabs.splice(target < 0 ? win.tabs.length : target, 0, moving);
+    });
+  }}>
+    <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{w.tabs.filter(t => w.pins.includes(t.id)).map(item)}</div>
+    <div class="dt-flow" role="tablist" aria-label="Open tabs">{w.tabs.filter(t => !w.pins.includes(t.id)).map(item)}</div>
+    <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
+    <span class="dt-space" />
+    <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
+    <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>
+    <button aria-label="Window menu" onClick={() => open(w.selected ?? "new")}><Icon name="more" /></button>
+    {menu && <div role="menu" class="dt-popup">
+      <button onClick={() => edit(win => {
+        if (!win.tabs.some(t => t.id === menu.id)) return;
+        win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
+      })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
+      <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", menu); }}>Duplicate tab</button>
+      {view && labels({view, title: describe(menu, app.rows).title})}
+      {windows.filter(win => win.id !== w.id).map((win, i) =>
+        <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
+      <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
+      <button disabled={!w.recent.length} onClick={() => edit(win => reopen(win, w.recent[0].id))}>Reopen closed tab</button>
+      <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
+    </div>}
+    {["new","all","recent"].includes(popup) && <div role="dialog" class="dt-popup">
+      <strong>{popup === "new" ? "New tab" : popup === "all" ? "Open tabs" : "Recently closed"}</strong>
+      <input type="search" aria-label="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
+      {popup === "new" ? <>
+        {matches("Inbox") && <button onClick={() => { show(""); void controls.open({kind:"inbox"}, "here"); }}>Inbox</button>}
+        {app.rows.filter(r => matches(r.label+" "+r.project+" "+r.host)).map(row =>
+          <button key={row.key} onClick={() => { show(""); void controls.open(rowTarget(row), "here"); }}>{row.label} <small>{row.project || row.host}</small></button>)}
+      </> : choices.map(t => {
+        const {label,directory} = describe(t,app.rows);
+        return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
+          if (popup === "recent") reopen(win,t.id);
+          else if (win.tabs.some(tab => tab.id === t.id)) win.selected = t.id;
+        })}>{label} <small>{directory}</small></button>;
+      })}
+      <button onClick={() => show("")}>Dismiss</button>
+    </div>}
+    {!popup && w.recent[0]?.id === undo && <button class="dt-undo" onClick={() => edit(win => reopen(win,undo))}>Undo close</button>}
+  </div>;
+}
+
+export function renderTabStrip(props: StripProps) {
+  return <DesktopTabs {...props} />;
 }

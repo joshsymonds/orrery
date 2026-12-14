@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { tabActions } from "./desktop/tabs";
+import { useContext, useLayoutEffect, useRef } from "preact/hooks";
 
 import { Icon, StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
@@ -58,6 +59,7 @@ export function InboxRow({
   onOpen: () => void;
   onSeen: () => void;
 }) {
+  const openTab = useContext(tabActions);
   const down = row.unreachable === true;
   return (
     <div
@@ -72,7 +74,14 @@ export function InboxRow({
       aria-current={open ? "page" : cursor ? "true" : undefined}
       onClick={(event) => {
         if (!isLinkClick(event)) {
-          onOpen();
+          if (event.ctrlKey && openTab) openTab(row, "background");
+          else onOpen();
+        }
+      }}
+      onAuxClick={(event) => {
+        if (openTab && event.button === 1 && !isLinkClick(event) && !(event.target as Element).closest("button")) {
+          event.preventDefault();
+          openTab(row, "background");
         }
       }}
       onDblClick={(event) => {

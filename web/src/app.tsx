@@ -1,8 +1,10 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import { tabActions } from "./desktop/tabs";
+import { DesktopContext } from "./desktop/context";
 import { AccountsPage } from "./accountspage";
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import * as actions from "./actions";
@@ -365,6 +367,9 @@ export function App({
   // The page owns the inventory, even before its first answer. Only standalone rails read on collapse.
   usage?: UsageData;
 }) {
+  const openTab = useContext(tabActions);
+  const desktopView = useContext(DesktopContext);
+  const inactive = desktopView?.owner === null;
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
   // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
@@ -1118,7 +1123,7 @@ export function App({
   const viewed = cursorItem !== null && cursorItem.kind !== "contract" ? cursorItem : null;
   useEffect(() => {
     onViewing?.(viewingOf(viewed));
-  }, [viewed?.kind, viewed?.id]);
+  }, [viewed?.kind, viewed?.id, inactive]);
 
   // A back restores the scroll place of the page it returns to before that page is painted.
   useLayoutEffect(() => {
@@ -1318,6 +1323,11 @@ export function App({
   // Each render tells the watch the cursor's row or unseen ended epic, and whether it reads as unseen. A changed row is a
   // new key, so a change made while the cursor rests on it gets its own dwell; an ending is a key of its own.
   useEffect(() => {
+    if (inactive) {
+      restedSeen.current = null;
+      seenWatch.current?.rest("", false);
+      return;
+    }
     restedSeen.current = watchedRow ?? restedEpic;
     if (restedEpic !== null) {
       seenWatch.current?.rest(endingKey(restedEpic), true);
@@ -1430,6 +1440,7 @@ export function App({
         ? clients.panes.rename({ pane: row.id, host: row.host, title })
         : clients.control.rename({ id: row.id, title }),
     );
+    desktopView?.onRename(row, title, outcome);
     if (outcome.kind === "done") {
       setRenamed((previous) => new Map(previous).set(row.key, title));
       setRenaming((previous) => (previous?.row.key === row.key ? null : previous));
@@ -1460,6 +1471,7 @@ export function App({
         label: "Open in a new window",
         icon: "open",
         onSelect: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
       },
@@ -2338,6 +2350,7 @@ export function App({
         stripsShown,
         toggleStrips,
         openWindow: () => {
+          if (openTab) return openTab(row, "window");
           window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
@@ -3367,7 +3380,7 @@ export function App({
     lastComposer.current = visible ?? null;
     const box = boxOpened?.column === "pinned" ? pinnedInputs.current.get(boxOpened.key) : visible;
     if (boxOpened !== null && (box !== undefined || boxOpened.key !== middleKey)) setBoxOpened(null);
-    if (!box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
+    if (inactive || !box || (!changed && !boxOpened) || box.closest("[hidden]") || pickerOpen || starter || renaming ||
         noticesOpen || openMenu || (document.activeElement === inputRef.current && !boxOpened)) return;
     box.focus({ preventScroll: true });
     box.setSelectionRange(box.value.length, box.value.length);
@@ -3375,7 +3388,7 @@ export function App({
 
   // Escape is the only page command. Let editors and overlays own their local dismissal.
   handler.current = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing ||
+    if (inactive || event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing ||
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (pickerOpen) setPickerOpen(false);
     else if (starter !== null) setStarter(null);
