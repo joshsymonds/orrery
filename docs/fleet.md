@@ -158,6 +158,12 @@ all pins by resolving again, not just comparing ref names. Reject a changed bind
 can become `LEGACY_ORIGIN_ONLY`: an explicit request with the actual command, code and component provenance,
 `origin_only` set, no invented declaration and no permission for local fallback. A refusal returns no request.
 
+Managed transport selects the authenticated repository host again for each execution. The machine incarnation,
+boot, mapping and installation pins must still match the binding. The work binder rechecks the request and workspace.
+The same origin supplies immutable code, the installed declaration and the exact comparison history. Disclosure
+policy checks each transferred object, including Git metadata, permitted edits and portable inputs. A missing or
+changed origin stops the build. A controller checkout at the same path is never a substitute.
+
 ### Example: a local installation for old Loom revisions
 
 Loom already runs `tools/loom test --label 'blue paper'` in `pkg`. Its controller can inspect this synthetic draft with
