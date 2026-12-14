@@ -303,19 +303,57 @@ func pauseHolder(t *testing.T, pid int) func() {
 // procState returns the state letter /proc gives pid, or "" when /proc holds no stat for it.
 func procState(t *testing.T, pid int) string {
 	t.Helper()
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
+	state, err := readProcState(os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)))
 	if err != nil {
 		t.Fatalf("read stat of pid %d: %v", pid, err)
+	}
+	return state
+}
+
+func readProcState(raw []byte, err error) (string, error) {
+	// A process can disappear before open (ENOENT) or during read (ESRCH).
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
 	}
 	_, after, found := strings.Cut(string(raw), ") ")
 	fields := strings.Fields(after)
 	if !found || len(fields) == 0 {
-		t.Fatalf("stat of pid %d has no state: %q", pid, raw)
+		return "", fmt.Errorf("stat has no state: %q", raw)
 	}
-	return fields[0]
+	return fields[0], nil
+}
+
+func TestProcStateRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, op string
+		cause    error
+		wantErr  error
+	}{
+		{"ESRCH during read", "read", syscall.ESRCH, nil},
+		{"missing-file", "open", syscall.ENOENT, nil},
+		{"permission-error", "open", syscall.EACCES, fs.ErrPermission},
+	} {
+		err := &fs.PathError{Op: tc.op, Path: "/proc/42/stat", Err: tc.cause}
+		state, gotErr := readProcState(nil, err)
+		t.Logf("%s: %v returned state %q, error %v", tc.name, err, state, gotErr)
+		if state != "" || !errors.Is(gotErr, tc.wantErr) {
+			t.Errorf("%s: want empty state and error %v", tc.name, tc.wantErr)
+		}
+	}
+	for _, want := range []string{"R", "S", "T", "Z", "X"} {
+		state, err := readProcState([]byte("42 (holder) "+want+" 1"), nil)
+		t.Logf("live-state (R/S), stopped (T), exited (Z/X) control %s returned %q", want, state)
+		if err != nil || state != want {
+			t.Errorf("state %s: got %q, %v", want, state, err)
+		}
+	}
+	if _, err := readProcState([]byte("42 (holder) "), nil); err == nil {
+		t.Error("accepted stat without a state")
+	}
 }
 
 // waitProcessExited waits until /proc shows pid as ended: no stat, or a zombie that has ended and is not yet reaped.
