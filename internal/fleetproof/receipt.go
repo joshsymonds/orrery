@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -133,6 +135,10 @@ func (writer ReceiptWriter) Seal(ctx context.Context, input *v1.FleetExercise) (
 		return Receipt{}, err
 	}
 	pub.sequence = current.sequence + 1
+	return commitReceipt(dir, pub, data)
+}
+
+func commitReceipt(dir *os.File, pub publication, data []byte) (Receipt, error) {
 	if writeErr := publish(dir, pub.id+".pb", data); writeErr != nil {
 		return Receipt{}, writeErr
 	}
@@ -160,7 +166,7 @@ func publish(dir *os.File, name string, data []byte) error {
 		return errStorage
 	}
 	fd := int(dir.Fd())
-	if name == latestName {
+	if name == latestName || name == viewName || name == counterName {
 		err = unix.Renameat(fd, stage, fd, name)
 	} else if err = unix.Linkat(fd, stage, fd, name, 0); err == nil {
 		err = unix.Unlinkat(fd, stage, 0)
@@ -174,7 +180,23 @@ func publish(dir *os.File, name string, data []byte) error {
 // Latest requires exactly the final publication, even when the directory
 // contains older intact objects. A missing pointer in an existing store fails.
 func (reader ReceiptReader) Latest(ctx context.Context) (Receipt, error) {
-	return reader.read(ctx, "")
+	sealed, err := reader.read(ctx, "")
+	if err != nil && !errors.Is(err, ErrAbsent) {
+		return Receipt{}, err
+	}
+	state, openErr := openState(reader.StateDir)
+	if errors.Is(openErr, ErrAbsent) && errors.Is(err, ErrAbsent) {
+		return Receipt{}, ErrAbsent
+	}
+	if openErr != nil {
+		return Receipt{}, errStorage
+	}
+	defer state.Close()
+	v, viewErr := loadView(state)
+	if viewErr != nil || v.Generation != 0 && (v.Pins == "" || v.Head != sealed.Ref.GetSha256()) {
+		return Receipt{}, errChanged
+	}
+	return sealed, err
 }
 
 // ByID uses only the immutable per-ID seal, never the moving pointer.
@@ -471,6 +493,10 @@ func (reader ReceiptReader) Current(ctx context.Context, ref *v1.FleetScenarioRe
 	}
 	defer dir.Close()
 	data, err := readPrivate(dir, "deployed-"+ref.ScenarioId+".pb", maxObject)
+	v, viewErr := loadView(dir)
+	if viewErr != nil || v.Generation != 0 && (v.Scenario != ref.ScenarioId || v.Pins != checksum(data)) {
+		return nil, errChanged
+	}
 	tuple := new(v1.ProofTuple)
 	if err != nil || proto.Unmarshal(data, tuple) != nil || walkProjection(tuple.ProtoReflect(), nil) != nil {
 		return nil, errStorage
@@ -499,4 +525,400 @@ func (writer ReceiptWriter) OpenIntents() (*os.Root, error) {
 		return nil, errors.Join(errChanged, root.Close())
 	}
 	return root, nil
+}
+
+// A transfer starts by retiring the prior view. Replay is strictly in catalog
+// order, including the receiver's immutable prefix. Only Project commits.
+const (
+	viewName    = "verification-view"
+	counterName = "publication-generation"
+)
+
+type receiptView struct {
+	Generation uint64 `json:"generation"`
+	Scenario   string `json:"scenario"`
+	Sequence   uint64 `json:"sequence"`
+	Head       string `json:"head"`
+	Pins       string `json:"pins"`
+}
+
+func loadView(dir *os.File) (receiptView, error) {
+	var view receiptView
+	data, err := readPrivate(dir, viewName, maxReference)
+	if errors.Is(err, fs.ErrNotExist) {
+		return view, nil
+	}
+	if err != nil || json.Unmarshal(data, &view) != nil || view.Generation == 0 || !validView(view) {
+		return receiptView{}, errDamaged
+	}
+	canonical, marshalErr := json.Marshal(view)
+	if marshalErr != nil || !bytes.Equal(data, canonical) {
+		return receiptView{}, errDamaged
+	}
+	return view, nil
+}
+
+func validView(view receiptView) bool {
+	return ValidReceiptID(view.Scenario) &&
+		((view.Sequence == 0 && view.Head == "") || (view.Sequence > 0 && digestText(view.Head))) &&
+		(view.Pins == "" || digestText(view.Pins))
+}
+
+func (view receiptView) save(dir *os.File) error {
+	data, err := json.Marshal(view)
+	if err != nil {
+		return errStorage
+	}
+	return publish(dir, viewName, data)
+}
+
+// ReceiptReceiver has no access to installation secrets or a control client.
+type ReceiptReceiver struct{ StateDir string }
+
+func lockedState(ctx context.Context, path string) (*os.File, error) {
+	if ctx.Err() != nil {
+		return nil, errStorage
+	}
+	dir, err := openState(path)
+	if errors.Is(err, ErrAbsent) {
+		if makeErr := os.Mkdir(path, dirMode); makeErr != nil && !errors.Is(makeErr, fs.ErrExist) {
+			return nil, errStorage
+		}
+		dir, err = openState(path)
+	}
+	if err != nil {
+		return nil, errStorage
+	}
+	if unix.Flock(int(dir.Fd()), unix.LOCK_EX) != nil {
+		defer dir.Close()
+		return nil, errStorage
+	}
+	return dir, nil
+}
+
+func removeProjection(dir *os.File, id string) error {
+	name := "deployed-" + id + ".pb"
+	if _, err := readPrivate(dir, name, maxObject); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return errStorage
+	}
+	if unix.Unlinkat(int(dir.Fd()), name, 0) != nil || dir.Sync() != nil {
+		return errStorage
+	}
+	return nil
+}
+
+func validScenario(ref *v1.FleetScenarioRef) bool {
+	return ref.GetVersion() == Version && ValidReceiptID(ref.ScenarioId) && len(ref.ProtoReflect().GetUnknown()) == 0
+}
+
+// Invalidate fences prior generations before accepting publication bytes.
+func (r ReceiptReceiver) Invalidate(ctx context.Context, generation uint64, ref *v1.FleetScenarioRef) error {
+	if !validScenario(ref) {
+		return errProjection
+	}
+	dir, err := lockedState(ctx, r.StateDir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	old, err := loadView(dir)
+	if err != nil || generation <= old.Generation {
+		return errChanged
+	}
+	next := receiptView{Generation: generation, Scenario: ref.ScenarioId}
+	if saveErr := next.save(dir); saveErr != nil {
+		return saveErr
+	}
+	if old.Scenario != "" && old.Scenario != next.Scenario {
+		if removeErr := removeProjection(dir, old.Scenario); removeErr != nil {
+			return removeErr
+		}
+	}
+	return removeProjection(dir, next.Scenario)
+}
+
+func projectionBytes(tuple *v1.ProofTuple) ([]byte, error) {
+	if !pinnedDeployment(tuple) || walkProjection(tuple.ProtoReflect(), nil) != nil ||
+		(Verifier{}).Compare(tuple, tuple).Outcome != Proven {
+		return nil, errProjection
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(tuple)
+	if err != nil || len(data) > maxObject {
+		return nil, errProjection
+	}
+	return data, nil
+}
+
+// Project commits current pins only after replay has reached the immutable head.
+func (r ReceiptReceiver) Project(
+	ctx context.Context,
+	generation uint64,
+	ref *v1.FleetScenarioRef,
+	tuple *v1.ProofTuple,
+) error {
+	data, err := projectionBytes(tuple)
+	if err != nil || !validScenario(ref) {
+		return errProjection
+	}
+	dir, err := lockedState(ctx, r.StateDir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	view, err := loadView(dir)
+	if err != nil || view.Generation != generation || view.Scenario != ref.ScenarioId || view.Pins != "" {
+		return errChanged
+	}
+	latest, readErr := ReceiptReader(r).read(ctx, "")
+	if readErr != nil && !errors.Is(readErr, ErrAbsent) || latest.Ref.GetSha256() != view.Head {
+		return errChanged
+	}
+	if publishErr := publish(dir, "deployed-"+view.Scenario+".pb", data); publishErr != nil {
+		return publishErr
+	}
+	view.Pins = checksum(data)
+	return view.save(dir)
+}
+
+// Publish admits one redacted object in the pending generation.
+func (r ReceiptReceiver) Publish(ctx context.Context, generation, seq uint64, sealed Receipt) error {
+	var exercise v1.FleetExercise
+	if len(sealed.Bytes) > maxObject || sealed.Ref.GetVersion() != Version ||
+		checksum(sealed.Bytes) != sealed.Ref.Sha256 ||
+		proto.Unmarshal(sealed.Bytes, &exercise) != nil ||
+		!pinnedDeployment(exercise.Exercised) {
+		return errDamaged
+	}
+	pub := publication{exercise: exercise.ExerciseId, id: sealed.Ref.ReceiptId, digest: sealed.Ref.Sha256}
+	if validateObject(sealed.Bytes, pub) != nil {
+		return errDamaged
+	}
+	dir, err := lockedState(ctx, r.StateDir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	view, err := loadView(dir)
+	if err != nil || generation == 0 || view.Generation != generation || view.Pins != "" ||
+		seq > math.MaxInt || seq != view.Sequence+1 {
+		return errChanged
+	}
+	view.Sequence++
+	pub.sequence = int(seq)
+	if importErr := r.importObject(ctx, pub, sealed.Bytes); importErr != nil {
+		return importErr
+	}
+	view.Head = pub.digest
+	return view.save(dir)
+}
+
+func (r ReceiptReceiver) importObject(ctx context.Context, pub publication, data []byte) error {
+	dir, err := openReceipts(ctx, r.StateDir, true)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	last, err := catalog(dir, pub)
+	if errors.Is(err, errDuplicate) {
+		existing, lookupErr := lookup(dir, pub.id)
+		prior, readErr := readPrivate(dir, pub.id+".pb", maxObject)
+		if lookupErr != nil || readErr != nil || existing != pub || !bytes.Equal(prior, data) {
+			return errDamaged
+		}
+		return nil
+	}
+	if err != nil || last.sequence+1 != pub.sequence {
+		return errChanged
+	}
+	_, err = commitReceipt(dir, pub, data)
+	return err
+}
+
+// Retire persists the controller high-water mark before sending any bytes.
+func (writer ReceiptWriter) Retire(
+	ctx context.Context,
+	ref *v1.FleetScenarioRef,
+	sink PublicationSink,
+) (uint64, error) {
+	if !validScenario(ref) || sink == nil {
+		return 0, errProjection
+	}
+	dir, err := lockedState(ctx, writer.StateDir)
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+	var generation uint64
+	data, err := readPrivate(dir, counterName, maxReference)
+	if err == nil {
+		generation, err = strconv.ParseUint(string(data), 10, 64)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, errDamaged
+	}
+	generation++
+	if generation == 0 || publish(dir, counterName, []byte(strconv.FormatUint(generation, 10))) != nil ||
+		removeProjection(dir, ref.ScenarioId) != nil {
+		return 0, errStorage
+	}
+	if invalidateErr := sink.Invalidate(ctx, generation, ref); invalidateErr != nil {
+		return 0, errChanged
+	}
+	return generation, nil
+}
+
+// Deliver reopens each protected object and reads deployment independently
+// after the transfer. A failed or interrupted transfer never commits pins.
+func (writer ReceiptWriter) Deliver(
+	ctx context.Context,
+	generation uint64,
+	ref *v1.FleetScenarioRef,
+	current Deployment,
+	sink PublicationSink,
+) error {
+	if !validScenario(ref) || generation == 0 || sink == nil || current == nil {
+		return errProjection
+	}
+	dir, err := lockedState(ctx, writer.StateDir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	counter, err := readPrivate(dir, counterName, maxReference)
+	if err != nil || string(counter) != strconv.FormatUint(generation, 10) {
+		return errChanged
+	}
+	reader := ReceiptReader{StateDir: writer.StateDir}
+	if replayErr := reader.replay(ctx, generation, sink); replayErr != nil {
+		return replayErr
+	}
+	pins, err := current.Current(ctx, proto.CloneOf(ref))
+	if err != nil {
+		return ErrUnavailable
+	}
+	tuple, err := writer.RedactTuple(pins)
+	if err != nil {
+		return err
+	}
+	data, err := projectionBytes(tuple)
+	if err != nil {
+		return err
+	}
+	if publishErr := publish(dir, "deployed-"+ref.ScenarioId+".pb", data); publishErr != nil {
+		return publishErr
+	}
+	if projectErr := sink.Project(ctx, generation, ref, tuple); projectErr != nil {
+		if removeErr := removeProjection(dir, ref.ScenarioId); removeErr != nil {
+			return removeErr
+		}
+		return errChanged
+	}
+	return nil
+}
+
+func (reader ReceiptReader) replay(ctx context.Context, generation uint64, sink PublicationSink) error {
+	dir, err := openReceipts(ctx, reader.StateDir, false)
+	if errors.Is(err, ErrAbsent) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	last, err := catalog(dir, publication{})
+	if err != nil {
+		return err
+	}
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return errStorage
+	}
+	ids := make([]string, last.sequence)
+	for _, name := range names {
+		if id, ok := strings.CutSuffix(name, ".ref"); ok {
+			pub, lookupErr := lookup(dir, id)
+			if lookupErr != nil || pub.sequence > len(ids) {
+				return errDamaged
+			}
+			ids[pub.sequence-1] = id
+		}
+	}
+	for i, id := range ids {
+		sealed, readErr := reader.ByID(ctx, id)
+		if readErr != nil || sink.Publish(ctx, generation, uint64(i+1), sealed) != nil {
+			return errDamaged
+		}
+	}
+	return nil
+}
+
+// ViewFiles lists only verified evidence. Never forward a directory listing
+// supplied by a job, or expose even an adjacent private file.
+func (reader ReceiptReader) ViewFiles(ctx context.Context) ([]string, error) {
+	latest, err := reader.Latest(ctx)
+	if errors.Is(err, ErrAbsent) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	state, err := openState(reader.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	defer state.Close()
+	view, err := loadView(state)
+	if err != nil || view.Head != latest.Ref.Sha256 {
+		return nil, errChanged
+	}
+	ref := &v1.FleetScenarioRef{Version: Version, ScenarioId: view.Scenario}
+	if _, currentErr := reader.Current(ctx, ref); currentErr != nil {
+		return nil, currentErr
+	}
+	dir, err := openReceipts(ctx, reader.StateDir, false)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return nil, errStorage
+	}
+	files := []string{viewName, "deployed-" + view.Scenario + ".pb", filepath.Join(receiptDir, latestName)}
+	for _, name := range names {
+		if id, ok := strings.CutSuffix(name, ".ref"); ok {
+			if _, lookupErr := reader.ByID(ctx, id); lookupErr != nil {
+				return nil, lookupErr
+			}
+			files = append(files, filepath.Join(receiptDir, name), filepath.Join(receiptDir, id+".pb"))
+		}
+	}
+	return files, nil
+}
+
+// Disconnect withdraws only this connection's pins. A late close of a
+// superseded session must never invalidate a newer verified deployment.
+func (r ReceiptReceiver) Disconnect(ctx context.Context, generation uint64) error {
+	dir, err := openState(r.StateDir)
+	if errors.Is(err, ErrAbsent) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if ctx.Err() != nil || unix.Flock(int(dir.Fd()), unix.LOCK_EX) != nil {
+		return errStorage
+	}
+	view, err := loadView(dir)
+	if err != nil || view.Generation != generation || view.Pins == "" {
+		return err
+	}
+	view.Pins = ""
+	if saveErr := view.save(dir); saveErr != nil {
+		return saveErr
+	}
+	return removeProjection(dir, view.Scenario)
 }

@@ -66,6 +66,7 @@ type ProofInstallation struct {
 	Access     func(context.Context, []ProofProcess, []store.GrantRow) (ProofAccess, error)
 	Approve    func(context.Context, fleetproof.Occurrence, *fv.FleetRequest) (ProofApproval, error)
 	Deployment fleetproof.Deployment
+	Sealer     fleetproof.Sealer
 	Open       func(context.Context, string) (ProofCursor, error)
 	Loss       ProofLossOperator
 }
@@ -259,6 +260,7 @@ func (q *proofBinding) OpenProof(ctx context.Context, ref *v1.FleetScenarioRef, 
 			QueueID:    q.queueID,
 			AliasKey:   q.install.AliasKey,
 			Deployment: q.install.Deployment,
+			Sealer:     q.install.Sealer,
 			Sources:    cursor.Sources,
 			Next:       cursor.Next,
 			Loss:       proofLoss{q, plan},

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,13 +13,16 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"sync"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetinstall"
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	"github.com/joshsymonds/orrery/internal/fleetproof"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -30,6 +34,7 @@ const servicePurpose = "services"
 // WorkerService serves only on the worker-initiated authenticated control
 // socket. Each HTTP/2 stream is independent of journal reads and other calls.
 type WorkerService struct {
+	Receipts     func(fleetinstall.FixedBinding) *fleetproof.ReceiptReceiver
 	binding      fleetinstall.FixedBinding
 	Installation func(context.Context, hostexec.CommandCall) ([]byte, error)
 	Destination  func() *fleetinstall.Destination
@@ -129,10 +134,17 @@ func (r *Relay) acceptWorker(
 	name := pin.Binding.Worker.Name
 	r.workers.Store(name, session)
 	defer r.workers.CompareAndDelete(name, session)
+	if hook, ok := r.receiptHooks.Load(name); ok {
+		recoverView, valid := hook.(func(context.Context) error)
+		if !valid || recoverView(ctx) != nil {
+			r.logger.WarnContext(ctx, "verification view unavailable")
+		}
+	}
 	<-ctx.Done()
 }
 
 type workerRequest struct {
+	Publication   *receiptFrame    `json:"publication,omitempty"`
 	Tools         string           `json:"tools,omitempty"`
 	Probe         string           `json:"probe,omitempty"`
 	Fence         *wire.Fence      `json:"fence,omitempty"`
@@ -152,34 +164,10 @@ type Restrictions struct {
 
 func (s WorkerService) serve(lifetime context.Context, control *fixedStream, reader *bufio.Reader) {
 	defer control.abort()
+	var receiptLink receiptSession
+	defer receiptLink.close(context.WithoutCancel(lifetime))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		if !control.check(ctx) || r.Method != http.MethodPost || s.Destination == nil {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		destination := s.Destination()
-		var call workerRequest
-		decoder := json.NewDecoder(io.LimitReader(r.Body, ft.MaxFrameBytes))
-		decoder.DisallowUnknownFields()
-		if destination == nil || decoder.Decode(&call) != nil {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Trailer", "Orrery-Accepted")
-		body := io.MultiReader(decoder.Buffered(), r.Body)
-		stream := &serviceBody{Reader: body, out: w}
-		result, err := s.dispatch(ctx, destination, r.URL.Path, call, stream)
-		if err != nil || !control.check(ctx) {
-			if !stream.started {
-				w.WriteHeader(http.StatusForbidden)
-			}
-			return
-		}
-		if r.URL.Path != "/export" && json.NewEncoder(w).Encode(result) != nil {
-			return
-		}
-		w.Header().Set("Orrery-Accepted", "yes")
+		s.handleWorkerRequest(control, &receiptLink, w, r)
 	})
 	server := http.Server{
 		ReadHeaderTimeout: headerTimeout,
@@ -194,6 +182,52 @@ func (s WorkerService) serve(lifetime context.Context, control *fixedStream, rea
 		!errors.Is(err, net.ErrClosed) {
 		slog.Default().WarnContext(lifetime, "serve worker stream", "err", err)
 	}
+}
+
+func (s WorkerService) handleWorkerRequest(
+	control *fixedStream, receiptLink *receiptSession, w http.ResponseWriter, r *http.Request,
+) {
+	ctx := r.Context()
+	if !control.check(ctx) || r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == receiptPath {
+		if receiptLink.receive(ctx, s, r.Body) != nil || !control.check(ctx) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Trailer", "Orrery-Accepted")
+		w.WriteHeader(http.StatusOK)
+		w.Header().Set("Orrery-Accepted", "yes")
+		return
+	}
+	if s.Destination == nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	destination := s.Destination()
+	var call workerRequest
+	decoder := json.NewDecoder(io.LimitReader(r.Body, ft.MaxFrameBytes))
+	decoder.DisallowUnknownFields()
+	if destination == nil || decoder.Decode(&call) != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Trailer", "Orrery-Accepted")
+	body := io.MultiReader(decoder.Buffered(), r.Body)
+	stream := &serviceBody{Reader: body, out: w}
+	result, err := s.dispatch(ctx, destination, r.URL.Path, call, stream)
+	if err != nil || !control.check(ctx) {
+		if !stream.started {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		return
+	}
+	if r.URL.Path != "/export" && json.NewEncoder(w).Encode(result) != nil {
+		return
+	}
+	w.Header().Set("Orrery-Accepted", "yes")
 }
 
 type serviceBody struct {
@@ -426,6 +460,13 @@ func (c WorkerClient) Build(ctx context.Context, req fleetinstall.BuildRequest) 
 	return receipt, nil
 }
 
+func workerRequestLimit(path string) int {
+	if path == receiptPath {
+		return receiptLimit
+	}
+	return ft.MaxFrameBytes
+}
+
 func (c WorkerClient) call(
 	ctx context.Context,
 	path string,
@@ -435,7 +476,7 @@ func (c WorkerClient) call(
 ) (retErr error) {
 	session := c.session(ctx)
 	data, err := json.Marshal(call)
-	if session == nil || err != nil || len(data) > ft.MaxFrameBytes {
+	if session == nil || err != nil || len(data) > workerRequestLimit(path) {
 		return errFixed
 	}
 	reader, writer := io.Pipe()
@@ -495,4 +536,169 @@ func readWorkerReply(resp *http.Response, writer *io.PipeWriter, result any, tra
 		return errFixed
 	}
 	return nil
+}
+
+const (
+	receiptPath = "/receipt-view"
+	// One base64 encoded 64 MiB receipt and its reference.
+	receiptLimit = 90 << 20
+)
+
+// OnReceiptConnect restores the protected read view only. No command or
+// operator effect is registered on this reconnect path.
+func (c WorkerClient) OnReceiptConnect(recoverView func(context.Context) error) {
+	c.relay.receiptHooks.Store(c.peer.Binding.Worker.Name, recoverView)
+}
+
+type receiptFrame struct {
+	Generation uint64 `json:"generation"`
+	Sequence   uint64 `json:"sequence,omitempty"`
+	Scenario   string `json:"scenario,omitempty"`
+	Projection []byte `json:"projection,omitempty"`
+	Digest     string `json:"digest,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Sealed     []byte `json:"sealed,omitempty"`
+}
+
+func (frame receiptFrame) validEntry(generation uint64) bool {
+	return frame.Generation == generation && frame.Sequence != 0 && frame.Scenario == "" && frame.Projection == nil &&
+		frame.Digest != "" && fleetproof.ValidReceiptID(frame.ID)
+}
+
+type receiptSession struct {
+	mu         sync.Mutex
+	sink       *fleetproof.ReceiptReceiver
+	generation uint64
+	closed     bool
+}
+
+func (link *receiptSession) close(ctx context.Context) {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	link.closed = true
+	if link.sink != nil && link.sink.Disconnect(ctx, link.generation) != nil {
+		slog.Default().WarnContext(ctx, "could not retire verification pins")
+	}
+}
+
+func (link *receiptSession) receive(ctx context.Context, service WorkerService, body io.Reader) error {
+	if service.Receipts == nil {
+		return errFixed
+	}
+	sink := service.Receipts(service.binding)
+	if sink == nil {
+		return errFixed
+	}
+	data, err := io.ReadAll(io.LimitReader(body, receiptLimit+1))
+	var req workerRequest
+	if err != nil || len(data) > receiptLimit || json.Unmarshal(data, &req) != nil || req.Publication == nil {
+		return errFixed
+	}
+	frame := req.Publication
+	canonical, err := json.Marshal(workerRequest{Publication: frame})
+	if err != nil || !bytes.Equal(data, canonical) || frame.Generation == 0 {
+		return errFixed
+	}
+	return link.apply(ctx, sink, frame)
+}
+
+func (link *receiptSession) apply(ctx context.Context, sink *fleetproof.ReceiptReceiver, frame *receiptFrame) error {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	if link.closed || ctx.Err() != nil {
+		return errFixed
+	}
+	if frame.Sealed != nil {
+		if !frame.validEntry(link.generation) {
+			return errFixed
+		}
+		sealed := fleetproof.Receipt{
+			Ref:   &v1.FleetReceiptRef{Version: fleetproof.Version, ReceiptId: frame.ID, Sha256: frame.Digest},
+			Bytes: frame.Sealed,
+		}
+		if sink.Publish(ctx, frame.Generation, frame.Sequence, sealed) != nil {
+			return errFixed
+		}
+		return nil
+	}
+	if frame.ID != "" || frame.Sequence != 0 || !fleetproof.ValidReceiptID(frame.Scenario) {
+		return errFixed
+	}
+	ref := &v1.FleetScenarioRef{Version: fleetproof.Version, ScenarioId: frame.Scenario}
+	if frame.Projection == nil && frame.Digest == "" {
+		if sink.Invalidate(ctx, frame.Generation, ref) != nil {
+			return errFixed
+		}
+		link.generation, link.sink = frame.Generation, sink
+		return nil
+	}
+	return link.project(ctx, sink, ref, frame)
+}
+
+func (link *receiptSession) project(
+	ctx context.Context,
+	sink *fleetproof.ReceiptReceiver,
+	ref *v1.FleetScenarioRef,
+	frame *receiptFrame,
+) error {
+	tuple := new(v1.ProofTuple)
+	if frame.Generation != link.generation || frame.Digest != fmt.Sprintf("%x", sha256.Sum256(frame.Projection)) ||
+		proto.Unmarshal(frame.Projection, tuple) != nil {
+		return errFixed
+	}
+	if sink.Project(ctx, frame.Generation, ref, tuple) != nil {
+		return errFixed
+	}
+	return nil
+}
+
+func (c WorkerClient) sendReceipt(ctx context.Context, frame receiptFrame) error {
+	return c.call(ctx, receiptPath, workerRequest{Publication: &frame}, nil, nil)
+}
+
+// Invalidate retires the verification projection before rotation.
+func (c WorkerClient) Invalidate(ctx context.Context, generation uint64, ref *v1.FleetScenarioRef) error {
+	if ref.GetVersion() != fleetproof.Version {
+		return errFixed
+	}
+	return c.sendReceipt(ctx, receiptFrame{Generation: generation, Scenario: ref.ScenarioId})
+}
+
+// Project commits the redacted deployment on the fixed service.
+func (c WorkerClient) Project(
+	ctx context.Context,
+	generation uint64,
+	ref *v1.FleetScenarioRef,
+	pins *v1.ProofTuple,
+) error {
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(pins)
+	if err != nil || ref.GetVersion() != fleetproof.Version {
+		return errFixed
+	}
+	return c.sendReceipt(
+		ctx,
+		receiptFrame{
+			Generation: generation,
+			Scenario:   ref.ScenarioId,
+			Projection: data,
+			Digest:     fmt.Sprintf("%x", sha256.Sum256(data)),
+		},
+	)
+}
+
+// Publish sends one immutable catalog entry.
+func (c WorkerClient) Publish(ctx context.Context, generation, seq uint64, sealed fleetproof.Receipt) error {
+	if sealed.Ref.GetVersion() != fleetproof.Version {
+		return errFixed
+	}
+	return c.sendReceipt(
+		ctx,
+		receiptFrame{
+			Generation: generation,
+			Sequence:   seq,
+			ID:         sealed.Ref.ReceiptId,
+			Digest:     sealed.Ref.Sha256,
+			Sealed:     sealed.Bytes,
+		},
+	)
 }

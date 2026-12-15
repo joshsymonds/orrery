@@ -110,6 +110,7 @@ type ProofSession struct {
 	QueueID    string
 	AliasKey   [32]byte
 	Deployment fleetproof.Deployment
+	Sealer     fleetproof.Sealer
 	Sources    ProofSources
 	Loss       ProofLossOperator
 	Next       func(context.Context, string) (bool, error)
@@ -232,6 +233,10 @@ func (service installedProof) drive(
 	if err != nil {
 		return nil, refuseFleet(connect.CodeUnavailable, "private controller proof state unavailable")
 	}
+	sealer := session.Sealer
+	if sealer == nil {
+		sealer = writer
+	}
 	control := ProofControl{Controller: &ProofController{
 		Caller: service.caller,
 		Installed: func(context.Context, *v1.FleetScenarioRef, string) (fleetproof.Scenario, error) {
@@ -246,7 +251,7 @@ func (service installedProof) drive(
 		Sources:    session.Sources,
 		Loss:       session.Loss,
 	}, Runner: fleetproof.Runner{
-		Binder: service.execution, Deployment: session.Deployment, Sealer: writer, State: root, Next: session.Next,
+		Binder: service.execution, Deployment: session.Deployment, Sealer: sealer, State: root, Next: session.Next,
 		Provenance: v1.ProofProvenance_PROOF_PROVENANCE_LIVE, Redact: projectRepositories,
 	}}
 	response, runErr := control.ExerciseFleet(ctx, req)

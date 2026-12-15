@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/fleetproof"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 )
@@ -214,8 +215,21 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		return sandboxCommand{}, err
 	}
 	args = append(args, bindings...)
+	return finishSandbox(ctx, installed, verified, args, argv)
+}
+
+func finishSandbox(
+	ctx context.Context, installed Installed, verified Environment, args, argv []string,
+) (sandboxCommand, error) {
 	for _, key := range slices.Sorted(maps.Keys(verified.Variables)) {
 		args = append(args, "--setenv", key, verified.Variables[key])
+	}
+	if view := installed.Workspace.Policy.Tool.ReceiptView; view != "" {
+		mounts, mountErr := ReceiptMounts(ctx, view)
+		if mountErr != nil {
+			return sandboxCommand{}, errIsolation
+		}
+		args = append(args, mounts...)
 	}
 	args = append(args, "--chdir", workMount, "--")
 	return sandboxCommand{program: installed.Workspace.Policy.Tool.Provisioner, args: append(args, argv...)}, nil
@@ -303,4 +317,22 @@ func deviceNode(node string) bool {
 	}
 	info, err := os.Stat(node)
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// ReceiptMounts exposes individually validated immutable files, never a
+// parent directory, socket or database. The isolated home remains private.
+func ReceiptMounts(ctx context.Context, dir string) ([]string, error) {
+	names, err := (fleetproof.ReceiptReader{StateDir: dir}).ViewFiles(ctx)
+	if err != nil {
+		return nil, errIsolation
+	}
+	const root = "/verification/orrery/fleet-proof"
+	args := []string{"--setenv", "XDG_STATE_HOME", "/verification", "--perms", "0700", "--dir", root}
+	if len(names) > 0 {
+		args = append(args, "--perms", "0700", "--dir", root+"/fleet-receipts")
+	}
+	for _, name := range names {
+		args = append(args, readOnlyBind, filepath.Join(dir, name), filepath.Join(root, name))
+	}
+	return args, nil
 }

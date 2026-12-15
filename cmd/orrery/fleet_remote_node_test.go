@@ -958,3 +958,86 @@ func installBuildManifest(
 		},
 	)
 }
+
+func TestFleetR12_ProofReceiptView(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "state", "orrery", "fleet-worker")
+	remoteOK(t, os.MkdirAll(root, 0700))
+	host := workerHost{getenv: func(key string) string {
+		if key == "XDG_STATE_HOME" {
+			return filepath.Join(home, "state")
+		}
+		if key == "HOME" {
+			return home
+		}
+		return ""
+	}}
+	authority := func(name string, worker bool) fleet.Authority {
+		return fleet.Authority{
+			Name:       name,
+			Worker:     worker,
+			Controller: !worker,
+			BootID:     "boot",
+			Mapping:    "mapping",
+			Machine:    &fv.FleetMachine{MachineId: name, Incarnation: "fixed"},
+		}
+	}
+	binding := fleetinstall.FixedBinding{
+		Worker:     authority("vermissian", true),
+		Controller: authority("central", false),
+		Owner:      fleetinstall.ServiceIdentity{Principal: "worker", Protocol: fleetinstall.FixedOwner, Revision: "1"},
+		Journal: fleetinstall.ServiceIdentity{
+			Principal: "controller",
+			Protocol:  fleetinstall.FixedJournal,
+			Revision:  "2",
+		},
+	}
+	var svc hostrelay.WorkerService
+	host.receiptService(WorkerState{StateDir: root}, &svc)
+	if svc.Receipts(binding) != nil {
+		t.Fatal("unapproved receiver")
+	}
+	argv := []string{"verify", "proof"}
+	grant := receiptGrant{
+		Worker:      "worker",
+		Controller:  "controller",
+		Project:     "/paper",
+		TrustDomain: "domain",
+		Commands:    [][]string{argv},
+	}
+	remoteWrite(t, filepath.Join(root, "receipt-view.json"), grant)
+	if svc.Receipts(binding) == nil {
+		t.Fatal("missing protected receiver")
+	}
+	var work fleetinstall.SiteWork
+	work.Local.Tool.TrustDomain = grant.TrustDomain
+	key := &fv.FleetWorkKey{Kind: fv.FleetWorkKind_FLEET_WORK_KIND_CAPTURE, Repository: grant.Project}
+	work.Job.Binding.Keys = []*fv.FleetWorkKey{key}
+	work.Job.Binding.Selection.Repository = grant.Project
+	work.Job.Binding.Argv = argv
+	remoteOK(t, host.authorizeView(root, binding, &work))
+	dir, err := verificationDir(host.getenv)
+	remoteOK(t, err)
+	if work.Local.Tool.ReceiptView != dir || dir != filepath.Join(home, "state", "orrery", "fleet-proof") {
+		t.Fatal("wrong released reader path")
+	}
+	key.Kind = fv.FleetWorkKind_FLEET_WORK_KIND_COMMAND
+	remoteOK(t, host.authorizeView(root, binding, &work))
+	if work.Local.Tool.ReceiptView != "" {
+		t.Fatal("ordinary command got capture view")
+	}
+	key.Kind = fv.FleetWorkKind_FLEET_WORK_KIND_CAPTURE
+	work.Job.Binding.Argv = []string{"other"}
+	remoteOK(t, host.authorizeView(root, binding, &work))
+	if work.Local.Tool.ReceiptView != "" {
+		t.Fatal("other capture got view")
+	}
+	var out bytes.Buffer
+	remoteOK(t, verifyFleet(t.Context(), []string{"--latest-receipt", "--allow-absent"}, &out, host.getenv))
+	entries, err := os.ReadDir(filepath.Dir(root))
+	remoteOK(t, err)
+	if len(entries) != 1 || entries[0].Name() != "fleet-worker" || !strings.Contains(out.String(), "no receipt") {
+		t.Fatal("verification opened state", entries)
+	}
+	t.Log("vermissian local XDG path, absence without database or socket, denied unrelated commands and captures")
+}

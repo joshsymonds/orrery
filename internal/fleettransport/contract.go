@@ -273,6 +273,8 @@ type Installed struct {
 // ToolConfig is trusted local provisioning information, never a project
 // recipe. Cache sharing requires the project, trust domain, entry and pins.
 type ToolConfig struct {
+	// ReceiptView is local authority and cannot be imported with a job.
+	ReceiptView                      string `json:"-"`
 	Entry, LockSHA256, ClosureSHA256 string
 	Runner                           *fleetv1.FleetComponent
 	Project, TrustDomain, CacheRoot  string

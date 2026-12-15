@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 
 	"connectrpc.com/connect"
@@ -17,7 +16,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Exercise is deliberately a single attempt, not a retrying session command.
@@ -63,12 +61,12 @@ func verifyFleet(ctx context.Context, args []string, out io.Writer, getenv func(
 	if !slices.Equal(args, []string{"--latest-receipt", "--allow-absent"}) {
 		return usagef("fleet verify: expected --latest-receipt --allow-absent [--requirement R10|R11]")
 	}
-	// Resolve the same location as the controller, without opening its database.
-	path, err := store.Path(getenv)
-	if err != nil || !filepath.IsAbs(path) {
-		return errors.New("fleet verify: absolute controller state directory required")
+	// Use only the verification host’s protected local mirror.
+	path, err := verificationDir(getenv)
+	if err != nil {
+		return errors.New("fleet verify: absolute local state directory required")
 	}
-	reader := fleetproof.ReceiptReader{StateDir: filepath.Join(filepath.Dir(path), "fleet-proof")}
+	reader := fleetproof.ReceiptReader{StateDir: path}
 	receipt, err := reader.Latest(ctx)
 	if errors.Is(err, fleetproof.ErrAbsent) {
 		_, err = fmt.Fprintf(out, "%s: no receipt (build observation only; not live proof)\n", requirement)
