@@ -97,7 +97,10 @@ func (p ExercisePorts) acquire(
 
 // read refreshes both sources under the held lease. Either source failing, a
 // stale or foreign reading, or an incomplete operator view refuses the read.
-func (p ExercisePorts) read(lease fleettransport.ActivityLease, operator enginehost.ProofOperatorRead) enginehost.ProofOperatorRead {
+func (p ExercisePorts) read(
+	lease fleettransport.ActivityLease,
+	operator enginehost.ProofOperatorRead,
+) enginehost.ProofOperatorRead {
 	return func(ctx context.Context) (enginehost.ProofInterventionApproval, enginehost.ProofActivity, error) {
 		approval, activity, err := operator(ctx)
 		if err != nil {

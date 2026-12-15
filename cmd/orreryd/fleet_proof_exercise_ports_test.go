@@ -19,8 +19,11 @@ type fakeActivity struct {
 	acquired, read, recovered int
 	acquire                   func(context.Context, fleettransport.ActivityIdentity) (fleettransport.ActivityLease, error)
 	reading                   func(context.Context, fleettransport.ActivityLease) (fleettransport.ActivityReading, error)
-	recover                   func(context.Context, fleettransport.ActivityIdentity) (fleettransport.ActivityLease, bool, error)
-	releases                  []fleettransport.ActivityLease
+	recover                   func(
+		context.Context,
+		fleettransport.ActivityIdentity,
+	) (fleettransport.ActivityLease, bool, error)
+	releases []fleettransport.ActivityLease
 }
 
 func (f *fakeActivity) Acquire(
@@ -31,7 +34,10 @@ func (f *fakeActivity) Acquire(
 	return f.acquire(ctx, want)
 }
 
-func (f *fakeActivity) Read(ctx context.Context, lease fleettransport.ActivityLease) (fleettransport.ActivityReading, error) {
+func (f *fakeActivity) Read(
+	ctx context.Context,
+	lease fleettransport.ActivityLease,
+) (fleettransport.ActivityReading, error) {
 	f.read++
 	return f.reading(ctx, lease)
 }
@@ -41,7 +47,10 @@ func (f *fakeActivity) Release(_ context.Context, lease fleettransport.ActivityL
 	return nil
 }
 
-func (f *fakeActivity) Recover(ctx context.Context, want fleettransport.ActivityIdentity) (fleettransport.ActivityLease, bool, error) {
+func (f *fakeActivity) Recover(
+	ctx context.Context,
+	want fleettransport.ActivityIdentity,
+) (fleettransport.ActivityLease, bool, error) {
 	f.recovered++
 	return f.recover(ctx, want)
 }
@@ -77,7 +86,12 @@ func TestFleetR12_ExercisePorts(t *testing.T) {
 	}
 	// build returns the exercise binding over a fresh fake; the operator fence
 	// reads the controller's approval exactly as the existing fence does.
-	build := func(t *testing.T, s *scenario, f *fakeActivity, interrupt bool) (ExercisePorts, enginehost.ProofOperatorFence) {
+	build := func(
+		t *testing.T,
+		s *scenario,
+		f *fakeActivity,
+		interrupt bool,
+	) (ExercisePorts, enginehost.ProofOperatorFence) {
 		t.Helper()
 		s.exclusion = f
 		operator := func(
@@ -137,15 +151,25 @@ func TestFleetR12_ExercisePorts(t *testing.T) {
 			t.Fatal("accepted zero ports")
 		}
 		f := healthy()
-		if _, err := (ExercisePorts{Exclusion: f, Operator: func(context.Context, fleetproof.Intervention, func(enginehost.ProofOperatorRead) error) error {
+		countingOperator := func(
+			context.Context,
+			fleetproof.Intervention,
+			func(enginehost.ProofOperatorRead) error,
+		) error {
 			s.operator++
 			return nil
-		}}).Fence(); err == nil {
+		}
+		if _, err := (ExercisePorts{Exclusion: f, Operator: countingOperator}).Fence(); err == nil {
 			t.Fatal("accepted missing clock")
 		}
-		if _, err := (ExercisePorts{Operator: func(context.Context, fleetproof.Intervention, func(enginehost.ProofOperatorRead) error) error {
+		nilOperator := func(
+			context.Context,
+			fleetproof.Intervention,
+			func(enginehost.ProofOperatorRead) error,
+		) error {
 			return nil
-		}, Now: func() time.Time { return now }}).Fence(); err == nil {
+		}
+		if _, err := (ExercisePorts{Operator: nilOperator, Now: func() time.Time { return now }}).Fence(); err == nil {
 			t.Fatal("accepted missing exclusion")
 		}
 		if f.acquired != 0 || s.operator != 0 {
