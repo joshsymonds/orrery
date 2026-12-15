@@ -54,6 +54,8 @@ const scenario: Scenario = {
     const device = await page.evaluate(() => localStorage.getItem("orrery.device"));
     assert("authorized device", !!device && await access(page) === 200);
 
+    const navigations: string[] = [];
+    page.on("framenavigated", frame => navigations.push(frame.url()));
     const refused = await page.evaluate(async () => {
       const link = document.createElement("a");
       link.href = "https://foreign.invalid/";
@@ -63,21 +65,29 @@ const scenario: Scenario = {
       link.click();
       link.remove();
       const frame = document.createElement("iframe");
+      // Chromium can fire load for a blocked frame before it dispatches
+      // the policy violation. Require the specific refusal and check actual
+      // frame destinations instead of inferring success from event order.
       const blocked = new Promise<boolean>(resolve => {
-        frame.onload = () => resolve(false);
-        document.addEventListener("securitypolicyviolation", e => {
-          if (e.effectiveDirective === "frame-src") resolve(e.blockedURI.startsWith("https://foreign.invalid"));
-        }, { once: true });
+        const violation = (e: SecurityPolicyViolationEvent) => {
+          if (e.effectiveDirective !== "frame-src") return;
+          document.removeEventListener("securitypolicyviolation", violation);
+          resolve(e.disposition === "enforce" && e.blockedURI.startsWith("https://foreign.invalid"));
+        };
+        document.addEventListener("securitypolicyviolation", violation);
       });
       frame.src = link.href;
       document.body.append(frame);
-      const result = await blocked;
+      const result = await Promise.race([blocked, new Promise<boolean>(resolve => {
+        setTimeout(() => resolve(false), 5000);
+      })]);
       frame.remove();
       return result;
     });
     assert("foreign link refused", new URL(page.url()).origin === service.origin &&
       (await installed.windows()).length === 1 && await access(page) === 200);
-    assert("foreign frame refused", refused && page.frames().length === 1);
+    assert("foreign frame refused", refused && page.frames().length === 1 &&
+      !navigations.some(url => url.startsWith("https://foreign.invalid")));
 
     await service.authorize(device!, false);
     // Navigate via the page's ordinary registration path. The host replaces
