@@ -138,6 +138,33 @@ and looks up the exact intervention; it can seal but never submit or interrupt. 
 unresolved effects require operator reconciliation, not a new ID to retry. Never infer that a missing reply means
 nothing happened.
 
+## Private provider and billing observations
+
+Bind `ProofServicePorts.Provider` to the authenticated collection on vermissian. Its `Read` returns the immutable
+`ProviderPrefix` for the exact exercise and generation, initially empty. Preserve acquisition timestamps, order
+and failed observations across restart. Keep launch tokens and raw replies private. Use `ReadProofList` for the
+existing two-region class inventory and monthly USD budget, and `ReadProofOperation` for durable launcher
+operations. These reads have no effect authority. Store the serialized guard decision with the pre-issue sample.
+Join by launch operation to the exact machine, instance, lease, grant, holder and attempt before publishing the
+bound budget and launch together. Use the original observation time even when the binding arrives later.
+
+The launcher operation ID and digest of the operation record identify the action evidence for the lease or
+release. Supply the independent stop ID and exact fenced intervention for a controlled loss. The collector
+separately proves idle cleanup for retirement. Preserve pending, uncertain and foreign occupants. A missing row
+cannot release the slot. Confirm the owned terminated incarnation and a current complete zero list before
+replacement. Recovery merges the source streams by collection time without replaying effects.
+
+Supply an `InstanceBill` from an authenticated resource-level billing record keyed by region and EC2 instance ID
+after confirmed disappearance. Keep collection open for delayed charges. At final collection, record an empty
+bill for an unavailable read. Missing quantities stay unknown. The spot price query supplies a quote only.
+Neither monthly spend changes nor elapsed inventory time establish a charge or billable interval.
+
+**Outstanding live evidence** includes the actual guard, operation and ownership joins, disappearance, retirement
+and resource-level bills. The existing launcher reads expose no per-instance billing record. The missing private
+capability is read access to the relevant resource-ID line items of a billing export (usage duration or actual
+charge and any applicable rate). This adapter adds no AWS permissions. Synthetic responses prove the collection
+path only.
+
 ## What the receipt joins
 
 The private [engine schema](../proto/orrery/engine/v1/fleet_proof.proto) defines `FleetExercise`. The exercised tuple

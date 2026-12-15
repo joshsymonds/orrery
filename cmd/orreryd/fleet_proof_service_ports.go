@@ -30,6 +30,7 @@ type ProofServicePorts struct {
 	Deployment fleetproof.Deployment
 	Approve    func(context.Context, fleetproof.Occurrence, *fv.FleetRequest) (enginehost.ProofApproval, error)
 	Collection fleetproof.Collection
+	Provider   *ProofProviderSources
 	Producers  map[v1.ProofSource]fleetproof.ObservationProducer
 
 	// Transaction owns the durable intent, final ownership check and exact
@@ -112,10 +113,33 @@ func (p ProofServicePorts) snapshotProducers() map[v1.ProofSource]fleetproof.Obs
 		v1.ProofSource_PROOF_SOURCE_PROVIDER, v1.ProofSource_PROOF_SOURCE_BILLING,
 		v1.ProofSource_PROOF_SOURCE_COLLECTOR, v1.ProofSource_PROOF_SOURCE_ORIGIN, v1.ProofSource_PROOF_SOURCE_POLICY,
 	} {
+		if p.Provider != nil && (source == providerSource || source == billingSource) {
+			if p.Provider.Read == nil || p.Provider.Class == "" {
+				return nil
+			}
+			producers[source] = p.Provider.producer(source)
+			continue
+		}
 		if p.Producers[source] == nil {
 			return nil
 		}
 		producers[source] = p.Producers[source]
+	}
+	if p.Provider != nil {
+		policy := producers[policySource]
+		budget := p.Provider.producer(policySource)
+		producers[policySource] = func(ctx context.Context, cut fleetproof.CollectionCut) (fleetproof.ObservationBatch, error) {
+			batch, err := policy(ctx, cut)
+			costs, readErr := budget(ctx, cut)
+			if costs.Cut != cut || readErr != nil {
+				return batch, fleetproof.ErrUnavailable
+			}
+			batch.Facts = slices.Concat(batch.Facts, costs.Facts)
+			slices.SortStableFunc(batch.Facts, func(a, b *v1.ProofObservation) int {
+				return a.GetObserved().AsTime().Compare(b.GetObserved().AsTime())
+			})
+			return batch, err
+		}
 	}
 	return producers
 }
