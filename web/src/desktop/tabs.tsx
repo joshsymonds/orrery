@@ -347,7 +347,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
       data-waiting={waiting || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
-      title={label + " — " + directory + (status ? " · " + status : "")} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      title={(waiting ? "Waiting for you · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
         outsideWindow.current = false;
