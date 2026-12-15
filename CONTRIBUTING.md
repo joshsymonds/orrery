@@ -136,6 +136,8 @@ The 8-minute guard is more than twice the slowest passing binary on either machi
 
 Both slowest binaries are under 240 s, half the 8-minute guard.
 
+For its selected Go race tests, `check-changed` uses the CPU count from `nproc` or a smaller positive `GOMAXPROCS`. It runs up to the square root of that count rounded up in concurrent package jobs (`-p`), capped at the number of explicitly selected packages. Each binary gets an equal share rounded down for parallel tests (`-parallel`). For example, 32 CPUs give six jobs with five parallel tests each, or two jobs with sixteen each when only two packages changed and no others are selected. Go expands `./...` itself. Separate repo-wide scans keep their single-package invocation. This split leaves the full `check` gate unchanged.
+
 `check-changed` has no wall-clock budget of its own. It runs `pin-check`, lint, the Go tests, the repo-wide scans the change selects, and whichever of the doc, web, proto, SQL, alert, script and Android checks the change selects, each to its end, and the gate that runs it is what ends a hang. A passing run ends with `check-changed: OK after <n>s`, where `<n>` is its elapsed seconds. A `proto/` change that reaches the Android client regenerates its code under `android/`, which `gen-diff` keeps committed, so it selects `android-test` too.
 
 `web-check` runs `node --test --test-timeout=120000`. A test still running after 120 seconds fails with its name; the suite as a whole has no limit. A test that needs a timeout to fire uses a short one: the child runs in `web/src/main.test.tsx` and `web/src/testwait.test.ts` set their own `--test-timeout` of a few hundred milliseconds.

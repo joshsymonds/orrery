@@ -224,8 +224,19 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         fi
     }
     if [ -n "$pkgs" ]; then
-        # shellcheck disable=SC2086
-        go_test $pkgs
+        # Go defaults both package jobs and parallel tests per binary to GOMAXPROCS.
+        # Split the available CPUs across those two levels, sharing spare slots
+        # among the selected packages when there are fewer than sqrt(cpus).
+        cpus=$(nproc)
+        if [[ ${GOMAXPROCS:-} =~ ^[1-9][0-9]*$ ]] && (( GOMAXPROCS < cpus )); then
+            cpus=$GOMAXPROCS
+        fi
+        read -ra selected <<< "$pkgs"
+        jobs=1
+        while (( jobs * jobs < cpus )) && [[ $pkgs == ./... || $jobs -lt ${#selected[@]} ]]; do
+            ((jobs += 1))
+        done
+        go_test -p="$jobs" -parallel="$((cpus / jobs))" "${selected[@]}"
     fi
     for scan in $scan_runs; do
         echo "check-changed: repo-wide scan ${scan#*|} in ${scan%%|*}"

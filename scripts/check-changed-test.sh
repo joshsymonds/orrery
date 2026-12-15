@@ -49,6 +49,19 @@ EOF
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = test ]; then
+    if [ -n "${PRESSURE:-}" ]; then
+        # Reproduce Go's former defaults on the same selection for the control.
+        export WAVE=3
+        args=()
+        for arg in "$@"; do
+            case "$arg" in
+                -p=*|-parallel=*) if [ "$PRESSURE" = before ]; then continue; fi ;;
+            esac
+            if [[ $arg == -p=* && ${arg#*=} -lt 3 ]]; then WAVE=${arg#*=}; fi
+            args+=("$arg")
+        done
+        exec "$FAKE_REAL_GO" "${args[@]}"
+    fi
     json=no
     for arg in "$@"; do
         if [ "$arg" = -json ]; then json=yes; fi
@@ -425,6 +438,79 @@ elif [ "$plain_rc" -ne "$json_rc" ] || [ "$gofix_stream" != yes ]; then
 else
     echo "check-changed-test: ok go-test-report matches go test's text, a package without test files included"
 fi
+
+# Exercise real package binaries. Hold the first wave at a barrier until all
+# its members have entered. One append per event gives a shared ordering.
+cp "$(dirname "$checked")/test-deadline.sh" scripts/
+printf '#!/usr/bin/env bash\necho 8\n' >"$fakes/nproc"
+chmod +x "$fakes/nproc"
+for pkg in base mid top; do
+    cat >"internal/$pkg/pressure_test.go" <<EOF
+package $pkg
+
+import (
+    "bytes"
+    "flag"
+    "os"
+    "runtime"
+    "strconv"
+    "testing"
+)
+
+func TestPressure(t *testing.T) {
+    path := os.Getenv("EVENTS")
+    event := func(action string) {
+        f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+        if err != nil { t.Fatal(err) }
+        _, err = f.WriteString(action + " $pkg\\n")
+        if closeErr := f.Close(); closeErr != nil { t.Fatal(closeErr) }
+        if err != nil { t.Fatal(err) }
+    }
+    event("start")
+    defer event("done")
+    wave, err := strconv.Atoi(os.Getenv("WAVE"))
+    if err != nil { t.Fatal(err) }
+    for {
+        events, err := os.ReadFile(path)
+        if err != nil { t.Fatal(err) }
+        if bytes.Count(events, []byte("start ")) >= wave { break }
+        runtime.Gosched()
+    }
+    if flag.Lookup("test.parallel").Value.String() != os.Getenv("SHARE") {
+        t.Fatal("wrong parallel share")
+    }
+    if os.Getenv("FAIL_PACKAGE") == "$pkg" { t.Fatal("pressure failure") }
+}
+EOF
+done
+git add scripts/test-deadline.sh internal/*/pressure_test.go
+git commit -qm 'pressure fixture'
+pressure_base=$(git rev-parse HEAD)
+touch internal/base/input
+events="$root/events"
+for mode in before after report; do
+    wave=2 share=2 failing= destination= expected=0
+    case "$mode" in
+        before) wave=3 share=4 ;;
+        report) failing=mid destination=$report expected=1 ;;
+    esac
+    : >"$events"
+    status=0
+    output=$(env PATH="$fakes:$PATH" GOMAXPROCS=4 PRESSURE="$mode" EVENTS="$events" SHARE="$share" \
+        FAIL_PACKAGE="$failing" ORRERY_GATE_REPORT="$destination" bash scripts/check-changed.sh "$pressure_base" 2>&1) || status=$?
+    peak=$(awk '$1=="start" {active++; if (active>peak) peak=active} $1=="done" {active--} END {print peak}' "$events")
+    completed=$(awk '$1=="done" {print $2}' "$events" | sort | paste -sd, -)
+    recorded=$(cut -d' ' -f1 test-artifacts/test-budget.record | sort | paste -sd, -)
+    if [[ $status != "$expected" || $peak != "$wave" || $completed != base,mid,top || $recorded != internal/base,internal/mid,internal/top ]]; then
+        fail "pressure $mode peak=$peak completed=$completed CPU=$recorded exit=$status" "$output"
+    elif [ "$mode" = report ] && { ! contains "$output" "pressure failure" || ! jq -es '
+        [ .[] | select(.Test == "TestPressure" and (.Action == "fail" or .Action == "pass"))
+          | (.Package | split("/") | last) + ":" + .Action ] | sort == ["base:pass","mid:fail","top:pass"]' "$report" >/dev/null; }; then
+        fail "pressure failure missing from console or report" "$output"
+    else
+        echo "check-changed-test: package pressure $mode peak=$peak completed=$completed CPU=$recorded exit=$status failing=${failing:-none} report=${destination:-none}"
+    fi
+done
 
 if [ "$failures" -ne 0 ]; then
     echo "check-changed-test: $failures failed" >&2
