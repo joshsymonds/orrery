@@ -22,6 +22,8 @@ type ForwardConfig struct {
 	// ClientLocal handles only the private sessions socket handshake.
 	ClientLocal http.Handler
 	Observer    *ClientObserver
+	// Machine measures the machine identity that signed client observations carry. Nil is MeasureMachine.
+	Machine MachineMeasure
 	// Address is the controller's relay address, as host:port.
 	Address string
 	// Dial connects to Address over the tailnet, as net.Dialer.DialContext does. Nil is the DialContext of a net.Dialer.
@@ -67,6 +69,10 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 	if dialer.after == nil {
 		dialer.after = time.After
 	}
+	measure := cfg.Machine
+	if measure == nil {
+		measure = MeasureMachine
+	}
 	transport := &http.Transport{DialContext: cfg.forwardDial(dialer)}
 	defer transport.CloseIdleConnections()
 	target := &url.URL{Scheme: "http", Host: cfg.Address}
@@ -83,6 +89,7 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 			observer: cfg.Observer,
 			shared:   transport,
 			address:  cfg.Address,
+			measure:  measure,
 		},
 		FlushInterval: flushImmediately,
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),

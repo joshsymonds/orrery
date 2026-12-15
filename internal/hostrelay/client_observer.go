@@ -66,10 +66,10 @@ func (o *ClientObserver) remember(ctx context.Context, nonce string, socket loca
 }
 
 // ReadClientPeer refreshes a same-user socket observation and its live cwd.
-func ReadClientPeer(conn net.Conn, config string) (fleet.ClientProcess, string, string, error) {
+func ReadClientPeer(conn net.Conn, config string, measure MachineMeasure) (fleet.ClientProcess, string, string, error) {
 	socket := hostPeer(conn)
 	cwd, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(socket.pid), "cwd"))
-	peer, ok := socket.observe()
+	peer, ok := socket.observe(measure)
 	if err != nil || !ok || !filepath.IsAbs(cwd) || !filepath.IsAbs(config) {
 		return fleet.ClientProcess{}, "", "", fleet.ErrStaleRuling
 	}

@@ -184,7 +184,7 @@ func TestFleetR9_ClientPeer(t *testing.T) {
 					t.Fatal("missing live peer")
 				}
 				p.start++
-				if _, ok := p.observe(); ok {
+				if _, ok := p.observe(MeasureMachine); ok {
 					t.Fatal("signed after PID reuse")
 				}
 			}

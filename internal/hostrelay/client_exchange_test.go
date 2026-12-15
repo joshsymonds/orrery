@@ -93,7 +93,7 @@ func (f *exchangeFixture) Status(
 func (f *exchangeFixture) observe(_ context.Context, conn net.Conn) (fleet.ClientProcess, string, string, error) {
 	pid := hostexec.LocalPeerPID(conn)
 	start, _ := hostexec.LocalPeerProcess(pid)
-	p, ok := (localPeer{conn, pid, start}).observe()
+	p, ok := (localPeer{conn, pid, start}).observe(MeasureMachine)
 	if !ok {
 		return p, "", "", errFixed
 	}
