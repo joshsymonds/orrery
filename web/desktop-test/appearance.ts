@@ -224,7 +224,7 @@ const scenario: Scenario = {
     await shot("resumed");
     await page.locator(".dt-waiting").waitFor({state:"detached"});
     const outside = {...rows[0], id:"outside", archiveId:"outside", key:"session:outside",
-      label:"Draft release notes", state:"waiting", question:"Which changes should I include?"};
+      label:"Draft release notes for the Linux desktop app and check the changes since the previous release", state:"waiting", question:"Which changes should I include?"};
     await service.seed([...waiting, outside]);
     await button("3 waiting for you").click();
     const list = page.getByRole("dialog",{name:"Waiting for you"});
@@ -238,6 +238,10 @@ const scenario: Scenario = {
     await page.getByRole("tab",{name:/Draft release notes/, selected:true}).waitFor();
     await page.locator(".dock-input textarea:focus").waitFor();
     if (await page.getByRole("tab").count() !== 5) throw Error("Did not open a new conversation");
+    const paneTitle = page.locator(".dt-head:visible .dt-name");
+    if (await paneTitle.innerText() !== outside.label || !await paneTitle.evaluate(el =>
+      getComputedStyle(el).color === getComputedStyle(document.querySelector('[data-tab]:has([aria-selected=true])')!).borderLeftColor))
+      throw Error("Pane title or color mismatch");
     await shot("waiting-jump");
     const draft = page.locator(".dock-input textarea:focus");
     await draft.fill("Keep this draft");

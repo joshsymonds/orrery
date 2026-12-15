@@ -3336,7 +3336,8 @@ function LiveApp({
             more={rowMore(row)}
             onOpen={() => {
               if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
-              if (desktop?.openConversation && (existing || desktop.pane.target.kind === "inbox")) {
+              if (desktop?.openConversation && (desktop.pane.target.kind === "inbox" ||
+                  (existing && existing.pane.id !== desktop.pane.id))) {
                 desktop.openConversation(row);
                 return;
               }

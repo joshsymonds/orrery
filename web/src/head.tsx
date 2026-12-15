@@ -215,7 +215,7 @@ export function Head({
     const directory = row.project;
     return <div class="convo-head dt-head">
       <header ref={header} class="title-row">
-        {desktop.tab.panes.length > 1 && <b class="dt-name" title={title}>{title}</b>}
+        <b class="dt-name">{title || desktop.tab.label || "Conversation"}</b>
         {directory && <button class="dt-directory" title={directory} onClick={onProject} disabled={!onProject}>{directory}</button>}
         {band}
         {unreachable && <span class="dt-offline">Offline</span>}

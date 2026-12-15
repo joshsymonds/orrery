@@ -69,10 +69,13 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; white-space:normal;
   padding:6px clamp(12px, 2cqw, 28px); border:none; min-height:46px; font:var(--o-type-small);
 }
-.dt-head .dt-directory, .dt-head .dt-name {
+.dt-head .dt-directory {
   flex:0 1 auto; min-width:0; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-.dt-head .dt-name { color:var(--tab-color,inherit); }
+.dt-pane .dt-head > .title-row .dt-name {
+  color:var(--tab-color,inherit); font:var(--o-type-body); font-weight:650;
+  min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
 .dt-head .dt-directory {
   font:var(--o-type-code); color:var(--tab-color,#a6d4ff); border:none; background:none; padding:0;
   text-align:left; direction:rtl; unicode-bidi:plaintext; opacity:1;
@@ -180,18 +183,15 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   .dt-head .title-row .meter,.dt-head .title-row .ctx { font-size:clamp(12px,2.55cqw,16px); }
   .dt-head .title-row .meter .name,.dt-head .title-row .ctx .name { font:inherit; text-transform:none; }
   .dt-head .title-row .meter .value { font:inherit; font-weight:550; }
-  .dt-head .dt-name,.dt-head .dt-directory { font-size:clamp(14px,2.9cqw,18px); }
-  .dt-head .dt-name { max-width:32%; }
-  .dt-head .dt-directory { max-width:calc(62% - 120px); }
-  .dt-head .dt-directory:first-child { max-width:calc(100% - 150px); }
+  .dt-head .dt-directory { font-size:clamp(14px,2.9cqw,18px); }
+  .dt-pane .dt-head > .title-row .dt-name { flex-basis:100%; padding-right:38px; }
+  .dt-head .dt-directory { max-width:calc(100% - 150px); }
 }
 @container panel (width < 555px) {
   .dt-pane .dt-head > .title-row { gap:4px 8px; padding:10px; }
   .dt-head .title-row .meter,.dt-head .title-row .ctx { gap:4px; }
   .dt-pane .dt-head .title-row .machine-band .machine-lead { font-size:13px; }
-  .dt-head .title-row .dt-name { max-width:45%; }
-  .dt-head .title-row .dt-directory { max-width:calc(55% - 54px); }
-  .dt-head .title-row .dt-directory:first-child { max-width:calc(100% - 45px); }
+  .dt-head .title-row .dt-directory { max-width:100%; }
   .dt-head .title-row .machine-band .machine-lead { flex-basis:100%; margin:0; line-height:1.25; }
   .dt-head .title-row .meter { font-size:12px; }
   .dt-head .title-row .ctx { font-size:12px; }

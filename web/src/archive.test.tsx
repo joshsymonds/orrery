@@ -587,7 +587,7 @@ test("RowMenu: archiving the open row clears the reader and Escape cannot interr
       await until(t.signal, () => lineOf(container, "h1") === null, "the row leaving the list");
       assert.equal(menuOpen(container), false, "no menu is open once the row has left");
       assert.equal(cursorKey(container), null);
-      assert.equal(container.querySelector('[aria-label="reader"]:not([hidden])'), null);
+      assertNone(container.querySelector('[aria-label="reader"]:not([hidden])'));
       await press("Escape");
       assert.equal(fake.callsTo(interruptPath).length, 0);
     },
