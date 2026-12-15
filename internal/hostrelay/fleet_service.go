@@ -975,10 +975,13 @@ type originSocket struct {
 
 func (s *originSocket) Read(p []byte) (int, error) {
 	n, err := s.reader.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) {
+	if errors.Is(err, io.EOF) {
+		return n, io.EOF
+	}
+	if err != nil {
 		return n, fmt.Errorf("read origin SSH: %w", err)
 	}
-	return n, err
+	return n, nil
 }
 func (s *originSocket) Close() error { return s.close() }
 
