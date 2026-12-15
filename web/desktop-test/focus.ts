@@ -183,6 +183,16 @@ export const focus: Scenario = {
       // The original pane has a past. The new pane starts with just its own reader.
       const back = page.getByRole("button", { name: "Go back", exact: true });
       if (await back.isEnabled() !== (index === 0)) throw Error("History belongs to the wrong pane");
+      if (index === 0) {
+        await back.click();
+        const pair = page.locator(".dt-pane:visible");
+        const current = (id: string) => `[data-key="session:${id}"][aria-current="true"]`;
+        await pair.first().locator(current(second)).waitFor({ state: "attached" });
+        if (await pair.last().locator(current(first)).count() !== 1 ||
+            !await panes.first().evaluate(el => document.activeElement === el)) {
+          throw Error("Back changed the other conversation or lost composer focus");
+        }
+      }
       await typeImmediately(page, capture, "paired " + side);
     }
     await other.activate();
