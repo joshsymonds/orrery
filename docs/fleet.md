@@ -834,7 +834,11 @@ keeps per-sample detail in its receipt buckets; a partial report contributes det
 
 `hostload.Linux` reads `fleet.RawSample.Files` by root-relative Linux path (`proc/stat`, `proc/meminfo`,
 `proc/pressure/{cpu,memory,io}`, `proc/vmstat`, `proc/net/{dev,snmp}`), plus `cpus` and `nvidia-smi`
-(UUID, utilization percent, total and used MiB). A matching typed sample can carry device and shared-heap
+(UUID, utilization percent, total and used MiB). Linux nodes also read each PCI function in
+`/sys/bus/pci/drivers/amdgpu` once. The node uses `gpu_busy_percent`, `mem_info_vram_total` and
+`mem_info_vram_used` for both admission totals and per-device samples. VRAM values are bytes.
+GTT and visible VRAM are excluded from the sum. Incomplete readings remain visible in the sample
+and contribute no capacity to admission. A matching typed sample can carry device and shared-heap
 identity. On receipt the controller binds the machine ID to the authenticated relay name,
 not the node's OS hostname, and retains the node's boot ID as its incarnation. The first interval
 or a missing predecessor has no rate. Reboot or replacement invalidates all baselines; a single counter drop

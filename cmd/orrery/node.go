@@ -106,7 +106,7 @@ type nodeSeams struct {
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
-	// gpus reads the GPUs of the host, which the readings of each health message carry. Nil takes hostload.LocalGPUs.
+	// gpus reads NVIDIA counters. AMD counters come from rootFS. Nil takes hostload.LocalNVIDIA.
 	gpus func(ctx context.Context) (hostload.GPUs, error)
 }
 
@@ -342,7 +342,7 @@ func nodeReadings(
 	}
 	gpuRead := cfg.seams.gpus
 	if gpuRead == nil {
-		gpuRead = hostload.LocalGPUs
+		gpuRead = hostload.LocalNVIDIA
 	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
@@ -358,6 +358,7 @@ func nodeReadings(
 			}
 			partial.State.Sample = current
 		}
+		gpus.AddAMD(rootFS, partial.State.Sample)
 		load, err := hostload.Read(rootFS, cpus)
 		if err != nil {
 			return partial, fmt.Errorf("node: read the host's load: %w", err)
