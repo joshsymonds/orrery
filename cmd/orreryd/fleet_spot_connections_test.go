@@ -67,52 +67,58 @@ func (l *connectionLauncher) Command(ctx context.Context, c hostexec.CommandCall
 }
 
 func TestFleetR9_SpotConnections(t *testing.T) {
+	t.Parallel()
 	t.Run("both-origins", func(t *testing.T) {
+		t.Parallel()
 		for _, name := range []string{"vermissian", "gnomon"} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				state, l, target, key, _ := connectionBoundary(t, name)
 				connectionWork(t, state, l, target, key, name)
 			})
 		}
 	})
-	state, l, target, original, write := connectionBoundary(t, "vermissian")
-	b := l.spotBoundary
-	ctx := t.Context()
-	classes, err := hosts.LoadClasses(state.Getenv, state.Machines)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Run("pin-sequence", func(t *testing.T) {
+		t.Parallel()
+		state, l, target, original, write := connectionBoundary(t, "vermissian")
+		b := l.spotBoundary
+		ctx := t.Context()
+		classes, err := hosts.LoadClasses(state.Getenv, state.Machines)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	read := func() (fi.LaunchPin, error) {
-		c, e := state.discoverSpot(ctx, classes)
-		if e != nil {
-			return fi.LaunchPin{}, e
+		read := func() (fi.LaunchPin, error) {
+			c, e := state.discoverSpot(ctx, classes)
+			if e != nil {
+				return fi.LaunchPin{}, e
+			}
+			return c.pin(ctx, target, target.Region)
 		}
-		return c.pin(ctx, target, target.Region)
-	}
-	t.Run("discovery", func(t *testing.T) {
-		pin, e := read()
-		if e != nil || pin.Key != original || pin.Operation != target.LaunchID || l.pins != 1 {
-			t.Fatal(pin, e, l.pins)
-		}
-	})
-	t.Run("foreign", func(t *testing.T) {
-		old := b.report.Boxes
-		b.report.Boxes = append(
-			slices.Clone(old),
-			spotBox{Name: "manual", State: "running", Region: target.Region, Instance: "foreign", Market: "spot"},
-		)
-		defer func() { b.report.Boxes = old }()
-		before := l.pins
-		if _, e := read(); e == nil || l.pins != before {
-			t.Fatal("overlap reached pin service")
-		}
-	})
-	t.Run("replacement", func(t *testing.T) {
-		write()
-		if _, e := read(); e == nil {
-			t.Fatal("replaced pin accepted")
-		}
+		t.Run("discovery", func(t *testing.T) {
+			pin, e := read()
+			if e != nil || pin.Key != original || pin.Operation != target.LaunchID || l.pins != 1 {
+				t.Fatal(pin, e, l.pins)
+			}
+		})
+		t.Run("foreign", func(t *testing.T) {
+			old := b.report.Boxes
+			b.report.Boxes = append(
+				slices.Clone(old),
+				spotBox{Name: "manual", State: "running", Region: target.Region, Instance: "foreign", Market: "spot"},
+			)
+			defer func() { b.report.Boxes = old }()
+			before := l.pins
+			if _, e := read(); e == nil || l.pins != before {
+				t.Fatal("overlap reached pin service")
+			}
+		})
+		t.Run("replacement", func(t *testing.T) {
+			write()
+			if _, e := read(); e == nil {
+				t.Fatal("replaced pin accepted")
+			}
+		})
 	})
 }
 

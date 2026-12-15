@@ -21,8 +21,12 @@ import (
 )
 
 func TestFleetR9_ScopedSpot(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"vermissian", "gnomon"} {
-		t.Run(name, func(t *testing.T) { checkScopedSpot(t, name) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkScopedSpot(t, name)
+		})
 	}
 }
 
