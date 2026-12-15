@@ -1144,9 +1144,8 @@ func (s *Steps) resolveStepGate(
 			name: start.GateName, source: resolved.Source, limit: resolved.Limit, agent: &resolved.Gate,
 		}, nil
 	}
-	grant, err := stepGrant(
-		ctx, hostName, host, start.Workspace, start.GateName, resolved.Argv, gateGrantNeeds(resolved.Needs), getenv,
-	)
+	needs := gateGrantNeeds(s.pools, resolved.Needs, resolved.NeedProvenance)
+	grant, err := stepGrant(ctx, hostName, host, start.Workspace, start.GateName, resolved.Argv, needs, getenv)
 	if err != nil {
 		return stepGate{}, err
 	}
@@ -1158,7 +1157,7 @@ func (s *Steps) resolveStepGate(
 	}
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
-		needs: stepNeeds(resolved.Needs), grant: grant,
+		needs: stepNeeds(resolved.Gate), grant: grant,
 	}, nil
 }
 
@@ -1218,7 +1217,8 @@ func (s *Steps) dataCommandGate(
 			"%w: command gate %s limit %s is under a second", ErrBadGate, gate.Name, gate.Limit,
 		)
 	}
-	grant, err := stepGrant(ctx, hostName, host, start.Workspace, gate.Name, gate.Argv, gateGrantNeeds(gate.Needs),
+	needs := gateGrantNeeds(s.pools, gate.Needs, gate.NeedProvenance)
+	grant, err := stepGrant(ctx, hostName, host, start.Workspace, gate.Name, gate.Argv, needs,
 		stepGetenv(s.environ))
 	if err != nil {
 		return stepGate{}, err
@@ -1231,7 +1231,7 @@ func (s *Steps) dataCommandGate(
 	}
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
-		needs: stepNeeds(gate.Needs), grant: grant,
+		needs: stepNeeds(gate), grant: grant,
 	}, nil
 }
 
@@ -1339,16 +1339,20 @@ func agentGateStart(start StepStart, gate stepGate) (StepStart, error) {
 }
 
 // stepNeeds returns needs as the store records them.
-func stepNeeds(needs []gates.Need) []store.StepNeed {
+func stepNeeds(gate gates.Gate) []store.StepNeed {
+	needs := gate.Needs
 	out := make([]store.StepNeed, 0, len(needs))
 	for _, need := range needs {
-		out = append(out, store.StepNeed{Pool: need.Pool, Count: need.Count})
+		out = append(out, store.StepNeed{Pool: need.Pool, Count: need.Count, Provenance: gate.NeedProvenance})
 	}
 	return out
 }
 
 // gateGrantNeeds returns needs as the grants a gate's run requests them.
-func gateGrantNeeds(needs []gates.Need) []grants.Need {
+func gateGrantNeeds(port PoolCommands, needs []gates.Need, provenance gates.NeedProvenance) []grants.Need {
+	if FleetRuled(port) {
+		needs = gates.ManagedNeeds(needs, provenance)
+	}
 	out := make([]grants.Need, 0, len(needs))
 	for _, need := range needs {
 		out = append(out, grants.Need{Pool: need.Pool, Count: need.Count})
@@ -1357,12 +1361,24 @@ func gateGrantNeeds(needs []gates.Need) []grants.Need {
 }
 
 // storedGrantNeeds returns the needs a step row stores as the grants a gate's run requests them.
-func storedGrantNeeds(needs []store.StepNeed) []grants.Need {
-	out := make([]grants.Need, 0, len(needs))
-	for _, need := range needs {
-		out = append(out, grants.Need{Pool: need.Pool, Count: need.Count})
+func storedGrantNeeds(port PoolCommands, needs []store.StepNeed) []grants.Need {
+	var provenance gates.NeedProvenance
+	if len(needs) == 1 {
+		provenance = needs[0].Provenance
 	}
-	return out
+	out := make([]gates.Need, 0, len(needs))
+	for _, need := range needs {
+		out = append(out, gates.Need{Pool: need.Pool, Count: need.Count})
+	}
+	return gateGrantNeeds(port, out, provenance)
+}
+
+// Commands and captures have no caller-supplied pool requirements.
+func defaultGrantNeeds(port PoolCommands) []grants.Need {
+	if FleetRuled(port) {
+		return nil
+	}
+	return []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
 }
 
 // stepGetenv returns a lookup of name in environ. The last entry for name wins, as it does in a process's environment.

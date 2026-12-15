@@ -20,7 +20,7 @@ import (
 )
 
 // errCommandHostSide marks a refusal of a command run that is about the host it runs on: the caller's host is not
-// known, dir is missing there, or its pool files declare no gate pool. RunCommand answers it FailedPrecondition, and
+// known, dir is missing there, or its pool files fail validation. RunCommand answers it FailedPrecondition, and
 // every other refusal InvalidArgument. Each refusal matches ErrCommandRefused as well.
 var errCommandHostSide = errors.New("command run refused by its host")
 
@@ -72,7 +72,14 @@ func (c *CommandRuns) StartEstimated(
 	if dirRefusal := requireDirOn(ctx, hostName, host, dir); dirRefusal != nil {
 		return nil, dirRefusal
 	}
-	if poolRefusal := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); poolRefusal != nil {
+	if poolRefusal := requireGatePool(
+		ctx,
+		hostName,
+		host,
+		dir,
+		c.cfg.Environ,
+		FleetRuled(c.cfg.Pools),
+	); poolRefusal != nil {
 		return nil, poolRefusal
 	}
 	run, repository, err := commandArgv(ctx, host, dir, argv)
@@ -139,12 +146,9 @@ func requireDirOn(ctx context.Context, hostName string, host hostexec.Host, dir 
 	return nil
 }
 
-// requireGatePool returns the refusal of a command run whose pool files on host declare no gate pool, the pool a
-// command takes its member from (gates.DefaultPool). The pools are read as gateGrant reads them, from dir, with
-// environ. The refusal names the project and machine pool files, and a pool file that does not load is refused with
-// its cause.
+// requireGatePool loads the pool files for every command. Only unruled runs need the default pool.
 func requireGatePool(
-	ctx context.Context, hostName string, host hostexec.Host, dir string, environ []string,
+	ctx context.Context, hostName string, host hostexec.Host, dir string, environ []string, ruled bool,
 ) error {
 	getenv := stepGetenv(environ)
 	_, defs, err := pools.Load(ctx, host, dir, getenv)
@@ -154,7 +158,7 @@ func requireGatePool(
 			ErrCommandRefused, errCommandHostSide, dir, hostName, err,
 		)
 	}
-	if slices.ContainsFunc(defs, func(p pools.Pool) bool { return p.Name == gates.DefaultPool }) {
+	if ruled || slices.ContainsFunc(defs, func(p pools.Pool) bool { return p.Name == gates.DefaultPool }) {
 		return nil
 	}
 	files, err := pools.Discover(ctx, host, dir, getenv)

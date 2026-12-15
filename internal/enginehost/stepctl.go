@@ -231,7 +231,7 @@ func (s *Steps) readoptHostState(row store.StepRow, host hostexec.Host) func(con
 		var state stepHostState
 		if len(row.Gate) > 0 {
 			grant, err := stepGrant(ctx, row.Host, host, row.Workspace, row.GateName, row.Gate,
-				storedGrantNeeds(row.GateNeeds), stepGetenv(s.environ))
+				storedGrantNeeds(s.pools, row.GateNeeds), stepGetenv(s.environ))
 			if err != nil {
 				return stepHostState{}, err
 			}

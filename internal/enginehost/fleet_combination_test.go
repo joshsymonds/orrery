@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -1105,7 +1106,7 @@ func TestFleetR2_RecordingWardenEntries(t *testing.T) {
 	t.Run("real control step", labStep)
 	t.Run("legacy kindless RPC", labRPC)
 	for _, entry := range []string{"step task", "workflow", "reproduction", "portable release", "agent sandbox", "evidence capture", "native agent command", "invalid route", "operator free", "rerun"} {
-		t.Run(entry, func(t *testing.T) { labManaged(t, entry) })
+		t.Run(entry, func(t *testing.T) { labManaged(t, entry, nil) })
 	}
 }
 
@@ -1219,7 +1220,7 @@ func labRPC(t *testing.T) {
 	)
 }
 
-func labManaged(t *testing.T, entry string) {
+func labManaged(t *testing.T, entry string, proof *managedNeedsProof) {
 	t.Helper()
 	p := newManagedPort()
 	l := newControllerLab(t)
@@ -1227,10 +1228,14 @@ func labManaged(t *testing.T, entry string) {
 	l.cfg.Ingress.Resolve = p.resolve
 	l.cfg.Ingress.Reoffer = p.reoffer
 	home := t.TempDir()
+	pool := "gate"
+	if proof != nil {
+		pool = proof.configure(l, p)
+	}
 	stepGateWriteFile(
 		t,
 		filepath.Join(home, "orrery", "pools.toml"),
-		strings.ReplaceAll(stepGatePoolsText("gate"), "test-host", "origin"),
+		strings.ReplaceAll(stepGatePoolsText(pool), "test-host", "origin"),
 	)
 	l.cfg.Commands = CommandRunsConfig{
 		Hosts:        hostexec.Map{commandStartHost: p.host},
@@ -1239,11 +1244,17 @@ func labManaged(t *testing.T, entry string) {
 	}
 	l.open()
 	p.ingress = l.Managed
+	attempts := 1
+	if entry == "rerun" || entry == "operator free" {
+		attempts = 2
+		p.host.stop = make(chan struct{})
+		p.host.running = make(chan struct{})
+		p.host.record = &hostexec.Exit{Reason: hostexec.ReasonStopped}
+	}
 	var work func() error
 	switch entry {
-	case "step task":
-		r := managedStepRun(t, p)
-		r.grant.Needs = nil
+	case "step task", "omitted", "explicit-identical", "explicit-other", "restart", "legacy":
+		r := labResolvedStep(t, l, p, entry)
 		work = func() error { _, err := r.runDoneGate(ctx, 1); return err }
 	case "evidence capture":
 		repo, rev := captureTestRepo(t)
@@ -1256,17 +1267,13 @@ func labManaged(t *testing.T, entry string) {
 			}
 			return err
 		}
-	case "native agent command", "invalid route", "operator free", "rerun":
+	case "native agent command", "invalid route", "rerun":
 		work = labCommand(t, l, p, entry)
 	default:
 		work = labCheck(t, l, p, entry)
 	}
 	done := make(chan error, 1)
 	go func() { done <- work() }()
-	attempts := 1
-	if entry == "rerun" || entry == "operator free" {
-		attempts = 2
-	}
 	var previous string
 	for i := range attempts {
 		var turn labTurn
@@ -1327,7 +1334,11 @@ func labManaged(t *testing.T, entry string) {
 				member,
 			)
 		}
-		turn.decide(turn.admit(t, w.Version.RequestID))
+		action := turn.admit(t, w.Version.RequestID)
+		if proof != nil {
+			action = proof.choose(t, turn, action)
+		}
+		turn.decide(action)
 		if attempts == 2 && i == 0 {
 			select {
 			case <-p.host.running:
@@ -1363,6 +1374,9 @@ func labManaged(t *testing.T, entry string) {
 			len(state.Reoffers),
 		)
 	}
+	if proof != nil {
+		proof.verify(t, len(p.host.launches))
+	}
 	for _, decision := range state.Decisions {
 		if len(decision.Allocations) != 1 || len(decision.Targets) != 1 {
 			t.Fatal("wrong reservation count")
@@ -1386,11 +1400,6 @@ func labCommand(t *testing.T, l *controllerLab, p *managedPort, entry string) fu
 	repo, rev := managedPortableRepo(t)
 	p.revision = rev
 	p.missing = entry == "invalid route"
-	if entry == "rerun" || entry == "operator free" {
-		p.host.stop = make(chan struct{})
-		p.host.running = make(chan struct{})
-		p.host.record = &hostexec.Exit{Reason: hostexec.ReasonStopped}
-	}
 	add := store.StepAdd{ID: commandStartStep, Agent: "implementer", Prompt: "work", Host: commandStartHost}
 	if err := l.cfg.Broker.Store.ApplyEngine(ctx, []store.EngineOp{add}, l.clk.Now()); err != nil {
 		t.Fatal(err)
@@ -1430,8 +1439,11 @@ func labCheck(t *testing.T, l *controllerLab, p *managedPort, entry string) func
 	run := store.NodeRun{ID: "node", Path: check.Path, Kind: "release", Attempt: 1}
 	flow := store.EpicFlow{Epic: store.ChangeRow{ID: check.Epic, Base: f.head}, Runs: []store.NodeRun{run}}
 	switch entry {
+	case "operator free":
+		check.Needs = []store.EpicGateNeed{{Pool: "gate", Count: 1}}
 	case "workflow":
 		check.Gate = "unit"
+		check.Needs = []store.EpicGateNeed{{Pool: "gate", Count: 1, Provenance: gates.ImplicitDefault}}
 	case "reproduction":
 		check.Path = "T5"
 		flow.Epic.Tasks = []store.ChangeTask{{Seq: 5, Red: &store.EvidenceRun{ID: "red", Epic: check.Epic}}}

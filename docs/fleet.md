@@ -5,6 +5,18 @@ machine or change how a release runs. Warden decides admission. Even a fully sat
 The contracts below specify what readers and adapters must preserve. They add no dispatcher, executor, RPC, service,
 settings file or project configuration.
 
+## Managed pool requirements
+
+Task, step, workflow and Done gates retain explicit pool names and counts. A worker must own the selected
+members and have them available. Warden may choose an authorized remote worker when the only pool need
+was the legacy default supplied for omitted needs. Command checks, portable builds, reproductions, evidence
+captures and session commands likewise acquire no automatic pool member under Warden. Starting minima,
+estimates, private routes and shell client requirements still apply.
+
+Unruled execution keeps its one-member `gate` default. Stored step and node needs keep the resolver's
+omission marker across restarts. An unmarked `gate = 1` remains a hard need even if the project now omits
+it. A running grant keeps its identity and members through recovery.
+
 ## Offline validation
 
 Run from the requesting worktree. The first form always inspects a regular file **as a draft**, even inside Git.

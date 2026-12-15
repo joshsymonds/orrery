@@ -457,19 +457,20 @@ func (n *NodeChecks) notStarted(
 }
 
 // request returns the grant request check queues in worktree: the pools its needs name, or one member of the default gate
-// pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
+// pool when unruled and it names none. Its pools are read through host, the host the check runs on, and the request names that
 // host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
 // and the task it runs for (see checkTask). It carries the starting requirement of the gate the check runs (see
 // checkStarting), and the routes of that check (see checkRoutes). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
-	needs := []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
+	needs := defaultGrantNeeds(n.pools)
 	if len(check.Needs) > 0 {
-		needs = make([]grants.Need, 0, len(check.Needs))
+		resolved := make([]gates.Need, 0, len(check.Needs))
 		for _, need := range check.Needs {
-			needs = append(needs, grants.Need{Pool: need.Pool, Count: int(need.Count)})
+			resolved = append(resolved, gates.Need{Pool: need.Pool, Count: int(need.Count)})
 		}
+		needs = gateGrantNeeds(n.pools, resolved, check.Needs[0].Provenance)
 	}
 	req, err := gateGrant(
 		ctx, grants.KindNodeCheck, hostName, host, worktree, "node-check-"+check.ID, check.Argv, needs,
