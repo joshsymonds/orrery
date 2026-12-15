@@ -272,14 +272,16 @@ func (w Work) explicit(ctx context.Context, policy fleettransport.Policy) error 
 // SiteWork is read from protected destination state. Resolution is the
 // independently installed declaration and approved job pins, never a manifest.
 type SiteWork struct {
-	BuildLimits Limits // private job disclosure approval, independent of local limits
-	Deployment  PolicyDeployment
-	Origin      fleet.Authority
-	Job         Job
-	Resolution  fleet.Resolution
-	Local       LocalPolicy
-	Candidate   fleet.Candidate
-	Endpoint    fleettransport.Endpoint
+	// BuildBinding commits to private origin selectors omitted from the wire.
+	BuildBinding string
+	BuildLimits  Limits // private job disclosure approval, independent of local limits
+	Deployment   PolicyDeployment
+	Origin       fleet.Authority
+	Job          Job
+	Resolution   fleet.Resolution
+	Local        LocalPolicy
+	Candidate    fleet.Candidate
+	Endpoint     fleettransport.Endpoint
 }
 
 type siteGrantKey struct{}
@@ -475,11 +477,12 @@ func (w Work) localTools(grant fleettransport.Grant, policy *fleettransport.Poli
 	// Only a verified published generation is usable. Never import a
 	// provisioner-provided directory as a fallback for managed delivery.
 	policy.Tool.LockedSource = ""
-	if w.PreparationInput != "" {
+	switch {
+	case w.PreparationInput != "":
 		policy.BuildInput = w.PreparationInput
-	} else if w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant) {
+	case w.Production != nil && fleettransport.MatchesGrant(w.Production.Production.Fence, grant):
 		policy.BuildInput = w.Production.Production.Scope.BindingSHA256
-	} else if w.ClosureSHA256 == "" {
+	case w.ClosureSHA256 == "":
 		binding, bindErr := component("binding-v1", w.Binding)
 		if bindErr != nil {
 			return bindErr

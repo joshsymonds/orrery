@@ -55,19 +55,26 @@ func (h workerHost) buildExchange(state WorkerState, services WorkerServices) fl
 			Authority: owner.Authority.Site, Restrictions: site,
 			Exchange: buildDelivery(owner, req, call.Stream),
 		}
-		service, err := install.Open(req.Scope)
+		var pub *sitePublication
+		if h.deployment != nil || h.local != nil {
+			source := h.publications(state)
+			pub = &source
+		}
+		service, cold, err := openWorkerBuild(ctx, install, pub, call, func(key string) bool {
+			active, _ := producing.Load(key)
+			return active == owner
+		})
 		if err != nil {
-			return empty, fmt.Errorf("open build service: %w", err)
+			return empty, fmt.Errorf("open worker build: %w", err)
+		}
+		if cold {
+			return fleetinstall.BuildReply{Cold: true}, nil
 		}
 		// Journal rechecks can reenter passive inventory while this
 		// exact owner holds the exclusive production directory.
 		service.Writing = func(key string) func() {
 			producing.Store(key, owner)
 			return func() { producing.CompareAndDelete(key, owner) }
-		}
-		service.Pending = func(key string) bool {
-			active, _ := producing.Load(key)
-			return active == owner
 		}
 		return service.Handle(ctx, call)
 	}
@@ -122,11 +129,17 @@ func (h workerHost) publication(
 			return errWorkerRecord
 		}
 		client := fleetinstall.BuildClient{Builder: peer.Binding, Runtime: reader, Exchange: service.Tools}
+		if site.BuildBinding != "" {
+			scope.BindingSHA256 = site.BuildBinding
+		}
 		ready, err := client.Read(ctx, scope)
 		if err != nil {
 			return errWorkerRecord
 		}
 		if ready.Cold {
+			if site.BuildBinding != "" && site.Job.PreparationInput == "" {
+				return errWorkerRecord
+			}
 			return nil
 		}
 		return applyPublication(ctx, site, client, ready.Receipt)
@@ -143,7 +156,16 @@ func applyPublication(
 		return errWorkerRecord
 	}
 	digest, err := client.Protected(ctx, receipt.Production)
-	if err != nil || receipt.Verify(receipt.Production, site.Job.Binding, digest) != nil {
+	binding := site.BuildBinding
+	if binding == "" {
+		var bindErr error
+		binding, bindErr = fleetinstall.BuildBinding(site.Job.Binding)
+		if bindErr != nil {
+			return errWorkerRecord
+		}
+	}
+	if err != nil || receipt.VerifyPublication(receipt.Production, site.Job.Binding, binding, digest) != nil ||
+		site.Job.ClosureSHA256 != "" && site.Job.ClosureSHA256 != receipt.Evidence.ClosureSHA256 {
 		return errWorkerRecord
 	}
 	site.Job.Production = receipt
@@ -158,4 +180,71 @@ func applyPublication(
 	objects = append(objects, receipt.Evidence.Members...)
 	site.Job.Scope.Objects = objects
 	return nil
+}
+
+// openWorkerBuild keeps passive publication reads separate from live
+// production. A protected digest is always read under its original intent.
+func openWorkerBuild(
+	ctx context.Context,
+	install fleetinstall.BuildInstallation,
+	pub *sitePublication,
+	call fleetinstall.BuildCall,
+	pending func(string) bool,
+) (fleetinstall.BuildService, bool, error) {
+	var empty fleetinstall.BuildService
+	req := call.Request
+	passive := call.Operation == "read" || call.Operation == "protected"
+	original := req
+	if pub != nil {
+		install.Occurrence = func(ctx context.Context, id string) (fleetinstall.SiteWork, fleetinstall.Limits, error) {
+			work, err := pub.buildSite(ctx, original, passive)
+			if err != nil {
+				return fleetinstall.SiteWork{}, fleetinstall.Limits{}, err
+			}
+			if work.Job.Binding.RequestID != id || work.BuildBinding != req.Scope.BindingSHA256 ||
+				len(work.BuildLimits.Tools) == 0 {
+				return fleetinstall.SiteWork{}, fleetinstall.Limits{}, errWorkerRecord
+			}
+			return work, work.BuildLimits, nil
+		}
+	}
+	service, err := install.Open(req.Scope)
+	if err != nil {
+		return empty, false, fmt.Errorf("open build installation: %w", err)
+	}
+	service.Pending = pending
+	if pub == nil || !passive {
+		return service, false, nil
+	}
+	var cold bool
+	original, cold, err = pub.inventory(ctx, service, call)
+	return service, cold, err
+}
+
+func (pub sitePublication) inventory(
+	ctx context.Context,
+	service fleetinstall.BuildService,
+	call fleetinstall.BuildCall,
+) (fleetinstall.BuildRequest, bool, error) {
+	var empty fleetinstall.BuildRequest
+	req := call.Request
+	record, readErr := pub.read()
+	deployment, startErr := pub.startup.Current(ctx)
+	if readErr != nil || startErr != nil || deployment.Commit != req.Scope.Commit || pub.local == nil {
+		return empty, false, errWorkerRecord
+	}
+	saved, cold, lookupErr := service.Inventory(ctx, req.Scope, record)
+	if lookupErr != nil {
+		return empty, false, fmt.Errorf("inspect production: %w", lookupErr)
+	}
+	if cold {
+		current, currentErr := service.Current(ctx)
+		latest, latestErr := pub.startup.Current(ctx)
+		if call.Operation != "read" || currentErr != nil || !req.Scope.Builder.Matches(current) || latestErr != nil ||
+			latest != deployment {
+			return empty, false, errWorkerRecord
+		}
+		return empty, true, nil
+	}
+	return saved, false, nil
 }

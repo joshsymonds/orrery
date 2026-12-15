@@ -1567,9 +1567,11 @@ and compares the digest on a second authenticated exchange.
 
 The recovered worker serves each operation on a fresh stream of its
 existing authenticated control session. It reconstructs the builder and
-installed pins locally. The private site record supplies job approval in
-`BuildLimits` independently of the rule and destination limits. Missing
-approval closes this route. Before evaluating, the worker exclusively
+installed pins locally. Before a grant, the worker checks the installed identity,
+release, rule and separate disclosure manifest. An absent production directory can
+then report cold without a site approval. A partial directory requires reconciliation.
+Production and delivery require the local grant-bound site approval. The worker
+checks the job's approved tool paths against both the rule and destination limits. Before evaluating, the worker exclusively
 creates a private receipt directory and syncs the original request and
 attempt. Only a completed publication gets a separate digest. A restart
 reopens the intent, evidence and digest, rechecks current policy and
@@ -1681,7 +1683,8 @@ show a cold route before Warden grants an attempt. Reading readiness starts no e
 or transfer.
 
 Only the creator of a durable granted intent can send scoped evidence over the existing
-restricted worker service. It negotiates `orrery-occurrence/1` on that connection. A
+restricted worker service. Delivery follows the durable save and precedes acquisition
+of the bootstrap marker, whose owner already requires local approval. It negotiates `orrery-occurrence/1` on that connection. A
 different session or unsupported version requires fresh authorization. The fixed worker
 reads the live grant and expected evidence digest separately from the authenticated
 journal and rebuilds the job with its own installed project, tool and route restrictions

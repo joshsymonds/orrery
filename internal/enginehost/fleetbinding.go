@@ -267,12 +267,14 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 		inv.GrantID = ""
 		inv.Arrived = out.Arrived
 		inv.Material.Source = fleettransport.SourceInputs{}
-		out.Publish = func(call context.Context, b *fleet.Binding, request *fleetv1.FleetRequest) error {
+		out.Publish = func(call context.Context, binding *fleet.Binding, request *fleetv1.FleetRequest) error {
 			// Keep the revalidation selectors private. Never persist workspace
 			// material, and never treat a prior grant as an occurrence selector.
-			if b == nil || request.GetRequestId() != in.RequestID || b.RequestID != in.RequestID || b.Checkout != in.Checkout ||
-				b.Selection.Repository != inv.Repository || !slices.Equal(b.Argv, inv.Argv) ||
-				!slices.Equal(b.Files, inv.Material.Files) {
+			if binding == nil || request.GetRequestId() != in.RequestID || binding.RequestID != in.RequestID ||
+				binding.Checkout != in.Checkout ||
+				binding.Selection.Repository != inv.Repository ||
+				!slices.Equal(binding.Argv, inv.Argv) ||
+				!slices.Equal(binding.Files, inv.Material.Files) {
 				return fleet.ErrStaleRuling
 			}
 			original, encodeErr := json.Marshal(originalInvocation{inv, inv.sandbox})
@@ -281,8 +283,8 @@ func (w *workAuthority) Resolve(ctx context.Context, inv FleetInvocation) (Fleet
 			}
 			// Binding the profile sizes the request again with its floors. Use
 			// that exact provenance for first admission as well as readoption.
-			b.Provenance = proto.CloneOf(request.Provenance)
-			return origin.Publish(call, *b, request, original)
+			binding.Provenance = proto.CloneOf(request.Provenance)
+			return origin.Publish(call, *binding, request, original)
 		}
 	}
 	return out, nil
@@ -877,8 +879,8 @@ func FleetOccurrenceSource(
 type FleetPublisher func(context.Context, fleet.Binding, *fleetv1.FleetRequest, []byte) error
 
 type originalInvocation struct {
-	Invocation FleetInvocation
-	Sandbox    *testRunSandbox
+	Invocation FleetInvocation `json:"invocation"`
+	Sandbox    *testRunSandbox `json:"sandbox"`
 }
 
 // VerifyFleetOriginal reopens the producer independently of the broker row.
@@ -897,16 +899,16 @@ func VerifyFleetOriginal(ctx context.Context, install FleetInstallation, data []
 		inv.workKind() != key.GetKind() || !slices.Equal(inv.Argv, req.Argv) {
 		return fleet.ErrStaleRuling
 	}
-	w := workAuthority{FleetInstallation: install}
+	authority := workAuthority{FleetInstallation: install}
 	var source FleetProvenance
-	if err := w.occurrence(ctx, inv, &source); err != nil {
+	if err := authority.occurrence(ctx, inv, &source); err != nil {
 		owner, _ := store.FleetOwner(history)
 		if owner.GrantID == "" {
 			return err
 		}
 		inv.GrantID = owner.GrantID
-		if err = w.occurrence(ctx, inv, &source); err != nil {
-			return err
+		if checkErr := authority.occurrence(ctx, inv, &source); checkErr != nil {
+			return checkErr
 		}
 	}
 	if !source.Arrived.Equal(req.Arrived.AsTime()) {

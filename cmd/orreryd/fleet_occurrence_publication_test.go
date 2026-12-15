@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleet"
 	fi "github.com/joshsymonds/orrery/internal/fleetinstall"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -174,7 +175,54 @@ func TestFleetR9_OccurrencePublication(t *testing.T) {
 				bad := proto.CloneOf(fence)
 				bad.LeaseId = "changed"
 				refuse(ports.Send(ctx, d, bad))
-				stagingCheck(t, ports.Send(ctx, d, fence))
+				jobs.connect = func(context.Context, string) fi.ApprovalConnection { return probe }
+				fixture.intent.Report = ft.Report{Fence: fence, Residue: true, EffectUncertain: true}
+				state := new(approvalState)
+				reader.Intent = func(context.Context, *wire.Fence) (ft.Intent, error) { return state.saved, nil }
+				reader.exports = installedExports{installed, installed.verify}
+				inventory, _, err := reader.inventory(ctx, req.RequestId)
+				stagingCheck(t, err)
+				for _, ep := range inventory.Endpoints {
+					if ep.Host.Name != h.Worker.Binding.Name {
+						continue
+					}
+					a := &fixture.builder.access
+					for _, candidate := range invBoard.Routes {
+						a.Candidate = candidate
+					}
+					a.Endpoint = ft.Endpoint{
+						Worker:      ep.Host,
+						Helper:      ep.Helper,
+						Local:       ep.Local,
+						SSHHost:     ep.SSHHost,
+						Observation: fleet.Observation{Host: ep.Host.Name, Machine: ep.Host.Machine},
+						Reach: fleet.Reach{
+							Origin:      req.Origin,
+							Destination: ep.Host.Machine,
+							Route:       fixture.intent.Route,
+						},
+					}
+					a.Policy = ep.Policy
+				}
+				staged := false
+				_, err = ft.CreateAndStage(
+					ctx,
+					state,
+					&fixture.builder,
+					fixture.intent,
+					func(_ context.Context, _ ft.Intent, _ ft.Access) error {
+						if probe.deliveries != 1 || state.saved.Plan.Fence == nil {
+							return fi.ErrApprovalAbsent
+						}
+						staged = true
+						return nil
+					},
+				)
+				stagingCheck(t, err)
+				if !staged || probe.evidence.BindingSHA256 != work.ColdBuilders[h.Worker.Binding.Name] {
+					t.Fatal("missing approval before bootstrap")
+				}
+
 				digest, e := probe.evidence.Digest(fence)
 				stagingCheck(t, e)
 				if probe.deliveries != 1 || probe.evidence.Route != work.PreparationRoute ||
@@ -209,3 +257,14 @@ func TestFleetR9_OccurrencePublication(t *testing.T) {
 		})
 	}
 }
+
+type approvalState struct{ saved ft.Intent }
+
+func (s *approvalState) Load(context.Context, ft.Key) (ft.Intent, uint64, error) {
+	return s.saved, 1, nil
+}
+func (s *approvalState) Save(_ context.Context, _ ft.Key, _ uint64, in ft.Intent) (uint64, error) {
+	s.saved = in
+	return 1, nil
+}
+func (s *approvalState) List(context.Context) ([]ft.Key, error) { return nil, fi.ErrApprovalAbsent }

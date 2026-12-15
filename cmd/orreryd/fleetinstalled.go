@@ -141,7 +141,7 @@ func (s InstalledServices) Configure(ctx context.Context, cfg *enginehost.FleetC
 	}
 	exec := fleettransport.ExecutorConfig{
 		PrivateRoot:      s.PrivateRoot,
-		Stage:            s.approveAndStage,
+		Stage:            s.stageTools,
 		HelperExecutable: runtime.Helper,
 		SSHExecutable:    s.SSHExecutable,
 		BootstrapBusy:    routes,

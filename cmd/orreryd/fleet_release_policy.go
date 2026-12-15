@@ -201,6 +201,9 @@ func (r releaseReader) authorizeEndpoint(
 		return fmt.Errorf("verify source: %w", err)
 	}
 	if r.jobs != nil && ep.Host.LaunchedClass == "" {
+		policy.Approve = func(call context.Context, in fleettransport.Intent) error {
+			return r.jobs.send(call, r.ReleasePolicy, work, ep.Host, in)
+		}
 		policy.ApprovalDigest = func(call context.Context, fence *wire.Fence, route fleet.Route) (string, error) {
 			intent, err := r.Intent(call, fence)
 			if err != nil || intent.Route != route {
@@ -212,7 +215,7 @@ func (r releaseReader) authorizeEndpoint(
 			}
 			evidence, err := ports.Observe(call, work.Request.RequestId)
 			if err != nil {
-				return "", err
+				return "", fmt.Errorf("observe approval: %w", err)
 			}
 			evidence.Route = route
 			return evidence.Digest(fence)

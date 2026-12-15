@@ -370,6 +370,12 @@ func (p *productionReaders) readers(ctx context.Context, state ControllerState) 
 	}
 	if p.connections.Deployment != nil {
 		jobs := occurrenceStore{
+			connect: func(call context.Context, name string) fleetinstall.ApprovalConnection {
+				if state.Relay == nil {
+					return nil
+				}
+				return state.Relay.Worker(p.fixed[name].Peer).Approvals(call)
+			},
 			readers: p,
 			startup: fleetinstall.StartupSources{Release: p.release, Deployment: p.connections.Deployment},
 		}

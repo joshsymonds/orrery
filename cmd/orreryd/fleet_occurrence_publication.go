@@ -29,13 +29,14 @@ type originalJob struct {
 }
 
 type occurrenceStore struct {
+	connect  func(context.Context, string) fi.ApprovalConnection
 	readers  *productionReaders
 	startup  fi.StartupSources
 	original []byte
 }
 
-func (s occurrenceStore) record(d fi.DeploymentID, id string) (fi.ApprovalRecord, error) {
-	key, err := json.Marshal([]any{fi.ApprovalProtocol, d, id})
+func (s occurrenceStore) record(deployment fi.DeploymentID, id string) (fi.ApprovalRecord, error) {
+	key, err := json.Marshal([]any{fi.ApprovalProtocol, deployment, id})
 	if err != nil {
 		return fi.ApprovalRecord{}, fmt.Errorf("encode occurrence key: %w", err)
 	}
@@ -44,48 +45,48 @@ func (s occurrenceStore) record(d fi.DeploymentID, id string) (fi.ApprovalRecord
 
 func (s occurrenceStore) Publish(
 	ctx context.Context,
-	d fi.DeploymentID,
+	deployment fi.DeploymentID,
 	req *fv.FleetRequest,
 	job approvedOccurrence,
 ) error {
 	current, err := s.startup.Current(ctx)
-	if err != nil || current != d || len(s.original) == 0 || job.Fence != nil || req.GetRequestId() == "" ||
-		job.PolicySHA256 != d.PolicySHA256 {
+	if err != nil || current != deployment || len(s.original) == 0 || job.Fence != nil || req.GetRequestId() == "" ||
+		job.PolicySHA256 != deployment.PolicySHA256 {
 		return fi.ErrApprovalStale
 	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != job.RequestSHA256 {
 		return fi.ErrApprovalStale
 	}
-	record, err := s.record(d, req.RequestId)
+	record, err := s.record(deployment, req.RequestId)
 	if err != nil {
 		return err
 	}
-	return record.Publish(ctx, originalJob{d, data, s.original, job})
+	if err = record.Publish(ctx, originalJob{deployment, data, s.original, job}); err != nil {
+		return fmt.Errorf("publish occurrence: %w", err)
+	}
+	return nil
 }
 
 func (s occurrenceStore) Read(
 	ctx context.Context,
-	d fi.DeploymentID,
+	deployment fi.DeploymentID,
 	id string,
 ) (*fv.FleetRequest, approvedOccurrence, error) {
 	var saved originalJob
-	record, err := s.record(d, id)
+	record, err := s.record(deployment, id)
 	if err != nil {
 		return nil, approvedOccurrence{}, err
 	}
 	if err = record.Read(&saved); err != nil {
-		return nil, approvedOccurrence{}, err
+		return nil, approvedOccurrence{}, fmt.Errorf("read original job: %w", err)
 	}
 	history, err := s.readers.state.Store.ReadFleetHistory(ctx, id)
 	req := history.Request
-	if err != nil || req.GetRequestId() != id || saved.Deployment != d || history.ValidateLinks() != nil {
+	if err != nil || req.GetRequestId() != id || saved.Deployment != deployment || history.ValidateLinks() != nil {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
-	digest, err := fi.RequestSHA256(req)
-	if err != nil || digest != saved.Job.RequestSHA256 || digest != fmt.Sprintf("%x", sha256.Sum256(saved.Request)) ||
-		saved.Job.PolicySHA256 != d.PolicySHA256 ||
-		saved.Job.Fence != nil {
+	if !saved.matches(req, deployment) {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
 	if err = enginehost.VerifyFleetOriginal(
@@ -97,40 +98,45 @@ func (s occurrenceStore) Read(
 		return nil, approvedOccurrence{}, fmt.Errorf("reopen original producer: %w", err)
 	}
 	current, err := s.startup.Current(ctx)
-	if err != nil || current != d || current.PolicySHA256 != s.readers.accepted.PolicySHA256 {
+	if err != nil || current != deployment || current.PolicySHA256 != s.readers.accepted.PolicySHA256 {
 		return nil, approvedOccurrence{}, fi.ErrApprovalStale
 	}
 	return req, saved.Job, nil
 }
 
-func (s occurrenceStore) issue(ctx context.Context, b fleet.Binding, req *fv.FleetRequest, original []byte) error {
-	d, err := s.startup.Current(ctx)
+func (s occurrenceStore) issue(
+	ctx context.Context,
+	binding fleet.Binding,
+	req *fv.FleetRequest,
+	original []byte,
+) error {
+	deployment, err := s.startup.Current(ctx)
 	if err != nil {
 		return fmt.Errorf("read job generation: %w", err)
 	}
 	p := s.readers
-	policy, err := p.policy(ctx, d.Commit)
-	if err != nil || d.PolicySHA256 != p.accepted.PolicySHA256 {
+	policy, err := p.policy(ctx, deployment.Commit)
+	if err != nil || deployment.PolicySHA256 != p.accepted.PolicySHA256 {
 		return fi.ErrApprovalStale
 	}
-	origin, host, err := p.origin(ctx, b.Checkout.Host)
+	origin, host, err := p.origin(ctx, binding.Checkout.Host)
 	if err != nil {
 		return err
 	}
-	work, err := policy.Resolve(ctx, origin, fi.Job{Binding: b}, fleet.OnOrigin(host), req)
+	work, err := policy.Resolve(ctx, origin, fi.Job{Binding: binding}, fleet.OnOrigin(host), req)
 	if err != nil {
 		return fmt.Errorf("authorize original job: %w", err)
 	}
-	source, err := enginehost.FleetOccurrenceSource(ctx, host, b, work.Profile)
+	source, err := enginehost.FleetOccurrenceSource(ctx, host, binding, work.Profile)
 	if err != nil {
 		return fmt.Errorf("check submission workspace: %w", err)
 	}
 	digest, err := fi.RequestSHA256(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("pin request: %w", err)
 	}
-	job := approvedOccurrence{RequestSHA256: digest, PolicySHA256: d.PolicySHA256, Occurrence: Occurrence{
-		Checkout: b.Checkout, Edits: b.Selection.Edits, Minimum: b.Minimum, Files: b.Files,
+	job := approvedOccurrence{RequestSHA256: digest, PolicySHA256: deployment.PolicySHA256, Occurrence: Occurrence{
+		Checkout: binding.Checkout, Edits: binding.Selection.Edits, Minimum: binding.Minimum, Files: binding.Files,
 		Source: ft.SourceInputs{BaseCommit: source.BaseCommit}, Limits: work.Rule.Limits,
 	}}
 	if work.Rule.Profile != "" {
@@ -140,7 +146,7 @@ func (s occurrenceStore) issue(ctx context.Context, b fleet.Binding, req *fv.Fle
 		}
 	}
 	s.original = original
-	return s.Publish(ctx, d, req, job)
+	return s.Publish(ctx, deployment, req, job)
 }
 
 // Only an independently installed fixed builder with the exact approved
@@ -152,10 +158,8 @@ func (s occurrenceStore) builder(policy servicePolicy, work fi.Work) (string, fl
 	for _, site := range policy.Sites {
 		peer := policy.binding(site)
 		fixed, ok := s.readers.builders[peer.Worker.Name]
-		tool := site.Local.Tool
 		if !ok || !site.Measurement.Eligible || !completeTools(fixed) || !fixed.Builder.Matches(peer) ||
-			tool.Entry != work.Request.Pins.ToolEntry || tool.LockSHA256 != work.Request.Pins.LockSha256 ||
-			!proto.Equal(tool.Runner, work.Binding.Runner) || tool.TrustDomain == "" {
+			!builderTool(site.Local.Tool, work) {
 			continue
 		}
 		for _, path := range policy.Paths {
@@ -178,11 +182,11 @@ func (s occurrenceStore) builder(policy servicePolicy, work fi.Work) (string, fl
 }
 
 func (s occurrenceStore) approval(ctx context.Context, req *fv.FleetRequest) (approvedOccurrence, error) {
-	d, err := s.startup.Current(ctx)
+	deployment, err := s.startup.Current(ctx)
 	if err != nil {
 		return approvedOccurrence{}, fmt.Errorf("current job generation: %w", err)
 	}
-	original, job, err := s.Read(ctx, d, req.GetRequestId())
+	original, job, err := s.Read(ctx, deployment, req.GetRequestId())
 	if err != nil {
 		return approvedOccurrence{}, err
 	}
@@ -197,8 +201,13 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 	if !ok || !fleetinventory.SameBinding(fixed.Peer.Binding.Worker, host) {
 		return fi.ApprovalPorts{}, fi.ErrApprovalStale
 	}
+	digest, err := fi.BuildBinding(work.Binding)
+	if err != nil {
+		return fi.ApprovalPorts{}, fmt.Errorf("pin build binding: %w", err)
+	}
 	return fi.ApprovalPorts{
-		Startup: s.startup, Jobs: s, Binding: fixed.Peer.Binding,
+		BindingSHA256: digest,
+		Startup:       s.startup, Jobs: s, Binding: fixed.Peer.Binding,
 		Scope: func(ctx context.Context, req *fv.FleetRequest, job Occurrence) (fi.Scope, error) {
 			if !proto.Equal(req, work.Request) || job.Checkout != work.Binding.Checkout ||
 				!slices.Equal(job.Edits, work.Binding.Selection.Edits) ||
@@ -225,25 +234,9 @@ func (s occurrenceStore) ports(work fi.Work, host fleet.Authority, preparing boo
 	}, nil
 }
 
-func (s InstalledServices) approveAndStage(ctx context.Context, in ft.Intent, access ft.Access) error {
-	jobs := s.Work.jobs
-	host := access.Endpoint.Worker
-	if jobs != nil && host.LaunchedClass == "" {
-		reader := releaseReader{ReleasePolicy: s.Work, runtime: s.verify}
-		_, work, err := reader.work(ctx, in.Binding.RequestID)
-		if err != nil {
-			return err
-		}
-		if err = jobs.send(ctx, s, work, host, in); err != nil {
-			return err
-		}
-	}
-	return s.stageTools(ctx, in, access)
-}
-
 func (s occurrenceStore) send(
 	ctx context.Context,
-	service InstalledServices,
+	service ReleasePolicy,
 	work fi.Work,
 	host fleet.Authority,
 	in ft.Intent,
@@ -252,19 +245,17 @@ func (s occurrenceStore) send(
 	if err != nil {
 		return err
 	}
-	d, err := s.startup.Current(ctx)
+	deployment, err := s.startup.Current(ctx)
 	if err != nil {
 		return fmt.Errorf("deployment before disclosure: %w", err)
 	}
-	peer := s.readers.fixed[host.Name].Peer
-	relay := s.readers.state.Relay
-	if relay == nil {
-		return fi.ErrApprovalAbsent
-	}
-	ports.Connection = relay.Worker(peer).Approvals(ctx)
+	ports.Connection = s.connect(ctx, host.Name)
 	ports.Intent = func(call context.Context, key ft.Key) (ft.Intent, error) {
-		live, readErr := service.Work.Intent(call, in.Plan.Fence)
-		history, historyErr := service.Work.Store.ReadFleetHistory(call, key.RequestID)
+		live, readErr := service.Intent(call, in.Plan.Fence)
+		history, historyErr := service.Store.ReadFleetHistory(call, key.RequestID)
+		if live.Binding.Selection.RequiredProfile == "" {
+			live.Binding.Selection.RequiredProfile = work.Binding.Selection.RequiredProfile
+		}
 		if readErr != nil || historyErr != nil || history.ValidateLinks() != nil || live.Route != in.Route ||
 			!sameInstalledBinding(live.Binding, work.Binding) ||
 			!proto.Equal(history.Request, work.Request) {
@@ -276,5 +267,22 @@ func (s occurrenceStore) send(
 		}
 		return live, nil
 	}
-	return ports.Send(ctx, d, in.Plan.Fence)
+	if err = ports.Send(ctx, deployment, in.Plan.Fence); err != nil {
+		return fmt.Errorf("send site approval: %w", err)
+	}
+	return nil
+}
+
+func (saved originalJob) matches(req *fv.FleetRequest, deployment fi.DeploymentID) bool {
+	digest, err := fi.RequestSHA256(req)
+	return err == nil && digest == saved.Job.RequestSHA256 &&
+		digest == fmt.Sprintf("%x", sha256.Sum256(saved.Request)) &&
+		saved.Job.PolicySHA256 == deployment.PolicySHA256 &&
+		saved.Job.Fence == nil
+}
+
+func builderTool(tool ft.ToolConfig, work fi.Work) bool {
+	return tool.Entry == work.Request.Pins.ToolEntry && tool.LockSHA256 == work.Request.Pins.LockSha256 &&
+		proto.Equal(tool.Runner, work.Binding.Runner) &&
+		tool.TrustDomain != ""
 }

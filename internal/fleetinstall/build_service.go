@@ -501,6 +501,12 @@ func (i BuildInstallation) work(ctx context.Context, scope BuildScope) (BuildWor
 		return empty, err
 	}
 	bound, err := NewBuildScope(work.Request, work.Binding, release, scope.Builder)
+	if site.BuildBinding != "" {
+		if !lowerHex(site.BuildBinding, digestLength) {
+			return empty, errExport
+		}
+		bound.BindingSHA256 = site.BuildBinding
+	}
 	if err != nil || !equalBuild(bound, scope) {
 		return empty, errExport
 	}
@@ -748,4 +754,104 @@ func (r RuntimeReader) HasBootstrap(ctx context.Context, commit string) bool {
 	_, hashes, err := r.toolHashes(ctx, commit)
 	left, right, ok := strings.Cut(hashes, " ")
 	return err == nil && ok && lowerHex(left, digestLength) && lowerHex(right, digestLength)
+}
+
+// Inventory locates the protected production attempt without asking the
+// controller journal (which itself consults readiness). No job, evaluation
+// or disclosure is authorized by a cold answer.
+func (s BuildService) Inventory(
+	ctx context.Context,
+	scope BuildScope,
+	record WorkerRecord,
+) (BuildRequest, bool, error) {
+	if !s.available(ctx) || !record.Deployment.Eligible || !scope.Builder.Matches(record.Binding) ||
+		!lowerHex(
+			scope.BindingSHA256,
+			digestLength,
+		) || len(scope.Request.GetKeys()) == 0 || scope.Request.GetRequestId() == "" {
+		return BuildRequest{}, false, errExport
+	}
+	current, err := s.Current(ctx)
+	if err != nil || !scope.Builder.Matches(current) {
+		return BuildRequest{}, false, errExport
+	}
+	if verifyErr := s.verifyInventory(ctx, scope, record); verifyErr != nil {
+		return BuildRequest{}, false, verifyErr
+	}
+	return s.productionIntent(scope)
+}
+
+func (s BuildService) verifyInventory(ctx context.Context, scope BuildScope, record WorkerRecord) error {
+	release, err := s.Runtime.Verify(ctx, scope.Commit)
+	if err != nil {
+		return err
+	}
+	release.Pins.Policy, release.Pins.Capabilities, err = record.Policy.Pins()
+	req := scope.Request
+	if err != nil || !equalBuild(release.Pins, scope.Pins) || !equalBuild(scope.Pins, record.Deployment.Pins) ||
+		!proto.Equal(req.GetPins().GetRunner(), scope.Pins.Runner) ||
+		!proto.Equal(req.GetPins().GetPolicy(), scope.Pins.Policy) ||
+		!proto.Equal(req.GetPins().GetCapabilities(), scope.Pins.Capabilities) {
+		return errExport
+	}
+	manifest, err := s.Runtime.ReleasedTools(ctx, scope.Commit, req.Pins)
+	if err != nil {
+		return err
+	}
+	if !record.Policy.supportsBuild(req, manifest) {
+		return errExport
+	}
+	return nil
+}
+
+func (s BuildService) productionIntent(scope BuildScope) (BuildRequest, bool, error) {
+	key, err := component("scope", scope)
+	if err != nil {
+		return BuildRequest{}, false, err
+	}
+	dir := filepath.Join(s.Root, key.Sha256)
+	if _, err = os.Lstat(dir); errors.Is(err, fs.ErrNotExist) || s.Pending != nil && s.Pending(dir) {
+		return BuildRequest{}, true, nil
+	}
+	var original BuildRequest
+	if err != nil || !privateBuildRoot(dir) || loadBuild(dir, "intent", &original) != nil ||
+		!equalBuild(original.Scope, scope) ||
+		original.Fence.GetRequestId() != scope.Request.RequestId ||
+		original.Fence.GetAttemptId() == "" ||
+		!proto.Equal(original.Fence.GetMachine(), scope.Builder.Worker.Machine) {
+		return BuildRequest{}, false, ErrExportUncertain
+	}
+	return original, false, nil
+}
+
+func (d PolicyDeployment) supportsBuild(req *fv.FleetRequest, manifest ToolManifest) bool {
+	for _, p := range d.Projects {
+		if !proto.Equal(p.Origin.Machine, req.Origin) || p.Repository != req.Keys[0].GetRepository() {
+			continue
+		}
+		project, err := d.Project(p.Origin, p.Repository)
+		if err != nil || project.DeclarationSHA256 != req.Pins.Declaration.GetSha256() ||
+			project.Source != req.Pins.Source {
+			return false
+		}
+		rule, err := project.Select(req.Argv)
+		if err != nil || rule.Profile != req.Pins.Profile || rule.Profile == "" {
+			return false
+		}
+		return manifest.Permitted(rule.Limits)
+	}
+	return false
+}
+
+// Permitted checks every disclosed member against each independent limit.
+func (m ToolManifest) Permitted(limits ...Limits) bool {
+	for _, limit := range limits {
+		allowed := limit.checker()
+		for _, member := range m.Members {
+			if !allowed(member) {
+				return false
+			}
+		}
+	}
+	return len(limits) > 0 && len(m.Members) > 0
 }

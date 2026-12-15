@@ -91,7 +91,7 @@ func (r ApprovalRecord) Publish(ctx context.Context, value any) (result error) {
 	}
 	defer func() { result = errors.Join(result, root.Close()) }()
 	tmp := ".approval-" + rand.Text()
-	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFile)
 	if err != nil {
 		return fmt.Errorf("create approval: %w", err)
 	}

@@ -366,6 +366,16 @@ func stageSaved(
 	if err != nil || !boundWorker(access, in.Grant, in.Route, fence) || ctx.Err() != nil {
 		return errUnresolvedEffect
 	}
+	// The owner checks its local approval even to acquire the bootstrap
+	// marker. Only the creating writer can send it, before that first check.
+	if access.Policy.Approve != nil {
+		if err = access.Policy.Approve(ctx, in); err != nil {
+			return fmt.Errorf("%w: approve site: %w", errUnresolvedEffect, err)
+		}
+		if checkErr := checkStageIntent(ctx, state, ownerKey(fence), rev, fence); checkErr != nil {
+			return checkErr
+		}
+	}
 	if err = stage(ctx, in, access); err != nil {
 		return fmt.Errorf("%w: stage tools: %w", errUnresolvedEffect, err)
 	}

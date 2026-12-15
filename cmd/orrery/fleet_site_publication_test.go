@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -58,16 +61,18 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	h := inventorytest.New(t)
 	root := t.TempDir()
 	remoteOK(t, os.Chmod(root, 0700))
-	exe, runtime := remoteRuntime(t, root)
+	exe, installed := publicationRuntime(t, root)
 	var release fi.RuntimeRelease
 	remoteOK(t, readWorkerRecord(root, "release.json", &release))
 	inst := h.Installed
 	profile := inst.Resolution.Manifest.Profiles["test"]
 	profile.Toolchain.Entry = "devenv"
+	profile.Toolchain.LockSHA256 = remoteHash("locked")
+	inst.Resolution.LockSHA256["env.lock"] = profile.Toolchain.LockSHA256
 	inst.Resolution.Manifest.Profiles["test"] = profile
 	inst.Catalog.Entries = []string{"devenv"}
 	inst.Resolution.Declaration.Sha256 = remoteHash("approved")
-	limit := fi.Limits{Code: []string{"env.lock"}, Outputs: inst.Outputs}
+	limit := fi.Limits{Tools: []string{"bin", "bin/devenv"}, Code: []string{"env.lock"}, Outputs: inst.Outputs}
 	project := fi.Project{
 		Origin:            h.Origin.Binding,
 		Repository:        "/paper",
@@ -77,7 +82,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 		Rules:             []fi.Rule{{Argv: profile.Argv, Profile: "test", Limits: limit}},
 	}
 	policy := fi.PolicyDeployment{Catalog: inst.Catalog, Projects: []fi.Project{project}}
-	pins := runtime.Pins
+	pins := installed.Pins
 	var err error
 	pins.Policy, pins.Capabilities, err = policy.Pins()
 	remoteOK(t, err)
@@ -109,7 +114,14 @@ func TestFleetR9_SitePublication(t *testing.T) {
 		Generation:       "first",
 	}
 	grant := publicationGrant(req, h.Worker.Binding.Machine)
-	input := remoteHash("private-binding")
+	installed.Pins = pins
+	b.Checkout.Directory = "/private/origin"
+	scope, err := fi.NewBuildScope(req, b, installed, peer)
+	remoteOK(t, err)
+	input := scope.BindingSHA256
+	for _, r := range []*fv.FleetRecord{grant.Board, grant.Ruling, grant.Lease, grant.Attempt} {
+		r.RequestId = req.RequestId
+	}
 	plan, err := ft.PreparationPlan(grant, input)
 	remoteOK(t, err)
 	reach := inst.Paths[0].Reach
@@ -117,7 +129,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	digest, err := fi.RequestSHA256(req)
 	remoteOK(t, err)
 	e := fi.OccurrenceEvidence{
-		Protocol:      fi.ApprovalProtocol,
+		Tools: limit.Tools, BindingSHA256: input, Protocol: fi.ApprovalProtocol,
 		Deployment:    d,
 		Owner:         peer.Owner,
 		Journal:       peer.Journal,
@@ -133,7 +145,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 					Use:    ft.Code,
 					Path:   "env.lock",
 					Commit: b.Selection.CodeCommit,
-					Kind:   "blob",
+					Kind:   "blob", OID: "lock", Mode: 0100644,
 					SHA256: profile.Toolchain.LockSHA256,
 				},
 			},
@@ -153,6 +165,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	}
 	tool := inst.Endpoints[1].Policy.Tool
 	tool.Entry, tool.TrustDomain, tool.Runner = "devenv", "local", pins.Runner
+	tool.LockSHA256 = profile.Toolchain.LockSHA256
 	tool.ClosureSHA256 = ""
 	facts := localDeployment{
 		Local:      fi.LocalPolicy{Tool: tool, Limits: limit},
@@ -166,8 +179,9 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	reads := 0
 	open := func() sitePublication {
 		return sitePublication{
-			root: root,
-			read: func() (workerRecord, error) { return record, nil },
+			tools: host.releaseReader(root),
+			root:  root,
+			read:  func() (workerRecord, error) { return record, nil },
 			startup: fi.StartupSources{
 				Release:    func(context.Context) (fi.RuntimeRelease, error) { return release, nil },
 				Deployment: func(context.Context) (fi.DeploymentID, error) { return d, nil },
@@ -177,7 +191,15 @@ func TestFleetR9_SitePublication(t *testing.T) {
 				if key.RequestID != req.RequestId || key.AttemptID != grant.Attempt.RecordId {
 					return ft.OwnerEvidence{}, fi.ErrApprovalStale
 				}
-				return ft.OwnerEvidence{Intent: intent, ApprovalDigest: expected}, nil
+				return ft.OwnerEvidence{
+					Intent:         intent,
+					ApprovalDigest: expected,
+					Pins:           []*fv.FleetPins{req.Pins},
+					History: fleet.History{
+						Request: req,
+						Records: []*fv.FleetRecord{grant.Board, grant.Ruling, grant.Lease, grant.Attempt},
+					},
+				}, nil
 			},
 			runtime: func(call context.Context, commit string) (fi.Runtime, error) { return host.runtime(call, root, commit) },
 			local: func(context.Context, fi.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error) {
@@ -202,6 +224,28 @@ func TestFleetR9_SitePublication(t *testing.T) {
 		refusals++
 	}
 	pub := open()
+	counters := new(publicationBuilds)
+	client := counters.client(pub, peer)
+	build := fi.BuildRequest{Scope: scope, Fence: plan.Fence, Route: e.Route}
+	record.Deployment.Eligible = false
+	_, err = client.Read(ctx, scope)
+	refuse(err)
+	record.Deployment.Eligible = true
+	cold, err := client.Read(ctx, scope)
+	remoteOK(t, err)
+	if !cold.Cold || cold.Receipt != nil || reads != 0 || counters.evaluations != 0 {
+		t.Fatal("inventory consulted grant or produced tools")
+	}
+	_, err = client.Produce(ctx, build)
+	refuse(err)
+	if counters.evaluations != 0 || counters.transfers != 0 {
+		t.Fatal("work without site approval")
+	}
+	t.Logf(
+		"verified cold inventory before approval, withheld evaluations=%d transfers=%d",
+		counters.evaluations,
+		counters.transfers,
+	)
 	_, err = pub.current(ctx, grant, e.Route)
 	refuse(err)
 	intent.CancelRequested = true
@@ -222,12 +266,77 @@ func TestFleetR9_SitePublication(t *testing.T) {
 	publicationExchange(t, h, pub, peer, pins, e, plan.Fence)
 	// Lose the acknowledgement. Only a fresh journal check and local read
 	// can recover this receipt. No second delivery or evaluation.
+	wrongBuild := build
+	wrongBuild.Fence = other
+	_, err = client.Produce(ctx, wrongBuild)
+	refuse(err)
+	receipt, err := client.Produce(ctx, build)
+	remoteOK(t, err)
+	protected, err := client.Protected(ctx, build)
+	remoteOK(t, err)
+	remoteOK(t, receipt.Verify(build, b, protected))
+	client = counters.client(open(), peer)
+	ready, err := client.Read(ctx, scope)
+	remoteOK(t, err)
+	if ready.Cold || ready.Receipt == nil {
+		t.Fatal("lost publication")
+	}
+	remoteOK(t, ready.Receipt.Verify(build, b, protected))
+	reused, err := client.Produce(ctx, build)
+	remoteOK(t, err)
+	remoteOK(t, reused.Verify(build, b, protected))
+	if counters.evaluations != 1 || counters.transfers != 0 {
+		t.Fatal("replayed production or transferred tools")
+	}
+	t.Logf(
+		"granted build publication=%s verified restart and reuse evaluations=%d transfers=%d",
+		protected,
+		counters.evaluations,
+		counters.transfers,
+	)
 	restarted := fi.GrantSite(open().current)
+	restarted.Publication = host.publication(
+		WorkerState{StateDir: root},
+		hostrelay.FixedPeer{Binding: peer},
+		&hostrelay.WorkerService{Tools: client.Exchange},
+	)
 	access, err := restarted.Current(ctx, grant, e.Route)
 	remoteOK(t, err)
-	if access.Policy.BuildInput != input || access.Policy.Tool.TrustDomain != "local" {
+	if access.Policy.Tool.ClosureSHA256 != receipt.Evidence.ClosureSHA256 || access.Policy.BuildInput != input ||
+		access.Policy.Tool.TrustDomain != "local" {
 		t.Fatal("recovery lost independent pins")
 	}
+	// Promotion changes the manifest fence on the same attempt. It needs
+	// its own approval, and still verifies the original build publication.
+	preparation := expected
+	intent.Plan.Manifest = &wire.Manifest{
+		Pins: req.Pins,
+		Tool: &wire.Tool{ClosureSha256: receipt.Evidence.ClosureSHA256},
+	}
+	intent.Plan.Fence = proto.CloneOf(plan.Fence)
+	intent.Plan.Fence.ManifestSha256, err = ft.ManifestSHA256(intent.Plan.Manifest)
+	remoteOK(t, err)
+	promoted := e
+	promoted.Scope.Objects = append(promoted.Scope.Objects, receipt.Evidence.Members...)
+	expected, err = promoted.Digest(intent.Plan.Fence)
+	remoteOK(t, err)
+	_, err = restarted.Current(ctx, grant, e.Route)
+	refuse(err)
+	facts.Local.Limits.Tools = []string{"bin"}
+	refuse(pub.accept(ctx, peer, promoted, intent.Plan.Fence))
+	facts.Local.Limits.Tools = limit.Tools
+	remoteOK(t, pub.accept(ctx, peer, promoted, intent.Plan.Fence))
+	active, err := restarted.Current(ctx, grant, e.Route)
+	remoteOK(t, err)
+	if active.Policy.Tool.ClosureSHA256 != receipt.Evidence.ClosureSHA256 || counters.evaluations != 1 ||
+		counters.transfers != 0 {
+		t.Fatal("promotion lost original production")
+	}
+	t.Logf(
+		"preparation=%s execution=%s separate approval verified, narrower tool disclosure denied",
+		preparation,
+		expected,
+	)
 	facts.Local.Limits.Code = nil
 	_, err = restarted.Current(ctx, grant, e.Route)
 	refuse(err)
@@ -243,7 +352,7 @@ func TestFleetR9_SitePublication(t *testing.T) {
 			publications++
 		}
 	}
-	if publications != 1 {
+	if publications != 2 {
 		t.Fatalf("published %d receipts", publications)
 	}
 	t.Logf(
@@ -367,4 +476,94 @@ func publicationExchange(
 		evaluations.Load(),
 		transfers.Load(),
 	)
+}
+
+type publicationBuilds struct{ evaluations, transfers int }
+
+func (c *publicationBuilds) client(pub sitePublication, peer fi.FixedBinding) fi.BuildClient {
+	site := fi.GrantSite(pub.current)
+	install := fi.BuildInstallation{
+		Root:         pub.root,
+		Runtime:      pub.tools,
+		Current:      func(context.Context) (fi.FixedBinding, error) { return peer, nil },
+		Evidence:     pub.journal,
+		Authority:    site,
+		Restrictions: site,
+		Exchange: func(context.Context, ft.Execution, ft.Endpoint, func(io.ReadWriter) error) error {
+			c.transfers++
+			return fi.ErrApprovalAbsent
+		},
+	}
+	evaluate := fi.IsolatedBuild(func(_ context.Context, dir string, _ fi.Runtime, _ fi.BuildInputs) error {
+		c.evaluations++
+		data, err := os.ReadFile(filepath.Join(dir, "work/env.lock"))
+		if err != nil || string(data) != "locked" {
+			return fi.ErrApprovalStale
+		}
+		bin := filepath.Join(dir, "export/bin")
+		if mkdirErr := os.MkdirAll(bin, 0700); mkdirErr != nil {
+			return mkdirErr
+		}
+		return os.WriteFile(filepath.Join(bin, "devenv"), []byte("tool"), 0700)
+	})
+	return fi.BuildClient{
+		Builder: peer,
+		Runtime: pub.tools,
+		Exchange: func(ctx context.Context, call fi.BuildCall) (fi.BuildReply, error) {
+			service, cold, err := openWorkerBuild(ctx, install, &pub, call, nil)
+			if err != nil || cold {
+				return fi.BuildReply{Cold: cold}, err
+			}
+			service.Exports, err = evaluate.Exports(service.Exports.ExportServices)
+			if err != nil {
+				return fi.BuildReply{}, err
+			}
+			return service.Handle(ctx, call)
+		},
+	}
+}
+
+func publicationRuntime(t *testing.T, root string) (string, fi.Runtime) {
+	t.Helper()
+	exe, _ := remoteRuntime(t, root)
+	var release fi.RuntimeRelease
+	remoteOK(t, readWorkerRecord(root, "release.json", &release))
+	share := filepath.Join(release.Output, "share/orrery")
+	remoteOK(t, os.Chmod(share, 0700))
+	const store = "/nix/store/tool"
+	selector := map[string]any{
+		"System": map[string]string{"amd64": "x86_64-linux", "arm64": "aarch64-linux"}[runtime.GOARCH],
+		"Lock":   remoteHash("locked"),
+		"Entry":  "devenv",
+	}
+	selector["Inputs"] = fi.BuildInputs{
+		Files: []string{"env.lock"}, FileSHA256: map[string]string{"env.lock": remoteHash("locked")},
+		Nix: store, Bash: store, Devenv: store, Coreutils: store, Store: map[string]string{store: remoteHash("nar")},
+		NixSHA256: remoteHash("nix"), RegistrationSHA256: remoteHash("db"),
+	}
+	bootstrap, err := json.Marshal(selector)
+	remoteOK(t, err)
+	delete(selector, "Inputs")
+	selector["Members"] = []fi.ObjectPin{
+		{Use: fi.ToolMaterial, Kind: "tool", Path: "bin", Mode: uint32(os.ModeDir | 0700), SHA256: remoteHash("")},
+		{Use: fi.ToolMaterial, Kind: "tool", Path: "bin/devenv", Mode: 0700, SHA256: remoteHash("tool")},
+	}
+	disclosure, err := json.Marshal(selector)
+	remoteOK(t, err)
+	path := filepath.Join(share, "fleet-runtime")
+	desc, err := os.ReadFile(path)
+	remoteOK(t, err)
+	remoteOK(t, os.Remove(path))
+	descriptor := string(desc) + remoteHash(string(bootstrap)) + " " + remoteHash(string(disclosure)) + "\n"
+	remoteOK(t, os.Mkdir(filepath.Join(share, "entry"), 0700))
+	for name, data := range map[string]string{"fleet-runtime": descriptor, "fleet-bootstrap": string(bootstrap), "fleet-disclosure": string(disclosure), "entry/env.lock": "locked"} {
+		remoteOK(t, os.WriteFile(filepath.Join(share, name), []byte(data), 0555))
+	}
+	remoteOK(t, os.Chmod(share, 0555))
+	release.DescriptorSHA256 = remoteHash(descriptor)
+	remoteWrite(t, filepath.Join(root, "release.json"), release)
+	host := workerHost{executable: func() (string, error) { return exe, nil }}
+	installed, err := host.runtime(t.Context(), root, release.Commit)
+	remoteOK(t, err)
+	return exe, installed
 }

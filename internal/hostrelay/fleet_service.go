@@ -236,7 +236,11 @@ func (s WorkerService) dispatch(
 	case "/approval":
 		if s.Approve != nil && call.Approval != nil && call.Fence != nil {
 			if err = s.Approve(ctx, s.binding, *call.Approval, call.Fence); err == nil {
-				return call.Approval.Digest(call.Fence)
+				digest, digestErr := call.Approval.Digest(call.Fence)
+				if digestErr != nil {
+					return nil, fmt.Errorf("digest approval: %w", digestErr)
+				}
+				return digest, nil
 			}
 		}
 	case "/owner":
@@ -352,6 +356,7 @@ type ApprovalSession struct {
 	link   *workerSession
 }
 
+// Current negotiates approval support on the captured session.
 func (a ApprovalSession) Current(ctx context.Context) (fleetinstall.FixedBinding, string, error) {
 	var version string
 	if a.link == nil || a.client.exchange(ctx, a.link, "/approval-version", workerRequest{}, &version, nil) != nil {
@@ -360,6 +365,7 @@ func (a ApprovalSession) Current(ctx context.Context) (fleetinstall.FixedBinding
 	return a.link.binding, version, nil
 }
 
+// Deliver checks the acknowledgement against the exact evidence and fence.
 func (a ApprovalSession) Deliver(
 	ctx context.Context,
 	evidence fleetinstall.OccurrenceEvidence,
@@ -367,7 +373,7 @@ func (a ApprovalSession) Deliver(
 ) error {
 	want, err := evidence.Digest(fence)
 	if err != nil {
-		return err
+		return fmt.Errorf("pin approval: %w", err)
 	}
 	var ack string
 	call := workerRequest{Approval: &evidence, Fence: fence}
@@ -489,6 +495,10 @@ func (c WorkerClient) call(
 	return c.exchange(ctx, c.session(ctx), path, call, result, transfer)
 }
 
+func (c WorkerClient) activeSession(ctx context.Context, session *workerSession) bool {
+	return session != nil && c.session(ctx) == session
+}
+
 func (c WorkerClient) exchange(
 	ctx context.Context,
 	session *workerSession,
@@ -498,7 +508,7 @@ func (c WorkerClient) exchange(
 	transfer func(io.ReadWriter) error,
 ) (retErr error) {
 	data, err := json.Marshal(call)
-	if session == nil || c.session(ctx) != session || err != nil || len(data) > ft.MaxFrameBytes {
+	if !c.activeSession(ctx, session) || err != nil || len(data) > ft.MaxFrameBytes {
 		return errFixed
 	}
 	reader, writer := io.Pipe()
