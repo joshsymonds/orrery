@@ -497,6 +497,7 @@ function LiveApp({
   // The handles of the cursor's and the pinned column's readers. An empty reply box's Page Up and Page Down page them.
   const cursorReader = useRef<ReaderHandle | null>(null);
   const pinnedReader = useRef<ReaderHandle | null>(null);
+  const workerReader = useRef<ReaderHandle | null>(null);
   // The row pinned beside the list, with its own stream. The rows that have been pinned each keep a composer, as the
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
@@ -3235,6 +3236,7 @@ function LiveApp({
           onOpenTask={openPhase}
           onBack={back}
           onOlder={() => sessionOlder.current()}
+          register={(handle) => { workerReader.current = handle; }}
           nudge={calls.nudge}
           hold={calls.hold}
           stop={calls.stop}
@@ -3414,9 +3416,26 @@ function LiveApp({
     return () => window.removeEventListener("focus", apply);
   });
 
-  // Escape is the only page command. Let editors and overlays own their local dismissal.
+  // Route plain paging keys to the selected conversation, including while drafting.
   handler.current = (event: KeyboardEvent) => {
-    if (!plainEscape(event) || !owner || (desktop && !document.hasFocus())) return;
+    if (!owner || (desktop && !document.hasFocus())) return;
+    if (event.key === "PageUp" || event.key === "PageDown" || event.key === "End") {
+      if (!ready || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          pickerOpen || starter || noticesOpen || openMenu || flyout || renaming || overlayOpen()) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) {
+        if (!visible(active) || !active.closest(".read, .worker-session")) return;
+        if (active.closest("input, textarea, select, [contenteditable]") &&
+            !active.matches(".dock-input textarea")) return;
+      }
+      const handle = active?.closest(".read.pinned") ? pinnedReader.current : workerReader.current ?? cursorReader.current;
+      if (handle?.page(event.key === "PageUp" ? "up" : event.key === "PageDown" ? "down" : "end")) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (!plainEscape(event)) return;
     if (pickerOpen) setPickerOpen(false);
     else if (starter !== null) setStarter(null);
     else if (noticesOpen) setNoticesOpen(false);

@@ -96,7 +96,9 @@ internal fun EarlierMessages(history: ConversationHistory, list: LazyListState, 
     val followingEnd by rememberUpdatedState(following)
     val nearTop by remember(list) {
         derivedStateOf {
-            list.layoutInfo.viewportSize.height > 0 && list.firstVisibleItemIndex < 4 &&
+            val layout = list.layoutInfo
+            // Keep roughly two screens ahead even when the visible entries are short.
+            layout.viewportSize.height > 0 && list.firstVisibleItemIndex < maxOf(4, layout.visibleItemsInfo.size * 2) &&
                 (!followingEnd || (!list.canScrollForward && !list.canScrollBackward))
         }
     }

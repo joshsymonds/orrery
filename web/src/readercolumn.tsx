@@ -20,7 +20,7 @@ import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
 import type { HostSight } from "./hostreach";
-import { type ContractCalls, Reader, type ReaderHandle } from "./reader";
+import { type ContractCalls, JumpToLatest, Reader, type ReaderHandle } from "./reader";
 import type { Row } from "./rows";
 import type { Sending, SentText } from "./sending";
 import { TitleRow } from "./titlerow";
@@ -140,7 +140,7 @@ export interface ReaderColumnProps {
   // The column's dock inputs by row key, and its dock handles, which an Escape calls.
   inputs: { current: Map<string, HTMLTextAreaElement> };
   handles: { current: Map<string, DockHandle> };
-  // The column's reader handle, which an empty dock's Page Up and Page Down page, and the older-page callback the
+  // The column's reader handle, which Page Up, Page Down and End use, and the older-page callback the
   // reader calls at its top.
   reader: { current: ReaderHandle | null };
   older: { current: () => void };
@@ -371,6 +371,7 @@ export function ReaderColumn({
           step={step.step}
           onToggleOpen={onToggleOpen}
           onOlder={() => older.current()}
+          onNewest={setAtNewest}
           register={(handle) => {
             reader.current = handle;
           }}
@@ -378,6 +379,7 @@ export function ReaderColumn({
         />
       )}
       <div class="send" hidden={sheet !== undefined}>
+        {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>

@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,6 +25,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onClick
@@ -226,12 +230,16 @@ internal fun ConversationView(
                 }
             }
     }
+    val jumpScope = rememberCoroutineScope()
+    suspend fun jumpToLatest() {
+        followBottom = true
+        if (currentLast >= 0) ownScroll.around(listState) { listState.followEnd(currentLast) }
+    }
     var handledEndRequests by remember { mutableIntStateOf(endRequests) }
     LaunchedEffect(endRequests) {
         if (endRequests != handledEndRequests) {
             handledEndRequests = endRequests
-            followBottom = true
-            if (currentLast >= 0) ownScroll.around(listState) { listState.followEnd(currentLast) }
+            jumpToLatest()
         }
     }
     // The place the list was at when the find opened, kept until the find closes and the list returns to it.
@@ -294,60 +302,98 @@ internal fun ConversationView(
             }
     }
     CompositionLocalProvider(LocalFindReveal provides reveal, LocalImages provides images) {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two)
-                .testTag("conversation-list"),
-            state = listState,
-            contentPadding = contentPadding,
-        ) {
-            items(count = entries.size, key = { index -> keys[index] }) { index ->
-                // The new rule rides in its entry's item, so the item count, and the end that follows it, stay put.
-                val tinted = newerAt >= 0 && index >= newerAt
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (index == newerAt) NewRule()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("entry-row:$index")
-                            .then(
-                                if (tinted) {
-                                    Modifier
-                                        .semantics { stateDescription = NEW_LABEL }
-                                        .background(OrreryTokens.Role.newFill)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
-                        EntryView(
-                            entries[index],
-                            keys[index],
-                            expanded,
-                            toggle,
-                            markdownCache,
-                            contracts,
-                            onOpenContract,
-                            onOpenEpic,
-                            epicQuestion,
-                            designQuestion,
-                            marks[index],
-                            checks,
-                            work,
-                        )
+        Box(modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two)
+                    .testTag("conversation-list"),
+                state = listState,
+                contentPadding = contentPadding,
+            ) {
+                items(count = entries.size, key = { index -> keys[index] }) { index ->
+                    // The new rule rides in its entry's item, so the item count, and the end that follows it, stay put.
+                    val tinted = newerAt >= 0 && index >= newerAt
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (index == newerAt) NewRule()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("entry-row:$index")
+                                .then(
+                                    if (tinted) {
+                                        Modifier
+                                            .semantics { stateDescription = NEW_LABEL }
+                                            .background(OrreryTokens.Role.newFill)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            EntryView(
+                                entries[index],
+                                keys[index],
+                                expanded,
+                                toggle,
+                                markdownCache,
+                                contracts,
+                                onOpenContract,
+                                onOpenEpic,
+                                epicQuestion,
+                                designQuestion,
+                                marks[index],
+                                checks,
+                                work,
+                            )
+                        }
                     }
                 }
+                waiting.take(WAITING_SHOWN).forEachIndexed { index, waitingItem ->
+                    item(key = "$WAITING_KEY_PREFIX$index") { WaitingRow(waitingItem, expanded, toggle) }
+                }
+                if (waiting.size > WAITING_SHOWN) {
+                    item(key = WAITING_MORE_KEY) { WaitingMore(waiting.size - WAITING_SHOWN) }
+                }
+                footer?.let { content -> item(key = FOOTER_KEY) { content() } }
             }
-            waiting.take(WAITING_SHOWN).forEachIndexed { index, waitingItem ->
-                item(key = "$WAITING_KEY_PREFIX$index") { WaitingRow(waitingItem, expanded, toggle) }
+            if (history != null) EarlierMessages(history, listState, followBottom, contentPadding)
+            if (!followBottom && listState.canScrollForward) {
+                Button(
+                    onClick = { jumpScope.launch { jumpToLatest() } },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OrreryTokens.Space.eight),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrreryTokens.Surface.raised,
+                        contentColor = OrreryTokens.Ink.one,
+                    ),
+                ) {
+                    Text("↓ Jump to latest", style = OrreryTokens.Type.label)
+                }
             }
-            if (waiting.size > WAITING_SHOWN) {
-                item(key = WAITING_MORE_KEY) { WaitingMore(waiting.size - WAITING_SHOWN) }
-            }
-            footer?.let { content -> item(key = FOOTER_KEY) { content() } }
         }
-        if (history != null) EarlierMessages(history, listState, followBottom, contentPadding)
+    }
+}
+
+/** Handle physical keyboard scrolling above both the list and the draft. Leave modified keys for editing. */
+@Composable
+internal fun Modifier.conversationKeys(list: LazyListState, enabled: Boolean, onEnd: () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    return onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (!enabled || key.action != KeyEvent.ACTION_DOWN || !key.hasNoModifiers()) return@onPreviewKeyEvent false
+        when (key.keyCode) {
+            KeyEvent.KEYCODE_MOVE_END -> {
+                if (!list.canScrollForward) return@onPreviewKeyEvent false
+                onEnd()
+            }
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                val info = list.layoutInfo
+                val height = info.viewportSize.height - info.beforeContentPadding - info.afterContentPadding
+                val direction = if (key.keyCode == KeyEvent.KEYCODE_PAGE_UP) -1 else 1
+                scope.launch { list.scrollBy(direction * height * 0.9f) }
+            }
+            else -> return@onPreviewKeyEvent false
+        }
+        true
     }
 }
 

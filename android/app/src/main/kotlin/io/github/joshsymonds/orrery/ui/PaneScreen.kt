@@ -497,7 +497,10 @@ internal fun PaneScreen(
     // A running thing's sheet stands over the conversation, its lines above the dock and the dock, which stay drawn under
     // it (design.css .sheet-scrim.rec.act); any other sheet covers the chat and takes the dock's place.
     val dockDrawn = view == null || view.subject is SheetSubject.Running
-    Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
+    val keys = modifier.conversationKeys(listState, showingConversation && view == null && finding == null) {
+        endRequests++
+    }
+    Column(modifier = keys.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
         refreshFailure?.takeIf { current == null }?.let { Text(refreshFailedText(it)) }
         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {

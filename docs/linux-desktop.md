@@ -123,7 +123,13 @@ applies the saved choice to this pane. Duplicate tabs copy their source.
 Ctrl+Tab moves forward and Ctrl+Shift+Tab moves back in tab order.
 Meta+Shift+] and Meta+Shift+[ do the same. On Gnomon, keyd translates
 the Command keys to those Control shortcuts. Escape interrupts the active
-turn from its composer. Browser shortcuts are unchanged.
+turn from its composer.
+
+In a conversation, Page Up and Page Down scroll by a screen with a little
+overlap, even while typing a reply. Scroll up to see **Jump to latest**
+above the composer. Click it or press End to follow new messages again.
+At the bottom, End keeps its normal text editing behavior. These controls
+also work in the browser and on Android with a physical keyboard.
 
 Open the **⋯** menu at the right of the tab bar and use **Text size** to
 adjust the reading size from 14 to 24 px. Click the number to reset to 18 px.

@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.performTouchInput
@@ -21,6 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -37,6 +40,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -827,6 +832,44 @@ class ConversationViewTest {
 
         composeRule.onNodeWithText("synthetic reply 01").assertIsDisplayed()
         composeRule.onAllNodesWithText("synthetic reply 41").assertCountEquals(0)
+    }
+
+    @Test
+    fun pagingKeysReachTheConversationFromAFocusedChild() {
+        composeRule.setContent {
+            val list = rememberLazyListState()
+            var requests by remember { mutableStateOf(0) }
+            MaterialTheme {
+                Box(Modifier.conversationKeys(list, true) { requests++ }) {
+                    ConversationView(entries = replies(1, 40), listState = list, endRequests = requests)
+                    Box(Modifier.testTag("keyboard-target").focusable())
+                }
+            }
+        }
+        val child = composeRule.onNodeWithTag("keyboard-target")
+        child.performSemanticsAction(SemanticsActions.RequestFocus)
+        child.performKeyInput { pressKey(Key.PageUp) }
+        composeRule.onNodeWithText("↓ Jump to latest").assertIsDisplayed()
+        child.performKeyInput { pressKey(Key.PageDown) }
+        assertEndInView("synthetic reply 40")
+        child.performKeyInput { pressKey(Key.PageUp) }
+        composeRule.onNodeWithText("↓ Jump to latest").assertIsDisplayed()
+        child.performKeyInput { pressKey(Key.MoveEnd) }
+        assertEndInView("synthetic reply 40")
+        composeRule.onAllNodesWithText("↓ Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
+    fun jumpToLatestAppearsAwayFromTheEndAndResumesFollowing() {
+        val entries = mutableStateOf(replies(1, 40))
+        composeRule.setContent { MaterialTheme { ConversationView(entries = entries.value) } }
+        composeRule.onAllNodesWithText("↓ Jump to latest").assertCountEquals(0)
+        composeRule.onNodeWithTag("conversation-list").performScrollToIndex(0)
+        composeRule.onNodeWithText("↓ Jump to latest").assertIsDisplayed().performClick()
+        assertEndInView("synthetic reply 40")
+        composeRule.onAllNodesWithText("↓ Jump to latest").assertCountEquals(0)
+        composeRule.runOnIdle { entries.value = entries.value + ConvoEntry.Reply("synthetic reply 41") }
+        assertEndInView("synthetic reply 41")
     }
 
     @Test

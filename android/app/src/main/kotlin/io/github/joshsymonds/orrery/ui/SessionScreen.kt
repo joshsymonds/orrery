@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -387,6 +388,7 @@ internal fun SessionScreen(
     val ime = WindowInsets.ime
     val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val listState = rememberLazyListState()
+    var endRequests by remember(sessionId) { mutableIntStateOf(0) }
     var tapped by remember(sessionId) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(sessionId) { mutableStateOf(true) }
@@ -460,7 +462,10 @@ internal fun SessionScreen(
     )
     val animated = animationsOn()
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val keys = Modifier.conversationKeys(listState, held != null && view == null && !sheetDrawn && finding == null) {
+        endRequests++
+    }
+    Column(modifier = keys.fillMaxSize()) {
         refreshFailure?.takeIf { pane == null }?.let {
             Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
         }
@@ -555,6 +560,7 @@ internal fun SessionScreen(
                                 entries,
                                 images = ConversationImages(client, session = sessionId),
                                 listState = listState,
+                                endRequests = endRequests,
                                 history = history,
                                 onFollowing = { atNewest = it },
                                 footer = footer,

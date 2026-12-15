@@ -1503,32 +1503,35 @@ test("ReaderPaging: paging up from the bottom unpins the reader, so a later rend
   });
 });
 
-test("ReaderPaging: paging up to the top calls onOlder when older items exist", () => {
+test("ReaderPaging: get older history two screens ahead without waiting for the top", () => {
   const holder: { handle: ReaderHandle | null } = { handle: null };
   const asked = { count: 0 };
   return withScrollingReader(pagedProps(withOlder(heldItems(1, 20), asked), holder), (container) => {
     const reader = readerOf(container);
-    reader.scrollTop = viewportPixels;
-
-    assert.equal(handleOf(holder).page("up"), true);
-    assert.equal(asked.count, 0, "a page that stops short of the top asks for nothing");
-
-    assert.equal(handleOf(holder).page("up"), true);
-    assert.equal(reader.scrollTop, 0, "the second page reaches the top");
-    assert.equal(asked.count, 1, "the reader at its top asks for the page before its oldest item");
+    reader.scrollTop = 3 * viewportPixels;
+    handleOf(holder).page("up");
+    assert.equal(asked.count, 0);
+    handleOf(holder).page("up");
+    assert.ok(reader.scrollTop > 0);
+    assert.equal(asked.count, 1);
   });
 });
 
-test("ReaderPaging: under 760 px a page does nothing and returns false, leaving scrollTop alone", () => {
+test("ReaderPaging: under 760 px page the document and fetch earlier history from its position", () => {
   const holder: { handle: ReaderHandle | null } = { handle: null };
-  return withScrollingReader(pagedProps(readerProps(heldItems(1, 20)), holder), (container) => {
+  const asked = { count: 0 };
+  return withScrollingReader(pagedProps(withOlder(heldItems(1, 20), asked), holder), (container) => {
     const reader = readerOf(container);
-    reader.scrollTop = 900;
     window.innerWidth = 759;
-
-    assert.equal(handleOf(holder).page("up"), false, "a page up under 760 px is left to the browser");
-    assert.equal(handleOf(holder).page("down"), false, "a page down under 760 px is left to the browser");
-    assert.equal(reader.scrollTop, 900, "neither page moved the reader");
+    stubPageScroll(1000).scrollTo(700);
+    const page = document.documentElement;
+    assert.equal(asked.count, 0);
+    assert.equal(handleOf(holder).page("up"), true);
+    assert.equal(page.scrollTop, 700 - viewportPixels + pageOverlap);
+    assert.equal(asked.count, 1);
+    assert.equal(handleOf(holder).page("end"), true);
+    assert.equal(page.scrollTop, 700);
+    assert.equal(reader.scrollTop, reader.scrollHeight - viewportPixels);
   });
 });
 
@@ -3614,10 +3617,9 @@ test("Shapes: an earlier page that failed is a line above the rows, and its Try 
       assert.equal(first?.textContent, "could not load earlier messages: pane sends unreadable Try again");
       const retry = first?.querySelector<HTMLButtonElement>("button");
       assert.ok(retry !== null && retry !== undefined, "the line has a Try again");
-      // A reader at its top asks for the earlier page as it draws, so the click is counted from what it asked before.
-      const before = asked;
+      assert.equal(asked, 0, "a failed page waits for an explicit retry");
       await clickControl(retry);
-      assert.equal(asked, before + 1, "Try again asks for the earlier page");
+      assert.equal(asked, 1, "Try again asks for the earlier page");
     },
   );
 });

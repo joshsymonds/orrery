@@ -1526,7 +1526,7 @@ test("Page commands are inert with and without a focused composer", (t) =>
     const box = composer(container);
     assert.equal(document.activeElement === box, true);
     for (const key of ["j", "k", "g", "g", "G", "n", "N", "v", "h", "p", "o", "m", "b", "w", "e", "x", "i",
-      "1", "2", "9", "?", "|", "]", "/", "ArrowUp", "ArrowDown", "ArrowLeft", "PageUp", "PageDown"]) {
+      "1", "2", "9", "?", "|", "]", "/", "ArrowUp", "ArrowDown", "ArrowLeft"]) {
       assert.equal((await pressIn(box, key)).defaultPrevented, false, key);
       assert.equal(document.activeElement === box, true, key);
     }
@@ -1625,7 +1625,13 @@ const pagingWidth = 760;
 
 // stubReaderBox gives a reader the box and content heights a browser would lay out, which happy-dom does not.
 function stubReaderBox(reader: HTMLElement): void {
+  let top = 0;
   Object.defineProperties(reader, {
+    scrollTop: {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => { top = Math.max(0, Math.min(value, readerContentPixels - readerBoxPixels)); },
+    },
     clientHeight: { configurable: true, get: () => readerBoxPixels },
     scrollHeight: { configurable: true, get: () => readerContentPixels },
   });
@@ -1644,53 +1650,63 @@ function pinnedReaderOf(container: HTMLElement): HTMLElement {
   return reader;
 }
 
-test("ReaderPaging: Page Down and Page Up in an empty composer keep their default behavior", (t) =>
-  withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container) => {
+test("ReaderPaging: paging and returning to latest preserve the draft and focus", (t) =>
+  withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
     window.innerWidth = pagingWidth;
     await clickRow(container, "s1");
-    const box = composer(container);
-    assert.equal(document.activeElement === box, true, "the session's reply box has focus");
-    const reader = cursorReaderOf(container);
-    stubReaderBox(reader);
-
-    const down = await pressIn(box, "PageDown");
-    assert.equal(down.defaultPrevented, false, "Page Down is left alone");
-    assert.equal(reader.scrollTop, 0, "the cursor reader stays put");
-
-    const up = await pressIn(box, "PageUp");
-    assert.equal(up.defaultPrevented, false, "Page Up is left alone");
-    assert.equal(reader.scrollTop, 0, "the reader stays put");
-  }));
-
-test("ReaderPaging: with text in a session's reply box, Page Down leaves the cursor's reader alone and is not prevented", (t) =>
-  withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container) => {
-    window.innerWidth = pagingWidth;
-    await clickRow(container, "s1");
+    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
+    fake.emit(fake.callsTo(sessionWatchPath)[0], {
+      transcript: "t1", seq: "1", reset: true, items: [{ kind: "reply", text: "the latest reply" }],
+    });
+    await until(t.signal, () => readerText(container).includes("the latest reply"), "the conversation");
     const box = composer(container);
     const reader = cursorReaderOf(container);
     stubReaderBox(reader);
+    const bottom = readerContentPixels - readerBoxPixels;
+    reader.scrollTop = bottom;
     await typeInto(box, "half a thought");
-
-    const event = await pressIn(box, "PageDown");
-    assert.equal(event.defaultPrevented, false, "Page Down in a box with text is left to the box");
-    assert.equal(reader.scrollTop, 0, "the cursor's reader does not scroll");
+    box.setSelectionRange(3, 3);
+    const jump = () => container.querySelector<HTMLButtonElement>(".jump-latest");
+    assert.equal(jump() === null, true);
+    assert.equal((await pressIn(box, "PageUp")).defaultPrevented, true);
+    assert.equal(reader.scrollTop, bottom - readerBoxPixels + 40);
+    assert.equal((await pressIn(box, "PageDown")).defaultPrevented, true);
+    assert.equal(reader.scrollTop, bottom);
+    await pressIn(box, "PageUp");
+    assert.equal((await pressIn(box, "End", { shiftKey: true })).defaultPrevented, false);
+    assert.equal((await pressIn(box, "PageDown", { ctrlKey: true })).defaultPrevented, false);
+    assert.equal((await pressIn(box, "PageDown", { isComposing: true })).defaultPrevented, false);
+    assert.equal(reader.scrollTop, bottom - readerBoxPixels + 40);
+    assert.equal((await pressIn(box, "End")).defaultPrevented, true);
+    assert.equal(reader.scrollTop, bottom);
+    assert.equal(jump() === null, true);
+    assert.equal((await pressIn(box, "End")).defaultPrevented, false, "line editing at the end");
+    await pressIn(box, "PageUp");
+    const pill = jump();
+    assert.ok(pill);
+    await clickIn(pill);
+    assert.equal(reader.scrollTop, bottom);
+    assert.equal(jump() === null, true);
+    assert.equal(document.activeElement === box, true);
+    assert.equal(box.value, "half a thought");
+    assert.equal(box.selectionStart, 3);
   }));
 
-test("ReaderPaging: Page Down in the pinned column's empty reply box leaves both readers in place", (t) =>
+test("ReaderPaging: Page Down in a pinned composer moves only the pinned reader", (t) =>
   withApp(t.signal, {}, async (container) => {
     window.innerWidth = pagingWidth;
     await nav.togglePin();
     const box = pinnedComposer(container);
-    assert.equal(document.activeElement === box, true, "the pinned reply box has focus");
     const cursor = cursorReaderOf(container);
     const pinned = pinnedReaderOf(container);
     stubReaderBox(cursor);
     stubReaderBox(pinned);
-
-    const event = await pressIn(box, "PageDown");
-    assert.equal(event.defaultPrevented, false, "Page Down is left alone");
-    assert.equal(pinned.scrollTop, 0, "the pinned reader stays put");
-    assert.equal(cursor.scrollTop, 0, "the cursor's reader stays where it was");
+    assert.equal((await pressIn(box, "PageDown")).defaultPrevented, true);
+    assert.equal(pinned.scrollTop, readerBoxPixels - 40);
+    assert.equal(cursor.scrollTop, 0);
+    await pressIn(box, "End");
+    assert.equal(pinned.scrollTop, readerContentPixels - readerBoxPixels);
+    assert.equal(cursor.scrollTop, 0);
   }));
 
 test("Mark seen writes Panes.MarkSeen for a pane row and Control.Seen for a session row", (t) =>
@@ -4107,7 +4123,7 @@ test("TaskBand: the record pages back through the brief step's conversation unti
     ]);
     fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: later });
     await until(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100" }, "the page before the oldest item is asked");
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the page before the oldest item is asked");
     await until(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
     assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
     assert.equal(fake.callsTo(sessionOlderPath).length, 1, "no older page is asked once the brief is held");
@@ -4125,13 +4141,13 @@ test("TaskBand: the record pages back through three pages of the brief step's co
     ]);
     fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: [{ kind: "assistant", text: "reply 0" }] });
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the first older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100" }, "the first page is asked before the reset's oldest item");
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the first page is asked before the reset's oldest item");
     assertNone(container.querySelector(".brief"), "no brief once the reset is drawn");
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 2, "the second older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[1].body, { id: "run1", before: "80" }, "the second page is asked before the first page's oldest item");
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[1].body, { id: "run1", before: "80", limit: 100 }, "the second page is asked before the first page's oldest item");
     assertNone(container.querySelector(".brief"), "no brief once the first page is drawn");
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 3, "the third older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[2].body, { id: "run1", before: "60" }, "the third page is asked before the second page's oldest item");
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[2].body, { id: "run1", before: "60", limit: 100 }, "the third page is asked before the second page's oldest item");
     await untilTurn(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
     assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
     assert.equal(fake.callsTo(sessionOlderPath).length, 3, "no fourth page is asked once the brief is held");
@@ -4159,7 +4175,7 @@ test("TaskBand: a failed older page draws no brief, and a later delta on the sam
     fake.failNext.add(sessionOlderPath);
     fake.emit(stream, { transcript: "t1", seq: "50", reset: true, oldest: "100", items: [{ kind: "assistant", text: "reply 0" }] });
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100" }, "the page before the reset's oldest item is asked");
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "run1", before: "100", limit: 100 }, "the page before the reset's oldest item is asked");
     // One more turn lets the refused page's error reach follow, which keeps the page's more and asks nothing again.
     await act(turn);
     assertNone(container.querySelector(".brief"), "the failed page draws no brief");
@@ -4548,7 +4564,7 @@ test("a step's reader at its top asks Sessions.Older for the page before its old
       items: [{ kind: "reply", text: "the step reply" }],
     });
     await untilTurn(t.signal, () => fake.callsTo(sessionOlderPath).length === 1, "the older request");
-    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "s1", before: "9" });
+    assert.deepEqual(fake.callsTo(sessionOlderPath)[0].body, { id: "s1", before: "9", limit: 100 });
     await untilTurn(t.signal, () => readerText(container).includes("the step's earlier reply"), "the older page");
     const text = readerText(container);
     assert.ok(text.indexOf("the step's earlier reply") < text.indexOf("the step reply"), "the older page is drawn above");

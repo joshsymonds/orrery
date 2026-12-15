@@ -57,6 +57,33 @@ const assertions = [
   "send follows latest only in the sending pane",
 ] as const;
 
+async function checkPaging(page: Page) {
+  const input = box(page);
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const gap = () => reader(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await input.fill("a draft");
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(2, 2));
+  await page.keyboard.press("PageUp");
+  await jump.waitFor();
+  const distance = await gap();
+  if (distance <= 0) throw Error("Page Up left the transcript at the end");
+  await page.keyboard.press("PageDown");
+  await jump.waitFor({ state: "hidden" });
+  if (Math.abs(await gap()) > 1) throw Error("Page Down did not return to the end");
+  await page.keyboard.press("PageUp");
+  await jump.click();
+  if (Math.abs(await gap()) > 1) throw Error("Jump did not reach the end");
+  await page.keyboard.press("PageUp");
+  await jump.waitFor();
+  await page.keyboard.press("End");
+  await jump.waitFor({ state: "hidden" });
+  if (Math.abs(await gap()) > 1 || await input.inputValue() !== "a draft" ||
+      !await input.evaluate(el => document.activeElement === el && (el as HTMLTextAreaElement).selectionStart === 2)) {
+    throw Error("End did not follow the transcript with the draft and caret intact");
+  }
+  await input.fill("");
+}
+
 async function run(capture: Capture) {
   const { service, installed } = capture;
   await service.seed([target]);
@@ -65,6 +92,7 @@ async function run(capture: Capture) {
   await browser.goto(service.origin + "/#/inbox/session/restore");
   await reader(browser).getByText(/Reading position 149/).waitFor();
   await box(browser).waitFor();
+  await checkPaging(browser);
   if (await observe(capture, browser, "browser") <= 0) throw Error("Browser reader did not scroll");
   await browser.close();
 
@@ -85,6 +113,7 @@ async function run(capture: Capture) {
     });
     return saved;
   });
+  await checkPaging(first);
   await box(first).fill("first copy");
   const position = await observe(capture, first, "launch");
   await first.waitForFunction(s => s.tabs[0]?.panes[0].draft === "first copy" && s.tabs[0].panes[0].anchor, state);

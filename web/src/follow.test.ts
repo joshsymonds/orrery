@@ -429,6 +429,7 @@ test("older asks a session for the page before its reset's oldest, and prepends 
     assert.equal(fake.olderCalls()[0].path, sessionsOlderPath);
     assert.equal(fake.olderCalls()[0].body.id, "s1");
     assert.equal(Number(fake.olderCalls()[0].body.before), 9);
+    assert.equal(fake.olderCalls()[0].body.limit, 100);
 
     fake.answer(fake.olderCalls()[0], {
       items: [{ kind: "assistant", text: "eight" }],
@@ -469,6 +470,7 @@ test("older asks a pane for the page before its reset's oldest, with the held tr
     assert.equal(fake.olderCalls()[0].body.host, "vermissian", "the older page did not name the pane's host");
     assert.equal(fake.olderCalls()[0].body.transcript, "t1");
     assert.equal(Number(fake.olderCalls()[0].body.before), 120);
+    assert.equal(fake.olderCalls()[0].body.limit, 100);
   } finally {
     stop();
   }

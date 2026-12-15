@@ -29,20 +29,29 @@ import { ReplyText } from "./text";
 const tokensPerThousand = 1000;
 const secondsToMillis = 1000;
 const nearBottomPixels = 4;
-const nearTopPixels = 4;
+const historyScreens = 2;
 const toolRunMinimum = 3;
 // pageOverlapPixels is how much of the last screen a page keeps on screen, so the owner keeps his place across a page.
 const pageOverlapPixels = 40;
-// pagingQuery is the width from which a reader pages by its handle. Under it the reader does not scroll on its own, and
-// the keys that page it are left to the browser.
+// Narrow browsers scroll the document. Desktop panes always have their own scroll box.
 export const pagingQuery = "(min-width: 760px)";
 
-// ReaderHandle is what the page calls on a reader to page its transcript by a screen. page moves the reader one screen
-// up or down, less pageOverlapPixels, clamped to its top and bottom, and returns true. Where the reader does not scroll
-// on its own, under pagingQuery, page does nothing and returns false.
 export interface ReaderHandle {
-  page: (direction: "up" | "down") => boolean;
+  page: (direction: "up" | "down" | "end") => boolean;
   followLatest: () => void;
+}
+
+export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | null } }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="jump-latest"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => reader.current?.followLatest()}
+    >
+      <span aria-hidden="true">↓</span> Jump to latest
+    </button>
+  );
 }
 
 // ContractCalls are the calls a reader draws its contract lines through: the contracts the list holds, and onOpen,
@@ -134,7 +143,7 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // reader pinned to its bottom, within nearBottomPixels of it as the owner last scrolled, stays there: after a render
 // that draws items or live text, and whenever its own box or a row's box changes size, as the composer area above or
 // below it does. A reader the owner scrolled up keeps its place. When items are drawn above the first row shown before,
-// the reader keeps the rows on screen where they were. Once it sits within nearTopPixels of its top while the
+// the reader keeps the rows on screen where they were. Once it sits within historyScreens of its top while the
 // conversation has older items, it calls onOlder, which loads the page before its oldest item. The page pages it a
 // screen at a time through the handle register gets.
 // With answered, its line draws after the item its answer named as newest, or after every item when that item is no
@@ -254,14 +263,19 @@ export function Reader({
   const currentAt = (index: number): number => (index === focusItem ? focusStart : -1);
   // The position is read before this render changes the DOM, so it is where the reader sat before the new items. A size
   // change the observer has not reported yet is not in that reading, so the observer follows it.
-  const element = root.current;
+  const usesWindow = () => !desktop && !window.matchMedia(pagingQuery).matches;
+  const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
+  const element = scrollBox();
   const followRender = pinned.current && element !== null && distanceFromBottom(element) <= nearBottomPixels;
   const before = element === null ? null : { top: element.scrollTop, height: element.scrollHeight };
   const opening = conversation !== null && !drewConversation.current;
   const more = conversation?.more ?? false;
   const askOlder = (): void => {
-    const reader = root.current;
-    if (more && reader !== null && reader.scrollTop <= nearTopPixels) {
+    if (!more || trouble.older || !visible) return;
+    const box = scrollBox();
+    // Fill short screens on open. Once the reader leaves the end, keep history ahead of the next page press.
+    if (box && (box.scrollHeight <= box.clientHeight ||
+        (!pinned.current && box.scrollTop <= historyScreens * box.clientHeight))) {
       onOlder?.();
     }
   };
@@ -272,7 +286,7 @@ export function Reader({
   const anchorRows = (reader: HTMLElement) => reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
   const followScroll = (): void => {
     if (!visible || pendingAnchor.current) return;
-    const reader = root.current;
+    const reader = scrollBox();
     if (reader !== null) {
       const wasPinned = pinned.current;
       pinned.current = distanceFromBottom(reader) <= nearBottomPixels;
@@ -291,14 +305,25 @@ export function Reader({
     }
     askOlder();
   };
-  // page moves the reader a screen less pageOverlapPixels, clamped to its top and bottom, then reads its place as an
-  // owner's scroll does, so a page up from the bottom unpins the reader.
-  const page = (direction: "up" | "down"): boolean => {
-    const reader = root.current;
-    if (reader === null || !window.matchMedia(pagingQuery).matches) {
-      return false;
+  const followLatest = () => {
+    const reader = scrollBox();
+    if (!reader || !visible) return;
+    // Sending or jumping supersedes an in-progress restore.
+    pendingAnchor.current = null;
+    pinned.current = true;
+    reader.scrollTop = reader.scrollHeight;
+    desktop?.onReading(null);
+    onNewest?.(true);
+  };
+  const page: ReaderHandle["page"] = (direction) => {
+    const reader = scrollBox();
+    if (!reader || !visible || root.current?.closest("[hidden], [inert]")) return false;
+    if (direction === "end") {
+      if (pinned.current && !pendingAnchor.current && distanceFromBottom(reader) <= nearBottomPixels) return false;
+      followLatest();
+      return true;
     }
-    const screen = reader.clientHeight - pageOverlapPixels;
+    const screen = Math.max(1, reader.clientHeight - pageOverlapPixels);
     const furthest = Math.max(0, reader.scrollHeight - reader.clientHeight);
     const target = direction === "down" ? reader.scrollTop + screen : reader.scrollTop - screen;
     reader.scrollTop = Math.min(Math.max(target, 0), furthest);
@@ -309,11 +334,8 @@ export function Reader({
     const previous = shownKeys.current;
     shownKeys.current = keys;
     drewConversation.current = conversation !== null;
-    const reader = root.current;
-    if (reader === null) {
-      return;
-    }
-    if (!visible) return;
+    const reader = scrollBox();
+    if (!reader || !visible || root.current?.closest("[hidden], [inert]")) return;
     const anchor = pendingAnchor.current;
     if (anchor && conversation) {
       const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === anchor.entry);
@@ -338,7 +360,7 @@ export function Reader({
     // A render that draws items above the first row shown before keeps that row where it was: the reader moves by
     // how much its content grew above it.
     const prepended = previous.length > 0 && keys.indexOf(previous[0]) > 0;
-    if (before !== null && prepended) {
+    if (before !== null && prepended && !followRender) {
       reader.scrollTop = before.top + (reader.scrollHeight - before.height);
     } else if (opening || followRender) {
       reader.scrollTop = reader.scrollHeight;
@@ -355,8 +377,9 @@ export function Reader({
       return;
     }
     const sizes = new ResizeObserver(() => {
-      if (pinned.current) {
-        reader.scrollTop = reader.scrollHeight;
+      if (pinned.current && visible && !reader.closest("[hidden], [inert]")) {
+        const box = scrollBox();
+        if (box) box.scrollTop = box.scrollHeight;
       }
     });
     sizes.observe(reader);
@@ -370,40 +393,17 @@ export function Reader({
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
-    register?.({
-      page,
-      followLatest: () => {
-        const reader = root.current;
-        if (!reader || !visible) return;
-        // Sending supersedes even an in-progress restore. Re-pin before the
-        // optimistic row changes the layout, including when already at the end.
-        pendingAnchor.current = null;
-        pinned.current = true;
-        reader.scrollTop = reader.scrollHeight;
-        desktop?.onReading(null);
-        onNewest?.(true);
-      },
-    });
+    register?.({ page, followLatest });
     return () => register?.(null);
   });
-  // Under pagingQuery the page scrolls as a whole, not the reader, so the owner's scroll is the window's: it reports
-  // whether the page sits at its end, as the reader's own scroll reports its bottom. At pagingQuery and wider the reader
-  // scrolls on its own, and the window's scroll changes nothing.
   useLayoutEffect(() => {
-    if (!visible) return;
-    const followWindow = (): void => {
-      if (window.matchMedia(pagingQuery).matches) {
-        return;
-      }
-      const wasPinned = pinned.current;
-      pinned.current = distanceFromBottom(document.documentElement) <= nearBottomPixels;
-      if (pinned.current !== wasPinned) {
-        onNewest?.(pinned.current);
-      }
+    if (!visible || desktop || !conversation) return;
+    const followWindow = () => {
+      if (usesWindow() && !root.current?.closest("[hidden], [inert]")) followScroll();
     };
     window.addEventListener("scroll", followWindow);
     return () => window.removeEventListener("scroll", followWindow);
-  }, [onNewest, visible]);
+  });
   const sendingRows = sending.map((entry) => (
     <div key={entry.promptId} class={entry.delivered ? "t owner-turn" : "t owner-turn sending-row"}>
       <span class="gut" />
