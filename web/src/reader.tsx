@@ -20,6 +20,7 @@ import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
 import { EngineFold, NoticeLine, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { type QuestionAnswer, QuestionThread } from "./questionthread";
+import { imageContext } from "./markdown";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
 import type { Sending } from "./sending";
@@ -500,7 +501,9 @@ export function Reader({
           <span>{hint}</span>
         </div>
       )}
-      <readerNowContext.Provider value={now}>{rows}</readerNowContext.Provider>
+      <imageContext.Provider value={conversation?.state}>
+        <readerNowContext.Provider value={now}>{rows}</readerNowContext.Provider>
+      </imageContext.Provider>
       {ask}
       {live}
       {sendingRows}

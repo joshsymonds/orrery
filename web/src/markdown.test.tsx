@@ -4,7 +4,10 @@ import { mock, test } from "node:test";
 import { Lexer } from "marked";
 import { render } from "preact";
 
-import { Markdown } from "./markdown";
+import { create } from "@bufbuild/protobuf";
+import { act } from "preact/test-utils";
+import { ConversationStateSchema } from "./gen/orrery/v1/orrery_pb";
+import { Markdown, imageContext } from "./markdown";
 import { installTestDom, removeTestDom } from "./testdom";
 
 const fixedElements = new Set([
@@ -21,6 +24,7 @@ const fixedElements = new Set([
   "h5",
   "h6",
   "hr",
+  "img",
   "li",
   "ol",
   "p",
@@ -184,11 +188,61 @@ test("inline HTML draws its source as text", () =>
     assert.equal(container.textContent, "a <b>bold</b> c");
   }));
 
-test("image draws its alt text", () =>
+test("Markdown pictures show their alt text, suppress referrers and open the original", () =>
   withMarkdown("![a cat](https://example.test/cat.png)", (container) => {
-    assert.ok(container.querySelector("img") === null);
-    assert.equal(container.textContent, "a cat");
+    const image = container.querySelector("a > img");
+    assert.equal(image?.getAttribute("alt"), "a cat");
+    assert.equal(image?.getAttribute("referrerpolicy"), "no-referrer");
+    assert.equal(image?.getAttribute("src"), "https://example.test/cat.png");
+    assert.equal(image?.parentElement?.getAttribute("href"), "https://example.test/cat.png");
   }));
+
+test("a linked picture keeps its destination without nesting anchors", () =>
+  withMarkdown("[![a cat](https://example.test/cat.png)](https://example.test/docs)", (container) => {
+    assert.equal(container.querySelectorAll("a").length, 1);
+    assert.equal(container.querySelector("a > img")?.parentElement?.getAttribute("href"), "https://example.test/docs");
+  }));
+
+test("unsupported image schemes keep the label without loading anything", () =>
+  withMarkdown("![a](file:///tmp/a.png) ![b](data:text/html,abc) ![c](javascript:alert(1))", (container) => {
+    assert.equal(container.querySelectorAll("a, img").length, 0);
+    assert.equal(container.textContent, "a b c");
+  }));
+
+test("workspace links and images use the conversation and release their object URLs", async () => {
+  const window = installTestDom();
+  const container = document.createElement("div");
+  const requests: URL[] = [];
+  const revoked: string[] = [];
+  const original = URL.revokeObjectURL;
+  try {
+    window.localStorage.setItem("orrery.device", "test-device");
+    Object.defineProperty(window, "fetch", { value: async (path: string, options: RequestInit) => {
+      requests.push(new URL(path, "https://orrery.test/"));
+      assert.equal(new Headers(options.headers).get("X-Orrery-Device"), "test-device");
+      return new Response(new Blob(["bytes"], { type: "image/png" }));
+    } });
+    URL.revokeObjectURL = (url) => { revoked.push(url); original(url); };
+    const text = "[Desktop preview](web/build/shots/mermaid/desktop.png) ![Phone](phone%20view.png) ![bad](../secret.png)";
+    const state = create(ConversationStateSchema, { session: { id: "example" } });
+    await act(async () => {
+      render(<imageContext.Provider value={state}><Markdown text={text} /></imageContext.Provider>, container);
+    });
+    await act(async () => { await new Promise<void>((resolve) => setImmediate(resolve)); });
+    assert.deepEqual(requests.map((u) => [u.pathname, u.searchParams.get("session"), u.searchParams.get("path")]), [
+      ["/conversation-image", "example", "web/build/shots/mermaid/desktop.png"],
+      ["/conversation-image", "example", "phone view.png"],
+    ]);
+    assert.equal(container.querySelectorAll("a[href^='blob:'] > img").length, 2);
+    assert.equal(container.querySelector("a")?.textContent, "Desktop preview");
+    render(null, container);
+    assert.equal(revoked.length, 2);
+  } finally {
+    render(null, container);
+    URL.revokeObjectURL = original;
+    await removeTestDom(window);
+  }
+});
 
 test("an unknown token draws its source as text", () =>
   withMarkdown("[ref]: https://example.test/r", (container) => {
@@ -220,8 +274,9 @@ test("hostile markup yields only fixed-list elements, http(s) links, and its sou
       }
     }
     const links = container.querySelectorAll("a");
-    assert.equal(links.length, 1);
-    assert.equal(links[0].getAttribute("href"), "https://example.test/ok");
+    assert.deepEqual([...links].map((link) => link.getAttribute("href")), [
+      "https://example.test/ok", "https://example.test/p.png",
+    ]);
     const text = container.textContent ?? "";
     assert.ok(text.includes("<script>alert(1)</script>"));
     assert.ok(text.includes("<img src=x onerror=alert(1)>"));

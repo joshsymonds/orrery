@@ -149,7 +149,7 @@ const orchardReply = [
   "",
   "---",
   "",
-  "Struck text is drawn ~~like this~~ in the client; an image is drawn as its alt text.",
+  "Struck text is drawn ~~like this~~ in the client; select an image to open it.",
 ].join("\n");
 
 const orchardItems: ItemInit[] = [

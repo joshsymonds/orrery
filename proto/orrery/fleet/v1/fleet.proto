@@ -557,6 +557,9 @@ message FileSpec {
   // The method to call, as the node protocol's FileOp names it.
   FileOperation operation = 9;
 
+  // A rooted read with a byte limit fails before returning a larger file. Zero reads the whole file.
+  uint32 max_bytes = 10;
+
   // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
   reserved 1;
   reserved "op";

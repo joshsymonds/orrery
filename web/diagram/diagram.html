@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Mermaid diagram</title>
+<style>
+  body { background: #181825; color-scheme: dark; margin: 0; overflow-y: hidden; }
+  main { display: flex; justify-content: safe center; overflow-x: auto; }
+  main > svg { display: block; flex: none; height: auto; }
+  main > svg * { pointer-events: none; }
+  main.zoomable { cursor: zoom-in; }
+  main.zoomed { cursor: zoom-out; }
+</style>
+<script defer src="mermaid.min.js"></script>
+<script defer src="diagram.js"></script>
+</head>
+<body><main></main></body>
+</html>

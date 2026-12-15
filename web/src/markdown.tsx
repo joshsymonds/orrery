@@ -1,7 +1,10 @@
-import type { ComponentChildren } from "preact";
-import { useMemo } from "preact/hooks";
+import { createContext, type ComponentChildren } from "preact";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Lexer, type Token, type Tokens } from "marked";
 
+import { pageDevice } from "./device";
+import type { ConversationState } from "./gen/orrery/v1/orrery_pb";
+import { Icon } from "./glyphs";
 import { isWebURL, markedText, marksOf, type Marks } from "./text";
 
 const headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -18,17 +21,29 @@ const newline = "\n";
 interface Walk {
   at: number;
   marks: Marks | undefined;
+  live: boolean;
+  inLink?: boolean;
 }
 
 // Markdown draws marked's tokens as the fixed set of elements below. It never builds HTML: markup in the text draws
 // as its source text, so the lexer's output is the only input to the element tree. Text the lexer throws on draws
 // whole as one text node. With a query, each occurrence of it in the drawn text is a mark, and the one that starts at
 // current carries class current. Markdown syntax is never drawn as text, so it is never marked.
-export function Markdown({ text, query = "", current = -1 }: { text: string; query?: string; current?: number }) {
+export function Markdown({
+  text,
+  query = "",
+  current = -1,
+  live = false,
+}: {
+  text: string;
+  query?: string;
+  current?: number;
+  live?: boolean;
+}) {
   const tokens = useMemo(() => lex(text), [text]);
   const drawn = useMemo(() => (tokens === null ? text : drawnBlocks(tokens, 0)), [text, tokens]);
   const marks = useMemo(() => marksOf(drawn, query, current), [drawn, query, current]);
-  const walk: Walk = { at: 0, marks };
+  const walk: Walk = { at: 0, marks, live };
   return <>{tokens === null ? markedText(text, 0, marks) : blocks(tokens, 0, walk)}</>;
 }
 
@@ -65,12 +80,21 @@ function block(token: Token, depth: number, walk: Walk): ComponentChildren {
       const Tag = headingTags[token.depth - 1];
       return <Tag>{phrases(token.tokens, depth + 1, walk)}</Tag>;
     }
-    case "code":
-      return (
+    case "code": {
+      const diagram = token.lang?.split(/\s/, 1)[0].toLowerCase() === "mermaid";
+      const match = walk.marks?.ranges.some(([start, end]) => start < walk.at + token.text.length && end > walk.at);
+      const source = (
         <pre>
           <code>{leaf(token.text, walk)}</code>
         </pre>
       );
+      return (
+        <div class="code-block">
+          <CopyButton text={token.text} label={diagram ? "Copy diagram" : "Copy code"} />
+          {diagram && !walk.live && !match ? <Diagram key={token.text} text={token.text} source={source} /> : source}
+        </div>
+      );
+    }
     case "blockquote":
       return <blockquote>{blocks(token.tokens, depth + 1, walk)}</blockquote>;
     case "hr":
@@ -134,16 +158,24 @@ function phrase(token: Token, depth: number, walk: Walk): ComponentChildren {
     case "br":
       walk.at += newline.length;
       return <br />;
-    case "link":
-      return isWebURL(token.href) ? (
-        <a href={token.href} rel="noopener noreferrer" target="_blank">
-          {phrases(token.tokens, depth + 1, walk)}
-        </a>
-      ) : (
-        phrases(token.tokens, depth + 1, walk)
-      );
-    case "image":
-      return leaf(token.text, walk);
+    case "link": {
+      const web = isWebURL(token.href) || token.href.startsWith("#/");
+      const outer = walk.inLink;
+      walk.inLink = web || !!imagePath(token.href);
+      const label = phrases(token.tokens, depth + 1, walk);
+      walk.inLink = outer;
+      if (!web && imagePath(token.href)) {
+        return <Picture href={token.href} label={label} alt={token.text} caption />;
+      }
+      return web ? (
+        <a href={token.href} rel="noopener noreferrer" target="_blank">{label}</a>
+      ) : label;
+    }
+    case "image": {
+      const match = walk.marks?.ranges.some(([start, end]) => start < walk.at + token.text.length && end > walk.at);
+      const label = leaf(token.text, walk);
+      return <Picture href={token.href} label={label} alt={token.text} caption={match} linked={walk.inLink} />;
+    }
     default:
       return leaf(token.raw, walk);
   }
@@ -243,4 +275,137 @@ function drawnPhrase(token: Token, depth: number): string {
 // lines joins the non-empty parts, one to a line.
 function lines(parts: string[]): string {
   return parts.filter((part) => part !== "").join("\n");
+}
+
+// Source is also the fallback while loading, on a parse error, and when Find
+// needs to reveal a match. Only the isolated frame ever handles generated SVG.
+function Diagram({ text, source }: { text: string; source: ComponentChildren }) {
+  const [height, setHeight] = useState(0);
+  const port = useRef<MessagePort | null>(null);
+  useEffect(() => () => port.current?.close(), []);
+  function draw(frame: HTMLIFrameElement) {
+    port.current?.close();
+    const { port1, port2 } = new MessageChannel();
+    port.current = port1;
+    port1.onmessage = ({ data }) => {
+      const size = Number(data);
+      if (Number.isSafeInteger(size) && size > 0) {
+        setHeight(size);
+      } else {
+        port1.close();
+        setHeight(-1);
+      }
+    };
+    // A sandbox without allow-same-origin has an opaque origin.
+    frame.contentWindow?.postMessage(text, "*", [port2]);
+  }
+  return (
+    <>
+      {height >= 0 && (
+        <iframe
+          title="Mermaid diagram"
+          sandbox="allow-scripts"
+          src="diagram.html"
+          height={height}
+          onLoad={(event) => draw(event.currentTarget)}
+        />
+      )}
+      {height <= 0 && source}
+    </>
+  );
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(""), 1800);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  async function copy() {
+    try {
+      await window.navigator.clipboard.writeText(text);
+      setFeedback("Copied");
+    } catch {
+      setFeedback("Copy failed");
+    }
+  }
+  return (
+    <button class="copy-source" type="button" title={feedback || label} aria-label={feedback || label} onClick={copy}>
+      <Icon name={feedback === "Copied" ? "check" : feedback ? "warn" : "clipboard"} />
+    </button>
+  );
+}
+
+// The server resolves a workspace from its own records. The reader names only
+// the conversation, never a filesystem root.
+export const imageContext = createContext<ConversationState | undefined>(undefined);
+
+function imagePath(href: string): string {
+  try {
+    const path = decodeURIComponent(href.split(/[?#]/, 1)[0]);
+    if (/[:\\]/.test(path) || path.startsWith("//") || path.split("/").includes("..")) return "";
+    return /\.(png|jpe?g|gif|webp)$/i.test(path) ? path : "";
+  } catch {
+    return "";
+  }
+}
+
+function workspaceImage(state: ConversationState | undefined, href: string): string {
+  const path = imagePath(href);
+  if (!path || !state) return "";
+  const query = new URLSearchParams({ path });
+  if (state.session) query.set("session", state.session.id);
+  else if (state.pane) {
+    query.set("pane", state.pane.id);
+    query.set("host", state.pane.host);
+  } else return "";
+  return "/conversation-image?" + query;
+}
+
+function Picture({ href, alt, label, caption, linked }: {
+  href: string;
+  alt: string;
+  label: ComponentChildren;
+  caption?: boolean;
+  linked?: boolean;
+}) {
+  const local = workspaceImage(useContext(imageContext), href);
+  const [file, setFile] = useState<{ path: string; url: string }>();
+  const [failed, setFailed] = useState("");
+  useEffect(() => {
+    if (!local) return;
+    const abort = new AbortController();
+    let url = "";
+    void window.fetch(local, {
+      headers: { "X-Orrery-Client": "orrery web", "X-Orrery-Device": pageDevice().id },
+      signal: abort.signal,
+      redirect: "error",
+    }).then(async (response) => {
+      if (!response.ok) throw new Error("Image unavailable");
+      const data = await response.blob();
+      if (abort.signal.aborted) return;
+      url = URL.createObjectURL(data);
+      setFile({ path: local, url });
+    }).catch(() => {
+      if (!abort.signal.aborted) setFailed(local);
+    });
+    return () => {
+      abort.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [local]);
+
+  const src = isWebURL(href) ? href : file?.path === local ? file.url : "";
+  if (!src) return <>{label || alt}{local && failed === local && " (image unavailable)"}</>;
+  const picture = (
+    <>
+      {(caption || failed === src) && (label || alt || href)}
+      {failed !== src && (
+        <img class="markdown-image" src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer"
+          onError={() => setFailed(src)} />
+      )}
+    </>
+  );
+  return linked ? picture : <a href={src} target="_blank" rel="noopener noreferrer">{picture}</a>;
 }

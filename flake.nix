@@ -72,6 +72,7 @@
             ];
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
+            ORRERY_MERMAID = import ./mermaid.nix pkgs;
             nativeCheckInputs = [
               # TestNodeAgentServeCodexSocket runs a Python stub for the Codex app server.
               pkgs.python3
@@ -312,6 +313,7 @@
           androidPkgs.gradle_9
           androidPkgs.jdk17
         ];
+        ORRERY_MERMAID = import ./mermaid.nix androidPkgs;
         ANDROID_HOME = androidSdk;
         ANDROID_SDK_ROOT = androidSdk;
         JAVA_HOME = "${androidPkgs.jdk17}";

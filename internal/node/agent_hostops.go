@@ -181,7 +181,7 @@ func (a *Agent) readFile(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.
 		data, err := files.ReadFile(ctx, spec.GetPath())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
-		data, err := files.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
+		data, err := files.ReadRootedLimit(spec.GetRoot(), spec.GetName(), spec.GetMaxBytes())
 		return &fleetv1.FileAnswer{Data: data}, fileErr(err)
 	case fleetv1.FileOperation_FILE_OPERATION_STAT:
 		return infoAnswer(files.Stat(ctx, spec.GetPath()))

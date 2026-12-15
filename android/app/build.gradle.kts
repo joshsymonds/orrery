@@ -29,6 +29,11 @@ android {
         buildConfigField("String", "DEFAULT_SERVER_URL", javaString(defaultServer))
     }
 
+    sourceSets.getByName("main").assets {
+        directories.add("../../web/diagram")
+        directories.add(providers.environmentVariable("ORRERY_MERMAID").get())
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

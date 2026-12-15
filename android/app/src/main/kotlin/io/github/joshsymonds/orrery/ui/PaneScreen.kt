@@ -518,6 +518,7 @@ internal fun PaneScreen(
                         }
                         ConversationView(
                             entries,
+                            images = ConversationImages(client, host = host, pane = paneId),
                             listState = listState,
                             history = history,
                             onFollowing = { atNewest = it },

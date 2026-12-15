@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import { Markdown } from "./markdown";
+import { CopyButton, Markdown } from "./markdown";
 
 // Reply draws the session's answer: its text as plain full-width Markdown inside its reply element, with nothing around
 // it. live is whether the text is still being written, so its caret follows the Markdown. query and current mark the
@@ -18,7 +18,8 @@ export function Reply({
 }): JSX.Element {
   return (
     <div class="reply" data-shape="reply">
-      <Markdown text={text} query={query} current={current} />
+      <CopyButton text={text} label="Copy response" />
+      <Markdown text={text} query={query} current={current} live={live} />
       {live && <span class="caret soft" />}
     </div>
   );

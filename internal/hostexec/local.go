@@ -192,12 +192,17 @@ func (*Local) ReadFile(_ context.Context, path string) ([]byte, error) {
 
 // ReadRooted reads the regular file name inside root through an os.Root. A symlink, and any file that is not regular,
 // fails with an error matching ErrNotRegular.
-func (*Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
+func (l *Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
+	return l.ReadRootedLimit(root, name, 0)
+}
+
+// ReadRootedLimit reads as ReadRooted does, refusing a file that exceeds a nonzero limit.
+func (*Local) ReadRootedLimit(root, name string, limit uint32) ([]byte, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open root: %w", err)
 	}
-	data, err := readRegularIn(dir, name)
+	data, err := readRegularIn(dir, name, limit)
 	if closeErr := dir.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close root: %w", closeErr))
 	}
@@ -206,7 +211,7 @@ func (*Local) ReadRooted(_ context.Context, root, name string) ([]byte, error) {
 
 // readRegularIn reads the regular file name in root. It checks the name with Lstat, so a symlink is refused, then opens
 // it and checks that the open file is the one it checked, so a name swapped for a symlink in between is refused too.
-func readRegularIn(root *os.Root, name string) ([]byte, error) {
+func readRegularIn(root *os.Root, name string, limit uint32) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat %s: %w", name, err)
@@ -218,7 +223,7 @@ func readRegularIn(root *os.Root, name string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: open %s: %w", name, err)
 	}
-	data, err := readOpened(file, before)
+	data, err := readOpened(file, before, limit)
 	if closeErr := file.Close(); closeErr != nil {
 		return nil, errors.Join(err, fmt.Errorf("hostexec: close %s: %w", name, closeErr))
 	}
@@ -226,7 +231,7 @@ func readRegularIn(root *os.Root, name string) ([]byte, error) {
 }
 
 // readOpened reads the open file that must be the file before describes, and is regular.
-func readOpened(file *os.File, before fs.FileInfo) ([]byte, error) {
+func readOpened(file *os.File, before fs.FileInfo, limit uint32) ([]byte, error) {
 	after, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: stat open file: %w", err)
@@ -234,7 +239,14 @@ func readOpened(file *os.File, before fs.FileInfo) ([]byte, error) {
 	if !os.SameFile(before, after) || !after.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s changed as it was opened", ErrNotRegular, file.Name())
 	}
-	data, err := io.ReadAll(file)
+	var reader io.Reader = file
+	if limit != 0 {
+		reader = io.LimitReader(file, int64(limit)+1)
+	}
+	data, err := io.ReadAll(reader)
+	if limit != 0 && int64(len(data)) > int64(limit) {
+		return nil, errors.New("hostexec: file exceeds read limit")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: read %s: %w", file.Name(), err)
 	}

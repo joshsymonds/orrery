@@ -143,6 +143,7 @@ internal fun ConversationView(
     revealEntry: ConvoReveal? = null,
     work: TranscriptWork = TranscriptWork(),
     history: ConversationHistory? = null,
+    images: ConversationImages? = null,
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { id ->
@@ -292,7 +293,7 @@ internal fun ConversationView(
                 }
             }
     }
-    CompositionLocalProvider(LocalFindReveal provides reveal) {
+    CompositionLocalProvider(LocalFindReveal provides reveal, LocalImages provides images) {
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
@@ -574,6 +575,8 @@ private fun ReplyText(text: String, cache: MarkdownCache, live: Boolean = false,
     Column(modifier = Modifier.testTag("reply").padding(vertical = OrreryTokens.Space.twelve)) {
         MarkdownBody(
             blocks = blocks,
+            response = text,
+            live = live,
             color = OrreryTokens.Ink.one,
             fontSize = OrreryTokens.Type.body.fontSize,
         )

@@ -250,6 +250,7 @@ _catalog-build:
     rm -rf web/build/catalog
     mkdir -p web/build/catalog
     cp web/src/catalog/index.html web/build/catalog/index.html
+    cp web/diagram/* "$ORRERY_MERMAID"/* web/build/catalog/
     esbuild web/src/catalog/main.tsx web/src/style.css --bundle --format=esm --outdir=web/build/catalog "--entry-names=[name]" "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning
 
 # Serve the story catalog at HOST:PORT and rebuild it on each edit. The index lists every story and frames the one the hash

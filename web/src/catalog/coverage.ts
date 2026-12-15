@@ -47,7 +47,10 @@ export const storyRenames: Renames = {
   "head.tsx": { Head: "Page" },
   "happenings.tsx": { JustHappened: "HappeningList" },
   "inbox.tsx": { Inbox: { module: "app.stories.tsx", story: "Page" } },
-  "markdown.tsx": { Markdown: { module: "reply.stories.tsx", story: "Reply" } },
+  "markdown.tsx": {
+    CopyButton: { module: "reply.stories.tsx", story: "Reply" },
+    Markdown: { module: "reply.stories.tsx", story: "Reply" },
+  },
   "notices.tsx": { NoticeStack: "Notice" },
   "nowsection.tsx": { NowSection: { module: "app.stories.tsx", story: "Page" } },
   "phaseoutput.tsx": { PhaseOutputPage: { module: "app.stories.tsx", story: "Page" } },

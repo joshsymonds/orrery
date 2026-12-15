@@ -348,7 +348,7 @@ test("a reply draws its markdown as elements inside .reply: a list, a code block
     (container) => {
       assert.equal(container.querySelectorAll(".reader > .t > .body > .reply > ul > li").length, 2);
       assert.equal(
-        container.querySelector(".reader > .t > .body > .reply > pre > code")?.textContent,
+        container.querySelector(".reader > .t > .body > .reply > .code-block > pre > code")?.textContent,
         "let x = a < b && c;",
       );
       assert.equal(container.querySelector(".reader > .t > .body > .reply strong")?.textContent, "bold");

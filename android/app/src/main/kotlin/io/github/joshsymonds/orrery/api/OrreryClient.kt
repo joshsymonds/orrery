@@ -223,6 +223,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.EventListener
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONException
@@ -3531,6 +3532,17 @@ class OrreryClient(
 
     /** The device this client names, for the calls that name one: a client without a device has none to name. */
     private fun namedDevice(): ClientDevice = checkNotNull(device) { "this client names no device" }
+
+    /** Load a working-directory image without sending the device header through redirects. */
+    internal fun conversationImage(session: String, host: String, pane: String, path: String): ByteArray? {
+        val url = root.toHttpUrl().newBuilder().addPathSegment("conversation-image")
+            .addQueryParameter("session", session).addQueryParameter("host", host)
+            .addQueryParameter("pane", pane).addQueryParameter("path", path).build()
+        val request = Request.Builder().url(url).header("X-Orrery-Client", CLIENT_HEADER).build()
+        return http.newBuilder().followRedirects(false).build().newCall(request).execute().use {
+            if (it.isSuccessful) it.body.bytes() else null
+        }
+    }
 
     /** This request with the X-Orrery-Device header of the device this client names, or unchanged when it names none. */
     private fun Request.withDeviceHeader(): Request =

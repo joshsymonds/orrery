@@ -65,7 +65,7 @@ private val BOLD_STYLE = SpanStyle(fontWeight = OrreryTokens.Font.Weight.bold)
 private val ITALIC_STYLE = SpanStyle(fontStyle = FontStyle.Italic)
 private val STRIKE_STYLE = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val DEAD_LINK_STYLE = SpanStyle(color = OrreryTokens.Role.ref)
-private val LINK_STYLES = TextLinkStyles(
+internal val LINK_STYLES = TextLinkStyles(
     style = SpanStyle(color = OrreryTokens.Role.ref, textDecoration = TextDecoration.Underline),
     pressedStyle = SpanStyle(
         color = OrreryTokens.Role.ref,
@@ -382,6 +382,10 @@ private class InlineParser(
                 '\\' -> escape(i, end)
                 '`' -> codeSpan(i, end)
                 '*', '_', '~' -> emphasis(i, end, depth)
+                '!' -> if (i + 1 < end && s[i + 1] == '[') link(i + 1, end, depth, image = true) else {
+                    builder.append('!')
+                    i + 1
+                }
                 '[' -> link(i, end, depth)
                 '<' -> autolink(i, end)
                 'h', 'H' -> bareUrl(i, end)
@@ -510,14 +514,16 @@ private class InlineParser(
         return -1
     }
 
-    private fun link(i: Int, end: Int, depth: Int): Int {
-        val labelEnd = if (inLink || depth >= MAX_INLINE_NESTING) -1 else closingBracket(i, end)
+    private fun link(i: Int, end: Int, depth: Int, image: Boolean = false): Int {
+        val labelEnd = if ((inLink && !image) || depth >= MAX_INLINE_NESTING) -1 else closingBracket(i, end)
         if (labelEnd < 0 || labelEnd + 1 >= end || s[labelEnd + 1] != '(') {
+            if (image) builder.append('!')
             builder.append('[')
             return i + 1
         }
         val destinationEnd = closingParen(labelEnd + 1, end)
         if (destinationEnd < 0) {
+            if (image) builder.append('!')
             builder.append('[')
             return i + 1
         }
@@ -528,15 +534,19 @@ private class InlineParser(
             destination = destination.takeWhile { !it.isWhitespace() }
         }
         val labelStart = i + 1
+        val outerLink = inLink
         inLink = true
-        if (links && isWebUrl(destination)) {
-            builder.pushLink(LinkAnnotation.Url(destination, LINK_STYLES))
-        } else {
-            builder.pushStyle(DEAD_LINK_STYLE)
+        val picture = links && (isWorkspaceImage(destination) || (image && isNetworkImage(destination)))
+        if (picture) builder.pushStringAnnotation(IMAGE_TAG, destination)
+        when {
+            !outerLink && links && isWebUrl(destination) -> builder.pushLink(LinkAnnotation.Url(destination, LINK_STYLES))
+            !outerLink && links && destination.startsWith("#/") -> builder.pushStringAnnotation(ROUTE_TAG, destination)
+            !outerLink -> builder.pushStyle(DEAD_LINK_STYLE)
         }
         if (labelEnd == labelStart) builder.append(destination) else run(labelStart, labelEnd, depth + 1)
-        builder.pop()
-        inLink = false
+        if (!outerLink) builder.pop()
+        if (picture) builder.pop()
+        inLink = outerLink
         return destinationEnd + 1
     }
 

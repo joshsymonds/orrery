@@ -553,6 +553,7 @@ internal fun SessionScreen(
                         if (held != null) {
                             ConversationView(
                                 entries,
+                                images = ConversationImages(client, session = sessionId),
                                 listState = listState,
                                 history = history,
                                 onFollowing = { atNewest = it },

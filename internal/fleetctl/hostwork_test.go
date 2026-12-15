@@ -139,3 +139,30 @@ func TestHostWorkRunEndsCancelSent(t *testing.T) {
 		endTake(t, cancelTake, takeErr)
 	})
 }
+
+func TestCallForConversationImage(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+	work := fileWork()
+	work.GetFile().File = &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED, Root: "/project", Name: "shot.png", MaxBytes: 1024,
+	}
+	answers := startCall(t.Context(), rig.keeper, work)
+	select {
+	case sent := <-works:
+		if !proto.Equal(sent, withID(work, sent.GetId())) {
+			t.Fatalf("sent %v", sent)
+		}
+		reportFrom(t, rig.keeper, reportOf(&fleetv1.Result{Id: sent.GetId(), Ok: true,
+			Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Data: []byte("image")}},
+		}))
+	case answer := <-answers:
+		t.Fatalf("call returned before the read: %v", answer.err)
+	}
+	answer := <-answers
+	if answer.err != nil || string(answer.result.GetFile().GetData()) != "image" {
+		t.Fatalf("response = %v, %v", answer.result, answer.err)
+	}
+	endTake(t, cancelTake, takeErr)
+}
