@@ -782,7 +782,29 @@ func (b *Broker) BeforeStart(ctx context.Context, use fleet.Use) error {
 	if err = b.checkUse(ctx, view.streams[owner.RequestID].req.Fleet, decision, use); err != nil {
 		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, err)
 	}
-	return b.consume(ctx, view, owner, entry)
+	return b.startChecked(ctx, view, entry, use)
+}
+
+// Registration is inert. A lost confirmation after consume leaves a started
+// lease for inspection, even when Acquire never delivered the grant.
+func (b *Broker) startChecked(ctx context.Context, view rulingView, entry store.FleetQueueEntry, use fleet.Use) error {
+	owner := use.Attempt
+	client := view.streams[owner.RequestID].req.Fleet.Client
+	lifecycle := b.rulings.ClientCustody.Lifecycle
+	if client == nil || lifecycle == nil {
+		return b.consume(ctx, view, owner, entry)
+	}
+	grant := ClientGrant{Lease: client.Lease, Use: use}
+	if err := lifecycle.Register(ctx, *client, grant); err != nil {
+		return b.rejectStart(ctx, use.Version, fleet.Diagnostic{}, err)
+	}
+	if err := b.consume(ctx, view, owner, entry); err != nil {
+		return err
+	}
+	if err := lifecycle.Confirm(ctx, *client, grant); err != nil {
+		return fmt.Errorf("confirm started client: %w", err)
+	}
+	return nil
 }
 
 func (b *Broker) checkUse(

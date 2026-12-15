@@ -38,9 +38,22 @@ type ClientObservation struct {
 	ExitCode      int
 }
 
+// ClientLifecycle binds the negotiated transitions to this broker.
+type ClientLifecycle struct {
+	Ready             <-chan struct{}
+	Register, Confirm func(context.Context, fleet.ClientAdmission, ClientGrant) error
+	Acknowledge       func(context.Context, ClientObservation) error
+}
+
+// Complete requires all transitions before negotiation.
+func (l *ClientLifecycle) Complete() bool {
+	return l != nil && l.Register != nil && l.Confirm != nil && l.Acknowledge != nil
+}
+
 // ClientCustody observes existing grants only. Terminal consumes a separate
 // authenticated event in ctx. Reconcile may run without a live stream.
 type ClientCustody struct {
+	Lifecycle *ClientLifecycle
 	Reclaim   func(context.Context, fleet.ClientAdmission, ClientGrant) error
 	Stop      func(context.Context, ClientGrant) (ClientObservation, error)
 	Terminal  func(context.Context, ClientGrant) (ClientObservation, error)
@@ -49,7 +62,8 @@ type ClientCustody struct {
 
 // Complete requires every recovery and terminal observer.
 func (c ClientCustody) Complete() bool {
-	return c.Reclaim != nil && c.Stop != nil && c.Terminal != nil && c.Reconcile != nil
+	return (c.Lifecycle == nil || c.Lifecycle.Complete()) && c.Reclaim != nil && c.Stop != nil && c.Terminal != nil &&
+		c.Reconcile != nil
 }
 
 // TerminalFor compares an authenticated observation to independent durable
@@ -169,6 +183,15 @@ func (b *Broker) permitsOffer(state store.FleetRestore, occurrence *Occurrence) 
 	return ok && occurrence.Previous != nil && SameFleetAttempt(*occurrence.Previous, grant.Use.Attempt)
 }
 
+// InterruptedClient requires the settled claim for the most recent attempt.
+func InterruptedClient(state store.FleetRestore, admission fleet.ClientAdmission) (ClientGrant, error) {
+	grant, ok := stoppedClient(state, admission)
+	if !admission.AfterStop || !ok {
+		return ClientGrant{}, fleet.ErrStaleRuling
+	}
+	return grant, nil
+}
+
 // ClientPrior resolves the immutable occurrence from independent journal custody.
 func (b *Broker) ClientPrior(
 	ctx context.Context,
@@ -260,6 +283,11 @@ func (b *Broker) observeClient(ctx context.Context, id string, observe clientObs
 		return err
 	}
 	b.notify(ctx, tx.Reasons)
+	if lifecycle := b.rulings.ClientCustody.Lifecycle; lifecycle != nil {
+		if ackErr := lifecycle.Acknowledge(ctx, report); ackErr != nil {
+			b.logger.WarnContext(ctx, "settled client acknowledgement failed", "grant", id, "err", ackErr)
+		}
+	}
 	return nil
 }
 
@@ -310,6 +338,11 @@ func (b *Broker) ReconcileClients(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return b.inspectClients(ctx, state)
+}
+
+func (b *Broker) inspectClients(ctx context.Context, state store.FleetRestore) error {
+	var err error
 	for _, row := range state.Grants {
 		owner := durableOwner(state, row.ID)
 		if !clientLease(state, owner.LeaseID).Valid() {
@@ -342,6 +375,14 @@ func (b *Broker) requestClientStop(ctx context.Context, id string) {
 	if id == "" {
 		return
 	}
+	if b.rulings.ClientCustody.Lifecycle != nil {
+		b.clientTask(ctx, func(work context.Context) { b.stopClient(work, id) })
+		return
+	}
+	b.stopClient(ctx, id)
+}
+
+func (b *Broker) stopClient(ctx context.Context, id string) {
 	if err := b.observeClient(ctx, id, b.rulings.ClientCustody.Stop); err != nil {
 		b.logger.WarnContext(ctx, "stop awaits verified client result", "grant", id, "err", err)
 	}
@@ -363,4 +404,83 @@ func CommittedClient(state store.FleetRestore, id string) (grant ClientGrant, st
 		return ClientGrant{}, false, fleet.ErrStaleRuling
 	}
 	return reserved, false, nil
+}
+
+// RecoverClients schedules inspection without waiting on an external observer.
+func (b *Broker) RecoverClients(ctx context.Context) error {
+	lifecycle := b.rulings.ClientCustody.Lifecycle
+	if lifecycle == nil || lifecycle.Ready == nil {
+		return b.ReconcileClients(ctx)
+	}
+	state, err := b.reliefHead(ctx)
+	if err != nil {
+		return err
+	}
+	b.clientTask(ctx, func(work context.Context) {
+		if inspectErr := b.inspectClients(work, state); inspectErr != nil {
+			b.logger.WarnContext(work, "inspect restored clients", "err", inspectErr)
+		}
+		for {
+			select {
+			case <-work.Done():
+				return
+			case _, ok := <-lifecycle.Ready:
+				if !ok {
+					return
+				}
+			}
+			if readErr := b.ReconcileClients(work); readErr != nil {
+				b.logger.WarnContext(work, "inspect retained clients", "err", readErr)
+			}
+		}
+	})
+	return nil
+}
+
+// Join the broker's shutdown barrier and cancel in-flight relay calls on close.
+func (b *Broker) clientTask(ctx context.Context, run func(context.Context)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	b.seq++
+	id := b.seq
+	b.cancels[id] = cancel
+	b.commands.Go(func() {
+		defer cancel()
+		run(work)
+		b.mu.Lock()
+		delete(b.cancels, id)
+		b.mu.Unlock()
+	})
+}
+
+// CheckClientHolds checks the actual admission target, including an initial
+// request with no history records yet (sequence zero). Keep the original
+// target for exception matching even after the reservation appended records.
+func (s FleetSelection) CheckClientHolds(
+	state store.FleetRestore,
+	use fleet.Use,
+	charge fleet.Allocation,
+	reclaim bool,
+) error {
+	grant, started, err := CommittedClient(state, use.Attempt.GrantID)
+	if err != nil || started != reclaim || !s.Hard.Satisfied || s.Target != grant.Use.Version ||
+		!samePlace(s.Placement, grant.Use.Placement) ||
+		!SameFleetAttempt(use.Attempt, grant.Use.Attempt) ||
+		use.DecisionID != grant.Use.DecisionID {
+		return fleet.ErrStaleRuling
+	}
+	for _, decision := range state.Decisions {
+		if decision.ID == use.DecisionID {
+			saved, ok := decision.Allocations[use.Attempt.LeaseID]
+			if !ok || saved.Devices != 0 || len(saved.Heaps) != 0 || !sameCharge(saved, charge) {
+				return fleet.ErrStaleRuling
+			}
+			return s.checkScopes(state, decision.Batch.Actions)
+		}
+	}
+	return fleet.ErrStaleRuling
 }

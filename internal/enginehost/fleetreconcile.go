@@ -65,7 +65,7 @@ func (r *fleetRecovery) Restore(ctx context.Context, controller fleettransport.R
 	if err != nil {
 		return fmt.Errorf("read durable owners: %w", err)
 	}
-	if err = r.ReconcileClients(ctx); err != nil {
+	if err = r.RecoverClients(ctx); err != nil {
 		return fmt.Errorf("restore client grants: %w", err)
 	}
 	var pending []fleettransport.Key

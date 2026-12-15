@@ -21,15 +21,7 @@ import (
 
 // ClientLifecycle separates reservation, durable use and settlement.
 // A nil lifecycle preserves existing ports for unnegotiated construction.
-type ClientLifecycle struct {
-	Register, Confirm func(context.Context, fleet.ClientAdmission, grants.ClientGrant) error
-	Acknowledge       func(context.Context, grants.ClientObservation) error
-}
-
-// Complete requires all transitions before negotiation.
-func (l *ClientLifecycle) Complete() bool {
-	return l != nil && l.Register != nil && l.Confirm != nil && l.Acknowledge != nil
-}
+type ClientLifecycle = grants.ClientLifecycle
 
 // FleetClientPorts is an optional controller construction dependency.
 // Authorize independently resolves process, checkout and policy against
@@ -277,4 +269,5 @@ func (p *ShellPools) configureClients(rules *grants.RulingConfig, controller str
 		return
 	}
 	rules.ClientAuthority, rules.ClientCustody = p.Clients.Authority, p.Clients.Custody
+	rules.ClientCustody.Lifecycle = p.Clients.Lifecycle
 }
