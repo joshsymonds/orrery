@@ -86,3 +86,18 @@ if [ "$rc2" -ne 0 ]; then
 fi
 echo "PASS: a cgo package linted through scripts/lint.sh from a second checkout that shares the build cache" \
     "exits 0 after the first checkout is deleted"
+
+# Exercise the repository's actual lint settings. Make the shared lock path unusable
+# inside this test's private TMPDIR so a serial runner fails without a timing race.
+mkdir "$TMPDIR/golangci-lint.lock"
+cp "$root/.golangci.yml" "$second/"
+mkdir "$second/parallel"
+cat >"$second/parallel/double.go" <<'EOF'
+// Package parallel exercises lint.
+package parallel
+
+// Double adds n to itself.
+func Double(n int) int { return n + n }
+EOF
+(cd "$second" && GOLANGCI_LINT_CACHE="$second/.golangci-cache" "$lint" ./parallel)
+echo "PASS: repository lint runs without acquiring the shared runner lock"

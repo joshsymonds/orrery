@@ -89,7 +89,7 @@ See [The remote gate box](#the-remote-gate-box).
 
 ## Lint and coverage
 
-`.golangci.yml` configures golangci-lint v2, and `just lint` runs it on the whole tree through `scripts/lint.sh`, without `-trimpath`, because with it a later checkout of the same sources is handed an earlier checkout's cgo output, whose paths name the earlier checkout, which may be deleted. The configuration enables many linters. Some are relaxed for test files and for `cmd/` (the `exclusions` block). These are the rules most likely to reject new code:
+`.golangci.yml` configures golangci-lint v2, and `just lint` runs it on the whole tree through `scripts/lint.sh`, without `-trimpath`, because with it a later checkout of the same sources is handed an earlier checkout's cgo output, whose paths name the earlier checkout, which may be deleted. Concurrent worktrees can lint in parallel with the shared content-keyed cache. The configuration enables many linters. Some are relaxed for test files and for `cmd/` (the `exclusions` block). These are the rules most likely to reject new code:
 
 - `forbidigo` rejects `fmt.Print*`, `print`, `println`, `panic`, `time.Sleep`, `runtime.Gosched`, and identifiers ending in `V2`, `v2`, `Old`, `Deprecated`, `Legacy` or `Compat`, and identifiers beginning with `Old`. It reports `time.Sleep` and `runtime.Gosched` in test files and `cmd/` too; the `exclusions` block of `.golangci.yml` relaxes its other messages there. Delete replaced code instead of renaming it.
 - `depguard` rejects the standard `log` package outside files named main.go, and `math/rand` outside test files. Use `log/slog` and `math/rand/v2`.
