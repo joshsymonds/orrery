@@ -55,13 +55,14 @@ export function renderSurface({ session, alpha, tab, pane, retained, change }: P
             }}>
             {choices.map(choice => <option key={choice} value={choice}>{choice[0].toUpperCase() + choice.slice(1)}</option>)}
           </select>}
-          {source !== "solid" && <input type="range" aria-label="Background opacity" min="0" max="100"
-            value={Math.round(pane.opacity * 100)} onInput={e => update({ opacity: Number(e.currentTarget.value) / 100 })} />}
-          {paired && side === "left" && <input type="range" aria-label="Pane divider" min="1" max="99"
+          {source !== "solid" && <label>Opacity<input type="range" aria-label="Background opacity" min="0" max="100"
+            value={Math.round(pane.opacity * 100)} onInput={e => update({ opacity: Number(e.currentTarget.value) / 100 })} />
+            <output>{Math.round(pane.opacity * 100)}%</output></label>}
+          {paired && side === "left" && <label>Split<input type="range" aria-label="Pane divider" min="1" max="99"
             value={Math.round(tab.divider * 100)} onInput={e => {
               const divider = Number(e.currentTarget.value) / 100;
               change(current => ({ ...current, divider }));
-            }} />}
+            }} /></label>}
           {paired && <button type="button" aria-label="Close pane" onClick={() => change(current => closePane(current, pane.id))}>×</button>}
         </div>}
         <div class="desktop-content" onScroll={e => {

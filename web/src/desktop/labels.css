@@ -1,12 +1,13 @@
-.desktop-labels { display: grid; gap: var(--o-space-8); padding: var(--o-space-8); }
+.desktop-labels { display: grid; gap: 4px; min-width:0; }
 .desktop-labels small { display: block; color: var(--o-ink-2); font: var(--o-type-small); }
-.desktop-labels > div { display: flex; gap: var(--o-space-4); }
-.desktop-labels .desktop-swatch {
+.desktop-labels small, .desktop-labels > div { padding:4px 6px; }
+.desktop-labels > div { display:flex; flex-wrap:wrap; gap:10px; }
+.desktop-labels .desktop-swatch, .dt-bar .dt-popup .desktop-swatch {
   background-color: var(--tab-swatch, transparent);
-  width: var(--o-space-24); min-height: var(--o-space-24); border-radius: 50%;
+  width:32px; height:32px; min-height:32px; justify-content:center; border-radius:50%;
   color: var(--o-surface-page); padding: 0;
 }
-.desktop-labels button[aria-label="None"] { color: var(--o-ink-1); }
+.dt-bar .desktop-labels button[aria-label="None"] { color: var(--o-ink-1); }
 .desktop-labels button[aria-pressed="true"] { outline: var(--o-size-hairline) solid var(--o-ink-1); }
 .desktop-labels input { display: block; width: 100%; }
 .desktop-labels form small { margin-block: var(--o-space-8); }

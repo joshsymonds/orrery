@@ -4,9 +4,9 @@ umask 077
 cd "$(dirname "$0")/.."
 case ${1-} in
     harness) ;;
-    package|tabs|labels|restore|panes|focus|combined)
+    package|tabs|labels|restore|panes|focus|combined|appearance)
         [[ -f web/desktop-test/$1.ts ]] || { echo "FAIL $1 scenario unavailable"; exit 1; } ;;
-    *) echo "FAIL expected harness, package, tabs, labels, restore, panes, focus or combined"; exit 1 ;;
+    *) echo "FAIL expected harness, package, tabs, labels, restore, panes, focus, combined or appearance"; exit 1 ;;
 esac
 [[ $# == 1 ]] || { echo "FAIL expected one mode"; exit 1; }
 root=$(mktemp -d /tmp/orrery.XXXXXXXX)

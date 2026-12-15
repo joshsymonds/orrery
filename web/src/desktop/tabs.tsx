@@ -167,6 +167,8 @@ export function reopen(w: WindowState, id: string) {
   w.selected = id;
 }
 
+export const textSizes = { min:14, default:18, max:24 };
+
 export interface StripProps extends DesktopSession {
   app: AppInputs;
   window: WindowState;
@@ -175,10 +177,11 @@ export interface StripProps extends DesktopSession {
   windows: WindowState[];
   views: ViewContext[];
   navigation?: Partial<Pick<History, "back" | "forward">>;
+  textSize?: { value: number; change: (size: number) => void };
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const [popup, show] = useState("");
   const [query, search] = useState("");
   const [undo, setUndo] = useState("");
@@ -314,6 +317,16 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
           current.selectedPane = right.id;
           current.divider = .5;
         })}>Split conversation</button>}
+      {textSize && <div class="dt-size" role="group" aria-label="Text size">
+        <span>Text size</span>
+        <button aria-label="Decrease text size" disabled={textSize.value <= textSizes.min}
+          onClick={() => textSize.change(textSize.value - 1)}>−</button>
+        <button aria-label="Reset text size" title={`Reset to ${textSizes.default} px`} onClick={() => textSize.change(textSizes.default)}>
+          {textSize.value} px
+        </button>
+        <button aria-label="Increase text size" disabled={textSize.value >= textSizes.max}
+          onClick={() => textSize.change(textSize.value + 1)}>+</button>
+      </div>}
       {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
       {windows.filter(win => win.id !== w.id).map((win, i) =>
         <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
@@ -323,7 +336,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     </div>}
     {["new","all","recent"].includes(popup) && <div role="dialog" class="dt-popup">
       <strong>{popup === "new" ? "New tab" : popup === "all" ? "Open tabs" : "Recently closed"}</strong>
-      <input type="search" aria-label="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
+      <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {popup === "new" ? <>
         {matches("Inbox") && <button onClick={() => { show(""); void controls.open({kind:"inbox"}, "here"); }}>Inbox</button>}
         {app.rows.filter(r => matches(r.label+" "+r.project+" "+r.host)).map(row =>

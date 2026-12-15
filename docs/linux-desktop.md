@@ -70,3 +70,24 @@ window-rule {
 Blur is optional. Enable background blur for this same match only if your
 compositor supports it and you prefer a softened background. Solid panes
 work without either setting.
+
+## Reading and layout
+
+An empty workspace opens to Inbox. Selecting a conversation opens it in the
+current tab. Back returns to the list. Saved tabs and drafts return on restart.
+In a split, each side has its own Back button and conversation list.
+
+Open the **⋯** menu at the right of the tab bar and use **Text size** to
+adjust the reading size from 14 to 24 px. Click the number to reset to 18 px.
+The preference applies across windows in this desktop profile and service.
+Browser settings stay separate.
+
+## Visual checks
+
+Run `scripts/in-devenv -c 'scripts/test-linux-desktop appearance'` on a host
+with the pinned niri build and desktop test dependencies. It uses the packaged
+app with synthetic conversations and prints the directory of PNG captures.
+Review the inbox, menus, tabs, split views and narrow windows at actual size.
+The automated checks cover pane width, horizontal overflow, toolbar alignment
+and reading size across a reload. Inspect the images for clipping, contrast
+and spacing as well.

@@ -3,7 +3,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   position: relative; isolation: isolate; min-width: 0; min-height: 0; height: 100%; overflow: hidden;
 }
 .desktop-surface { flex: 1; }
-.desktop-panel { display: flex; flex-direction: column; }
+.desktop-panel { display: flex; flex-direction: column; container: panel / inline-size; }
 .desktop-surface[data-exposed] .desktop-panel { width: 58%; }
 .desktop-surface[data-exposed="conv"] .desktop-panel { margin-left: auto; }
 .desktop-field, .desktop-tint { position: absolute; inset: 0; overflow: hidden; }
@@ -11,9 +11,8 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .desktop-options, .desktop-content { position: relative; min-height: 0; }
 .desktop-options {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--o-space-8);
-  padding: var(--o-space-4) var(--o-space-8);
+  padding:4px 12px; min-height:44px; font:var(--o-type-small);
 }
-.desktop-options input { appearance: auto; width: min(22%, 14ch); }
 .desktop-content { flex: 1; overflow: auto; }
 /* Magnum restores an absolute offset. Font layout must not move it again. */
 .desktop-content[data-restored] { overflow-anchor: none; }
@@ -32,4 +31,73 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   }
   .desktop-content .read { min-height: 0; }
   .desktop-content .read > .reader { flex: 1; min-height: 0; overflow-y: auto; }
+}
+
+/* Native selects and sliders need a visible affordance after the web reset. */
+.desktop-options select, .desktop-options button {
+  min-height:32px; padding:4px 8px; font:inherit; cursor:pointer;
+}
+.desktop-options select { appearance:auto; }
+.desktop-options button { width:32px; padding:0; }
+.desktop-options label { display:flex; align-items:center; gap:6px; color:var(--o-ink-2); }
+.desktop-options input { appearance:auto; width:clamp(56px, 14cqw, 116px); margin:0; accent-color:var(--o-role-primary); }
+.desktop-options output { min-width:4ch; font-variant-numeric:tabular-nums; }
+.dt-pane .inbox .row > .glyph { margin-top:calc((var(--o-type-body-line) - var(--o-size-glyph)) / 2); }
+.dt-pane .inbox .row > .dot { margin-top:calc((var(--o-type-body-line) - var(--o-size-dot)) / 2); }
+.dt-pane .list { grid-template-columns:minmax(0,1fr); }
+.dt-pane .inbox-head { flex-wrap:wrap; }
+.dt-pane .send .dock { padding-inline:0; }
+.dt-pane .dock-input button.go { height:max(32px, var(--o-type-body-line)); width:max(32px, var(--o-type-body-line)); }
+@media (max-width:759px) {
+  .dt-pane .convo-head .title-row .btn.more { width:32px; }
+}
+.dt-pane .convo-head .title-row :is(.back, .btn.more) { min-height:32px; height:32px; }
+.dt-pane .convo-head .title-row .back { width:32px; background:var(--o-surface-raised); font:var(--o-type-body); }
+.dt-pane .machine-band .machine-lead, .dt-pane .machine-band .pane-strip-host {
+  min-width:0; flex-wrap:wrap; max-width:100%; overflow-wrap:anywhere;
+}
+.dt-pane .machine-band .machine-lead { grid-column:1 / -1; }
+.dt-pane .machine-band .offline { white-space:normal; }
+.dt-pane .convo-head .crumbs .crumb.place { text-align:left; padding-inline:0; }
+.dt-pane .convo-head .crumbs .crumb.here { overflow-wrap:anywhere; }
+
+/* Each side of a split navigates between its list and reader independently. */
+.dt-view[data-split] .panes:has(> .list[hidden]) { --inbox-track:0px; }
+.dt-view[data-split] .panes > .list[hidden] { display:none; }
+.dt-view[data-split] .desktop-options { justify-content:flex-start; }
+.dt-view[data-split] .desktop-options button { margin-left:auto; }
+.dt-view[data-split] .dt-pane:first-child { border-right:1px solid var(--o-line-firm); }
+.dt-view[data-split] .dt-pane { min-width:min(280px,50%); }
+.dt-view[data-split] .convo-head .title-row .sep { display:none; }
+.dt-view[data-split] .convo-head .title-row .crumbs { display:grid; gap:0; }
+.dt-view[data-split] .convo-head .title-row .crumb { min-width:0; overflow-wrap:anywhere; }
+.dt-view[data-split] .convo-head .title-row .crumb.work:empty { display:none; }
+.dt-view[data-split] .read > .reader { padding-inline:12px; }
+.dt-view[data-split] .read > .send { padding-inline:12px; }
+.dt-pane .reader:not(:has(.gut:not(:empty))) .t,
+.dt-view[data-split] .reader .t { grid-template-columns:minmax(0,1fr); }
+.dt-pane .reader:not(:has(.gut:not(:empty))) .t > .gut,
+.dt-view[data-split] .reader .t > .gut { display:none; }
+.dt-view[data-split] .reader [data-shape="block"] > .head .at { display:inline; }
+@container panel (width < 590px) {
+  .desktop-options { padding-inline:8px; gap:6px; }
+  .desktop-options label { font-size:var(--dt-caption); }
+  .desktop-options input { width:12cqw; }
+}
+@container panel (width < 490px) {
+  .desktop-options { min-height:56px; }
+  .desktop-options label { flex-direction:column; gap:0; font-size:14px; }
+  .desktop-options output { display:none; }
+  .desktop-options select { padding-inline:4px; font-size:16px; }
+  .desktop-options input { width:16cqw; min-height:20px; }
+  .dt-pane .convo-head .title-row .btn.more > span { display:none; }
+  .dt-pane .convo-head .title-row .btn.more { width:32px; padding:0; }
+}
+@container head (width < 660px) {
+  .dt-pane .convo-head > .title-row { padding-inline:12px; }
+  .dt-pane .convo-head .title-row .line1 { flex-wrap:wrap; }
+  .dt-pane .convo-head .title-row .crumbs { flex:1; }
+  .dt-pane .convo-head .title-row .crumb.here { white-space:normal; }
+  .dt-pane .convo-head .title-row .acts { flex:none; margin-left:auto; }
+  .dt-pane .convo-head .machine-band { padding-inline:12px; }
 }

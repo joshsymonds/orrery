@@ -1,7 +1,7 @@
 import type { Page } from "playwright-core";
 import type { Row } from "../src/rows";
 
-export const modes = ["package", "tabs", "labels", "restore", "panes", "focus", "combined"] as const;
+export const modes = ["package", "tabs", "labels", "restore", "panes", "focus", "combined", "appearance"] as const;
 export type Mode = typeof modes[number];
 export interface SyntheticService {
   origin: string;

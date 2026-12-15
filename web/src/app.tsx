@@ -427,7 +427,9 @@ function LiveApp({
   const [flyout, setFlyout] = useState<Flyout | null>(null);
   // Whether the window is wide, read at mount and followed on the query's change event. A window narrowed below 760px
   // closes any flyout, and keeps rowOpened and the collapse, so widening it again shows the inbox as it was.
-  const [wide, setWide] = useState(() => window.matchMedia(wideQuery).matches);
+  const [wideWindow, setWide] = useState(() => window.matchMedia(wideQuery).matches);
+  // Split tabs give each side its own Back button instead of two permanent inboxes.
+  const wide = wideWindow && desktop?.tab.panes.length !== 2;
   useEffect(() => {
     const query = window.matchMedia(wideQuery);
     const follow = () => {

@@ -7,7 +7,7 @@ import { rowTarget, type Pane, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
-import { connectTabs, describe, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
+import { connectTabs, describe, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
   address: Address;
@@ -33,8 +33,36 @@ function addressOf(row?: AppInputs["rows"][number]): Address {
     ? {kind:"session", id:row.id} : {kind:"pane", host:row.host, pane:row.id}};
 }
 
+// Electron partitions local storage by profile and service. Share this
+// preference across its windows without writing any tab or draft state.
+const sizeKey = "orrery.desktop.textSize";
+function readSize(): number {
+  try {
+    const value = Number(window.localStorage.getItem(sizeKey));
+    if (Number.isInteger(value) && value >= textSizes.min && value <= textSizes.max) return value;
+  } catch { /* Storage may be disabled. */ }
+  return textSizes.default;
+}
+
+function useTextSize() {
+  const [value, setValue] = useState(readSize);
+  useLayoutEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === sizeKey || event.key === null) setValue(readSize());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  return {value, change(size: number) {
+    setValue(size);
+    try { window.localStorage.setItem(sizeKey, String(size)); }
+    catch { /* The control still works for this window. */ }
+  }};
+}
+
 export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
   const [snapshot, draw] = useState<Workspace>();
+  const textSize = useTextSize();
   const [error, report] = useState("");
   const [active, focus] = useState(true);
   const bridge = session.bridge;
@@ -56,7 +84,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   if (!w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
   const views: ViewContext[] = [];
   let navigation: StripProps["navigation"];
-  const content = w.tabs.map(tab => <div class="dt-view" key={tab.id} hidden={tab !== selected}>
+  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
@@ -146,8 +174,8 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
     })}
   </div>);
   return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where)}>
-    <div class="dt-workspace" data-active={active}>
-      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation})}
+    <div class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
+      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
       {warning}
       {content}
       {!selected && <button onClick={() => void controls.open({kind:"inbox"},"here")}>Open Inbox</button>}
