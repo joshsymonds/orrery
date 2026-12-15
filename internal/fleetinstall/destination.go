@@ -82,6 +82,9 @@ func (w WorkerInstallation) Recover(ctx context.Context) (Destination, error) {
 	}
 	controller = controller.Snapshot()
 	auth.Evidence = fleettransport.ControllerSource(controller, w.Controller.Exchange)
+	if site, spot := auth.Site.(spotSite); spot {
+		auth.Evidence = site.checkedEvidence(auth.Evidence)
+	}
 	host, pins, err := w.Installed(ctx)
 	if err != nil {
 		return Destination{}, errors.New("unavailable private owner installation")

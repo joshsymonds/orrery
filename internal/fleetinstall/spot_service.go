@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -25,6 +26,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetinventory"
 	ft "github.com/joshsymonds/orrery/internal/fleettransport"
 	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleettransport/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -33,6 +35,8 @@ const spotReady = "ready"
 // SpotOwner is a private service lifetime. Subscriptions share the existing
 // owner socket. Only a bootstrap can establish the journal verifier.
 type SpotOwner struct {
+	// Recovered publishes the local authority only after bootstrap succeeds.
+	Recovered   func(ft.DestinationAuthority)
 	binding     ft.SpotBinding
 	live        ft.SpotProof
 	reads       chan *subscription
@@ -99,25 +103,40 @@ func RunSpotOwner(
 	in io.Reader,
 	out io.Writer,
 ) error {
+	return new(SpotOwner).run(ctx, local, binding, live, in, out)
+}
+
+func (s *SpotOwner) run(
+	ctx context.Context,
+	local LocalServices,
+	binding ft.SpotBinding,
+	live ft.SpotProof,
+	in io.Reader,
+	out io.Writer,
+) error {
 	if !binding.Valid() || live.Current == nil || live.Revoked == nil {
 		return errSpot
 	}
-	owner := &SpotOwner{
-		binding: binding.Snapshot(),
-		live:    live,
-		reads:   make(chan *subscription),
-		ready:   make(chan struct{}),
+	*s = SpotOwner{
+		Recovered: s.Recovered,
+		binding:   binding.Snapshot(),
+		live:      live,
+		reads:     make(chan *subscription),
+		ready:     make(chan struct{}),
 	}
-	session := ft.SpotDestination{Binding: owner.binding, Live: live, Accept: owner.accept, Handoff: owner.handoff}
+	session := ft.SpotDestination{Binding: s.binding, Live: live, Accept: s.accept, Handoff: s.handoff}
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
 	session.Released = cancel
 	var err error
-	owner.destination, err = BootstrapSpot(child, local, session, in, out)
+	s.destination, err = BootstrapSpot(child, local, session, in, out)
 	if err != nil {
 		return err
 	}
-	close(owner.ready)
+	close(s.ready)
+	if s.Recovered != nil {
+		s.Recovered(s.destination.Authority)
+	}
 	select {
 	case <-child.Done():
 		return nil
@@ -196,6 +215,7 @@ type SpotRecord struct {
 // SpotClaim contains occurrence evidence. All paths used by the owner and
 // device mappings come from the destination.
 type SpotClaim struct {
+	Transfer      *TransferFacts    `json:"transfer,omitempty"`
 	Projection    CommandProjection `json:"projection"`
 	Candidate     fleet.Candidate   `json:"candidate"`
 	ClosureSHA256 string            `json:"closureSha256"`
@@ -340,7 +360,8 @@ func (r SpotRecord) destinationLimits(host fleet.Authority) (Limits, error) {
 	profile := r.Claim.Candidate.Profile
 	if profile.Toolchain.Cache != fleet.CacheAttempt ||
 		len(profile.Inputs.SiteBound)+len(profile.Inputs.Portable) != 0 ||
-		len(r.Claim.Candidate.Inputs)+len(r.Claim.Candidate.Outputs) != 0 ||
+		len(r.Claim.Candidate.Inputs) != 0 || profile.Locality != fleet.LocalityPortable ||
+		!r.Claim.validSelection() ||
 		!slices.ContainsFunc(
 			r.Deployment.Tools,
 			func(pin fleetinventory.ToolPin) bool { return pin.Chain == profile.Toolchain },
@@ -349,7 +370,7 @@ func (r SpotRecord) destinationLimits(host fleet.Authority) (Limits, error) {
 	}
 	limits := Limits{
 		Devices: host.DeviceIDs,
-		Outputs: fleet.Outputs{Return: fleet.DeliveryDeny, Dump: fleet.DeliveryDeny},
+		Outputs: profile.Outputs,
 	}
 	for _, pin := range r.Claim.Projection.Scope.Objects {
 		switch pin.Use {
@@ -423,6 +444,18 @@ func OwnerCommand(
 	in io.Reader,
 	out io.Writer,
 ) error {
+	return new(SpotOwner).Command(ctx, root, mode, now, command, in, out)
+}
+
+// Command serves one restricted owner command. Only bootstrap invokes Recovered.
+func (s *SpotOwner) Command(
+	ctx context.Context,
+	root, mode string,
+	now clock.Clock,
+	command func(context.Context, hostexec.CommandCall) ([]byte, error),
+	in io.Reader,
+	out io.Writer,
+) error {
 	switch mode {
 	case "read", "export":
 		return SpotSubscription(ctx, root, mode == "export", in, out)
@@ -460,7 +493,7 @@ func OwnerCommand(
 		Revoked: ctx.Done(),
 		Current: func() (ft.SpotBinding, bool) { return record.Binding.Snapshot(), current() },
 	}
-	return RunSpotOwner(ctx, local, record.Binding, proof, in, out)
+	return s.run(ctx, local, record.Binding, proof, in, out)
 }
 
 func decodeSpotRecord(data []byte, ready bool, record *SpotRecord) bool {
@@ -551,7 +584,8 @@ type SpotApproval struct {
 // Authorize joins independent durable evidence to the full installed policy.
 func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotRecord, error) {
 	binding, work := r.Binding, approval.Work
-	evidence, err := approval.observe(ctx, &r.Binding)
+	var inputs spotInputs
+	evidence, err := approval.observe(ctx, &r.Binding, &inputs)
 	if err != nil {
 		return SpotRecord{}, err
 	}
@@ -589,6 +623,15 @@ func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotR
 		},
 		Candidate: candidate, ClosureSHA256: work.ClosureSHA256, TrustDomain: approval.Local.Tool.TrustDomain,
 	}
+	if r.Claim.Projection.Comparison == "" {
+		r.Claim.Projection.Comparison = noComparison
+	}
+	if transferErr := r.selectTransfer(ctx, approval, rule, inputs.job); transferErr != nil {
+		return SpotRecord{}, transferErr
+	}
+	if !r.Claim.matchesIntent(inputs.intent) {
+		return SpotRecord{}, ErrApprovalStale
+	}
 	if _, err = r.destinationLimits(binding.Worker); err != nil {
 		return SpotRecord{}, err
 	}
@@ -600,22 +643,38 @@ func (r SpotRecord) Authorize(ctx context.Context, approval SpotApproval) (SpotR
 	return r, nil
 }
 
-func (approval SpotApproval) observe(ctx context.Context, binding *ft.SpotBinding) (OccurrenceEvidence, error) {
+type spotInputs struct {
+	job    Occurrence
+	intent ft.Intent
+}
+
+func (approval SpotApproval) observe(
+	ctx context.Context,
+	binding *ft.SpotBinding,
+	inputs *spotInputs,
+) (OccurrenceEvidence, error) {
 	work := approval.Work
 	if approval.Ports.Intent == nil || approval.Ports.Scope == nil || binding.Fence == nil ||
 		binding.Worker.Machine == nil {
 		return OccurrenceEvidence{}, ErrApprovalAbsent
 	}
-	if !approval.active(ctx, binding) {
+	intent, err := approval.Ports.Intent(
+		ctx,
+		ft.Key{RequestID: binding.Fence.RequestId, AttemptID: binding.Fence.AttemptId},
+	)
+	if err != nil || !approval.active(intent, binding) {
 		return OccurrenceEvidence{}, ErrApprovalStale
 	}
+	inputs.intent = intent
 	ports := approval.Ports
+	ports.Scoped = true
 	ports.Scope = func(call context.Context, request *fv.FleetRequest, occurrence Occurrence) (Scope, error) {
 		if !proto.Equal(request, work.Request) || occurrence.Checkout != work.Binding.Checkout ||
 			!slices.Equal(occurrence.Edits, work.Binding.Selection.Edits) ||
 			!slices.Equal(occurrence.Files, work.Binding.Files) {
 			return Scope{}, ErrApprovalStale
 		}
+		inputs.job = occurrence
 		return approval.Ports.Scope(call, request, occurrence)
 	}
 	return ports.Observe(ctx, binding.Fence.GetRequestId())
@@ -641,17 +700,23 @@ func (r SpotRecord) installation(id DeploymentID) DeploymentCommitment {
 		Capabilities: r.Deployment.Pins.Capabilities, Destination: r.Binding.Worker.Machine}
 }
 
-// Spot supports literal portable words only. Never rewrite shell text or
+// Legacy spot jobs support literal portable words only. Never rewrite shell text or
 // forward controller environment, assignments or absolute paths.
 var spotWord = regexp.MustCompile(`^[a-zA-Z0-9_+.-][a-zA-Z0-9_+./-]*$`)
 
-func (approval SpotApproval) supported(rule Rule, evidence OccurrenceEvidence) bool {
-	local := approval.Local
+func literalSpot(rule Rule) bool {
 	for _, arg := range rule.Argv {
 		if !spotWord.MatchString(arg) || !logicalPath(arg) {
 			return false
 		}
 	}
+	out := rule.Limits.Outputs
+	return rule.Report == "" && len(out.Paths) == 0 && out.MaxBytes == 0 && out.Return == fleet.DeliveryDeny &&
+		out.Dump == fleet.DeliveryDeny
+}
+
+func (approval SpotApproval) supported(rule Rule, evidence OccurrenceEvidence) bool {
+	local := approval.Local
 	return len(local.Limits.Site) == 0 && !local.Limits.ProjectCache && len(local.Limits.Redactions) == 0 &&
 		len(rule.Limits.Redactions) == 0 && len(local.Tool.Environment) == 0 &&
 		len(approval.Work.Binding.Selection.Edits) == 0 &&
@@ -663,13 +728,18 @@ func (r SpotRecord) commitment() string {
 	claim, binding := r.Claim, r.Binding
 	projection, candidate := claim.Projection, claim.Candidate
 	data, err := projection.Canonical()
-	if err != nil || projection.Installation.Deployment != r.Installed || r.Installed.Commit != r.Release.Commit ||
+	if err != nil || !claim.validSelection() || projection.Installation.Deployment != r.Installed ||
+		r.Installed.Commit != r.Release.Commit ||
 		r.Installed.DescriptorSHA256 != r.Release.DescriptorSHA256 ||
-		projection.RequestSHA256 != r.RequestSHA256 || !proto.Equal(projection.Fence, binding.Fence) ||
-		projection.Route != binding.Route || candidate.Route != binding.Route ||
+		projection.RequestSHA256 != r.RequestSHA256 ||
+		!proto.Equal(projection.Fence, binding.Fence) ||
+		projection.Route != binding.Route ||
+		candidate.Route != binding.Route ||
 		candidate.RequestID != projection.Fence.RequestId ||
-		!proto.Equal(candidate.Destination, binding.Worker.Machine) || !proto.Equal(candidate.Origin, binding.Origin) ||
-		projection.Pins.ToolEntry != lockedToolEntry || !lowerHex(claim.ClosureSHA256, digestLength) {
+		!proto.Equal(candidate.Destination, binding.Worker.Machine) ||
+		!proto.Equal(candidate.Origin, binding.Origin) ||
+		projection.Pins.ToolEntry != lockedToolEntry ||
+		!lowerHex(claim.ClosureSHA256, digestLength) {
 		return ""
 	}
 	return r.scopeCommitment(data)
@@ -677,6 +747,13 @@ func (r SpotRecord) commitment() string {
 
 func (r SpotRecord) scopeCommitment(data []byte) string {
 	claim := r.Claim
+	if claim.Transfer != nil {
+		transcript, err := (TransferOccurrence{Protocol: TransferProtocol, Command: claim.Projection, Facts: *claim.Transfer}).Canonical()
+		if err != nil {
+			return ""
+		}
+		data = transcript
+	}
 	payload, err := encodeScope([]any{
 		sum(data),
 		r.Installed,
@@ -804,19 +881,18 @@ func forwardSpotExport(conn io.ReadWriter, in io.Reader, out io.Writer) error {
 	return nil
 }
 
-func (approval SpotApproval) active(ctx context.Context, binding *ft.SpotBinding) bool {
+func (approval SpotApproval) active(intent ft.Intent, binding *ft.SpotBinding) bool {
 	work := approval.Work
-	intent, err := approval.Ports.Intent(
-		ctx,
-		ft.Key{RequestID: binding.Fence.RequestId, AttemptID: binding.Fence.AttemptId},
-	)
 	manifest := intent.Plan.Manifest
-	digest, hashErr := ft.ManifestSHA256(manifest)
-	if err != nil || hashErr != nil || digest != binding.Fence.ManifestSha256 || intent.CancelRequested ||
-		!proto.Equal(manifest.Pins, work.Request.GetPins()) || !proto.Equal(manifest.Origin, binding.Origin) ||
+	if manifest == nil || manifest.Pins == nil || intent.CancelRequested ||
+		!slices.Equal(intent.Binding.Files, work.Binding.Files) ||
+		!proto.Equal(manifest.Gate, work.Source.Gate) ||
+		!proto.Equal(manifest.Pins, work.Request.GetPins()) ||
+		!proto.Equal(manifest.Origin, binding.Origin) ||
 		!slices.Equal(manifest.Argv, work.Request.GetArgv()) ||
 		manifest.GetTool().GetClosureSha256() != work.ClosureSHA256 ||
-		!proto.Equal(intent.Plan.Fence, binding.Fence) || !liveSpotGrant(intent.Grant, *binding) ||
+		!proto.Equal(intent.Plan.Fence, binding.Fence) ||
+		!liveSpotGrant(intent.Grant, *binding) ||
 		intent.Route != binding.Route ||
 		!proto.Equal(intent.Grant.Request, work.Request) ||
 		!slices.Equal(intent.Grant.Lease.GetLease().GetDeviceIds(), approval.Candidate.DeviceIDs) {
@@ -929,7 +1005,7 @@ func (r SpotRecord) localSite(
 	if mkdirErr := os.MkdirAll(cache, 0700); mkdirErr != nil {
 		return LocalServices{}, fmt.Errorf("create private export cache: %w", mkdirErr)
 	}
-	local.Site = Site{Read: func(call context.Context, id string, route fleet.Route) (SiteWork, error) {
+	site := Site{Read: func(call context.Context, id string, route fleet.Route) (SiteWork, error) {
 		runtime, err := verify(call)
 		if err != nil || id != r.Binding.Fence.RequestId || route != r.Binding.Route {
 			return SiteWork{}, errSpot
@@ -940,5 +1016,233 @@ func (r SpotRecord) localSite(
 		}
 		return r.site(measured, cache, runtime, sample.Observation)
 	}}
+	local.Site = spotSite{site, r.Claim}
 	return local, nil
+}
+
+// The controller and the authenticated origin each reopen the accepted
+// release. Only the selected facts enter the signed owner installation.
+func (r SpotRecord) selectTransfer(ctx context.Context, approval SpotApproval, rule Rule, job Occurrence) error {
+	claim := r.Claim
+	cmd := claim.Projection
+	if len(job.Limits.Redactions) != 0 || len(job.Source.Edits)+len(job.Source.Portable) != 0 ||
+		!proto.Equal(job.Source.Gate, approval.Work.Source.Gate) || rule.Report != job.Source.Gate.GetReport() {
+		return ErrApprovalStale
+	}
+	tools, err := r.spotTools(ctx, approval.Ports.Startup, rule)
+	if err != nil {
+		return fmt.Errorf("spot release transfer permission unavailable: %w", err)
+	}
+	if literalSpot(rule) && len(tools.Transfer) == 0 {
+		return nil
+	}
+	if !cmd.Scope.permitted(job.Limits) || job.Limits.ProjectCache || len(job.Limits.Site) != 0 {
+		return fmt.Errorf("spot job disclosure permission unavailable: %w", ErrApprovalAbsent)
+	}
+	install := TransferInstallation{Tools: tools, Catalog: approval.Policy.Catalog}
+	facts, err := install.Select(
+		cmd,
+		TransferJob{Profile: claim.Candidate.Profile, Report: rule.Report, Occurrence: job},
+	)
+	if err != nil {
+		return fmt.Errorf("spot release selection unavailable: %w", err)
+	}
+	if facts.Redaction != RedactionNone {
+		return fmt.Errorf("spot owner has no private redaction patterns: %w", ErrApprovalAbsent)
+	}
+	claim.Transfer = &facts
+	return nil
+}
+
+// A single-line runtime descriptor predates the disclosure record. Only
+// that format or an authenticated tool-only release permits the legacy path.
+func (r SpotRecord) spotTools(ctx context.Context, startup StartupSources, rule Rule) (ToolManifest, error) {
+	reader := RuntimeReader{
+		Release:    startup.Release,
+		Deployment: func(context.Context) (string, error) { return r.Release.Output, nil },
+	}
+	runtime, err := reader.Verify(ctx, r.Release.Commit)
+	if err != nil || !proto.Equal(runtime.Pins.Helper, r.Deployment.Pins.Helper) ||
+		!proto.Equal(runtime.Pins.Runner, r.Deployment.Pins.Runner) {
+		return ToolManifest{}, errRuntime
+	}
+	if literalSpot(rule) {
+		data, readErr := os.ReadFile(filepath.Join(r.Release.Output, "share/orrery/fleet-runtime"))
+		if readErr != nil || sum(data) != r.Release.DescriptorSHA256 {
+			return ToolManifest{}, errRuntime
+		}
+		if bytes.Count(data, []byte("\n")) == 1 {
+			return ToolManifest{}, nil
+		}
+	}
+	return reader.ReleasedTools(ctx, r.Release.Commit, r.Claim.Projection.Pins)
+}
+
+// Recheck the signed selection against the measured toolchain and the
+// owner's narrower capabilities. A report is the sole non-dump return.
+func (c *SpotClaim) validSelection() bool {
+	profile, cmd := c.Candidate.Profile, c.Projection
+	if !slices.Equal(profile.Argv, cmd.Argv) || !sameSpotOutputs(profile.Outputs, cmd.Scope.Outputs) {
+		return false
+	}
+	if c.Transfer == nil {
+		return len(c.Candidate.Outputs) == 0 &&
+			literalSpot(Rule{Argv: profile.Argv, Limits: Limits{Outputs: profile.Outputs}})
+	}
+	facts := c.Transfer
+	digest, err := component("transfer-profile-v1", profile)
+	if err != nil || digest.Sha256 != facts.ProfileSHA256 ||
+		!reflect.DeepEqual(facts.Capabilities, profile.Capabilities) ||
+		facts.Redaction != RedactionNone ||
+		!facts.valid(profile.Outputs) ||
+		!slices.Contains(profile.Routes, cmd.Route) ||
+		profile.Toolchain.Lock != cmd.Pins.GetLockPath() ||
+		profile.Toolchain.LockSHA256 != cmd.Pins.GetLockSha256() ||
+		profile.Toolchain.Entry != cmd.Pins.GetToolEntry() ||
+		!c.validRoles() {
+		return false
+	}
+	return slices.ContainsFunc(cmd.Scope.Objects, func(pin ObjectPin) bool { return pin.Use == ToolMaterial })
+}
+
+func sameSpotOutputs(a, b fleet.Outputs) bool {
+	return slices.Equal(a.Paths, b.Paths) && a.MaxBytes == b.MaxBytes && a.Return == b.Return && a.Dump == b.Dump
+}
+
+func (c *SpotClaim) validRoles() bool {
+	out := c.Candidate.Profile.Outputs
+	if len(out.Paths) == 0 {
+		return len(c.Candidate.Outputs) == 0 && out.Return == fleet.DeliveryDeny && out.Dump == fleet.DeliveryDeny
+	}
+	if out.Return != fleet.DeliveryReturn || out.MaxBytes <= 0 {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, item := range c.Candidate.Outputs {
+		if seen[item.Path] || !c.validArtifact(item) {
+			return false
+		}
+		seen[item.Path] = true
+	}
+	for _, name := range out.Paths {
+		if name != c.Transfer.Report && (!seen[name] || out.Dump != fleet.DeliveryReturn) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *SpotClaim) validArtifact(item fleet.Artifact) bool {
+	out := c.Candidate.Profile.Outputs
+	return slices.Contains(out.Paths, item.Path) && item.Regular && item.Delivery == fleet.DeliveryReturn &&
+		item.Dump == (item.Path != c.Transfer.Report) && item.Bytes >= 0 && item.Bytes <= out.MaxBytes
+}
+
+const commitKind = "commit"
+
+// Join the immutable manifest to the per-use object pins before SSH.
+// Git metadata is deduplicated on the wire, never in the approval.
+func spotObjects(manifest *wire.Manifest, scope Scope, base string) bool {
+	if base == noComparison {
+		if manifest.Comparison != nil {
+			return false
+		}
+		base = ""
+	} else if len(manifest.Comparison.GetObjects()) == 0 {
+		return false
+	}
+	if manifest.Comparison.GetBase().GetCommit() != base || manifest.Comparison.GetMergeBaseCommit() != base {
+		return false
+	}
+	pins := make(map[ObjectPin]bool)
+	lock := false
+	for _, file := range manifest.Code {
+		name := path.Join(manifest.Tree, file.GetPath())
+		if name == manifest.Pins.LockPath {
+			lock = file.GetContent().GetSha256() == manifest.Pins.LockSha256
+		}
+		pins[ObjectPin{ft.Code, manifest.Pins.CodeRevision.GetCommit(), name, file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
+	}
+	for _, file := range manifest.Comparison.GetBaseFiles() {
+		use := ft.Comparison
+		if base == manifest.Pins.CodeRevision.GetCommit() {
+			use = ft.Code
+		}
+		pins[ObjectPin{use, base, path.Join(manifest.Tree, file.GetPath()), file.GetGitOid(), blobKind, file.GetContent().GetSha256(), file.GetMode()}] = false
+	}
+	for _, obj := range manifest.Comparison.GetObjects() {
+		kind := map[wire.GitKind]string{
+			wire.GitKind_GIT_KIND_COMMIT:      commitKind,
+			wire.GitKind_GIT_KIND_TREE:        treeKind,
+			wire.GitKind_GIT_KIND_UNSPECIFIED: "",
+			wire.GitKind_GIT_KIND_BLOB:        "",
+		}[obj.GetKind()]
+		if kind == "" {
+			return false
+		}
+		pins[ObjectPin{Use: ft.Comparison, OID: obj.GetOid(), Kind: kind, SHA256: obj.GetContent().GetSha256()}] = false
+	}
+	return lock && coveredSpotObjects(pins, scope.Objects)
+}
+
+func coveredSpotObjects(pins map[ObjectPin]bool, objects []ObjectPin) bool {
+	for _, pin := range objects {
+		if pin.Use == ToolMaterial {
+			continue
+		}
+		if pin.Use == ft.Comparison && pin.Kind != blobKind {
+			if pin.Kind == commitKind && pin.Commit != pin.OID {
+				return false
+			}
+			pin.Commit, pin.Path = "", ""
+		}
+		if _, ok := pins[pin]; !ok {
+			return false
+		}
+		pins[pin] = true
+	}
+	for _, approved := range pins {
+		if !approved {
+			return false
+		}
+	}
+	return true
+}
+
+// spotSite joins each authenticated journal read (including inspection,
+// collection and reconnect) to the selection installed at bootstrap.
+type spotSite struct {
+	Site
+	claim *SpotClaim
+}
+
+func (s spotSite) checkedEvidence(read ft.EvidenceSource) ft.EvidenceSource {
+	return func(ctx context.Context, key ft.Key) (ft.OwnerEvidence, error) {
+		evidence, err := read(ctx, key)
+		if err != nil || !s.claim.matchesIntent(evidence.Intent) {
+			return ft.OwnerEvidence{}, ErrApprovalStale
+		}
+		return evidence, nil
+	}
+}
+
+func (c *SpotClaim) matchesIntent(in ft.Intent) bool {
+	manifest, cmd := in.Plan.Manifest, c.Projection
+	digest, err := ft.ManifestSHA256(manifest)
+	if err != nil || manifest == nil || !proto.Equal(cmd.Fence, in.Plan.Fence) ||
+		digest != cmd.Fence.GetManifestSha256() ||
+		!proto.Equal(manifest.Pins, cmd.Pins) ||
+		!slices.Equal(manifest.Argv, cmd.Argv) ||
+		manifest.Tree != c.Candidate.Profile.Tree ||
+		manifest.GetTool().GetCache() != wire.Cache_CACHE_ATTEMPT ||
+		manifest.OriginOnly ||
+		len(manifest.Edits)+len(manifest.SiteInputIds)+len(manifest.PortableInputs) != 0 ||
+		len(manifest.Gate.GetReleaseCheck()) != 0 ||
+		!ft.SpotOutputs(in.Plan, in.Binding, c.Candidate) {
+		return false
+	}
+	if c.Transfer == nil {
+		return manifest.Gate.GetReport() == ""
+	}
+	return manifest.Gate.GetReport() == c.Transfer.Report && spotObjects(manifest, cmd.Scope, cmd.Comparison)
 }

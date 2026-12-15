@@ -578,3 +578,14 @@ func (x *exchange) workerHistory(ctx context.Context, evidence OwnerEvidence) (j
 	}
 	return head, err
 }
+
+// SpotOutputs checks the exact output vector before provisioning, using the
+// same path, alias and delivery checks as the collection spool.
+func SpotOutputs(plan Plan, binding fleet.Binding, candidate fleet.Candidate) bool {
+	expected := sourceOutputs(Execution{Binding: binding}, Access{Candidate: candidate})
+	if !proto.Equal(plan.Manifest.GetOutputs(), expected) {
+		return false
+	}
+	_, err := outputRules(plan, Policy{Outputs: candidate.Profile.Outputs})
+	return err == nil
+}
