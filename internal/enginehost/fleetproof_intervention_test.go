@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleetproof"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
@@ -289,4 +290,30 @@ func (h *interventionHost) confirmAbsence(name string) {
 		h.failList = false
 	}
 	h.box = fleet.CapacityIdentity{}
+}
+
+func TestFleetR12_ActivityIdentity(t *testing.T) {
+	target := fleetproof.Intervention{
+		Occurrence:     fleetproof.Occurrence{ExerciseID: "exercise", WorkloadID: "workload", RequestID: "request"},
+		InterventionID: "intervention", FenceID: "fence", LeaseID: "lease", GrantID: "grant",
+		HolderID: "holder", AttemptID: "attempt", InstanceID: "i-owned",
+		Machine: &fv.FleetMachine{MachineId: "machine", Incarnation: "us-west-2/i-owned"},
+	}
+	id, ok := ProofActivityIdentity(target)
+	if !ok || id.OperationID != interventionKey(target) || id.ProviderIncarnation != "us-west-2/i-owned" ||
+		id.MachineID != "machine" || id.InstanceID != "i-owned" || id.AttemptID != "attempt" {
+		t.Fatalf("complete target not carried exactly: %+v %v", id, ok)
+	}
+	for name, mutate := range map[string]func(*fleetproof.Intervention){
+		"no-machine":     func(x *fleetproof.Intervention) { x.Machine = nil },
+		"no-incarnation": func(x *fleetproof.Intervention) { x.Machine = &fv.FleetMachine{MachineId: "machine"} },
+		"no-workload":    func(x *fleetproof.Intervention) { x.WorkloadID = "" },
+		"no-attempt":     func(x *fleetproof.Intervention) { x.AttemptID = "" },
+	} {
+		incomplete := target
+		mutate(&incomplete)
+		if _, ok := ProofActivityIdentity(incomplete); ok {
+			t.Fatalf("%s accepted for exclusion", name)
+		}
+	}
 }
