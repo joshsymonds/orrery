@@ -628,12 +628,12 @@ func (r ReceiptReceiver) Invalidate(ctx context.Context, generation uint64, ref 
 		return errChanged
 	}
 	next := receiptView{Generation: generation, Scenario: ref.ScenarioId}
-	if err := next.save(dir); err != nil {
-		return err
+	if saveErr := next.save(dir); saveErr != nil {
+		return saveErr
 	}
 	if old.Scenario != "" && old.Scenario != next.Scenario {
-		if err := removeProjection(dir, old.Scenario); err != nil {
-			return err
+		if removeErr := removeProjection(dir, old.Scenario); removeErr != nil {
+			return removeErr
 		}
 	}
 	return removeProjection(dir, next.Scenario)
@@ -675,8 +675,8 @@ func (r ReceiptReceiver) Project(
 	if readErr != nil && !errors.Is(readErr, ErrAbsent) || latest.Ref.GetSha256() != view.Head {
 		return errChanged
 	}
-	if err := publish(dir, "deployed-"+view.Scenario+".pb", data); err != nil {
-		return err
+	if publishErr := publish(dir, "deployed-"+view.Scenario+".pb", data); publishErr != nil {
+		return publishErr
 	}
 	view.Pins = checksum(data)
 	return view.save(dir)
@@ -707,8 +707,8 @@ func (r ReceiptReceiver) Publish(ctx context.Context, generation, seq uint64, se
 	}
 	view.Sequence++
 	pub.sequence = int(seq)
-	if err := r.importObject(ctx, pub, sealed.Bytes); err != nil {
-		return err
+	if importErr := r.importObject(ctx, pub, sealed.Bytes); importErr != nil {
+		return importErr
 	}
 	view.Head = pub.digest
 	return view.save(dir)
@@ -763,7 +763,7 @@ func (writer ReceiptWriter) Retire(
 		removeProjection(dir, ref.ScenarioId) != nil {
 		return 0, errStorage
 	}
-	if err := sink.Invalidate(ctx, generation, ref); err != nil {
+	if invalidateErr := sink.Invalidate(ctx, generation, ref); invalidateErr != nil {
 		return 0, errChanged
 	}
 	return generation, nil
@@ -791,8 +791,8 @@ func (writer ReceiptWriter) Deliver(
 		return errChanged
 	}
 	reader := ReceiptReader{StateDir: writer.StateDir}
-	if err := reader.replay(ctx, generation, sink); err != nil {
-		return err
+	if replayErr := reader.replay(ctx, generation, sink); replayErr != nil {
+		return replayErr
 	}
 	pins, err := current.Current(ctx, proto.CloneOf(ref))
 	if err != nil {
@@ -806,10 +806,10 @@ func (writer ReceiptWriter) Deliver(
 	if err != nil {
 		return err
 	}
-	if err := publish(dir, "deployed-"+ref.ScenarioId+".pb", data); err != nil {
-		return err
+	if publishErr := publish(dir, "deployed-"+ref.ScenarioId+".pb", data); publishErr != nil {
+		return publishErr
 	}
-	if err := sink.Project(ctx, generation, ref, tuple); err != nil {
+	if projectErr := sink.Project(ctx, generation, ref, tuple); projectErr != nil {
 		if removeErr := removeProjection(dir, ref.ScenarioId); removeErr != nil {
 			return removeErr
 		}
@@ -874,8 +874,8 @@ func (reader ReceiptReader) ViewFiles(ctx context.Context) ([]string, error) {
 		return nil, errChanged
 	}
 	ref := &v1.FleetScenarioRef{Version: Version, ScenarioId: view.Scenario}
-	if _, err := reader.Current(ctx, ref); err != nil {
-		return nil, err
+	if _, currentErr := reader.Current(ctx, ref); currentErr != nil {
+		return nil, currentErr
 	}
 	dir, err := openReceipts(ctx, reader.StateDir, false)
 	if err != nil {
@@ -889,8 +889,8 @@ func (reader ReceiptReader) ViewFiles(ctx context.Context) ([]string, error) {
 	files := []string{viewName, "deployed-" + view.Scenario + ".pb", filepath.Join(receiptDir, latestName)}
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name, ".ref"); ok {
-			if _, err := reader.ByID(ctx, id); err != nil {
-				return nil, err
+			if _, lookupErr := reader.ByID(ctx, id); lookupErr != nil {
+				return nil, lookupErr
 			}
 			files = append(files, filepath.Join(receiptDir, name), filepath.Join(receiptDir, id+".pb"))
 		}
@@ -917,8 +917,8 @@ func (r ReceiptReceiver) Disconnect(ctx context.Context, generation uint64) erro
 		return err
 	}
 	view.Pins = ""
-	if err := view.save(dir); err != nil {
-		return err
+	if saveErr := view.save(dir); saveErr != nil {
+		return saveErr
 	}
 	return removeProjection(dir, view.Scenario)
 }

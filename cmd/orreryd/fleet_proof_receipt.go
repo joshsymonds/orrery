@@ -14,7 +14,7 @@ import (
 
 // The private installation selects a single already authenticated fixed peer.
 // Recheck the selector even on reconnect, before sending any evidence.
-func (p *ProofServicePorts) bindReceiptView(state ControllerState, services InstalledServices) error {
+func bindReceiptView(p *ProofServicePorts, state ControllerState, services InstalledServices) error {
 	root := filepath.Join(state.StateDir, "fleet-authority")
 	var worker string
 	digest, err := protectedRecord(root, "verification-host.json", &worker)

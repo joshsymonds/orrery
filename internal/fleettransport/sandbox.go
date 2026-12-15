@@ -215,6 +215,12 @@ func isolatedCommand(ctx context.Context, installed Installed, env Environment) 
 		return sandboxCommand{}, err
 	}
 	args = append(args, bindings...)
+	return finishSandbox(ctx, installed, verified, args, argv)
+}
+
+func finishSandbox(
+	ctx context.Context, installed Installed, verified Environment, args, argv []string,
+) (sandboxCommand, error) {
 	for _, key := range slices.Sorted(maps.Keys(verified.Variables)) {
 		args = append(args, "--setenv", key, verified.Variables[key])
 	}

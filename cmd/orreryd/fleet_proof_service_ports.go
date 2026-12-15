@@ -62,7 +62,7 @@ func installProof(
 	out.Proof = nil
 	ports, err := connections.Exercise(ctx, state, out.InstalledServices)
 	if err == nil && ports.Verifier == nil && ports.Deliver == nil {
-		err = ports.bindReceiptView(state, out.InstalledServices)
+		err = bindReceiptView(&ports, state, out.InstalledServices)
 	}
 	if err == nil {
 		out.Proof, err = ports.install(ctx, state)

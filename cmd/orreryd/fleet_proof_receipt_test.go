@@ -200,7 +200,7 @@ func TestFleetR12_ProofReceiptView(t *testing.T) {
 			AliasKey:   writer.AliasKey,
 			Plans:      []enginehost.ProofPlan{{Scenario: fleetproof.Scenario{Ref: x.Scenario}}},
 		}
-		if err := ports.bindReceiptView(state, services); err != nil {
+		if err := bindReceiptView(&ports, state, services); err != nil {
 			t.Fatal(err)
 		}
 		publisher, ok := ports.Deployment.(*receiptPublisher)

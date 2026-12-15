@@ -167,47 +167,7 @@ func (s WorkerService) serve(lifetime context.Context, control *fixedStream, rea
 	var receiptLink receiptSession
 	defer receiptLink.close(context.WithoutCancel(lifetime))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		if !control.check(ctx) || r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		if r.URL.Path == receiptPath {
-			if receiptLink.receive(ctx, s, r.Body) != nil || !control.check(ctx) {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			w.Header().Set("Trailer", "Orrery-Accepted")
-			w.WriteHeader(http.StatusOK)
-			w.Header().Set("Orrery-Accepted", "yes")
-			return
-		}
-		if s.Destination == nil {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		destination := s.Destination()
-		var call workerRequest
-		decoder := json.NewDecoder(io.LimitReader(r.Body, ft.MaxFrameBytes))
-		decoder.DisallowUnknownFields()
-		if destination == nil || decoder.Decode(&call) != nil {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Trailer", "Orrery-Accepted")
-		body := io.MultiReader(decoder.Buffered(), r.Body)
-		stream := &serviceBody{Reader: body, out: w}
-		result, err := s.dispatch(ctx, destination, r.URL.Path, call, stream)
-		if err != nil || !control.check(ctx) {
-			if !stream.started {
-				w.WriteHeader(http.StatusForbidden)
-			}
-			return
-		}
-		if r.URL.Path != "/export" && json.NewEncoder(w).Encode(result) != nil {
-			return
-		}
-		w.Header().Set("Orrery-Accepted", "yes")
+		s.handleWorkerRequest(control, &receiptLink, w, r)
 	})
 	server := http.Server{
 		ReadHeaderTimeout: headerTimeout,
@@ -222,6 +182,52 @@ func (s WorkerService) serve(lifetime context.Context, control *fixedStream, rea
 		!errors.Is(err, net.ErrClosed) {
 		slog.Default().WarnContext(lifetime, "serve worker stream", "err", err)
 	}
+}
+
+func (s WorkerService) handleWorkerRequest(
+	control *fixedStream, receiptLink *receiptSession, w http.ResponseWriter, r *http.Request,
+) {
+	ctx := r.Context()
+	if !control.check(ctx) || r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == receiptPath {
+		if receiptLink.receive(ctx, s, r.Body) != nil || !control.check(ctx) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Trailer", "Orrery-Accepted")
+		w.WriteHeader(http.StatusOK)
+		w.Header().Set("Orrery-Accepted", "yes")
+		return
+	}
+	if s.Destination == nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	destination := s.Destination()
+	var call workerRequest
+	decoder := json.NewDecoder(io.LimitReader(r.Body, ft.MaxFrameBytes))
+	decoder.DisallowUnknownFields()
+	if destination == nil || decoder.Decode(&call) != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Trailer", "Orrery-Accepted")
+	body := io.MultiReader(decoder.Buffered(), r.Body)
+	stream := &serviceBody{Reader: body, out: w}
+	result, err := s.dispatch(ctx, destination, r.URL.Path, call, stream)
+	if err != nil || !control.check(ctx) {
+		if !stream.started {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		return
+	}
+	if r.URL.Path != "/export" && json.NewEncoder(w).Encode(result) != nil {
+		return
+	}
+	w.Header().Set("Orrery-Accepted", "yes")
 }
 
 type serviceBody struct {
@@ -454,6 +460,13 @@ func (c WorkerClient) Build(ctx context.Context, req fleetinstall.BuildRequest) 
 	return receipt, nil
 }
 
+func workerRequestLimit(path string) int {
+	if path == receiptPath {
+		return receiptLimit
+	}
+	return ft.MaxFrameBytes
+}
+
 func (c WorkerClient) call(
 	ctx context.Context,
 	path string,
@@ -463,11 +476,7 @@ func (c WorkerClient) call(
 ) (retErr error) {
 	session := c.session(ctx)
 	data, err := json.Marshal(call)
-	limit := ft.MaxFrameBytes
-	if path == receiptPath {
-		limit = receiptLimit
-	}
-	if session == nil || err != nil || len(data) > limit {
+	if session == nil || err != nil || len(data) > workerRequestLimit(path) {
 		return errFixed
 	}
 	reader, writer := io.Pipe()

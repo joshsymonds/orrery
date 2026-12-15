@@ -53,17 +53,19 @@ func readWorkerRecord(root, name string, out any) error {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 		return errWorkerRecord
 	}
-	if name == "receipt-view.json" {
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 {
-			return errWorkerRecord
-		}
+	if name == "receipt-view.json" && !privateReceiptGrant(info) {
+		return errWorkerRecord
 	}
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil || json.Unmarshal(data, out) != nil {
 		return errWorkerRecord
 	}
 	return nil
+}
+
+func privateReceiptGrant(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Geteuid() && stat.Nlink == 1
 }
 
 func (h workerHost) runtime(ctx context.Context, root, commit string) (fleetinstall.Runtime, error) {
