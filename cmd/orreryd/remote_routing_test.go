@@ -746,7 +746,7 @@ func routingWardenCall(call hostexectest.Call, stateDir string, worktrees []stri
 // Keeper holds each host's heartbeat from before it starts, so each host reads reachable. The epic on b is seeded before the
 // controller starts. The epic on the controller is seeded by its own subtest, after the checks of b's work, so the
 // controller's Local has no work of its own while b's runs.
-func newRoutingFixture(t *testing.T) *routingFixture {
+func newRoutingFixture(t *testing.T, onReady func(*routingFixture, *fleetctl.Keeper, string)) *routingFixture {
 	t.Helper()
 	root, err := shortStateRoot()
 	if err != nil {
@@ -799,6 +799,10 @@ writer_guide = "Write a bounded change."
 	f.storePath = mustStorePath(t, getenv)
 	f.store = openPaneStore(t, f.storePath)
 	f.seedEpic(t, routingEpic, routingHostB, f.repo, f.base, true)
+	maker := store.Maker{By: store.MakerOwner}
+	if err := f.store.PauseEpic(t.Context(), routingEpic, maker, routingNow()); err != nil {
+		t.Fatalf("hold epic until agents answer: %v", err)
+	}
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
@@ -851,14 +855,16 @@ writer_guide = "Write a bounded change."
 		t.Fatalf("startSessions opened no relay on %s", routingRelayListen)
 	}
 
-	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
-	agentA := startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil)
-	f.agentB = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned)
+	var agentA *relayAgent
 	t.Cleanup(func() {
 		f.cancel()
 		f.stopHost(t, host)
-		agentA.stop(t)
-		f.agentB.stop(t)
+		if agentA != nil {
+			agentA.stop(t)
+		}
+		if f.agentB != nil {
+			f.agentB.stop(t)
+		}
 		// OnEpicEnded also fires for unsuccessful endings. Verify the phase only after shutdown so the
 		// stop-while-steps-end test never waits for a store read between the signal and cancellation.
 		row, err := f.store.Epic(context.WithoutCancel(t.Context()), routingEpic)
@@ -876,19 +882,27 @@ writer_guide = "Write a bounded change."
 			t.Fatalf("startSessions reaches host %s through no recorder", name)
 		}
 	}
-	// startSessions gives the store's epic-ended hook to the reports, so the test sets its own once the host runs. The
-	// epic may have ended before the hook was set, so its phase is read once as well.
+	// Install the end signal before making the epic runnable.
 	var endOnce sync.Once
-	endSignal := func() { endOnce.Do(func() { close(f.ended) }) }
 	f.store.OnEpicEnded(func(epic string) {
 		if epic == routingEpic {
-			endSignal()
+			endOnce.Do(func() { close(f.ended) })
 		}
 	})
-	if row, err := f.store.Epic(t.Context(), routingEpic); err != nil {
-		t.Fatalf("read epic %s: %v", routingEpic, err)
-	} else if row.Phase == "done" || row.Phase == "released" {
-		endSignal()
+	ready := func(name string) {
+		t.Helper()
+		awaitTakeOpen(t, keeper, name, nil, nil)
+		if onReady != nil {
+			onReady(f, keeper, name)
+		}
+	}
+	agentA = startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil)
+	ready(routingHostA)
+	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
+	f.agentB = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned)
+	ready(routingHostB)
+	if err := f.store.ResumeEpic(t.Context(), routingEpic, maker, routingNow()); err != nil {
+		t.Fatalf("resume epic after agents answered: %v", err)
 	}
 	return f
 }
@@ -1362,8 +1376,7 @@ func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 // b. A no-epic step that arrives as host b runs on b. The epic stored on the controller runs its work on the controller's
 // Local. Each NewLocal call the routed packages make is one the test names.
 func TestRemoteRouting(t *testing.T) {
-	t.Parallel()
-	f := newRoutingFixture(t)
+	f := newRoutingFixture(t, nil)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
 		f.awaitRelease(t)
 		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's remote host.
@@ -1525,8 +1538,6 @@ func TestRemoteRouting(t *testing.T) {
 	})
 	t.Run("NewLocal grep prints only the lines the test names", func(t *testing.T) {
 		// The last subtest: the subtests above share f and run in order, and this one reads only the source tree.
-		// tparallel reads t.Parallel only in a body's first block, so it comes before the loops below.
-		t.Parallel()
 		files, texts := routingNewLocalLines(t)
 		sites := routingLocalSites()
 		printed := make([]bool, len(sites))
@@ -1561,7 +1572,40 @@ func routingTouches(calls []hostexectest.Call, dir string) bool {
 // the relay, so the relay must still serve b's Take until the steps are done. The fixture's cleanup stops orreryd under
 // the fixture's guard.
 func TestRemoteRoutingStopsWhileStepsEnd(t *testing.T) {
-	t.Parallel()
-	f := newRoutingFixture(t)
+	f := newRoutingFixture(t, nil)
+	f.awaitRelease(t)
+}
+
+// TestRemoteRoutingFixtureIsolation holds b back through a's round trip. A seeded heartbeat
+// makes b look reachable even without a Take. Starting the flow then can leave host work
+// waiting in the inbox until the release guard, which shares the package deadline with
+// shutdown. Run these full controllers sequentially through cleanup so their agents and
+// Git and holder processes don't compete with each other or the package's parallel tests.
+func TestRemoteRoutingFixtureIsolation(t *testing.T) {
+	var answered []string
+	f := newRoutingFixture(t, func(f *routingFixture, keeper *fleetctl.Keeper, name string) {
+		row, err := f.store.Epic(t.Context(), routingEpic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !row.Paused {
+			t.Fatalf("epic runnable before %s readiness checked", name)
+		}
+		if ready, _ := keeper.Ready(routingHostB); ready != (name == routingHostB) {
+			t.Fatalf("b ready=%t after %s probe", ready, name)
+		}
+		items, err := f.store.InboxItemsOfKind(t.Context(), name, fleetv1.WorkKind_WORK_KIND_HOLDER_ALIVE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) == 0 || items[0].Taken.IsZero() || items[0].Settled.IsZero() {
+			t.Fatalf("host %s did not take and settle its readiness probe", name)
+		}
+		answered = append(answered, name)
+		t.Logf("host %s readiness probe taken and settled while epic paused", name)
+	})
+	if !slices.Equal(answered, []string{routingHostA, routingHostB}) {
+		t.Fatalf("readiness order %v, want a then b", answered)
+	}
 	f.awaitRelease(t)
 }
