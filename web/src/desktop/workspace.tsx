@@ -49,6 +49,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
   if (!w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
   const views: ViewContext[] = [];
+  let navigation: StripProps["navigation"];
   const content = w.tabs.map(tab => <div class="dt-view" key={tab.id} hidden={tab !== selected}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
@@ -92,6 +93,12 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
           navigate(address);
         },
       };
+      if (selected === tab && pane.id === tab.selectedPane) {
+        navigation = {
+          back: stack.index > 0 ? local.back : undefined,
+          forward: stack.index + 1 < stack.entries.length ? local.forward : undefined,
+        };
+      }
       const inputs = {...app, address:local.address, onAddress:local.onAddress, onWindow:undefined,
         onViewing:owns ? app.onViewing : undefined, onAlertsSeen:owns ? app.onAlertsSeen : undefined};
       const retained = <App {...inputs} />;
@@ -121,7 +128,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   </div>);
   return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where)}>
     <div class="dt-workspace" data-active={active}>
-      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views})}
+      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation})}
       {warning}
       {content}
       {!selected && <button onClick={() => void controls.open({kind:"inbox"},"here")}>Open Inbox</button>}
