@@ -1072,8 +1072,8 @@ func ServeSpotOrigin(ctx context.Context, cfg ForwardConfig, who node.WhoIs, tic
 		!samePort(conn.RemoteAddr().String(), cfg.Address) {
 		return errFixed
 	}
-	if err = openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); err != nil {
-		return err
+	if requestErr := openOriginRequest(life, cfg, who, endpoint, login, ticket, socket); requestErr != nil {
+		return requestErr
 	}
 	var request ft.SSHRequest
 	if json.NewDecoder(socket).Decode(&request) != nil {
