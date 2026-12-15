@@ -41,44 +41,18 @@ type awaitFixture struct {
 	stop func() error
 }
 
-// attachDriver moves the attach clock of b on while the sessions of b wait for their holders. Each time a timer is set on that clock, the
-// driver moves the clock past holder.AttachTimeout, which fires every timer set so far: each attempt of a follow that gives up reports its
-// wait, and each retry wait ends. The driver moves the clock once per timer, so orreryd's start or a release runs on without the test
-// naming each wait. stop ends the driving: it is taken under the lock each move holds, so no move follows it.
-type attachDriver struct {
-	t     *testing.T
-	fleet *fleettest.Fleet
-	mu    sync.Mutex
-	done  bool
-}
-
-// driveAttachClock starts an attachDriver for the attach clock of b.
-func driveAttachClock(t *testing.T, fleet *fleettest.Fleet) *attachDriver {
+// driveUntil advances b's attach attempts and retry waits one step per unsuccessful observation.
+// Startup can return after even a responsive holder's first attempt times out, so keep driving
+// until Live confirms its readoption. No background driver advances the clock after that point.
+func (f *awaitFixture) driveUntil(t *testing.T, what string, ready func() bool) {
 	t.Helper()
-	d := &attachDriver{t: t, fleet: fleet}
-	go d.run()
-	return d
-}
-
-// run moves the clock for each timer that is set, until stop.
-func (d *attachDriver) run() {
-	for {
-		d.fleet.AwaitAttachTimer(d.t, routingHostB)
-		d.mu.Lock()
-		if d.done {
-			d.mu.Unlock()
-			return
+	waittest.Until(t, nil, what, func() bool {
+		if ready() {
+			return true
 		}
-		d.fleet.AdvanceAttachClock(d.t, routingHostB, holder.AttachTimeout)
-		d.mu.Unlock()
-	}
-}
-
-// stop ends the driving: no move of the clock follows it.
-func (d *attachDriver) stop() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.done = true
+		f.fleet.AdvanceAttachClock(t, routingHostB, holder.AttachTimeout)
+		return false
+	})
 }
 
 // newAwaitFixture starts the fleet of hosts a and b, writes the hosts file that names b, and opens the store orreryd runs over.
@@ -172,10 +146,6 @@ func (f *awaitFixture) start(t *testing.T, drive bool) *sessionHost {
 	opts := f.options(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	logger := slog.New(slog.DiscardHandler)
-	var driver *attachDriver
-	if drive {
-		driver = driveAttachClock(t, f.fleet)
-	}
 	type started struct {
 		host *sessionHost
 		err  error
@@ -185,9 +155,18 @@ func (f *awaitFixture) start(t *testing.T, drive bool) *sessionHost {
 		host, err := startSessions(ctx, opts, awaitController, f.store, f.router, logger, f.getenv)
 		done <- started{host: host, err: err}
 	}()
-	res := <-done
-	if driver != nil {
-		driver.stop()
+	var res started
+	if drive {
+		f.driveUntil(t, "startup to return while holders withhold", func() bool {
+			select {
+			case res = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+	} else {
+		res = <-done
 	}
 	if res.err != nil {
 		cancel()
@@ -381,23 +360,28 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 	second := f.start(t, true)
 	m = second.manager
 
-	// orreryd's start returned while the holders withhold: each waiting session lists its wait, and the free one is live.
-	requireListed(t, f.path, m, waiting, "working")
-	requireListed(t, f.path, m, stopped, "done")
-	waittest.Until(t, nil, "free session "+free+" live while both other holders withhold their answers", func() bool {
-		return slices.Contains(m.Live(), free)
-	})
-	for _, id := range []string{waiting, stopped} {
-		if wait, _ := m.HolderWait(id); !wait.Waiting {
-			t.Fatalf("session %s no longer waiting when free session %s became live", id, free)
+	if !t.Run("free_session_before_release", func(t *testing.T) {
+		f.driveUntil(t, "free session "+free+" live while both holders withhold", func() bool {
+			return slices.Contains(m.Live(), free)
+		})
+		requireListed(t, f.path, m, waiting, "working")
+		requireListed(t, f.path, m, stopped, "done")
+		if !slices.Contains(m.Live(), free) {
+			t.Fatalf("free session %s not live while both other holders withhold their answers", free)
 		}
+		for _, id := range []string{waiting, stopped} {
+			if wait, _ := m.HolderWait(id); !wait.Waiting {
+				t.Fatalf("session %s no longer waiting when free session %s became live", id, free)
+			}
+			if got := f.holderOf(t, id).Holder; got != pids[id] {
+				t.Fatalf("holder of %s is process %d, want the withheld %d", id, got, pids[id])
+			}
+		}
+		t.Logf("free session %s live on %s with holders still withheld for %s (pid %d) and %s (pid %d)",
+			free, routingHostB, waiting, pids[waiting], stopped, pids[stopped])
+	}) {
+		return
 	}
-	t.Logf(
-		"free session %s is live after restart with both holders still withheld and sessions %s and %s still waiting",
-		free,
-		waiting,
-		stopped,
-	)
 
 	// An owner's message, a caller event and a cron fire to the waiting session start no holder, and record no failure.
 	launches := f.fleet.Deliveries(t, routingHostB, "launch")
@@ -447,11 +431,9 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 	if err := syscall.Kill(pids[waiting], syscall.SIGCONT); err != nil {
 		t.Fatalf("resume holder %d of %s: %v", pids[waiting], waiting, err)
 	}
-	driver := driveAttachClock(t, f.fleet)
-	waittest.Until(t, nil, "the waiting session live once its holder answers", func() bool {
+	f.driveUntil(t, "the waiting session live once its holder answers", func() bool {
 		return slices.Contains(m.Live(), waiting)
 	})
-	driver.stop()
 	waittest.Until(t, nil, "the wait of the released session cleared", func() bool {
 		return headlessRows(t, f.path)[waiting].Reason == ""
 	})
