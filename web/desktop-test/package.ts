@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright-core";
 import { appId } from "../src/desktop/contracts";
 import type { Scenario } from "./api";
@@ -58,9 +59,9 @@ const scenario: Scenario = {
     // Intercept Linux browser dispatch inside the disposable test profile.
     // No destination should reach the machine's real browser in a capture.
     const bin = mkdtempSync(join(tmpdir(), "browser-"));
-    const log = join(bin, "opened");
+    const log = join(bin, "xdg-open.log");
     writeFileSync(log, "");
-    writeFileSync(join(bin, "xdg-open"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "' + log + '"\n', { mode: 0o700 });
+    writeFileSync(join(bin, "xdg-open"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$0.log"\n', { mode: 0o700 });
     const path = process.env.PATH;
     process.env.PATH = bin + ":" + path;
     const { page } = await installed.launch("package");
@@ -76,9 +77,13 @@ const scenario: Scenario = {
     const preview = page.getByRole("link", { name: "Open preview" });
     await preview.waitFor();
     const beforeLink = page.url();
-    await page.exposeFunction("openedLinks", () => readFileSync(log, "utf8"));
-    const waitFor = (n: number) => page.waitForFunction(async count =>
-      (await (window as Window & { openedLinks(): Promise<string> }).openedLinks()).trim().split("\n").filter(Boolean).length >= count, n);
+    // The system opener runs outside the renderer. Wait for its output
+    // before sending the next gesture so the assertions observe dispatch order.
+    const waitFor = async (n: number) => {
+      const signal = AbortSignal.timeout(10000);
+      while (readFileSync(log, "utf8").split("\n").length <= n) await delay(20, undefined, {signal});
+    };
+    const expected = [url, second, url, ""].join("\n");
     await preview.evaluate(el => (el as HTMLElement).click());
     await preview.click();
     await waitFor(1);
@@ -86,7 +91,7 @@ const scenario: Scenario = {
     await waitFor(2);
     await preview.press("Enter");
     await waitFor(3);
-    assert("browser handoff", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
+    assert("browser handoff", readFileSync(log, "utf8") === expected &&
       page.url() === beforeLink && (await installed.windows()).length === 1 && await preview.isVisible());
 
     const navigations: string[] = [];
@@ -119,7 +124,7 @@ const scenario: Scenario = {
       frame.remove();
       return result;
     });
-    assert("foreign link refused", readFileSync(log, "utf8") === [url, second, url, ""].join("\n") &&
+    assert("foreign link refused", readFileSync(log, "utf8") === expected &&
       new URL(page.url()).origin === service.origin &&
       (await installed.windows()).length === 1 && await access(page) === 200);
     assert("foreign frame refused", refused && page.frames().length === 1 &&
