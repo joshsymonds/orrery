@@ -37,7 +37,9 @@ func (broker judgeBroker) SignalSnapshot(context.Context) (grants.SignalSnapshot
 
 func judgeFixture(count int) judgeBroker {
 	at := wardenTestTime()
-	script := "--password=hidden-value " + judgeCanary + strings.Repeat(" ; make build", 1024)
+	// Every command exceeds both the 160-byte argv preview and 240-byte notice.
+	// Keep the same long prefix in all 40/400 entries to catch unbounded output.
+	script := "--password=hidden-value " + judgeCanary + strings.Repeat(" ; make build", 128)
 	sample := &fleetv1.FleetSample{
 		Source:            "fixture-ssh",
 		Observed:          timestamppb.New(at),
@@ -186,9 +188,39 @@ func judgeStarts(t *testing.T, broker judgeBroker, fixture *guidanceFixture) []S
 	return starts
 }
 
-func judgeReads(steps *Steps, changed string) {
+// judgeScriptBytes is the length of every queued script: the 24-byte flag prefix,
+// the canary and 128 repetitions of the 13-byte suffix.
+const judgeScriptBytes = 1716
+
+// judgeLongBody returns the 72-line guidance body that JudgeBudgets gives every reader.
+func judgeLongBody() string {
+	return strings.Repeat("read the measured progress\n", 72)
+}
+
+// checkJudgeWorkload measures the queued fixture inputs and checks that each one
+// stays oversized after the reduction, then logs the measured workload.
+func checkJudgeWorkload(t *testing.T, broker judgeBroker, body string) {
+	t.Helper()
+	for i, wait := range broker.cut.Waiting {
+		if len(wait.Command) != 3 {
+			t.Fatalf("queued command %d has %d parts", i, len(wait.Command))
+		}
+		script := wait.Command[2]
+		if len(script) != judgeScriptBytes || len(script) <= 240 || !strings.Contains(script, judgeCanary) {
+			t.Fatalf("queued script %d is %d bytes, want oversized %d", i, len(script), judgeScriptBytes)
+		}
+	}
+	t.Logf(
+		"fleet fixture workload rows=%d script-bytes=%d guidance-body-bytes=%d",
+		len(broker.cut.Waiting),
+		len(broker.cut.Waiting[0].Command[2]),
+		len(body),
+	)
+}
+
+func judgeReads(steps *Steps, changed, body string) {
 	steps.readSources = func(_ context.Context, _ hostexec.Host, dir string, _ time.Duration) (guidanceRead, error) {
-		text := "Keep room for " + dir + ". " + judgeCanary + "\n" + strings.Repeat("read the measured progress\n", 72)
+		text := "Keep room for " + dir + ". " + judgeCanary + "\n" + body
 		if dir == changed {
 			text = "Revised priority\n" + text
 		}
@@ -217,8 +249,10 @@ func checkJudgeBytes(t *testing.T, text string, maxBytes int, parts ...string) {
 func TestFleetR5_JudgeBudgets(t *testing.T) {
 	for _, count := range []int{40, 400} {
 		fixture := newGuidanceFixture(t)
-		judgeReads(fixture.steps, "")
+		body := judgeLongBody()
+		judgeReads(fixture.steps, "", body)
 		broker := judgeFixture(count)
+		checkJudgeWorkload(t, broker, body)
 		for _, start := range judgeStarts(t, broker, fixture) {
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
 			next := `warden_board {"request":"rq-005"}`
@@ -226,6 +260,7 @@ func TestFleetR5_JudgeBudgets(t *testing.T) {
 				t,
 				prompt,
 				33<<10,
+				body,
 				"2026-12-12",
 				"The work should always go to warden: warden should rule whether something is in or out.",
 				"2026-12-11",
@@ -289,13 +324,14 @@ func TestFleetR5_JudgeBudgets(t *testing.T) {
 func TestFleetR5_GuidanceAndNotices(t *testing.T) {
 	for _, count := range []int{40, 400} {
 		broker := judgeFixture(count)
+		checkJudgeWorkload(t, broker, "")
 		wakes := &guidanceWakes{}
 		fixture := newGuidanceWakeFixture(t, wakes)
 
 		start := judgeStarts(t, broker, fixture)[1]
 		changed := broker.cut.Waiting[count-1].Repository
 		for _, revision := range []string{"", changed, changed} {
-			judgeReads(fixture.steps, revision)
+			judgeReads(fixture.steps, revision, "")
 			prompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
 			if strings.Contains(prompt, changed) {
 				t.Fatal("expected last project outside preview")
@@ -303,6 +339,9 @@ func TestFleetR5_GuidanceAndNotices(t *testing.T) {
 		}
 		start.Guidance.Wake = "owner guidance changed in " + changed + "/.git"
 		changedPrompt := fixture.steps.withGuidance(t.Context(), "box", hostexec.NewLocal(), start).Prompt
+		if strings.Contains(changedPrompt, "read the measured progress") {
+			t.Fatal("guidance filler reached a reader that should carry no body")
+		}
 		checkJudgeBytes(t, changedPrompt, 33<<10, "From "+changed+" on box:", "Revised priority")
 		got := wakes.got()
 		if len(got) != 1 || got[0].repository != changed+"/.git" || got[0].host != "box" {
