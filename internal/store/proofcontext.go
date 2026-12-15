@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -97,7 +99,7 @@ func (f *contextFacts) projectRecord(ctx context.Context, view *proofView, row p
 		return nil
 	}
 	if record.GetObligation() != nil && slices.Contains([]string{"comparisons", contextGates}, section) {
-		if err := f.project(ctx, view, consumer, section); err != nil {
+		if err := f.project(ctx, view, consumer, section, record.Id); err != nil {
 			return err
 		}
 	}
@@ -123,7 +125,7 @@ func (f *contextFacts) measure(
 		if !proto.Equal(consumer.Scope, record.Scope) {
 			return proof.ErrForbidden
 		}
-		if err := f.project(ctx, view, consumer, contextHistory); err != nil {
+		if err := f.project(ctx, view, consumer, contextHistory, record.Id); err != nil {
 			return err
 		}
 	}
@@ -211,7 +213,12 @@ func (view *proofView) contextSlice(
 	return page, nil
 }
 
-func (f *contextFacts) project(ctx context.Context, view *proofView, consumer *proofConsumer, section string) error {
+func (f *contextFacts) project(
+	ctx context.Context,
+	view *proofView,
+	consumer *proofConsumer,
+	section, recordID string,
+) error {
 	graph := &f.graph
 	graph.in.Scope = consumer.Scope
 	delivery, err := readDelivery(ctx, view.tx, &v1.DeliveryGetRequest{Change: consumer.Scope.Change})
@@ -219,11 +226,9 @@ func (f *contextFacts) project(ctx context.Context, view *proofView, consumer *p
 		return err
 	}
 	graph.delivery = delivery
-	if authorityErr := graph.authority(ctx); authorityErr != nil {
-		return authorityErr
-	}
-	if consumerErr := graph.consumer(ctx, consumer); consumerErr != nil {
-		return consumerErr
+	graph.owner = nil
+	if authErr := graph.contextAuthority(ctx, consumer, recordID); authErr != nil {
+		return authErr
 	}
 	epic, err := readEpic(ctx, view.q, consumer.Scope.Change)
 	if err != nil {
@@ -521,4 +526,101 @@ func deliveryEntry(item *v1.DeliveryProof, key *proofRevisionKey, snapshot strin
 		entry.RelatedKeys = []string{fmt.Sprintf("legacy:%X:%X", item.Run, item.Requirement)}
 	}
 	return entry
+}
+
+// contextAuthority runs after the reader has authorized the record. A live
+// composition can be ahead of the epic candidate. Only its own registered
+// write may use the stage's authority for inspection.
+func (g *proofGraph) contextAuthority(ctx context.Context, c *proofConsumer, id string) error {
+	err := g.authority(ctx)
+	if err == nil {
+		err = g.consumer(ctx, c)
+	}
+	if !errors.Is(err, proof.ErrStale) && !errors.Is(err, proof.ErrForbidden) {
+		return err
+	}
+	var write string
+	if lookup := g.tx.QueryRowContext(ctx, `SELECT w.write_id FROM proof_records r JOIN proof_writes w ON r.write_seq=w.seq WHERE r.id=? AND w.change_id=?`, id, c.Scope.Change).
+		Scan(&write); lookup != nil {
+		return err
+	}
+	path, ok := strings.CutPrefix(write, stageWritePrefix)
+	if !ok {
+		return err
+	}
+	stage, _, _ := strings.Cut(path, "/")
+	owner, lookup := g.contextOwner(ctx, c.Scope, stage)
+	if lookup != nil {
+		return lookup
+	}
+	g.owner = owner
+	if check := g.authority(ctx); check != nil {
+		return check
+	}
+	if check := g.checkBinding(false); check != nil {
+		return check
+	}
+	if check := g.liveOwner(ctx); check != nil {
+		return check
+	}
+	if check := g.registration(ctx, false); check != nil {
+		return check
+	}
+	return g.consumer(ctx, c)
+}
+
+func (g *proofGraph) contextOwner(ctx context.Context, scope *proofScope, stage string) (owner *stageOwner, err error) {
+	epic, err := g.q.GetEpic(ctx, scope.Change)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	if err = g.loadPolicy(ctx, epic.Host); err != nil {
+		return nil, err
+	}
+	if g.policy == nil {
+		return nil, proof.ErrStale
+	}
+	policy, err := g.policy.Policy(&g.pin)
+	if err != nil {
+		return nil, fmt.Errorf("context policy: %w", err)
+	}
+	rows, err := g.tx.QueryContext(
+		ctx,
+		`SELECT identity_json FROM proof_activations WHERE change_id=? AND candidate=? AND retired_reason IS NULL`,
+		scope.Change,
+		scope.Candidate,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("context registration: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var data []byte
+		if scanErr := rows.Scan(&data); scanErr != nil {
+			return nil, fmt.Errorf("context activation: %w", scanErr)
+		}
+		var spec proof.ActivationSpec
+		if json.Unmarshal(data, &spec) != nil {
+			return nil, proof.ErrIntegrity
+		}
+		a, freezeErr := proof.FreezeActivation(spec)
+		if freezeErr != nil {
+			return nil, proof.ErrIntegrity
+		}
+		for _, binding := range policy.Bindings {
+			key := proof.StageKey{Activation: a, Stage: binding.Stage, Gate: binding.Gate}
+			if key.Key() != stage {
+				continue
+			}
+			candidate := &stageOwner{key: key, spec: spec}
+			if !proto.Equal(candidate.scope(), scope) {
+				return nil, proof.ErrForbidden
+			}
+			return candidate, nil
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("context registrations: %w", err)
+	}
+	return nil, proof.ErrStale
 }

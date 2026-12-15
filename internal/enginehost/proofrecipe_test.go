@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -441,5 +443,45 @@ func runInteraction(
 	obs := &v1.ProofRecord_Observation{AttemptId: x.req.AttemptID, Coverage: &v1.ProofRecord_Coverage{}}
 	if err = check.projectObservation(ctx, obs); err != nil || len(obs.Members) != 1 || obs.Members[0].State != want {
 		t.Fatalf("interaction %v: %v", obs, err)
+	}
+}
+
+func TestInventoryDiscovery(t *testing.T) {
+	env := "GOFLAGS="
+	project, req := reducedProject(t, &env)
+	auth := proof.RunAuthority{
+		Isolation: req.Receiver.Scope.Repository,
+		Access: proof.Access{
+			Principal:  proof.Principal{Kind: "session", ID: "reader"},
+			Authorizer: &physicalFixture{},
+		},
+	}
+	sandbox := project.Sandbox
+	calls := 0
+	project.Sandbox = func(pin proof.Pin, root, artifacts string) ([]string, error) {
+		calls++
+		return sandbox(pin, root, artifacts)
+	}
+	project.inventory = make(discoveryResults)
+	resolve := func() *v1.ProofRecord_Manifest {
+		result, err := project.Resolve(t.Context(), auth, req)
+		if err != nil || !proto.Equal(result.Receiver, req.Receiver) {
+			t.Fatal(result, err)
+		}
+		return result.Actual
+	}
+	first := resolve()
+	first.Digest = "tampered"
+	req.Receiver.ConsumerId += "second"
+	if resolve().Digest == first.Digest || calls != 1 {
+		t.Fatalf("shared mutable result or repeated discovery: %d", calls)
+	}
+	req.Receiver.Scope.Base = req.Receiver.Scope.Candidate
+	req.Requested.Coverage.Basis = req.Receiver.Scope.Base
+	resolve()
+	project.inventory = make(discoveryResults)
+	resolve()
+	if calls != 3 {
+		t.Fatalf("stale discovery across base or snapshot: %d", calls)
 	}
 }

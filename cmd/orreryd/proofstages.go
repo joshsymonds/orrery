@@ -50,6 +50,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
+	driver.Inventory = func() proof.StageDiscovery { return &enginehost.RecipeInventory{Prepare: service.prepareProject} }
 	service.driver = driver
 	service.StageDecisions, service.StageScheduling = driver, driver
 }
@@ -308,6 +309,22 @@ func (p *productionStages) project(
 	key proof.StageKey,
 	in proof.InputRequest,
 ) (enginehost.ProjectRecipes, error) {
+	project, err := p.prepareProject(ctx, auth, key, in)
+	if err != nil {
+		return project, err
+	}
+	if isolateErr := project.Isolate(ctx); isolateErr != nil {
+		return project, fmt.Errorf("recipe isolation: %w", isolateErr)
+	}
+	return project, nil
+}
+
+func (p *productionStages) prepareProject(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (enginehost.ProjectRecipes, error) {
 	var project enginehost.ProjectRecipes
 	var spec proof.ActivationSpec
 	if key.Key() == "" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil ||
@@ -327,9 +344,6 @@ func (p *productionStages) project(
 	project = enginehost.ProjectRecipes{Hosts: p.hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
-	}
-	if isolateErr := project.Isolate(ctx); isolateErr != nil {
-		return project, fmt.Errorf("recipe isolation: %w", isolateErr)
 	}
 	return project, nil
 }
@@ -892,4 +906,19 @@ func (p *productionStages) solutionClaims(
 		}
 	}
 	return claims, limit, nil
+}
+
+func (p *productionStages) DecideSelections(ctx context.Context, js []proof.Judgment) ([]*proof.Record, error) {
+	if len(js) == 0 {
+		return nil, proof.ErrInvalid
+	}
+	m, err := p.model(js[0].Request.GetScope(), js[0].Request.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	records, err := m.DecideSelections(ctx, js)
+	if err != nil {
+		return nil, fmt.Errorf("proof selection: %w", err)
+	}
+	return records, nil
 }

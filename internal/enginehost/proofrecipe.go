@@ -31,6 +31,7 @@ const (
 // Sandbox runs the reviewed argv from the immutable pin, isolating child
 // commands from the exchange files. It must support the selected host.
 type ProjectRecipes struct {
+	inventory    discoveryResults
 	Isolation    *proof.ChildIsolation
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
@@ -211,7 +212,31 @@ func (project *ProjectRecipes) discover(
 	return resolved, exchange, nil
 }
 
-func (exchange *projectExchange) inspect(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
+// discoveryResults lives only during one serial inventory build. InspectInputs
+// still validates and stamps every receiver. Execution always measures afresh.
+type discoveryResults map[[32]byte]*v1.ProofRecord_Manifest
+
+func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_Manifest, error) {
+	cache := exchange.project.inventory
+	if cache == nil || len(exchange.req.Manifest.RequestedOverlays) > 0 {
+		return exchange.measure(ctx)
+	}
+	data, err := json.Marshal(exchange.req)
+	if err != nil {
+		return nil, fmt.Errorf("inventory recipe: %w", err)
+	}
+	digest := sha256.Sum256(data)
+	if stored := cache[digest]; stored != nil {
+		return proto.CloneOf(stored), nil
+	}
+	actual, err := exchange.measure(ctx)
+	if err == nil {
+		cache[digest] = proto.CloneOf(actual)
+	}
+	return actual, err
+}
+
+func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
 	project := exchange.project
 	host, err := project.reviewedHost(ctx)
 	if err != nil {
@@ -895,4 +920,38 @@ func (exchange *projectExchange) measuredFailure(report *v1.ProofRecord_Observat
 		len(
 			report.Coverage.Gaps,
 		) == 1 && report.Coverage.Gaps[0] == report.Members[0].Name+": "+report.Members[0].Reason
+}
+
+// RecipeInventory shares the isolation probe and identical measurements within
+// a single binding. Prepare still checks the pin and binds each claim.
+type RecipeInventory struct {
+	Prepare func(context.Context, proof.RunAuthority, proof.StageKey, proof.InputRequest) (ProjectRecipes, error)
+	first   *ProjectRecipes
+}
+
+// DiscoverStage validates the receiver before looking up a shared measurement.
+func (inv *RecipeInventory) DiscoverStage(
+	ctx context.Context,
+	a proof.RunAuthority,
+	key proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	project, err := inv.Prepare(ctx, a, key, in)
+	if err != nil {
+		return proof.ResolvedInputs{}, err
+	}
+	if inv.first == nil {
+		if err := project.Isolate(ctx); err != nil {
+			return proof.ResolvedInputs{}, err
+		}
+		project.inventory = make(discoveryResults)
+		inv.first = &project
+	} else {
+		prev := inv.first
+		if prev.Stage != key || prev.Pin.SHA256 != project.Pin.SHA256 || prev.Pin.Host != project.Pin.Host {
+			return proof.ResolvedInputs{}, proof.ErrStale
+		}
+		project.Isolation, project.Sandbox, project.inventory = prev.Isolation, prev.Sandbox, prev.inventory
+	}
+	return project.DiscoverStage(ctx, a, key, in)
 }
