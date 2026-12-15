@@ -192,7 +192,7 @@ func newServiceMux(cfg ServeConfig, relay bool) *http.ServeMux {
 		&stepService{steps: cfg.Steps},
 		opts...)
 	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
-		&poolService{pools: cfg.Pools, relay: relay, callerHost: cfg.CallerHost}, opts...)
+		newPoolService(cfg, relay), opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
 		&evidenceService{
 			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
