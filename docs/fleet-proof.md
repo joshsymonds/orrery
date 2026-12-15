@@ -495,3 +495,34 @@ three checks consume them independently. Any missing source, stale fact or misma
 `performExercise` runs the selection, quote and arrival checks in that order, then one effect. The ordinary producer and
 broker interfaces are unchanged. Without exercise support, `ProofInstallation` construction and ordinary scheduling are
 unchanged.
+
+## Spot offering quote before launch
+
+`spotAuthority.Quote` reads the price of one exact offering before an instance exists. It is read-only: its launcher
+calls are the occupancy read and one offering read, and it never launches, retires or buys.
+
+- **Selection provenance.** The caller names one offering: instance type, region and zone. The approved
+  `ExerciseSelection` must be sealed and must list that instance type and its region and zone, or refuse. The quote
+  carries the selection's deployment provenance and seal so the later occurrence and generation binding can check them.
+  The planner chooses the offering; a fallback type is accepted when the approved selection lists it.
+- **Authorized launcher class.** The class must be the operation launcher named by the private installation. The
+  reply must name that class, the requested region and zone, and the requested instance type.
+- **Vacancy and budget.** The quote is taken only while the class has no unterminated instance, and the monthly
+  `ec2-fleet` budget must match the configured budget and have a positive remaining balance. Both come from the same
+  authenticated occupancy read as the rest of the spot authority.
+- **Freshness.** Both reads share one window of `MaxAge` from the occupancy read's start. A reply after the window's
+  `ValidUntil`, or a failed or canceled read, refuses. The price's market timestamp is recorded as `PriceAt` for
+  evidence, not as a freshness bound, because the price history only emits rows when the price changes.
+- **Price.** The quote is the Linux/UNIX spot market rate, `HourlyUSD`. It is not billing. A launch that wants actual
+  cost reads the billing observation, which stays separate. The price must be exactly one value at the latest market
+  timestamp for the zone, positive and finite, and not above the approved hourly limit.
+- **Missing and ambiguous evidence.** Refused, each with its reason: no offering in the zone, more than one offering, no
+  price, more than one price at the latest timestamp, a price that is not a positive finite number, a missing or invalid
+  timestamp, and an occupied class.
+- **Restricted output.** The launcher script reduces the AWS replies to the class, requested offering, offering count,
+  price timestamp and distinct prices at the latest timestamp. No credentials, command diagnostics or other tags leave
+  the launcher.
+- **Permissions.** The script calls `ec2:DescribeInstanceTypeOfferings` and `ec2:DescribeSpotPriceHistory` through the
+  launcher's existing read credentials. The launcher's IAM must allow `ec2:DescribeInstanceTypeOfferings` for the
+  offering check. This quote does not widen authority; if that permission is absent the offering read fails and the
+  quote refuses.
