@@ -40,7 +40,7 @@ type ExercisePorts struct {
 	Now func() time.Time
 }
 
-var errExerciseRefused = errors.New("activity exclusion unavailable for this target")
+var errExclusionUnavailable = errors.New("activity exclusion unavailable for this target")
 
 // Fence returns the existing ProofOperatorFence with exclusion held around its
 // callback. It refuses missing ports and does not touch either of them.
@@ -55,7 +55,7 @@ func (p ExercisePorts) Fence() (enginehost.ProofOperatorFence, error) {
 	) error {
 		want, ok := enginehost.ProofActivityIdentity(target)
 		if !ok || callback == nil {
-			return errExerciseRefused
+			return errExclusionUnavailable
 		}
 		return p.Operator(ctx, target, func(read enginehost.ProofOperatorRead) error {
 			lease, err := p.acquire(ctx, want)
