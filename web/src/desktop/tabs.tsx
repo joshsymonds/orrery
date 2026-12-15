@@ -164,15 +164,28 @@ export interface StripProps extends DesktopSession {
   controls: Controls;
   windows: WindowState[];
   views: ViewContext[];
+  navigation?: Partial<Pick<History, "back" | "forward">>;
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, bridge, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, labels = renderLabelControls }: StripProps) {
   const [popup, show] = useState("");
   const [query, search] = useState("");
   const [undo, setUndo] = useState("");
   const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<{tab: string; token: string} | null>(null);
+  // Wayland can report the last in-window coordinates on dragend.
+  const outside = useRef(false);
+  useLayoutEffect(() => {
+    const enter = () => { outside.current = false; };
+    const leave = (event: DragEvent) => { if (!event.relatedTarget) outside.current = true; };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragleave", leave);
+    return () => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragleave", leave);
+    };
+  }, []);
   const channel = useRef<BroadcastChannel>();
   const menu = w.tabs.find(t => t.id === popup);
   const open = (name: string) => { search(""); show(name); };
@@ -213,13 +226,14 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
       title={label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
+        outside.current = false;
         drag.current = {tab:tab.id, token:uid()};
         e.dataTransfer!.effectAllowed = "move";
         e.dataTransfer!.setData(dragType, JSON.stringify(drag.current));
       }}
       onDragEnd={e => {
         if (e.dataTransfer?.dropEffect === "none" && drag.current &&
-          (e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
+          (outside.current || e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
           drag.current = null;
           void controls.move(tab.id);
         }
@@ -263,6 +277,8 @@ export function DesktopTabs({ app, window: w, controls, windows, views, bridge, 
       win.tabs.splice(target < 0 ? win.tabs.length : target, 0, moving);
     });
   }}>
+    {navigation && <button aria-label="Go back" disabled={!navigation.back} onClick={navigation.back}>←</button>}
+    {navigation && <button aria-label="Go forward" disabled={!navigation.forward} onClick={navigation.forward}>→</button>}
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{w.tabs.filter(t => w.pins.includes(t.id)).map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{w.tabs.filter(t => !w.pins.includes(t.id)).map(item)}</div>
     <button aria-label="New tab" onClick={() => open("new")}><Icon name="plus" /></button>
