@@ -56,15 +56,16 @@ type Requirement struct {
 // is never always, since it is never a Done gate. Starting is the amount of cores, memory, GPUs and video memory the gate
 // declares it starts with, zero in each amount it does not declare; an agent gate declares none.
 type Gate struct {
-	Name       string
-	Argv       []string
-	Limit      time.Duration
-	Needs      []Need
-	Agent      string
-	Assertions []Assertion
-	Always     bool
-	Note       string
-	Starting   Requirement
+	Name           string
+	Argv           []string
+	Limit          time.Duration
+	Needs          []Need
+	NeedProvenance NeedProvenance `json:"-"`
+	Agent          string
+	Assertions     []Assertion
+	Always         bool
+	Note           string
+	Starting       Requirement
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -279,6 +280,7 @@ func toArgvGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
 	}
 	return Gate{
 		Name: name, Argv: raw.Argv, Limit: limit, Needs: needs, Always: raw.Always, Note: note, Starting: starting,
+		NeedProvenance: needProvenance(!md.IsDefined(sectionGates, name, keyNeeds)),
 	}, nil
 }
 

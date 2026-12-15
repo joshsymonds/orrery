@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -64,8 +65,10 @@ type StepVerdict struct {
 
 // StepNeed is one pool hold a gate needs: Count members of Pool.
 type StepNeed struct {
-	Pool  string `json:"pool"`
-	Count int    `json:"count"`
+	// Provenance is optional so old rows and explicit holds keep their JSON.
+	Provenance gates.NeedProvenance `json:"provenance,omitempty"`
+	Pool       string               `json:"pool"`
+	Count      int                  `json:"count"`
 }
 
 // PromptSection is one section of a step's prompt and the bytes it takes up.

@@ -67,7 +67,8 @@ func defineArgv(def Definition) (Gate, error) {
 	}
 	return Gate{
 		Name: def.Name, Argv: def.Argv, Limit: duration, Needs: checked, Always: def.Always,
-		Note: strings.TrimSpace(def.Note), Starting: starting,
+		NeedProvenance: needProvenance(len(def.Needs) == 0),
+		Note:           strings.TrimSpace(def.Note), Starting: starting,
 	}, nil
 }
 

@@ -83,10 +83,11 @@ func TestResolveFindsProjectOnlyGateFromProjectFile(t *testing.T) {
 	}
 	want := Resolved{
 		Gate: Gate{
-			Name:  "beta",
-			Argv:  []string{"/opt/tools/beta"},
-			Limit: 60 * time.Second,
-			Needs: []Need{{Pool: "gate", Count: 1}},
+			Name:           "beta",
+			Argv:           []string{"/opt/tools/beta"},
+			Limit:          60 * time.Second,
+			Needs:          []Need{{Pool: "gate", Count: 1}},
+			NeedProvenance: ImplicitDefault,
 		},
 		Source: SourceProject,
 		File:   pf,
@@ -225,10 +226,11 @@ func TestResolveFromGatesFileDoesNotDiscover(t *testing.T) {
 // betaGate is the gate projectBeta defines.
 func betaGate() Gate {
 	return Gate{
-		Name:  "beta",
-		Argv:  []string{"/opt/tools/beta"},
-		Limit: 60 * time.Second,
-		Needs: []Need{{Pool: "gate", Count: 1}},
+		Name:           "beta",
+		Argv:           []string{"/opt/tools/beta"},
+		Limit:          60 * time.Second,
+		Needs:          []Need{{Pool: "gate", Count: 1}},
+		NeedProvenance: ImplicitDefault,
 	}
 }
 
