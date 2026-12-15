@@ -182,6 +182,7 @@ func TestOrchestratorDecidesAgainstTheOwnersBaseline(t *testing.T) {
 	t.Parallel()
 	for _, phrase := range []string{
 		"2026-12-12", "plan_get", "ownerBody", "pendingSeq", "plan_decide", "cumulative",
+		"first safe use", "afterRelease", "parallel",
 		"meaningfully changed or threatened", "wildly out of scope", "plan set to acceptedPlan and no version",
 		`{"id":"repo/ui"}`, "plan_decide revise", "updated Change specification", "neither change_amend nor amend_evidence",
 	} {
