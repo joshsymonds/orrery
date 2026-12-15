@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettransport"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -525,4 +527,32 @@ func (installation Installation) preparation() fleet.Diagnostic {
 		}
 	}
 	return finding
+}
+
+// InstalledTools measures the system inventory on the same machine and boot
+// as the protected installation. A tool digest grants no project access.
+func (p ProbePolicy) InstalledTools(
+	ctx context.Context,
+	facts InstallationFacts,
+	read func(context.Context, hostexec.CommandCall) ([]byte, error),
+) ([]ToolPin, error) {
+	raw, err := read(ctx, probeCall(inventoryMode))
+	var data report
+	if err != nil || json.Unmarshal(raw, &data) != nil || strings.TrimSpace(data.Machine) != facts.Machine ||
+		strings.TrimSpace(data.Boot) != facts.Boot ||
+		data.Sample == "" {
+		return nil, errors.New("changed installation tool inventory")
+	}
+	now, observed := p.Now(), time.Unix(0, data.Observed)
+	if now.Before(observed) || !now.Before(observed.Add(p.MaxAge)) || !now.Before(facts.ValidUntil) {
+		return nil, errors.New("stale installation tool inventory")
+	}
+	var result []ToolPin
+	for _, name := range slices.Sorted(maps.Keys(data.Tools)) {
+		if name == "" || !validDigest(data.Tools[name]) {
+			return nil, errors.New("invalid installation tool")
+		}
+		result = append(result, ToolPin{Name: name, SHA256: data.Tools[name]})
+	}
+	return result, nil
 }

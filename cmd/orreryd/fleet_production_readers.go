@@ -39,6 +39,7 @@ type ProductionConnections struct {
 	Spot       func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
+	Release         func(context.Context) (fleetinstall.RuntimeRelease, error)
 	Authority       ProofInputs
 	Exercise        func(context.Context, ControllerState, InstalledServices) (ProofServicePorts, error)
 }
@@ -52,15 +53,18 @@ type servicePolicy fleetinstall.ServicePolicy
 type approvedOccurrence = fleetinstall.ApprovedOccurrence
 
 type productionReaders struct {
-	sessions    spotSessions
-	state       ControllerState
-	connections ProductionConnections
-	root        string
-	accepted    acceptedRelease
-	runtime     fleetinstall.RuntimeReader
-	fixed       map[string]FixedService
-	builders    map[string]fleetinstall.DeploymentPorts
-	spot        SpotInstallation
+	sessions      spotSessions
+	state         ControllerState
+	connections   ProductionConnections
+	root          string
+	accepted      acceptedRelease
+	generation    fleetinstall.DeploymentID
+	authority     fleetinstall.StartupSources
+	registrations map[string]*fixedRegistration
+	runtime       fleetinstall.RuntimeReader
+	fixed         map[string]FixedService
+	builders      map[string]fleetinstall.DeploymentPorts
+	spot          SpotInstallation
 }
 
 func protectedRecord(root, name string, dst any) (string, error) {
@@ -84,6 +88,20 @@ func protectedRecord(root, name string, dst any) (string, error) {
 }
 
 func (p *productionReaders) release(ctx context.Context) (fleetinstall.RuntimeRelease, error) {
+	if p.generation.Generation != "" {
+		id, err := fleetinstall.Published(p.root, "policy.json")
+		if err != nil || id != p.generation {
+			return fleetinstall.RuntimeRelease{}, fleetinstall.ErrApprovalStale
+		}
+		live, readErr := p.authority.Current(ctx)
+		if readErr != nil || live != id {
+			return fleetinstall.RuntimeRelease{}, fleetinstall.ErrApprovalStale
+		}
+		source, err := p.connections.Release(ctx)
+		if err != nil || source != p.accepted.Runtime || p.accepted.PolicySHA256 != id.PolicySHA256 {
+			return fleetinstall.RuntimeRelease{}, fleetinstall.ErrApprovalStale
+		}
+	}
 	var current acceptedRelease
 	if _, err := protectedRecord(
 		p.root,
@@ -161,6 +179,19 @@ func (p *productionReaders) configured(ep fleetinventory.Endpoint) bool {
 }
 
 func (p *productionReaders) channel(ctx context.Context, ep *fleetinventory.Endpoint) error {
+	if r := p.registrations[ep.Host.Name]; r != nil {
+		fixed, ok := p.fixed[ep.Host.Name]
+		if !ok || !r.ready.Load() || !p.configured(*ep) {
+			return fleetinstall.ErrApprovalAbsent
+		}
+		client := p.state.Relay.Worker(fixed.Peer)
+		live, ok := client.Peer()
+		if !ok || !fleetinventory.SameBinding(ep.Host, live) {
+			return fleetinstall.ErrApprovalPeer
+		}
+		ep.Channel = client
+		return nil
+	}
 	if p.connections.Channel == nil || !p.configured(*ep) {
 		return errors.New("configured host channel unavailable")
 	}
@@ -222,25 +253,41 @@ func (policy servicePolicy) binding(site deployedSite) fleetinstall.FixedBinding
 
 func (p *productionReaders) peer(binding fleetinstall.FixedBinding) hostrelay.FixedPeer {
 	return hostrelay.FixedPeer{Binding: binding, Current: func(ctx context.Context) (fleetinstall.FixedBinding, error) {
-		if _, err := p.runtime.Verify(ctx, p.accepted.Runtime.Commit); err != nil {
-			return fleetinstall.FixedBinding{}, fmt.Errorf("verify fixed deployment: %w", err)
-		}
-		policy, err := p.policy(ctx, p.accepted.Runtime.Commit)
-		if err != nil {
-			return fleetinstall.FixedBinding{}, err
-		}
-		controller, err := p.state.Hosts.Host(p.state.Controller)
-		if err != nil || !sameMachine(ctx, controller, policy.Controller) {
-			return fleetinstall.FixedBinding{}, errors.New("controller machine changed")
-		}
-		for _, site := range policy.Sites {
-			current := policy.binding(site)
-			if binding.Matches(current) && p.channel(ctx, &site.Endpoint) == nil {
-				return current, nil
-			}
-		}
-		return fleetinstall.FixedBinding{}, fleet.ErrStaleRuling
+		return p.currentPeer(ctx, binding)
 	}}
+}
+
+func (p *productionReaders) currentPeer(
+	ctx context.Context,
+	binding fleetinstall.FixedBinding,
+) (fleetinstall.FixedBinding, error) {
+	if _, err := p.runtime.Verify(ctx, p.accepted.Runtime.Commit); err != nil {
+		return fleetinstall.FixedBinding{}, fmt.Errorf("verify fixed deployment: %w", err)
+	}
+	policy, err := p.policy(ctx, p.accepted.Runtime.Commit)
+	if err != nil {
+		return fleetinstall.FixedBinding{}, err
+	}
+	controller, err := p.state.Hosts.Host(p.state.Controller)
+	if err != nil || !sameMachine(ctx, controller, policy.Controller) {
+		return fleetinstall.FixedBinding{}, errors.New("controller machine changed")
+	}
+	for _, site := range policy.Sites {
+		current := policy.binding(site)
+		if !binding.Matches(current) {
+			continue
+		}
+		if r := p.registrations[binding.Worker.Name]; r != nil {
+			if !r.ready.Load() || !p.configured(site.Endpoint) {
+				return fleetinstall.FixedBinding{}, fleetinstall.ErrApprovalAbsent
+			}
+			return current, nil
+		}
+		if p.channel(ctx, &site.Endpoint) == nil {
+			return current, nil
+		}
+	}
+	return fleetinstall.FixedBinding{}, fleet.ErrStaleRuling
 }
 
 func (p *productionReaders) register(
@@ -248,7 +295,7 @@ func (p *productionReaders) register(
 	relay *hostrelay.Relay,
 	peer hostrelay.FixedPeer,
 ) (FixedService, error) {
-	if p.connections.Register == nil || p.connections.Channel == nil {
+	if p.connections.Register == nil || p.connections.Channel == nil && p.registrations == nil {
 		return FixedService{}, errors.New("missing fixed observation client")
 	}
 	service, err := p.connections.Register(ctx, relay, peer)
@@ -265,18 +312,31 @@ func (p *productionReaders) register(
 	reader.Controller = p.state.Controller
 	reader.Now = p.state.Clock.Now
 	reader.Deployment = func(name string) (fleetinstall.Deployment, error) {
-		var policy servicePolicy
-		digest, readErr := protectedRecord(p.root, "policy.json", &policy)
-		if readErr == nil && digest == p.accepted.PolicySHA256 && name == peer.Binding.Worker.Name {
-			for _, site := range policy.Sites {
-				if site.Endpoint.Host.Name == name && policy.binding(site).Matches(peer.Binding) {
-					return site.Measurement, nil
-				}
-			}
-		}
-		return fleetinstall.Deployment{}, fleet.ErrStaleRuling
+		return p.fixedDeployment(ctx, peer, name)
 	}
 	return service, nil
+}
+
+func (p *productionReaders) fixedDeployment(
+	ctx context.Context,
+	peer hostrelay.FixedPeer,
+	name string,
+) (fleetinstall.Deployment, error) {
+	if p.registrations != nil {
+		if _, err := peer.Current(ctx); err != nil {
+			return fleetinstall.Deployment{}, fleet.ErrStaleRuling
+		}
+	}
+	var policy servicePolicy
+	digest, readErr := protectedRecord(p.root, "policy.json", &policy)
+	if readErr == nil && digest == p.accepted.PolicySHA256 && name == peer.Binding.Worker.Name {
+		for _, site := range policy.Sites {
+			if site.Endpoint.Host.Name == name && policy.binding(site).Matches(peer.Binding) {
+				return site.Measurement, nil
+			}
+		}
+	}
+	return fleetinstall.Deployment{}, fleet.ErrStaleRuling
 }
 
 func (p *productionReaders) endpoint(
@@ -450,9 +510,6 @@ func productionController(
 		connections: connections,
 		root:        filepath.Join(state.StateDir, "fleet-authority"),
 	}
-	if _, err := protectedRecord(readers.root, "release.json", &readers.accepted); err != nil {
-		return ControllerServices{}, fmt.Errorf("read verified fleet release: %w", err)
-	}
 	readers.runtime = fleetinstall.RuntimeReader{
 		Release: readers.release,
 		Deployment: func(context.Context) (string, error) {
@@ -463,8 +520,12 @@ func productionController(
 			return filepath.Dir(filepath.Dir(path)), nil
 		},
 	}
+	unavailable, err := readers.openInstallation(ctx)
+	if err != nil {
+		return ControllerServices{}, err
+	}
 	readers.sessions.lifetime = func() context.Context { return ctx }
-	connections = withServiceDefaults(readers, connections)
+	connections = withServiceDefaults(readers, readers.connections)
 	out, err := NewControllerServices(
 		ctx,
 		state,
@@ -477,6 +538,9 @@ func productionController(
 	)
 	if err != nil {
 		return ControllerServices{}, err
+	}
+	for key, failure := range unavailable {
+		out.Unavailable[key] = failure
 	}
 	readers.fixed = out.Fixed
 	readers.builders = out.Tools
@@ -512,4 +576,22 @@ func withServiceDefaults(readers *productionReaders, connections ProductionConne
 		}
 	}
 	return connections
+}
+
+func (p *productionReaders) openInstallation(ctx context.Context) (map[string]error, error) {
+	_, sealErr := os.Lstat(filepath.Join(p.root, "generation.json"))
+	_, legacyErr := os.Lstat(filepath.Join(p.root, "release.json"))
+	if p.connections.Release == nil && os.IsNotExist(sealErr) && legacyErr == nil {
+		if _, err := protectedRecord(p.root, "release.json", &p.accepted); err != nil {
+			return nil, fmt.Errorf("read verified fleet release: %w", err)
+		}
+		return map[string]error{}, nil
+	}
+	if p.connections.Release == nil {
+		p.connections.Release = fleetinstall.InstalledRelease
+	}
+	if p.connections.Register == nil {
+		p.connections.Register = p.fixedClient
+	}
+	return p.publishController(ctx)
 }

@@ -29,6 +29,7 @@ import (
 type workerRecord = fleetinstall.WorkerRecord
 
 type workerHost struct {
+	release    func(context.Context) (fleetinstall.RuntimeRelease, error)
 	deployment func(context.Context) (fleetinstall.DeploymentID, error)
 	local      func(context.Context, fleetinstall.DeploymentID, *fv.FleetRequest, fleet.Route) (localDeployment, error)
 	getenv     func(string) string
@@ -83,7 +84,7 @@ func (h workerHost) releaseReader(root string) fleetinstall.RuntimeReader {
 	return fleetinstall.RuntimeReader{
 		Deployment: func(context.Context) (string, error) {
 			path, err := h.executable()
-			if err != nil {
+			if err != nil || filepath.Base(path) != "orrery" || filepath.Base(filepath.Dir(path)) != "bin" {
 				return "", errWorkerRecord
 			}
 			return filepath.Dir(filepath.Dir(path)), nil
@@ -102,8 +103,22 @@ func (state WorkerState) record() (workerRecord, error) {
 	if err := readWorkerRecord(root, "fixed.json", &current); err != nil {
 		return workerRecord{}, err
 	}
+	if current.Commitment != nil || state.publication != nil || current.Deployment.Scoped {
+		if state.publication == nil || !current.Deployment.Scoped ||
+			!state.publication.valid(context.Background(), root, current) {
+			return workerRecord{}, errWorkerRecord
+		}
+		return current, nil
+	}
+	return state.legacyRecord(current)
+}
+
+func (state WorkerState) legacyRecord(current workerRecord) (workerRecord, error) {
 	expected := current.Deployment.Expected
 	pins := current.Deployment.Pins
+	if _, err := os.Lstat(filepath.Join(state.StateDir, "generation.json")); !os.IsNotExist(err) {
+		return workerRecord{}, errWorkerRecord
+	}
 	policy, catalog, err := current.PolicyPins()
 	if err != nil || !current.Binding.Valid() || expected.ServiceIdentity != current.Binding.Owner ||
 		!expected.Node || !expected.Local || expected.Name != state.Name || current.Binding.Controller.Name != state.Controller ||
@@ -227,6 +242,10 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 		Clock:      host.clock,
 	}
 
+	if err := prepareInstallation(ctx, &host, &state, cfg.secretFile); err != nil {
+		logger.WarnContext(ctx, "fixed installation unavailable", "host", name, "error", err)
+		return
+	}
 	service := hostrelay.WorkerService{Destination: host.ready.Load, Installation: host.command}
 	host.receiptService(state, &service)
 	if host.deployment != nil && host.local != nil {
@@ -240,14 +259,7 @@ func initializeWorker(ctx context.Context, cfg *nodeConfig, name, dir string, lo
 		},
 		Build: host.build,
 		Open: func(peer hostrelay.FixedPeer) fleetinstall.OpenController {
-			return func(live context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {
-				secret, readErr := node.ReadSecret(cfg.secretFile)
-				if readErr != nil {
-					return nil, errWorkerRecord
-				}
-				fwd := hostrelay.ForwardConfig{Address: state.Relay, Secret: secret}
-				return service.Open(fwd, host.who, peer)(live, id)
-			}
+			return host.controllerOpener(state, cfg.secretFile, &service, peer)
 		},
 	}
 	services, err := NewWorkerServices(ctx, state, sources)
@@ -283,4 +295,55 @@ func (h workerHost) defaults() workerHost {
 		h.executable = os.Executable
 	}
 	return h
+}
+
+func prepareInstallation(ctx context.Context, host *workerHost, state *WorkerState, secretFile string) error {
+	_, sealErr := os.Lstat(filepath.Join(state.StateDir, "generation.json"))
+	_, legacyErr := os.Lstat(filepath.Join(state.StateDir, "fixed.json"))
+	if os.IsNotExist(sealErr) && legacyErr == nil {
+		return nil
+	}
+	if host.release == nil {
+		host.release = fleetinstall.InstalledRelease
+	}
+	installation, err := host.install(ctx, *state, secretFile)
+	if err != nil {
+		return err
+	}
+	state.publication = installation
+	host.deployment = state.currentDeployment
+	return nil
+}
+
+func (state WorkerState) currentDeployment(call context.Context) (fleetinstall.DeploymentID, error) {
+	if call.Err() != nil {
+		return fleetinstall.DeploymentID{}, errWorkerRecord
+	}
+	current, err := state.record()
+	if err != nil {
+		return fleetinstall.DeploymentID{}, err
+	}
+	return current.Commitment.Deployment, nil
+}
+
+func (h workerHost) controllerOpener(
+	state WorkerState,
+	secretFile string,
+	service *hostrelay.WorkerService,
+	peer hostrelay.FixedPeer,
+) fleetinstall.OpenController {
+	var opened atomic.Bool
+	return func(live context.Context, id fleetinstall.ServiceIdentity) (fleetinstall.ControllerLink, error) {
+		if state.publication != nil && opened.Swap(true) {
+			if _, installErr := h.install(live, state, secretFile); installErr != nil {
+				return nil, installErr
+			}
+		}
+		secret, readErr := node.ReadSecret(secretFile)
+		if readErr != nil {
+			return nil, errWorkerRecord
+		}
+		fwd := hostrelay.ForwardConfig{Address: state.Relay, Secret: secret}
+		return service.Open(fwd, h.who, peer)(live, id)
+	}
 }

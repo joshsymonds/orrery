@@ -1,0 +1,702 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleet"
+	"github.com/joshsymonds/orrery/internal/fleetinstall"
+	"github.com/joshsymonds/orrery/internal/fleetinventory"
+	fv "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// A gate vector must be in the accepted change independently of the
+// declaration. Neither a project nor the exchange supplies disclosure limits.
+func (p *productionReaders) project(
+	ctx context.Context,
+	origin fleet.Authority,
+	agreement store.FleetAgreement,
+) (fleetinstall.Project, []fleet.Profile, error) {
+	host, err := p.state.Hosts.Host(agreement.Host)
+	if err != nil || !origin.OriginPC || origin.Name != agreement.Host || !sameMachine(ctx, host, origin) {
+		return fleetinstall.Project{}, nil, errors.New("missing approved origin")
+	}
+	sel := fleet.Selection{
+		Repository: agreement.Repository,
+		CommonDir:  filepath.Join(agreement.Repository, ".git"),
+		CodeCommit: agreement.Code,
+	}
+	resolver := fleet.OnOrigin(host)
+	resolution, err := resolver.Resolve(ctx, sel)
+	var shipment store.FleetRelease
+	if err == nil && resolution.Manifest == nil {
+		for _, pin := range agreement.Shipments {
+			if p.state.Store.VerifyFleetRelease(ctx, pin) != nil {
+				continue
+			}
+			sel.InstalledCommit = pin.Commit
+			installed, readErr := resolver.Resolve(ctx, sel)
+			if readErr != nil || installed.Manifest == nil {
+				continue
+			}
+			if shipment.Commit != "" {
+				return fleetinstall.Project{}, nil, errors.New("ambiguous installation")
+			}
+			resolution, shipment = installed, pin
+		}
+	}
+	if err != nil || resolution.Manifest == nil {
+		return fleetinstall.Project{}, nil, errors.New("missing verified declaration")
+	}
+	project := fleetinstall.Project{
+		Origin:            origin,
+		Repository:        agreement.Repository,
+		CommonDir:         sel.CommonDir,
+		Source:            resolution.Source,
+		DeclarationSHA256: resolution.Declaration.GetSha256(),
+		Release:           shipment,
+	}
+	for name, profile := range resolution.Manifest.Profiles {
+		profile.Toolchain.LockSHA256 = resolution.LockSHA256[filepath.Join(profile.Tree, profile.Toolchain.Lock)]
+		resolution.Manifest.Profiles[name] = profile
+	}
+	return approvedProfiles(project, resolution.Manifest, agreement.Commands)
+}
+
+func approvedProfiles(
+	project fleetinstall.Project,
+	manifest *fleet.Declaration,
+	commands [][]string,
+) (fleetinstall.Project, []fleet.Profile, error) {
+	var profiles []fleet.Profile
+	for _, argv := range commands {
+		var selected string
+		for name, profile := range manifest.Profiles {
+			if !slices.Equal(profile.Argv, argv) {
+				continue
+			}
+			if selected != "" {
+				return fleetinstall.Project{}, nil, errors.New("ambiguous authorized profile")
+			}
+			selected = name
+		}
+		if selected == "" {
+			continue
+		}
+		if _, e := project.Select(argv); e == nil {
+			continue
+		}
+		profile := manifest.Profiles[selected]
+		limits := fleetinstall.Limits{Outputs: fleet.Outputs{Return: fleet.DeliveryDeny, Dump: fleet.DeliveryDeny}}
+		project.Rules = append(project.Rules, fleetinstall.Rule{Profile: selected, Argv: argv, Limits: limits})
+		profiles = append(profiles, profile)
+	}
+	if len(profiles) == 0 {
+		return fleetinstall.Project{}, nil, errors.New("no accepted command matches declaration")
+	}
+	return project, profiles, nil
+}
+
+func addCapabilities(catalog *fleet.Catalog, profile fleet.Profile) {
+	add := func(dest *[]string, names ...string) {
+		for _, name := range names {
+			if name != "" && !slices.Contains(*dest, name) {
+				*dest = append(*dest, name)
+			}
+		}
+	}
+	caps := profile.Capabilities
+	add(&catalog.Platforms, caps.Platform)
+	add(&catalog.Tools, caps.Tools...)
+	add(&catalog.GPUs, caps.GPU)
+	add(&catalog.ICDs, caps.ICD)
+	add(&catalog.Forks, caps.Fork)
+	add(&catalog.Entries, profile.Toolchain.Entry)
+}
+
+func addFixedPaths(policy *servicePolicy, classes []hosts.Class, origin fleet.Authority, profile fleet.Profile) {
+	for _, class := range classes {
+		if class.Launched() || !slices.Contains(class.Reach, origin.Name) {
+			continue
+		}
+		for _, site := range policy.Sites {
+			worker := site.Endpoint.Host
+			if !worker.Worker || worker.Controller || !slices.Contains(class.Hosts, worker.Name) {
+				continue
+			}
+			addClassRoutes(policy, class, origin, worker, profile)
+		}
+	}
+}
+
+func addClassRoutes(policy *servicePolicy, class hosts.Class, origin, worker fleet.Authority, profile fleet.Profile) {
+	for _, route := range profile.Routes {
+		if route.Class != class.Name {
+			continue
+		}
+		reach := fleet.Reach{Route: route, Origin: origin.Machine, Destination: worker.Machine}
+		if !slices.ContainsFunc(policy.Paths, func(p fleetinventory.Path) bool { return p.Reach == reach }) {
+			policy.Paths = append(policy.Paths, fleetinventory.Path{Reach: reach, Address: class.Address})
+		}
+	}
+}
+
+// A named resource outside a pool remains subject to the machine binding.
+// A pool member may not be reassigned by a conflicting binding.
+func poolResourcesMatch(host fleet.Authority, pools []fleet.Pool) bool {
+	for _, pool := range pools {
+		if pool.Host == host.Name {
+			continue
+		}
+		for _, name := range host.Resources {
+			if slices.Contains(pool.Members, name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type fixedRegistration struct {
+	local hostrelay.InstallLocal
+	ready atomic.Bool
+}
+
+func (p *productionReaders) controller(
+	ctx context.Context,
+) (fleet.Authority, fleetinstall.ServiceIdentity, fleetinstall.RuntimeRelease, error) {
+	var authority fleet.Authority
+	var journal fleetinstall.ServiceIdentity
+	release, err := p.connections.Release(ctx)
+	if err != nil {
+		return authority, journal, release, fmt.Errorf("controller release: %w", err)
+	}
+	runtime := p.runtime
+	runtime.Release = p.connections.Release
+	if _, err = runtime.Verify(ctx, release.Commit); err != nil {
+		return authority, journal, release, fmt.Errorf("controller executable: %w", err)
+	}
+	endpoint, err := p.state.Relay.JournalEndpoint(ctx, p.state.Controller)
+	if err != nil {
+		return authority, journal, release, fmt.Errorf("controller listener: %w", err)
+	}
+	host, err := p.state.Hosts.Host(endpoint.Name)
+	if err != nil || fleetinstall.Missing(host) {
+		return authority, journal, release, fleetinstall.ErrApprovalAbsent
+	}
+	machine, merr := host.ReadFile(ctx, "/etc/machine-id")
+	boot, berr := host.ReadFile(ctx, "/proc/sys/kernel/random/boot_id")
+	journal = fleetinstall.ServiceIdentity{
+		Protocol:  fleetinstall.FixedJournal,
+		Principal: endpoint.Principal,
+		Revision:  p.generation.Generation,
+	}
+	authority = fleet.Authority{
+		Name:       endpoint.Name,
+		Controller: true,
+		BootID:     strings.TrimSpace(string(boot)),
+		Mapping:    release.DescriptorSHA256,
+		Machine:    &fv.FleetMachine{MachineId: strings.TrimSpace(string(machine)), Incarnation: endpoint.Principal},
+	}
+	if merr != nil || berr != nil || !fleetinventory.Pinned(authority) {
+		return authority, journal, release, fleetinstall.ErrApprovalAbsent
+	}
+	return authority, journal, release, nil
+}
+
+func (p *productionReaders) fixedSite(
+	ctx context.Context,
+	machine hosts.Host,
+	release fleetinstall.RuntimeRelease,
+	pins fleet.ExecutionPins,
+) (deployedSite, error) {
+	var site deployedSite
+	pair, err := p.state.Relay.InstallationPair(ctx, p.state.Controller, machine.Name)
+	if err != nil || pair.Worker.Address != machine.Address {
+		return site, fleetinstall.ErrApprovalPeer
+	}
+	host, err := p.state.Hosts.Host(machine.Name)
+	if err != nil || fleetinstall.Missing(host) {
+		return site, fleetinstall.ErrApprovalAbsent
+	}
+	if _, local := host.(*hostexec.Local); local {
+		return site, fleetinstall.ErrApprovalPeer
+	}
+	dep := fleetinstall.FixedEquipment(machine.Name, pair.Worker.Principal, release, pins)
+	measured, err := dep.EquipmentBinding(ctx, p.state.Clock.Now, host.Command)
+	if err != nil || !sameMachine(ctx, host, measured) {
+		return site, fleetinstall.ErrApprovalStale
+	}
+	site.Endpoint = fleetinventory.Endpoint{
+		Host:    measured,
+		Address: machine.Address,
+		Node:    true,
+		MaxAge:  dep.MaxAge,
+		Tools:   slices.Clone(dep.Tools),
+		Helper:  pins.Helper,
+	}
+	if !p.configured(site.Endpoint) {
+		return site, fleetinstall.ErrApprovalPeer
+	}
+	site.Measurement = dep
+	pair.Observe = p.controller
+	p.registrations[machine.Name] = &fixedRegistration{local: pair}
+	return site, nil
+}
+
+func (p *productionReaders) deploymentPolicy(
+	ctx context.Context,
+	release fleetinstall.RuntimeRelease,
+	policy servicePolicy,
+	pins fleet.ExecutionPins,
+) (servicePolicy, map[string]error, error) {
+	work, failures, err := p.state.Store.FleetAgreements(ctx)
+	if err != nil {
+		return policy, nil, fmt.Errorf("accepted fleet work: %w", err)
+	}
+	inventory, err := (fleetinventory.Reader{Getenv: p.state.Getenv}).ReadInventory(ctx, fleet.Facts{})
+	if err != nil {
+		return policy, nil, fmt.Errorf("installation topology: %w", err)
+	}
+	classes, err := hosts.LoadClasses(p.state.Getenv, p.state.Machines)
+	if err != nil {
+		return policy, nil, fmt.Errorf("installation classes: %w", err)
+	}
+	reader := p.runtime
+	reader.Release = p.connections.Release
+	restrictions, err := reader.ServiceDefaults(ctx, release)
+	if err != nil {
+		return policy, nil, fmt.Errorf("service restrictions: %w", err)
+	}
+	origins := p.collectSites(ctx, release, &policy, pins, inventory.Pools, classes, failures)
+	for _, verified := range p.verifiedProjects(ctx, work, origins, failures) {
+		project, profiles := verified.project, verified.profiles
+		for i := range project.Rules {
+			if profiles[i].Toolchain.Entry == restrictions.Tool.Entry &&
+				profiles[i].Toolchain.LockSHA256 == restrictions.Tool.LockSHA256 {
+				project.Rules[i].Limits.Tools = slices.Clone(restrictions.Limits.Tools)
+			}
+		}
+		policy.Projects = append(policy.Projects, project)
+		for _, profile := range profiles {
+			addToolchain(&policy, profile, restrictions)
+			addCapabilities(&policy.Catalog, profile)
+			addFixedPaths(&policy, classes, project.Origin, profile)
+		}
+	}
+	pins.Policy, pins.Capabilities, err = policy.Pins()
+	if err != nil {
+		return policy, nil, fmt.Errorf("derive deployment components: %w", err)
+	}
+	for i := range policy.Sites {
+		if policy.Sites[i].Endpoint.Host.Worker {
+			policy.Sites[i].Measurement.Pins = pins
+			policy.Sites[i].Local = restrictions
+		}
+	}
+	return policy, failures, nil
+}
+
+func (p *productionReaders) publishController(ctx context.Context) (map[string]error, error) {
+	if p.state.Store == nil || fleetinstall.Missing(p.state.Clock) {
+		return nil, fleetinstall.ErrApprovalAbsent
+	}
+	p.registrations = make(map[string]*fixedRegistration)
+	previous, err := p.beginInstallation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	controller, journal, release, err := p.controller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reader := p.runtime
+	reader.Release = p.connections.Release
+	installed, err := reader.Verify(ctx, release.Commit)
+	if err != nil {
+		return nil, fmt.Errorf("verify installed release: %w", err)
+	}
+	policy, failures, err := p.deploymentPolicy(
+		ctx,
+		release,
+		servicePolicy{Controller: controller, Journal: journal},
+		installed.Pins,
+	)
+	if err != nil {
+		return nil, err
+	}
+	id, err := p.policyGeneration(&policy, release, previous)
+	if err != nil {
+		return nil, err
+	}
+	sources := fleetinstall.StartupSources{
+		Release:    p.connections.Release,
+		Deployment: func(context.Context) (fleetinstall.DeploymentID, error) { return id, nil },
+	}
+	if p.connections.Deployment != nil {
+		sources.Deployment = p.connections.Deployment
+	}
+	p.authority = sources
+	publisher := fleetinstall.Publication{Root: p.root, Sources: sources, Running: p.runtime.Deployment}
+	p.accepted = acceptedRelease{Runtime: release, PolicySHA256: id.PolicySHA256}
+	if err = publisher.Controller(ctx, id, p.accepted, fleetinstall.ServicePolicy(policy)); err != nil {
+		return nil, fmt.Errorf("publish installation: %w", err)
+	}
+	p.generation = id
+	p.connections.Deployment = func(call context.Context) (fleetinstall.DeploymentID, error) {
+		if _, readErr := p.release(call); readErr != nil {
+			return fleetinstall.DeploymentID{}, readErr
+		}
+		return id, nil
+	}
+	p.registerAll(ctx, failures)
+	return failures, nil
+}
+
+func (p *productionReaders) registerAll(ctx context.Context, failures map[string]error) {
+	for name, registration := range p.registrations {
+		if err := p.registerInstallation(ctx, name, registration); err != nil {
+			failures["fixed/"+name] = err
+		}
+	}
+}
+
+func (p *productionReaders) commitment(
+	ctx context.Context,
+	binding fleetinstall.FixedBinding,
+) (fleetinstall.DeploymentCommitment, error) {
+	var commitment fleetinstall.DeploymentCommitment
+	policy, err := p.policy(ctx, p.generation.Commit)
+	if err != nil {
+		return commitment, err
+	}
+	for _, site := range policy.Sites {
+		if !policy.binding(site).Matches(binding) || !p.configured(site.Endpoint) {
+			continue
+		}
+		host, lookupErr := p.state.Hosts.Host(binding.Worker.Name)
+		if lookupErr != nil || !sameMachine(ctx, host, binding.Worker) {
+			return commitment, fleetinstall.ErrApprovalPeer
+		}
+		measured, readErr := site.Measurement.EquipmentBinding(ctx, p.state.Clock.Now, host.Command)
+		if readErr != nil || !fleetinventory.SameBinding(measured, binding.Worker) {
+			return commitment, fleetinstall.ErrApprovalStale
+		}
+		work, catalog, pinErr := policy.Pins()
+		if pinErr != nil || !proto.Equal(work, site.Measurement.Pins.Policy) ||
+			!proto.Equal(catalog, site.Measurement.Pins.Capabilities) {
+			return commitment, fleetinstall.ErrApprovalStale
+		}
+		commitment = fleetinstall.DeploymentCommitment{
+			Protocol:     fleetinstall.DeploymentProtocol,
+			Deployment:   p.generation,
+			WorkPolicy:   work,
+			Capabilities: catalog,
+			Destination:  binding.Worker.Snapshot().Machine,
+		}
+		if _, err = commitment.Canonical(); err != nil {
+			return commitment, fmt.Errorf("deployment commitment: %w", err)
+		}
+		return commitment, nil
+	}
+	return commitment, fleetinstall.ErrApprovalPeer
+}
+
+func (p *productionReaders) registerInstallation(
+	ctx context.Context,
+	name string,
+	registration *fixedRegistration,
+) error {
+	current := func(call context.Context, binding fleetinstall.FixedBinding) (fleetinstall.DeploymentCommitment, error) {
+		if binding.Worker.Name != name {
+			return fleetinstall.DeploymentCommitment{}, fleetinstall.ErrApprovalPeer
+		}
+		return p.commitment(call, binding)
+	}
+	complete := func(call context.Context, binding fleetinstall.FixedBinding, c hostrelay.InstallCommit, agreement hostrelay.InstallAck) error {
+		commitment, err := current(call, binding)
+		if err != nil || commitment.Deployment != c.Commitment.Deployment ||
+			agreement.Challenge != c.Measurement.Challenge ||
+			agreement.Challenge.Deployment != commitment.Deployment ||
+			agreement.TranscriptSHA256 == "" {
+			return fleetinstall.ErrApprovalStale
+		}
+		registration.ready.Store(true)
+		return nil
+	}
+	if err := p.state.Relay.RegisterInstallation(
+		ctx,
+		hostrelay.InstallController{InstallLocal: registration.local, Current: current, Complete: complete},
+	); err != nil {
+		return fmt.Errorf("register installation: %w", err)
+	}
+	return nil
+}
+
+func (p *productionReaders) fixedClient(
+	ctx context.Context,
+	relay *hostrelay.Relay,
+	peer hostrelay.FixedPeer,
+) (FixedService, error) {
+	policy, err := p.policy(ctx, p.generation.Commit)
+	if err != nil {
+		return FixedService{}, err
+	}
+	client := relay.Worker(peer)
+	for _, site := range policy.Sites {
+		if !policy.binding(site).Matches(peer.Binding) {
+			continue
+		}
+		reader := fleetinstall.ServiceReader{ServiceRead: client.ServiceRead, Observe: client.Command,
+			Authenticate: func() (fleetinstall.ServicePeer, bool) {
+				live, ok := client.Peer()
+				return site.Measurement.Expected, ok && fleetinventory.SameBinding(live, peer.Binding.Worker)
+			},
+			Runtime: func(call context.Context) (fleet.ExecutionPins, error) {
+				status, readErr := client.Owner(call)
+				if readErr != nil {
+					return fleet.ExecutionPins{}, fmt.Errorf("worker pins: %w", readErr)
+				}
+				return status.Installed, nil
+			}}
+		return FixedService{Peer: peer, Reader: reader}, nil
+	}
+	return FixedService{}, fleetinstall.ErrApprovalAbsent
+}
+
+func (p *productionReaders) collectSites(
+	ctx context.Context,
+	release fleetinstall.RuntimeRelease,
+	policy *servicePolicy,
+	pins fleet.ExecutionPins,
+	pools []fleet.Pool,
+	classes []hosts.Class,
+	failures map[string]error,
+) map[string]fleet.Authority {
+	origins := make(map[string]fleet.Authority)
+	for _, machine := range p.state.Machines.Hosts {
+		if machine.Name == p.state.Controller {
+			continue
+		}
+		var site deployedSite
+		var err error
+		if slices.ContainsFunc(
+			classes,
+			func(c hosts.Class) bool { return !c.Launched() && slices.Contains(c.Hosts, machine.Name) },
+		) {
+			site, err = p.fixedSite(ctx, machine, release, pins)
+			if err != nil {
+				failures["fixed/"+machine.Name] = err
+				continue
+			}
+			site.Endpoint.SSHHost = classAddress(classes, machine.Name)
+			if site.Endpoint.SSHHost == "" || !policy.binding(site).Valid() {
+				delete(p.registrations, machine.Name)
+				failures["fixed/"+machine.Name] = fleetinstall.ErrApprovalPeer
+				continue
+			}
+			policy.Sites = append(policy.Sites, site)
+			continue
+		}
+		if !slices.ContainsFunc(
+			classes,
+			func(c hosts.Class) bool { return slices.Contains(c.Reach, machine.Name) },
+		) {
+			continue
+		}
+		site, err = p.originSite(ctx, machine, pools, pins)
+		if err != nil {
+			failures["origin/"+machine.Name] = err
+			continue
+		}
+		origins[machine.Name] = site.Endpoint.Host
+		policy.Sites = append(policy.Sites, site)
+	}
+	return origins
+}
+
+func (p *productionReaders) originSite(
+	ctx context.Context,
+	machine hosts.Host,
+	pools []fleet.Pool,
+	pins fleet.ExecutionPins,
+) (deployedSite, error) {
+	var site deployedSite
+	if p.connections.Channel == nil {
+		return site, fleetinstall.ErrApprovalAbsent
+	}
+	ch, readErr := p.connections.Channel(ctx, machine.Name)
+	if readErr != nil || fleetinstall.Missing(ch) {
+		return site, fleetinstall.ErrApprovalAbsent
+	}
+	authority, ok := ch.Peer()
+	if !ok || authority.Name != machine.Name || !authority.OriginPC || authority.Worker ||
+		authority.Controller ||
+		!poolResourcesMatch(authority, pools) {
+		return site, fleetinstall.ErrApprovalPeer
+	}
+	site.Endpoint = fleetinventory.Endpoint{
+		Host:    authority.Snapshot(),
+		Address: machine.Address,
+		Node:    true,
+		MaxAge:  time.Minute,
+		Helper:  pins.Helper,
+	}
+	if err := p.channel(ctx, &site.Endpoint); err != nil {
+		return site, err
+	}
+	site.Endpoint.Channel = nil
+	return site, nil
+}
+
+func classAddress(classes []hosts.Class, name string) string {
+	var target string
+	for _, class := range classes {
+		if class.Launched() || !slices.Contains(class.Hosts, name) {
+			continue
+		}
+		address := strings.ReplaceAll(class.Address, "{name}", name)
+		if target != "" && target != address {
+			return ""
+		}
+		target = address
+	}
+	return target
+}
+
+func (p *productionReaders) policyGeneration(
+	policy *servicePolicy,
+	release fleetinstall.RuntimeRelease,
+	previous fleetinstall.DeploymentID,
+) (fleetinstall.DeploymentID, error) {
+	digest, err := fleetinstall.ServicePolicy(*policy).Digest()
+	if err != nil {
+		return fleetinstall.DeploymentID{}, fmt.Errorf("encode installation policy: %w", err)
+	}
+	if previous.Generation != "" && p.connections.Deployment == nil &&
+		(previous.PolicySHA256 != digest || previous.Commit != release.Commit || previous.DescriptorSHA256 != release.DescriptorSHA256) {
+		policy.Journal.Revision = rand.Text()
+		digest, err = fleetinstall.ServicePolicy(*policy).Digest()
+		if err != nil {
+			return fleetinstall.DeploymentID{}, fmt.Errorf("rotate installation: %w", err)
+		}
+	}
+	id := fleetinstall.DeploymentID{
+		Commit:           release.Commit,
+		DescriptorSHA256: release.DescriptorSHA256,
+		PolicySHA256:     digest,
+		Generation:       policy.Journal.Revision,
+	}
+	return id, nil
+}
+
+func addToolchain(policy *servicePolicy, profile fleet.Profile, local fleetinstall.LocalPolicy) {
+	chain := profile.Toolchain
+	if chain.Entry != local.Tool.Entry || chain.LockSHA256 != local.Tool.LockSHA256 {
+		return
+	}
+	for i := range policy.Sites {
+		site := &policy.Sites[i]
+		for _, pin := range site.Measurement.Tools {
+			if !slices.Contains(profile.Capabilities.Tools, pin.Name) {
+				continue
+			}
+			pin.Chain = chain
+			if !slices.Contains(site.Endpoint.Tools, pin) {
+				site.Endpoint.Tools = append(site.Endpoint.Tools, pin)
+			}
+		}
+	}
+}
+
+func (p *productionReaders) beginInstallation(ctx context.Context) (fleetinstall.DeploymentID, error) {
+	// Reuse a nonce only if independent reconstruction yields the same
+	// full service policy. A pending or mixed publication always rotates.
+	previous, priorErr := fleetinstall.Published(p.root, "policy.json")
+	p.generation.Generation = rand.Text()
+	if priorErr == nil {
+		p.generation.Generation = previous.Generation
+	}
+	if p.connections.Deployment != nil {
+		expected, readErr := p.connections.Deployment(ctx)
+		if readErr != nil || expected.Generation == "" {
+			return fleetinstall.DeploymentID{}, fleetinstall.ErrApprovalAbsent
+		}
+		p.generation.Generation = expected.Generation
+	}
+	return previous, nil
+}
+
+type verifiedProject struct {
+	project  fleetinstall.Project
+	profiles []fleet.Profile
+}
+
+// Multiple accepted changes can authorize the same repository. Keep a
+// single origin binding, and refuse conflicting declaration provenance.
+func (p *productionReaders) verifiedProjects(
+	ctx context.Context,
+	work []store.FleetAgreement,
+	origins map[string]fleet.Authority,
+	failures map[string]error,
+) []verifiedProject {
+	type location struct{ host, repo string }
+	groups := make(map[location]*verifiedProject)
+	var order []location
+	for _, input := range work {
+		key := location{input.Host, input.Repository}
+		project, profiles, err := p.project(ctx, origins[input.Host], input)
+		if err != nil {
+			failures["project/"+input.Repository] = err
+			continue
+		}
+		current, seen := groups[key]
+		if !seen {
+			groups[key] = &verifiedProject{project, profiles}
+			order = append(order, key)
+			continue
+		}
+		if current == nil || !current.merge(project, profiles) {
+			failures["project/"+input.Repository] = errors.New("contradictory installation agreements")
+			groups[key] = nil
+		}
+	}
+	var result []verifiedProject
+	for _, key := range order {
+		if group := groups[key]; group != nil {
+			result = append(result, *group)
+		}
+	}
+	return result
+}
+
+func (v *verifiedProject) merge(project fleetinstall.Project, profiles []fleet.Profile) bool {
+	if project.Source != v.project.Source || project.DeclarationSHA256 != v.project.DeclarationSHA256 ||
+		project.Release != v.project.Release {
+		return false
+	}
+	for i, rule := range project.Rules {
+		if existing, err := v.project.Select(rule.Argv); err == nil {
+			if existing.Profile != rule.Profile {
+				return false
+			}
+			continue
+		}
+		v.project.Rules = append(v.project.Rules, rule)
+		v.profiles = append(v.profiles, profiles[i])
+	}
+	return true
+}

@@ -1255,11 +1255,11 @@ The controller form bypasses this step. The hostname, controller, relay and secr
 the running service. Private installation records live in `fleet-worker` under the node state
 directory. Use a physical mode-0700 directory outside project mounts and private regular files.
 
-* `fixed.json` contains the independently deployed `Binding` (both authorities and stable service
-  identities), `Deployment` (the local machine, equipment and approved component pins) and
-  `Policy` (projects, rules and capabilities). Policy and capability digests must match. The
-  node measures the service and live inventory locally and checks the resulting machine, boot
-  and mapping against the binding. Discovery never writes an approval.
+* `fixed.json` contains the measured `Binding` (both machines and service identities), the
+  local `Deployment`, independently derived restrictions and the authenticated commitment.
+  The full project list, private paths and controller limits stay on the controller. Older
+  installations with a complete local `Policy` still verify both component hashes and require
+  their original binding. The node checks machine, boot and mapping again before use.
 * `release.json` is the verified `RuntimeRelease` for this installation. Its output must be
   the immutable output containing the running node. The node verifies the descriptor, commit,
   helper and isolation runner against the release and installed pins.
@@ -1269,7 +1269,7 @@ directory. Use a physical mode-0700 directory outside project mounts and private
   Neither a grant nor an incoming export can supply a missing approval.
 
 Missing deployment or release authority leaves ordinary reports, updates and forwarding available.
-After installing or rotating the private records, restart the service to pin the new deployment.
+The next service start reconstructs a missing or interrupted installation from its original sources.
 The owner reopens its existing state under the same private directory before publishing readiness.
 On link loss it keeps custody and withdraws readiness. Reconnection rechecks the secret file,
 socket identities, protocols and pinned deployment without replaying work.
@@ -1426,7 +1426,9 @@ For an installed declaration, record the agreement version, plan, change, reposi
 For a repo-local release, pin the command name and position. Its successful check must match the recorded
 operation and commit after the final candidate. A missing tag or a candidate alone proves nothing. For a
 tagged release, pin the unique release tag and verify its peeled commit. The store checks membership and
-shipment in one delivery snapshot. The requesting host must still resolve the installed ref to that commit and the
+shipment in one delivery snapshot. If a newer plan retains an earlier shipment, the original and current
+plans must agree on the change, its authorization version and plan, and its released commit.
+The requesting host must still resolve the installed ref to that commit and the
 approved declaration digest. Read code, lock and comparison from the job's own commits, including older bases.
 A project joining with a declaration in its code tree uses a separate project binding and approved declaration
 digest. Only explicitly authorized diagnostic vectors in a repository without a declaration can use the
@@ -1651,6 +1653,42 @@ the archive and acknowledgement without opening either store.
    and finish cleanup. Only verified cleanup or independent destruction clears custody.
    Neither recovery path evaluates, sends an export, uploads source or launches again.
 
+### Local installation publication and recovery
+
+The normal release still pushes main and the signed tag, pins the system input, switches the
+controller and checks or queues each host update. After the switch the services resolve
+`/etc/profiles/per-user/<service-user>/bin/orrery` to the immutable Nix package. They read
+`share/orrery/commit` and hash `share/orrery/fleet-runtime` there. Separately, each service
+locates its own running executable and verifies the output path, commit, protocol, platform,
+helper and isolation runner. A unit still running the previous package cannot publish.
+No project evaluation or additional deployment command runs.
+
+The controller reads the accepted delivery plans and recorded change hosts, repositories,
+code revisions and gate argv from the store. It resolves declarations and lock objects through
+the authenticated origin. For an older tree without a declaration it checks the exact installed
+ref against shipment evidence, including the authorized tag or successful installation command
+after the final candidate. Each profile must match an accepted vector. A stale project has its
+own unavailable entry. Configured hosts, fixed class membership, reach, address templates and
+pool ownership constrain the paths. Both services default to no device, site, cache or output
+disclosure. Only the package's verified bootstrap and disclosure manifest can supply the locked
+tool entry and members. Installation itself grants no work.
+
+Before opening managed readers the controller registers the installation purpose on the
+existing relay. The remote node initiates the exchange with its normal secret. Both ends
+check configured addresses, stable untagged device identities, common login, live sockets
+and reciprocal nonce proofs. They independently measure the worker's machine and boot.
+The journal revision binds the generation to the normal fixed handshake. The controller
+checks the complete private policy file hash separately from the work and capability hashes
+and sends only the scoped commitment. It requires the worker's publication receipt before
+the normal fixed peer can become current. Recovery and a live owner still gate execution.
+
+The local publisher locks the private directory, replaces `generation.json` with a pending marker,
+then replaces the policy or fixed record and the release record. It syncs each file and directory
+replacement before publishing the final generation with both file digests. Readers pinned to a previous
+generation must reopen. A pending marker or mismatched digest fences managed use. Recover by reissuing
+the complete local generation from the authenticated inputs. Never repair a digest to match a surviving
+file, copy a peer's private records or remove existing owner custody during recovery.
+
 ### Controller authority and recovery
 
 `NewProductionController` takes the ordinary controller state and `ProductionConnections`.
@@ -1665,7 +1703,7 @@ Under the daemon state directory, reserve `fleet-authority` for the existing ser
 settings. Publish complete JSON records by atomic replacement under that identity. The private
 record types in `cmd/orreryd/fleet_production_readers.go` define the fields.
 
-* The release service publishes `release.json` (`acceptedRelease`) last. Use the verified
+* The controller publishes `release.json` (`acceptedRelease`) before sealing the generation. Use the verified
   whole Nix output path, build commit and SHA-256 of the final descriptor from accepted
   build evidence. Include the lowercase SHA-256 of the exact bytes of `policy.json`.
   Never derive approval from the running unit. The independent deployment read resolves
