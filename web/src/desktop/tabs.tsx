@@ -73,16 +73,6 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     switch (event.kind) {
       case "snapshot":
         if (state && state.revision > event.state.revision) return;
-        // The host can deliver its first snapshot after the welcome reply.
-        // A detached window must stay empty until the host transfers its tab.
-        if (!state && event.state.windows.length === 1 && !event.state.windows[0].tabs.length) {
-          void enqueue(() => update((win, snapshot) => {
-            if (snapshot.windows.length !== 1 || win.tabs.length) return;
-            const inbox = newTab({kind:"inbox"}, win.recent);
-            win.tabs.push(inbox);
-            win.selected = inbox.id;
-          }));
-        }
         state = event.state;
         if (own()) draw(state);
         break;
@@ -121,13 +111,15 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       if (state.revision === revision) throw new Error("Missing fresh snapshot");
     }
   }
+  async function createWindow() {
+    const destination = uid();
+    const created = await send({ kind: "create", newWindow: destination });
+    if (created.kind === "conflict") throw new Error("Window creation conflicted");
+    if (!state.windows.some(w => w.id === destination)) await hello();
+    return destination;
+  }
   async function transfer(tab: string, destination?: string) {
-    if (!destination) {
-      destination = uid();
-      const created = await send({ kind: "create", newWindow: destination });
-      if (created.kind === "conflict") throw new Error("Window creation conflicted");
-      if (!state.windows.some(w => w.id === destination)) await hello();
-    }
+    destination ??= await createWindow();
     const result = await send({ kind: "transfer", tab, destination, transfer: uid(), revision: state.revision });
     if (result.kind === "conflict") report("Window changed. Try moving the tab again.");
   }
@@ -139,15 +131,24 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     },
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
+    newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
-    open: (target: Target, where: "background" | "window" | "here" | "select", original?: Tab) => enqueue(async () => {
+    open: (target: Target, where: "background" | "window" | "here" | "select",
+      options: {original?: Tab; home?: Tab} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
         if (where === "select") {
           const existing = w.tabs.find(t => t.panes.length === 1 && keyOf(t.panes[0].target) === keyOf(target));
           if (existing) { w.selected = existing.id; return; }
         }
-        const tab = newTab(target, snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]), original);
+        const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
+        // Opening in the background is a request to keep browsing this Inbox.
+        if (where === "background" && !w.tabs.length) {
+          const inbox = options.home ?? newTab({kind:"inbox"}, all);
+          w.tabs.push(inbox);
+          w.selected = inbox.id;
+        }
+        const tab = newTab(target, all, options.original);
         const after = w.tabs.findIndex(t => t.id === w.selected) + 1;
         w.tabs.splice(after, 0, tab);
         id = tab.id;
@@ -364,32 +365,11 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     <span class="dt-space" />
     <div class="dt-usage" ref={usageRef} />
     <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
-    <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>
-    <button aria-label="Window menu" onClick={() => open(w.selected ?? "new")}><Icon name="more" /></button>
-    {menu && <div role="menu" class="dt-popup">
-      <button onClick={() => {
-        setBackground(menu.id);
-        edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
-      }}>Background</button>
-      {view?.toggleSidebar && selectedPane(menu).target.kind !== "inbox" && <button onClick={() => {
-        view.toggleSidebar?.();
-        edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
-      }}>{view.sidebar ? "Hide" : "Show"} Inbox sidebar</button>}
-      {view?.closePane && <button onClick={() => { show(""); view.closePane?.(); }}>Close pane</button>}
-      <button onClick={() => edit(win => {
-        if (!win.tabs.some(t => t.id === menu.id)) return;
-        win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
-      })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
-      <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", menu); }}>Duplicate tab</button>
-      {menu.panes.length === 1 && view?.pane.target.kind === "session" &&
-        <button onClick={() => edit(win => {
-          const current = win.tabs.find(t => t.id === menu.id);
-          if (!current || current.panes.length !== 1) return;
-          const right = { ...current.panes[0], id: uid(), draft: "" };
-          current.panes.push(right);
-          current.selectedPane = right.id;
-          current.divider = .5;
-        })}>Split conversation</button>}
+    {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length} ⌄</button>}
+    <button aria-label="Window menu" onClick={() => open(w.selected ?? "window")}><Icon name="more" /></button>
+    {(menu || (popup === "window" && !w.tabs.length)) && <div role="menu" class="dt-popup">
+      <button onClick={() => { show(""); void controls.newWindow(); }}>New window</button>
+      {!menu && views[0] && <button onClick={() => { show(""); showBackground(views[0].pane.id); }}>Background</button>}
       {textSize && <div class="dt-size" role="group" aria-label="Text size">
         <span>Text size</span>
         {/* Keep focus inside the popup when a button reaches its limit. */}
@@ -401,12 +381,37 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
         <button aria-label="Increase text size" aria-disabled={textSize.value >= textSizes.max}
           onClick={() => { if (textSize.value < textSizes.max) textSize.change(textSize.value + 1); }}>+</button>
       </div>}
-      {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
-      {windows.filter(win => win.id !== w.id).map((win, i) =>
-        <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
-      <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
-      <button disabled={!w.recent.length} onClick={() => edit(win => reopen(win, w.recent[0].id))}>Reopen closed tab</button>
-      <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
+      {menu && <>
+        <button onClick={() => {
+          setBackground(menu.id);
+          edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
+        }}>Background</button>
+        {view?.toggleSidebar && selectedPane(menu).target.kind !== "inbox" && <button onClick={() => {
+          view.toggleSidebar?.();
+          edit(win => { if (win.tabs.some(t => t.id === menu.id)) win.selected = menu.id; });
+        }}>{view.sidebar ? "Hide" : "Show"} Inbox sidebar</button>}
+        {view?.closePane && <button onClick={() => { show(""); view.closePane?.(); }}>Close pane</button>}
+        <button onClick={() => edit(win => {
+          if (!win.tabs.some(t => t.id === menu.id)) return;
+          win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
+        })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
+        <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", {original:menu}); }}>Duplicate tab</button>
+        {menu.panes.length === 1 && view?.pane.target.kind === "session" &&
+          <button onClick={() => edit(win => {
+            const current = win.tabs.find(t => t.id === menu.id);
+            if (!current || current.panes.length !== 1) return;
+            const right = { ...current.panes[0], id: uid(), draft: "" };
+            current.panes.push(right);
+            current.selectedPane = right.id;
+            current.divider = .5;
+          })}>Split conversation</button>}
+        {view && labels({view, title: describe(menu, app.rows, app.designs).title})}
+        {windows.filter(win => win.id !== w.id).map((win, i) =>
+          <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
+        <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
+        <button disabled={!w.recent.length} onClick={() => edit(win => reopen(win, w.recent[0].id))}>Reopen closed tab</button>
+        <button disabled={w.pins.includes(menu.id)} onClick={() => close(menu.id)}>Close tab</button>
+      </>}
     </div>}
     {["new","all","recent"].includes(popup) && <div role="dialog" class="dt-popup">
       <strong>{popup === "new" ? "New tab" : popup === "all" ? "Open tabs" : "Recently closed"}</strong>

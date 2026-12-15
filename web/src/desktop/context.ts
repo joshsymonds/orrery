@@ -31,6 +31,7 @@ export interface ViewContext extends DesktopSession {
   tab: Tab;
   pane: Pane;
   owner: ComposerOwner | null;
+  editHome?: (edit: (tab: Tab) => Tab) => void;
   sidebar?: boolean;
   toggleSidebar?: () => void;
   closePane?: () => void;

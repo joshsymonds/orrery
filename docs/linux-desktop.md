@@ -73,10 +73,14 @@ work without either setting.
 
 ## Reading and layout
 
-An empty workspace opens to Inbox. Pick a conversation to open it in its
-own tab or return to an existing tab. Middle-click a row for a background
-copy, or right-click a tab to duplicate, label, color or pin it. The plus
-button can open another Inbox. Saved tabs and drafts return on restart.
+An empty window shows Inbox automatically. It takes no tab and returns
+when you close or move the last tab. Choose **New window** from the window
+menu to start another window at Inbox. Saved tabs and drafts return on restart.
+
+Pick a conversation to open it in its own tab or return to an existing tab.
+Middle-click a row to keep browsing Inbox with the conversation in the
+background. Use **+ → Inbox** for a dedicated Inbox tab. Right-click any
+tab to duplicate, label, color or pin it.
 
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**

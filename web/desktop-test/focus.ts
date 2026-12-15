@@ -141,24 +141,25 @@ export const focus: Scenario = {
     const source = await installed.launch("focus");
     await source.activate();
     const page = source.page;
-    // Keep the inbox and reader visible together in the floating window.
+    // Check the wide layout in the floating window.
     ipc("action", "set-window-width", "--id", source.id, "1000");
     await page.waitForFunction(() => innerWidth >= 900);
     const inbox = page.getByRole("tab", { name: /Inbox/, selected: true });
-    await inbox.waitFor();
     const entry = page.locator(row(first) + " .title");
     await entry.waitFor();
     capture.assert("inbox home", await page.locator(".list:visible").evaluate(el =>
       el.getBoundingClientRect().width === innerWidth) &&
       await entry.evaluate(el => getComputedStyle(el).fontSize === "18px") &&
-      !await page.locator(".reader, [data-row][aria-current=true]").count());
+      !await page.locator(".reader, [data-row][aria-current=true], [data-tab]").count());
     await entry.click();
     await page.locator(focused).waitFor();
     capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getBoundingClientRect().width === innerWidth) &&
       await page.locator(composer).evaluate(el => getComputedStyle(el).fontSize === "18px"));
+    if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
+    await page.getByRole("button", {name:"New tab",exact:true}).click();
+    await page.getByRole("dialog").getByRole("button", {name:"Inbox",exact:true}).click();
     const retainedInbox = page.getByRole("tab", {name:/Inbox/});
-    await retainedInbox.click();
     await inbox.waitFor();
     await entry.click();
     await page.locator(focused).waitFor();

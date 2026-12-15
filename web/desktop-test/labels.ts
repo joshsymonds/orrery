@@ -50,8 +50,8 @@ export const labels: Scenario = {
     ipc("action", "set-window-width", "--id", first.id, "980");
     await page.waitForFunction(() => innerWidth >= 960);
     const inbox = page.locator('[data-row][data-key="session:labels"]:visible .title').first();
-    await tab(page,"Inbox").waitFor();
     await inbox.click({ modifiers: ["Control"] });
+    await tab(page,"Inbox").waitFor();
     const originalId = await tab(page, source.label).evaluate(el => el.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId);
     if (!originalId) throw Error("Missing original");
     const original = page.locator(`[data-tab-id="${originalId}"] [role=tab]`);

@@ -29,9 +29,7 @@ async function run(c: Capture) {
   if(p.url().startsWith("data:")) throw Error("offline");
   await p.locator('[data-row][data-key="session:atlas"] .title').click();
   await panes(p).getByText("Entry 47", { exact: true }).waitFor();
-  const inbox = p.getByRole("tab",{name:/Inbox/});
-  await inbox.click({button:"middle"});
-  await inbox.waitFor({state:"detached"});
+  if (await p.getByRole("tab").count() !== 1) throw Error("Unexpected startup tab");
   await menu(p, "Duplicate tab");
   await p.getByRole("tab").nth(1).waitFor();
   await menu(p, "Split conversation");

@@ -9,30 +9,54 @@ import { fixture } from "./fixture";
 import { renderWorkspace } from "./workspace";
 import { closeTab, connectTabs, describe, newTab, reopen, tabActions as TabActions, DesktopTabs } from "./tabs";
 
-test("DesktopTabs opens an empty workspace to Inbox without replacing saved tabs or transfer destinations", async () => {
-  const {state,bridge,commands} = fixture();
+test("Empty windows show the live Inbox without writing a tab, including after close and transfer", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app,state,bridge,commands,emit,event} = fixture();
   const win = state.windows[0];
   win.recent = win.tabs.splice(0);
   win.selected = null;
-  async function start() {
-    const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
-    const stop = controls.start();
+  const home = () => {
+    assert.equal(root.querySelectorAll("[data-tab], [aria-label='Close tab']").length,0);
+    assert.ok(!root.textContent?.includes("Open Inbox"));
+    assert.ok(root.querySelector("[data-home-row]"));
+    assert.equal(document.title,"Inbox · Orrery");
+    assert.equal(state.windows[0].selected,null);
+    assert.deepEqual(state.windows[0].tabs,[]);
+  };
+  await act(async () => {
+    render(renderWorkspace(app,{bridge,content:({view}) =>
+      view.owner && view.pane.target.kind === "inbox" ?
+        <button data-home-row onClick={() => view.openConversation!(app.rows[0])}/> : <span/>}),root);
     await flushBridge();
-    stop();
-  }
-  const other = {...win, id:"other", recent:[]};
-  state.windows.push(other);
-  await start();
-  assert.equal(state.windows[0].tabs.length,0);
-  state.windows.pop();
-  await start();
-  const opened = state.windows[0];
-  assert.equal(opened.tabs.length,1);
-  assert.equal(opened.selected,opened.tabs[0].id);
-  assert.deepEqual(opened.tabs[0].panes[0].target,{kind:"inbox"});
-  assert.deepEqual(opened.recent,win.recent);
-  await start();
-  assert.equal(commands.filter(c => c.kind === "update").length,1);
+  });
+  home();
+  assert.equal(commands.filter(c => c.kind === "update").length,0);
+  const click = (selector: string) => act(async () => {
+    root.querySelector<HTMLButtonElement>(selector)!.click();
+    await flushBridge();
+  });
+  await click("[data-home-row]");
+  const conversation = state.windows[0].tabs[0];
+  assert.deepEqual(conversation.panes[0].target,rowTarget(app.rows[0]));
+  assert.equal(root.querySelectorAll("[data-tab]").length,1);
+  await click("[aria-label='Close tab']");
+  home();
+  assert.deepEqual(state.windows[0].recent,[conversation,...win.recent]);
+  await click(".dt-undo");
+  assert.deepEqual(state.windows[0].tabs,[conversation]);
+  const source = state.windows[0];
+  state.windows.push({...source,id:"destination",recent:[]});
+  source.tabs = [];
+  source.selected = null;
+  state.revision++;
+  act(() => emit({...event,kind:"snapshot",state:structuredClone(state)}));
+  await flushBridge();
+  home();
+  assert.equal(commands.filter(c => c.kind === "update").length,3);
+  assert.deepEqual(source.recent,win.recent);
 });
 
 test("DesktopTabs equal titles and copies", async () => {

@@ -3,12 +3,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
-import { rowTarget, type Pane, type Target, type Workspace } from "./contracts";
+import { rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { closePane } from "./providers";
 import { renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
-import { connectTabs, describe, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
+import { connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
   address: Address;
@@ -120,7 +120,14 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const bridge = session.bridge;
   const controls = useMemo(() => connectTabs(bridge, draw, report, focus), [bridge]);
   useLayoutEffect(() => controls.start(), [controls]);
-  const w = snapshot?.windows.find(win => win.id === bridge.scope.window);
+  const saved = snapshot?.windows.find(win => win.id === bridge.scope.window);
+  // Only the pane renderer needs a selected view. The strip, host, recent
+  // list and incoming transfers all see the actual empty window.
+  const empty = saved?.tabs.length === 0;
+  const initialHome = useMemo(() => empty ? newTab({kind:"inbox"}, []) : undefined, [empty]);
+  const [editedHome, setHome] = useState<Tab>();
+  const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
+  const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
   const selected = w?.tabs.find(t => t.id === w.selected);
   const title = selected ? tabTitle(selected, app, describe(selected,app.rows,app.designs).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
@@ -133,8 +140,10 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
   if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
   const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
-  if (!w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
+  if (!saved || !w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
   const views: ViewContext[] = [];
+  const editHome = home && ((edit: (tab: Tab) => Tab) =>
+    setHome(previous => edit(previous?.id === home.id ? previous : home)));
   let navigation: StripProps["navigation"];
   const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected}
     style={{"--split":tab.divider*100+"%"}}>
@@ -142,6 +151,14 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
       const update = (change: (p: Pane) => void) => {
+        if (editHome) {
+          editHome(tab => {
+            const next = structuredClone(tab);
+            change(next.panes[0]);
+            return next;
+          });
+          return;
+        }
         void controls.edit(win => {
           const current = win.tabs.find(t => t.id === tab.id)?.panes.find(p => p.id === pane.id);
           if (current && JSON.stringify(current.target) === JSON.stringify(pane.target)) change(current);
@@ -153,6 +170,10 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
+        if (home && target.kind !== "inbox") {
+          void controls.open(target, "select");
+          return;
+        }
         update(p => {
           if (JSON.stringify(p.target) !== JSON.stringify(target)) {
             p.target = target;
@@ -203,7 +224,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
-        usageSlot, sidebar: sidebars.has(pane.id),
+        usageSlot, editHome, sidebar: sidebars.has(pane.id),
         toggleSidebar: () => setSidebars(prev => {
           const next = new Set(prev);
           if (!next.delete(pane.id)) next.add(pane.id);
@@ -241,12 +262,11 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
       if (current?.panes.length === 2) current.divider = value;
     })} />}
   </div>);
-  return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where)}>
+  return <TabActions.Provider value={(row, where) => void controls.open(rowTarget(row), where, {home})}>
     <div class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
-      {renderTabStrip({...session,app,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize,usageRef:setUsageSlot})}
+      {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize,usageRef:setUsageSlot})}
       {warning}
       {content}
-      {!selected && <button onClick={() => void controls.open({kind:"inbox"},"here")}>Open Inbox</button>}
     </div>
   </TabActions.Provider>;
 }

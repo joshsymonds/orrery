@@ -7,7 +7,7 @@ function synthetic(id: string): Row {
     project:"/synthetic/"+id,host:"fixture",state:"idle",summary:"",question:"",questionHash:"",tool:"",
     changed:1,seen:0,unseen:true,archived:false,putOff:false};
 }
-const assertions = ["today","new","pin","many","reading positions","windows","focus","native titles",
+const assertions = ["new window","last close","today","new","pin","many","reading positions","windows","focus","native titles",
   "closed","draft recovered","server session alive"] as const;
 
 export const tabs: Scenario = {
@@ -39,6 +39,22 @@ export const tabs: Scenario = {
       capture.trace(name,{...bounds,focused,bytes:png.length,count:metrics.tabs});
       return metrics.height >= 50 && metrics.height <= 52 && metrics.active === 1 && png.length > 0;
     };
+    const emptyInbox = async (w: InstalledWindow) => {
+      await w.page.locator('[data-row][data-key="session:alpha"] .title').waitFor();
+      return await w.page.locator(".dt-bar [data-tab], .reader, [aria-label='Close tab']").count() === 0 &&
+        await nativeTitle(w,"Inbox · Orrery");
+    };
+    await button("Window menu").click();
+    const [created] = await Promise.all([page.context().waitForEvent("page"), button("New window").click()]);
+    await created.locator(".dt-bar").waitFor();
+    const fresh = (await installed.windows()).find(w => w.page === created)!;
+    capture.assert("new window",await emptyInbox(fresh));
+    await fresh.page.locator('[data-row][data-key="session:alpha"] .title').click();
+    await fresh.page.getByRole("button",{name:"Close tab", exact:true}).click();
+    capture.assert("last close",await emptyInbox(fresh) &&
+      await fresh.page.getByRole("button",{name:"Undo close"}).isVisible());
+    await fresh.close();
+    await win.activate();
     await open("alpha");
     const first = await selected.getAttribute("data-tab");
     capture.assert("today",await compare("today",win) && await selected.locator("b").innerText() === "Release notes"
@@ -102,9 +118,9 @@ export const tabs: Scenario = {
     await installed.drag(other,win,copy);
     await tab(copy).waitFor();
     await win.activate();
-    capture.assert("windows",separate && (other.page.isClosed() || await moved.count() === 0));
+    capture.assert("windows",separate && await emptyInbox(other));
     capture.assert("focus",focused && (await compositor.observe(win)).focused);
-    capture.assert("native titles",titled && await nativeTitle(win,title) && await nativeTitle(other,"Orrery"));
+    capture.assert("native titles",titled && await nativeTitle(win,title) && await nativeTitle(other,"Inbox · Orrery"));
     await active(copy).waitFor();
     const draft = page.locator(".dt-view:not([hidden]) .dock-input textarea:visible").first();
     await draft.fill("Synthetic unsent note");
