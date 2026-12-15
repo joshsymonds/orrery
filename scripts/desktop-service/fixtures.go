@@ -13,7 +13,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-const sessionKind = "session"
+const (
+	sessionKind  = "session"
+	captureHost  = "capture"
+	sampleTokens = 42_000
+	sampleWindow = 100_000
+)
 
 type row struct {
 	ID          string `json:"id"`
@@ -90,7 +95,7 @@ func (f *fixture) control(cmd command) (any, bool) {
 	case "authorize":
 		f.denied[cmd.Key] = !cmd.Enabled
 		if cmd.Enabled {
-			_, err := f.db.RegisterDevice(context.Background(), cmd.Key, login, "web", "capture", epoch())
+			_, err := f.db.RegisterDevice(context.Background(), cmd.Key, login, "web", captureHost, epoch())
 			return nil, err == nil
 		}
 	case "online":
@@ -233,8 +238,8 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 				{Label: "CPU", Value: "24%", Percent: &cpu, Level: "ok"},
 				{Label: "RAM", Value: "18.6 GB", Percent: &ram, Level: "ok"},
 			}
-			return connect.NewResponse(&v1.HostStatusResponse{Host: "capture", Stats: stats,
-				Hosts: []*v1.HostEntry{{Name: "capture", Reachable: true, Stats: stats}}}), nil
+			return connect.NewResponse(&v1.HostStatusResponse{Host: captureHost, Stats: stats,
+				Hosts: []*v1.HostEntry{{Name: captureHost, Reachable: true, Stats: stats}}}), nil
 		case *v1.DevicesRegisterRequest:
 			f.Lock()
 			defer f.Unlock()
@@ -244,12 +249,12 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 					connect.NewError(connect.CodePermissionDenied, errors.New("refused")),
 				)
 			}
-			if _, err := f.db.RegisterDevice(ctx, msg.Id, login, "web", "capture", epoch()); err != nil {
+			if _, err := f.db.RegisterDevice(ctx, msg.Id, login, "web", captureHost, epoch()); err != nil {
 				return nil, fmt.Errorf("register: %w", err)
 			}
 			return connect.NewResponse(
 				&v1.DevicesRegisterResponse{
-					Device: &v1.Device{Id: msg.Id, User: login, Kind: msg.Kind, Name: "capture"},
+					Device: &v1.Device{Id: msg.Id, User: login, Kind: msg.Kind, Name: captureHost},
 				},
 			), nil
 		case *v1.AccountsListRequest:
@@ -360,7 +365,7 @@ func (f *fixture) stream(ctx context.Context, conn connect.StreamingHandlerConn,
 	for seq := int64(1); ; seq++ {
 		f.Lock()
 		changed := f.changed
-		state := &v1.ConversationState{Context: &v1.ConversationContext{Tokens: 42000, Window: 100000}}
+		state := &v1.ConversationState{Context: &v1.ConversationContext{Tokens: sampleTokens, Window: sampleWindow}}
 		for _, r := range f.rows {
 			if r.ID == id {
 				if r.Kind == "pane" {

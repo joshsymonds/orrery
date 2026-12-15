@@ -217,7 +217,10 @@ export const focus: Scenario = {
         throw new Error("Wrong paired pane focused");
       }
       // The original pane has a past. The new pane starts with just its own reader.
-      const back = page.getByRole("button", { name: "Go back", exact: true });
+      // Empty navigation controls are hidden. The new pane must have
+      // neither a visible Back action nor any hidden history to activate.
+      const back = page.locator('.dt-bar button[aria-label="Go back"]');
+      if (index === 1 && await back.isVisible()) throw Error("Empty history occupied the tab bar");
       if (await back.isEnabled() !== (index === 0)) throw Error("History belongs to the wrong pane");
       if (index === 0) {
         await back.click();

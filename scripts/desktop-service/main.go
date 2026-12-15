@@ -47,7 +47,7 @@ func run() (err error) {
 	}
 	fx := newFixture(db)
 	handler, err := server.New(server.Config{
-		Logins: []string{login}, HostName: "capture", Home: os.Getenv("HOME"), Web: os.DirFS("page"),
+		Logins: []string{login}, HostName: captureHost, Home: os.Getenv("HOME"), Web: os.DirFS("page"),
 		Tmux: client, Push: &push.Store{}, Sessions: reader, Devices: fx,
 		HandlerOptions: []connect.HandlerOption{connect.WithInterceptors(fx)},
 	})
