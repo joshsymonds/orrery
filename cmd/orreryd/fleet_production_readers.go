@@ -31,14 +31,15 @@ import (
 // ProductionConnections contains live service ports only. Readers are always
 // constructed here, never supplied by a project or by a connected worker.
 type ProductionConnections struct {
-	Clients    ClientConnections
-	Protected  *SpotServices
-	Deployment func(context.Context) (fleetinstall.DeploymentID, error)
-	Keeper     *fleetctl.Keeper
-	Channel    func(context.Context, string) (fleetinventory.Channel, error)
-	Register   func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
-	Tools      func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
-	Spot       func(context.Context, ControllerState) (SpotInstallation, error)
+	ClientRelay ClientRelay
+	Clients     ClientConnections
+	Protected   *SpotServices
+	Deployment  func(context.Context) (fleetinstall.DeploymentID, error)
+	Keeper      *fleetctl.Keeper
+	Channel     func(context.Context, string) (fleetinventory.Channel, error)
+	Register    func(context.Context, *hostrelay.Relay, hostrelay.FixedPeer) (FixedService, error)
+	Tools       func(context.Context, ControllerState, FixedService) (fleetinstall.DeploymentPorts, error)
+	Spot        func(context.Context, ControllerState) (SpotInstallation, error)
 	// SpotObservation reads the current private deployment and execution fence.
 	SpotObservation func(context.Context, string, fleet.Authority) (*wire.Fence, fleetinstall.ServiceReader, error)
 	Release         func(context.Context) (fleetinstall.RuntimeRelease, error)
@@ -500,6 +501,18 @@ func NewProductionController(
 	return productionController(ctx, state, connections, os.Executable)
 }
 
+func (connections *ProductionConnections) installClients(state ControllerState) error {
+	if connections.ClientRelay == nil {
+		return nil
+	}
+	clients, err := installedClients(state, connections.ClientRelay)
+	if err != nil {
+		return err
+	}
+	connections.Clients = clients
+	return nil
+}
+
 func productionController(
 	ctx context.Context,
 	state ControllerState,
@@ -508,6 +521,9 @@ func productionController(
 ) (ControllerServices, error) {
 	if !filepath.IsAbs(state.StateDir) || state.Getenv == nil || fleetinstall.Missing(state.Hosts) {
 		return ControllerServices{}, errors.New("missing daemon home or host resolver")
+	}
+	if err := connections.installClients(state); err != nil {
+		return ControllerServices{}, err
 	}
 	readers := &productionReaders{
 		state:       state,

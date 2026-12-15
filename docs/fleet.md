@@ -2078,6 +2078,26 @@ on readiness and when retained evidence becomes available, outside the control r
   without an assertion, even after redemption. Keep evidence until durable acknowledgement and retain
   the charge whenever termination is uncertain.
 
+### Recovering a client grant
+
+Supply the unopened relay in `ControllerState.Relay` and its authenticated client exchange installer in
+`ProductionConnections.ClientRelay`, alongside the ordinary origin channel. Construct the production
+controller, configure and open the fleet runtime, then publish its shell service and serve the relay.
+The installer receives the readiness callback for the exchange. Signal `Connected` on authenticated
+connection and whenever the node retains new evidence. No per-command installation record is needed.
+
+After a disconnect, leave the grant charged and restore the node observer and its existing outbound
+relay connection. The restored broker inspects retained attempts at startup and on readiness. Owner
+reads, stop and free remain available during inspection. Free removes a hold only. A stop request or
+missing observer cannot prove termination. Check the journal for the matching result before treating
+capacity as available. A failed acknowledgement leaves the committed result authoritative.
+
+A still-running client can reclaim its own grant through a fresh authenticated Acquire. For a verified
+stop, request after-stop explicitly with the old grant and identical work from the same client. The
+controller checks current policy and the interrupted attempt, then queues the original occurrence at
+its original age for a fresh Warden decision. Preserve the stopped record for this check. Never rerun
+an uncertain command to recover a lost reply.
+
 ### Local client eligibility
 
 A client can run only its own exact command on its authenticated, configured non-controller PC. The private

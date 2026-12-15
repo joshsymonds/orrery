@@ -28,6 +28,7 @@ import (
 // verify the consumed assertion on that same live session and return the
 // kernel peer's current cwd and the node's own configuration directory.
 type ClientConnections struct {
+	service   *clientService
 	Lifecycle *enginehost.ClientLifecycle
 	Consume   hostrelay.ConsumeClient
 	Current   func(context.Context, hostrelay.ClientAssertion) (cwd, config string, err error)
@@ -42,9 +43,12 @@ type clientPolicy struct {
 func (entry *productionReaders) clientPorts(verify fleetinstall.VerifyRuntime) enginehost.FleetClientPorts {
 	client := clientPolicy{entry, verify}
 	links := entry.connections.Clients
+	if links.service != nil {
+		links.Consume = links.service.consume(links.Consume)
+	}
 	if reclaim := links.Custody.Reclaim; reclaim != nil {
 		links.Custody.Reclaim = func(ctx context.Context, admission fleet.ClientAdmission, grant grants.ClientGrant) error {
-			if admission.AfterStop || admission.GrantID == "" || grant.Lease != admission.Lease ||
+			if admission.GrantID == "" || grant.Lease != admission.Lease ||
 				admission.GrantID != grant.Use.Attempt.GrantID {
 				return fleet.ErrStaleRuling
 			}
@@ -92,6 +96,22 @@ func (client clientPolicy) reclaim(ctx context.Context, admission fleet.ClientAd
 	binding, err := in.ClientBinding(msg, use.Attempt.RequestID, history.Request.Arrived.AsTime())
 	if err != nil {
 		return fmt.Errorf("restore client binding: %w", err)
+	}
+	if admission.AfterStop {
+		state, readErr := client.state.Store.RestoreFleet(ctx)
+		if readErr != nil {
+			return fmt.Errorf("read prior client: %w", readErr)
+		}
+		prior, priorErr := grants.InterruptedClient(state, admission)
+		if priorErr != nil ||
+			!hostrelay.ClientAttempt(prior).Matches(hostrelay.ClientAttempt{Lease: admission.Lease, Use: use}) {
+			return fleet.ErrStaleRuling
+		}
+		version, inventoryErr := client.inventory(ctx, admission, binding, client.state.Clock.Now())
+		if inventoryErr != nil || len(version.Routes) == 0 {
+			return fleet.ErrStaleRuling
+		}
+		return nil
 	}
 	return client.beforeUse(ctx, admission, binding, use)
 }
@@ -319,6 +339,8 @@ func (work *clientWork) matches(binding fleet.Binding) bool {
 	// History and derived sizing annotations come from the broker. The
 	// durable request comparison below checks them again after submission.
 	expected.Prior = binding.Prior
+	// BindApprovedProfile recomputes both fields before comparing the journal.
+	expected.Provenance.Sizing = binding.Provenance.Sizing
 	expected.Provenance.SizingSources = binding.Provenance.SizingSources
 	return sameInstalledBinding(expected, binding)
 }
@@ -580,17 +602,9 @@ func checkClientUse(
 		Resources: resources,
 		Hard:      check,
 	}
-	for _, decision := range state.Decisions {
-		if decision.ID == use.DecisionID {
-			saved, ok := decision.Allocations[use.Attempt.LeaseID]
-			if !ok || saved.CPU != charge.CPU || saved.RAM != charge.RAM || saved.Devices != 0 || len(saved.Heaps) > 0 {
-				return fleet.ErrStaleRuling
-			}
-			if err := selection.CheckHolds(state, decision.Batch.Actions); err != nil {
-				return fmt.Errorf("client hold: %w", err)
-			}
-			return nil
-		}
+	reclaim := admission.GrantID != "" && !admission.AfterStop
+	if err := selection.CheckClientHolds(state, use, charge, reclaim); err != nil {
+		return fmt.Errorf("client hold: %w", err)
 	}
-	return fleet.ErrStaleRuling
+	return nil
 }
