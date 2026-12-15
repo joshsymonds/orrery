@@ -3,10 +3,8 @@ package enginehost
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -421,19 +418,16 @@ func TestCommandRunPlacedStreamOffsets(t *testing.T) {
 	}}
 	f := newCommandFixture(t, pools, "")
 
-	// The runner writes its line to stdout before its argv runs, so each stream starts with what the run writes first. The
-	// argv writes 11000 lines of 101 bytes on each stream, which is more than the tail a run keeps of a stream.
+	// Check the real gate's limit separately. A 64-byte tail keeps four bytes
+	// of a ten-byte line, leaving six whole lines.
 	const runnerLine = "runner alpha alpha=fixed-box.example beta=unset\n"
-	const lines = 11000
-	long := []string{"/bin/sh", "-c",
-		`i=0; while [ $i -lt 11000 ]; do printf 'o%099d\n' $i; printf 'e%099d\n' $i >&2; i=$((i+1)); done`}
-	var stdout, stderr strings.Builder
-	stdout.WriteString(runnerLine)
-	for i := range lines {
-		fmt.Fprintf(&stdout, "o%099d\n", i)
-		fmt.Fprintf(&stderr, "e%099d\n", i)
-	}
+	stdout, stderr := gateTailLines(0, 8), gateTailLines(10, 9)
+	long := []string{"/bin/sh", "-c", `printf %s "$1"; printf %s "$2" >&2`, "streams", stdout, stderr}
 	run := f.add(long, long, repo, repo)
+	if got := f.runs.gateOf(run, hostexec.NewLocal(), nil).Tail; got != 1<<20 {
+		t.Fatalf("command tail = %d, want 1 MiB", got)
+	}
+	f.runs.tail = 64
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch long: %v", err)
 	}
@@ -441,8 +435,8 @@ func TestCommandRunPlacedStreamOffsets(t *testing.T) {
 	if got.End.State != commandExited {
 		t.Fatalf("long run end = state %s reason %q, want exited", got.End.State, got.End.Reason)
 	}
-	checkStreamTail(t, "stdout", got.End.Stdout, got.End.StdoutFrom, stdout.String())
-	checkStreamTail(t, "stderr", got.End.Stderr, got.End.StderrFrom, stderr.String())
+	checkStreamTail(t, "stdout", got.End.Stdout, got.End.StdoutFrom, runnerLine+stdout, gateTailLines(2, 6))
+	checkStreamTail(t, "stderr", got.End.Stderr, got.End.StderrFrom, stderr, gateTailLines(13, 6))
 
 	short := []string{"/bin/sh", "-c", "echo out; echo err >&2"}
 	shortRun := f.add(short, short, repo, repo)
@@ -458,16 +452,11 @@ func TestCommandRunPlacedStreamOffsets(t *testing.T) {
 	}
 }
 
-// checkStreamTail checks that stored is the stored tail of a stream whose whole output is stream: the newest commandRunTail bytes
-// of it, as redaction cuts a full tail, and that from is the offset of stored's first byte, the stream's bytes less stored's.
-func checkStreamTail(t *testing.T, name string, stored []byte, from int64, stream string) {
+// checkStreamTail expects the partial first line to be replaced and the complete lines retained.
+func checkStreamTail(t *testing.T, name string, stored []byte, from int64, stream, lines string) {
 	t.Helper()
-	if len(stream) <= commandRunTail {
-		t.Fatalf("%s holds %d bytes, want more than the tail of %d", name, len(stream), commandRunTail)
-	}
-	if want := redact.CutTail(stream[len(stream)-commandRunTail:]); string(stored) != want {
-		t.Errorf("%s tail holds %d bytes, want the newest %d of the stream as redaction cuts them, %d bytes",
-			name, len(stored), commandRunTail, len(want))
+	if want := "[redacted]\n" + lines; string(stored) != want {
+		t.Errorf("%s tail = %q, want %q", name, stored, want)
 	}
 	if want := int64(len(stream) - len(stored)); from != want {
 		t.Errorf("%s offset = %d, want %d: the stream's %d bytes less the tail's %d",

@@ -159,7 +159,13 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate) {
 // integrateKillGateOf returns the epic's Done gate: a command that appends a line to lines each time it runs, then holds
 // until release exists.
 func integrateKillGateOf(shell, lines, release string) store.EpicGate {
-	script := fmt.Sprintf("echo run >> '%s'; while [ ! -e '%s' ]; do sleep 0.05; done", lines, release)
+	// Respond to the holder's first stop signal after the daemon is killed.
+	// The lost-gate test needs the holder gone, including on the second crash.
+	script := fmt.Sprintf(
+		"trap 'exit 0' QUIT; echo run >> '%s'; while [ ! -e '%s' ]; do sleep 0.05; done",
+		lines,
+		release,
+	)
 	return store.EpicGate{Name: integrateKillGate, Argv: []string{shell, "-c", script}, Limit: 60}
 }
 
