@@ -36,6 +36,7 @@ if [ "$1" != run ] || [ "$2" != ./scripts/proofproject ]; then
   PATH="$RECIPE_PATH" exec go "$@"
 fi
 shift 2
+test "$PROJECT_RECIPE_ENV" = reviewed || { echo "missing reviewed environment" >&2; exit 1; }
 echo called >> "$RECIPE_LOG"
 exec "$(dirname "$0")/recipe" "$@"
 `), 0700); err != nil {
@@ -48,6 +49,7 @@ exec "$(dirname "$0")/recipe" "$@"
 		repo,
 		map[string]string{
 			proof.DeclarationPath: string(catalog),
+			projectFileRel:        commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=reviewed"]`),
 			"justfile":            "reap-test-tmux:\n    test ! -e stale-socket\nreap-test-holders:\n    test ! -e stale-holder\n",
 			"go.mod":              "module github.com/joshsymonds/orrery\n\ngo 1.25\n",
 		},
@@ -62,6 +64,7 @@ exec "$(dirname "$0")/recipe" "$@"
 		map[string]string{
 			"scripts/test-deadline.sh": "#!/bin/sh\nexec \"$@\"\n",
 			"small/a_test.go":          "package small\nimport \"testing\"\nfunc TestPresent(t *testing.T){}\n",
+			projectFileRel:             commandEnvProjectWith(`["/usr/bin/env", "PROJECT_RECIPE_ENV=candidate"]`),
 		},
 	)
 	pin, err := proof.Resolve(

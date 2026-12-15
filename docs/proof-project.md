@@ -297,7 +297,8 @@ measure authorized contents inside the private candidate checkout.
 The bridge starts the reviewed argv in a separate detached checkout of
 the reviewed base and supplies a JSON exchange. Discovery, launch recheck
 and execution run commands directly in the disposable candidate checkout
-with the host environment and recipe overrides. They inherit the host user's
+with the reviewed base’s `[release.commands].env` prefix and recipe overrides.
+Orrery uses `scripts/in-devenv` here. Projects without a prefix inherit the host environment. They inherit the host user's
 network and filesystem access, including access to caches and credentials.
 Run only trusted code. Separate directories and digest checks help detect
 mistakes but cannot protect the reporter against malicious same-user code.

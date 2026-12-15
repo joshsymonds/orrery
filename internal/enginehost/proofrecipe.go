@@ -326,7 +326,21 @@ func (exchange *projectExchange) prepare(ctx context.Context, host hostexec.Host
 	if err = host.WriteFile(ctx, filepath.Join(dir, "request"), data, exchangeFileMode); err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
-	return recipePrefix(dir), nil
+	return exchange.reporterPrefix(ctx, host, dir)
+}
+
+// Use the reviewed project's command environment for discovery and execution,
+// including reattachment. Candidate edits cannot change the reporter launcher.
+func (exchange *projectExchange) reporterPrefix(ctx context.Context, host hostexec.Host, dir string) ([]string, error) {
+	pin := exchange.req.Pin
+	env, err := projectEnvAt(ctx, host, pin.Repository, pin.Base)
+	if err != nil {
+		return nil, fmt.Errorf("read reviewed command environment: %w", err)
+	}
+	if len(env) > 0 && !commandIsPath(env[0]) {
+		return nil, fmt.Errorf("%w: reviewed command environment must start with a path", ErrCommandRefused)
+	}
+	return slices.Concat(recipePrefix(dir), env), nil
 }
 
 func recipePrefix(dir string) []string {
@@ -421,8 +435,9 @@ func (check *physicalCheck) projectPrefix(ctx context.Context) error {
 		// Reattach to the original occurrence without overwriting its files.
 		exchange.req.Root = check.root
 		exchange.req.Artifacts = filepath.Join(check.exchangeDir, "outputs")
-		check.spec.Prefix = recipePrefix(check.exchangeDir)
-		return nil
+		prefix, err := exchange.reporterPrefix(ctx, host, check.exchangeDir)
+		check.spec.Prefix = prefix
+		return err
 	}
 	dir, err := host.MkdirTemp(ctx, "", "proof-run-")
 	if err != nil {
